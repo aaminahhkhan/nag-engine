@@ -214,7 +214,9 @@ grant select, insert, update, delete on public.profiles, public.tasks to authent
 grant select on public.task_occurrences to authenticated;
 grant insert (user_id, task_id, occurrence_date, scheduled_at)
   on public.task_occurrences to authenticated;
-grant select, insert on public.events to authenticated;
+grant select on public.events to authenticated;
+grant insert (user_id, client_event_id, type, payload, screen, occurred_at)
+  on public.events to authenticated;
 grant select on public.user_state, public.xp_ledger, public.coin_ledger, public.trust_ledger to authenticated;
 grant select on public.config, public.unlock_registry, public.user_unlocks to authenticated;
 

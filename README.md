@@ -30,6 +30,8 @@ Set the local Supabase URL and publishable/anon key in `apps/mobile/.env.local`,
 npm run start --workspace mobile
 ```
 
+Build and install a development client before the first native launch; Expo Go is not used. The web target runs with `npm run web --workspace mobile`.
+
 Run the database migration and database tests after starting Supabase:
 
 ```powershell

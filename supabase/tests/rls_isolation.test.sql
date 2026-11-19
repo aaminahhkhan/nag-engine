@@ -1,6 +1,6 @@
 begin;
 
-select plan(55);
+select plan(56);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -45,8 +45,8 @@ insert into public.user_unlocks (user_id, unlock_id) values
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '22222222-2222-4222-8222-222222222222');
 
 set local role authenticated;
-select set_config('request.jwt.claim.sub', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
-select set_config('request.jwt.claim.role', 'authenticated', true);
+set local request.jwt.claim.sub = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+set local request.jwt.claim.role = 'authenticated';
 
 select is((select relrowsecurity from pg_class where oid = 'public.profiles'::regclass), true, 'profiles has RLS enabled');
 select is((select relrowsecurity from pg_class where oid = 'public.tasks'::regclass), true, 'tasks has RLS enabled');
@@ -83,6 +83,7 @@ select throws_ok($$update public.task_occurrences set status = 'done' where user
 select throws_ok($$delete from public.task_occurrences where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table task_occurrences', 'A cannot delete task occurrences');
 select throws_ok($$update public.events set screen = 'changed' where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table events', 'A cannot update events');
 select throws_ok($$delete from public.events where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table events', 'A cannot delete events');
+select throws_ok($$insert into public.events (user_id, client_event_id, type, screen, occurred_at, received_at) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '44444444-4444-4444-8444-444444444444', 'app_opened', 'home', now(), now())$$, '42501', 'permission denied for table events', 'client cannot forge event receipt time');
 select throws_ok($$update public.user_state set coins = 999 where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table user_state', 'client cannot update user state');
 select throws_ok($$delete from public.user_state where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table user_state', 'client cannot delete user state');
 select throws_ok($$update public.xp_ledger set delta = 999 where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table xp_ledger', 'client cannot update XP ledger');
