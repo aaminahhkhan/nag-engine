@@ -1,0 +1,16 @@
+{
+  "name": "foundation",
+  "private": true,
+  "workspaces": [
+    "apps/mobile",
+    "packages/core"
+  ],
+  "scripts": {
+    "test:core": "npm run test --workspace @foundation/core",
+    "typecheck:core": "npm run typecheck --workspace @foundation/core"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3",
+    "vitest": "5.1.1"
+  }
+}
