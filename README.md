@@ -43,6 +43,10 @@ supabase test db
 
 Migrations are stored only in `supabase/migrations/` and use Supabase's 14-digit timestamp ordering. Milestone 1 starts with `20261119000000_foundation_m1.sql`; future migrations append a strictly later timestamp without renumbering existing files. The RLS test is in `supabase/tests/rls_isolation.test.sql`.
 
+## Milestone 2
+
+- [ ] Implement server-side account deletion for the delete-my-data path.
+
 ## Version baseline
 
 Verified against the npm registry and Expo SDK 58 documentation on 2026-11-19: Expo 58.0.26, React Native 0.88.1, React 19.3.0, Supabase JS 2.119.1, and Vitest 5.1.1.
