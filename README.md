@@ -58,8 +58,15 @@ Migrations are stored only in `supabase/migrations/` and use Supabase's 14-digit
 
 ## Milestone 2
 
-- [ ] Implement server-side account deletion for the delete-my-data path.
-- [ ] Keep the occurrence-action idempotency table as a temporary dedupe cache; Milestone 3 should connect `client_event_id` to `events` and may fold this table into the event log.
+- [x] Implement server-side account deletion for the delete-my-data path (`supabase/functions/delete-account`). Note: `delete-account` uses `Access-Control-Allow-Origin: *` for development; production deployments must restrict allowed origins.
+- [ ] Keep the occurrence-action idempotency table as a temporary dedupe cache; Milestone 3 connects `client_event_id` to `events`, and `occurrence_action_results` is retained for M2 regression compatibility.
+
+## Known gaps (deferred)
+
+- Users can change their own timezone in `profiles`.
+- Task `effort` is self-declared and instant create-and-complete is currently unrestricted.
+- `ensure_occurrences` accepts far-future dates (future-dated completions are blocked by the M2 hardening trigger, but occurrence rows can still be pre-created).
+- Task titles have no length limit.
 
 ## Version baseline
 
