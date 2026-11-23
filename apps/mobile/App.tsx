@@ -15,9 +15,138 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
 import { initNotifications, requestNotificationPermissions, setAppForeground } from './src/lib/notifications';
+import { useLifeQuestData } from './src/lib/useLifeQuestData';
+import PhoneFrame from './src/components/PhoneFrame';
+import HomeScreen from './src/components/HomeScreen';
+import AgendaScreen from './src/components/AgendaScreen';
+import AddTaskModal from './src/components/AddTaskModal';
 import DeveloperHome from './src/components/DeveloperHome';
+import { theme } from './src/theme/theme';
 
 type AuthMode = 'sign-in' | 'sign-up';
+type AppRoute = 'home' | 'agenda' | 'dev';
+
+function readInitialWebRoute(): AppRoute {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
+  const hash = window.location.hash.toLowerCase();
+  const path = window.location.pathname.toLowerCase();
+  if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return 'dev';
+  if (hash === '#/agenda' || path === '/agenda') return 'agenda';
+  return 'home';
+}
+
+function syncWebHash(route: AppRoute) {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  const targetHash = route === 'home' ? '' : `#/${route}`;
+  if (window.location.hash !== targetHash) {
+    if (targetHash) {
+      window.location.hash = targetHash;
+    } else if (window.history?.replaceState) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }
+}
+
+function SignedInShell({
+  session,
+  onSignOut,
+}: {
+  session: Session;
+  onSignOut: () => void;
+}) {
+  const [route, setRoute] = useState<AppRoute>(readInitialWebRoute);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+
+  const data = useLifeQuestData(session, route);
+
+  useEffect(() => {
+    void logEvent('screen_viewed', { screen: route }, route);
+    syncWebHash(route);
+  }, [route]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onHashOrPop = () => {
+      setRoute(readInitialWebRoute());
+    };
+    window.addEventListener('hashchange', onHashOrPop);
+    window.addEventListener('popstate', onHashOrPop);
+    return () => {
+      window.removeEventListener('hashchange', onHashOrPop);
+      window.removeEventListener('popstate', onHashOrPop);
+    };
+  }, []);
+
+  if (route === 'dev') {
+    return (
+      <View style={styles.devWrapper}>
+        <DeveloperHome
+          session={session}
+          onSignOut={onSignOut}
+          onBackHome={() => {
+            setRoute('home');
+            void data.refreshData({ silent: true });
+          }}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <PhoneFrame>
+      {route === 'agenda' ? (
+        <AgendaScreen
+          todayDate={data.todayDate}
+          userState={data.userState}
+          occurrences={data.occurrences}
+          now={data.now}
+          loading={data.loading}
+          busy={data.busy}
+          error={data.error}
+          bubbles={data.bubbles}
+          isTaskLocked={data.isTaskLocked}
+          onClearError={data.clearError}
+          onRefresh={() => void data.refreshData()}
+          onBackHome={() => setRoute('home')}
+          onToggleTask={(task) => void data.toggleOccurrence(task)}
+          onDeleteTask={(taskId) => void data.deleteTask(taskId)}
+          onOpenAddTask={() => setAddModalOpen(true)}
+          onPokeX={() => void data.pokeX()}
+          onDismissBubbles={data.dismissBubbles}
+        />
+      ) : (
+        <HomeScreen
+          displayName={data.displayName}
+          userState={data.userState}
+          occurrences={data.occurrences}
+          now={data.now}
+          loading={data.loading}
+          busy={data.busy}
+          error={data.error}
+          bubbles={data.bubbles}
+          isTaskLocked={data.isTaskLocked}
+          onClearError={data.clearError}
+          onRefresh={() => void data.refreshData()}
+          onToggleTask={(task) => void data.toggleOccurrence(task)}
+          onOpenAgenda={() => setRoute('agenda')}
+          onOpenAddTask={() => setAddModalOpen(true)}
+          onOpenDev={() => setRoute('dev')}
+          onPokeX={() => void data.pokeX()}
+          onDismissBubbles={data.dismissBubbles}
+          onSignOut={onSignOut}
+        />
+      )}
+
+      <AddTaskModal
+        visible={addModalOpen}
+        busy={data.busy}
+        error={data.error}
+        onClose={() => setAddModalOpen(false)}
+        onSubmit={data.createTask}
+      />
+    </PhoneFrame>
+  );
+}
 
 export default function App() {
   const [mode, setMode] = useState<AuthMode>('sign-in');
@@ -29,14 +158,10 @@ export default function App() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    // 1. Initialize notifications & request permission (Android 13+ support)
     void initNotifications();
     void requestNotificationPermissions();
-
-    // 2. Log app opened on startup
     void logEvent('app_opened', { platform: Platform.OS }, 'app');
 
-    // 3. Track app foreground/background lifecycle
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
         setAppForeground(true);
@@ -59,12 +184,16 @@ export default function App() {
       setSession(data.session);
       if (error) setMessage(error.message);
       setReady(true);
-      void logEvent('screen_viewed', { screen: data.session ? 'home' : 'auth' }, data.session ? 'home' : 'auth');
+      if (!data.session) {
+        void logEvent('screen_viewed', { screen: 'auth' }, 'auth');
+      }
     });
 
     const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
-      void logEvent('screen_viewed', { screen: nextSession ? 'home' : 'auth' }, nextSession ? 'home' : 'auth');
+      if (!nextSession) {
+        void logEvent('screen_viewed', { screen: 'auth' }, 'auth');
+      }
     });
 
     return () => {
@@ -102,24 +231,28 @@ export default function App() {
 
   if (!ready) {
     return (
-      <View style={styles.loading}>
-        <ActivityIndicator color="#174d3c" />
-      </View>
+      <PhoneFrame>
+        <View style={styles.loading}>
+          <ActivityIndicator color={theme.colors.primary} />
+        </View>
+      </PhoneFrame>
     );
   }
 
+  if (session) {
+    return <SignedInShell session={session} onSignOut={() => void signOut()} />;
+  }
+
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={styles.screen}
-    >
-      <View style={styles.topRule} />
-      <View style={styles.content}>
-        {session ? (
-          <DeveloperHome session={session} onSignOut={signOut} />
-        ) : (
+    <PhoneFrame>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.screen}
+      >
+        <View style={styles.topRule} />
+        <View style={styles.content}>
           <View style={styles.panel}>
-            <Text style={styles.eyebrow}>ACCOUNT</Text>
+            <Text style={styles.eyebrow}>LIFEQUEST</Text>
             <Text style={styles.title}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Text>
             <Text style={styles.body}>Use your email and password to continue.</Text>
 
@@ -132,7 +265,7 @@ export default function App() {
               keyboardType="email-address"
               onChangeText={setEmail}
               placeholder="you@example.com"
-              placeholderTextColor="#728079"
+              placeholderTextColor={theme.colors.textMuted}
               style={styles.input}
               textContentType="emailAddress"
               value={email}
@@ -146,7 +279,7 @@ export default function App() {
               onChangeText={setPassword}
               onSubmitEditing={submitAuth}
               placeholder="At least 6 characters"
-              placeholderTextColor="#728079"
+              placeholderTextColor={theme.colors.textMuted}
               secureTextEntry
               style={styles.input}
               textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
@@ -158,7 +291,11 @@ export default function App() {
                 Add the Supabase URL and public key to apps/mobile/.env.local.
               </Text>
             )}
-            {!!message && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
+            {!!message && (
+              <Text accessibilityLiveRegion="polite" style={styles.message}>
+                {message}
+              </Text>
+            )}
 
             <Pressable
               accessibilityRole="button"
@@ -189,65 +326,100 @@ export default function App() {
               </Text>
             </Pressable>
           </View>
-        )}
-      </View>
-    </KeyboardAvoidingView>
+        </View>
+      </KeyboardAvoidingView>
+    </PhoneFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#f3f5ef' },
-  topRule: { height: 8, backgroundColor: '#174d3c' },
+  devWrapper: {
+    flex: 1,
+    backgroundColor: theme.colors.sceneByTime.morning,
+  },
+  screen: { flex: 1 },
+  topRule: { height: 8, backgroundColor: theme.colors.primary },
   content: {
     flex: 1,
     width: '100%',
-    maxWidth: 520,
-    alignSelf: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
-    paddingVertical: 36,
+    paddingHorizontal: theme.spacing.xl,
+    paddingVertical: theme.spacing.xl,
   },
   panel: { width: '100%' },
   eyebrow: {
-    color: '#b04e34',
-    fontSize: 12,
-    fontWeight: '700',
+    color: theme.colors.accent,
+    fontSize: theme.typography.size.sm,
+    fontWeight: theme.typography.weight.bold,
     letterSpacing: 1.2,
-    marginBottom: 12,
+    marginBottom: theme.spacing.sm,
   },
-  title: { color: '#172c24', fontSize: 32, fontWeight: '700', marginBottom: 8 },
-  body: { color: '#53655c', fontSize: 16, lineHeight: 23, marginBottom: 30 },
-  label: { color: '#172c24', fontSize: 14, fontWeight: '600', marginBottom: 8, marginTop: 16 },
+  title: {
+    color: theme.colors.textPrimary,
+    fontSize: theme.typography.size.xxl,
+    fontWeight: theme.typography.weight.bold,
+    marginBottom: theme.spacing.xs,
+  },
+  body: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.typography.size.base,
+    lineHeight: theme.typography.lineHeight.relaxed,
+    marginBottom: theme.spacing.lg,
+  },
+  label: {
+    color: theme.colors.textPrimary,
+    fontSize: theme.typography.size.md,
+    fontWeight: theme.typography.weight.semibold,
+    marginBottom: theme.spacing.xs,
+    marginTop: theme.spacing.md,
+  },
   input: {
-    minHeight: 52,
+    minHeight: 48,
     borderWidth: 1,
-    borderColor: '#b9c5bd',
-    borderRadius: 6,
-    backgroundColor: '#fff',
-    color: '#172c24',
-    fontSize: 16,
-    paddingHorizontal: 14,
+    borderColor: theme.colors.border,
+    borderRadius: theme.radii.sm,
+    backgroundColor: theme.colors.surface,
+    color: theme.colors.textPrimary,
+    fontSize: theme.typography.size.base,
+    paddingHorizontal: theme.spacing.md,
   },
-  configurationMessage: { color: '#874029', fontSize: 14, lineHeight: 20, marginTop: 16 },
-  message: { color: '#874029', fontSize: 14, lineHeight: 20, marginTop: 14 },
+  configurationMessage: {
+    color: theme.colors.errorText,
+    fontSize: theme.typography.size.md,
+    lineHeight: theme.typography.lineHeight.normal,
+    marginTop: theme.spacing.md,
+  },
+  message: {
+    color: theme.colors.errorText,
+    fontSize: theme.typography.size.md,
+    lineHeight: theme.typography.lineHeight.normal,
+    marginTop: theme.spacing.md,
+  },
   primaryButton: {
-    minHeight: 52,
+    minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#174d3c',
-    borderRadius: 6,
-    marginTop: 24,
-    paddingHorizontal: 16,
+    backgroundColor: theme.colors.primary,
+    borderRadius: theme.radii.sm,
+    marginTop: theme.spacing.lg,
+    paddingHorizontal: theme.spacing.md,
   },
-  primaryButtonText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  primaryButtonText: {
+    color: theme.colors.textInverse,
+    fontSize: theme.typography.size.base,
+    fontWeight: theme.typography.weight.bold,
+  },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.8 },
-  modeButton: { alignSelf: 'center', padding: 14, marginTop: 8 },
-  modeButtonText: { color: '#174d3c', fontSize: 14, fontWeight: '600' },
+  modeButton: { alignSelf: 'center', padding: theme.spacing.md, marginTop: theme.spacing.xs },
+  modeButtonText: {
+    color: theme.colors.primary,
+    fontSize: theme.typography.size.md,
+    fontWeight: theme.typography.weight.semibold,
+  },
   loading: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#f3f5ef',
   },
 });

@@ -1,0 +1,627 @@
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { selectHomeTasks, type HomeTaskItem } from '@foundation/core';
+import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
+import { theme } from '../theme/theme';
+import XCompanion from './XCompanion';
+
+type HomeScreenProps = {
+  displayName: string;
+  userState: UserStateData | null;
+  occurrences: HomeTaskItem[];
+  now: Date;
+  loading: boolean;
+  busy: boolean;
+  error: string | null;
+  bubbles: BubbleMessage[];
+  isTaskLocked: (taskId: string) => boolean;
+  onClearError: () => void;
+  onRefresh: () => void;
+  onToggleTask: (task: HomeTaskItem) => void;
+  onOpenAgenda: () => void;
+  onOpenAddTask: () => void;
+  onOpenDev: () => void;
+  onPokeX: () => void;
+  onDismissBubbles: () => void;
+  onSignOut: () => void;
+};
+
+const RIGHT_MENU_ITEMS = [
+  { id: 'agenda', label: 'Agenda', icon: '☰', active: true },
+  { id: 'promises', label: 'Promises', icon: '◈', active: false },
+  { id: 'daily_gift', label: 'Daily gift', icon: '✦', active: false },
+  { id: 'shop', label: 'Shop', icon: '◇', active: false },
+  { id: 'x_room', label: "X's room", icon: '▣', active: false },
+] as const;
+
+const BOTTOM_PLACEHOLDERS = [
+  { id: 'achievements', label: 'Achievements', icon: '★' },
+  { id: 'cards', label: 'Cards', icon: '▤' },
+  { id: 'help', label: 'Help', icon: '?' },
+] as const;
+
+function formatScheduleLabel(scheduleTime?: string | null): string | null {
+  if (!scheduleTime) return null;
+  return scheduleTime.slice(0, 5);
+}
+
+export default function HomeScreen({
+  displayName,
+  userState,
+  occurrences,
+  now,
+  loading,
+  busy,
+  error,
+  bubbles,
+  isTaskLocked,
+  onClearError,
+  onRefresh,
+  onToggleTask,
+  onOpenAgenda,
+  onOpenAddTask,
+  onOpenDev,
+  onPokeX,
+  onDismissBubbles,
+  onSignOut,
+}: HomeScreenProps) {
+  const homeTasks = selectHomeTasks(occurrences, now, 5);
+  const totalCount = occurrences.length;
+
+  return (
+    <View style={styles.root}>
+      {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
+      <View style={styles.topBar}>
+        <View style={styles.identityBlock}>
+          <Pressable
+            accessibilityHint="Long press to open developer screen"
+            accessibilityRole="button"
+            onLongPress={onOpenDev}
+            style={styles.levelBadge}
+          >
+            <Text style={styles.levelBadgeText}>Lv.{userState?.level ?? 1}</Text>
+          </Pressable>
+          <View style={styles.nameColumn}>
+            <Text numberOfLines={1} style={styles.userName}>
+              {displayName}
+            </Text>
+            <View style={styles.statsRow}>
+              <View style={styles.xpPill}>
+                <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
+              </View>
+              <View style={styles.coinPill}>
+                <Text style={styles.coinPillText}>{userState?.coins ?? 0} Coins</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        <Pressable accessibilityRole="button" onPress={onSignOut} style={styles.signOutBtn}>
+          <Text style={styles.signOutText}>Sign out</Text>
+        </Pressable>
+      </View>
+
+      {/* Visible Error Banner */}
+      {!!error && (
+        <View style={styles.errorBanner}>
+          <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+            {error}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={onClearError} style={styles.errorDismiss}>
+            <Text style={styles.errorDismissText}>✕</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {/* Main Content Area: Center Today's Tasks + Right-side Menu Rail */}
+      <View style={styles.mainBody}>
+        <View style={styles.centerColumn}>
+          <View style={styles.taskCard}>
+            <View style={styles.cardHeader}>
+              <Text style={styles.cardTitle}>Today</Text>
+              <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.refreshBtn}>
+                <Text style={styles.refreshText}>Refresh</Text>
+              </Pressable>
+            </View>
+
+            {loading ? (
+              <View style={styles.stateBox}>
+                <ActivityIndicator color={theme.colors.primary} />
+                <Text style={styles.stateText}>Loading tasks…</Text>
+              </View>
+            ) : homeTasks.length === 0 ? (
+              <View style={styles.stateBox}>
+                <Text style={styles.emptyTitle}>No tasks today</Text>
+                <Text style={styles.stateText}>Tap + to add your first task.</Text>
+              </View>
+            ) : (
+              <ScrollView
+                contentContainerStyle={styles.taskList}
+                showsVerticalScrollIndicator={false}
+              >
+                {homeTasks.map((task) => {
+                  const locked = isTaskLocked(task.task_id);
+                  const isDone = task.status === 'done';
+                  const timeLabel = formatScheduleLabel(task.schedule_time);
+                  const isOverdue =
+                    !isDone &&
+                    Boolean(task.scheduled_at) &&
+                    new Date(task.scheduled_at!).getTime() <= now.getTime();
+
+                  return (
+                    <Pressable
+                      key={task.id}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: isDone, disabled: busy || locked || task.status === 'skipped' }}
+                      disabled={busy || locked || task.status === 'skipped'}
+                      onPress={() => onToggleTask(task)}
+                      style={({ pressed }) => [
+                        styles.taskRow,
+                        isDone && styles.taskRowDone,
+                        locked && styles.taskRowLocked,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <View style={[styles.checkCircle, isDone && styles.checkCircleDone]}>
+                        {isDone && <Text style={styles.checkMark}>✓</Text>}
+                      </View>
+                      <View style={styles.taskInfo}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.taskTitle, isDone && styles.taskTitleDone]}
+                        >
+                          {task.title}
+                        </Text>
+                        <View style={styles.metaRow}>
+                          {isOverdue && <Text style={styles.urgentTag}>Due</Text>}
+                          {task.important && <Text style={styles.urgentTag}>Urgent</Text>}
+                          {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}
+                          {locked && <Text style={styles.lockedTag}>Locked</Text>}
+                          {isDone && (
+                            <Text style={styles.rewardText}>
+                              +{task.xp_awarded} XP · +{task.coins_awarded}c
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenAgenda}
+              style={({ pressed }) => [styles.agendaLink, pressed && styles.pressed]}
+            >
+              <Text style={styles.agendaLinkText}>
+                See all in Agenda ({totalCount}) →
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Right-side vertical menu rail */}
+        <View style={styles.rightRail}>
+          {RIGHT_MENU_ITEMS.map((item) => (
+            <Pressable
+              key={item.id}
+              accessibilityLabel={item.active ? item.label : `${item.label} (coming soon)`}
+              accessibilityRole="button"
+              disabled={!item.active}
+              onPress={item.active ? onOpenAgenda : undefined}
+              style={({ pressed }) => [
+                styles.railItem,
+                item.active ? styles.railItemActive : styles.railItemDisabled,
+                pressed && item.active && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.railIcon, !item.active && styles.railTextMuted]}>
+                {item.icon}
+              </Text>
+              <Text
+                numberOfLines={2}
+                style={[styles.railLabel, !item.active && styles.railTextMuted]}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      {/* Bottom-left X Companion (icon + bubbles above it) */}
+      <XCompanion
+        bubbles={bubbles}
+        onPoke={onPokeX}
+        onDismissBubbles={onDismissBubbles}
+      />
+
+      {/* Bottom Row: Achievements, Cards, Help (placeholders) + Large Add-task button */}
+      <View style={styles.bottomBar}>
+        <View style={styles.bottomPlaceholders}>
+          {BOTTOM_PLACEHOLDERS.map((item) => (
+            <View
+              key={item.id}
+              accessibilityLabel={`${item.label} (placeholder)`}
+              style={styles.bottomItem}
+            >
+              <Text style={styles.bottomIcon}>{item.icon}</Text>
+              <Text style={styles.bottomLabel}>{item.label}</Text>
+            </View>
+          ))}
+        </View>
+
+        <Pressable
+          accessibilityLabel="Add task"
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={onOpenAddTask}
+          style={({ pressed }) => [
+            styles.addButton,
+            busy && styles.disabled,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text style={styles.addButtonPlus}>+</Text>
+          <Text style={styles.addButtonLabel}>Task</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: theme.spacing.md,
+    paddingTop: theme.spacing.lg,
+    paddingBottom: theme.spacing.sm,
+    gap: theme.spacing.sm,
+  },
+  identityBlock: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+  },
+  levelBadge: {
+    backgroundColor: theme.colors.primary,
+    borderRadius: theme.radii.md,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.xs,
+    minWidth: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelBadgeText: {
+    color: theme.colors.textInverse,
+    fontSize: theme.typography.size.md,
+    fontWeight: theme.typography.weight.bold,
+  },
+  nameColumn: {
+    flex: 1,
+    gap: theme.spacing.xxs,
+  },
+  userName: {
+    color: theme.colors.textPrimary,
+    fontSize: theme.typography.size.lg,
+    fontWeight: theme.typography.weight.bold,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+  },
+  xpPill: {
+    backgroundColor: theme.colors.xpBg,
+    borderRadius: theme.radii.pill,
+    paddingHorizontal: theme.spacing.xs,
+    paddingVertical: 2,
+  },
+  xpPillText: {
+    color: theme.colors.xpText,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.bold,
+  },
+  coinPill: {
+    backgroundColor: theme.colors.coinBg,
+    borderRadius: theme.radii.pill,
+    paddingHorizontal: theme.spacing.xs,
+    paddingVertical: 2,
+  },
+  coinPillText: {
+    color: theme.colors.coinText,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.bold,
+  },
+  signOutBtn: {
+    paddingHorizontal: theme.spacing.xs,
+    paddingVertical: theme.spacing.xxs,
+  },
+  signOutText: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.semibold,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: theme.spacing.md,
+    marginBottom: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.sm,
+    paddingVertical: theme.spacing.xs,
+    backgroundColor: theme.colors.errorBg,
+    borderColor: theme.colors.errorBorder,
+    borderWidth: 1,
+    borderRadius: theme.radii.sm,
+    gap: theme.spacing.xs,
+  },
+  errorText: {
+    flex: 1,
+    color: theme.colors.errorText,
+    fontSize: theme.typography.size.sm,
+  },
+  errorDismiss: {
+    padding: theme.spacing.xxs,
+  },
+  errorDismissText: {
+    color: theme.colors.errorText,
+    fontSize: theme.typography.size.sm,
+    fontWeight: theme.typography.weight.bold,
+  },
+  mainBody: {
+    flex: 1,
+    flexDirection: 'row',
+    paddingHorizontal: theme.spacing.md,
+    paddingBottom: theme.layout.xAvatarSize + theme.spacing.lg,
+    gap: theme.spacing.sm,
+  },
+  centerColumn: {
+    flex: 1,
+    justifyContent: 'flex-start',
+  },
+  taskCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radii.lg,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    padding: theme.spacing.md,
+    gap: theme.spacing.sm,
+    maxHeight: '100%',
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  cardTitle: {
+    color: theme.colors.textPrimary,
+    fontSize: theme.typography.size.base,
+    fontWeight: theme.typography.weight.bold,
+  },
+  refreshBtn: {
+    paddingHorizontal: theme.spacing.xs,
+    paddingVertical: theme.spacing.xxs,
+  },
+  refreshText: {
+    color: theme.colors.primary,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.semibold,
+  },
+  stateBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: theme.spacing.xl,
+    gap: theme.spacing.xs,
+  },
+  emptyTitle: {
+    color: theme.colors.textPrimary,
+    fontSize: theme.typography.size.md,
+    fontWeight: theme.typography.weight.semibold,
+  },
+  stateText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.typography.size.sm,
+    textAlign: 'center',
+  },
+  taskList: {
+    gap: theme.spacing.xs,
+  },
+  taskRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: theme.spacing.sm,
+    paddingVertical: theme.spacing.sm,
+    paddingHorizontal: theme.spacing.sm,
+    borderRadius: theme.radii.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+    backgroundColor: theme.colors.surfaceMuted,
+  },
+  taskRowDone: {
+    backgroundColor: theme.colors.doneBg,
+  },
+  taskRowLocked: {
+    backgroundColor: theme.colors.lockedBg,
+    borderColor: theme.colors.errorBorder,
+  },
+  checkCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: theme.radii.pill,
+    borderWidth: 2,
+    borderColor: theme.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.surface,
+  },
+  checkCircleDone: {
+    backgroundColor: theme.colors.primary,
+  },
+  checkMark: {
+    color: theme.colors.textInverse,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.bold,
+  },
+  taskInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  taskTitle: {
+    color: theme.colors.textPrimary,
+    fontSize: theme.typography.size.md,
+    fontWeight: theme.typography.weight.semibold,
+  },
+  taskTitleDone: {
+    color: theme.colors.doneText,
+    textDecorationLine: 'line-through',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: theme.spacing.xs,
+  },
+  urgentTag: {
+    backgroundColor: theme.colors.urgentBg,
+    color: theme.colors.urgentText,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.bold,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  lockedTag: {
+    color: theme.colors.lockedText,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.bold,
+  },
+  metaText: {
+    color: theme.colors.textMuted,
+    fontSize: theme.typography.size.xs,
+  },
+  rewardText: {
+    color: theme.colors.xpText,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.semibold,
+  },
+  agendaLink: {
+    paddingTop: theme.spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.borderSubtle,
+    alignItems: 'center',
+  },
+  agendaLinkText: {
+    color: theme.colors.primary,
+    fontSize: theme.typography.size.sm,
+    fontWeight: theme.typography.weight.bold,
+  },
+  rightRail: {
+    width: theme.layout.rightRailWidth,
+    gap: theme.spacing.xs,
+    alignItems: 'stretch',
+  },
+  railItem: {
+    borderRadius: theme.radii.md,
+    borderWidth: 1,
+    paddingVertical: theme.spacing.xs,
+    paddingHorizontal: theme.spacing.xxs,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  railItemActive: {
+    backgroundColor: theme.colors.surface,
+    borderColor: theme.colors.borderAccent,
+  },
+  railItemDisabled: {
+    backgroundColor: theme.colors.surfaceDisabled,
+    borderColor: theme.colors.borderSubtle,
+    opacity: 0.65,
+  },
+  railIcon: {
+    color: theme.colors.primary,
+    fontSize: theme.typography.size.base,
+    fontWeight: theme.typography.weight.bold,
+  },
+  railLabel: {
+    color: theme.colors.textPrimary,
+    fontSize: 10,
+    fontWeight: theme.typography.weight.semibold,
+    textAlign: 'center',
+  },
+  railTextMuted: {
+    color: theme.colors.textMuted,
+  },
+  bottomBar: {
+    height: theme.layout.bottomBarHeight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.border,
+    gap: theme.spacing.sm,
+  },
+  bottomPlaceholders: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+  },
+  bottomItem: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    opacity: 0.5,
+    gap: 2,
+  },
+  bottomIcon: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.typography.size.base,
+  },
+  bottomLabel: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.typography.size.xs,
+    fontWeight: theme.typography.weight.medium,
+  },
+  addButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 46,
+    paddingHorizontal: theme.spacing.lg,
+    borderRadius: theme.radii.pill,
+    backgroundColor: theme.colors.primary,
+    gap: theme.spacing.xs,
+  },
+  addButtonPlus: {
+    color: theme.colors.textInverse,
+    fontSize: theme.typography.size.xl,
+    fontWeight: theme.typography.weight.bold,
+    lineHeight: 22,
+  },
+  addButtonLabel: {
+    color: theme.colors.textInverse,
+    fontSize: theme.typography.size.md,
+    fontWeight: theme.typography.weight.bold,
+  },
+  disabled: { opacity: 0.45 },
+  pressed: { opacity: 0.8 },
+});

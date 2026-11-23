@@ -67,6 +67,7 @@ Migrations are stored only in `supabase/migrations/` and use Supabase's 14-digit
 - Task `effort` is self-declared and instant create-and-complete is currently unrestricted.
 - `ensure_occurrences` accepts far-future dates (future-dated completions are blocked by the M2 hardening trigger, but occurrence rows can still be pre-created).
 - Task titles have no length limit.
+- In Milestone 5, `rule_history`, cooldowns, daily caps, and the teasing-fatigue tier live in memory and reset on reload; they get persisted (`nag_log`) in Milestone 8.
 
 ## Version baseline
 

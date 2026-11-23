@@ -42,9 +42,12 @@ type UserState = {
   coins: number;
 };
 
+type GenderOption = 'male' | 'female' | 'unset';
+
 type DeveloperHomeProps = {
   session: Session;
   onSignOut: () => void;
+  onBackHome?: () => void;
 };
 
 function localDateForTimezone(timezone: string): string {
@@ -71,10 +74,11 @@ function formatError(error: unknown, fallback = 'Something went wrong.'): string
   return fallback;
 }
 
-export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps) {
+export default function DeveloperHome({ session, onSignOut, onBackHome }: DeveloperHomeProps) {
   const [occurrences, setOccurrences] = useState<DeveloperOccurrence[]>([]);
   const [userState, setUserState] = useState<UserState | null>(null);
   const [timezone, setTimezone] = useState('UTC');
+  const [gender, setGender] = useState<GenderOption>('unset');
   const [taskTitle, setTaskTitle] = useState('');
   const [scheduleTime, setScheduleTime] = useState('');
   const [effort, setEffort] = useState('2');
@@ -97,7 +101,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
     try {
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
-        .select('timezone')
+        .select('timezone, gender')
         .eq('user_id', session.user.id)
         .single();
 
@@ -105,6 +109,8 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
         setMessage(profileError.message);
         return;
       }
+
+      setGender((profile.gender as GenderOption) || 'unset');
 
       let activeTimezone = profile.timezone || 'UTC';
       if (activeTimezone === 'UTC') {
@@ -209,8 +215,33 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
 
   useEffect(() => {
     void refreshDashboard();
-    void logEvent('screen_viewed', { screen: 'home' }, 'home');
   }, [session.user.id]);
+
+  async function updateGender(nextGender: GenderOption) {
+    if (!supabase) {
+      setMessage('Supabase client is not configured.');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ gender: nextGender })
+        .eq('user_id', session.user.id);
+
+      if (error) {
+        setMessage(error.message);
+      } else {
+        setGender(nextGender);
+        setMessage(`Profile gender set to ${nextGender}.`);
+      }
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to update gender.'));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleSignOut() {
     setMessage('');
@@ -414,9 +445,16 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
           <Text style={styles.title}>Today</Text>
           <Text style={styles.body}>{today} · {timezone}</Text>
         </View>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={handleSignOut} style={styles.secondaryButton}>
-          <Text style={styles.secondaryButtonText}>Sign out</Text>
-        </Pressable>
+        <View style={styles.controlRow}>
+          {onBackHome && (
+            <Pressable accessibilityRole="button" disabled={busy} onPress={onBackHome} style={styles.secondaryButton}>
+              <Text style={styles.secondaryButtonText}>← Home</Text>
+            </Pressable>
+          )}
+          <Pressable accessibilityRole="button" disabled={busy} onPress={handleSignOut} style={styles.secondaryButton}>
+            <Text style={styles.secondaryButtonText}>Sign out</Text>
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.stats}>
@@ -534,6 +572,16 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
             </View>
           ))
         )}
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Profile Gender (X Title)</Text>
+        <Text style={styles.body}>Controls whether X addresses you as Mr, Miss, or no title.</Text>
+        <View style={styles.segment}>
+          <ModeButton selected={gender === 'male'} title="Male (Mr)" onPress={() => void updateGender('male')} />
+          <ModeButton selected={gender === 'female'} title="Female (Miss)" onPress={() => void updateGender('female')} />
+          <ModeButton selected={gender === 'unset'} title="Unset" onPress={() => void updateGender('unset')} />
+        </View>
       </View>
 
       <View style={styles.section}>

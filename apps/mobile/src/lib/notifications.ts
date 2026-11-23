@@ -27,6 +27,8 @@ export function isAppForeground(): boolean {
  * message bubble speaks instead (G11).
  */
 export async function initNotifications() {
+  if (Platform.OS === 'web') return;
+
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowAlert: !isForeground,
@@ -54,6 +56,8 @@ export async function initNotifications() {
  * Supports Android 13+ (POST_NOTIFICATIONS) runtime permission prompt.
  */
 export async function requestNotificationPermissions(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+
   const existing = await Notifications.getPermissionsAsync();
   if (existing.granted || (existing.ios && existing.ios.status === Notifications.IosAuthorizationStatus.PROVISIONAL)) {
     return true;
@@ -91,6 +95,8 @@ export async function scheduleTaskReminders(
  * Cancels all scheduled reminder beats for a given task ID.
  */
 export async function cancelTaskReminders(taskId: string) {
+  if (Platform.OS === 'web') return;
+
   const beatIds = [
     `task_${taskId}_beat1`,
     `task_${taskId}_beat2`,
@@ -115,6 +121,8 @@ export async function syncAllTaskReminders(
   userState: UserState,
   now: Date = new Date()
 ) {
+  if (Platform.OS === 'web') return;
+
   try {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     const existingIds = scheduled.map((s) => s.identifier).filter(Boolean);
