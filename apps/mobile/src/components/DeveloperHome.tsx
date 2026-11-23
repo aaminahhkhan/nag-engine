@@ -34,7 +34,7 @@ type TaskRow = {
   schedule_time?: string | null;
 };
 
-type DeveloperOccurrence = OccurrenceRow & TaskRow;
+type DeveloperOccurrence = OccurrenceRow & Omit<TaskRow, 'id'>;
 
 type UserState = {
   xp_total: number;
@@ -152,7 +152,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
     setOccurrences(
       occurrenceRows.flatMap((occurrence) => {
         const task = tasksById.get(occurrence.task_id);
-        return task ? [{ ...occurrence, ...task }] : [];
+        return task ? [{ ...task, ...occurrence }] : [];
       }),
     );
 
