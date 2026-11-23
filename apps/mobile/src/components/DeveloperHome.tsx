@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
+import type { TaskDueDebugStatus } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { logEvent } from '../lib/events';
 import { cancelTaskReminders, syncAllTaskReminders } from '../lib/notifications';
@@ -48,6 +49,7 @@ type DeveloperHomeProps = {
   session: Session;
   onSignOut: () => void;
   onBackHome?: () => void;
+  taskDueDebug?: TaskDueDebugStatus[];
 };
 
 function localDateForTimezone(timezone: string): string {
@@ -74,7 +76,12 @@ function formatError(error: unknown, fallback = 'Something went wrong.'): string
   return fallback;
 }
 
-export default function DeveloperHome({ session, onSignOut, onBackHome }: DeveloperHomeProps) {
+export default function DeveloperHome({
+  session,
+  onSignOut,
+  onBackHome,
+  taskDueDebug = [],
+}: DeveloperHomeProps) {
   const [occurrences, setOccurrences] = useState<DeveloperOccurrence[]>([]);
   const [userState, setUserState] = useState<UserState | null>(null);
   const [timezone, setTimezone] = useState('UTC');
@@ -585,6 +592,32 @@ export default function DeveloperHome({ session, onSignOut, onBackHome }: Develo
       </View>
 
       <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Task-Due Debug (Today)</Text>
+        {taskDueDebug.length === 0 ? (
+          <Text style={styles.body}>No scheduled tasks with a time today.</Text>
+        ) : (
+          taskDueDebug.map((item) => (
+            <View key={item.taskId} style={styles.debugCard}>
+              <Text style={styles.taskTitle}>{item.title} ({item.status})</Text>
+              <Text style={styles.meta}>
+                Scheduled: {item.scheduledTime ? item.scheduledTime.slice(0, 5) : new Date(item.scheduledAt).toLocaleTimeString()}
+              </Text>
+              <Text style={styles.meta}>
+                Fired beats: {item.firedBeats.length > 0 ? item.firedBeats.join(', ') : 'None'}
+              </Text>
+              <Text style={styles.meta}>
+                Next beat: {item.nextBeatLabel}
+                {item.nextBeatAt ? ` at ${new Date(item.nextBeatAt).toLocaleTimeString()}` : ''}
+              </Text>
+              <Text style={styles.meta}>
+                Suppressed: {item.suppressedReason ?? 'No (eligible)'}
+              </Text>
+            </View>
+          ))
+        )}
+      </View>
+
+      <View style={styles.section}>
         <Text style={styles.sectionTitle}>X Companion (Dev)</Text>
         <Text style={styles.body}>Tap below to test X interaction events.</Text>
         <Pressable
@@ -699,6 +732,7 @@ const styles = StyleSheet.create({
   dangerButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#ad3f32', borderRadius: 6, paddingHorizontal: 14 },
   dangerButtonText: { color: '#9b3028', fontSize: 14, fontWeight: '700' },
   confirmBox: { gap: 12, padding: 14, borderWidth: 1, borderColor: '#ad3f32', borderRadius: 6, backgroundColor: '#fff' },
+  debugCard: { gap: 4, padding: 12, borderWidth: 1, borderColor: '#c9d2cb', borderRadius: 6, backgroundColor: '#fff' },
   confirmText: { color: '#60251f', fontSize: 14, lineHeight: 20 },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.8 },

@@ -83,6 +83,7 @@ function SignedInShell({
         <DeveloperHome
           session={session}
           onSignOut={onSignOut}
+          taskDueDebug={data.taskDueDebug}
           onBackHome={() => {
             setRoute('home');
             void data.refreshData({ silent: true });
