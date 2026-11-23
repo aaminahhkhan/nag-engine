@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { getTimeOfDayBand, theme } from '../theme/theme';
 
 type PhoneFrameProps = {
@@ -8,11 +8,13 @@ type PhoneFrameProps = {
 };
 
 /**
- * Phone-first portrait shell (~360-390 x 800).
- * On web, centers a phone-width column over a dark backdrop.
+ * Phone-first portrait shell (~390 x up to 800).
+ * On web, fits the available viewport height (capped at 800px) so the bottom bar,
+ * Add-task button, and X companion stay pinned without zooming or page scrolling.
  * On native mobile, fills the viewport.
  */
 export default function PhoneFrame({ children, hour }: PhoneFrameProps) {
+  const { height: windowHeight } = useWindowDimensions();
   const activeHour = hour ?? new Date().getHours();
   const sceneBg = theme.colors.sceneByTime[getTimeOfDayBand(activeHour)];
 
@@ -20,9 +22,22 @@ export default function PhoneFrame({ children, hour }: PhoneFrameProps) {
     return <View style={[styles.nativeContainer, { backgroundColor: sceneBg }]}>{children}</View>;
   }
 
+  const verticalPad = windowHeight > theme.layout.phoneMaxHeight + 24 ? theme.spacing.md : theme.spacing.xs;
+  const frameHeight = Math.max(
+    360,
+    Math.min(windowHeight - verticalPad * 2, theme.layout.phoneMaxHeight)
+  );
+
   return (
-    <View style={styles.webOuter}>
-      <View style={[styles.webPhoneColumn, { backgroundColor: sceneBg }]}>{children}</View>
+    <View style={[styles.webOuter, { height: windowHeight, paddingVertical: verticalPad }]}>
+      <View
+        style={[
+          styles.webPhoneColumn,
+          { backgroundColor: sceneBg, height: frameHeight },
+        ]}
+      >
+        {children}
+      </View>
     </View>
   );
 }
@@ -33,21 +48,17 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   webOuter: {
-    flex: 1,
-    minHeight: '100%',
     width: '100%',
     backgroundColor: theme.colors.webBackdrop,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: theme.spacing.md,
     paddingHorizontal: theme.spacing.xs,
+    overflow: 'hidden',
   },
   webPhoneColumn: {
     width: '100%',
     maxWidth: theme.layout.phoneWidth,
-    minHeight: theme.layout.phoneMinHeight,
     maxHeight: theme.layout.phoneMaxHeight,
-    flex: 1,
     borderRadius: theme.radii.xl,
     borderWidth: 1,
     borderColor: theme.colors.border,

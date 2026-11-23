@@ -128,8 +128,8 @@ export default function AgendaScreen({
                 >
                   <Pressable
                     accessibilityRole="checkbox"
-                    accessibilityState={{ checked: isDone, disabled: busy || locked || task.status === 'skipped' }}
-                    disabled={busy || locked || task.status === 'skipped'}
+                    accessibilityState={{ checked: isDone, disabled: busy || task.status === 'skipped' }}
+                    disabled={busy || task.status === 'skipped'}
                     onPress={() => onToggleTask(task)}
                     style={styles.taskMainPress}
                   >
@@ -204,14 +204,16 @@ export default function AgendaScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    minHeight: 0,
+    overflow: 'hidden',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: theme.spacing.md,
-    paddingTop: theme.spacing.lg,
-    paddingBottom: theme.spacing.sm,
+    paddingTop: theme.spacing.md,
+    paddingBottom: theme.spacing.xs,
   },
   backBtn: {
     paddingVertical: theme.spacing.xs,
@@ -293,6 +295,7 @@ const styles = StyleSheet.create({
   },
   listContainer: {
     flex: 1,
+    minHeight: 0,
     paddingHorizontal: theme.spacing.md,
   },
   listContent: {

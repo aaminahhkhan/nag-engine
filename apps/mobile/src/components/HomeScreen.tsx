@@ -158,8 +158,8 @@ export default function HomeScreen({
                     <Pressable
                       key={task.id}
                       accessibilityRole="checkbox"
-                      accessibilityState={{ checked: isDone, disabled: busy || locked || task.status === 'skipped' }}
-                      disabled={busy || locked || task.status === 'skipped'}
+                      accessibilityState={{ checked: isDone, disabled: busy || task.status === 'skipped' }}
+                      disabled={busy || task.status === 'skipped'}
                       onPress={() => onToggleTask(task)}
                       style={({ pressed }) => [
                         styles.taskRow,
@@ -209,7 +209,11 @@ export default function HomeScreen({
         </View>
 
         {/* Right-side vertical menu rail */}
-        <View style={styles.rightRail}>
+        <ScrollView
+          contentContainerStyle={styles.rightRailContent}
+          showsVerticalScrollIndicator={false}
+          style={styles.rightRail}
+        >
           {RIGHT_MENU_ITEMS.map((item) => (
             <Pressable
               key={item.id}
@@ -234,7 +238,7 @@ export default function HomeScreen({
               </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       </View>
 
       {/* Bottom-left X Companion (icon + bubbles above it) */}
@@ -281,15 +285,17 @@ export default function HomeScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    minHeight: 0,
     justifyContent: 'space-between',
+    overflow: 'hidden',
   },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: theme.spacing.md,
-    paddingTop: theme.spacing.lg,
-    paddingBottom: theme.spacing.sm,
+    paddingTop: theme.spacing.md,
+    paddingBottom: theme.spacing.xs,
     gap: theme.spacing.sm,
   },
   identityBlock: {
@@ -386,16 +392,20 @@ const styles = StyleSheet.create({
   },
   mainBody: {
     flex: 1,
+    minHeight: 0,
     flexDirection: 'row',
     paddingHorizontal: theme.spacing.md,
-    paddingBottom: theme.layout.xAvatarSize + theme.spacing.lg,
+    paddingBottom: theme.layout.xAvatarSize + theme.spacing.md,
     gap: theme.spacing.sm,
   },
   centerColumn: {
     flex: 1,
+    minHeight: 0,
     justifyContent: 'flex-start',
   },
   taskCard: {
+    flexShrink: 1,
+    minHeight: 0,
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radii.lg,
     borderWidth: 1,
@@ -534,6 +544,10 @@ const styles = StyleSheet.create({
   },
   rightRail: {
     width: theme.layout.rightRailWidth,
+    flexGrow: 0,
+    minHeight: 0,
+  },
+  rightRailContent: {
     gap: theme.spacing.xs,
     alignItems: 'stretch',
   },

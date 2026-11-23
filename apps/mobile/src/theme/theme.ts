@@ -114,11 +114,10 @@ export const theme = {
 
   layout: {
     phoneWidth: 390,
-    phoneMinHeight: 800,
-    phoneMaxHeight: 860,
-    xAvatarSize: 56,
-    addButtonSize: 56,
+    phoneMaxHeight: 800,
+    xAvatarSize: 52,
+    addButtonSize: 52,
     rightRailWidth: 64,
-    bottomBarHeight: 68,
+    bottomBarHeight: 64,
   },
 } as const;

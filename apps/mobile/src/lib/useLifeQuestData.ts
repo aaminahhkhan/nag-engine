@@ -6,7 +6,9 @@ import {
   buildBeatSchedule,
   type HomeTaskItem,
   type Nag,
+  shouldPreemptInFlightNag,
   type TaskContext,
+  type TaskDueDebugStatus,
   type UserState as EngineUserState,
   XSessionController,
 } from '@foundation/core';
@@ -147,6 +149,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
   const controllerRef = useRef<XSessionController>(new XSessionController());
   const beatTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const pendingBeatsCountRef = useRef(0);
+  const activeRuleIdRef = useRef<string | null>(null);
   const latestRef = useRef({
     profile: null as ProfileData | null,
     userState: null as UserStateData | null,
@@ -166,6 +170,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       clearTimeout(timer);
     }
     beatTimersRef.current = [];
+    pendingBeatsCountRef.current = 0;
   }, []);
 
   useEffect(() => {
@@ -176,7 +181,14 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     (nag: Nag | null, screen: string) => {
       if (!nag || nag.beats.length === 0) return;
 
+      // Never let a lower-priority nag (e.g. poke) cancel an in-flight higher-priority
+      // multi-beat nag (e.g. B1_task_due_unmarked waiting for Beat 3).
+      if (!shouldPreemptInFlightNag(activeRuleIdRef.current, nag.rule_id, pendingBeatsCountRef.current > 0)) {
+        return;
+      }
+
       clearBeatTimers();
+      activeRuleIdRef.current = nag.rule_id;
       setActiveRuleId(nag.rule_id);
       setBubbles([]);
 
@@ -192,7 +204,9 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             { id: `${nagNonce}-${beat.index}`, text: beat.text, ruleId: nag.rule_id },
           ]);
         } else {
+          pendingBeatsCountRef.current += 1;
           const timer = setTimeout(() => {
+            pendingBeatsCountRef.current = Math.max(0, pendingBeatsCountRef.current - 1);
             setBubbles((prev) => [
               ...prev,
               { id: `${nagNonce}-${beat.index}`, text: beat.text, ruleId: nag.rule_id },
@@ -479,7 +493,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         const updatedTasks = latestRef.current.occurrences.map((item) =>
           item.id === occurrence.id ? { ...item, status: nextStatus } : item
         );
-        const { nag } = controllerRef.current.recordTaskToggle({
+        const { nag, requiresUnmark } = controllerRef.current.recordTaskToggle({
           taskId: occurrence.task_id,
           occurrenceId: occurrence.id,
           taskTitle: occurrence.title,
@@ -489,6 +503,19 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           state: toEngineState(latestRef.current.profile, latestRef.current.userState),
           tasks: toTaskContexts(updatedTasks),
         });
+
+        // If 6-flip lock fired while the task was marked done, immediately uncomplete it
+        // so XP and Coins reverse exactly and the task ends up UNMARKED and locked.
+        if (requiresUnmark) {
+          const { error: revertError } = await supabase.rpc('uncomplete_occurrence', {
+            p_occurrence_id: occurrence.id,
+            p_client_event_id: Crypto.randomUUID(),
+          });
+          if (revertError) {
+            setError(`Flip lock triggered, but undo failed: ${revertError.message}`);
+          }
+        }
+
         if (nag) {
           presentNag(nag, latestRef.current.screen);
         }
@@ -595,6 +622,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     if (activeRuleId) {
       void logEvent('nag_dismissed', { rule_id: activeRuleId }, latestRef.current.screen);
     }
+    activeRuleIdRef.current = null;
     setActiveRuleId(null);
     setBubbles([]);
   }, [activeRuleId, clearBeatTimers]);
@@ -602,6 +630,15 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const isTaskLocked = useCallback((taskId: string) => {
     return controllerRef.current.isTaskLocked(taskId, new Date());
   }, []);
+
+  const taskDueDebug: TaskDueDebugStatus[] = controllerRef.current.inspectTaskDueStatuses({
+    now: nowTick,
+    screen: currentScreen,
+    state: toEngineState(profile, userState),
+    tasks: toTaskContexts(occurrences),
+    activeNagRuleId: activeRuleId,
+    hasPendingBeats: pendingBeatsCountRef.current > 0,
+  });
 
   const displayName =
     profile?.display_name?.trim() ||
@@ -628,5 +665,6 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     createTask,
     deleteTask,
     isTaskLocked,
+    taskDueDebug,
   };
 }
