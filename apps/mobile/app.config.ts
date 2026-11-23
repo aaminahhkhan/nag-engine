@@ -14,7 +14,20 @@ const config: ExpoConfig = {
   },
   android: {
     package: 'com.example.placeholder',
+    permissions: [
+      'RECEIVE_BOOT_COMPLETED',
+      'SCHEDULE_EXACT_ALARM',
+      'POST_NOTIFICATIONS'
+    ]
   },
+  plugins: [
+    [
+      'expo-notifications',
+      {
+        color: '#ffffff'
+      }
+    ]
+  ],
   web: {
     bundler: 'metro',
     output: 'single',

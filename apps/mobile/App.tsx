@@ -14,6 +14,7 @@ import {
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
+import { initNotifications, requestNotificationPermissions, setAppForeground } from './src/lib/notifications';
 import DeveloperHome from './src/components/DeveloperHome';
 
 type AuthMode = 'sign-in' | 'sign-up';
@@ -28,15 +29,21 @@ export default function App() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    // 1. Log app opened on startup
+    // 1. Initialize notifications & request permission (Android 13+ support)
+    void initNotifications();
+    void requestNotificationPermissions();
+
+    // 2. Log app opened on startup
     void logEvent('app_opened', { platform: Platform.OS }, 'app');
 
-    // 2. Track app foreground/background lifecycle
+    // 3. Track app foreground/background lifecycle
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
+        setAppForeground(true);
         void logEvent('app_opened', { resumed: true }, 'app');
         void flushEventQueue();
       } else if (nextState === 'background' || nextState === 'inactive') {
+        setAppForeground(false);
         void logEvent('app_closed', {}, 'app');
       }
     });

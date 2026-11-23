@@ -1,0 +1,165 @@
+import linesData from '../content/lines.sus.json';
+import { interpolateText, isQuietHours } from '../rules/engine';
+import { TaskContext, UserState } from '../rules/types';
+
+export interface ScheduledNotificationItem {
+  id: string; // e.g. `task_${task.id}_beat1`
+  taskId: string;
+  beatNumber: 1 | 2 | 3;
+  triggerTime: Date;
+  title: string;
+  body: string;
+  data: {
+    taskId: string;
+    beatNumber: number;
+    ruleId: string;
+  };
+}
+
+export interface SchedulerOptions {
+  linePools?: Record<string, string[]>;
+  randomFn?: () => number;
+}
+
+export function computeTaskNotificationSchedule(
+  task: TaskContext & { archived_at?: string | null },
+  state: UserState,
+  now: Date,
+  options?: SchedulerOptions
+): ScheduledNotificationItem[] {
+  // If nags are disabled or task is not active, nothing to schedule
+  if (state.nags_enabled === false) return [];
+  if (task.status === 'done' || task.status === 'skipped' || task.archived_at) {
+    return [];
+  }
+  if (!task.scheduled_at) return [];
+
+  const scheduledTime = new Date(task.scheduled_at);
+  if (isNaN(scheduledTime.getTime())) return [];
+
+  const pools = options?.linePools || (linesData as any).pools || {};
+  const randomFn = options?.randomFn || (() => 0); // default deterministic for stability
+
+  let title = '';
+  if (state.gender === 'male') title = 'Mr';
+  else if (state.gender === 'female') title = 'Miss';
+
+  const interpData = {
+    task: task.title,
+    title
+  };
+
+  const getLine = (poolKey: string, fallback: string): string => {
+    const list = pools[poolKey];
+    if (!list || list.length === 0) return fallback;
+    const idx = Math.floor(randomFn() * list.length);
+    return interpolateText(list[idx], interpData);
+  };
+
+  const notifications: ScheduledNotificationItem[] = [];
+
+  // Beat 1: Exactly at task scheduled time
+  const beat1Time = scheduledTime;
+  if (beat1Time > now && !isQuietHours(beat1Time, state.quiet_hours)) {
+    const text = getLine('B1_beat_1', 'have you done {task} now?');
+    notifications.push({
+      id: `task_${task.id}_beat1`,
+      taskId: task.id,
+      beatNumber: 1,
+      triggerTime: beat1Time,
+      title: 'LifeQuest',
+      body: text,
+      data: {
+        taskId: task.id,
+        beatNumber: 1,
+        ruleId: 'B1_task_due_at_time'
+      }
+    });
+  }
+
+  // Beat 2: 5 minutes later (300,000 ms)
+  const beat2Time = new Date(scheduledTime.getTime() + 300_000);
+  if (beat2Time > now && !isQuietHours(beat2Time, state.quiet_hours)) {
+    const text = getLine('B1_beat_2', 'i guess you’re slacking off.');
+    notifications.push({
+      id: `task_${task.id}_beat2`,
+      taskId: task.id,
+      beatNumber: 2,
+      triggerTime: beat2Time,
+      title: 'LifeQuest',
+      body: text,
+      data: {
+        taskId: task.id,
+        beatNumber: 2,
+        ruleId: 'B1_task_due_unmarked'
+      }
+    });
+  }
+
+  // Beat 3: 4 seconds after Beat 2 (304,000 ms after scheduled time)
+  const beat3Time = new Date(scheduledTime.getTime() + 304_000);
+  if (beat3Time > now && !isQuietHours(beat3Time, state.quiet_hours)) {
+    const text = getLine('B1_beat_3', 'if you’re done with {task}, mark it.');
+    notifications.push({
+      id: `task_${task.id}_beat3`,
+      taskId: task.id,
+      beatNumber: 3,
+      triggerTime: beat3Time,
+      title: 'LifeQuest',
+      body: text,
+      data: {
+        taskId: task.id,
+        beatNumber: 3,
+        ruleId: 'B1_task_due_unmarked'
+      }
+    });
+  }
+
+  return notifications;
+}
+
+export function computeAllNotificationSchedules(
+  tasks: Array<TaskContext & { archived_at?: string | null }>,
+  state: UserState,
+  now: Date,
+  options?: SchedulerOptions
+): ScheduledNotificationItem[] {
+  const result: ScheduledNotificationItem[] = [];
+  for (const task of tasks) {
+    const items = computeTaskNotificationSchedule(task, state, now, options);
+    result.push(...items);
+  }
+  return result;
+}
+
+export function diffNotificationSchedules(
+  existingIds: string[],
+  desiredItems: ScheduledNotificationItem[]
+): {
+  toSchedule: ScheduledNotificationItem[];
+  toCancel: string[];
+} {
+  const desiredMap = new Map<string, ScheduledNotificationItem>();
+  for (const item of desiredItems) {
+    desiredMap.set(item.id, item);
+  }
+
+  const toSchedule: ScheduledNotificationItem[] = [];
+  const toCancel: string[] = [];
+
+  for (const existingId of existingIds) {
+    if (!desiredMap.has(existingId)) {
+      toCancel.push(existingId);
+    }
+  }
+
+  for (const item of desiredItems) {
+    // If it's already scheduled, cancel the old one and reschedule to ensure fresh timing/text
+    toSchedule.push(item);
+  }
+
+  return {
+    toSchedule,
+    toCancel
+  };
+}

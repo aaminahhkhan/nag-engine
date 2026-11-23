@@ -12,6 +12,7 @@ import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
 import { supabase } from '../lib/supabase';
 import { logEvent } from '../lib/events';
+import { cancelTaskReminders, syncAllTaskReminders } from '../lib/notifications';
 
 type TaskKind = 'routine' | 'one_off';
 
@@ -19,6 +20,7 @@ type OccurrenceRow = {
   id: string;
   task_id: string;
   occurrence_date: string;
+  scheduled_at?: string | null;
   status: 'pending' | 'done' | 'skipped';
   xp_awarded: number;
   coins_awarded: number;
@@ -29,6 +31,7 @@ type TaskRow = {
   title: string;
   effort: number;
   important: boolean;
+  schedule_time?: string | null;
 };
 
 type DeveloperOccurrence = OccurrenceRow & TaskRow;
@@ -64,6 +67,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
   const [userState, setUserState] = useState<UserState | null>(null);
   const [timezone, setTimezone] = useState('UTC');
   const [taskTitle, setTaskTitle] = useState('');
+  const [scheduleTime, setScheduleTime] = useState('');
   const [effort, setEffort] = useState('2');
   const [kind, setKind] = useState<TaskKind>('one_off');
   const [important, setImportant] = useState(false);
@@ -116,7 +120,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
 
     const { data: occurrenceData, error: occurrenceError } = await supabase
       .from('task_occurrences')
-      .select('id, task_id, occurrence_date, status, xp_awarded, coins_awarded')
+      .select('id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at')
       .eq('occurrence_date', occurrenceDate)
       .order('scheduled_at', { ascending: true, nullsFirst: false });
 
@@ -133,7 +137,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
     if (taskIds.length > 0) {
       const { data: taskData, error: taskError } = await supabase
         .from('tasks')
-        .select('id, title, effort, important')
+        .select('id, title, effort, important, schedule_time')
         .in('id', taskIds);
 
       if (taskError) {
@@ -160,6 +164,27 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
 
     if (stateError) setMessage(stateError.message);
     else setUserState(state as UserState);
+
+    // Sync local notification reminders with the device
+    const taskContextList = occurrenceRows.flatMap((occurrence) => {
+      const task = tasksById.get(occurrence.task_id);
+      return task
+        ? [
+            {
+              id: task.id,
+              title: task.title,
+              scheduled_at: occurrence.scheduled_at,
+              status: occurrence.status,
+            },
+          ]
+        : [];
+    });
+    void syncAllTaskReminders(taskContextList, {
+      trust: 20,
+      level: (state as any)?.level || 1,
+      gender: 'female',
+      nags_enabled: true,
+    });
     setLoading(false);
   }
 
@@ -195,6 +220,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
   async function deleteTask(taskId: string) {
     if (!supabase) return;
     setBusy(true);
+    void cancelTaskReminders(taskId);
     const { error } = await supabase
       .from('tasks')
       .update({ archived_at: new Date().toISOString() })
@@ -227,7 +253,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
       p_kind: kind,
       p_effort: parsedEffort,
       p_important: important,
-      p_schedule_time: null,
+      p_schedule_time: scheduleTime.trim() || null,
       p_duration_min: null,
       p_recurrence: kind === 'routine' ? { days: [1, 2, 3, 4, 5, 6, 7] } : null,
       p_occurrence_date: kind === 'one_off' ? today : null,
@@ -237,6 +263,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
     else {
       void logEvent('task_created', { title: trimmedTitle, kind, effort: parsedEffort, important }, 'home');
       setTaskTitle('');
+      setScheduleTime('');
       setEffort('2');
       setImportant(false);
       await refreshDashboard();
@@ -248,6 +275,10 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
     if (!supabase) return;
     setBusy(true);
     setMessage('');
+
+    if (occurrence.status !== 'done') {
+      void cancelTaskReminders(occurrence.task_id);
+    }
     const { error } = occurrence.status === 'done'
       ? await supabase.rpc('uncomplete_occurrence', {
           p_occurrence_id: occurrence.id,
@@ -324,6 +355,14 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
             value={effort}
           />
         </View>
+        <TextInput
+          accessibilityLabel="Schedule time (HH:MM)"
+          onChangeText={setScheduleTime}
+          placeholder="Schedule time HH:MM (e.g. 14:30, optional)"
+          placeholderTextColor="#728079"
+          style={styles.input}
+          value={scheduleTime}
+        />
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: important }}
