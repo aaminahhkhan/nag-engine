@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
+import DeveloperHome from './src/components/DeveloperHome';
 
 type AuthMode = 'sign-in' | 'sign-up';
 
@@ -89,19 +90,7 @@ export default function App() {
       <View style={styles.topRule} />
       <View style={styles.content}>
         {session ? (
-          <View style={styles.panel}>
-            <Text style={styles.eyebrow}>ACCOUNT</Text>
-            <Text style={styles.title}>You’re signed in.</Text>
-            <Text style={styles.body}>{session.user.email}</Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={signOut}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.primaryButtonText}>{busy ? 'Signing out…' : 'Sign out'}</Text>
-            </Pressable>
-          </View>
+          <DeveloperHome session={session} onSignOut={signOut} />
         ) : (
           <View style={styles.panel}>
             <Text style={styles.eyebrow}>ACCOUNT</Text>

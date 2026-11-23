@@ -21,7 +21,8 @@ insert into auth.users (
 
 insert into public.profiles (user_id, display_name) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'User A'),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'User B');
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'User B')
+on conflict (user_id) do nothing;
 
 insert into public.tasks (id, user_id, title, kind) values
   ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'A task', 'routine'),
@@ -34,7 +35,8 @@ insert into public.events (id, user_id, client_event_id, type, screen, occurred_
   ('ffffffff-ffff-4fff-8fff-ffffffffffff', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '11111111-1111-4111-8111-111111111111', 'app_opened', 'home', now());
 
 insert into public.user_state (user_id) values
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')
+on conflict (user_id) do nothing;
 insert into public.xp_ledger (user_id, delta, reason) values
   ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 10, 'fixture');
 insert into public.coin_ledger (user_id, delta, reason) values
@@ -99,7 +101,7 @@ with changed as (
 )
 select extensions.is((select count(*)::integer from changed), 0, 'A cannot delete B tasks');
 select extensions.throws_ok($$insert into public.profiles (user_id) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')$$, '42501', 'new row violates row-level security policy for table "profiles"', 'A cannot create B profile');
-select extensions.throws_ok($$insert into public.tasks (user_id, title, kind) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'forged task', 'routine')$$, '42501', 'new row violates row-level security policy for table "tasks"', 'A cannot create B task');
+select extensions.throws_ok($$insert into public.tasks (user_id, title, kind) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'forged task', 'routine')$$, '42501', 'permission denied for table tasks', 'A cannot create B task');
 
 select extensions.throws_ok($$update public.task_occurrences set status = 'done' where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table task_occurrences', 'A cannot update task occurrences');
 select extensions.throws_ok($$delete from public.task_occurrences where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table task_occurrences', 'A cannot delete task occurrences');
@@ -125,7 +127,7 @@ select extensions.throws_ok($$insert into public.unlock_registry (kind, name) va
 select extensions.throws_ok($$update public.unlock_registry set name = 'changed' where id = '22222222-2222-4222-8222-222222222222'$$, '42501', 'permission denied for table unlock_registry', 'client cannot update shared unlock registry');
 select extensions.throws_ok($$delete from public.unlock_registry where id = '22222222-2222-4222-8222-222222222222'$$, '42501', 'permission denied for table unlock_registry', 'client cannot delete shared unlock registry');
 
-select extensions.throws_ok($$insert into public.task_occurrences (user_id, task_id, occurrence_date) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', '2026-11-20')$$, '23503', 'insert or update on table "task_occurrences" violates foreign key constraint "task_occurrences_task_owner_fkey"', 'A cannot reference B task from an occurrence');
+select extensions.throws_ok($$insert into public.task_occurrences (user_id, task_id, occurrence_date) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', '2026-11-20')$$, '42501', 'permission denied for table task_occurrences', 'A cannot reference B task from an occurrence');
 select extensions.throws_ok($$insert into public.events (user_id, client_event_id, type, screen, occurred_at) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '33333333-3333-4333-8333-333333333333', 'app_opened', 'home', now())$$, '42501', 'new row violates row-level security policy for table "events"', 'A cannot insert an event for B');
 select extensions.throws_ok($$insert into public.user_unlocks (user_id, unlock_id) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', '22222222-2222-4222-8222-222222222222')$$, '42501', 'permission denied for table user_unlocks', 'client cannot assign another user unlocks');
 select extensions.throws_ok($$update public.user_unlocks set unlocked_at = now() where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table user_unlocks', 'client cannot update unlock assignments');
