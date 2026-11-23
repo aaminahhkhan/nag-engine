@@ -96,11 +96,7 @@ with changed as (
   returning 1
 )
 select extensions.is((select count(*)::integer from changed), 0, 'A cannot update B tasks');
-with changed as (
-  delete from public.tasks where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
-  returning 1
-)
-select extensions.is((select count(*)::integer from changed), 0, 'A cannot delete B tasks');
+select extensions.throws_ok($$delete from public.tasks where user_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'$$, '42501', 'permission denied for table tasks', 'A cannot delete B tasks');
 select extensions.throws_ok($$insert into public.profiles (user_id) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')$$, '42501', 'new row violates row-level security policy for table "profiles"', 'A cannot create B profile');
 select extensions.throws_ok($$insert into public.tasks (user_id, title, kind) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'forged task', 'routine')$$, '42501', 'permission denied for table tasks', 'A cannot create B task');
 
