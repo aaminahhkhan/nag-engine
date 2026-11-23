@@ -3,6 +3,7 @@ set search_path = extensions, public;
 begin;
 
 set local role postgres;
+set local statement_timeout = 0;
 
 select extensions.plan(56);
 
