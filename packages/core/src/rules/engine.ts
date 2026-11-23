@@ -46,16 +46,17 @@ export function interpolateText(
   const title = data.title || '';
   if (title) {
     text = text.replace(/\{title\}/g, title);
-  } else {
+  } else if (/\{title\}/i.test(text)) {
     text = text
+      .replace(/,\s*\{title\}\s*,/gi, ',')
       .replace(/\{title\},\s*/gi, '')
       .replace(/,\s*\{title\}/gi, '')
       .replace(/\{title\}\.\s*/gi, '')
-      .replace(/\s*\{title\}/gi, '')
-      .replace(/\{title\}/gi, '');
-    if (text.length > 0) {
-      text = text.trim();
-    }
+      .replace(/\s*\{title\}\s*/gi, ' ')
+      .replace(/\s+([.,!?])/g, '$1')
+      .replace(/^,\s*/, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
   }
 
   return text;
@@ -280,7 +281,7 @@ export class RulesEngine {
       const beatsResult: NagBeat[] = [];
       for (const beatConfig of rule.beats) {
         const poolKey = fatigueOverridePool || beatConfig.pool_key || rule.pool_id;
-        const line = this.pickLine(poolKey, pools, config, context, now, randomFn);
+        const line = this.pickLine(poolKey, pools, config, context, now, randomFn, Boolean(title));
         if (line) {
           beatsResult.push({
             text: interpolateText(line, interpData),
@@ -293,7 +294,7 @@ export class RulesEngine {
 
     // Single beat rule (e.g. pokes, toggle loop)
     const poolKey = fatigueOverridePool || signal.data?.pool_key || rule.pool_id;
-    const line = this.pickLine(poolKey, pools, config, context, now, randomFn);
+    const line = this.pickLine(poolKey, pools, config, context, now, randomFn, Boolean(title));
     if (!line) return [];
 
     return [
@@ -310,7 +311,8 @@ export class RulesEngine {
     config: RulesConfig,
     context: EngineContext | undefined,
     now: Date,
-    randomFn: () => number
+    randomFn: () => number,
+    hasTitle = true
   ): string | null {
     const rawLines = pools[poolKey];
     if (!rawLines || rawLines.length === 0) return null;
@@ -327,8 +329,16 @@ export class RulesEngine {
       }
     }
 
-    const availableLines = rawLines.filter((l) => !recentLines.has(l));
-    const poolToUse = availableLines.length > 0 ? availableLines : rawLines;
+    // When gender is unset (no title), prefer lines without {title} so phrasing stays natural (G5)
+    const candidateLines = hasTitle
+      ? rawLines
+      : (() => {
+          const withoutTitle = rawLines.filter((l) => !/\{title\}/i.test(l));
+          return withoutTitle.length > 0 ? withoutTitle : rawLines;
+        })();
+
+    const availableLines = candidateLines.filter((l) => !recentLines.has(l));
+    const poolToUse = availableLines.length > 0 ? availableLines : candidateLines;
 
     const idx = Math.floor(randomFn() * poolToUse.length);
     return poolToUse[idx];

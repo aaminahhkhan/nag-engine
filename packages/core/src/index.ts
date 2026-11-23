@@ -5,3 +5,5 @@ export * from './rules/rules';
 export * from './rules/detectors';
 export * from './rules/engine';
 export * from './notifications/scheduler';
+export * from './home/taskOrdering';
+export * from './home/xSession';
