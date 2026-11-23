@@ -7,7 +7,8 @@
   ],
   "scripts": {
     "test:core": "npm run test --workspace @foundation/core",
-    "typecheck:core": "npm run typecheck --workspace @foundation/core"
+    "typecheck:core": "npm run typecheck --workspace @foundation/core",
+    "demo:pokes": "npm run demo:pokes --workspace @foundation/core"
   },
   "devDependencies": {
     "typescript": "6.0.3",

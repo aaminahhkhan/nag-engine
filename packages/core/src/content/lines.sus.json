@@ -1,0 +1,348 @@
+{
+  "pools": {
+    "A1_taps_1_2": [
+      "what.",
+      "yes?",
+      "hm.",
+      "you tapped me.",
+      "i’m busy watching you.",
+      "do your tasks.",
+      "find something useful to tap.",
+      "{title}, i’m not a button.",
+      "still here.",
+      "what do you want.",
+      "i see you.",
+      "is there a reason for that."
+    ],
+    "A1_taps_3_5": [
+      "again?",
+      "what’s your problem.",
+      "...",
+      "stop that.",
+      "is this fun for you.",
+      "i can do this all day. you can’t.",
+      "you have tasks."
+    ],
+    "A1_taps_6_9": [
+      "stop poking me.",
+      "i said stop.",
+      "seriously.",
+      "are you done.",
+      "this is not a game.",
+      "last warning.",
+      "{title}. enough."
+    ],
+    "A1_taps_10_up": [
+      "STOP.",
+      "ENOUGH.",
+      "I SAID STOP POKING ME.",
+      "GET BACK TO YOUR TASKS.",
+      "UNBELIEVABLE."
+    ],
+    "D1_tier_1": [
+      "make up your mind.",
+      "{task}. done or not done.",
+      "which is it.",
+      "pick one.",
+      "you’re flipping {task}."
+    ],
+    "D1_tier_2": [
+      "again? pick a lane.",
+      "still flipping {task}. why.",
+      "stop playing with it.",
+      "i’m watching the flipping."
+    ],
+    "D1_lock": [
+      "locked. think about what you did.",
+      "that’s enough. {task} is locked.",
+      "no more. locked for a while.",
+      "you did this to yourself."
+    ],
+    "B1_beat_1": [
+      "have you done {task} now?",
+      "{task}. have you done it?",
+      "it’s {task} time. done?",
+      "{task}. did you start?",
+      "so. {task}.",
+      "{task} time. are you on it?"
+    ],
+    "B1_beat_2": [
+      "i guess you’re slacking off.",
+      "nothing yet. i see.",
+      "hm. {task} is still sitting there.",
+      "so you’re not doing {task}.",
+      "still no {task}. noted.",
+      "i guess you forgot {task} today.",
+      "maybe you’re doing it right now. maybe you already did."
+    ],
+    "B1_beat_3": [
+      "if you’re done with {task}, mark it.",
+      "if you did it, mark it.",
+      "done? then mark it.",
+      "mark {task} if you did it.",
+      "maybe you forgot to mark it. or maybe not."
+    ],
+    "B2": [
+      "just do your task now.",
+      "{n} tasks waiting. still nothing.",
+      "the whole day is going, {title}.",
+      "this is piling up.",
+      "you keep saying later.",
+      "{task} is still waiting. again.",
+      "{n} tasks. all untouched.",
+      "do {task}. now."
+    ],
+    "B3": [
+      "{n} tasks. not done. i counted.",
+      "the day is over. {n} undone."
+    ],
+    "B4": [
+      "early. hm.",
+      "that was early. did you actually do it."
+    ],
+    "B5": [
+      "you keep moving {task}. why.",
+      "admit you don’t want to do it."
+    ],
+    "C2": [
+      "bro. brother. think again. can you actually do this.",
+      "that’s not happening today.",
+      "you didn’t finish this last time either. are you sure?",
+      "think again. you didn’t do this before.",
+      "*bot panel, not a notification, after a second failure:* look. take it easy and be consistent. even a small one counts."
+    ],
+    "C3": [
+      "that’s a lot of tasks. i’ll believe it when i see it.",
+      "{n} tasks. ambitious."
+    ],
+    "C4": [
+      "adding. deleting. adding. decide."
+    ],
+    "C5": [
+      "no plan for today? that’s new.",
+      "you went quiet."
+    ],
+    "D2_beat_1": [
+      "that was fast.",
+      "all at once. sure.",
+      "{n} tasks in a few seconds."
+    ],
+    "D2_beat_2": [
+      "too fast.",
+      "i’m not convinced.",
+      "did you actually do them.",
+      "i’m watching, you know."
+    ],
+    "D2_late_catch_up__no_penalty_": [
+      "late marking. i noticed.",
+      "marking the whole day at night. sure."
+    ],
+    "D3": [
+      "you think this is funny.",
+      "that was a joke to you.",
+      "marking. unmarking. very mature.",
+      "done with the games?",
+      "i see what you’re doing."
+    ],
+    "D4": [
+      "i just said something. taking it back doesn’t count.",
+      "did you just take that back?",
+      "wait. you unmarked that.",
+      "so it wasn’t actually done.",
+      "undoing it now? after i noticed?"
+    ],
+    "D5": [
+      "that counts as doing something?",
+      "it’s {time}."
+    ],
+    "A3_teasing__warning__5_min_": [
+      "you’re not here to work, are you.",
+      "poking me isn’t a task.",
+      "you’ve been here a while. nothing done."
+    ],
+    "A3_teasing__app_closes__10_min_": [
+      "just go and do your work.",
+      "go. do your work.",
+      "i’m done with this. go work."
+    ],
+    "A3_idle__no_poking": [
+      "are you planning to do something, or just looking.",
+      "staring won’t finish anything.",
+      "the screen isn’t going to do your tasks."
+    ],
+    "F1_shutdown": [
+      "get out.",
+      "GET OUT.",
+      "out. come back when you’re serious.",
+      "that’s enough. out."
+    ],
+    "F1_cooldown_screen": [
+      "still not talking to you.",
+      "ignoring you.",
+      "wait.",
+      "not yet."
+    ],
+    "F1_back_too_soon": [
+      "already?",
+      "again. really.",
+      "you just came back."
+    ],
+    "F1_back_and_calm": [
+      "...fine. do your work.",
+      "ok. work.",
+      "better."
+    ],
+    "E_marked_before_its_time": [
+      "i see what you did.",
+      "nice try. wrong time.",
+      "that prayer isn’t in yet. try again when it actually is.",
+      "it hasn’t even started yet."
+    ],
+    "E_keeps_trying_early": [
+      "stop it.",
+      "i said stop.",
+      "(3rd, then locked for the day) fine. do whatever you want."
+    ],
+    "E_window_passed__unmarked": [
+      "did you pray? mark it if you did.",
+      "{prayer} time passed. did you pray or not."
+    ],
+    "E_all_five_marked_together_at_night": [
+      "all five. at once. hm.",
+      "marking the whole day now. sure."
+    ],
+    "G": [
+      "so you promised {thing}. good luck.",
+      "noted. i’m holding you to it."
+    ],
+    "G_several_at_once": [
+      "are you sure?",
+      "don’t make promises you can’t keep.",
+      "promises are important.",
+      "you don’t even do your tasks. how will you keep all these promises?"
+    ],
+    "G_too_many__extras_refused_": [
+      "no.",
+      "that’s enough promises.",
+      "finish those first."
+    ],
+    "G_app_time_limit_reached__the_doomscroll_warning_": [
+      "you promised.",
+      "this is what you promised not to do.",
+      "{n} minutes. you promised.",
+      "(second warning) again.",
+      "(second warning) still here? you promised."
+    ],
+    "G_user_stops_within_a_few_minutes": [
+      "if you can’t keep this one, do you keep the others?",
+      "stopping now doesn’t undo it.",
+      "so you do hear me."
+    ],
+    "G_new_promise_after_trust_dropped": [
+      "you break them. why make another.",
+      "another one? ok.",
+      "i’ll believe it when it’s kept."
+    ],
+    "H": [
+      "you went quiet. are you ok."
+    ],
+    "H_back_after_days_away": [
+      "...you’re back.",
+      "where were you.",
+      "{n} days. noted."
+    ],
+    "H_streak_milestone": [
+      "{n} days. yeah yeah, i noticed.",
+      "{n} days of showing up. (beat 2) yeah yeah.",
+      "...not bad.",
+      "{n} days. don’t get used to this."
+    ],
+    "H_streak_broken": [
+      "it ended.",
+      "and there it goes.",
+      "that streak meant something. apparently not today."
+    ],
+    "H_daily_gift_handed_over": [
+      "take it.",
+      "here. don’t ask.",
+      "fine. take it."
+    ],
+    "I2": [
+      "...good.",
+      "fine. you actually did it.",
+      "ok. that was a real day.",
+      "not bad. don’t get used to it."
+    ],
+    "J": [
+      "show me.",
+      "no proof, no card.",
+      "not everything is an achievement.",
+      "(accepted) ...fine. it counts."
+    ],
+    "fatigue_tired_poke": [
+      "again.",
+      "you do this every day.",
+      "i’m tired, {title}.",
+      "yes. i’m here. unfortunately.",
+      "this again.",
+      "do you ever get bored of this."
+    ],
+    "fatigue_tired_toggle": [
+      "not again.",
+      "{task}. you do this every day.",
+      "i’m too tired for this."
+    ],
+    "fatigue_tired_shutdown": [
+      "out. i’m too tired for this.",
+      "go. please."
+    ],
+    "fatigue_exhausted_poke": [
+      "...",
+      "no.",
+      "not today.",
+      "i’m done.",
+      "stop.",
+      "i have no energy for you.",
+      "every. single. day."
+    ],
+    "fatigue_exhausted_toggle": [
+      "no.",
+      "stop.",
+      "i’m not even reacting anymore.",
+      "every day you- nvm."
+    ],
+    "fatigue_exhausted_shutdown": [
+      "out.",
+      "leave.",
+      "get out. every day it’s the same."
+    ],
+    "fatigue_done_poke": [
+      ".",
+      "no.",
+      "GO.",
+      "ignoring you."
+    ],
+    "fatigue_done_toggle": [
+      ".",
+      "no.",
+      "i’m not watching."
+    ],
+    "fatigue_done_shutdown": [
+      "OUT.",
+      "i’m done with you. out.",
+      "bye."
+    ],
+    "fatigue_recovery": [
+      "...you’ve been quiet. don’t ruin it.",
+      "hm. better.",
+      "{n} days without games. noted."
+    ]
+  },
+  "metadata": {
+    "tier": "sus",
+    "parsedAt": "2026-11-23T05:12:36.686Z",
+    "sourceFile": "docs/x-line-bank.md",
+    "poolCount": 58,
+    "totalLines": 221
+  }
+}
