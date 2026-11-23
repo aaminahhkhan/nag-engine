@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
+  type AppStateStatus,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,6 +13,7 @@ import {
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
+import { flushEventQueue, logEvent } from './src/lib/events';
 import DeveloperHome from './src/components/DeveloperHome';
 
 type AuthMode = 'sign-in' | 'sign-up';
@@ -25,9 +28,22 @@ export default function App() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    // 1. Log app opened on startup
+    void logEvent('app_opened', { platform: Platform.OS }, 'app');
+
+    // 2. Track app foreground/background lifecycle
+    const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      if (nextState === 'active') {
+        void logEvent('app_opened', { resumed: true }, 'app');
+        void flushEventQueue();
+      } else if (nextState === 'background' || nextState === 'inactive') {
+        void logEvent('app_closed', {}, 'app');
+      }
+    });
+
     if (!supabase) {
       setReady(true);
-      return;
+      return () => subscription.remove();
     }
 
     let active = true;
@@ -36,14 +52,17 @@ export default function App() {
       setSession(data.session);
       if (error) setMessage(error.message);
       setReady(true);
+      void logEvent('screen_viewed', { screen: data.session ? 'home' : 'auth' }, data.session ? 'home' : 'auth');
     });
 
     const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
+      void logEvent('screen_viewed', { screen: nextSession ? 'home' : 'auth' }, nextSession ? 'home' : 'auth');
     });
 
     return () => {
       active = false;
+      subscription.remove();
       data.subscription.unsubscribe();
     };
   }, []);

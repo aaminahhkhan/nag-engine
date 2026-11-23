@@ -11,6 +11,7 @@ import {
 import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
 import { supabase } from '../lib/supabase';
+import { logEvent } from '../lib/events';
 
 type TaskKind = 'routine' | 'one_off';
 
@@ -164,7 +165,50 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
 
   useEffect(() => {
     void refreshDashboard();
+    void logEvent('screen_viewed', { screen: 'home' }, 'home');
   }, [session.user.id]);
+
+  async function pokeX() {
+    await logEvent('x_poked', { count: 1 }, 'home');
+    setMessage('You poked X.');
+  }
+
+  async function editTask(taskId: string, currentTitle: string) {
+    if (!supabase) return;
+    const newTitle = `${currentTitle} (edited)`;
+    setBusy(true);
+    const { error } = await supabase
+      .from('tasks')
+      .update({ title: newTitle })
+      .eq('id', taskId)
+      .eq('user_id', session.user.id);
+
+    if (error) {
+      setMessage(error.message);
+    } else {
+      void logEvent('task_edited', { task_id: taskId, title: newTitle }, 'home');
+      await refreshDashboard();
+    }
+    setBusy(false);
+  }
+
+  async function deleteTask(taskId: string) {
+    if (!supabase) return;
+    setBusy(true);
+    const { error } = await supabase
+      .from('tasks')
+      .update({ archived_at: new Date().toISOString() })
+      .eq('id', taskId)
+      .eq('user_id', session.user.id);
+
+    if (error) {
+      setMessage(error.message);
+    } else {
+      void logEvent('task_deleted', { task_id: taskId }, 'home');
+      await refreshDashboard();
+    }
+    setBusy(false);
+  }
 
   async function createTask() {
     if (!supabase) return;
@@ -191,6 +235,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
 
     if (error) setMessage(error.message);
     else {
+      void logEvent('task_created', { title: trimmedTitle, kind, effort: parsedEffort, important }, 'home');
       setTaskTitle('');
       setEffort('2');
       setImportant(false);
@@ -319,23 +364,54 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
                   {occurrence.status === 'done' ? ` · +${occurrence.xp_awarded} XP · +${occurrence.coins_awarded} Coins` : ''}
                 </Text>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy || occurrence.status === 'skipped'}
-                onPress={() => setOccurrenceDone(occurrence)}
-                style={({ pressed }) => [
-                  occurrence.status === 'done' ? styles.secondaryButton : styles.smallPrimaryButton,
-                  (busy || occurrence.status === 'skipped') && styles.disabled,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={occurrence.status === 'done' ? styles.secondaryButtonText : styles.smallPrimaryButtonText}>
-                  {occurrence.status === 'done' ? 'Undo' : occurrence.status === 'skipped' ? 'Skipped' : 'Done'}
-                </Text>
-              </Pressable>
+              <View style={styles.controlRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => editTask(occurrence.task_id, occurrence.title)}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>Edit</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => deleteTask(occurrence.task_id)}
+                  style={styles.secondaryButton}
+                >
+                  <Text style={styles.secondaryButtonText}>Delete</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy || occurrence.status === 'skipped'}
+                  onPress={() => setOccurrenceDone(occurrence)}
+                  style={({ pressed }) => [
+                    occurrence.status === 'done' ? styles.secondaryButton : styles.smallPrimaryButton,
+                    (busy || occurrence.status === 'skipped') && styles.disabled,
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={occurrence.status === 'done' ? styles.secondaryButtonText : styles.smallPrimaryButtonText}>
+                    {occurrence.status === 'done' ? 'Undo' : occurrence.status === 'skipped' ? 'Skipped' : 'Done'}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           ))
         )}
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>X Companion (Dev)</Text>
+        <Text style={styles.body}>Tap below to test X interaction events.</Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={pokeX}
+          style={styles.primaryButton}
+        >
+          <Text style={styles.primaryButtonText}>Poke X</Text>
+        </Pressable>
       </View>
 
       <View style={styles.section}>
