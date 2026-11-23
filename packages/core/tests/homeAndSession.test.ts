@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildBeatSchedule,
+  getRulePriority,
   HomeTaskItem,
   interpolateText,
   RulesEngine,
   selectHomeTasks,
+  shouldPreemptInFlightNag,
   sortTasksUrgentFirst,
   TOGGLE_LOCK_DURATION_MS,
   UserState,
@@ -231,7 +233,7 @@ describe('XSessionController', () => {
       })
     ).toBeNull();
 
-    // 5 minutes later -> unmarked grace passed -> 3 beats with 4000ms delay on beat 3
+    // 5 minutes later -> unmarked grace passed -> beat 2 at 0ms, beat 3 at 4000ms (no repeat of beat 1)
     const graceNag = controller.evaluateDueTasks({
       now: new Date('2026-11-23T10:07:05Z'),
       screen: 'home',
@@ -239,9 +241,87 @@ describe('XSessionController', () => {
       tasks,
     });
     expect(graceNag?.rule_id).toBe('B1_task_due_unmarked');
-    expect(graceNag?.beats).toHaveLength(3);
+    expect(graceNag?.beats).toHaveLength(2);
+    expect(graceNag?.beats[0].text).toBe('i guess you’re slacking off.');
+    expect(graceNag?.beats[1].text).toBe('if you’re done with study, mark it.');
 
     const schedule = buildBeatSchedule(graceNag!);
-    expect(schedule.map((b) => b.showAtOffsetMs)).toEqual([0, 0, 4000]);
+    expect(schedule.map((b) => b.showAtOffsetMs)).toEqual([0, 4000]);
+  });
+
+  it('requests unmark when 6-flip lock triggers on a done state and leaves task unmarked + locked', () => {
+    const controller = new XSessionController({ randomFn: () => 0 });
+    const start = new Date('2026-11-23T10:00:00Z').getTime();
+
+    // Start from done -> pending -> done -> pending -> done -> done (6th flip ends on done)
+    const statuses: Array<'done' | 'pending'> = ['pending', 'done', 'pending', 'done', 'pending', 'done'];
+    let lastResult = null;
+    for (let i = 0; i < statuses.length; i++) {
+      lastResult = controller.recordTaskToggle({
+        taskId: 'task-gym',
+        occurrenceId: 'occ-1',
+        taskTitle: 'gym',
+        nextStatus: statuses[i],
+        now: new Date(start + i * 2000),
+        screen: 'home',
+        state: baseState,
+        tasks: [],
+      });
+    }
+
+    expect(lastResult?.nag?.rule_id).toBe('D1_toggle_loop_lock');
+    expect(lastResult?.requiresUnmark).toBe(true);
+    expect(controller.isTaskLocked('task-gym', new Date(start + 11_000))).toBe(true);
+  });
+
+  it('prevents lower-priority poke nags from preempting in-flight task-due beats', () => {
+    expect(getRulePriority('B1_task_due_unmarked')).toBeGreaterThan(getRulePriority('A1_poke_angry'));
+    expect(shouldPreemptInFlightNag('B1_task_due_unmarked', 'A1_poke_flat', true)).toBe(false);
+    expect(shouldPreemptInFlightNag('B1_task_due_unmarked', 'A1_poke_angry', true)).toBe(false);
+    // Once pending beats finish, poke can show
+    expect(shouldPreemptInFlightNag('B1_task_due_unmarked', 'A1_poke_flat', false)).toBe(true);
+    // Higher-priority flip lock CAN preempt in-flight task-due beats
+    expect(shouldPreemptInFlightNag('B1_task_due_unmarked', 'D1_toggle_loop_lock', true)).toBe(true);
+  });
+
+  it('reports fired beats, next beat time, and suppression reasons in inspectTaskDueStatuses', () => {
+    const controller = new XSessionController({ randomFn: () => 0 });
+    const tasks = [
+      {
+        id: 'task-study',
+        title: 'study',
+        scheduled_time: '10:02',
+        scheduled_at: '2026-11-23T10:02:00Z',
+        status: 'pending' as const,
+      },
+      {
+        id: 'task-done',
+        title: 'brush teeth',
+        scheduled_time: '08:00',
+        scheduled_at: '2026-11-23T08:00:00Z',
+        status: 'done' as const,
+      },
+    ];
+
+    // Fire Beat 1 at 10:02:05
+    controller.evaluateDueTasks({
+      now: new Date('2026-11-23T10:02:05Z'),
+      screen: 'home',
+      state: baseState,
+      tasks,
+    });
+
+    const statuses = controller.inspectTaskDueStatuses({
+      now: new Date('2026-11-23T10:02:35Z'),
+      screen: 'home',
+      state: baseState,
+      tasks,
+    });
+
+    expect(statuses).toHaveLength(2);
+    expect(statuses[0].firedBeats).toEqual(['Beat 1 (at_time)']);
+    expect(statuses[0].nextBeatLabel).toBe('Beats 2 & 3 (T+5m)');
+    expect(statuses[0].suppressedReason).toMatch(/cooldown/);
+    expect(statuses[1].suppressedReason).toBe('task done');
   });
 });

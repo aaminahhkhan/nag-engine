@@ -248,7 +248,7 @@ describe('RulesEngine', () => {
       expect(nag).toBeNull();
     });
 
-    it('fires 3 beats when 5+ minutes passed and still unmarked', () => {
+    it('fires beat 2 and beat 3 (without repeating beat 1) when 5+ minutes passed and still unmarked', () => {
       const now = new Date('2026-11-23T10:06:00Z'); // 6 min past
       const nag = engine.evaluate({
         events: [],
@@ -258,13 +258,44 @@ describe('RulesEngine', () => {
       });
       expect(nag).not.toBeNull();
       expect(nag?.rule_id).toBe('B1_task_due_unmarked');
-      expect(nag?.beats.length).toBe(3);
-      expect(nag?.beats[0].text).toBe('have you done gym now?');
+      expect(nag?.beats.length).toBe(2);
+      expect(nag?.beats[0].text).toBe('i guess you’re slacking off.');
       expect(nag?.beats[0].delay_ms).toBe(0);
-      expect(nag?.beats[1].text).toBe('i guess you’re slacking off.');
-      expect(nag?.beats[1].delay_ms).toBe(0);
-      expect(nag?.beats[2].text).toBe('if you’re done with gym, mark it.');
-      expect(nag?.beats[2].delay_ms).toBe(4000);
+      expect(nag?.beats[1].text).toBe('if you’re done with gym, mark it.');
+      expect(nag?.beats[1].delay_ms).toBe(4000);
+      expect(nag?.beats.some((b) => b.text === 'have you done gym now?')).toBe(false);
+    });
+
+    it('fires task_due after a task is completed and then undone', () => {
+      const now = new Date('2026-11-23T10:06:00Z');
+      const events: Event[] = [
+        { type: 'task_completed', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:00:30Z' },
+        { type: 'task_uncompleted', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:01:00Z' }
+      ];
+      const nag = engine.evaluate({
+        events,
+        state: baseState,
+        now,
+        context: { tasks: taskContext }
+      });
+      expect(nag).not.toBeNull();
+      expect(nag?.rule_id).toBe('B1_task_due_unmarked');
+    });
+
+    it('does not fire task_due after complete -> undo -> complete', () => {
+      const now = new Date('2026-11-23T10:06:00Z');
+      const events: Event[] = [
+        { type: 'task_completed', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:00:30Z' },
+        { type: 'task_uncompleted', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:01:00Z' },
+        { type: 'task_completed', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:02:00Z' }
+      ];
+      const nag = engine.evaluate({
+        events,
+        state: baseState,
+        now,
+        context: { tasks: taskContext }
+      });
+      expect(nag).toBeNull();
     });
   });
 

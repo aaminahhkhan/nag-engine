@@ -59,7 +59,6 @@ export const FIRST_THREE_RULES: Rule[] = [
     pool_id: 'B1_beat_2',
     delivery: 'both',
     beats: [
-      { delay_ms: 0, pool_key: 'B1_beat_1' },
       { delay_ms: 0, pool_key: 'B1_beat_2' },
       { delay_ms: 4000, pool_key: 'B1_beat_3' }
     ],
