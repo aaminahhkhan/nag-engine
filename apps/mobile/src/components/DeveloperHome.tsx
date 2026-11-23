@@ -62,6 +62,15 @@ function localDateForTimezone(timezone: string): string {
   return `${year}-${month}-${day}`;
 }
 
+function formatError(error: unknown, fallback = 'Something went wrong.'): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error && typeof (error as { message?: unknown }).message === 'string') {
+    return (error as { message: string }).message;
+  }
+  if (typeof error === 'string' && error.trim()) return error;
+  return fallback;
+}
+
 export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps) {
   const [occurrences, setOccurrences] = useState<DeveloperOccurrence[]>([]);
   const [userState, setUserState] = useState<UserState | null>(null);
@@ -76,116 +85,126 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [message, setMessage] = useState('');
 
-  async function refreshDashboard() {
-    if (!supabase) return;
+  async function refreshDashboard(options?: { preserveMessage?: boolean }) {
+    if (!supabase) {
+      setMessage('Supabase client is not configured.');
+      setLoading(false);
+      return;
+    }
     setLoading(true);
-    setMessage('');
+    if (!options?.preserveMessage) setMessage('');
 
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('timezone')
-      .eq('user_id', session.user.id)
-      .single();
+    try {
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('timezone')
+        .eq('user_id', session.user.id)
+        .single();
 
-    if (profileError) {
-      setLoading(false);
-      setMessage(profileError.message);
-      return;
-    }
-
-    let activeTimezone = profile.timezone || 'UTC';
-    if (activeTimezone === 'UTC') {
-      const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-      if (deviceTimezone !== 'UTC') {
-        const { error } = await supabase
-          .from('profiles')
-          .update({ timezone: deviceTimezone })
-          .eq('user_id', session.user.id)
-          .eq('timezone', 'UTC');
-        if (error) setMessage(error.message);
-        else activeTimezone = deviceTimezone;
-      }
-    }
-    setTimezone(activeTimezone);
-
-    const occurrenceDate = localDateForTimezone(activeTimezone);
-    const { error: ensureError } = await supabase.rpc('ensure_occurrences', {
-      p_date: occurrenceDate,
-    });
-    if (ensureError) {
-      setLoading(false);
-      setMessage(ensureError.message);
-      return;
-    }
-
-    const { data: occurrenceData, error: occurrenceError } = await supabase
-      .from('task_occurrences')
-      .select('id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at')
-      .eq('occurrence_date', occurrenceDate)
-      .order('scheduled_at', { ascending: true, nullsFirst: false });
-
-    if (occurrenceError) {
-      setLoading(false);
-      setMessage(occurrenceError.message);
-      return;
-    }
-
-    const occurrenceRows = (occurrenceData ?? []) as OccurrenceRow[];
-    const taskIds = [...new Set(occurrenceRows.map((occurrence) => occurrence.task_id))];
-    let taskRows: TaskRow[] = [];
-
-    if (taskIds.length > 0) {
-      const { data: taskData, error: taskError } = await supabase
-        .from('tasks')
-        .select('id, title, effort, important, schedule_time')
-        .in('id', taskIds);
-
-      if (taskError) {
-        setLoading(false);
-        setMessage(taskError.message);
+      if (profileError) {
+        setMessage(profileError.message);
         return;
       }
-      taskRows = (taskData ?? []) as TaskRow[];
-    }
 
-    const tasksById = new Map(taskRows.map((task) => [task.id, task]));
-    setOccurrences(
-      occurrenceRows.flatMap((occurrence) => {
+      let activeTimezone = profile.timezone || 'UTC';
+      if (activeTimezone === 'UTC') {
+        const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+        if (deviceTimezone !== 'UTC') {
+          const { error } = await supabase
+            .from('profiles')
+            .update({ timezone: deviceTimezone })
+            .eq('user_id', session.user.id)
+            .eq('timezone', 'UTC');
+          if (error) setMessage(error.message);
+          else activeTimezone = deviceTimezone;
+        }
+      }
+      setTimezone(activeTimezone);
+
+      const occurrenceDate = localDateForTimezone(activeTimezone);
+      const { error: ensureError } = await supabase.rpc('ensure_occurrences', {
+        p_date: occurrenceDate,
+      });
+      if (ensureError) {
+        setMessage(ensureError.message);
+        return;
+      }
+
+      const { data: occurrenceData, error: occurrenceError } = await supabase
+        .from('task_occurrences')
+        .select('id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at')
+        .eq('occurrence_date', occurrenceDate)
+        .order('scheduled_at', { ascending: true, nullsFirst: false });
+
+      if (occurrenceError) {
+        setMessage(occurrenceError.message);
+        return;
+      }
+
+      const occurrenceRows = (occurrenceData ?? []) as OccurrenceRow[];
+      const taskIds = [...new Set(occurrenceRows.map((occurrence) => occurrence.task_id))];
+      let taskRows: TaskRow[] = [];
+
+      if (taskIds.length > 0) {
+        const { data: taskData, error: taskError } = await supabase
+          .from('tasks')
+          .select('id, title, effort, important, schedule_time')
+          .in('id', taskIds)
+          .is('archived_at', null);
+
+        if (taskError) {
+          setMessage(taskError.message);
+          return;
+        }
+        taskRows = (taskData ?? []) as TaskRow[];
+      }
+
+      const tasksById = new Map(taskRows.map((task) => [task.id, task]));
+      setOccurrences(
+        occurrenceRows.flatMap((occurrence) => {
+          const task = tasksById.get(occurrence.task_id);
+          return task ? [{ ...task, ...occurrence }] : [];
+        }),
+      );
+
+      const { data: state, error: stateError } = await supabase
+        .from('user_state')
+        .select('xp_total, level, coins')
+        .eq('user_id', session.user.id)
+        .single();
+
+      if (stateError) setMessage(stateError.message);
+      else setUserState(state as UserState);
+
+      // Sync local notification reminders with the device
+      const taskContextList = occurrenceRows.flatMap((occurrence) => {
         const task = tasksById.get(occurrence.task_id);
-        return task ? [{ ...task, ...occurrence }] : [];
-      }),
-    );
-
-    const { data: state, error: stateError } = await supabase
-      .from('user_state')
-      .select('xp_total, level, coins')
-      .eq('user_id', session.user.id)
-      .single();
-
-    if (stateError) setMessage(stateError.message);
-    else setUserState(state as UserState);
-
-    // Sync local notification reminders with the device
-    const taskContextList = occurrenceRows.flatMap((occurrence) => {
-      const task = tasksById.get(occurrence.task_id);
-      return task
-        ? [
-            {
-              id: task.id,
-              title: task.title,
-              scheduled_at: occurrence.scheduled_at,
-              status: occurrence.status,
-            },
-          ]
-        : [];
-    });
-    void syncAllTaskReminders(taskContextList, {
-      trust: 20,
-      level: (state as any)?.level || 1,
-      gender: 'female',
-      nags_enabled: true,
-    });
-    setLoading(false);
+        return task
+          ? [
+              {
+                id: task.id,
+                title: task.title,
+                scheduled_at: occurrence.scheduled_at,
+                status: occurrence.status,
+              },
+            ]
+          : [];
+      });
+      try {
+        await syncAllTaskReminders(taskContextList, {
+          trust: 20,
+          level: (state as UserState | null)?.level || 1,
+          gender: 'female',
+          nags_enabled: true,
+        });
+      } catch (reminderError) {
+        setMessage(`Notification sync failed: ${formatError(reminderError)}`);
+      }
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to refresh dashboard.'));
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -193,51 +212,93 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
     void logEvent('screen_viewed', { screen: 'home' }, 'home');
   }, [session.user.id]);
 
+  async function handleSignOut() {
+    setMessage('');
+    try {
+      await Promise.resolve(onSignOut());
+    } catch (error) {
+      setMessage(formatError(error, 'Sign out failed.'));
+    }
+  }
+
   async function pokeX() {
-    await logEvent('x_poked', { count: 1 }, 'home');
-    setMessage('You poked X.');
+    setBusy(true);
+    setMessage('');
+    try {
+      await logEvent('x_poked', { count: 1 }, 'home');
+      setMessage('You poked X.');
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to poke X.'));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function editTask(taskId: string, currentTitle: string) {
-    if (!supabase) return;
+    if (!supabase) {
+      setMessage('Supabase client is not configured.');
+      return;
+    }
     const newTitle = `${currentTitle} (edited)`;
     setBusy(true);
-    const { error } = await supabase
-      .from('tasks')
-      .update({ title: newTitle })
-      .eq('id', taskId)
-      .eq('user_id', session.user.id);
+    setMessage('');
+    try {
+      const { error } = await supabase
+        .from('tasks')
+        .update({ title: newTitle })
+        .eq('id', taskId)
+        .eq('user_id', session.user.id);
 
-    if (error) {
-      setMessage(error.message);
-    } else {
-      void logEvent('task_edited', { task_id: taskId, title: newTitle }, 'home');
-      await refreshDashboard();
+      if (error) {
+        setMessage(error.message);
+      } else {
+        await logEvent('task_edited', { task_id: taskId, title: newTitle }, 'home');
+        await refreshDashboard();
+      }
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to edit task.'));
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   async function deleteTask(taskId: string) {
-    if (!supabase) return;
-    setBusy(true);
-    void cancelTaskReminders(taskId);
-    const { error } = await supabase
-      .from('tasks')
-      .update({ archived_at: new Date().toISOString() })
-      .eq('id', taskId)
-      .eq('user_id', session.user.id);
-
-    if (error) {
-      setMessage(error.message);
-    } else {
-      void logEvent('task_deleted', { task_id: taskId }, 'home');
-      await refreshDashboard();
+    if (!supabase) {
+      setMessage('Supabase client is not configured.');
+      return;
     }
-    setBusy(false);
+    setBusy(true);
+    setMessage('');
+    try {
+      const { error } = await supabase.rpc('delete_task', {
+        p_task_id: taskId,
+        p_client_event_id: Crypto.randomUUID(),
+      });
+
+      if (error) {
+        setMessage(error.message);
+      } else {
+        try {
+          await cancelTaskReminders(taskId);
+        } catch (reminderError) {
+          setMessage(`Task deleted, but reminder cancel failed: ${formatError(reminderError)}`);
+          await refreshDashboard({ preserveMessage: true });
+          return;
+        }
+        await refreshDashboard();
+      }
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to delete task.'));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function createTask() {
-    if (!supabase) return;
+    if (!supabase) {
+      setMessage('Supabase client is not configured.');
+      return;
+    }
     const trimmedTitle = taskTitle.trim();
     const parsedEffort = Number.parseInt(effort, 10);
     if (!trimmedTitle || !Number.isInteger(parsedEffort) || parsedEffort < 1 || parsedEffort > 5) {
@@ -247,67 +308,100 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
 
     setBusy(true);
     setMessage('');
-    const today = localDateForTimezone(timezone);
-    const { error } = await supabase.rpc('create_task', {
-      p_title: trimmedTitle,
-      p_kind: kind,
-      p_effort: parsedEffort,
-      p_important: important,
-      p_schedule_time: scheduleTime.trim() || null,
-      p_duration_min: null,
-      p_recurrence: kind === 'routine' ? { days: [1, 2, 3, 4, 5, 6, 7] } : null,
-      p_occurrence_date: kind === 'one_off' ? today : null,
-    });
+    try {
+      const today = localDateForTimezone(timezone);
+      const { error } = await supabase.rpc('create_task', {
+        p_title: trimmedTitle,
+        p_kind: kind,
+        p_effort: parsedEffort,
+        p_important: important,
+        p_schedule_time: scheduleTime.trim() || null,
+        p_duration_min: null,
+        p_recurrence: kind === 'routine' ? { days: [1, 2, 3, 4, 5, 6, 7] } : null,
+        p_occurrence_date: kind === 'one_off' ? today : null,
+      });
 
-    if (error) setMessage(error.message);
-    else {
-      void logEvent('task_created', { title: trimmedTitle, kind, effort: parsedEffort, important }, 'home');
-      setTaskTitle('');
-      setScheduleTime('');
-      setEffort('2');
-      setImportant(false);
-      await refreshDashboard();
+      if (error) {
+        setMessage(error.message);
+      } else {
+        await logEvent('task_created', { title: trimmedTitle, kind, effort: parsedEffort, important }, 'home');
+        setTaskTitle('');
+        setScheduleTime('');
+        setEffort('2');
+        setImportant(false);
+        await refreshDashboard();
+      }
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to create task.'));
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   async function setOccurrenceDone(occurrence: DeveloperOccurrence) {
-    if (!supabase) return;
+    if (!supabase) {
+      setMessage('Supabase client is not configured.');
+      return;
+    }
     setBusy(true);
     setMessage('');
+    try {
+      const { error } = occurrence.status === 'done'
+        ? await supabase.rpc('uncomplete_occurrence', {
+            p_occurrence_id: occurrence.id,
+            p_client_event_id: Crypto.randomUUID(),
+          })
+        : await supabase.rpc('complete_occurrence', {
+            p_occurrence_id: occurrence.id,
+            p_client_event_id: Crypto.randomUUID(),
+          });
 
-    if (occurrence.status !== 'done') {
-      void cancelTaskReminders(occurrence.task_id);
+      if (error) {
+        setMessage(error.message);
+      } else {
+        if (occurrence.status !== 'done') {
+          try {
+            await cancelTaskReminders(occurrence.task_id);
+          } catch (reminderError) {
+            setMessage(`Updated occurrence, but reminder cancel failed: ${formatError(reminderError)}`);
+            await refreshDashboard({ preserveMessage: true });
+            return;
+          }
+        }
+        await refreshDashboard();
+      }
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to update occurrence.'));
+    } finally {
+      setBusy(false);
     }
-    const { error } = occurrence.status === 'done'
-      ? await supabase.rpc('uncomplete_occurrence', {
-          p_occurrence_id: occurrence.id,
-          p_client_event_id: Crypto.randomUUID(),
-        })
-      : await supabase.rpc('complete_occurrence', {
-          p_occurrence_id: occurrence.id,
-          p_client_event_id: Crypto.randomUUID(),
-        });
-
-    if (error) setMessage(error.message);
-    else await refreshDashboard();
-    setBusy(false);
   }
 
   async function deleteAccount() {
-    if (!supabase) return;
-    setBusy(true);
-    setMessage('');
-    const { error } = await supabase.functions.invoke('delete-account');
-    if (error) {
-      setMessage(error.message);
-      setBusy(false);
+    if (!supabase) {
+      setMessage('Supabase client is not configured.');
       return;
     }
+    setBusy(true);
+    setMessage('');
+    try {
+      const { error } = await supabase.functions.invoke('delete-account');
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
 
-    await supabase.auth.signOut({ scope: 'local' });
-    setConfirmDelete(false);
-    setBusy(false);
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+      if (signOutError) {
+        setMessage(signOutError.message);
+        return;
+      }
+      setConfirmDelete(false);
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to delete account.'));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const today = localDateForTimezone(timezone);
@@ -320,7 +414,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
           <Text style={styles.title}>Today</Text>
           <Text style={styles.body}>{today} · {timezone}</Text>
         </View>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={onSignOut} style={styles.secondaryButton}>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={handleSignOut} style={styles.secondaryButton}>
           <Text style={styles.secondaryButtonText}>Sign out</Text>
         </Pressable>
       </View>
@@ -330,6 +424,8 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
         <Stat label="Level" value={userState?.level ?? 1} />
         <Stat label="Coins" value={userState?.coins ?? 0} />
       </View>
+
+      {!!message && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Add task</Text>
@@ -385,7 +481,7 @@ export default function DeveloperHome({ session, onSignOut }: DeveloperHomeProps
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Occurrences</Text>
-          <Pressable accessibilityRole="button" onPress={refreshDashboard} style={styles.refreshButton}>
+          <Pressable accessibilityRole="button" onPress={() => void refreshDashboard()} style={styles.refreshButton}>
             <Text style={styles.refreshText}>Refresh</Text>
           </Pressable>
         </View>
