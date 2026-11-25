@@ -224,7 +224,18 @@ export default function DeveloperHome({
   const [liveConfig, setLiveConfig] = useState<LiveConfigValues>(DEFAULT_LIVE_CONFIG);
   const [message, setMessage] = useState('');
 
+  function notifyOtherTabs() {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem('lifequest_dev_sync_ts', String(Date.now()));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
+
   async function refreshDashboard(options?: { preserveMessage?: boolean }) {
+    notifyOtherTabs();
     if (!supabase) {
       setMessage('Supabase client is not configured.');
       setLoading(false);

@@ -105,38 +105,28 @@ function SignedInShell({
           devClockBanner={data.devClockBanner}
           onSetDevClockOffset={data.setDevClockOffset}
           onSimulateEarlyPrayer={() => {
-            setRoute('home');
             data.simulateEarlyPrayer();
           }}
           onDevUnlockPrayers={() => {
-            setRoute('home');
             void data.devUnlockPrayers();
           }}
           onTriggerShutdownTest={() => {
-            setRoute('home');
             void data.triggerShutdownTest();
           }}
           onSeedThreeTasks={() => {
-            setRoute('home');
             void data.seedThreeTasks();
           }}
           onAddScheduledTaskOffset={async (offsetMin, title) => {
-            const ok = await data.addScheduledTaskOffset(offsetMin, title);
-            if (ok) setRoute('home');
-            return ok;
+            return data.addScheduledTaskOffset(offsetMin, title);
           }}
           onBurstPokeX={(count) => {
-            setRoute('home');
             void data.burstPokeX(count);
           }}
           onResetOnboarding={async () => {
-            const ok = await data.resetOnboarding();
-            if (ok) setRoute('home');
-            return ok;
+            return data.resetOnboarding();
           }}
           onSeedSamplePromises={async () => {
             await data.seedSamplePromises();
-            setRoute('promises');
           }}
           onEvaluatePromises={data.evaluatePromisesNow}
           onCloseToday={data.closeTodayNow}

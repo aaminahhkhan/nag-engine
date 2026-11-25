@@ -183,6 +183,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const beatTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const pendingBeatsCountRef = useRef(0);
   const activeRuleIdRef = useRef<string | null>(null);
+  const refreshDataRef = useRef<((options?: { silent?: boolean }) => Promise<void>) | null>(null);
   const initialOpenLoggedRef = useRef(false);
   const closedDaysCheckedDateRef = useRef<string | null>(null);
   const latestRef = useRef({
@@ -212,6 +213,19 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   useEffect(() => {
     return () => clearBeatTimers();
   }, [clearBeatTimers]);
+
+  // Cross-tab dev sync (web): when Dev Tools in another Chrome tab runs a setup/action,
+  // auto-refresh this App tab silently so side-by-side testing stays live without manual clicks.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === 'lifequest_dev_sync_ts') {
+        void refreshDataRef.current?.({ silent: true });
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const presentNag = useCallback(
     (nag: Nag | null, screen: string) => {
@@ -656,6 +670,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     },
     [session.user.id, runDueTaskCheck]
   );
+
+  refreshDataRef.current = refreshData;
 
   // Initial load
   useEffect(() => {
