@@ -81,16 +81,34 @@ Postgres SQL functions are applied via `supabase db push` as part of `supabase/m
 ## Dev-only config & functions (remove before production launch)
 
 - `public.config` key `dev_tools_enabled` (set to `false` or remove before production launch).
+- `public.config` key `dev_clock_offset_minutes` (default `0`; ignored by `public._now()` unless `dev_tools_enabled` is `true`).
 - `public.config` key `dev_prayer_offset_minutes` (default `0`; reset to `0` or remove before production launch).
-- Server RPCs gated by `public._assert_dev_tools_enabled()` (all refuse with SQLSTATE `55000` unless `dev_tools_enabled` is `true`; drop before production launch):
+- Server RPCs gated by `public._assert_dev_tools_enabled()` (verified dynamically against `pg_proc` in `supabase/tests/dev_guard_t2.test.sql` so every `public.dev_%` function refuses with SQLSTATE `55000` unless `dev_tools_enabled` is `true`; drop before production launch):
+  - `public.dev_set_clock(integer)`
+  - `public.dev_seed_tasks(integer, smallint, boolean, text, time, date)`
+  - `public.dev_create_occurrence(uuid, date)`
+  - `public.dev_mark_all_done(date)`
+  - `public.dev_set_xp(integer)`
+  - `public.dev_adjust_coins(integer)`
+  - `public.dev_seed_trivial_completions(integer, date)`
   - `public.dev_set_trust(integer)`
   - `public.dev_seed_history(integer, numeric)`
   - `public.dev_clear_history()`
   - `public.dev_seed_tease_days(integer)`
   - `public.dev_clear_tease_days()`
+  - `public.dev_set_tease_tier(text)`
+  - `public.dev_set_shutdowns_today(integer)`
+  - `public.dev_clear_cooldown()`
+  - `public.dev_set_cooldown_until(integer)`
   - `public.dev_unlock_prayers(date)`
+  - `public.dev_clear_prayer_locks()`
+  - `public.dev_clear_today_prayers(date)`
+  - `public.dev_set_prayer_location_preset(text)`
+  - `public.dev_reset_vow_checkin(uuid, date)`
+  - `public.dev_reset_my_test_data()`
   - `public._assert_dev_tools_enabled()`
-- Client Home screen `Dev` button is shown only when `EXPO_PUBLIC_DEV_TOOLS=true`. Inside `DeveloperHome.tsx` (`#/dev`), `Reset Everything` (with confirmation) and `Delete Account` (requiring typing `DELETE`) live in the Danger Zone, separate from Quick Tests.
+- Client Home screen `Dev` button is shown only when `EXPO_PUBLIC_DEV_TOOLS=true`. Inside `DeveloperHome.tsx` (`#/dev`), destructive actions (`Reset My Test Data` requiring typing `RESET`, `Reset Everything` with confirmation, and `Delete Account` requiring typing `DELETE`) live exclusively in the Danger Zone.
+- Manual test guide: `docs/manual-test-guide.md` (paired with the **Scenarios** tab in `DeveloperHome.tsx`).
 
 ## Version baseline
 

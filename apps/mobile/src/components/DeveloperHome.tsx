@@ -14,10 +14,16 @@ import {
   computeAddOffsetMinutes,
   computeOffsetToNextPrayer,
   computeOffsetToTomorrow0005,
+  DEFAULT_LIVE_CONFIG,
+  parseLiveConfig,
+  type LiveConfigValues,
+  type ManualScenarioDefinition,
   type PrayerOccurrenceItem,
   type PromiseItem,
+  type ScenarioSetupAction,
   type TaskDueDebugStatus,
 } from '@foundation/core';
+import ScenarioRunnerTab from './ScenarioRunnerTab';
 import { supabase } from '../lib/supabase';
 import { logEvent } from '../lib/events';
 import { cancelTaskReminders, syncAllTaskReminders } from '../lib/notifications';
@@ -29,7 +35,7 @@ import type {
 
 type TaskKind = 'routine' | 'one_off';
 type GenderOption = 'male' | 'female' | 'unset';
-type DevTab = 'tests' | 'tasks' | 'prayers' | 'logs' | 'account';
+type DevTab = 'scenarios' | 'tests' | 'tasks' | 'prayers' | 'logs' | 'account';
 
 type OccurrenceRow = {
   id: string;
@@ -213,6 +219,9 @@ export default function DeveloperHome({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmSafeReset, setConfirmSafeReset] = useState(false);
+  const [safeResetText, setSafeResetText] = useState('');
+  const [liveConfig, setLiveConfig] = useState<LiveConfigValues>(DEFAULT_LIVE_CONFIG);
   const [message, setMessage] = useState('');
 
   async function refreshDashboard(options?: { preserveMessage?: boolean }) {
@@ -234,6 +243,11 @@ export default function DeveloperHome({
       if (profileError) {
         setMessage(profileError.message);
         return;
+      }
+
+      const { data: cfgRows } = await supabase.from('config').select('key, value');
+      if (cfgRows) {
+        setLiveConfig(parseLiveConfig(cfgRows as Array<{ key: string; value: unknown }>));
       }
 
       setGender((profile.gender as GenderOption) || 'unset');
@@ -737,6 +751,229 @@ export default function DeveloperHome({
     }
   }
 
+  function shiftIsoDate(baseDate: string, deltaDays: number): string {
+    const d = new Date(`${baseDate}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + deltaDays);
+    return d.toISOString().slice(0, 10);
+  }
+
+  async function runDevRpc(rpcName: string, params?: Record<string, unknown>, label?: string) {
+    if (!supabase) return null;
+    setBusy(true);
+    setMessage('');
+    try {
+      const { data, error } = params
+        ? await supabase.rpc(rpcName, params)
+        : await supabase.rpc(rpcName);
+      if (error) {
+        setMessage(`${rpcName} failed: ${error.message}`);
+        return null;
+      }
+      setMessage(`${label ?? rpcName}: ${JSON.stringify(data)}`);
+      await refreshDashboard({ preserveMessage: true });
+      return data;
+    } catch (err) {
+      setMessage(formatError(err, `${rpcName} failed.`));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function updateProfileDev(patch: Record<string, unknown>, label: string) {
+    if (!supabase) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update(patch)
+        .eq('user_id', session.user.id);
+      if (error) {
+        setMessage(`${label} failed: ${error.message}`);
+        return;
+      }
+      setMessage(`${label} updated.`);
+      await refreshDashboard({ preserveMessage: true });
+    } catch (err) {
+      setMessage(formatError(err, `${label} failed.`));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setQuietHoursAroundNow(enable: boolean) {
+    if (!enable) {
+      await updateProfileDev({ quiet_hours_start: null, quiet_hours_end: null }, 'Quiet hours cleared');
+      return;
+    }
+    const now = new Date(Date.now() + devClockOffsetMinutes * 60_000);
+    const startH = (now.getUTCHours() + 23) % 24;
+    const endH = (now.getUTCHours() + 1) % 24;
+    const fmt = (h: number) => `${String(h).padStart(2, '0')}:00`;
+    await updateProfileDev(
+      { quiet_hours_start: fmt(startH), quiet_hours_end: fmt(endH) },
+      `Quiet hours set to ${fmt(startH)}–${fmt(endH)} UTC`
+    );
+  }
+
+  async function runSafeResetTestData() {
+    if (safeResetText.trim() !== 'RESET') return;
+    setConfirmSafeReset(false);
+    setSafeResetText('');
+    await runDevRpc('dev_reset_my_test_data', undefined, 'Safe Reset My Test Data');
+    if (onSetDevClockOffset && devClockOffsetMinutes !== 0) {
+      await onSetDevClockOffset(0);
+    }
+  }
+
+  async function runScenarioSetup(action: ScenarioSetupAction, scenario: ManualScenarioDefinition) {
+    if (!supabase) return;
+    setBusy(true);
+    setMessage(`Running setup for ${scenario.id}…`);
+    try {
+      const baseToday = localDateForTimezone(timezone);
+      if (onSetDevClockOffset) {
+        await onSetDevClockOffset(0);
+      }
+      await supabase.rpc('dev_reset_my_test_data');
+
+      switch (action) {
+        case 'm2_normal_task':
+          await supabase.from('profiles').update({ timezone: 'Asia/Karachi' }).eq('user_id', session.user.id);
+          await supabase.rpc('dev_seed_tasks', { p_count: 1, p_effort: 2, p_important: false, p_kind: 'one_off' });
+          break;
+        case 'm2_important_level_boundary':
+          await supabase.rpc('dev_set_xp', { p_xp_total: Math.max(0, liveConfig.level_xp_base - 5) });
+          await supabase.rpc('dev_seed_tasks', { p_count: 1, p_effort: 4, p_important: true, p_kind: 'one_off' });
+          break;
+        case 'm2_trivial_rule':
+          await supabase.rpc('dev_seed_trivial_completions', { p_count: liveConfig.trivial_full_xp_per_day });
+          await supabase.rpc('dev_seed_tasks', { p_count: 1, p_effort: 1, p_important: false, p_kind: 'one_off' });
+          break;
+        case 'm2_edit_window':
+          await supabase.rpc('dev_create_occurrence', { p_task_id: null, p_date: shiftIsoDate(baseToday, -(liveConfig.edit_window_days + 2)) });
+          await supabase.rpc('dev_create_occurrence', { p_task_id: null, p_date: shiftIsoDate(baseToday, -1) });
+          break;
+        case 'm2_future_guard':
+          await supabase.from('profiles').update({ timezone: 'America/Los_Angeles' }).eq('user_id', session.user.id);
+          await supabase.rpc('dev_create_occurrence', { p_task_id: null, p_date: shiftIsoDate(baseToday, 1) });
+          break;
+        case 'm2_soft_delete':
+          await supabase.rpc('dev_seed_tasks', { p_count: 2, p_effort: 2, p_important: false, p_kind: 'one_off' });
+          await supabase.rpc('dev_mark_all_done');
+          await supabase.rpc('dev_seed_tasks', { p_count: 1, p_effort: 1, p_important: false, p_kind: 'one_off' });
+          break;
+        case 'm3_idempotent_events':
+        case 'm3_reload_persistence':
+          await supabase.from('profiles').update({ timezone: 'UTC', gender: 'male' }).eq('user_id', session.user.id);
+          await supabase.rpc('dev_seed_tasks', { p_count: 1, p_effort: 2, p_important: false, p_kind: 'one_off' });
+          break;
+        case 'm45_pokes_female_fresh':
+          await supabase.from('profiles').update({ gender: 'female', nags_enabled: true }).eq('user_id', session.user.id);
+          await supabase.rpc('dev_set_tease_tier', { p_tier: 'fresh' });
+          break;
+        case 'm45_pokes_male_tired':
+          await supabase.from('profiles').update({ gender: 'male', nags_enabled: true }).eq('user_id', session.user.id);
+          await supabase.rpc('dev_set_tease_tier', { p_tier: 'tired' });
+          break;
+        case 'm45_flip_lock_sus':
+          await supabase.rpc('dev_set_tease_tier', { p_tier: 'fresh' });
+          await supabase.rpc('dev_seed_tasks', { p_count: 1, p_effort: 2, p_important: false, p_kind: 'one_off' });
+          break;
+        case 'm45_flip_lock_exhausted':
+          await supabase.rpc('dev_set_tease_tier', { p_tier: 'exhausted' });
+          await supabase.rpc('dev_seed_tasks', { p_count: 1, p_effort: 2, p_important: false, p_kind: 'one_off' });
+          break;
+        case 'm45_task_due_beats':
+          if (onAddScheduledTaskOffset) {
+            await onAddScheduledTaskOffset(0, 'gym');
+          }
+          break;
+        case 'm45_quiet_hours_and_off':
+          await setQuietHoursAroundNow(true);
+          if (onAddScheduledTaskOffset) {
+            await onAddScheduledTaskOffset(-6, 'quiet check');
+          }
+          break;
+        case 'prayer_in_window_faisalabad':
+          await supabase.rpc('dev_set_prayer_location_preset', { p_preset: 'faisalabad' });
+          break;
+        case 'prayer_late_london':
+          await supabase.rpc('dev_set_prayer_location_preset', { p_preset: 'london' });
+          if (onSetDevClockOffset) await onSetDevClockOffset(360);
+          break;
+        case 'prayer_early_lock_ny':
+          await supabase.rpc('dev_set_prayer_location_preset', { p_preset: 'new_york' });
+          break;
+        case 'prayer_all_five_bonus':
+          await supabase.rpc('dev_set_prayer_location_preset', { p_preset: 'faisalabad' });
+          break;
+        case 'm8a_good_day_streak':
+          await supabase.rpc('dev_seed_history', { p_days: 7, p_completion_ratio: 1.0 });
+          break;
+        case 'm8a_bad_day_important':
+          await supabase.rpc('dev_seed_history', { p_days: 3, p_completion_ratio: 1.0 });
+          await supabase.rpc('dev_seed_tasks', { p_count: 1, p_effort: 2, p_important: true, p_kind: 'one_off', p_date: shiftIsoDate(baseToday, -1) });
+          break;
+        case 'm8a_zero_task_kiritimati':
+          await supabase.from('profiles').update({ timezone: 'Pacific/Kiritimati' }).eq('user_id', session.user.id);
+          await supabase.rpc('dev_seed_history', { p_days: 3, p_completion_ratio: 1.0 });
+          break;
+        case 'm8a_rare_praise_wary':
+          await supabase.rpc('dev_set_xp', { p_xp_total: 100 });
+          await supabase.rpc('dev_set_trust', { p_value: 26 });
+          await supabase.rpc('dev_seed_tasks', { p_count: 2, p_effort: 2, p_important: false, p_kind: 'one_off' });
+          break;
+        case 'm8b_cooldown_1st':
+          await supabase.rpc('dev_set_shutdowns_today', { p_count: 0 });
+          await supabase.rpc('dev_clear_cooldown');
+          break;
+        case 'm8b_cooldown_escalate_midnight':
+          await supabase.rpc('dev_set_shutdowns_today', { p_count: 1 });
+          await supabase.rpc('dev_clear_cooldown');
+          break;
+        case 'm8b_fatigue_tiers':
+          await supabase.rpc('dev_set_tease_tier', { p_tier: 'done' });
+          break;
+        case 'm8b_bulk_and_add_delete':
+          await supabase.rpc('dev_seed_tasks', { p_count: 4, p_effort: 1, p_important: false, p_kind: 'one_off' });
+          break;
+        case 'm9_task_promise_kept':
+          await supabase.rpc('dev_set_xp', { p_xp_total: 4500 });
+          await supabase.rpc('dev_seed_tasks', { p_count: 2, p_effort: 2, p_important: false, p_kind: 'one_off' });
+          await supabase.rpc('dev_mark_all_done');
+          await supabase.rpc('create_promise', { p_text: 'Finish all daily tasks', p_check_type: 'task_linked' });
+          break;
+        case 'm9_broken_collateral_cap':
+          await supabase.rpc('dev_set_xp', { p_xp_total: 4500 });
+          await supabase.rpc('dev_set_trust', { p_value: 40 });
+          await supabase.rpc('create_promise', { p_text: 'Daily tasks', p_check_type: 'task_linked' });
+          await supabase.rpc('create_promise', { p_text: 'All 5 prayers', p_check_type: 'prayer_linked' });
+          await supabase.rpc('create_promise', { p_text: 'Vow 1', p_check_type: 'vow' });
+          await supabase.rpc('create_promise', { p_text: 'Vow 2', p_check_type: 'vow' });
+          await supabase.rpc('create_promise', { p_text: 'Vow 3', p_check_type: 'vow' });
+          break;
+        case 'm9_vow_kept_and_cap':
+          await supabase.rpc('create_promise', { p_text: 'No doomscrolling tonight', p_check_type: 'vow' });
+          await supabase.rpc('create_promise', { p_text: 'Speak kindly today', p_check_type: 'vow' });
+          break;
+        case 'm9_vow_broke_and_guard':
+          await supabase.rpc('create_promise', { p_text: 'No late caffeine', p_check_type: 'vow' });
+          break;
+        default:
+          break;
+      }
+
+      setMessage(`Setup complete for ${scenario.id}. Follow the card instruction now.`);
+      await refreshDashboard({ preserveMessage: true });
+    } catch (err) {
+      setMessage(`Setup ${scenario.id} failed: ${formatError(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const today = localDateForTimezone(timezone);
   const effectiveState = userState ?? userStateLive;
   const level = effectiveState?.level ?? 1;
@@ -805,12 +1042,25 @@ export default function DeveloperHome({
 
       {/* Tab Bar */}
       <View style={styles.tabBar}>
+        <TabButton active={activeTab === 'scenarios'} label="Scenarios" onPress={() => setActiveTab('scenarios')} />
         <TabButton active={activeTab === 'tests'} label="Quick Tests" onPress={() => setActiveTab('tests')} />
         <TabButton active={activeTab === 'tasks'} label="Tasks" onPress={() => setActiveTab('tasks')} />
         <TabButton active={activeTab === 'prayers'} label="Prayers" onPress={() => setActiveTab('prayers')} />
         <TabButton active={activeTab === 'logs'} label="Logs & Ledgers" onPress={() => setActiveTab('logs')} />
         <TabButton active={activeTab === 'account'} label="Account" onPress={() => setActiveTab('account')} />
       </View>
+
+      {/* TAB 0: SCENARIO RUNNER (T3) */}
+      {activeTab === 'scenarios' && (
+        <View style={styles.tabContent}>
+          <ScenarioRunnerTab
+            busy={busy}
+            liveConfig={liveConfig}
+            onNotify={(msg) => setMessage(msg)}
+            onRunSetup={runScenarioSetup}
+          />
+        </View>
+      )}
 
       {/* TAB 1: QUICK TESTS (ALL BUILT REQUIREMENTS M1-M9) */}
       {activeTab === 'tests' && (
@@ -881,6 +1131,81 @@ export default function DeveloperHome({
               </View>
             </View>
           )}
+
+          {/* T2: Complete Dev Tools Matrix */}
+          <View style={styles.card}>
+            <Text style={styles.cardBadge}>T2 · DEV TOOLS</Text>
+            <Text style={styles.sectionTitle}>Tasks, XP/Coins, Timezones, Teasing, Prayers & Profile</Text>
+
+            <Text style={styles.subLabel}>Tasks & Occurrences</Text>
+            <View style={styles.rowWrap}>
+              <ActionBtn label="Seed 3 E2" onPress={() => void runDevRpc('dev_seed_tasks', { p_count: 3, p_effort: 2, p_important: false })} disabled={busy} tone="outline" />
+              <ActionBtn label="Seed 1 E4 ★" onPress={() => void runDevRpc('dev_seed_tasks', { p_count: 1, p_effort: 4, p_important: true })} disabled={busy} tone="outline" />
+              <ActionBtn label="Seed 3 Trivial Done" onPress={() => void runDevRpc('dev_seed_trivial_completions', { p_count: 3 })} disabled={busy} tone="outline" />
+              <ActionBtn label="Past Inside Window (-1d)" onPress={() => void runDevRpc('dev_create_occurrence', { p_task_id: null, p_date: shiftIsoDate(today, -1) })} disabled={busy} tone="outline" />
+              <ActionBtn label="Past Outside Window (-5d)" onPress={() => void runDevRpc('dev_create_occurrence', { p_task_id: null, p_date: shiftIsoDate(today, -5) })} disabled={busy} tone="outline" />
+              <ActionBtn label="Future (+1d)" onPress={() => void runDevRpc('dev_create_occurrence', { p_task_id: null, p_date: shiftIsoDate(today, 1) })} disabled={busy} tone="outline" />
+              <ActionBtn label="Mark All Done" onPress={() => void runDevRpc('dev_mark_all_done')} disabled={busy} tone="secondary" />
+            </View>
+
+            <Text style={styles.subLabel}>XP, Coins & Level Boundaries</Text>
+            <View style={styles.rowWrap}>
+              <ActionBtn label={`XP Below Lv.2 (${liveConfig.level_xp_base - 5})`} onPress={() => void runDevRpc('dev_set_xp', { p_xp_total: Math.max(0, liveConfig.level_xp_base - 5) })} disabled={busy} tone="outline" />
+              <ActionBtn label={`XP Above Lv.2 (${liveConfig.level_xp_base + 5})`} onPress={() => void runDevRpc('dev_set_xp', { p_xp_total: liveConfig.level_xp_base + 5 })} disabled={busy} tone="outline" />
+              <ActionBtn label="+25 Coins" onPress={() => void runDevRpc('dev_adjust_coins', { p_delta: 25 })} disabled={busy} tone="outline" />
+              <ActionBtn label="-25 Coins" onPress={() => void runDevRpc('dev_adjust_coins', { p_delta: -25 })} disabled={busy} tone="outline" />
+            </View>
+
+            <Text style={styles.subLabel}>Timezone Presets</Text>
+            <View style={styles.rowWrap}>
+              {(['Asia/Karachi', 'Europe/London', 'America/Los_Angeles', 'Pacific/Kiritimati'] as const).map((tz) => (
+                <ActionBtn key={tz} label={tz} onPress={() => void updateProfileDev({ timezone: tz }, `Timezone ${tz}`)} disabled={busy} tone="outline" />
+              ))}
+            </View>
+
+            <Text style={styles.subLabel}>Teasing Tiers & Cooldowns</Text>
+            <View style={styles.rowWrap}>
+              {(['fresh', 'tired', 'exhausted', 'done'] as const).map((tier) => (
+                <ActionBtn key={tier} label={`Tier: ${tier}`} onPress={() => void runDevRpc('dev_set_tease_tier', { p_tier: tier })} disabled={busy} tone="outline" />
+              ))}
+              <ActionBtn label="Shutdowns=0" onPress={() => void runDevRpc('dev_set_shutdowns_today', { p_count: 0 })} disabled={busy} tone="outline" />
+              <ActionBtn label="Shutdowns=1" onPress={() => void runDevRpc('dev_set_shutdowns_today', { p_count: 1 })} disabled={busy} tone="outline" />
+              <ActionBtn label="Cooldown +30s" onPress={() => void runDevRpc('dev_set_cooldown_until', { p_seconds_from_now: 30 })} disabled={busy} tone="outline" />
+              <ActionBtn label="Clear Cooldown" onPress={() => void runDevRpc('dev_clear_cooldown')} disabled={busy} tone="secondary" />
+            </View>
+
+            <Text style={styles.subLabel}>Prayer Location Presets & Locks</Text>
+            <View style={styles.rowWrap}>
+              <ActionBtn label="Faisalabad" onPress={() => void runDevRpc('dev_set_prayer_location_preset', { p_preset: 'faisalabad' })} disabled={busy} tone="outline" />
+              <ActionBtn label="London" onPress={() => void runDevRpc('dev_set_prayer_location_preset', { p_preset: 'london' })} disabled={busy} tone="outline" />
+              <ActionBtn label="New York" onPress={() => void runDevRpc('dev_set_prayer_location_preset', { p_preset: 'new_york' })} disabled={busy} tone="outline" />
+              <ActionBtn label="Clear Prayer Locks" onPress={() => void runDevRpc('dev_clear_prayer_locks')} disabled={busy} tone="outline" />
+              <ActionBtn label="Clear Today Prayers" onPress={() => void runDevRpc('dev_clear_today_prayers')} disabled={busy} tone="outline" />
+            </View>
+
+            <Text style={styles.subLabel}>Promises Templates & Vows</Text>
+            <View style={styles.rowWrap}>
+              <ActionBtn label="+ Task Promise" onPress={() => void runDevRpc('create_promise', { p_text: 'Finish daily tasks', p_check_type: 'task_linked' })} disabled={busy} tone="outline" />
+              <ActionBtn label="+ Prayer Promise" onPress={() => void runDevRpc('create_promise', { p_text: 'Pray all 5 prayers', p_check_type: 'prayer_linked' })} disabled={busy} tone="outline" />
+              <ActionBtn label="+ Streak Promise" onPress={() => void runDevRpc('create_promise', { p_text: 'Keep 3-day streak', p_check_type: 'streak' })} disabled={busy} tone="outline" />
+              <ActionBtn label="+ Vow" onPress={() => void runDevRpc('create_promise', { p_text: 'No doomscrolling tonight', p_check_type: 'vow' })} disabled={busy} tone="outline" />
+              <ActionBtn label="Reset Today Vow Check-in" onPress={() => void runDevRpc('dev_reset_vow_checkin')} disabled={busy} tone="secondary" />
+            </View>
+
+            <Text style={styles.subLabel}>Profile (Gender, Intensity, Quiet Hours, Nags)</Text>
+            <View style={styles.rowWrap}>
+              <ActionBtn label="Male" onPress={() => void updateProfileDev({ gender: 'male' }, 'Gender male')} disabled={busy} tone="outline" />
+              <ActionBtn label="Female" onPress={() => void updateProfileDev({ gender: 'female' }, 'Gender female')} disabled={busy} tone="outline" />
+              <ActionBtn label="Unset" onPress={() => void updateProfileDev({ gender: 'unset' }, 'Gender unset')} disabled={busy} tone="outline" />
+              <ActionBtn label="Intensity 1" onPress={() => void updateProfileDev({ intensity: 1 }, 'Intensity 1')} disabled={busy} tone="outline" />
+              <ActionBtn label="Intensity 2" onPress={() => void updateProfileDev({ intensity: 2 }, 'Intensity 2')} disabled={busy} tone="outline" />
+              <ActionBtn label="Intensity 3" onPress={() => void updateProfileDev({ intensity: 3 }, 'Intensity 3')} disabled={busy} tone="outline" />
+              <ActionBtn label="Quiet Hours Now" onPress={() => void setQuietHoursAroundNow(true)} disabled={busy} tone="outline" />
+              <ActionBtn label="Clear Quiet Hours" onPress={() => void setQuietHoursAroundNow(false)} disabled={busy} tone="outline" />
+              <ActionBtn label="Nags ON" onPress={() => void updateProfileDev({ nags_enabled: true }, 'Nags ON')} disabled={busy} tone="outline" />
+              <ActionBtn label="Nags OFF" onPress={() => void updateProfileDev({ nags_enabled: false }, 'Nags OFF')} disabled={busy} tone="outline" />
+            </View>
+          </View>
 
           {/* M2 / M5 / M6: Tasks & Due Nags */}
           <View style={styles.card}>
@@ -1420,8 +1745,58 @@ export default function DeveloperHome({
             <Text style={styles.cardBadge}>DANGER ZONE</Text>
             <Text style={styles.sectionTitle}>Danger Zone</Text>
             <Text style={styles.body}>
-              Destructive actions live here, separated from Quick Tests. Both require explicit confirmation.
+              Destructive actions live here, separated from Quick Tests. All require explicit confirmation.
             </Text>
+
+            {confirmSafeReset ? (
+              <View style={styles.confirmBox}>
+                <Text style={styles.confirmText}>
+                  Wipe all your tasks, events, ledgers, promises, and state (keeps auth account)? Type RESET below to confirm.
+                </Text>
+                <TextInput
+                  accessibilityLabel="Type RESET to confirm test data wipe"
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  onChangeText={setSafeResetText}
+                  placeholder="Type RESET"
+                  placeholderTextColor="#728079"
+                  style={styles.input}
+                  value={safeResetText}
+                />
+                <View style={styles.controlRow}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => {
+                      setConfirmSafeReset(false);
+                      setSafeResetText('');
+                    }}
+                    style={styles.secondaryButton}
+                  >
+                    <Text style={styles.secondaryButtonText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={busy || safeResetText.trim() !== 'RESET'}
+                    onPress={() => void runSafeResetTestData()}
+                    style={[
+                      styles.dangerButton,
+                      safeResetText.trim() !== 'RESET' && { opacity: 0.45 },
+                    ]}
+                  >
+                    <Text style={styles.dangerButtonText}>{busy ? 'Resetting…' : 'Confirm RESET'}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <ActionBtn
+                label="Reset My Test Data (type RESET)"
+                onPress={() => {
+                  setSafeResetText('');
+                  setConfirmSafeReset(true);
+                }}
+                disabled={busy}
+                tone="danger"
+              />
+            )}
 
             {confirmReset ? (
               <View style={styles.confirmBox}>
