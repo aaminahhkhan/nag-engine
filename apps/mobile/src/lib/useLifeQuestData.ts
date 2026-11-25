@@ -15,6 +15,7 @@ import {
   type TaskContext,
   type TaskDueDebugStatus,
   type UserState as EngineUserState,
+  type VowCheckinRpcResult,
   XSessionController,
 } from '@foundation/core';
 import { supabase } from './supabase';
@@ -1243,6 +1244,49 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     [presentNag, refreshData, timezone]
   );
 
+  const checkInVow = useCallback(
+    async (
+      promiseId: string,
+      kept: boolean
+    ): Promise<{ data: VowCheckinRpcResult | null; error: string | null }> => {
+      if (!supabase) {
+        const msg = 'Supabase client is not configured.';
+        setError(msg);
+        return { data: null, error: msg };
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        const clientEventId = Crypto.randomUUID();
+        const { data, error: rpcError } = await supabase.rpc('vow_checkin', {
+          p_promise_id: promiseId,
+          p_kept: kept,
+          p_client_event_id: clientEventId,
+        });
+
+        if (rpcError) {
+          setError(rpcError.message);
+          return { data: null, error: rpcError.message };
+        }
+
+        const parsed = (data ?? null) as VowCheckinRpcResult | null;
+        if (parsed && typeof parsed.trust === 'number') {
+          setUserState((prev) => (prev ? { ...prev, trust: parsed.trust! } : prev));
+        }
+        await refreshData({ silent: true });
+        return { data: parsed, error: null };
+      } catch (err) {
+        const msg = formatError(err, 'Failed to record vow check-in.');
+        setError(msg);
+        return { data: null, error: msg };
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshData]
+  );
+
   const endPromise = useCallback(
     async (promiseId: string) => {
       if (!supabase) {
@@ -1456,6 +1500,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     deleteTask,
     createPromise,
     recordPromiseResult,
+    checkInVow,
     endPromise,
     completeOnboarding,
     updateProfileSettings,

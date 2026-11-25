@@ -8,7 +8,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import type { PromiseCheckType, PromiseItem } from '@foundation/core';
+import {
+  formatVowCheckinFeedback,
+  type PromiseCheckType,
+  type PromiseItem,
+  type VowCheckinRpcResult,
+  type VowCheckinUiFeedback,
+} from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import XCompanion from './XCompanion';
@@ -26,6 +32,10 @@ type PromisesScreenProps = {
   onClearError: () => void;
   onBackHome: () => void;
   onCreatePromise: (text: string, checkType: PromiseCheckType) => Promise<boolean>;
+  onVowCheckin: (
+    promiseId: string,
+    kept: boolean
+  ) => Promise<{ data: VowCheckinRpcResult | null; error: string | null }>;
   onEndPromise: (promiseId: string) => void;
   onPokeX: () => void;
   onDismissBubbles: () => void;
@@ -50,12 +60,20 @@ export default function PromisesScreen({
   onClearError,
   onBackHome,
   onCreatePromise,
+  onVowCheckin,
   onEndPromise,
   onPokeX,
   onDismissBubbles,
 }: PromisesScreenProps) {
   const [text, setText] = useState('');
   const [checkType, setCheckType] = useState<PromiseCheckType>('task_linked');
+  const [vowFeedback, setVowFeedback] = useState<Record<string, VowCheckinUiFeedback>>({});
+
+  async function handleVowCheckin(promiseId: string, kept: boolean) {
+    const res = await onVowCheckin(promiseId, kept);
+    const feedback = formatVowCheckinFeedback(res.data, res.error);
+    setVowFeedback((prev) => ({ ...prev, [promiseId]: feedback }));
+  }
 
   const activePromises = promises.filter((p) => p.status === 'active');
   const pastPromises = promises.filter((p) => p.status !== 'active');
@@ -134,24 +152,67 @@ export default function PromisesScreen({
             {activePromises.length === 0 ? (
               <Text style={styles.emptyText}>No active promises yet.</Text>
             ) : (
-              activePromises.map((p) => (
-                <View key={p.id} style={styles.promiseRow}>
-                  <View style={styles.promiseInfo}>
-                    <Text style={styles.promiseText}>{p.text}</Text>
-                    <Text style={styles.meta}>
-                      {p.check_type} · weight {p.weight}
-                    </Text>
+              activePromises.map((p) => {
+                const feedback = vowFeedback[p.id];
+                const isVow = p.check_type === 'vow';
+                return (
+                  <View key={p.id} style={styles.promiseCard}>
+                    <View style={styles.promiseRowInner}>
+                      <View style={styles.promiseInfo}>
+                        <Text style={styles.promiseText}>{p.text}</Text>
+                        <Text style={styles.meta}>
+                          {p.check_type} · weight {p.weight}
+                        </Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={busy}
+                        onPress={() => onEndPromise(p.id)}
+                        style={styles.endBtn}
+                      >
+                        <Text style={styles.endBtnText}>End</Text>
+                      </Pressable>
+                    </View>
+                    {isVow && (
+                      <View style={styles.vowActionsRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busy || feedback?.checkedInToday}
+                          onPress={() => void handleVowCheckin(p.id, true)}
+                          style={[
+                            styles.vowKeptBtn,
+                            (busy || feedback?.checkedInToday) && styles.disabled,
+                          ]}
+                        >
+                          <Text style={styles.vowKeptText}>Kept today</Text>
+                        </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={busy || feedback?.checkedInToday}
+                          onPress={() => void handleVowCheckin(p.id, false)}
+                          style={[
+                            styles.vowBrokeBtn,
+                            (busy || feedback?.checkedInToday) && styles.disabled,
+                          ]}
+                        >
+                          <Text style={styles.vowBrokeText}>Broke it</Text>
+                        </Pressable>
+                      </View>
+                    )}
+                    {!!feedback && (
+                      <Text
+                        style={[
+                          styles.vowFeedbackText,
+                          feedback.tone === 'success' && styles.vowFeedbackSuccess,
+                          feedback.tone === 'error' && styles.vowFeedbackError,
+                        ]}
+                      >
+                        {feedback.message}
+                      </Text>
+                    )}
                   </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() => onEndPromise(p.id)}
-                    style={styles.endBtn}
-                  >
-                    <Text style={styles.endBtnText}>End</Text>
-                  </Pressable>
-                </View>
-              ))
+                );
+              })
             )}
 
             {pastPromises.length > 0 && (
@@ -268,6 +329,47 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
   listContent: { gap: 8, paddingBottom: 80 },
   emptyText: { color: '#7a8494', fontSize: 13 },
+  promiseCard: {
+    gap: 8,
+    backgroundColor: '#151923',
+    borderWidth: 1,
+    borderColor: '#262d3d',
+    borderRadius: 10,
+    padding: 12,
+  },
+  promiseRowInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  vowActionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  vowKeptBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 6,
+    backgroundColor: '#1d4d3e',
+    borderWidth: 1,
+    borderColor: '#3f8f74',
+    alignItems: 'center',
+  },
+  vowKeptText: { color: '#d7f7ea', fontSize: 12, fontWeight: '700' },
+  vowBrokeBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 6,
+    backgroundColor: '#2a1d24',
+    borderWidth: 1,
+    borderColor: '#6d414b',
+    alignItems: 'center',
+  },
+  vowBrokeText: { color: '#f0b8c2', fontSize: 12, fontWeight: '600' },
+  vowFeedbackText: { color: '#9ca6b8', fontSize: 12 },
+  vowFeedbackSuccess: { color: '#7de0b4', fontWeight: '600' },
+  vowFeedbackError: { color: '#ff9fa8', fontWeight: '600' },
   promiseRow: {
     flexDirection: 'row',
     alignItems: 'center',

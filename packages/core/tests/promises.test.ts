@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeTrustCeiling,
+  formatVowCheckinFeedback,
   validatePromiseInput,
   XSessionController,
 } from '../src';
@@ -81,5 +82,55 @@ describe('M9 Promises Validation, Trust Ceiling & X Promise Reactions', () => {
 
     expect(nag?.rule_id).toBe('G5_promise_broken');
     expect(nag?.beats[0].text).toBe('you promised.');
+  });
+
+  it('formats vow check-in UI feedback for kept (+1 trust), daily cap, broke it, already checked in, and errors', () => {
+    const keptGain = formatVowCheckinFeedback({
+      ok: true,
+      already_checked_in: false,
+      result: 'kept',
+      trust_delta: 1,
+      trust: 21,
+    });
+    expect(keptGain.checkedInToday).toBe(true);
+    expect(keptGain.tone).toBe('success');
+    expect(keptGain.message).toBe('Kept today (+1 trust).');
+
+    const keptCapped = formatVowCheckinFeedback({
+      ok: true,
+      already_checked_in: false,
+      result: 'kept',
+      trust_delta: 0,
+      trust: 21,
+    });
+    expect(keptCapped.checkedInToday).toBe(true);
+    expect(keptCapped.tone).toBe('neutral');
+    expect(keptCapped.message).toBe('Kept today (daily vow trust cap reached).');
+
+    const brokeIt = formatVowCheckinFeedback({
+      ok: true,
+      already_checked_in: false,
+      result: 'broken',
+      trust_delta: 0,
+      trust: 21,
+    });
+    expect(brokeIt.checkedInToday).toBe(true);
+    expect(brokeIt.tone).toBe('neutral');
+    expect(brokeIt.message).toBe('Marked broke it today (no trust loss).');
+
+    const already = formatVowCheckinFeedback({
+      ok: true,
+      already_checked_in: true,
+      result: 'kept',
+      trust_delta: 0,
+      trust: 21,
+    });
+    expect(already.checkedInToday).toBe(true);
+    expect(already.message).toBe('Already checked in today.');
+
+    const errored = formatVowCheckinFeedback(null, 'Vow is not active');
+    expect(errored.checkedInToday).toBe(false);
+    expect(errored.tone).toBe('error');
+    expect(errored.message).toBe('Vow is not active');
   });
 });

@@ -9,3 +9,4 @@ export * from './home/taskOrdering';
 export * from './home/xSession';
 export * from './prayers/prayerSchedule';
 export * from './promises/promiseValidation';
+export * from './promises/vowCheckinUi';

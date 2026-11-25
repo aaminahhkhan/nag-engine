@@ -182,6 +182,7 @@ function SignedInShell({
           onClearError={data.clearError}
           onBackHome={() => setRoute('home')}
           onCreatePromise={data.createPromise}
+          onVowCheckin={data.checkInVow}
           onEndPromise={(id) => void data.endPromise(id)}
           onPokeX={() => void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
