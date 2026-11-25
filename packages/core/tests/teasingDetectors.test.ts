@@ -1,75 +1,76 @@
-import { Engine } from '../../src/engine';
-import { addDeleteLoopDetector, bulkMarkDetector, markThenUndoDetector, undoAfterPraiseDetector, idleTeasingDetector, computeTeaseScore } from '../../src/rules/detectors/teasingDetectors';
-import { vi } from 'vitest';
+import { expect, test } from 'vitest';
+import {
+  addDeleteLoopDetector,
+  bulkMarkDetector,
+  computeTeaseScore,
+  DEFAULT_RULES_CONFIG,
+  RulesEngine,
+  type Event,
+} from '../src';
 
-/** Simple mock engine with minimal needed props */
-function mockEngine(overrides = {}) {
-  const base = {
-    events: [] as any[],
-    config: {
-      add_delete_loop_limit: 5,
-      add_delete_loop_window_seconds: 300,
-      bulk_mark_min_tasks: 4,
-      bulk_mark_window_seconds: 15,
-      bulk_mark_all_window_seconds: 5,
-      mark_then_undo_count: 3,
-      mark_then_undo_window_seconds: 120,
-      idle_tease_warn_seconds: 300,
-      idle_tease_close_seconds: 600,
-      tease_score_window_seconds: 60,
-      tease_score_lock_threshold: 6,
-      tease_score_shutdown_threshold: 10,
-    },
-    state: {
-      idleWarned: false,
-      idleClosed: false,
-      locked: false,
-      shutdown: false,
-    },
-    emit: vi.fn(),
-    callRpc: vi.fn(),
-    sessionStartTime: new Date(),
-    lastEventId: '11111111-1111-1111-1111-111111111111',
-    currentDayTaskCount: () => 5,
-  } as any;
-  return { ...base, ...overrides };
-}
+const baseState = { trust: 20, level: 1, gender: 'female' as const, nags_enabled: true };
 
 test('addDeleteLoopDetector emits when threshold reached', () => {
-  const engine = mockEngine();
-  // simulate 5 adds and 5 deletes within 5 min
-  const now = new Date();
+  const now = new Date('2026-11-24T10:02:00Z');
+  const events: Event[] = [];
   for (let i = 0; i < 5; i++) {
-    engine.events.push({ event_type: 'task_created', created_at: now.toISOString() });
-    engine.events.push({ event_type: 'task_deleted', created_at: now.toISOString() });
+    events.push({ type: 'task_created', occurred_at: new Date(now.getTime() - (10 - i) * 1000).toISOString() });
+    events.push({ type: 'task_deleted', occurred_at: new Date(now.getTime() - (5 - i) * 1000).toISOString() });
   }
-  addDeleteLoopDetector(engine);
-  expect(engine.emit).toHaveBeenCalledWith(expect.objectContaining({ event_type: 'add_delete_loop' }));
+  const signals = addDeleteLoopDetector(events, baseState, now, DEFAULT_RULES_CONFIG, {
+    current_screen: 'home',
+    tasks: [],
+  });
+  expect(signals).toHaveLength(1);
+  expect(signals[0].detector).toBe('add_delete_loop');
 });
 
 test('bulkMarkDetector emits bulk_mark when enough marks', () => {
-  const engine = mockEngine();
-  const now = new Date();
+  const now = new Date('2026-11-24T10:02:00Z');
+  const events: Event[] = [];
   for (let i = 0; i < 4; i++) {
-    engine.events.push({ event_type: 'task_marked', created_at: now.toISOString() });
+    events.push({
+      type: 'task_completed',
+      payload: { task_id: `t${i + 1}` },
+      occurred_at: new Date(now.getTime() - (4 - i) * 2000).toISOString(),
+    });
   }
-  bulkMarkDetector(engine);
-  expect(engine.emit).toHaveBeenCalledWith(expect.objectContaining({ event_type: 'bulk_mark' }));
+  const signals = bulkMarkDetector(events, baseState, now, DEFAULT_RULES_CONFIG, {
+    current_screen: 'home',
+    tasks: [],
+  });
+  expect(signals).toHaveLength(1);
+  expect(signals[0].detector).toBe('bulk_mark');
 });
 
 test('computeTeaseScore triggers lock and shutdown', () => {
-  const engine = mockEngine();
-  const now = new Date();
-  // generate events to reach score 10 (e.g., 4 pokes + 3 toggles + 1 add_delete_loop)
-  for (let i = 0; i < 4; i++) {
-    engine.events.push({ event_type: 'poke', created_at: now.toISOString() });
+  const now = new Date('2026-11-24T10:02:00Z');
+  const events: Event[] = [];
+  // 10 pokes (4 past 6 = +4 pts), toggle loop (+2 pts), add/delete loop (+2 pts), 2 more pokes (+2 pts) -> 10 pts
+  for (let i = 0; i < 12; i++) {
+    events.push({ type: 'x_poked', occurred_at: new Date(now.getTime() - (20 - i) * 1000).toISOString() });
   }
+  events.push(
+    { type: 'task_completed', payload: { task_id: 't1' }, occurred_at: new Date(now.getTime() - 9000).toISOString() },
+    { type: 'task_uncompleted', payload: { task_id: 't1' }, occurred_at: new Date(now.getTime() - 8000).toISOString() },
+    { type: 'task_completed', payload: { task_id: 't1' }, occurred_at: new Date(now.getTime() - 7000).toISOString() },
+  );
   for (let i = 0; i < 3; i++) {
-    engine.events.push({ event_type: 'toggle', created_at: now.toISOString() });
+    events.push({ type: 'task_created', occurred_at: new Date(now.getTime() - 6000 + i * 500).toISOString() });
+    events.push({ type: 'task_deleted', occurred_at: new Date(now.getTime() - 4000 + i * 500).toISOString() });
   }
-  engine.events.push({ event_type: 'add_delete_loop', created_at: now.toISOString() });
-  computeTeaseScore(engine);
-  expect(engine.emit).toHaveBeenCalledWith(expect.objectContaining({ event_type: 'task_locked' }));
-  expect(engine.emit).toHaveBeenCalledWith(expect.objectContaining({ event_type: 'shutdown_started' }));
-  expect(engine.callRpc).toHaveBeenCalledWith('start_cooldown', expect.any(Object));
+
+  const breakdown = computeTeaseScore(events, now, DEFAULT_RULES_CONFIG);
+  expect(breakdown.score).toBeGreaterThanOrEqual(10);
+  expect(breakdown.shouldLockMarking).toBe(true);
+  expect(breakdown.shouldShutdown).toBe(true);
+
+  const engine = new RulesEngine({ randomFn: () => 0 });
+  const nag = engine.evaluate({
+    events,
+    state: baseState,
+    now,
+    context: { current_screen: 'home', tasks: [], rule_history: [] },
+  });
+  expect(nag?.rule_id).toBe('F1_tease_shutdown');
 });

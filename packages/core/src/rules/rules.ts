@@ -203,13 +203,13 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.phase === 'late_catch_up'
   },
 
-  // 1c3. Fatigue recovery (3 clean days in a row steps X down a fatigue tier) (Priority 66)
+  // 1c3. Fatigue recovery (3 clean days in a row steps X down a fatigue tier) (Priority 73 > H2 absence return 72)
   {
     id: 'Fatigue_recovery',
     enabled: true,
     family: 'fatigue',
     detector: 'fatigue_recovery',
-    priority: 66,
+    priority: 73,
     cooldown_s: 86400,
     daily_cap: 1,
     speaker: 'X',
