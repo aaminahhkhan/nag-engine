@@ -19,12 +19,16 @@ import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
 import HomeScreen from './src/components/HomeScreen';
 import AgendaScreen from './src/components/AgendaScreen';
+import PromisesScreen from './src/components/PromisesScreen';
 import AddTaskModal from './src/components/AddTaskModal';
+import OnboardingModal from './src/components/OnboardingModal';
+import ProfileSettingsModal from './src/components/ProfileSettingsModal';
+import CooldownLockoutOverlay from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'dev';
+type AppRoute = 'home' | 'agenda' | 'promises' | 'dev';
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -32,6 +36,7 @@ function readInitialWebRoute(): AppRoute {
   const path = window.location.pathname.toLowerCase();
   if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return 'dev';
   if (hash === '#/agenda' || path === '/agenda') return 'agenda';
+  if (hash === '#/promises' || path === '/promises') return 'promises';
   return 'home';
 }
 
@@ -56,6 +61,7 @@ function SignedInShell({
 }) {
   const [route, setRoute] = useState<AppRoute>(readInitialWebRoute);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const data = useLifeQuestData(session, route);
 
@@ -83,7 +89,53 @@ function SignedInShell({
         <DeveloperHome
           session={session}
           onSignOut={onSignOut}
+          userStateLive={data.userState}
+          profileLive={data.profile}
+          promisesLive={data.promises}
+          prayersLive={data.prayerOccurrences}
+          cooldownRemainingMs={data.cooldownRemainingMs}
+          bubblesLive={data.bubbles}
           taskDueDebug={data.taskDueDebug}
+          onSimulateEarlyPrayer={() => {
+            setRoute('home');
+            data.simulateEarlyPrayer();
+          }}
+          onDevUnlockPrayers={() => {
+            setRoute('home');
+            void data.devUnlockPrayers();
+          }}
+          onTriggerShutdownTest={() => {
+            setRoute('home');
+            void data.triggerShutdownTest();
+          }}
+          onSeedThreeTasks={() => {
+            setRoute('home');
+            void data.seedThreeTasks();
+          }}
+          onAddScheduledTaskOffset={async (offsetMin, title) => {
+            const ok = await data.addScheduledTaskOffset(offsetMin, title);
+            if (ok) setRoute('home');
+            return ok;
+          }}
+          onBurstPokeX={(count) => {
+            setRoute('home');
+            void data.burstPokeX(count);
+          }}
+          onResetOnboarding={async () => {
+            const ok = await data.resetOnboarding();
+            if (ok) setRoute('home');
+            return ok;
+          }}
+          onSeedSamplePromises={async () => {
+            await data.seedSamplePromises();
+            setRoute('promises');
+          }}
+          onEvaluatePromises={data.evaluatePromisesNow}
+          onCloseToday={data.closeTodayNow}
+          onRecordPromiseResult={data.recordPromiseResult}
+          onEndPromise={data.endPromise}
+          onOpenPromises={() => setRoute('promises')}
+          onOpenAgenda={() => setRoute('agenda')}
           onBackHome={() => {
             setRoute('home');
             void data.refreshData({ silent: true });
@@ -106,6 +158,7 @@ function SignedInShell({
           error={data.error}
           bubbles={data.bubbles}
           isTaskLocked={data.isTaskLocked}
+          getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
           onBackHome={() => setRoute('home')}
@@ -115,26 +168,53 @@ function SignedInShell({
           onPokeX={() => void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
         />
+      ) : route === 'promises' ? (
+        <PromisesScreen
+          userState={data.userState}
+          promises={data.promises}
+          tasksDoneToday={data.occurrences.filter((o) => o.status === 'done').length}
+          tasksTotalToday={data.occurrences.length}
+          prayersDoneToday={data.prayerOccurrences.filter((p) => p.status === 'done').length}
+          loading={data.loading}
+          busy={data.busy}
+          error={data.error}
+          bubbles={data.bubbles}
+          onClearError={data.clearError}
+          onBackHome={() => setRoute('home')}
+          onCreatePromise={data.createPromise}
+          onEndPromise={(id) => void data.endPromise(id)}
+          onPokeX={() => void data.pokeX()}
+          onDismissBubbles={data.dismissBubbles}
+        />
       ) : (
         <HomeScreen
           displayName={data.displayName}
           userState={data.userState}
           occurrences={data.occurrences}
+          prayerOccurrences={data.prayerOccurrences}
+          prayerDayLocked={data.prayerDayLocked}
+          prayerEarlyAttempts={data.prayerEarlyAttempts}
+          hasPrayerLocation={data.hasPrayerLocation}
+          prayersEnabled={data.prayersEnabled}
           now={data.now}
           loading={data.loading}
           busy={data.busy}
           error={data.error}
           bubbles={data.bubbles}
+          lastTrustDelta={data.lastTrustDelta}
           isTaskLocked={data.isTaskLocked}
+          getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
+          onTogglePrayer={(item) => void data.togglePrayer(item)}
           onOpenAgenda={() => setRoute('agenda')}
+          onOpenPromises={() => setRoute('promises')}
           onOpenAddTask={() => setAddModalOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
           onOpenDev={() => setRoute('dev')}
           onPokeX={() => void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
-          onSignOut={onSignOut}
         />
       )}
 
@@ -144,6 +224,31 @@ function SignedInShell({
         error={data.error}
         onClose={() => setAddModalOpen(false)}
         onSubmit={data.createTask}
+      />
+
+      <OnboardingModal
+        visible={data.needsOnboarding}
+        initialName={data.profile?.display_name ?? ''}
+        busy={data.busy}
+        error={data.error}
+        onSubmit={data.completeOnboarding}
+      />
+
+      <ProfileSettingsModal
+        visible={settingsOpen}
+        profile={data.profile}
+        prayersEnabled={data.prayersEnabled}
+        busy={data.busy}
+        error={data.error}
+        onClose={() => setSettingsOpen(false)}
+        onSave={data.updateProfileSettings}
+        onSignOut={onSignOut}
+        onOpenDev={() => setRoute('dev')}
+      />
+
+      <CooldownLockoutOverlay
+        remainingMs={data.cooldownRemainingMs}
+        shutdownsToday={data.shutdownsToday}
       />
     </PhoneFrame>
   );

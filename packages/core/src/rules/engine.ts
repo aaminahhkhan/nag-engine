@@ -1,7 +1,21 @@
 import linesData from '../content/lines.sus.json';
 import { DEFAULT_RULES_CONFIG } from './config';
+import { bulkMarkDetector } from './detectors/bulkMarkDetector';
+import { idleDetector } from './detectors/idleDetector';
 import { pokeDetector } from './detectors/pokeDetector';
+import { prayerDetector } from './detectors/prayerDetector';
+import { promiseDetector } from './detectors/promiseDetector';
+import { streakAndPraiseDetector } from './detectors/streakAndPraiseDetector';
 import { taskDueDetector } from './detectors/taskDueDetector';
+import { taskOverdueDetector } from './detectors/taskOverdueDetector';
+import {
+  addDeleteLoopDetector,
+  fatigueRecoveryDetector,
+  idleTeasingDetector,
+  markThenUndoDetector,
+  teaseScoreDetector,
+  undoAfterPraiseDetector,
+} from './detectors/teasingDetectors';
 import { toggleLoopDetector } from './detectors/toggleLoopDetector';
 import { FIRST_THREE_RULES } from './rules';
 import {
@@ -15,8 +29,47 @@ import {
   Rule,
   RulesConfig,
   Signal,
+  TrustTier,
   UserState
 } from './types';
+
+const TRUST_TIER_RANK: Record<TrustTier, number> = {
+  sus: 0,
+  wary: 1,
+  grudging: 2,
+  reluctant: 3,
+};
+
+/**
+ * Returns every trust-tier pool and catalog situation that currently has no lines in the line bank.
+ */
+export function getMissingLinePoolsReport(): {
+  missingTrustTierPools: string[];
+  missingCatalogSusPools: string[];
+} {
+  const susPools = Object.keys((linesData as any).pools || {});
+  const nonSusTiers: TrustTier[] = ['wary', 'grudging', 'reluctant'];
+  const missingTrustTierPools: string[] = [];
+  for (const tier of nonSusTiers) {
+    for (const poolKey of susPools) {
+      missingTrustTierPools.push(`${poolKey}_${tier}`);
+    }
+  }
+  return {
+    missingTrustTierPools,
+    missingCatalogSusPools: [
+      'A2 (merged into A1_taps_3_5 / 6_9 / 10_up)',
+      'C1 (trivial tasks — silent by design)',
+      'D6 (merged into D5)',
+      'E4 (delegates to I2)',
+      'F2 / F3 / F4 (grouped as F1_cooldown_screen, F1_back_too_soon, F1_back_and_calm)',
+      'H1_beat_2 / H1_beat_3 (3-beat note in heading; pool H has single line)',
+      'I1 (tone modifier — no standalone pool)',
+      'I3 (heavy day at high trust — needs wary/grudging/reluctant C3)',
+      'I4 (trust crash — no standalone pool)',
+    ],
+  };
+}
 
 export interface EvaluateParams {
   events: Event[];
@@ -32,12 +85,18 @@ export interface EvaluateParams {
 
 export function interpolateText(
   template: string,
-  data: { task?: string; title?: string; n?: string | number }
+  data: { task?: string; title?: string; n?: string | number; thing?: string; prayer?: string }
 ): string {
   let text = template;
 
   if (data.task !== undefined) {
     text = text.replace(/\{task\}/g, data.task);
+  }
+  if (data.thing !== undefined) {
+    text = text.replace(/\{thing\}/g, data.thing);
+  }
+  if (data.prayer !== undefined) {
+    text = text.replace(/\{prayer\}/g, data.prayer);
   }
   if (data.n !== undefined) {
     text = text.replace(/\{n\}/g, String(data.n));
@@ -102,7 +161,23 @@ export class RulesEngine {
       ...(options?.config || {})
     };
     this.rules = options?.rules || FIRST_THREE_RULES;
-    this.detectors = options?.detectors || [pokeDetector, toggleLoopDetector, taskDueDetector];
+    this.detectors = options?.detectors || [
+      pokeDetector,
+      toggleLoopDetector,
+      taskDueDetector,
+      prayerDetector,
+      bulkMarkDetector,
+      taskOverdueDetector,
+      idleDetector,
+      promiseDetector,
+      streakAndPraiseDetector,
+      addDeleteLoopDetector,
+      markThenUndoDetector,
+      undoAfterPraiseDetector,
+      idleTeasingDetector,
+      teaseScoreDetector,
+      fatigueRecoveryDetector,
+    ];
     this.linePools = options?.linePools || (linesData as any).pools || {};
     this.randomFn = options?.randomFn || Math.random;
   }
@@ -161,18 +236,22 @@ export class RulesEngine {
         }
       }
 
-      // Trust tier match if specified
-      if (rule.min_trust_tier && trustTier < rule.min_trust_tier) continue;
-      if (rule.max_trust_tier && trustTier > rule.max_trust_tier) continue;
+      // Trust tier match if specified (compare numerical rank, not alphabetical string!)
+      if (rule.min_trust_tier && TRUST_TIER_RANK[trustTier] < TRUST_TIER_RANK[rule.min_trust_tier]) continue;
+      if (rule.max_trust_tier && TRUST_TIER_RANK[trustTier] > TRUST_TIER_RANK[rule.max_trust_tier]) continue;
 
       // Level match if specified
       if (rule.min_level && state.level < rule.min_level) continue;
       if (rule.max_level && state.level > rule.max_level) continue;
 
       // Match against signals
+      const evalContext: EngineContext = {
+        ...(context || {}),
+        random_roll: context?.random_roll ?? randomFn(),
+      };
       const matchingSignal = signals.find((s) => {
         if (s.detector !== rule.detector) return false;
-        if (rule.match) return rule.match(s, state, context || {});
+        if (rule.match) return rule.match(s, state, evalContext);
         return true;
       });
 
@@ -213,10 +292,11 @@ export class RulesEngine {
       }
 
       // We have our winning rule! Construct Nag and return (G1)
-      const beats = this.constructBeats({
+      const constructed = this.constructBeats({
         rule,
         signal: matchingSignal,
         state,
+        trustTier,
         teaseTier,
         pools,
         config,
@@ -225,13 +305,14 @@ export class RulesEngine {
         randomFn
       });
 
-      if (beats.length === 0) continue;
+      if (constructed.beats.length === 0) continue;
 
       return {
         speaker: rule.speaker,
-        beats,
+        beats: constructed.beats,
         delivery: rule.delivery,
-        rule_id: rule.id
+        rule_id: rule.id,
+        line_id: constructed.line_id
       };
     }
 
@@ -242,14 +323,15 @@ export class RulesEngine {
     rule: Rule;
     signal: Signal;
     state: UserState;
+    trustTier: TrustTier;
     teaseTier: string;
     pools: Record<string, string[]>;
     config: RulesConfig;
     context?: EngineContext;
     now: Date;
     randomFn: () => number;
-  }): NagBeat[] {
-    const { rule, signal, state, teaseTier, pools, config, context, now, randomFn } = params;
+  }): { beats: NagBeat[]; line_id?: string } {
+    const { rule, signal, state, trustTier, teaseTier, pools, config, context, now, randomFn } = params;
 
     // Determine title for interpolation
     let title = '';
@@ -258,8 +340,10 @@ export class RulesEngine {
 
     const interpData = {
       task: signal.data?.task_title || 'task',
+      thing: signal.data?.thing || signal.data?.task_title || 'that',
+      prayer: signal.data?.prayer || 'prayer',
       title,
-      n: signal.data?.tap_count || signal.data?.flip_count || ''
+      n: signal.data?.n ?? signal.data?.tap_count ?? signal.data?.flip_count ?? ''
     };
 
     // Check teasing fatigue override
@@ -268,76 +352,108 @@ export class RulesEngine {
       if (rule.detector === 'poke_count') {
         fatigueOverridePool = `fatigue_${teaseTier}_poke`;
       } else if (rule.detector === 'toggle_loop') {
-        if (signal.data?.locked) {
-          fatigueOverridePool = `fatigue_${teaseTier}_shutdown`;
-        } else {
-          fatigueOverridePool = `fatigue_${teaseTier}_toggle`;
-        }
+        fatigueOverridePool = `fatigue_${teaseTier}_toggle`;
+      } else if (
+        (rule.id === 'F1_tease_shutdown' && !signal.data?.back_too_soon) ||
+        rule.id === 'A3_idle_teasing_close'
+      ) {
+        fatigueOverridePool = `fatigue_${teaseTier}_shutdown`;
       }
     }
 
-    // If multi-beat rule (e.g. task_due)
+    // If multi-beat rule (e.g. task_due, bulk_mark)
     if (rule.beats && rule.beats.length > 0) {
       const beatsResult: NagBeat[] = [];
+      let primaryLineId: string | undefined;
       for (const beatConfig of rule.beats) {
         const poolKey = fatigueOverridePool || beatConfig.pool_key || rule.pool_id;
-        const line = this.pickLine(poolKey, pools, config, context, now, randomFn, Boolean(title));
-        if (line) {
+        const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title));
+        if (picked) {
+          if (!primaryLineId) primaryLineId = picked.line_id;
           beatsResult.push({
-            text: interpolateText(line, interpData),
+            text: interpolateText(picked.text, interpData),
             delay_ms: beatConfig.delay_ms
           });
         }
       }
-      return beatsResult;
+      return { beats: beatsResult, line_id: primaryLineId };
     }
 
-    // Single beat rule (e.g. pokes, toggle loop)
+    // Single pool rule (may contain inline "(beat 2)" split marker as in H_streak_milestone)
     const poolKey = fatigueOverridePool || signal.data?.pool_key || rule.pool_id;
-    const line = this.pickLine(poolKey, pools, config, context, now, randomFn, Boolean(title));
-    if (!line) return [];
+    const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title));
+    if (!picked) return { beats: [] };
 
-    return [
-      {
-        text: interpolateText(line, interpData),
-        delay_ms: 0
-      }
-    ];
+    const formatted = interpolateText(picked.text, interpData);
+    if (formatted.includes('(beat 2)')) {
+      const parts = formatted.split(/\s*\(beat 2\)\s*/i).filter(Boolean);
+      return {
+        line_id: picked.line_id,
+        beats: parts.map((part, idx) => ({
+          text: part.trim(),
+          delay_ms: idx === 0 ? 0 : 2000,
+        })),
+      };
+    }
+
+    return {
+      line_id: picked.line_id,
+      beats: [
+        {
+          text: formatted,
+          delay_ms: 0
+        }
+      ]
+    };
   }
 
   private pickLine(
     poolKey: string,
+    trustTier: TrustTier,
     pools: Record<string, string[]>,
     config: RulesConfig,
     context: EngineContext | undefined,
     now: Date,
     randomFn: () => number,
     hasTitle = true
-  ): string | null {
-    const rawLines = pools[poolKey];
+  ): { text: string; line_id: string } | null {
+    // Look up tier-specific pool first (e.g. I2_wary), fall back to sus pool (poolKey)
+    const tierPoolKey = trustTier !== 'sus' ? `${poolKey}_${trustTier}` : poolKey;
+    const resolvedPoolKey =
+      pools[tierPoolKey] && pools[tierPoolKey].length > 0 ? tierPoolKey : poolKey;
+    const rawLines = pools[resolvedPoolKey];
     if (!rawLines || rawLines.length === 0) return null;
 
-    // Filter out lines used within repetition_suppression_days (G7)
+    // Filter out lines used within repetition_suppression_days (G7) by line_id OR raw/interpolated text
     const cutoffMs = config.repetition_suppression_days * 86400000;
     const recentLines = new Set<string>();
+    const recentLineIds = new Set<string>();
 
     if (context?.rule_history) {
       for (const h of context.rule_history) {
-        if (h.line && now.getTime() - h.fired_at.getTime() <= cutoffMs) {
-          recentLines.add(h.line);
+        if (now.getTime() - h.fired_at.getTime() <= cutoffMs) {
+          if (h.line) recentLines.add(h.line);
+          if (h.line_id) recentLineIds.add(h.line_id);
         }
       }
     }
 
+    const indexedPool = rawLines.map((text, index) => ({
+      text,
+      line_id: `${resolvedPoolKey}:${index}`,
+    }));
+
     // When gender is unset (no title), prefer lines without {title} so phrasing stays natural (G5)
     const candidateLines = hasTitle
-      ? rawLines
+      ? indexedPool
       : (() => {
-          const withoutTitle = rawLines.filter((l) => !/\{title\}/i.test(l));
-          return withoutTitle.length > 0 ? withoutTitle : rawLines;
+          const withoutTitle = indexedPool.filter((item) => !/\{title\}/i.test(item.text));
+          return withoutTitle.length > 0 ? withoutTitle : indexedPool;
         })();
 
-    const availableLines = candidateLines.filter((l) => !recentLines.has(l));
+    const availableLines = candidateLines.filter(
+      (item) => !recentLineIds.has(item.line_id) && !recentLines.has(item.text)
+    );
     const poolToUse = availableLines.length > 0 ? availableLines : candidateLines;
 
     const idx = Math.floor(randomFn() * poolToUse.length);

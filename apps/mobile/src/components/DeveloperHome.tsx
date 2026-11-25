@@ -10,12 +10,23 @@ import {
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
-import type { TaskDueDebugStatus } from '@foundation/core';
+import type {
+  PrayerOccurrenceItem,
+  PromiseItem,
+  TaskDueDebugStatus,
+} from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { logEvent } from '../lib/events';
 import { cancelTaskReminders, syncAllTaskReminders } from '../lib/notifications';
+import type {
+  BubbleMessage,
+  ProfileData,
+  UserStateData,
+} from '../lib/useLifeQuestData';
 
 type TaskKind = 'routine' | 'one_off';
+type GenderOption = 'male' | 'female' | 'unset';
+type DevTab = 'tests' | 'tasks' | 'prayers' | 'logs' | 'account';
 
 type OccurrenceRow = {
   id: string;
@@ -37,18 +48,54 @@ type TaskRow = {
 
 type DeveloperOccurrence = OccurrenceRow & Omit<TaskRow, 'id'>;
 
-type UserState = {
-  xp_total: number;
-  level: number;
-  coins: number;
+type EventRow = {
+  id: string;
+  type: string;
+  screen: string | null;
+  occurred_at: string;
+  payload: Record<string, unknown> | null;
 };
 
-type GenderOption = 'male' | 'female' | 'unset';
+type NagLogRow = {
+  id: string;
+  rule_id: string;
+  line_text: string | null;
+  delivered_via: string;
+  shown_at: string;
+};
+
+type LedgerRow = {
+  id: string;
+  delta: number;
+  reason: string;
+  ref_type: string | null;
+  created_at: string;
+};
 
 type DeveloperHomeProps = {
   session: Session;
   onSignOut: () => void;
   onBackHome?: () => void;
+  onOpenPromises?: () => void;
+  onOpenAgenda?: () => void;
+  userStateLive?: UserStateData | null;
+  profileLive?: ProfileData | null;
+  promisesLive?: PromiseItem[];
+  prayersLive?: PrayerOccurrenceItem[];
+  cooldownRemainingMs?: number;
+  bubblesLive?: BubbleMessage[];
+  onSimulateEarlyPrayer?: () => void;
+  onDevUnlockPrayers?: () => void;
+  onTriggerShutdownTest?: () => void;
+  onSeedThreeTasks?: () => void;
+  onAddScheduledTaskOffset?: (offsetMinutes: number, title: string) => Promise<boolean>;
+  onBurstPokeX?: (count: number) => void;
+  onResetOnboarding?: () => Promise<boolean>;
+  onSeedSamplePromises?: () => Promise<void>;
+  onEvaluatePromises?: () => Promise<Record<string, unknown> | null>;
+  onCloseToday?: () => Promise<Record<string, unknown> | null>;
+  onRecordPromiseResult?: (promise: PromiseItem, result: 'kept' | 'broken') => Promise<void>;
+  onEndPromise?: (promiseId: string) => Promise<void>;
   taskDueDebug?: TaskDueDebugStatus[];
 };
 
@@ -69,28 +116,89 @@ function localDateForTimezone(timezone: string): string {
 
 function formatError(error: unknown, fallback = 'Something went wrong.'): string {
   if (error instanceof Error && error.message) return error.message;
-  if (typeof error === 'object' && error !== null && 'message' in error && typeof (error as { message?: unknown }).message === 'string') {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof (error as { message?: unknown }).message === 'string'
+  ) {
     return (error as { message: string }).message;
   }
   if (typeof error === 'string' && error.trim()) return error;
   return fallback;
 }
 
+function getTrustTierLabel(trust: number): string {
+  if (trust < 25) return 'sus';
+  if (trust < 50) return 'wary';
+  if (trust < 75) return 'grudging';
+  return 'warm';
+}
+
+function formatShortTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
 export default function DeveloperHome({
   session,
   onSignOut,
   onBackHome,
+  onOpenPromises,
+  onOpenAgenda,
+  userStateLive,
+  profileLive,
+  promisesLive = [],
+  prayersLive = [],
+  cooldownRemainingMs = 0,
+  bubblesLive = [],
+  onSimulateEarlyPrayer,
+  onDevUnlockPrayers,
+  onTriggerShutdownTest,
+  onSeedThreeTasks,
+  onAddScheduledTaskOffset,
+  onBurstPokeX,
+  onResetOnboarding,
+  onSeedSamplePromises,
+  onEvaluatePromises,
+  onCloseToday,
+  onRecordPromiseResult,
+  onEndPromise,
   taskDueDebug = [],
 }: DeveloperHomeProps) {
+  const [activeTab, setActiveTab] = useState<DevTab>('tests');
   const [occurrences, setOccurrences] = useState<DeveloperOccurrence[]>([]);
-  const [userState, setUserState] = useState<UserState | null>(null);
-  const [timezone, setTimezone] = useState('UTC');
-  const [gender, setGender] = useState<GenderOption>('unset');
+  const [userState, setUserState] = useState<UserStateData | null>(userStateLive ?? null);
+  const [timezone, setTimezone] = useState(profileLive?.timezone || 'UTC');
+  const [gender, setGender] = useState<GenderOption>(profileLive?.gender || 'unset');
+  const [onboardedAt, setOnboardedAt] = useState<string | null>(profileLive?.onboarded_at ?? null);
+  const [prayerLat, setPrayerLat] = useState('');
+  const [prayerLng, setPrayerLng] = useState('');
+  const [prayerMethod, setPrayerMethod] = useState('1');
+  const [prayerSchool, setPrayerSchool] = useState('1');
+  const [devTrustValue, setDevTrustValue] = useState('28');
+  const [devSeedDays, setDevSeedDays] = useState('7');
+  const [devSeedRatio, setDevSeedRatio] = useState('1.0');
   const [taskTitle, setTaskTitle] = useState('');
   const [scheduleTime, setScheduleTime] = useState('');
   const [effort, setEffort] = useState('2');
   const [kind, setKind] = useState<TaskKind>('one_off');
   const [important, setImportant] = useState(false);
+
+  // Logs & Ledgers inspector state
+  const [recentEvents, setRecentEvents] = useState<EventRow[]>([]);
+  const [recentNags, setRecentNags] = useState<NagLogRow[]>([]);
+  const [ledgerType, setLedgerType] = useState<'trust' | 'xp' | 'coin'>('trust');
+  const [recentLedger, setRecentLedger] = useState<LedgerRow[]>([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -108,7 +216,7 @@ export default function DeveloperHome({
     try {
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
-        .select('timezone, gender')
+        .select('timezone, gender, prayer_location, onboarded_at')
         .eq('user_id', session.user.id)
         .single();
 
@@ -118,6 +226,14 @@ export default function DeveloperHome({
       }
 
       setGender((profile.gender as GenderOption) || 'unset');
+      setOnboardedAt((profile.onboarded_at as string | null) ?? null);
+      const loc = (profile.prayer_location as Record<string, unknown> | null) ?? null;
+      if (loc) {
+        if (loc.lat !== undefined && loc.lat !== null) setPrayerLat(String(loc.lat));
+        if (loc.lng !== undefined && loc.lng !== null) setPrayerLng(String(loc.lng));
+        if (loc.method !== undefined && loc.method !== null) setPrayerMethod(String(loc.method));
+        if (loc.school !== undefined && loc.school !== null) setPrayerSchool(String(loc.school));
+      }
 
       let activeTimezone = profile.timezone || 'UTC';
       if (activeTimezone === 'UTC') {
@@ -182,14 +298,13 @@ export default function DeveloperHome({
 
       const { data: state, error: stateError } = await supabase
         .from('user_state')
-        .select('xp_total, level, coins')
+        .select('xp_total, level, coins, trust, streak_current, streak_best, cooldown_until, shutdowns_today')
         .eq('user_id', session.user.id)
         .single();
 
       if (stateError) setMessage(stateError.message);
-      else setUserState(state as UserState);
+      else setUserState(state as UserStateData);
 
-      // Sync local notification reminders with the device
       const taskContextList = occurrenceRows.flatMap((occurrence) => {
         const task = tasksById.get(occurrence.task_id);
         return task
@@ -205,9 +320,9 @@ export default function DeveloperHome({
       });
       try {
         await syncAllTaskReminders(taskContextList, {
-          trust: 20,
-          level: (state as UserState | null)?.level || 1,
-          gender: 'female',
+          trust: (state as UserStateData | null)?.trust ?? 20,
+          level: (state as UserStateData | null)?.level || 1,
+          gender: (profile.gender as GenderOption) || 'unset',
           nags_enabled: true,
         });
       } catch (reminderError) {
@@ -220,15 +335,60 @@ export default function DeveloperHome({
     }
   }
 
+  async function refreshLogs(selectedLedger: 'trust' | 'xp' | 'coin' = ledgerType) {
+    if (!supabase) return;
+    setLogsLoading(true);
+    try {
+      const ledgerTable =
+        selectedLedger === 'trust'
+          ? 'trust_ledger'
+          : selectedLedger === 'xp'
+            ? 'xp_ledger'
+            : 'coin_ledger';
+
+      const [eventsRes, nagsRes, ledgerRes] = await Promise.all([
+        supabase
+          .from('events')
+          .select('id, type, screen, occurred_at, payload')
+          .eq('user_id', session.user.id)
+          .order('occurred_at', { ascending: false })
+          .limit(15),
+        supabase
+          .from('nag_log')
+          .select('id, rule_id, line_text, delivered_via, shown_at')
+          .eq('user_id', session.user.id)
+          .order('shown_at', { ascending: false })
+          .limit(10),
+        supabase
+          .from(ledgerTable)
+          .select('id, delta, reason, ref_type, created_at')
+          .eq('user_id', session.user.id)
+          .order('created_at', { ascending: false })
+          .limit(10),
+      ]);
+
+      if (!eventsRes.error) setRecentEvents((eventsRes.data ?? []) as EventRow[]);
+      if (!nagsRes.error) setRecentNags((nagsRes.data ?? []) as NagLogRow[]);
+      if (!ledgerRes.error) setRecentLedger((ledgerRes.data ?? []) as LedgerRow[]);
+    } catch (error) {
+      setMessage(formatError(error, 'Failed to load logs.'));
+    } finally {
+      setLogsLoading(false);
+    }
+  }
+
   useEffect(() => {
     void refreshDashboard();
   }, [session.user.id]);
 
-  async function updateGender(nextGender: GenderOption) {
-    if (!supabase) {
-      setMessage('Supabase client is not configured.');
-      return;
+  useEffect(() => {
+    if (activeTab === 'logs') {
+      void refreshLogs(ledgerType);
     }
+  }, [activeTab, ledgerType]);
+
+  async function updateGender(nextGender: GenderOption) {
+    if (!supabase) return;
     setBusy(true);
     setMessage('');
     try {
@@ -236,10 +396,8 @@ export default function DeveloperHome({
         .from('profiles')
         .update({ gender: nextGender })
         .eq('user_id', session.user.id);
-
-      if (error) {
-        setMessage(error.message);
-      } else {
+      if (error) setMessage(error.message);
+      else {
         setGender(nextGender);
         setMessage(`Profile gender set to ${nextGender}.`);
       }
@@ -259,24 +417,8 @@ export default function DeveloperHome({
     }
   }
 
-  async function pokeX() {
-    setBusy(true);
-    setMessage('');
-    try {
-      await logEvent('x_poked', { count: 1 }, 'home');
-      setMessage('You poked X.');
-    } catch (error) {
-      setMessage(formatError(error, 'Failed to poke X.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function editTask(taskId: string, currentTitle: string) {
-    if (!supabase) {
-      setMessage('Supabase client is not configured.');
-      return;
-    }
+    if (!supabase) return;
     const newTitle = `${currentTitle} (edited)`;
     setBusy(true);
     setMessage('');
@@ -286,10 +428,8 @@ export default function DeveloperHome({
         .update({ title: newTitle })
         .eq('id', taskId)
         .eq('user_id', session.user.id);
-
-      if (error) {
-        setMessage(error.message);
-      } else {
+      if (error) setMessage(error.message);
+      else {
         await logEvent('task_edited', { task_id: taskId, title: newTitle }, 'home');
         await refreshDashboard();
       }
@@ -301,10 +441,7 @@ export default function DeveloperHome({
   }
 
   async function deleteTask(taskId: string) {
-    if (!supabase) {
-      setMessage('Supabase client is not configured.');
-      return;
-    }
+    if (!supabase) return;
     setBusy(true);
     setMessage('');
     try {
@@ -312,10 +449,8 @@ export default function DeveloperHome({
         p_task_id: taskId,
         p_client_event_id: Crypto.randomUUID(),
       });
-
-      if (error) {
-        setMessage(error.message);
-      } else {
+      if (error) setMessage(error.message);
+      else {
         try {
           await cancelTaskReminders(taskId);
         } catch (reminderError) {
@@ -333,10 +468,7 @@ export default function DeveloperHome({
   }
 
   async function createTask() {
-    if (!supabase) {
-      setMessage('Supabase client is not configured.');
-      return;
-    }
+    if (!supabase) return;
     const trimmedTitle = taskTitle.trim();
     const parsedEffort = Number.parseInt(effort, 10);
     if (!trimmedTitle || !Number.isInteger(parsedEffort) || parsedEffort < 1 || parsedEffort > 5) {
@@ -359,15 +491,15 @@ export default function DeveloperHome({
         p_occurrence_date: kind === 'one_off' ? today : null,
       });
 
-      if (error) {
-        setMessage(error.message);
-      } else {
+      if (error) setMessage(error.message);
+      else {
         await logEvent('task_created', { title: trimmedTitle, kind, effort: parsedEffort, important }, 'home');
         setTaskTitle('');
         setScheduleTime('');
         setEffort('2');
         setImportant(false);
-        await refreshDashboard();
+        setMessage(`Created task "${trimmedTitle}".`);
+        await refreshDashboard({ preserveMessage: true });
       }
     } catch (error) {
       setMessage(formatError(error, 'Failed to create task.'));
@@ -377,10 +509,7 @@ export default function DeveloperHome({
   }
 
   async function setOccurrenceDone(occurrence: DeveloperOccurrence) {
-    if (!supabase) {
-      setMessage('Supabase client is not configured.');
-      return;
-    }
+    if (!supabase) return;
     setBusy(true);
     setMessage('');
     try {
@@ -394,9 +523,8 @@ export default function DeveloperHome({
             p_client_event_id: Crypto.randomUUID(),
           });
 
-      if (error) {
-        setMessage(error.message);
-      } else {
+      if (error) setMessage(error.message);
+      else {
         if (occurrence.status !== 'done') {
           try {
             await cancelTaskReminders(occurrence.task_id);
@@ -416,10 +544,7 @@ export default function DeveloperHome({
   }
 
   async function deleteAccount() {
-    if (!supabase) {
-      setMessage('Supabase client is not configured.');
-      return;
-    }
+    if (!supabase) return;
     setBusy(true);
     setMessage('');
     try {
@@ -428,7 +553,6 @@ export default function DeveloperHome({
         setMessage(error.message);
         return;
       }
-
       const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
       if (signOutError) {
         setMessage(signOutError.message);
@@ -442,222 +566,815 @@ export default function DeveloperHome({
     }
   }
 
+  async function savePrayerLocation(override?: { lat: number; lng: number; method: number; school: number }) {
+    if (!supabase) return;
+    const lat = override ? override.lat : Number(prayerLat);
+    const lng = override ? override.lng : Number(prayerLng);
+    const method = override ? override.method : Number(prayerMethod);
+    const school = override ? override.school : Number(prayerSchool);
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setMessage('Enter valid latitude (-90..90) and longitude (-180..180).');
+      return;
+    }
+
+    setBusy(true);
+    setMessage('');
+    try {
+      const nextLoc = {
+        lat,
+        lng,
+        method: Number.isInteger(method) ? method : 1,
+        school: school === 0 || school === 1 ? school : 1,
+        enabled: true,
+      };
+      const { error } = await supabase
+        .from('profiles')
+        .update({ prayer_location: nextLoc })
+        .eq('user_id', session.user.id);
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+      setPrayerLat(String(nextLoc.lat));
+      setPrayerLng(String(nextLoc.lng));
+      setPrayerMethod(String(nextLoc.method));
+      setPrayerSchool(String(nextLoc.school));
+      setMessage(`Saved prayer_location (${nextLoc.lat}, ${nextLoc.lng}, method ${nextLoc.method}, school ${nextLoc.school}).`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runDevSetTrust(value?: number) {
+    if (!supabase) return;
+    const parsed = value !== undefined ? value : Number(devTrustValue);
+    if (!Number.isFinite(parsed)) {
+      setMessage('Enter a valid trust number.');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    try {
+      const { data, error } = await supabase.rpc('dev_set_trust', {
+        p_value: Math.round(parsed),
+      });
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+      setDevTrustValue(String(data?.trust ?? parsed));
+      setMessage(`Trust set to ${data?.trust} (ceiling ${data?.ceiling}).`);
+      await refreshDashboard({ preserveMessage: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runDevSeedHistory(daysOverride?: number, ratioOverride?: number) {
+    if (!supabase) return;
+    const days = daysOverride !== undefined ? daysOverride : Number(devSeedDays);
+    const ratio = ratioOverride !== undefined ? ratioOverride : Number(devSeedRatio);
+    if (!Number.isFinite(days) || !Number.isFinite(ratio)) {
+      setMessage('Enter valid days (1-60) and completion ratio (0.0-1.0).');
+      return;
+    }
+    setBusy(true);
+    setMessage('');
+    try {
+      const { data, error } = await supabase.rpc('dev_seed_history', {
+        p_days: Math.round(days),
+        p_completion_ratio: ratio,
+      });
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+      const closure = data?.last_closure;
+      setMessage(
+        `Seeded ${data?.days_seeded}d (ratio ${data?.completion_ratio}). Streak: ${closure?.streak_current} (best ${closure?.streak_best}), Trust: ${closure?.trust}.`,
+      );
+      await refreshDashboard({ preserveMessage: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runDevClearHistory() {
+    if (!supabase) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const { data, error } = await supabase.rpc('dev_clear_history');
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+      setMessage(`Cleared all history & reset state (trust=${data?.trust ?? 20}, streak=0, cooldown=none).`);
+      await refreshDashboard({ preserveMessage: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runDevTeaseDays(days: number) {
+    if (!supabase) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const rpcName = days === 0 ? 'dev_clear_tease_days' : 'dev_seed_tease_days';
+      const args = days === 0 ? {} : { n: days };
+      const { error } = await supabase.rpc(rpcName, args);
+      if (error) {
+        setMessage(`${rpcName} failed: ${error.message}`);
+        return;
+      }
+      setMessage(days === 0 ? 'Cleared tease days (fresh fatigue tier).' : `Seeded ${days} tease days.`);
+      await refreshDashboard({ preserveMessage: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runEvaluatePromises() {
+    if (!onEvaluatePromises) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const res = await onEvaluatePromises();
+      if (res) {
+        setMessage(`evaluate_promises result: ${JSON.stringify(res)}`);
+      }
+      await refreshDashboard({ preserveMessage: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runCloseToday() {
+    if (!onCloseToday) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const res = await onCloseToday();
+      if (res) {
+        setMessage(`close_day result: ${JSON.stringify(res)}`);
+      }
+      await refreshDashboard({ preserveMessage: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const today = localDateForTimezone(timezone);
+  const effectiveState = userState ?? userStateLive;
+  const level = effectiveState?.level ?? 1;
+  const trust = effectiveState?.trust ?? 20;
+  const trustCeiling = Math.min(100, 25 + 3 * level);
+  const activePromises = promisesLive.filter((p) => p.status === 'active');
+  const prayersDoneCount = prayersLive.filter((p) => p.status === 'done').length;
+  const tasksDoneCount = occurrences.filter((o) => o.status === 'done').length;
 
   return (
     <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+      {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <Text style={styles.eyebrow}>DEVELOPER HOME</Text>
-          <Text style={styles.title}>Today</Text>
-          <Text style={styles.body}>{today} · {timezone}</Text>
+          <Text style={styles.eyebrow}>LIFEQUEST DEV TEST CENTER</Text>
+          <Text style={styles.title}>Developer Tools</Text>
+          <Text style={styles.body}>
+            {today} · {timezone} · Gender: {gender}
+          </Text>
         </View>
         <View style={styles.controlRow}>
           {onBackHome && (
-            <Pressable accessibilityRole="button" disabled={busy} onPress={onBackHome} style={styles.secondaryButton}>
-              <Text style={styles.secondaryButtonText}>← Home</Text>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={onBackHome} style={styles.primaryButtonCompact}>
+              <Text style={styles.primaryButtonText}>← Home</Text>
             </Pressable>
           )}
-          <Pressable accessibilityRole="button" disabled={busy} onPress={handleSignOut} style={styles.secondaryButton}>
-            <Text style={styles.secondaryButtonText}>Sign out</Text>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void refreshDashboard()} style={styles.secondaryButton}>
+            <Text style={styles.secondaryButtonText}>Refresh</Text>
           </Pressable>
         </View>
       </View>
 
-      <View style={styles.stats}>
-        <Stat label="XP" value={userState?.xp_total ?? 0} />
-        <Stat label="Level" value={userState?.level ?? 1} />
-        <Stat label="Coins" value={userState?.coins ?? 0} />
+      {/* Live HUD Stats */}
+      <View style={styles.statsGrid}>
+        <Stat label="Level" value={String(level)} />
+        <Stat label="XP" value={String(effectiveState?.xp_total ?? 0)} />
+        <Stat label="Coins" value={String(effectiveState?.coins ?? 0)} />
+        <Stat label={`Trust (${getTrustTierLabel(trust)})`} value={`${trust}/${trustCeiling}`} />
+        <Stat label="Streak" value={`${effectiveState?.streak_current ?? 0}d (best ${effectiveState?.streak_best ?? 0})`} />
+        <Stat
+          label="Cooldown"
+          value={
+            cooldownRemainingMs > 0
+              ? `${Math.ceil(cooldownRemainingMs / 1000)}s`
+              : `0s (${effectiveState?.shutdowns_today ?? 0} today)`
+          }
+        />
       </View>
 
-      {!!message && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
+      {/* Quick summary chips */}
+      <View style={styles.summaryStrip}>
+        <Text style={styles.summaryChip}>Tasks: {tasksDoneCount}/{occurrences.length}</Text>
+        <Text style={styles.summaryChip}>Prayers: {prayersDoneCount}/5</Text>
+        <Text style={styles.summaryChip}>Active Promises: {activePromises.length}</Text>
+        <Text style={styles.summaryChip}>Onboarded: {onboardedAt ? 'Yes' : 'No'}</Text>
+      </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Add task</Text>
-        <TextInput
-          accessibilityLabel="Task title"
-          onChangeText={setTaskTitle}
-          placeholder="Task title"
-          placeholderTextColor="#728079"
-          style={styles.input}
-          value={taskTitle}
-        />
-        <View style={styles.controlRow}>
-          <View style={styles.segment}>
-            <ModeButton selected={kind === 'one_off'} title="One-off" onPress={() => setKind('one_off')} />
-            <ModeButton selected={kind === 'routine'} title="Routine" onPress={() => setKind('routine')} />
+      {!!message && (
+        <View style={styles.messageBanner}>
+          <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>
+          <Pressable onPress={() => setMessage('')} style={styles.dismissBtn}>
+            <Text style={styles.dismissBtnText}>✕</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {/* Tab Bar */}
+      <View style={styles.tabBar}>
+        <TabButton active={activeTab === 'tests'} label="Quick Tests" onPress={() => setActiveTab('tests')} />
+        <TabButton active={activeTab === 'tasks'} label="Tasks" onPress={() => setActiveTab('tasks')} />
+        <TabButton active={activeTab === 'prayers'} label="Prayers" onPress={() => setActiveTab('prayers')} />
+        <TabButton active={activeTab === 'logs'} label="Logs & Ledgers" onPress={() => setActiveTab('logs')} />
+        <TabButton active={activeTab === 'account'} label="Account" onPress={() => setActiveTab('account')} />
+      </View>
+
+      {/* TAB 1: QUICK TESTS (ALL BUILT REQUIREMENTS M1-M9) */}
+      {activeTab === 'tests' && (
+        <View style={styles.tabContent}>
+          {/* M2 / M5 / M6: Tasks & Due Nags */}
+          <View style={styles.card}>
+            <Text style={styles.cardBadge}>M2 · M5 · M6</Text>
+            <Text style={styles.sectionTitle}>Tasks, XP/Coins & Due Notifications</Text>
+            <Text style={styles.body}>
+              Seed tasks or create time-offset tasks to immediately test Task-Due beats (T+0 / T+5m) and Overdue nags on Home.
+            </Text>
+            <View style={styles.buttonGrid}>
+              {!!onSeedThreeTasks && (
+                <ActionBtn label="Seed 3 Tasks → Home" onPress={onSeedThreeTasks} disabled={busy} tone="primary" />
+              )}
+              {!!onAddScheduledTaskOffset && (
+                <ActionBtn
+                  label="Task Due in +1m → Home"
+                  onPress={() => void onAddScheduledTaskOffset(1, 'Test due task (+1m)')}
+                  disabled={busy}
+                  tone="secondary"
+                />
+              )}
+              {!!onAddScheduledTaskOffset && (
+                <ActionBtn
+                  label="Overdue Task (-15m) → Home"
+                  onPress={() => void onAddScheduledTaskOffset(-15, 'Test overdue task (-15m)')}
+                  disabled={busy}
+                  tone="secondary"
+                />
+              )}
+              {!!onOpenAgenda && (
+                <ActionBtn label="Open Agenda Screen" onPress={onOpenAgenda} disabled={busy} tone="outline" />
+              )}
+            </View>
           </View>
-          <TextInput
-            accessibilityLabel="Effort"
-            keyboardType="number-pad"
-            maxLength={1}
-            onChangeText={setEffort}
-            style={[styles.input, styles.effortInput]}
-            value={effort}
-          />
-        </View>
-        <TextInput
-          accessibilityLabel="Schedule time (HH:MM)"
-          onChangeText={setScheduleTime}
-          placeholder="Schedule time HH:MM (e.g. 14:30, optional)"
-          placeholderTextColor="#728079"
-          style={styles.input}
-          value={scheduleTime}
-        />
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: important }}
-          onPress={() => setImportant((value) => !value)}
-          style={styles.toggleRow}
-        >
-          <View style={[styles.checkbox, important && styles.checkboxChecked]} />
-          <Text style={styles.body}>Important</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={createTask}
-          style={({ pressed }) => [styles.primaryButton, busy && styles.disabled, pressed && styles.pressed]}
-        >
-          <Text style={styles.primaryButtonText}>{busy ? 'Please wait…' : 'Add task'}</Text>
-        </Pressable>
-      </View>
 
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Occurrences</Text>
-          <Pressable accessibilityRole="button" onPress={() => void refreshDashboard()} style={styles.refreshButton}>
-            <Text style={styles.refreshText}>Refresh</Text>
-          </Pressable>
-        </View>
-        {loading ? (
-          <ActivityIndicator color="#174d3c" />
-        ) : occurrences.length === 0 ? (
-          <Text style={styles.body}>No occurrences today.</Text>
-        ) : (
-          occurrences.map((occurrence) => (
-            <View key={occurrence.id} style={styles.occurrenceRow}>
-              <View style={styles.occurrenceDetails}>
-                <Text style={styles.taskTitle}>{occurrence.title}</Text>
-                <Text style={styles.meta}>
-                  Effort {occurrence.effort}{occurrence.important ? ' · Important' : ''}
-                  {occurrence.status === 'done' ? ` · +${occurrence.xp_awarded} XP · +${occurrence.coins_awarded} Coins` : ''}
-                </Text>
-              </View>
-              <View style={styles.controlRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => editTask(occurrence.task_id, occurrence.title)}
-                  style={styles.secondaryButton}
-                >
-                  <Text style={styles.secondaryButtonText}>Edit</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => deleteTask(occurrence.task_id)}
-                  style={styles.secondaryButton}
-                >
-                  <Text style={styles.secondaryButtonText}>Delete</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy || occurrence.status === 'skipped'}
-                  onPress={() => setOccurrenceDone(occurrence)}
-                  style={({ pressed }) => [
-                    occurrence.status === 'done' ? styles.secondaryButton : styles.smallPrimaryButton,
-                    (busy || occurrence.status === 'skipped') && styles.disabled,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text style={occurrence.status === 'done' ? styles.secondaryButtonText : styles.smallPrimaryButtonText}>
-                    {occurrence.status === 'done' ? 'Undo' : occurrence.status === 'skipped' ? 'Skipped' : 'Done'}
-                  </Text>
-                </Pressable>
-              </View>
+          {/* M4 / M8b: X Companion, Pokes, Teasing Fatigue & Cooldown */}
+          <View style={styles.card}>
+            <Text style={styles.cardBadge}>M4 · M8b</Text>
+            <Text style={styles.sectionTitle}>X Pokes, Teasing Fatigue & Shutdown Lockout</Text>
+            <Text style={styles.body}>
+              Test escalating poke reactions (flat → irritated → annoyed → angry), 30s shutdown lockout, and fatigue tiers.
+            </Text>
+            <View style={styles.buttonGrid}>
+              {!!onBurstPokeX && (
+                <>
+                  <ActionBtn label="Poke 1x → Home" onPress={() => onBurstPokeX(1)} disabled={busy} tone="secondary" />
+                  <ActionBtn label="Burst 6x (Annoyed) → Home" onPress={() => onBurstPokeX(6)} disabled={busy} tone="secondary" />
+                  <ActionBtn label="Burst 10x (Angry) → Home" onPress={() => onBurstPokeX(10)} disabled={busy} tone="warn" />
+                </>
+              )}
+              {!!onTriggerShutdownTest && (
+                <ActionBtn label="Trigger 30s Shutdown → Home" onPress={onTriggerShutdownTest} disabled={busy} tone="danger" />
+              )}
             </View>
-          ))
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Profile Gender (X Title)</Text>
-        <Text style={styles.body}>Controls whether X addresses you as Mr, Miss, or no title.</Text>
-        <View style={styles.segment}>
-          <ModeButton selected={gender === 'male'} title="Male (Mr)" onPress={() => void updateGender('male')} />
-          <ModeButton selected={gender === 'female'} title="Female (Miss)" onPress={() => void updateGender('female')} />
-          <ModeButton selected={gender === 'unset'} title="Unset" onPress={() => void updateGender('unset')} />
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Task-Due Debug (Today)</Text>
-        {taskDueDebug.length === 0 ? (
-          <Text style={styles.body}>No scheduled tasks with a time today.</Text>
-        ) : (
-          taskDueDebug.map((item) => (
-            <View key={item.taskId} style={styles.debugCard}>
-              <Text style={styles.taskTitle}>{item.title} ({item.status})</Text>
-              <Text style={styles.meta}>
-                Scheduled: {item.scheduledTime ? item.scheduledTime.slice(0, 5) : new Date(item.scheduledAt).toLocaleTimeString()}
-              </Text>
-              <Text style={styles.meta}>
-                Fired beats: {item.firedBeats.length > 0 ? item.firedBeats.join(', ') : 'None'}
-              </Text>
-              <Text style={styles.meta}>
-                Next beat: {item.nextBeatLabel}
-                {item.nextBeatAt ? ` at ${new Date(item.nextBeatAt).toLocaleTimeString()}` : ''}
-              </Text>
-              <Text style={styles.meta}>
-                Suppressed: {item.suppressedReason ?? 'No (eligible)'}
-              </Text>
+            <Text style={styles.subLabel}>Teasing Fatigue Tiers (dev_seed_tease_days)</Text>
+            <View style={styles.rowWrap}>
+              <ActionBtn label="3d (Tired)" onPress={() => void runDevTeaseDays(3)} disabled={busy} tone="outline" />
+              <ActionBtn label="6d (Exhausted)" onPress={() => void runDevTeaseDays(6)} disabled={busy} tone="outline" />
+              <ActionBtn label="10d (Done)" onPress={() => void runDevTeaseDays(10)} disabled={busy} tone="outline" />
+              <ActionBtn label="Clear (Fresh)" onPress={() => void runDevTeaseDays(0)} disabled={busy} tone="outline" />
             </View>
-          ))
-        )}
-      </View>
+            {bubblesLive.length > 0 && (
+              <View style={styles.debugCard}>
+                <Text style={styles.subLabel}>Last X Bubble(s)</Text>
+                {bubblesLive.map((b) => (
+                  <Text key={b.id} style={styles.meta}>[{b.ruleId}] "{b.text}"</Text>
+                ))}
+              </View>
+            )}
+          </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>X Companion (Dev)</Text>
-        <Text style={styles.body}>Tap below to test X interaction events.</Text>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={pokeX}
-          style={styles.primaryButton}
-        >
-          <Text style={styles.primaryButtonText}>Poke X</Text>
-        </Pressable>
-      </View>
+          {/* M7: Onboarding & Prayers */}
+          <View style={styles.card}>
+            <Text style={styles.cardBadge}>M7</Text>
+            <Text style={styles.sectionTitle}>Onboarding & Prayer Tracker</Text>
+            <Text style={styles.body}>
+              Re-open onboarding, trigger X&apos;s early-prayer reaction, or unlock today&apos;s prayers immediately.
+            </Text>
+            <View style={styles.buttonGrid}>
+              {!!onResetOnboarding && (
+                <ActionBtn
+                  label="Reset Onboarding → Home"
+                  onPress={() => void onResetOnboarding()}
+                  disabled={busy}
+                  tone="secondary"
+                />
+              )}
+              {!!onSimulateEarlyPrayer && (
+                <ActionBtn
+                  label="Simulate Early Prayer → Home"
+                  onPress={onSimulateEarlyPrayer}
+                  disabled={busy}
+                  tone="warn"
+                />
+              )}
+              {!!onDevUnlockPrayers && (
+                <ActionBtn
+                  label="Unlock Prayers Now → Home"
+                  onPress={onDevUnlockPrayers}
+                  disabled={busy}
+                  tone="primary"
+                />
+              )}
+              <ActionBtn
+                label="Set Faisalabad Location"
+                onPress={() => void savePrayerLocation({ lat: 31.4504, lng: 73.135, method: 1, school: 1 })}
+                disabled={busy}
+                tone="outline"
+              />
+            </View>
+          </View>
 
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Account</Text>
-        <Text style={styles.body}>{session.user.email}</Text>
-        {confirmDelete ? (
-          <View style={styles.confirmBox}>
-            <Text style={styles.confirmText}>Permanently delete your account and all its data?</Text>
+          {/* M8a: Trust, Streaks & Day Closure */}
+          <View style={styles.card}>
+            <Text style={styles.cardBadge}>M8a</Text>
+            <Text style={styles.sectionTitle}>Trust, Streaks & History Seeding</Text>
+            <Text style={styles.body}>
+              Jump directly to any trust tier, seed multi-day streaks, close today, or wipe all history back to a clean slate.
+            </Text>
+            <View style={styles.row}>
+              <TextInput
+                accessibilityLabel="Trust value"
+                keyboardType="number-pad"
+                onChangeText={setDevTrustValue}
+                placeholder="Trust (0-100)"
+                placeholderTextColor="#728079"
+                style={[styles.input, styles.flex1]}
+                value={devTrustValue}
+              />
+              <ActionBtn label="Set Trust" onPress={() => void runDevSetTrust()} disabled={busy} tone="primary" />
+            </View>
+            <View style={styles.rowWrap}>
+              <ActionBtn label="10 (low)" onPress={() => void runDevSetTrust(10)} disabled={busy} tone="outline" />
+              <ActionBtn label="20 (sus)" onPress={() => void runDevSetTrust(20)} disabled={busy} tone="outline" />
+              <ActionBtn label="28 (wary)" onPress={() => void runDevSetTrust(28)} disabled={busy} tone="outline" />
+              <ActionBtn label="55 (grudging)" onPress={() => void runDevSetTrust(55)} disabled={busy} tone="outline" />
+              <ActionBtn label="80 (warm)" onPress={() => void runDevSetTrust(80)} disabled={busy} tone="outline" />
+            </View>
+
+            <View style={styles.row}>
+              <TextInput
+                accessibilityLabel="Seed days"
+                keyboardType="number-pad"
+                onChangeText={setDevSeedDays}
+                placeholder="Days"
+                placeholderTextColor="#728079"
+                style={[styles.input, styles.flex1]}
+                value={devSeedDays}
+              />
+              <TextInput
+                accessibilityLabel="Completion ratio"
+                keyboardType="numeric"
+                onChangeText={setDevSeedRatio}
+                placeholder="Ratio (0-1)"
+                placeholderTextColor="#728079"
+                style={[styles.input, styles.flex1]}
+                value={devSeedRatio}
+              />
+              <ActionBtn label="Seed History" onPress={() => void runDevSeedHistory()} disabled={busy} tone="primary" />
+            </View>
+            <View style={styles.rowWrap}>
+              <ActionBtn label="3d (100%)" onPress={() => void runDevSeedHistory(3, 1.0)} disabled={busy} tone="outline" />
+              <ActionBtn label="7d (100%)" onPress={() => void runDevSeedHistory(7, 1.0)} disabled={busy} tone="outline" />
+              <ActionBtn label="14d (100%)" onPress={() => void runDevSeedHistory(14, 1.0)} disabled={busy} tone="outline" />
+              <ActionBtn label="1 Bad Day" onPress={() => void runDevSeedHistory(1, 0.25)} disabled={busy} tone="outline" />
+              {!!onCloseToday && (
+                <ActionBtn label="Close Today (close_day)" onPress={() => void runCloseToday()} disabled={busy} tone="secondary" />
+              )}
+            </View>
+
+            <ActionBtn
+              label="Reset Everything (dev_clear_history)"
+              onPress={() => void runDevClearHistory()}
+              disabled={busy}
+              tone="danger"
+            />
+          </View>
+
+          {/* M9: Promises & Vows */}
+          <View style={styles.card}>
+            <Text style={styles.cardBadge}>M9</Text>
+            <Text style={styles.sectionTitle}>Promises & Trust Evaluation</Text>
+            <Text style={styles.body}>
+              Seed sample promises, run server auto-evaluation, or force a promise Kept/Broken to test trust changes and X&apos;s reaction.
+            </Text>
+            <View style={styles.buttonGrid}>
+              {!!onSeedSamplePromises && (
+                <ActionBtn
+                  label="Seed 3 Promises → Promises"
+                  onPress={() => void onSeedSamplePromises()}
+                  disabled={busy}
+                  tone="primary"
+                />
+              )}
+              {!!onEvaluatePromises && (
+                <ActionBtn
+                  label="Run evaluate_promises()"
+                  onPress={() => void runEvaluatePromises()}
+                  disabled={busy}
+                  tone="secondary"
+                />
+              )}
+              {!!onOpenPromises && (
+                <ActionBtn label="Open Promises Screen" onPress={onOpenPromises} disabled={busy} tone="outline" />
+              )}
+            </View>
+
+            {activePromises.length > 0 && (
+              <View style={{ gap: 8, marginTop: 4 }}>
+                <Text style={styles.subLabel}>Active Promises ({activePromises.length})</Text>
+                {activePromises.map((p) => (
+                  <View key={p.id} style={styles.debugCard}>
+                    <Text style={styles.taskTitle}>{p.text}</Text>
+                    <Text style={styles.meta}>
+                      Type: {p.check_type} · Weight: {p.weight}
+                    </Text>
+                    <View style={styles.rowWrap}>
+                      {!!onRecordPromiseResult && (
+                        <>
+                          <ActionBtn
+                            label="Mark Kept (+Trust)"
+                            onPress={() => void onRecordPromiseResult(p, 'kept')}
+                            disabled={busy}
+                            tone="primary"
+                          />
+                          <ActionBtn
+                            label="Mark Broken (-Trust)"
+                            onPress={() => void onRecordPromiseResult(p, 'broken')}
+                            disabled={busy}
+                            tone="danger"
+                          />
+                        </>
+                      )}
+                      {!!onEndPromise && (
+                        <ActionBtn
+                          label="End"
+                          onPress={() => void onEndPromise(p.id)}
+                          disabled={busy}
+                          tone="outline"
+                        />
+                      )}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* TAB 2: TASKS & TASK-DUE DEBUG */}
+      {activeTab === 'tasks' && (
+        <View style={styles.tabContent}>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Add Custom Task</Text>
+            <TextInput
+              accessibilityLabel="Task title"
+              onChangeText={setTaskTitle}
+              placeholder="Task title"
+              placeholderTextColor="#728079"
+              style={styles.input}
+              value={taskTitle}
+            />
             <View style={styles.controlRow}>
-              <Pressable disabled={busy} onPress={() => setConfirmDelete(false)} style={styles.secondaryButton}>
-                <Text style={styles.secondaryButtonText}>Cancel</Text>
-              </Pressable>
-              <Pressable disabled={busy} onPress={deleteAccount} style={styles.dangerButton}>
-                <Text style={styles.dangerButtonText}>{busy ? 'Deleting…' : 'Delete permanently'}</Text>
+              <View style={styles.segment}>
+                <ModeButton selected={kind === 'one_off'} title="One-off" onPress={() => setKind('one_off')} />
+                <ModeButton selected={kind === 'routine'} title="Routine" onPress={() => setKind('routine')} />
+              </View>
+              <TextInput
+                accessibilityLabel="Effort"
+                keyboardType="number-pad"
+                maxLength={1}
+                onChangeText={setEffort}
+                style={[styles.input, styles.effortInput]}
+                value={effort}
+              />
+            </View>
+            <TextInput
+              accessibilityLabel="Schedule time (HH:MM)"
+              onChangeText={setScheduleTime}
+              placeholder="Schedule time HH:MM (e.g. 14:30, optional)"
+              placeholderTextColor="#728079"
+              style={styles.input}
+              value={scheduleTime}
+            />
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: important }}
+              onPress={() => setImportant((value) => !value)}
+              style={styles.toggleRow}
+            >
+              <View style={[styles.checkbox, important && styles.checkboxChecked]} />
+              <Text style={styles.body}>Important</Text>
+            </Pressable>
+            <ActionBtn label={busy ? 'Please wait…' : 'Add Task'} onPress={() => void createTask()} disabled={busy} tone="primary" />
+          </View>
+
+          <View style={styles.card}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Today&apos;s Occurrences ({occurrences.length})</Text>
+              <Pressable accessibilityRole="button" onPress={() => void refreshDashboard()} style={styles.refreshButton}>
+                <Text style={styles.refreshText}>Refresh</Text>
               </Pressable>
             </View>
+            {loading ? (
+              <ActivityIndicator color="#174d3c" />
+            ) : occurrences.length === 0 ? (
+              <Text style={styles.body}>No occurrences today.</Text>
+            ) : (
+              occurrences.map((occurrence) => (
+                <View key={occurrence.id} style={styles.occurrenceRow}>
+                  <View style={styles.occurrenceDetails}>
+                    <Text style={styles.taskTitle}>{occurrence.title}</Text>
+                    <Text style={styles.meta}>
+                      Effort {occurrence.effort}
+                      {occurrence.important ? ' · Important' : ''}
+                      {occurrence.schedule_time ? ` · ${occurrence.schedule_time.slice(0, 5)}` : ''}
+                      {occurrence.status === 'done'
+                        ? ` · +${occurrence.xp_awarded} XP · +${occurrence.coins_awarded}c`
+                        : ''}
+                    </Text>
+                  </View>
+                  <View style={styles.controlRow}>
+                    <Pressable disabled={busy} onPress={() => void editTask(occurrence.task_id, occurrence.title)} style={styles.secondaryButton}>
+                      <Text style={styles.secondaryButtonText}>Edit</Text>
+                    </Pressable>
+                    <Pressable disabled={busy} onPress={() => void deleteTask(occurrence.task_id)} style={styles.secondaryButton}>
+                      <Text style={styles.secondaryButtonText}>Del</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={busy || occurrence.status === 'skipped'}
+                      onPress={() => void setOccurrenceDone(occurrence)}
+                      style={occurrence.status === 'done' ? styles.secondaryButton : styles.smallPrimaryButton}
+                    >
+                      <Text style={occurrence.status === 'done' ? styles.secondaryButtonText : styles.smallPrimaryButtonText}>
+                        {occurrence.status === 'done' ? 'Undo' : occurrence.status === 'skipped' ? 'Skip' : 'Done'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))
+            )}
           </View>
-        ) : (
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => setConfirmDelete(true)} style={styles.dangerButton}>
-            <Text style={styles.dangerButtonText}>Delete account</Text>
-          </Pressable>
-        )}
-      </View>
 
-      {!!message && <Text accessibilityLiveRegion="polite" style={styles.message}>{message}</Text>}
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Task-Due Debug Inspector (M6)</Text>
+            {taskDueDebug.length === 0 ? (
+              <Text style={styles.body}>No scheduled tasks with a time today.</Text>
+            ) : (
+              taskDueDebug.map((item) => (
+                <View key={item.taskId} style={styles.debugCard}>
+                  <Text style={styles.taskTitle}>{item.title} ({item.status})</Text>
+                  <Text style={styles.meta}>
+                    Scheduled: {item.scheduledTime ? item.scheduledTime.slice(0, 5) : new Date(item.scheduledAt).toLocaleTimeString()}
+                  </Text>
+                  <Text style={styles.meta}>
+                    Fired beats: {item.firedBeats.length > 0 ? item.firedBeats.join(', ') : 'None'}
+                  </Text>
+                  <Text style={styles.meta}>
+                    Next beat: {item.nextBeatLabel}
+                    {item.nextBeatAt ? ` at ${new Date(item.nextBeatAt).toLocaleTimeString()}` : ''}
+                  </Text>
+                  <Text style={styles.meta}>
+                    Suppressed: {item.suppressedReason ?? 'No (eligible)'}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* TAB 3: PRAYERS & PROFILE */}
+      {activeTab === 'prayers' && (
+        <View style={styles.tabContent}>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Prayer Location (profiles.prayer_location)</Text>
+            <Text style={styles.body}>
+              Method 1 = Karachi, School 1 = Hanafi (0 = Shafi/Standard). Times are fetched via the Aladhan Edge Function and cached.
+            </Text>
+            <View style={styles.row}>
+              <TextInput
+                accessibilityLabel="Latitude"
+                keyboardType="numeric"
+                onChangeText={setPrayerLat}
+                placeholder="Lat (e.g. 31.4504)"
+                placeholderTextColor="#728079"
+                style={[styles.input, styles.flex1]}
+                value={prayerLat}
+              />
+              <TextInput
+                accessibilityLabel="Longitude"
+                keyboardType="numeric"
+                onChangeText={setPrayerLng}
+                placeholder="Lng (e.g. 73.1350)"
+                placeholderTextColor="#728079"
+                style={[styles.input, styles.flex1]}
+                value={prayerLng}
+              />
+            </View>
+            <View style={styles.row}>
+              <TextInput
+                accessibilityLabel="Calculation Method ID"
+                keyboardType="number-pad"
+                onChangeText={setPrayerMethod}
+                placeholder="Method (1)"
+                placeholderTextColor="#728079"
+                style={[styles.input, styles.flex1]}
+                value={prayerMethod}
+              />
+              <TextInput
+                accessibilityLabel="Asr School (0 or 1)"
+                keyboardType="number-pad"
+                onChangeText={setPrayerSchool}
+                placeholder="School (1=Hanafi)"
+                placeholderTextColor="#728079"
+                style={[styles.input, styles.flex1]}
+                value={prayerSchool}
+              />
+            </View>
+            <View style={styles.row}>
+              <ActionBtn
+                label="Use Faisalabad"
+                onPress={() => void savePrayerLocation({ lat: 31.4504, lng: 73.135, method: 1, school: 1 })}
+                disabled={busy}
+                tone="secondary"
+              />
+              <ActionBtn label="Save Location" onPress={() => void savePrayerLocation()} disabled={busy} tone="primary" />
+            </View>
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Today&apos;s Prayer Windows ({prayersDoneCount}/5 done)</Text>
+            {prayersLive.length === 0 ? (
+              <Text style={styles.body}>No prayer occurrences loaded yet.</Text>
+            ) : (
+              prayersLive.map((p) => (
+                <View key={p.id} style={styles.debugCard}>
+                  <Text style={styles.taskTitle}>
+                    {p.prayer.toUpperCase()} — {p.status}
+                  </Text>
+                  <Text style={styles.meta}>
+                    Window: {formatShortTime(p.window_start)} → {formatShortTime(p.window_end)}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Profile Gender (X Title)</Text>
+            <Text style={styles.body}>Controls whether X addresses you as Mr, Miss, or no title.</Text>
+            <View style={styles.segment}>
+              <ModeButton selected={gender === 'male'} title="Male (Mr)" onPress={() => void updateGender('male')} />
+              <ModeButton selected={gender === 'female'} title="Female (Miss)" onPress={() => void updateGender('female')} />
+              <ModeButton selected={gender === 'unset'} title="Unset" onPress={() => void updateGender('unset')} />
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* TAB 4: LOGS & LEDGERS */}
+      {activeTab === 'logs' && (
+        <View style={styles.tabContent}>
+          <View style={styles.card}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Server Ledgers (M2 · M8a · M9)</Text>
+              <Pressable onPress={() => void refreshLogs(ledgerType)} style={styles.refreshButton}>
+                <Text style={styles.refreshText}>{logsLoading ? 'Loading…' : 'Refresh'}</Text>
+              </Pressable>
+            </View>
+            <View style={styles.segment}>
+              <ModeButton selected={ledgerType === 'trust'} title="Trust" onPress={() => setLedgerType('trust')} />
+              <ModeButton selected={ledgerType === 'xp'} title="XP" onPress={() => setLedgerType('xp')} />
+              <ModeButton selected={ledgerType === 'coin'} title="Coins" onPress={() => setLedgerType('coin')} />
+            </View>
+            {recentLedger.length === 0 ? (
+              <Text style={styles.body}>No {ledgerType} ledger rows yet.</Text>
+            ) : (
+              recentLedger.map((row) => (
+                <View key={row.id} style={styles.logRow}>
+                  <Text style={[styles.logDelta, row.delta >= 0 ? styles.pos : styles.neg]}>
+                    {row.delta >= 0 ? `+${row.delta}` : row.delta}
+                  </Text>
+                  <View style={styles.flex1}>
+                    <Text style={styles.taskTitle}>{row.reason}</Text>
+                    <Text style={styles.meta}>
+                      {row.ref_type ?? 'system'} · {formatShortTime(row.created_at)}
+                    </Text>
+                  </View>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Recent X Nags (nag_log, last 10)</Text>
+            {recentNags.length === 0 ? (
+              <Text style={styles.body}>No persisted nags yet.</Text>
+            ) : (
+              recentNags.map((n) => (
+                <View key={n.id} style={styles.debugCard}>
+                  <Text style={styles.taskTitle}>[{n.rule_id}] ({n.delivered_via})</Text>
+                  {!!n.line_text && <Text style={styles.body}>"{n.line_text}"</Text>}
+                  <Text style={styles.meta}>{formatShortTime(n.shown_at)}</Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Recent Events (events, last 15)</Text>
+            {recentEvents.length === 0 ? (
+              <Text style={styles.body}>No events logged yet.</Text>
+            ) : (
+              recentEvents.map((ev) => (
+                <View key={ev.id} style={styles.debugCard}>
+                  <Text style={styles.taskTitle}>
+                    {ev.type} {ev.screen ? `@ ${ev.screen}` : ''}
+                  </Text>
+                  <Text style={styles.meta}>
+                    {formatShortTime(ev.occurred_at)} · {JSON.stringify(ev.payload ?? {})}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      )}
+
+      {/* TAB 5: ACCOUNT & DANGER ZONE */}
+      {activeTab === 'account' && (
+        <View style={styles.tabContent}>
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Session Info</Text>
+            <Text style={styles.body}>Email: {session.user.email}</Text>
+            <Text style={styles.meta}>User ID: {session.user.id}</Text>
+            <Text style={styles.meta}>
+              Nags enabled: {profileLive?.nags_enabled === false ? 'No' : 'Yes'} · Intensity: {profileLive?.intensity ?? 2}
+            </Text>
+            <ActionBtn label="Sign Out" onPress={() => void handleSignOut()} disabled={busy} tone="outline" />
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Danger Zone (Delete My Data — M2)</Text>
+            {confirmDelete ? (
+              <View style={styles.confirmBox}>
+                <Text style={styles.confirmText}>Permanently delete your account and all its data?</Text>
+                <View style={styles.controlRow}>
+                  <Pressable disabled={busy} onPress={() => setConfirmDelete(false)} style={styles.secondaryButton}>
+                    <Text style={styles.secondaryButtonText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable disabled={busy} onPress={() => void deleteAccount()} style={styles.dangerButton}>
+                    <Text style={styles.dangerButtonText}>{busy ? 'Deleting…' : 'Delete permanently'}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <ActionBtn
+                label="Delete Account Permanently"
+                onPress={() => setConfirmDelete(true)}
+                disabled={busy}
+                tone="danger"
+              />
+            )}
+          </View>
+        </View>
+      )}
     </ScrollView>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.stat}>
       <Text style={styles.statValue}>{value}</Text>
@@ -666,9 +1383,63 @@ function Stat({ label, value }: { label: string; value: number }) {
   );
 }
 
+function TabButton({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={[styles.tabBtn, active && styles.tabBtnActive]}
+    >
+      <Text style={[styles.tabBtnText, active && styles.tabBtnTextActive]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function ActionBtn({
+  label,
+  onPress,
+  disabled,
+  tone = 'primary',
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  tone?: 'primary' | 'secondary' | 'outline' | 'warn' | 'danger';
+}) {
+  const btnStyle =
+    tone === 'primary'
+      ? styles.primaryButton
+      : tone === 'secondary'
+        ? styles.tealButton
+        : tone === 'warn'
+          ? styles.warnButton
+          : tone === 'danger'
+            ? styles.dangerFillButton
+            : styles.secondaryButton;
+
+  const textStyle = tone === 'outline' ? styles.secondaryButtonText : styles.primaryButtonText;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [btnStyle, disabled && styles.disabled, pressed && styles.pressed]}
+    >
+      <Text style={textStyle}>{label}</Text>
+    </Pressable>
+  );
+}
+
 function ModeButton({ selected, title, onPress }: { selected: boolean; title: string; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="radio" accessibilityState={{ selected }} onPress={onPress} style={[styles.modeButton, selected && styles.modeButtonSelected]}>
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[styles.modeButton, selected && styles.modeButtonSelected]}
+    >
       <Text style={[styles.modeButtonText, selected && styles.modeButtonTextSelected]}>{title}</Text>
     </Pressable>
   );
@@ -677,64 +1448,148 @@ function ModeButton({ selected, title, onPress }: { selected: boolean; title: st
 const styles = StyleSheet.create({
   screen: {
     width: '100%',
-    maxWidth: 720,
+    maxWidth: 780,
     alignSelf: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 48,
     backgroundColor: '#f3f5ef',
-    gap: 18,
+    gap: 14,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   headerText: { flex: 1 },
-  eyebrow: { color: '#b04e34', fontSize: 12, fontWeight: '700', letterSpacing: 1.2, marginBottom: 6 },
-  title: { color: '#172c24', fontSize: 30, fontWeight: '700' },
-  body: { color: '#53655c', fontSize: 14, lineHeight: 20 },
-  stats: { flexDirection: 'row', borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#c9d2cb', paddingVertical: 14 },
-  stat: { flex: 1, alignItems: 'center', gap: 4 },
-  statValue: { color: '#174d3c', fontSize: 22, fontWeight: '700' },
-  statLabel: { color: '#53655c', fontSize: 12, fontWeight: '600' },
-  section: { gap: 12, paddingVertical: 6 },
+  eyebrow: { color: '#b04e34', fontSize: 11, fontWeight: '800', letterSpacing: 1.2, marginBottom: 4 },
+  title: { color: '#172c24', fontSize: 26, fontWeight: '700' },
+  body: { color: '#53655c', fontSize: 13, lineHeight: 19 },
+  subLabel: { color: '#172c24', fontSize: 13, fontWeight: '700', marginTop: 4 },
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: '#c9d2cb',
+    paddingVertical: 10,
+  },
+  stat: {
+    minWidth: '30%',
+    flexGrow: 1,
+    backgroundColor: '#fff',
+    borderRadius: 6,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#d8dfd9',
+    alignItems: 'center',
+    gap: 2,
+  },
+  statValue: { color: '#174d3c', fontSize: 16, fontWeight: '700' },
+  statLabel: { color: '#53655c', fontSize: 11, fontWeight: '600' },
+  summaryStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  summaryChip: {
+    backgroundColor: '#e2e9e4',
+    color: '#172c24',
+    fontSize: 12,
+    fontWeight: '600',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 4,
+  },
+  messageBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 6,
+    backgroundColor: '#fdf2ec',
+    borderWidth: 1,
+    borderColor: '#e5b8a8',
+  },
+  message: { flex: 1, color: '#874029', fontSize: 13, lineHeight: 18 },
+  dismissBtn: { padding: 4 },
+  dismissBtnText: { color: '#874029', fontWeight: '700', fontSize: 14 },
+  tabBar: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  tabBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#b9c5bd',
+    backgroundColor: '#fff',
+  },
+  tabBtnActive: { backgroundColor: '#174d3c', borderColor: '#174d3c' },
+  tabBtnText: { color: '#174d3c', fontSize: 13, fontWeight: '600' },
+  tabBtnTextActive: { color: '#fff' },
+  tabContent: { gap: 14 },
+  card: {
+    gap: 10,
+    padding: 14,
+    borderRadius: 8,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#d0dad3',
+  },
+  cardBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#e7f0ec',
+    color: '#174d3c',
+    fontSize: 11,
+    fontWeight: '700',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
   sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionTitle: { color: '#172c24', fontSize: 18, fontWeight: '700' },
+  sectionTitle: { color: '#172c24', fontSize: 17, fontWeight: '700' },
   input: {
-    minHeight: 48,
+    minHeight: 42,
     borderWidth: 1,
     borderColor: '#b9c5bd',
     borderRadius: 6,
-    backgroundColor: '#fff',
+    backgroundColor: '#f9fbf9',
     color: '#172c24',
-    fontSize: 16,
-    paddingHorizontal: 12,
+    fontSize: 14,
+    paddingHorizontal: 10,
   },
-  controlRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  controlRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  buttonGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  flex1: { flex: 1 },
   segment: { flex: 1, flexDirection: 'row', borderWidth: 1, borderColor: '#b9c5bd', borderRadius: 6, overflow: 'hidden' },
-  effortInput: { width: 72, textAlign: 'center' },
-  modeButton: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 42, paddingHorizontal: 10 },
+  effortInput: { width: 64, textAlign: 'center' },
+  modeButton: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 38, paddingHorizontal: 8 },
   modeButtonSelected: { backgroundColor: '#174d3c' },
-  modeButtonText: { color: '#174d3c', fontSize: 14, fontWeight: '600' },
+  modeButtonText: { color: '#174d3c', fontSize: 13, fontWeight: '600' },
   modeButtonTextSelected: { color: '#fff' },
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   checkbox: { width: 20, height: 20, borderWidth: 1, borderColor: '#74837b', borderRadius: 3, backgroundColor: '#fff' },
   checkboxChecked: { backgroundColor: '#174d3c', borderColor: '#174d3c' },
-  primaryButton: { minHeight: 46, alignItems: 'center', justifyContent: 'center', backgroundColor: '#174d3c', borderRadius: 6, paddingHorizontal: 16 },
-  primaryButtonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  smallPrimaryButton: { minHeight: 38, minWidth: 72, alignItems: 'center', justifyContent: 'center', backgroundColor: '#174d3c', borderRadius: 6, paddingHorizontal: 12 },
-  smallPrimaryButtonText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  secondaryButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#174d3c', borderRadius: 6, paddingHorizontal: 12 },
-  secondaryButtonText: { color: '#174d3c', fontSize: 14, fontWeight: '600' },
-  refreshButton: { padding: 8 },
-  refreshText: { color: '#174d3c', fontSize: 14, fontWeight: '600' },
-  occurrenceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderBottomWidth: 1, borderColor: '#d8dfd9', paddingVertical: 10 },
-  occurrenceDetails: { flex: 1, gap: 4 },
-  taskTitle: { color: '#172c24', fontSize: 16, fontWeight: '600' },
+  primaryButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#174d3c', borderRadius: 6, paddingHorizontal: 12, paddingVertical: 8 },
+  primaryButtonCompact: { minHeight: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#174d3c', borderRadius: 6, paddingHorizontal: 12 },
+  tealButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2c5e4f', borderRadius: 6, paddingHorizontal: 12, paddingVertical: 8 },
+  warnButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#b5671f', borderRadius: 6, paddingHorizontal: 12, paddingVertical: 8 },
+  dangerFillButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#9c3622', borderRadius: 6, paddingHorizontal: 12, paddingVertical: 8 },
+  primaryButtonText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  smallPrimaryButton: { minHeight: 34, minWidth: 60, alignItems: 'center', justifyContent: 'center', backgroundColor: '#174d3c', borderRadius: 6, paddingHorizontal: 10 },
+  smallPrimaryButtonText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  secondaryButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#174d3c', borderRadius: 6, paddingHorizontal: 12, paddingVertical: 6 },
+  secondaryButtonText: { color: '#174d3c', fontSize: 13, fontWeight: '600' },
+  refreshButton: { padding: 6 },
+  refreshText: { color: '#174d3c', fontSize: 13, fontWeight: '600' },
+  occurrenceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderBottomWidth: 1, borderColor: '#e2e8e4', paddingVertical: 8 },
+  occurrenceDetails: { flex: 1, gap: 2 },
+  taskTitle: { color: '#172c24', fontSize: 14, fontWeight: '600' },
   meta: { color: '#68756e', fontSize: 12 },
-  dangerButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#ad3f32', borderRadius: 6, paddingHorizontal: 14 },
-  dangerButtonText: { color: '#9b3028', fontSize: 14, fontWeight: '700' },
-  confirmBox: { gap: 12, padding: 14, borderWidth: 1, borderColor: '#ad3f32', borderRadius: 6, backgroundColor: '#fff' },
-  debugCard: { gap: 4, padding: 12, borderWidth: 1, borderColor: '#c9d2cb', borderRadius: 6, backgroundColor: '#fff' },
-  confirmText: { color: '#60251f', fontSize: 14, lineHeight: 20 },
+  dangerButton: { minHeight: 38, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#ad3f32', borderRadius: 6, paddingHorizontal: 12 },
+  dangerButtonText: { color: '#9b3028', fontSize: 13, fontWeight: '700' },
+  confirmBox: { gap: 10, padding: 12, borderWidth: 1, borderColor: '#ad3f32', borderRadius: 6, backgroundColor: '#fff' },
+  debugCard: { gap: 4, padding: 10, borderWidth: 1, borderColor: '#d8dfd9', borderRadius: 6, backgroundColor: '#f9fbf9' },
+  logRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderColor: '#e6ece8' },
+  logDelta: { minWidth: 44, textAlign: 'center', fontSize: 14, fontWeight: '800' },
+  pos: { color: '#176b45' },
+  neg: { color: '#ad3f32' },
+  confirmText: { color: '#60251f', fontSize: 13, lineHeight: 18 },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.8 },
-  message: { color: '#874029', fontSize: 14, lineHeight: 20 },
 });

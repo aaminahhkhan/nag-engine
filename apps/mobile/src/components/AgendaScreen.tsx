@@ -21,6 +21,7 @@ type AgendaScreenProps = {
   error: string | null;
   bubbles: BubbleMessage[];
   isTaskLocked: (taskId: string) => boolean;
+  getTaskLockRemainingMs: (taskId: string) => number;
   onClearError: () => void;
   onRefresh: () => void;
   onBackHome: () => void;
@@ -46,6 +47,7 @@ export default function AgendaScreen({
   error,
   bubbles,
   isTaskLocked,
+  getTaskLockRemainingMs,
   onClearError,
   onRefresh,
   onBackHome,
@@ -145,7 +147,12 @@ export default function AgendaScreen({
                         {task.important && <Text style={styles.urgentTag}>Urgent</Text>}
                         {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}
                         <Text style={styles.metaText}>Effort {task.effort}</Text>
-                        {locked && <Text style={styles.lockedTag}>Locked</Text>}
+                        {locked && (
+                          <Text style={styles.lockedTag}>
+                            Locked · {Math.floor(Math.ceil(getTaskLockRemainingMs(task.task_id) / 1000) / 60)}:
+                            {String(Math.ceil(getTaskLockRemainingMs(task.task_id) / 1000) % 60).padStart(2, '0')}
+                          </Text>
+                        )}
                         {isDone && (
                           <Text style={styles.rewardText}>
                             +{task.xp_awarded} XP · +{task.coins_awarded}c

@@ -70,6 +70,20 @@ Migrations are stored only in `supabase/migrations/` and use Supabase's 14-digit
 - In Milestone 5, `rule_history`, cooldowns, daily caps, and the teasing-fatigue tier live in memory and reset on reload; they get persisted (`nag_log`) in Milestone 8.
 - The 2-minute 6-flip task lock in Milestone 5 is client-side only and is replaced by the server-enforced cooldown in Milestone 8.
 
+## Dev-only config & functions (remove before production launch)
+
+- `public.config` key `dev_tools_enabled` (set to `false` or remove before production launch).
+- `public.config` key `dev_prayer_offset_minutes` (default `0`; reset to `0` or remove before production launch).
+- Server RPCs gated by `dev_tools_enabled` (drop before production launch):
+  - `public.dev_set_trust(integer)`
+  - `public.dev_seed_history(integer, numeric)`
+  - `public.dev_clear_history()`
+  - `public.dev_seed_tease_days(integer)`
+  - `public.dev_clear_tease_days()`
+  - `public.dev_unlock_prayers(date)`
+  - `public._assert_dev_tools_enabled()`
+- Client route `#/dev` (`apps/mobile/src/components/DeveloperHome.tsx`): remove or gate behind `__DEV__` before Play Store release.
+
 ## Version baseline
 
 Verified against the npm registry and Expo SDK 58 documentation on 2026-11-19: Expo 58.0.26, React Native 0.88.1, React 19.3.0, Supabase JS 2.119.1, and Vitest 5.1.1.

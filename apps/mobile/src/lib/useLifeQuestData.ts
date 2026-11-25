@@ -4,9 +4,14 @@ import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
 import {
   buildBeatSchedule,
+  buildDefaultPrayerWindows,
   type HomeTaskItem,
   type Nag,
+  type PrayerOccurrenceItem,
+  type PromiseCheckType,
+  type PromiseItem,
   shouldPreemptInFlightNag,
+  sortPrayersByOrder,
   type TaskContext,
   type TaskDueDebugStatus,
   type UserState as EngineUserState,
@@ -18,10 +23,20 @@ import { cancelTaskReminders, syncAllTaskReminders } from './notifications';
 
 export type GenderOption = 'male' | 'female' | 'unset';
 
+export type PrayerLocationConfig = {
+  enabled?: boolean;
+  method?: number;
+  school?: number;
+  lat?: number;
+  lng?: number;
+} | null;
+
 export type ProfileData = {
   display_name: string | null;
   gender: GenderOption;
   timezone: string;
+  onboarded_at: string | null;
+  prayer_location: PrayerLocationConfig;
   intensity: number;
   quiet_hours_start: string | null;
   quiet_hours_end: string | null;
@@ -35,6 +50,9 @@ export type UserStateData = {
   trust: number;
   streak_current: number;
   streak_best: number;
+  last_active_date?: string | null;
+  cooldown_until?: string | null;
+  shutdowns_today?: number;
 };
 
 export type BubbleMessage = {
@@ -116,6 +134,7 @@ function toEngineState(profile: ProfileData | null, userState: UserStateData | n
     coins: userState?.coins ?? 0,
     streak_current: userState?.streak_current ?? 0,
     streak_best: userState?.streak_best ?? 0,
+    last_active_date: userState?.last_active_date ?? null,
     gender: profile?.gender ?? 'unset',
     intensity: profile?.intensity ?? 2,
     quiet_hours: quietHours,
@@ -139,6 +158,12 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [userState, setUserState] = useState<UserStateData | null>(null);
   const [occurrences, setOccurrences] = useState<HomeTaskItem[]>([]);
+  const [prayerOccurrences, setPrayerOccurrences] = useState<PrayerOccurrenceItem[]>([]);
+  const [prayerDayLocked, setPrayerDayLocked] = useState(false);
+  const [prayerLockedUntil, setPrayerLockedUntil] = useState<string | null>(null);
+  const [prayerEarlyAttempts, setPrayerEarlyAttempts] = useState(0);
+  const [promises, setPromises] = useState<PromiseItem[]>([]);
+  const [lastTrustDelta, setLastTrustDelta] = useState<{ delta: number; nonce: number } | null>(null);
   const [timezone, setTimezone] = useState('UTC');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -151,10 +176,13 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const beatTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const pendingBeatsCountRef = useRef(0);
   const activeRuleIdRef = useRef<string | null>(null);
+  const initialOpenLoggedRef = useRef(false);
+  const closedDaysCheckedDateRef = useRef<string | null>(null);
   const latestRef = useRef({
     profile: null as ProfileData | null,
     userState: null as UserStateData | null,
     occurrences: [] as HomeTaskItem[],
+    prayerOccurrences: [] as PrayerOccurrenceItem[],
     screen: currentScreen,
   });
 
@@ -162,6 +190,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     profile,
     userState,
     occurrences,
+    prayerOccurrences,
     screen: currentScreen,
   };
 
@@ -192,7 +221,16 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       setActiveRuleId(nag.rule_id);
       setBubbles([]);
 
-      void logEvent('nag_shown', { rule_id: nag.rule_id }, screen);
+      // Persist nag_shown with rule_id and line_id in public.events (single source of truth for X's memory)
+      void logEvent(
+        'nag_shown',
+        {
+          rule_id: nag.rule_id,
+          line_id: nag.line_id ?? null,
+          line_text: nag.beats[0]?.text ?? null,
+        },
+        screen
+      );
 
       const schedule = buildBeatSchedule(nag);
       const nagNonce = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -236,6 +274,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         screen,
         state: toEngineState(activeProfile, activeState),
         tasks: toTaskContexts(activeOccurrences),
+        prayers: latestRef.current.prayerOccurrences,
       });
 
       if (nag) {
@@ -261,7 +300,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       try {
         const { data: profileRow, error: profileError } = await supabase
           .from('profiles')
-          .select('display_name, gender, timezone, intensity, quiet_hours_start, quiet_hours_end, nags_enabled')
+          .select('display_name, gender, timezone, onboarded_at, prayer_location, intensity, quiet_hours_start, quiet_hours_end, nags_enabled')
           .eq('user_id', session.user.id)
           .single();
 
@@ -290,6 +329,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           display_name: profileRow.display_name ?? null,
           gender: (profileRow.gender as GenderOption) || 'unset',
           timezone: activeTimezone,
+          onboarded_at: profileRow.onboarded_at ?? null,
+          prayer_location: (profileRow.prayer_location as PrayerLocationConfig) ?? null,
           intensity: profileRow.intensity ?? 2,
           quiet_hours_start: profileRow.quiet_hours_start ?? null,
           quiet_hours_end: profileRow.quiet_hours_end ?? null,
@@ -359,9 +400,124 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         });
         setOccurrences(mergedOccurrences);
 
+        // Load today's prayers via Aladhan Edge Function + ensure_prayer_occurrences(p_date)
+        const loc = nextProfile.prayer_location;
+        const hasCoords =
+          loc !== null &&
+          typeof loc.lat === 'number' &&
+          typeof loc.lng === 'number' &&
+          Number.isFinite(loc.lat) &&
+          Number.isFinite(loc.lng);
+
+        if (loc?.enabled !== false && hasCoords) {
+          const { error: fnErr } = await supabase.functions.invoke('prayer-times', {
+            body: { date: occurrenceDate },
+          });
+          if (fnErr) {
+            setError(`Prayer times fetch failed: ${fnErr.message}`);
+          } else {
+            const { error: ensurePrayerErr } = await supabase.rpc('ensure_prayer_occurrences', {
+              p_date: occurrenceDate,
+            });
+            if (ensurePrayerErr) {
+              setError(`Prayer occurrences failed: ${ensurePrayerErr.message}`);
+            } else {
+              const [prayerRowsRes, lockRowRes] = await Promise.all([
+                supabase
+                  .from('prayer_occurrences')
+                  .select('id, prayer, occurrence_date, window_start, window_end, status, marked_at, within_window, xp_awarded, coins_awarded')
+                  .eq('occurrence_date', occurrenceDate),
+                supabase
+                  .from('prayer_daily_locks')
+                  .select('early_attempts, locked, locked_until')
+                  .eq('occurrence_date', occurrenceDate)
+                  .maybeSingle(),
+              ]);
+
+              if (prayerRowsRes.error) {
+                setError(prayerRowsRes.error.message);
+              } else if (prayerRowsRes.data) {
+                setPrayerOccurrences(sortPrayersByOrder(prayerRowsRes.data as PrayerOccurrenceItem[]));
+              }
+
+              const untilStr = (lockRowRes.data?.locked_until as string | null) ?? null;
+              const stillLocked =
+                Boolean(lockRowRes.data?.locked ?? false) &&
+                (!untilStr || new Date(untilStr).getTime() > Date.now());
+              setPrayerEarlyAttempts(stillLocked ? Number(lockRowRes.data?.early_attempts ?? 0) : 0);
+              setPrayerDayLocked(stillLocked);
+              setPrayerLockedUntil(stillLocked ? untilStr : null);
+            }
+          }
+        } else {
+          setPrayerOccurrences([]);
+          setPrayerEarlyAttempts(0);
+          setPrayerDayLocked(false);
+          setPrayerLockedUntil(null);
+        }
+
+        // Auto-verify active checkable promises (tasks, prayers, streak) on the server
+        const { data: evalData } = await supabase.rpc('evaluate_promises', {
+          p_date: occurrenceDate,
+        });
+        if (evalData && Number(evalData.trust_delta ?? 0) !== 0) {
+          setLastTrustDelta({ delta: Number(evalData.trust_delta), nonce: Date.now() });
+          if (Number(evalData.broken_count ?? 0) > 0) {
+            const nag = controllerRef.current.recordPromiseEvent({
+              type: 'promise_broken',
+              text: 'your promise',
+              now: new Date(),
+              screen: latestRef.current.screen,
+              state: toEngineState(nextProfile, latestRef.current.userState),
+              tasks: toTaskContexts(mergedOccurrences),
+            });
+            presentNag(nag, latestRef.current.screen);
+          }
+        }
+
+        // M8a: Close each unclosed past local day (up to 7 days back) in chronological order on app open
+        let latestDayCloseEvent: {
+          date: string;
+          good_day: boolean;
+          streak_before: number;
+          streak_current: number;
+        } | null = null;
+
+        if (closedDaysCheckedDateRef.current !== occurrenceDate) {
+          closedDaysCheckedDateRef.current = occurrenceDate;
+          const [y, m, d] = occurrenceDate.split('-').map(Number);
+          const todayUtcMs = Date.UTC(y, m - 1, d);
+          const pastDates: string[] = [];
+          for (let i = 7; i >= 1; i--) {
+            pastDates.push(new Date(todayUtcMs - i * 86_400_000).toISOString().slice(0, 10));
+          }
+
+          const { data: existingClosures } = await supabase
+            .from('day_closures')
+            .select('date')
+            .in('date', pastDates);
+
+          const closedSet = new Set((existingClosures ?? []).map((row) => String(row.date)));
+          for (const pastDate of pastDates) {
+            if (!closedSet.has(pastDate)) {
+              const { data: closeRes } = await supabase.rpc('close_day', {
+                p_date: pastDate,
+              });
+              if (closeRes && closeRes.already_closed === false && Number(closeRes.tasks_total ?? 0) > 0) {
+                latestDayCloseEvent = {
+                  date: pastDate,
+                  good_day: Boolean(closeRes.good_day),
+                  streak_before: Number(closeRes.streak_before ?? 0),
+                  streak_current: Number(closeRes.streak_current ?? 0),
+                };
+              }
+            }
+          }
+        }
+
         const { data: stateRow, error: stateError } = await supabase
           .from('user_state')
-          .select('xp_total, level, coins, trust, streak_current, streak_best')
+          .select('xp_total, level, coins, trust, streak_current, streak_best, last_active_date, cooldown_until, shutdowns_today')
           .eq('user_id', session.user.id)
           .single();
 
@@ -371,6 +527,86 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         } else {
           nextState = stateRow as UserStateData;
           setUserState(nextState);
+        }
+
+        // Hydrate M8a rule_history directly from nag_shown events in public.events (single source of truth)
+        const now = new Date();
+        const fourteenDaysAgoIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
+        const [locksRes, eventsRes, promisesRes, promiseResultsRes] = await Promise.all([
+          supabase
+            .from('task_locks')
+            .select('task_id, locked_until')
+            .gt('locked_until', now.toISOString()),
+          supabase
+            .from('events')
+            .select('type, payload, screen, occurred_at')
+            .gte('occurred_at', fourteenDaysAgoIso)
+            .order('occurred_at', { ascending: true })
+            .limit(400),
+          supabase
+            .from('promises')
+            .select('id, text, check_type, weight, status, starts_at, ends_at, created_at')
+            .order('created_at', { ascending: false })
+            .limit(50),
+          supabase
+            .from('promise_results')
+            .select('promise_id, result')
+            .eq('result_date', occurrenceDate),
+        ]);
+
+        const resultsByPromise = new Map<string, 'kept' | 'broken'>();
+        for (const r of (promiseResultsRes.data ?? []) as Array<{ promise_id: string; result: 'kept' | 'broken' }>) {
+          resultsByPromise.set(r.promise_id, r.result);
+        }
+        setPromises(
+          ((promisesRes.data ?? []) as Omit<PromiseItem, 'today_result'>[]).map((p) => ({
+            ...p,
+            today_result: resultsByPromise.get(p.id) ?? null,
+          }))
+        );
+
+        controllerRef.current.hydrateFromServer({
+          now,
+          cooldownUntil: nextState?.cooldown_until ?? null,
+          taskLocks: (locksRes.data ?? []) as Array<{ task_id: string; locked_until: string }>,
+          events: (eventsRes.data ?? []).map((ev) => ({
+            type: ev.type,
+            payload: ev.payload,
+            screen: ev.screen,
+            occurred_at: ev.occurred_at,
+          })),
+        });
+        setNowTick(now);
+
+        // Fire H3/H4 if a past day closure just broke a streak or reached a milestone
+        if (latestDayCloseEvent) {
+          const closeNag = controllerRef.current.recordDayClosed({
+            date: latestDayCloseEvent.date,
+            goodDay: latestDayCloseEvent.good_day,
+            streakBefore: latestDayCloseEvent.streak_before,
+            streakCurrent: latestDayCloseEvent.streak_current,
+            now,
+            screen: latestRef.current.screen,
+            state: toEngineState(nextProfile, nextState),
+            tasks: toTaskContexts(mergedOccurrences),
+          });
+          if (closeNag) {
+            presentNag(closeNag, latestRef.current.screen);
+          }
+        }
+
+        // Fire H2 on initial session open if user was away 3+ days
+        if (!initialOpenLoggedRef.current) {
+          initialOpenLoggedRef.current = true;
+          const openNag = controllerRef.current.recordAppOpened({
+            now,
+            screen: latestRef.current.screen,
+            state: toEngineState(nextProfile, nextState),
+            tasks: toTaskContexts(mergedOccurrences),
+          });
+          if (openNag) {
+            presentNag(openNag, latestRef.current.screen);
+          }
         }
 
         // Sync native reminders (no-op on web)
@@ -427,6 +663,45 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     };
   }, [runDueTaskCheck]);
 
+  // 1-second ticker whenever any task lock or shutdown cooldown is active so
+  // countdowns tick live and auto-unlock the instant the timer expires.
+  const hasActiveLockOrCooldown =
+    controllerRef.current.getCooldownUntil(nowTick) !== null ||
+    occurrences.some((o) => controllerRef.current.isTaskLocked(o.task_id, nowTick));
+
+  useEffect(() => {
+    if (!hasActiveLockOrCooldown) return;
+    const timer = setInterval(() => {
+      setNowTick(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasActiveLockOrCooldown]);
+
+  const applyServerShutdown = useCallback(
+    async (reason: string) => {
+      if (!supabase) return;
+      const { data, error: shutErr } = await supabase.rpc('apply_shutdown_cooldown', {
+        p_base_seconds: 30,
+        p_reason: reason,
+      });
+      if (!shutErr && data?.cooldown_until) {
+        const until = new Date(data.cooldown_until);
+        controllerRef.current.setCooldownUntil(until);
+        setUserState((prev) =>
+          prev
+            ? {
+                ...prev,
+                cooldown_until: data.cooldown_until,
+                shutdowns_today: data.shutdowns_today ?? (prev.shutdowns_today ?? 0) + 1,
+              }
+            : prev
+        );
+        setNowTick(new Date());
+      }
+    },
+    []
+  );
+
   const pokeX = useCallback(async () => {
     setError(null);
     try {
@@ -440,10 +715,14 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         tasks: toTaskContexts(latestRef.current.occurrences),
       });
       presentNag(nag, latestRef.current.screen);
+
+      if (controllerRef.current.shouldTriggerShutdown(now)) {
+        await applyServerShutdown('poke_spam');
+      }
     } catch (err) {
       setError(formatError(err, 'Failed to poke X.'));
     }
-  }, [presentNag]);
+  }, [applyServerShutdown, presentNag]);
 
   const toggleOccurrence = useCallback(
     async (occurrence: HomeTaskItem) => {
@@ -493,7 +772,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         const updatedTasks = latestRef.current.occurrences.map((item) =>
           item.id === occurrence.id ? { ...item, status: nextStatus } : item
         );
-        const { nag, requiresUnmark } = controllerRef.current.recordTaskToggle({
+        const { nag, lockedUntil, requiresUnmark } = controllerRef.current.recordTaskToggle({
           taskId: occurrence.task_id,
           occurrenceId: occurrence.id,
           taskTitle: occurrence.title,
@@ -505,7 +784,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         });
 
         // If 6-flip lock fired while the task was marked done, immediately uncomplete it
-        // so XP and Coins reverse exactly and the task ends up UNMARKED and locked.
+        // BEFORE applying the server task lock so XP/Coins reverse cleanly and the task stays UNMARKED.
         if (requiresUnmark) {
           const { error: revertError } = await supabase.rpc('uncomplete_occurrence', {
             p_occurrence_id: occurrence.id,
@@ -513,6 +792,23 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           });
           if (revertError) {
             setError(`Flip lock triggered, but undo failed: ${revertError.message}`);
+          }
+        }
+
+        // Persist the flip lock on the server so refreshing the page CANNOT unlock it
+        if (lockedUntil) {
+          const { data: lockData, error: lockError } = await supabase.rpc('apply_task_lock', {
+            p_task_id: occurrence.task_id,
+            p_duration_seconds: 120,
+            p_reason: 'toggle_loop',
+          });
+          if (!lockError && lockData?.locked_until) {
+            controllerRef.current.setTaskLock(occurrence.task_id, new Date(lockData.locked_until));
+          }
+          setNowTick(new Date());
+
+          if (controllerRef.current.shouldTriggerShutdown(new Date())) {
+            await applyServerShutdown('repeat_flip_lock');
           }
         }
 
@@ -527,7 +823,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setBusy(false);
       }
     },
-    [presentNag, refreshData]
+    [applyServerShutdown, presentNag, refreshData]
   );
 
   const createTask = useCallback(
@@ -617,6 +913,197 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     [refreshData]
   );
 
+  const completeOnboarding = useCallback(
+    async (input: { displayName: string; gender: GenderOption; prayersEnabled: boolean }): Promise<boolean> => {
+      if (!supabase) {
+        setError('Supabase client is not configured.');
+        return false;
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || timezone || 'UTC';
+        const { error: updateErr } = await supabase
+          .from('profiles')
+          .update({
+            display_name: input.displayName || null,
+            gender: input.gender,
+            timezone: deviceTimezone,
+            prayer_location: { enabled: input.prayersEnabled, method: 1, school: 1 },
+            onboarded_at: new Date().toISOString(),
+          })
+          .eq('user_id', session.user.id);
+
+        if (updateErr) {
+          setError(updateErr.message);
+          return false;
+        }
+
+        await refreshData({ silent: true });
+        return true;
+      } catch (err) {
+        setError(formatError(err, 'Failed to save onboarding.'));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshData, session.user.id, timezone]
+  );
+
+  const updateProfileSettings = useCallback(
+    async (input: {
+      displayName: string;
+      gender: GenderOption;
+      prayersEnabled: boolean;
+      intensity: number;
+      nagsEnabled: boolean;
+      quietHoursStart: string;
+      quietHoursEnd: string;
+    }): Promise<boolean> => {
+      if (!supabase) {
+        setError('Supabase client is not configured.');
+        return false;
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        const existingPrayerLocation = latestRef.current.profile?.prayer_location ?? {};
+        const { error: updateErr } = await supabase
+          .from('profiles')
+          .update({
+            display_name: input.displayName || null,
+            gender: input.gender,
+            prayer_location: {
+              ...existingPrayerLocation,
+              enabled: input.prayersEnabled,
+              method: typeof existingPrayerLocation?.method === 'number' ? existingPrayerLocation.method : 1,
+              school: typeof existingPrayerLocation?.school === 'number' ? existingPrayerLocation.school : 1,
+            },
+            intensity: input.intensity,
+            nags_enabled: input.nagsEnabled,
+            quiet_hours_start: input.quietHoursStart ? `${input.quietHoursStart}:00` : null,
+            quiet_hours_end: input.quietHoursEnd ? `${input.quietHoursEnd}:00` : null,
+          })
+          .eq('user_id', session.user.id);
+
+        if (updateErr) {
+          setError(updateErr.message);
+          return false;
+        }
+
+        await refreshData({ silent: true });
+        return true;
+      } catch (err) {
+        setError(formatError(err, 'Failed to update settings.'));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshData, session.user.id]
+  );
+
+  const togglePrayer = useCallback(
+    async (item: PrayerOccurrenceItem) => {
+      if (!supabase) {
+        setError('Supabase client is not configured.');
+        return;
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        const rpcName = item.status === 'done' ? 'unmark_prayer' : 'mark_prayer';
+        const { data: rpcData, error: rpcError } = await supabase.rpc(rpcName, {
+          p_prayer: item.prayer,
+          p_date: item.occurrence_date,
+          p_client_event_id: Crypto.randomUUID(),
+        });
+
+        if (rpcError) {
+          setError(rpcError.message);
+          return;
+        }
+
+        // Too-early refusal -> E1 / E2 / Day-Lock bubble
+        if (rpcName === 'mark_prayer' && rpcData && rpcData.ok === false && rpcData.error === 'too_early') {
+          const attempt = Number(rpcData.attempt ?? 1);
+          const locked = Boolean(rpcData.locked);
+          setPrayerEarlyAttempts(attempt);
+          setPrayerDayLocked(locked);
+          setPrayerLockedUntil((rpcData.locked_until as string | null) ?? null);
+
+          const nag = controllerRef.current.recordEarlyPrayerMark({
+            prayer: item.prayer,
+            attempt,
+            locked,
+            now: new Date(),
+            screen: latestRef.current.screen,
+            state: toEngineState(latestRef.current.profile, latestRef.current.userState),
+            tasks: toTaskContexts(latestRef.current.occurrences),
+          });
+          presentNag(nag, latestRef.current.screen);
+          return;
+        }
+
+        // Valid mark -> feed into rules engine for E5 (5 late marks within 1 min)
+        if (rpcName === 'mark_prayer' && rpcData && rpcData.ok === true) {
+          const nag = controllerRef.current.recordPrayerMarked({
+            prayer: item.prayer,
+            withinWindow: Boolean(rpcData.within_window),
+            now: new Date(),
+            screen: latestRef.current.screen,
+            state: toEngineState(latestRef.current.profile, latestRef.current.userState),
+            tasks: toTaskContexts(latestRef.current.occurrences),
+            prayers: latestRef.current.prayerOccurrences,
+          });
+          presentNag(nag, latestRef.current.screen);
+        }
+
+        await refreshData({ silent: true });
+      } catch (err) {
+        setError(formatError(err, 'Failed to update prayer.'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [presentNag, refreshData]
+  );
+
+  const simulateEarlyPrayer = useCallback(() => {
+    const nag = controllerRef.current.recordEarlyPrayerMark({
+      prayer: 'fajr',
+      now: new Date(),
+      screen: 'home',
+      state: toEngineState(latestRef.current.profile, latestRef.current.userState),
+      tasks: toTaskContexts(latestRef.current.occurrences),
+    });
+    presentNag(nag, 'home');
+  }, [presentNag]);
+
+  const devUnlockPrayers = useCallback(async () => {
+    if (!supabase) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const today = localDateForTimezone(timezone);
+      const { error: rpcErr } = await supabase.rpc('dev_unlock_prayers', { p_date: today });
+      if (rpcErr) {
+        setError(rpcErr.message);
+        return;
+      }
+      setPrayerDayLocked(false);
+      setPrayerLockedUntil(null);
+      setPrayerEarlyAttempts(0);
+      await refreshData({ silent: true });
+    } finally {
+      setBusy(false);
+    }
+  }, [refreshData, timezone]);
+
   const dismissBubbles = useCallback(() => {
     clearBeatTimers();
     if (activeRuleId) {
@@ -627,9 +1114,289 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     setBubbles([]);
   }, [activeRuleId, clearBeatTimers]);
 
-  const isTaskLocked = useCallback((taskId: string) => {
-    return controllerRef.current.isTaskLocked(taskId, new Date());
-  }, []);
+  const isTaskLocked = useCallback(
+    (taskId: string) => {
+      return controllerRef.current.isTaskLocked(taskId, nowTick);
+    },
+    [nowTick]
+  );
+
+  const getTaskLockRemainingMs = useCallback(
+    (taskId: string) => {
+      return controllerRef.current.getTaskLockRemainingMs(taskId, nowTick);
+    },
+    [nowTick]
+  );
+
+  const activeCooldownUntil = controllerRef.current.getCooldownUntil(nowTick);
+  const cooldownRemainingMs = activeCooldownUntil
+    ? Math.max(0, activeCooldownUntil.getTime() - nowTick.getTime())
+    : 0;
+
+  const createPromise = useCallback(
+    async (text: string, checkType: PromiseCheckType): Promise<boolean> => {
+      if (!supabase) {
+        setError('Supabase client is not configured.');
+        return false;
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        const { data, error: rpcError } = await supabase.rpc('create_promise', {
+          p_text: text,
+          p_check_type: checkType,
+          p_params: {},
+          p_ends_at: null,
+        });
+
+        if (rpcError) {
+          setError(rpcError.message);
+          return false;
+        }
+
+        if (data && data.ok === false && data.reason === 'too_many_active') {
+          const nag = controllerRef.current.recordPromiseEvent({
+            type: 'promise_created',
+            text,
+            refusedTooMany: true,
+            now: new Date(),
+            screen: latestRef.current.screen,
+            state: toEngineState(latestRef.current.profile, latestRef.current.userState),
+            tasks: toTaskContexts(latestRef.current.occurrences),
+          });
+          presentNag(nag, latestRef.current.screen);
+          setError(`You already have ${data.max_active ?? 5} active promises. Finish those first.`);
+          return false;
+        }
+
+        const nag = controllerRef.current.recordPromiseEvent({
+          type: 'promise_created',
+          text,
+          recentCreatedCount: data?.recent_created_count ?? 1,
+          afterTrustDrop: Boolean(data?.after_trust_drop),
+          now: new Date(),
+          screen: latestRef.current.screen,
+          state: toEngineState(latestRef.current.profile, latestRef.current.userState),
+          tasks: toTaskContexts(latestRef.current.occurrences),
+        });
+        presentNag(nag, latestRef.current.screen);
+
+        await refreshData({ silent: true });
+        return true;
+      } catch (err) {
+        setError(formatError(err, 'Failed to create promise.'));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [presentNag, refreshData]
+  );
+
+  const recordPromiseResult = useCallback(
+    async (promise: PromiseItem, result: 'kept' | 'broken') => {
+      if (!supabase) {
+        setError('Supabase client is not configured.');
+        return;
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        const resultDate = localDateForTimezone(timezone);
+        const { data, error: rpcError } = await supabase.rpc('record_promise_result', {
+          p_promise_id: promise.id,
+          p_result: result,
+          p_result_date: resultDate,
+        });
+
+        if (rpcError) {
+          setError(rpcError.message);
+          return;
+        }
+
+        const delta = Number(data?.trust_delta ?? 0);
+        if (delta !== 0) {
+          setLastTrustDelta({ delta, nonce: Date.now() });
+        }
+
+        if (result === 'broken') {
+          const nag = controllerRef.current.recordPromiseEvent({
+            type: 'promise_broken',
+            text: promise.text,
+            now: new Date(),
+            screen: latestRef.current.screen,
+            state: toEngineState(latestRef.current.profile, latestRef.current.userState),
+            tasks: toTaskContexts(latestRef.current.occurrences),
+          });
+          presentNag(nag, latestRef.current.screen);
+        }
+
+        await refreshData({ silent: true });
+      } catch (err) {
+        setError(formatError(err, 'Failed to record promise result.'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [presentNag, refreshData, timezone]
+  );
+
+  const endPromise = useCallback(
+    async (promiseId: string) => {
+      if (!supabase) {
+        setError('Supabase client is not configured.');
+        return;
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        const { error: rpcError } = await supabase.rpc('end_promise', {
+          p_promise_id: promiseId,
+        });
+        if (rpcError) {
+          setError(rpcError.message);
+          return;
+        }
+        await refreshData({ silent: true });
+      } catch (err) {
+        setError(formatError(err, 'Failed to end promise.'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshData]
+  );
+
+  const triggerShutdownTest = useCallback(async () => {
+    await applyServerShutdown('dev_test');
+  }, [applyServerShutdown]);
+
+  const seedThreeTasks = useCallback(async () => {
+    const samples: CreateTaskInput[] = [
+      { title: 'Drink a glass of water', kind: 'one_off', effort: 1, important: false, scheduleTime: '' },
+      { title: 'Read 10 pages', kind: 'one_off', effort: 2, important: false, scheduleTime: '' },
+      { title: 'Stretch for 5 minutes', kind: 'one_off', effort: 1, important: true, scheduleTime: '' },
+    ];
+    for (const sample of samples) {
+      await createTask(sample);
+    }
+  }, [createTask]);
+
+  const addScheduledTaskOffset = useCallback(
+    async (offsetMinutes: number, title: string) => {
+      const target = new Date(Date.now() + offsetMinutes * 60_000);
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: timezone,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(target);
+      const hh = parts.find((p) => p.type === 'hour')?.value ?? '12';
+      const mm = parts.find((p) => p.type === 'minute')?.value ?? '00';
+      const safeHour = hh === '24' ? '00' : hh;
+      return createTask({
+        title,
+        kind: 'one_off',
+        effort: 2,
+        important: true,
+        scheduleTime: `${safeHour}:${mm}`,
+      });
+    },
+    [createTask, timezone]
+  );
+
+  const burstPokeX = useCallback(
+    async (count: number) => {
+      const safeCount = Math.max(1, Math.min(12, Math.round(count)));
+      for (let i = 0; i < safeCount; i++) {
+        await pokeX();
+      }
+    },
+    [pokeX]
+  );
+
+  const resetOnboarding = useCallback(async () => {
+    if (!supabase) return false;
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: updateErr } = await supabase
+        .from('profiles')
+        .update({ onboarded_at: null })
+        .eq('user_id', session.user.id);
+      if (updateErr) {
+        setError(updateErr.message);
+        return false;
+      }
+      await refreshData({ silent: true });
+      return true;
+    } catch (err) {
+      setError(formatError(err, 'Failed to reset onboarding.'));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, [refreshData, session.user.id]);
+
+  const seedSamplePromises = useCallback(async () => {
+    const samples: Array<{ text: string; checkType: PromiseCheckType }> = [
+      { text: 'Finish at least 2 tasks today', checkType: 'task_linked' },
+      { text: 'Pray Fajr on time', checkType: 'prayer_linked' },
+      { text: 'No mindless scrolling before bed', checkType: 'vow' },
+    ];
+    for (const s of samples) {
+      await createPromise(s.text, s.checkType);
+    }
+  }, [createPromise]);
+
+  const evaluatePromisesNow = useCallback(async (): Promise<Record<string, unknown> | null> => {
+    if (!supabase) return null;
+    setBusy(true);
+    setError(null);
+    try {
+      const today = localDateForTimezone(timezone);
+      const { data, error: rpcError } = await supabase.rpc('evaluate_promises', {
+        p_date: today,
+      });
+      if (rpcError) {
+        setError(rpcError.message);
+        return null;
+      }
+      await refreshData({ silent: true });
+      return (data as Record<string, unknown>) ?? { ok: true };
+    } catch (err) {
+      setError(formatError(err, 'Failed to evaluate promises.'));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, [refreshData, timezone]);
+
+  const closeTodayNow = useCallback(async (): Promise<Record<string, unknown> | null> => {
+    if (!supabase) return null;
+    setBusy(true);
+    setError(null);
+    try {
+      const today = localDateForTimezone(timezone);
+      const { data, error: rpcError } = await supabase.rpc('close_day', {
+        p_date: today,
+      });
+      if (rpcError) {
+        setError(rpcError.message);
+        return null;
+      }
+      await refreshData({ silent: true });
+      return (data as Record<string, unknown>) ?? { ok: true };
+    } catch (err) {
+      setError(formatError(err, 'Failed to close today.'));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, [refreshData, timezone]);
 
   const taskDueDebug: TaskDueDebugStatus[] = controllerRef.current.inspectTaskDueStatuses({
     now: nowTick,
@@ -645,11 +1412,31 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     session.user.email?.split('@')[0] ||
     'Adventurer';
 
+  const prayersEnabled = profile?.prayer_location?.enabled !== false;
+  const hasPrayerLocation = Boolean(
+    profile?.prayer_location &&
+      typeof profile.prayer_location.lat === 'number' &&
+      typeof profile.prayer_location.lng === 'number'
+  );
+  const needsOnboarding = !loading && profile !== null && !profile.onboarded_at;
+
+  const isPrayerEarlyLocked =
+    prayerDayLocked &&
+    (!prayerLockedUntil || new Date(prayerLockedUntil).getTime() > nowTick.getTime());
+
   return {
     profile,
     displayName,
     userState,
     occurrences,
+    prayerOccurrences,
+    prayerDayLocked: isPrayerEarlyLocked,
+    prayerEarlyAttempts: isPrayerEarlyLocked || prayerEarlyAttempts < 3 ? prayerEarlyAttempts : 0,
+    hasPrayerLocation,
+    promises,
+    lastTrustDelta,
+    prayersEnabled,
+    needsOnboarding,
     timezone,
     todayDate: localDateForTimezone(timezone, nowTick),
     now: nowTick,
@@ -662,9 +1449,28 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     refreshData,
     pokeX,
     toggleOccurrence,
+    togglePrayer,
+    simulateEarlyPrayer,
+    devUnlockPrayers,
     createTask,
     deleteTask,
+    createPromise,
+    recordPromiseResult,
+    endPromise,
+    completeOnboarding,
+    updateProfileSettings,
     isTaskLocked,
+    getTaskLockRemainingMs,
+    cooldownRemainingMs,
+    shutdownsToday: userState?.shutdowns_today ?? 0,
+    triggerShutdownTest,
+    seedThreeTasks,
+    addScheduledTaskOffset,
+    burstPokeX,
+    resetOnboarding,
+    seedSamplePromises,
+    evaluatePromisesNow,
+    closeTodayNow,
     taskDueDebug,
   };
 }

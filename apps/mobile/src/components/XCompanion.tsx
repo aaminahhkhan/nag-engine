@@ -11,8 +11,7 @@ type XCompanionProps = {
 };
 
 /**
- * Bottom-left X companion icon with stacked message bubbles above it.
- * Placeholder circular "X" icon by default; swappable via `avatarSource`.
+ * Bottom-left X companion icon with stacked message bubbles right above it.
  */
 export default function XCompanion({
   bubbles,

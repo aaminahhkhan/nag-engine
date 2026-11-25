@@ -200,8 +200,10 @@
     ],
     "E_keeps_trying_early": [
       "stop it.",
-      "i said stop.",
-      "(3rd, then locked for the day) fine. do whatever you want."
+      "i said stop."
+    ],
+    "E_day_locked": [
+      "fine. do whatever you want."
     ],
     "E_window_passed__unmarked": [
       "did you pray? mark it if you did.",

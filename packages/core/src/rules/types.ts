@@ -22,6 +22,7 @@ export interface UserState {
   coins?: number;
   streak_current?: number;
   streak_best?: number;
+  last_active_date?: string | null;
   mood?: string;
   cooldown_until?: string | Date | null;
   shutdowns_today?: number;
@@ -46,13 +47,28 @@ export interface TaskContext {
   duration_min?: number | null;
 }
 
+export interface PrayerContext {
+  id: string;
+  prayer: 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
+  occurrence_date: string;
+  window_start: string;
+  window_end: string;
+  status: 'pending' | 'done' | 'skipped';
+}
+
 export interface EngineContext {
   current_screen?: string;
   tasks?: TaskContext[];
+  prayers?: PrayerContext[];
+  random_roll?: number;
+  last_cooldown_ended_at?: Date | string | null;
   rule_history?: Array<{
     rule_id: string;
     fired_at: Date;
+    line_id?: string;
     line?: string;
+    task_id?: string;
+    prayer?: string;
   }>;
 }
 
@@ -82,6 +98,40 @@ export interface RulesConfig {
   task_due: {
     grace_period_s: number;
     beat3_delay_ms: number;
+  };
+  add_delete_loop: {
+    window_s: number;
+    threshold: number;
+  };
+  bulk_mark: {
+    window_s: number;
+    threshold: number;
+    small_day_max_tasks: number;
+    small_day_window_s: number;
+    late_catchup_hours: number;
+  };
+  mark_then_undo: {
+    window_s: number;
+    undo_threshold: number;
+  };
+  undo_after_praise: {
+    window_s: number;
+  };
+  idle_teasing: {
+    warn_s: number;
+    close_s: number;
+    pure_idle_s: number;
+  };
+  tease_score: {
+    window_s: number;
+    poke_threshold: number;
+    poke_points_each: number;
+    toggle_loop_points: number;
+    add_delete_points: number;
+    mark_then_undo_points: number;
+    lock_threshold: number;
+    shutdown_threshold: number;
+    back_too_soon_window_s: number;
   };
   repetition_suppression_days: number;
   silenced_screens: string[];
@@ -147,11 +197,18 @@ export function getTrustTier(trust: number): TrustTier {
  * 10+ teasing days: 'done'
  * Recovery: 3 clean days in a row moves X down one tier.
  */
-export function getTeaseTier(events: Event[], now: Date): TeaseTier {
+export function inspectTeaseFatigue(
+  events: Event[],
+  now: Date
+): {
+  baseTier: TeaseTier;
+  effectiveTier: TeaseTier;
+  teasingDaysCount: number;
+  cleanConsecutiveDays: number;
+  recovered: boolean;
+} {
   const MS_PER_DAY = 86400000;
   const daysMap = new Map<string, { pokes: number; shutdown: boolean; flipLock: boolean }>();
-
-  // Look back 14 days
   const fourteenDaysAgo = new Date(now.getTime() - 14 * MS_PER_DAY);
 
   for (const ev of events) {
@@ -167,9 +224,16 @@ export function getTeaseTier(events: Event[], now: Date): TeaseTier {
 
     if (ev.type === 'x_poked') {
       entry.pokes++;
-    } else if (ev.type === 'app_closed' && ev.payload?.reason === 'shutdown') {
+    } else if (
+      ev.type === 'shutdown_started' ||
+      (ev.type === 'app_closed' && ev.payload?.reason === 'shutdown')
+    ) {
       entry.shutdown = true;
-    } else if (ev.type === 'task_lock' || (ev.type === 'nag_shown' && ev.payload?.rule_id === 'D1_toggle_loop_lock')) {
+    } else if (
+      ev.type === 'task_locked' ||
+      ev.type === 'task_lock' ||
+      (ev.type === 'nag_shown' && ev.payload?.rule_id === 'D1_toggle_loop_lock')
+    ) {
       entry.flipLock = true;
     }
   }
@@ -192,13 +256,12 @@ export function getTeaseTier(events: Event[], now: Date): TeaseTier {
     baseTier = 'fresh';
   }
 
-  // Check 3 clean days in a row immediately preceding now for recovery
   let cleanConsecutiveDays = 0;
-  for (let d = 1; d <= 3; d++) {
+  for (let d = 1; d <= 14; d++) {
     const dayDate = new Date(now.getTime() - d * MS_PER_DAY);
     const dayKey = dayDate.toISOString().slice(0, 10);
     const entry = daysMap.get(dayKey);
-    const isTeasing = entry ? (entry.shutdown || entry.flipLock || entry.pokes >= 10) : false;
+    const isTeasing = entry ? entry.shutdown || entry.flipLock || entry.pokes >= 10 : false;
     if (!isTeasing) {
       cleanConsecutiveDays++;
     } else {
@@ -206,11 +269,24 @@ export function getTeaseTier(events: Event[], now: Date): TeaseTier {
     }
   }
 
-  if (cleanConsecutiveDays >= 3) {
-    if (baseTier === 'done') return 'exhausted';
-    if (baseTier === 'exhausted') return 'tired';
-    if (baseTier === 'tired') return 'fresh';
+  let effectiveTier: TeaseTier = baseTier;
+  let recovered = false;
+  if (cleanConsecutiveDays >= 3 && baseTier !== 'fresh') {
+    recovered = true;
+    if (baseTier === 'done') effectiveTier = 'exhausted';
+    else if (baseTier === 'exhausted') effectiveTier = 'tired';
+    else if (baseTier === 'tired') effectiveTier = 'fresh';
   }
 
-  return baseTier;
+  return {
+    baseTier,
+    effectiveTier,
+    teasingDaysCount,
+    cleanConsecutiveDays,
+    recovered,
+  };
+}
+
+export function getTeaseTier(events: Event[], now: Date): TeaseTier {
+  return inspectTeaseFatigue(events, now).effectiveTier;
 }

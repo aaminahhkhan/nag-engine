@@ -6,35 +6,50 @@ import {
   Text,
   View,
 } from 'react-native';
-import { selectHomeTasks, type HomeTaskItem } from '@foundation/core';
+import {
+  selectHomeTasks,
+  type HomeTaskItem,
+  type PrayerOccurrenceItem,
+} from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
+import PrayerStrip from './PrayerStrip';
+import TrustMeter from './TrustMeter';
 import XCompanion from './XCompanion';
 
 type HomeScreenProps = {
   displayName: string;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
+  prayerOccurrences: PrayerOccurrenceItem[];
+  prayerDayLocked: boolean;
+  prayerEarlyAttempts: number;
+  hasPrayerLocation: boolean;
+  prayersEnabled: boolean;
   now: Date;
   loading: boolean;
   busy: boolean;
   error: string | null;
   bubbles: BubbleMessage[];
+  lastTrustDelta: { delta: number; nonce: number } | null;
   isTaskLocked: (taskId: string) => boolean;
+  getTaskLockRemainingMs: (taskId: string) => number;
   onClearError: () => void;
   onRefresh: () => void;
   onToggleTask: (task: HomeTaskItem) => void;
+  onTogglePrayer: (item: PrayerOccurrenceItem) => void;
   onOpenAgenda: () => void;
+  onOpenPromises: () => void;
   onOpenAddTask: () => void;
+  onOpenSettings: () => void;
   onOpenDev: () => void;
   onPokeX: () => void;
   onDismissBubbles: () => void;
-  onSignOut: () => void;
 };
 
 const RIGHT_MENU_ITEMS = [
   { id: 'agenda', label: 'Agenda', icon: '☰', active: true },
-  { id: 'promises', label: 'Promises', icon: '◈', active: false },
+  { id: 'promises', label: 'Promises', icon: '◈', active: true },
   { id: 'daily_gift', label: 'Daily gift', icon: '✦', active: false },
   { id: 'shop', label: 'Shop', icon: '◇', active: false },
   { id: 'x_room', label: "X's room", icon: '▣', active: false },
@@ -51,25 +66,41 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
   return scheduleTime.slice(0, 5);
 }
 
+function formatLockRemaining(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 export default function HomeScreen({
   displayName,
   userState,
   occurrences,
+  prayerOccurrences,
+  prayerDayLocked,
+  prayerEarlyAttempts,
+  hasPrayerLocation,
+  prayersEnabled,
   now,
   loading,
   busy,
   error,
   bubbles,
+  lastTrustDelta,
   isTaskLocked,
+  getTaskLockRemainingMs,
   onClearError,
   onRefresh,
   onToggleTask,
+  onTogglePrayer,
   onOpenAgenda,
+  onOpenPromises,
   onOpenAddTask,
+  onOpenSettings,
   onOpenDev,
   onPokeX,
   onDismissBubbles,
-  onSignOut,
 }: HomeScreenProps) {
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const totalCount = occurrences.length;
@@ -102,9 +133,18 @@ export default function HomeScreen({
           </View>
         </View>
 
-        <Pressable accessibilityRole="button" onPress={onSignOut} style={styles.signOutBtn}>
-          <Text style={styles.signOutText}>Sign out</Text>
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onOpenDev}
+            style={[styles.signOutBtn, { borderColor: '#b04e34', backgroundColor: 'rgba(176, 78, 52, 0.16)' }]}
+          >
+            <Text style={[styles.signOutText, { color: '#ffad96' }]}>Dev</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={onOpenSettings} style={styles.signOutBtn}>
+            <Text style={styles.signOutText}>Settings</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Visible Error Banner */}
@@ -119,9 +159,29 @@ export default function HomeScreen({
         </View>
       )}
 
+      {/* M8a Plain Streak & Trust Bar (number + tier name, no animation) */}
+      <TrustMeter
+        level={userState?.level ?? 1}
+        streakBest={userState?.streak_best ?? 0}
+        streakCurrent={userState?.streak_current ?? 0}
+        trust={userState?.trust ?? 20}
+      />
+
       {/* Main Content Area: Center Today's Tasks + Right-side Menu Rail */}
       <View style={styles.mainBody}>
         <View style={styles.centerColumn}>
+          {prayersEnabled && (
+            <PrayerStrip
+              busy={busy}
+              dayLocked={prayerDayLocked}
+              earlyAttempts={prayerEarlyAttempts}
+              hasLocation={hasPrayerLocation}
+              now={now}
+              onOpenDev={onOpenDev}
+              onTogglePrayer={onTogglePrayer}
+              prayers={prayerOccurrences}
+            />
+          )}
           <View style={styles.taskCard}>
             <View style={styles.cardHeader}>
               <Text style={styles.cardTitle}>Today</Text>
@@ -147,6 +207,7 @@ export default function HomeScreen({
               >
                 {homeTasks.map((task) => {
                   const locked = isTaskLocked(task.task_id);
+                  const lockRemainingMs = locked ? getTaskLockRemainingMs(task.task_id) : 0;
                   const isDone = task.status === 'done';
                   const timeLabel = formatScheduleLabel(task.schedule_time);
                   const isOverdue =
@@ -182,7 +243,11 @@ export default function HomeScreen({
                           {isOverdue && <Text style={styles.urgentTag}>Due</Text>}
                           {task.important && <Text style={styles.urgentTag}>Urgent</Text>}
                           {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}
-                          {locked && <Text style={styles.lockedTag}>Locked</Text>}
+                          {locked && (
+                            <Text style={styles.lockedTag}>
+                              Locked · {formatLockRemaining(lockRemainingMs)}
+                            </Text>
+                          )}
                           {isDone && (
                             <Text style={styles.rewardText}>
                               +{task.xp_awarded} XP · +{task.coins_awarded}c
@@ -220,7 +285,13 @@ export default function HomeScreen({
               accessibilityLabel={item.active ? item.label : `${item.label} (coming soon)`}
               accessibilityRole="button"
               disabled={!item.active}
-              onPress={item.active ? onOpenAgenda : undefined}
+              onPress={
+                item.id === 'agenda'
+                  ? onOpenAgenda
+                  : item.id === 'promises'
+                    ? onOpenPromises
+                    : undefined
+              }
               style={({ pressed }) => [
                 styles.railItem,
                 item.active ? styles.railItemActive : styles.railItemDisabled,
@@ -241,11 +312,11 @@ export default function HomeScreen({
         </ScrollView>
       </View>
 
-      {/* Bottom-left X Companion (icon + bubbles above it) */}
+      {/* Bottom-left X Companion (icon + bubbles cleanly right above it) */}
       <XCompanion
         bubbles={bubbles}
-        onPoke={onPokeX}
         onDismissBubbles={onDismissBubbles}
+        onPoke={onPokeX}
       />
 
       {/* Bottom Row: Achievements, Cards, Help (placeholders) + Large Add-task button */}
@@ -402,6 +473,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     justifyContent: 'flex-start',
+    gap: theme.spacing.xs,
   },
   taskCard: {
     flexShrink: 1,
@@ -582,6 +654,10 @@ const styles = StyleSheet.create({
   },
   railTextMuted: {
     color: theme.colors.textMuted,
+  },
+  trustRailSlot: {
+    marginTop: theme.spacing.sm,
+    alignItems: 'center',
   },
   bottomBar: {
     height: theme.layout.bottomBarHeight,
