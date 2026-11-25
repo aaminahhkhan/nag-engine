@@ -86,6 +86,11 @@ function SignedInShell({
   if (route === 'dev') {
     return (
       <View style={styles.devWrapper}>
+        {!!data.devClockBanner && (
+          <View style={styles.devClockBanner}>
+            <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
+          </View>
+        )}
         <DeveloperHome
           session={session}
           onSignOut={onSignOut}
@@ -96,6 +101,9 @@ function SignedInShell({
           cooldownRemainingMs={data.cooldownRemainingMs}
           bubblesLive={data.bubbles}
           taskDueDebug={data.taskDueDebug}
+          devClockOffsetMinutes={data.devClockOffsetMinutes}
+          devClockBanner={data.devClockBanner}
+          onSetDevClockOffset={data.setDevClockOffset}
           onSimulateEarlyPrayer={() => {
             setRoute('home');
             data.simulateEarlyPrayer();
@@ -147,6 +155,11 @@ function SignedInShell({
 
   return (
     <PhoneFrame>
+      {!!data.devClockBanner && (
+        <View style={styles.devClockBanner}>
+          <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
+        </View>
+      )}
       {route === 'agenda' ? (
         <AgendaScreen
           todayDate={data.todayDate}
@@ -528,5 +541,18 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  devClockBanner: {
+    backgroundColor: '#9c3622',
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  devClockBannerText: {
+    color: '#fff6f0',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.6,
   },
 });

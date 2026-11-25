@@ -10,10 +10,13 @@ import {
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
-import type {
-  PrayerOccurrenceItem,
-  PromiseItem,
-  TaskDueDebugStatus,
+import {
+  computeAddOffsetMinutes,
+  computeOffsetToNextPrayer,
+  computeOffsetToTomorrow0005,
+  type PrayerOccurrenceItem,
+  type PromiseItem,
+  type TaskDueDebugStatus,
 } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { logEvent } from '../lib/events';
@@ -97,6 +100,9 @@ type DeveloperHomeProps = {
   onRecordPromiseResult?: (promise: PromiseItem, result: 'kept' | 'broken') => Promise<void>;
   onEndPromise?: (promiseId: string) => Promise<void>;
   taskDueDebug?: TaskDueDebugStatus[];
+  devClockOffsetMinutes?: number;
+  devClockBanner?: string | null;
+  onSetDevClockOffset?: (offsetMinutes: number) => Promise<boolean>;
 };
 
 function localDateForTimezone(timezone: string): string {
@@ -172,6 +178,9 @@ export default function DeveloperHome({
   onRecordPromiseResult,
   onEndPromise,
   taskDueDebug = [],
+  devClockOffsetMinutes = 0,
+  devClockBanner = null,
+  onSetDevClockOffset,
 }: DeveloperHomeProps) {
   const [activeTab, setActiveTab] = useState<DevTab>('tests');
   const [occurrences, setOccurrences] = useState<DeveloperOccurrence[]>([]);
@@ -806,6 +815,73 @@ export default function DeveloperHome({
       {/* TAB 1: QUICK TESTS (ALL BUILT REQUIREMENTS M1-M9) */}
       {activeTab === 'tests' && (
         <View style={styles.tabContent}>
+          {/* T1: Dev Clock */}
+          {!!onSetDevClockOffset && (
+            <View style={styles.card}>
+              <Text style={styles.cardBadge}>T1 · DEV CLOCK</Text>
+              <Text style={styles.sectionTitle}>
+                Dev Clock ({devClockBanner ?? 'Real Time · +0m'})
+              </Text>
+              <Text style={styles.body}>
+                Shifts server public._now() and client DevClock together (only active when config.dev_tools_enabled = true).
+              </Text>
+              <View style={styles.rowWrap}>
+                <ActionBtn
+                  label="+1 hour"
+                  onPress={() => void onSetDevClockOffset(computeAddOffsetMinutes(devClockOffsetMinutes, 60))}
+                  disabled={busy}
+                  tone="outline"
+                />
+                <ActionBtn
+                  label="+1 day"
+                  onPress={() => void onSetDevClockOffset(computeAddOffsetMinutes(devClockOffsetMinutes, 1440))}
+                  disabled={busy}
+                  tone="outline"
+                />
+                <ActionBtn
+                  label="To next prayer"
+                  onPress={() => {
+                    const target = computeOffsetToNextPrayer(new Date(), devClockOffsetMinutes, prayersLive, 0);
+                    if (target === null) {
+                      setMessage('No upcoming prayer window found today.');
+                    } else {
+                      void onSetDevClockOffset(target);
+                    }
+                  }}
+                  disabled={busy}
+                  tone="outline"
+                />
+                <ActionBtn
+                  label="Just before next prayer"
+                  onPress={() => {
+                    const target = computeOffsetToNextPrayer(new Date(), devClockOffsetMinutes, prayersLive, 2);
+                    if (target === null) {
+                      setMessage('No upcoming prayer window found today.');
+                    } else {
+                      void onSetDevClockOffset(target);
+                    }
+                  }}
+                  disabled={busy}
+                  tone="outline"
+                />
+                <ActionBtn
+                  label="Tomorrow 00:05"
+                  onPress={() =>
+                    void onSetDevClockOffset(computeOffsetToTomorrow0005(new Date(), devClockOffsetMinutes, timezone))
+                  }
+                  disabled={busy}
+                  tone="outline"
+                />
+                <ActionBtn
+                  label="Reset Clock"
+                  onPress={() => void onSetDevClockOffset(0)}
+                  disabled={busy || devClockOffsetMinutes === 0}
+                  tone="secondary"
+                />
+              </View>
+            </View>
+          )}
+
           {/* M2 / M5 / M6: Tasks & Due Nags */}
           <View style={styles.card}>
             <Text style={styles.cardBadge}>M2 · M5 · M6</Text>

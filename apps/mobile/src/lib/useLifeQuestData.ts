@@ -5,6 +5,8 @@ import * as Crypto from 'expo-crypto';
 import {
   buildBeatSchedule,
   buildDefaultPrayerWindows,
+  DevClock,
+  formatDevClockBanner,
   type HomeTaskItem,
   type Nag,
   type PrayerOccurrenceItem,
@@ -171,7 +173,11 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const [error, setError] = useState<string | null>(null);
   const [bubbles, setBubbles] = useState<BubbleMessage[]>([]);
   const [activeRuleId, setActiveRuleId] = useState<string | null>(null);
-  const [nowTick, setNowTick] = useState(() => new Date());
+  const devClockRef = useRef<DevClock>(new DevClock(0));
+  const [devClockOffsetMinutes, setDevClockOffsetMinutes] = useState(0);
+  const [nowTick, setNowTick] = useState(() => devClockRef.current.now());
+
+  const getNow = useCallback(() => devClockRef.current.now(), []);
 
   const controllerRef = useRef<XSessionController>(new XSessionController());
   const beatTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
@@ -260,7 +266,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
   const runDueTaskCheck = useCallback(
     (overrideOccurrences?: HomeTaskItem[], overrideProfile?: ProfileData | null, overrideState?: UserStateData | null) => {
-      const now = new Date();
+      const now = getNow();
       setNowTick(now);
 
       const activeOccurrences = overrideOccurrences ?? latestRef.current.occurrences;
@@ -339,7 +345,27 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         };
         setProfile(nextProfile);
 
-        const occurrenceDate = localDateForTimezone(activeTimezone);
+        // Sync DevClock offset from public.config (applied ONLY when dev_tools_enabled is true)
+        const { data: clockCfg } = await supabase
+          .from('config')
+          .select('key, value')
+          .in('key', ['dev_tools_enabled', 'dev_clock_offset_minutes']);
+        let devToolsEnabled = false;
+        let rawOffset = 0;
+        for (const row of clockCfg ?? []) {
+          if (row.key === 'dev_tools_enabled') {
+            devToolsEnabled = row.value === true || row.value === 'true';
+          } else if (row.key === 'dev_clock_offset_minutes') {
+            rawOffset = Number(row.value) || 0;
+          }
+        }
+        const effectiveOffset = devToolsEnabled ? rawOffset : 0;
+        devClockRef.current.setOffsetMinutes(effectiveOffset);
+        setDevClockOffsetMinutes(effectiveOffset);
+        const effectiveNow = devClockRef.current.now();
+        setNowTick(effectiveNow);
+
+        const occurrenceDate = localDateForTimezone(activeTimezone, effectiveNow);
         const { error: ensureError } = await supabase.rpc('ensure_occurrences', {
           p_date: occurrenceDate,
         });
@@ -467,7 +493,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             const nag = controllerRef.current.recordPromiseEvent({
               type: 'promise_broken',
               text: 'your promise',
-              now: new Date(),
+              now: getNow(),
               screen: latestRef.current.screen,
               state: toEngineState(nextProfile, latestRef.current.userState),
               tasks: toTaskContexts(mergedOccurrences),
@@ -531,7 +557,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         }
 
         // Hydrate M8a rule_history directly from nag_shown events in public.events (single source of truth)
-        const now = new Date();
+        const now = getNow();
         const fourteenDaysAgoIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
         const [locksRes, eventsRes, promisesRes, promiseResultsRes] = await Promise.all([
           supabase
@@ -673,7 +699,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   useEffect(() => {
     if (!hasActiveLockOrCooldown) return;
     const timer = setInterval(() => {
-      setNowTick(new Date());
+      setNowTick(getNow());
     }, 1000);
     return () => clearInterval(timer);
   }, [hasActiveLockOrCooldown]);
@@ -697,7 +723,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
               }
             : prev
         );
-        setNowTick(new Date());
+        setNowTick(getNow());
       }
     },
     []
@@ -706,7 +732,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const pokeX = useCallback(async () => {
     setError(null);
     try {
-      const now = new Date();
+      const now = getNow();
       await logEvent('x_poked', { count: 1 }, latestRef.current.screen);
 
       const nag = controllerRef.current.recordPoke({
@@ -732,7 +758,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         return;
       }
 
-      const now = new Date();
+      const now = getNow();
       if (controllerRef.current.isTaskLocked(occurrence.task_id, now)) {
         setError(`Marking "${occurrence.title}" is temporarily locked.`);
         return;
@@ -778,7 +804,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           occurrenceId: occurrence.id,
           taskTitle: occurrence.title,
           nextStatus,
-          now: new Date(),
+          now: getNow(),
           screen: latestRef.current.screen,
           state: toEngineState(latestRef.current.profile, latestRef.current.userState),
           tasks: toTaskContexts(updatedTasks),
@@ -806,9 +832,9 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           if (!lockError && lockData?.locked_until) {
             controllerRef.current.setTaskLock(occurrence.task_id, new Date(lockData.locked_until));
           }
-          setNowTick(new Date());
+          setNowTick(getNow());
 
-          if (controllerRef.current.shouldTriggerShutdown(new Date())) {
+          if (controllerRef.current.shouldTriggerShutdown(getNow())) {
             await applyServerShutdown('repeat_flip_lock');
           }
         }
@@ -1041,7 +1067,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             prayer: item.prayer,
             attempt,
             locked,
-            now: new Date(),
+            now: getNow(),
             screen: latestRef.current.screen,
             state: toEngineState(latestRef.current.profile, latestRef.current.userState),
             tasks: toTaskContexts(latestRef.current.occurrences),
@@ -1055,7 +1081,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           const nag = controllerRef.current.recordPrayerMarked({
             prayer: item.prayer,
             withinWindow: Boolean(rpcData.within_window),
-            now: new Date(),
+            now: getNow(),
             screen: latestRef.current.screen,
             state: toEngineState(latestRef.current.profile, latestRef.current.userState),
             tasks: toTaskContexts(latestRef.current.occurrences),
@@ -1077,7 +1103,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const simulateEarlyPrayer = useCallback(() => {
     const nag = controllerRef.current.recordEarlyPrayerMark({
       prayer: 'fajr',
-      now: new Date(),
+      now: getNow(),
       screen: 'home',
       state: toEngineState(latestRef.current.profile, latestRef.current.userState),
       tasks: toTaskContexts(latestRef.current.occurrences),
@@ -1161,7 +1187,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             type: 'promise_created',
             text,
             refusedTooMany: true,
-            now: new Date(),
+            now: getNow(),
             screen: latestRef.current.screen,
             state: toEngineState(latestRef.current.profile, latestRef.current.userState),
             tasks: toTaskContexts(latestRef.current.occurrences),
@@ -1176,7 +1202,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           text,
           recentCreatedCount: data?.recent_created_count ?? 1,
           afterTrustDrop: Boolean(data?.after_trust_drop),
-          now: new Date(),
+          now: getNow(),
           screen: latestRef.current.screen,
           state: toEngineState(latestRef.current.profile, latestRef.current.userState),
           tasks: toTaskContexts(latestRef.current.occurrences),
@@ -1226,7 +1252,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           const nag = controllerRef.current.recordPromiseEvent({
             type: 'promise_broken',
             text: promise.text,
-            now: new Date(),
+            now: getNow(),
             screen: latestRef.current.screen,
             state: toEngineState(latestRef.current.profile, latestRef.current.userState),
             tasks: toTaskContexts(latestRef.current.occurrences),
@@ -1307,6 +1333,39 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         await refreshData({ silent: true });
       } catch (err) {
         setError(formatError(err, 'Failed to end promise.'));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshData]
+  );
+
+  const setDevClockOffset = useCallback(
+    async (offsetMinutes: number): Promise<boolean> => {
+      if (!supabase) {
+        setError('Supabase client is not configured.');
+        return false;
+      }
+
+      setBusy(true);
+      setError(null);
+      try {
+        const { data, error: rpcError } = await supabase.rpc('dev_set_clock', {
+          p_offset_minutes: Math.trunc(offsetMinutes) || 0,
+        });
+        if (rpcError) {
+          setError(rpcError.message);
+          return false;
+        }
+        const applied = Number((data as Record<string, unknown> | null)?.dev_clock_offset_minutes ?? offsetMinutes) || 0;
+        devClockRef.current.setOffsetMinutes(applied);
+        setDevClockOffsetMinutes(applied);
+        setNowTick(devClockRef.current.now());
+        await refreshData({ silent: true });
+        return true;
+      } catch (err) {
+        setError(formatError(err, 'Failed to update dev clock.'));
+        return false;
       } finally {
         setBusy(false);
       }
@@ -1484,6 +1543,9 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     timezone,
     todayDate: localDateForTimezone(timezone, nowTick),
     now: nowTick,
+    devClockOffsetMinutes,
+    devClockBanner: formatDevClockBanner(devClockOffsetMinutes),
+    setDevClockOffset,
     loading,
     busy,
     error,
