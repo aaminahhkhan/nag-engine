@@ -5,7 +5,7 @@ begin;
 set local role postgres;
 set local statement_timeout = 0;
 
-select extensions.plan(20);
+select extensions.plan(21);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -22,7 +22,7 @@ insert into auth.users (
 
 -- 1. Bootstrap starts trust at 20 and trust_ledger sum equals user_state.trust
 select extensions.is(
-  (select trust from public.user_state where user_id = '8a8a8a8a-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  (select trust::integer from public.user_state where user_id = '8a8a8a8a-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   20,
   'user_state.trust starts at 20'
 );
@@ -105,7 +105,7 @@ select extensions.is(
   'close_day is idempotent on already-closed date'
 );
 select extensions.is(
-  (select streak_current from public.user_state where user_id = '8a8a8a8a-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  (select streak_current::integer from public.user_state where user_id = '8a8a8a8a-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   3,
   'idempotent close_day does not double-increment streak'
 );
@@ -134,7 +134,7 @@ select extensions.is(
   'bad day resets streak_current to 0'
 );
 select extensions.is(
-  (select streak_best from public.user_state where user_id = '8a8a8a8a-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+  (select streak_best::integer from public.user_state where user_id = '8a8a8a8a-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
   3,
   'bad day preserves streak_best = 3'
 );
@@ -180,6 +180,12 @@ select extensions.throws_ok(
   '55000',
   null,
   'dev_clear_history refuses when dev_tools_enabled is false'
+);
+select extensions.throws_ok(
+  $$ select public.dev_unlock_prayers(current_date) $$,
+  '55000',
+  null,
+  'dev_unlock_prayers refuses when dev_tools_enabled is false'
 );
 
 select * from extensions.finish();

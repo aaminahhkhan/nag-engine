@@ -5,7 +5,7 @@ begin;
 set local role postgres;
 set local statement_timeout = 0;
 
-select extensions.plan(9);
+select extensions.plan(13);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -96,6 +96,55 @@ select extensions.is(
   ),
   'true:too_many_active',
   '5th active promise succeeds and 6th is rejected with too_many_active'
+);
+
+-- 7. Vow daily check-in: once per vow per day, up to +1 trust/day across vows, never a loss, idempotent
+select extensions.is(
+  (
+    public.vow_checkin(
+      (select id from public.promises where user_id = '99999999-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and text = 'Promise three' limit 1),
+      true,
+      '99999999-0001-4000-8000-000000000001'::uuid
+    ) ->> 'trust'
+  )::integer,
+  18,
+  'vow_checkin kept adds +1 trust (17 -> 18)'
+);
+
+select extensions.is(
+  (
+    public.vow_checkin(
+      (select id from public.promises where user_id = '99999999-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and text = 'Promise three' limit 1),
+      true,
+      '99999999-0001-4000-8000-000000000001'::uuid
+    ) ->> 'already_checked_in'
+  )::boolean,
+  true,
+  'vow_checkin is idempotent on same vow and day'
+);
+
+select extensions.is(
+  (
+    public.vow_checkin(
+      (select id from public.promises where user_id = '99999999-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and text = 'Promise four' limit 1),
+      true,
+      '99999999-0002-4000-8000-000000000002'::uuid
+    ) ->> 'trust'
+  )::integer,
+  18,
+  'vow_checkin daily trust gain caps at +1/day across multiple vows'
+);
+
+select extensions.is(
+  (
+    public.vow_checkin(
+      (select id from public.promises where user_id = '99999999-aaaa-4aaa-8aaa-aaaaaaaaaaaa' and text = 'Promise five' limit 1),
+      false,
+      '99999999-0003-4000-8000-000000000003'::uuid
+    ) ->> 'trust'
+  )::integer,
+  18,
+  'vow_checkin kept=false never causes trust loss'
 );
 
 select * from extensions.finish();
