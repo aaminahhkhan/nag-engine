@@ -73,6 +73,8 @@ function formatLockRemaining(ms: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
+
 export default function HomeScreen({
   displayName,
   userState,
@@ -111,9 +113,9 @@ export default function HomeScreen({
       <View style={styles.topBar}>
         <View style={styles.identityBlock}>
           <Pressable
-            accessibilityHint="Long press to open developer screen"
+            accessibilityHint={SHOW_DEV_TOOLS ? 'Long press to open developer screen' : undefined}
             accessibilityRole="button"
-            onLongPress={onOpenDev}
+            onLongPress={SHOW_DEV_TOOLS ? onOpenDev : undefined}
             style={styles.levelBadge}
           >
             <Text style={styles.levelBadgeText}>Lv.{userState?.level ?? 1}</Text>
@@ -134,13 +136,15 @@ export default function HomeScreen({
         </View>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenDev}
-            style={[styles.signOutBtn, { borderColor: '#b04e34', backgroundColor: 'rgba(176, 78, 52, 0.16)' }]}
-          >
-            <Text style={[styles.signOutText, { color: '#ffad96' }]}>Dev</Text>
-          </Pressable>
+          {SHOW_DEV_TOOLS && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenDev}
+              style={[styles.signOutBtn, { borderColor: '#b04e34', backgroundColor: 'rgba(176, 78, 52, 0.16)' }]}
+            >
+              <Text style={[styles.signOutText, { color: '#ffad96' }]}>Dev</Text>
+            </Pressable>
+          )}
           <Pressable accessibilityRole="button" onPress={onOpenSettings} style={styles.signOutBtn}>
             <Text style={styles.signOutText}>Settings</Text>
           </Pressable>
@@ -177,7 +181,7 @@ export default function HomeScreen({
               earlyAttempts={prayerEarlyAttempts}
               hasLocation={hasPrayerLocation}
               now={now}
-              onOpenDev={onOpenDev}
+              onOpenDev={SHOW_DEV_TOOLS ? onOpenDev : undefined}
               onTogglePrayer={onTogglePrayer}
               prayers={prayerOccurrences}
             />

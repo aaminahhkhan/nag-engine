@@ -202,6 +202,8 @@ export default function DeveloperHome({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
   const [message, setMessage] = useState('');
 
   async function refreshDashboard(options?: { preserveMessage?: boolean }) {
@@ -971,13 +973,6 @@ export default function DeveloperHome({
                 <ActionBtn label="Close Today (close_day)" onPress={() => void runCloseToday()} disabled={busy} tone="secondary" />
               )}
             </View>
-
-            <ActionBtn
-              label="Reset Everything (dev_clear_history)"
-              onPress={() => void runDevClearHistory()}
-              disabled={busy}
-              tone="danger"
-            />
           </View>
 
           {/* M9: Promises & Vows */}
@@ -1345,16 +1340,77 @@ export default function DeveloperHome({
             <ActionBtn label="Sign Out" onPress={() => void handleSignOut()} disabled={busy} tone="outline" />
           </View>
 
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Danger Zone (Delete My Data — M2)</Text>
-            {confirmDelete ? (
+          <View style={[styles.card, { borderColor: '#ad3f32' }]}>
+            <Text style={styles.cardBadge}>DANGER ZONE</Text>
+            <Text style={styles.sectionTitle}>Danger Zone</Text>
+            <Text style={styles.body}>
+              Destructive actions live here, separated from Quick Tests. Both require explicit confirmation.
+            </Text>
+
+            {confirmReset ? (
               <View style={styles.confirmBox}>
-                <Text style={styles.confirmText}>Permanently delete your account and all its data?</Text>
+                <Text style={styles.confirmText}>
+                  Reset all dev history, trust, streaks, and cooldown state via dev_clear_history?
+                </Text>
                 <View style={styles.controlRow}>
-                  <Pressable disabled={busy} onPress={() => setConfirmDelete(false)} style={styles.secondaryButton}>
+                  <Pressable disabled={busy} onPress={() => setConfirmReset(false)} style={styles.secondaryButton}>
                     <Text style={styles.secondaryButtonText}>Cancel</Text>
                   </Pressable>
-                  <Pressable disabled={busy} onPress={() => void deleteAccount()} style={styles.dangerButton}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => {
+                      setConfirmReset(false);
+                      void runDevClearHistory();
+                    }}
+                    style={styles.dangerButton}
+                  >
+                    <Text style={styles.dangerButtonText}>{busy ? 'Resetting…' : 'Confirm Reset'}</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <ActionBtn
+                label="Reset Everything (dev_clear_history)"
+                onPress={() => setConfirmReset(true)}
+                disabled={busy}
+                tone="danger"
+              />
+            )}
+
+            {confirmDelete ? (
+              <View style={styles.confirmBox}>
+                <Text style={styles.confirmText}>
+                  Permanently delete your account and all its data? Type DELETE below to confirm.
+                </Text>
+                <TextInput
+                  accessibilityLabel="Type DELETE to confirm account deletion"
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  onChangeText={setDeleteConfirmText}
+                  placeholder="Type DELETE"
+                  placeholderTextColor="#728079"
+                  style={styles.input}
+                  value={deleteConfirmText}
+                />
+                <View style={styles.controlRow}>
+                  <Pressable
+                    disabled={busy}
+                    onPress={() => {
+                      setConfirmDelete(false);
+                      setDeleteConfirmText('');
+                    }}
+                    style={styles.secondaryButton}
+                  >
+                    <Text style={styles.secondaryButtonText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={busy || deleteConfirmText.trim() !== 'DELETE'}
+                    onPress={() => void deleteAccount()}
+                    style={[
+                      styles.dangerButton,
+                      deleteConfirmText.trim() !== 'DELETE' && { opacity: 0.45 },
+                    ]}
+                  >
                     <Text style={styles.dangerButtonText}>{busy ? 'Deleting…' : 'Delete permanently'}</Text>
                   </Pressable>
                 </View>
@@ -1362,7 +1418,10 @@ export default function DeveloperHome({
             ) : (
               <ActionBtn
                 label="Delete Account Permanently"
-                onPress={() => setConfirmDelete(true)}
+                onPress={() => {
+                  setDeleteConfirmText('');
+                  setConfirmDelete(true);
+                }}
                 disabled={busy}
                 tone="danger"
               />
