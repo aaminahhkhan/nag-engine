@@ -60,7 +60,7 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
         transform:[{translateY:rise.interpolate({inputRange:[0,1],outputRange:[12,0]})}]}]}
       resizeMode="contain" accessible accessibilityLabel="X is awake and standing on the rug"/>
       : <Pressable style={styles.figure} accessibilityRole="button"
-        accessibilityLabel={phase === 'asleep' ? 'Wake X gently' : 'X is stirring'}
+        accessibilityLabel={phase === 'asleep' ? 'X is asleep on his back. Wake X gently' : 'X is stirring'}
         disabled={phase !== 'asleep'} onPress={nudge}>
         <Image source={sleepingX} style={styles.sprite} resizeMode="contain" accessible={false} />
       </Pressable>}
@@ -90,11 +90,11 @@ const styles=StyleSheet.create({
   figure:{position:'absolute',...roomPoseLayout.nap},
   sprite:{width:'100%',height:'100%'},
   awake:{position:'absolute',...roomPoseLayout.rug},
-  breath:{position:'absolute',left:'35%',bottom:'32%',color:'#fae3aa',fontSize:14,fontWeight:'800',
+  breath:{position:'absolute',left:'57%',bottom:'34%',color:'#fae3aa',fontSize:14,fontWeight:'800',
     textShadowColor:'#402e25',textShadowRadius:3},
   speech:{position:'absolute',bottom:'43%',left:'12%',maxWidth:'76%',paddingHorizontal:8,paddingVertical:6,
     backgroundColor:'#f3e2c4',borderColor:'#382d28',borderWidth:2,borderRadius:8},
-  stirSpeech:{bottom:'34%',left:'34%',maxWidth:'60%'},
+  stirSpeech:{bottom:'36%',left:'44%',maxWidth:'60%'},
   speechText:{fontSize:14,lineHeight:19,color:'#2a211e',fontWeight:'600'},
   actions:{position:'absolute',bottom:'6%',left:12,right:12,flexDirection:'row',flexWrap:'wrap',gap:7,justifyContent:'center'},
   button:{minHeight:44,justifyContent:'center',backgroundColor:'#2c251f',borderColor:'#a68762',borderWidth:1,

@@ -9,5 +9,5 @@ export const roomPoseLayout = {
   rug: { left: '42.5%', bottom: '24%', width: '22.5%', height: '18.8%' },
   window: { left: '36.75%', bottom: '30%', width: '22.5%', height: '18.8%' },
   mic: { left: '59%', bottom: '33%', width: '17%', height: '18%' },
-  nap: { left: '27%', bottom: '19.5%', width: '46%', height: '14%' },
+  nap: { left: '29%', bottom: '17.5%', width: '40%', height: '19.5%' },
 } satisfies Record<string, ViewStyle>;
