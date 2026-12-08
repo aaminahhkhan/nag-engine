@@ -153,6 +153,56 @@ describe('EventQueue', () => {
     expect(sender).toHaveBeenCalledTimes(1);
   });
 
+  it('preserves every rapid action and deduplicates concurrent retries', async () => {
+    const sender = vi.fn(async () => ({ logged: true }));
+    const queue = new EventQueue({ storage: new MemoryStorage(), sender });
+    const tap = (id: string) => ({
+      client_event_id: id, type: 'x_poked' as const, payload: {}, screen: 'home',
+      occurred_at: '2026-11-23T10:00:00Z',
+    });
+    await Promise.all([
+      ...Array.from({ length: 12 }, (_, n) => queue.enqueue(tap(String(n)))),
+      queue.enqueue(tap('0')),
+    ]);
+    expect((await queue.getQueue()).map((e) => e.client_event_id)).toEqual(
+      Array.from({ length: 12 }, (_, n) => String(n))
+    );
+    await Promise.all([queue.flush(), queue.flush()]);
+    expect(sender).toHaveBeenCalledTimes(12);
+  });
+
+  it.each([true, false])('keeps new actions while a send is pending (success: %s)', async (success) => {
+    let resume!: () => void;
+    let started!: () => void;
+    const sending = new Promise<void>((resolve) => { started = resolve; });
+    const pause = new Promise<void>((resolve) => { resume = resolve; });
+    const queue = new EventQueue({
+      storage: new MemoryStorage(),
+      sender: async (event) => {
+        if (event.client_event_id === 'first') {
+          started();
+          await pause;
+          if (!success) throw new Error('offline');
+        }
+        return { logged: true };
+      },
+    });
+    const tap = (id: string) => ({
+      client_event_id: id, type: 'x_poked' as const, payload: {}, screen: 'home',
+      occurred_at: '2026-11-23T10:00:00Z',
+    });
+    await queue.enqueue(tap('first'));
+    const flush = queue.flush();
+    await sending;
+    await queue.enqueue(tap('second'));
+    expect(await queue.getQueue()).toHaveLength(2);
+    resume();
+    expect(await flush).toEqual(success
+      ? { sent: 2, failed: 0, remaining: 0 }
+      : { sent: 0, failed: 1, remaining: 2 });
+    expect((await queue.getQueue()).map((e) => e.client_event_id)).toEqual(success ? [] : ['first', 'second']);
+  });
+
   it('persists queue across instances', async () => {
     const storage = new MemoryStorage();
     const sender = vi.fn(async () => ({ logged: true }));

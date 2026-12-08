@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -6,13 +7,21 @@ import {
   Text,
   View,
 } from 'react-native';
-import { sortTasksUrgentFirst, type HomeTaskItem } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, type HomeTaskItem } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import XCompanion from './XCompanion';
+import FreeTimeCard from './FreeTimeCard';
+import AgendaStudySection from './AgendaStudySection';
+import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
   todayDate: string;
+  restPreference:number;
+  upcomingOccurrences: HomeTaskItem[];
+  onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
+  onOpenCards: () => void;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
   now: Date;
@@ -27,6 +36,7 @@ type AgendaScreenProps = {
   onBackHome: () => void;
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
+  onEditTask: (task: HomeTaskItem) => void;
   onOpenAddTask: () => void;
   onPokeX: () => void;
   onDismissBubbles: () => void;
@@ -38,7 +48,9 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 }
 
 export default function AgendaScreen({
-  todayDate,
+  todayDate, restPreference, onPreviewMove, upcomingOccurrences,
+  projects,
+  onOpenCards,
   userState,
   occurrences,
   now,
@@ -53,10 +65,12 @@ export default function AgendaScreen({
   onBackHome,
   onToggleTask,
   onDeleteTask,
+  onEditTask,
   onOpenAddTask,
   onPokeX,
   onDismissBubbles,
 }: AgendaScreenProps) {
+  const [moveNotice,setMoveNotice] = useState('');
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
 
   return (
@@ -98,18 +112,39 @@ export default function AgendaScreen({
 
       {/* Full Task List */}
       <View style={styles.listContainer}>
-        {loading ? (
-          <View style={styles.stateBox}>
+        <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {!loading && <FreeTimeCard tasks={sortedTasks} now={now} restPreference={restPreference} />}
+          {!!moveNotice && <Text accessibilityLiveRegion="polite" style={styles.metaText}>{moveNotice}</Text>}
+          {!loading && upcomingOccurrences.length>0 && <View style={styles.taskCard} accessible={false}>
+            <View style={styles.taskInfo}>
+              <Text accessibilityRole="header" style={styles.taskTitle}>Coming up</Text>
+              {[...upcomingOccurrences].sort((a,b)=>a.occurrence_date.localeCompare(b.occurrence_date)
+                || (a.scheduled_at ?? 'Z').localeCompare(b.scheduled_at ?? 'Z')).map(task=>(
+                <View key={task.id} style={styles.metaRow}>
+                  <View style={styles.taskInfo}>
+                    <Text style={styles.taskTitle}>{task.title}</Text>
+                    <Text style={styles.metaText}>{formatProjectDate(task.occurrence_date)} · {formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
+                  </View>
+                  <Pressable accessibilityLabel={`Move upcoming ${task.title}`} accessibilityRole="button"
+                    disabled={busy||isTaskLocked(task.task_id)} style={styles.editBtn}
+                    onPress={()=>{setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}>
+                    <Text style={styles.editText}>Move</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          </View>}
+          <AgendaStudySection projects={projects} today={todayDate} onOpenCards={onOpenCards} />
+          {loading ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />
-            <Text style={styles.stateText}>Loading agenda…</Text>
-          </View>
-        ) : sortedTasks.length === 0 ? (
-          <View style={styles.stateBox}>
-            <Text style={styles.emptyTitle}>No tasks today</Text>
-            <Text style={styles.stateText}>Add a task to populate your agenda.</Text>
-          </View>
-        ) : (
-          <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+            <Text style={styles.stateText}>Loading today’s tasks…</Text>
+          </View> : <>
+            {sortedTasks.length === 0 && (
+              <View style={styles.stateBox}>
+                <Text style={styles.emptyTitle}>No tasks today</Text>
+                <Text style={styles.stateText}>Add a task to start your list.</Text>
+              </View>
+            )}
             {sortedTasks.map((task) => {
               const locked = isTaskLocked(task.task_id);
               const isDone = task.status === 'done';
@@ -129,7 +164,7 @@ export default function AgendaScreen({
                   ]}
                 >
                   <Pressable
-                    accessibilityRole="checkbox"
+                    accessibilityRole="checkbox" aria-checked={isDone}
                     accessibilityState={{ checked: isDone, disabled: busy || task.status === 'skipped' }}
                     disabled={busy || task.status === 'skipped'}
                     onPress={() => onToggleTask(task)}
@@ -147,6 +182,7 @@ export default function AgendaScreen({
                         {task.important && <Text style={styles.urgentTag}>Urgent</Text>}
                         {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}
                         <Text style={styles.metaText}>Effort {task.effort}</Text>
+                        {!!task.duration_min && <Text style={styles.metaText}>{task.duration_min} min</Text>}
                         {locked && (
                           <Text style={styles.lockedTag}>
                             Locked · {Math.floor(Math.ceil(getTaskLockRemainingMs(task.task_id) / 1000) / 60)}:
@@ -163,6 +199,20 @@ export default function AgendaScreen({
                   </Pressable>
 
                   <Pressable
+                    accessibilityLabel={`Edit ${task.title}`}
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => onEditTask(task)}
+                    style={styles.editBtn}
+                  >
+                    <Text style={styles.editText}>Edit</Text>
+                  </Pressable>
+                  {task.kind==='one_off' && task.status==='pending' && <Pressable
+                    accessibilityLabel={`Move ${task.title}`} accessibilityRole="button" disabled={busy||locked}
+                    onPress={()=>{setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}} style={styles.editBtn}>
+                    <Text style={styles.editText}>Move</Text>
+                  </Pressable>}
+                  <Pressable
                     accessibilityLabel={`Delete ${task.title}`}
                     accessibilityRole="button"
                     disabled={busy}
@@ -174,8 +224,8 @@ export default function AgendaScreen({
                 </View>
               );
             })}
-          </ScrollView>
-        )}
+          </>}
+        </ScrollView>
       </View>
 
       {/* X Companion (G19: aware on Agenda too) */}
@@ -408,6 +458,8 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
+  editBtn: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
+  editText: { color: theme.colors.primary, fontWeight: theme.typography.weight.semibold },
   deleteBtn: {
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xs,

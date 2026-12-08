@@ -244,52 +244,31 @@ export class RulesEngine {
       if (rule.min_level && state.level < rule.min_level) continue;
       if (rule.max_level && state.level > rule.max_level) continue;
 
-      // Match against signals
+      if (inQuietHours && rule.detector !== 'poke_count') continue;
+
+      const ruleHistory = context?.rule_history?.filter((h) => h.rule_id === rule.id) ?? [];
+      if (rule.daily_cap > 0) {
+        const today = now.toISOString().slice(0, 10);
+        const dailyCount = ruleHistory.filter((h) => h.fired_at.toISOString().slice(0, 10) === today).length;
+        if (dailyCount >= rule.daily_cap) continue;
+      }
+
       const evalContext: EngineContext = {
         ...(context || {}),
         random_roll: context?.random_roll ?? randomFn(),
       };
-      const matchingSignal = signals.find((s) => {
-        if (s.detector !== rule.detector) return false;
-        if (rule.match) return rule.match(s, state, evalContext);
-        return true;
+      const matchingSignal = signals.find((signal) => {
+        if (signal.detector !== rule.detector || (rule.match && !rule.match(signal, state, evalContext))) return false;
+        if (rule.detector === 'task_due' && signal.data?.reminder_key) {
+          // Once per scheduled occurrence and phase, not a global cooldown
+          // shared by all the user's tasks. Legacy records still count toward the cap.
+          return !ruleHistory.some((h) => h.reminder_key === signal.data.reminder_key);
+        }
+        return rule.cooldown_s <= 0 || !ruleHistory.some(
+          (h) => (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
+        );
       });
-
       if (!matchingSignal) continue;
-
-      // Check quiet hours: suppress non-poke / notification rules during quiet hours
-      if (inQuietHours && rule.detector !== 'poke_count') {
-        continue;
-      }
-
-      // Check cooldown & daily cap against rule history (G7)
-      if (context?.rule_history && context.rule_history.length > 0) {
-        // Cooldown
-        if (rule.cooldown_s > 0) {
-          const lastFired = context.rule_history
-            .filter((h) => h.rule_id === rule.id)
-            .sort((a, b) => b.fired_at.getTime() - a.fired_at.getTime())[0];
-
-          if (lastFired) {
-            const elapsedSec = (now.getTime() - lastFired.fired_at.getTime()) / 1000;
-            if (elapsedSec < rule.cooldown_s) {
-              continue; // On cooldown
-            }
-          }
-        }
-
-        // Daily cap
-        if (rule.daily_cap > 0) {
-          const todayStr = now.toISOString().slice(0, 10);
-          const firedTodayCount = context.rule_history.filter(
-            (h) => h.rule_id === rule.id && h.fired_at.toISOString().slice(0, 10) === todayStr
-          ).length;
-
-          if (firedTodayCount >= rule.daily_cap) {
-            continue; // Daily cap reached
-          }
-        }
-      }
 
       // We have our winning rule! Construct Nag and return (G1)
       const constructed = this.constructBeats({
@@ -312,7 +291,11 @@ export class RulesEngine {
         beats: constructed.beats,
         delivery: rule.delivery,
         rule_id: rule.id,
-        line_id: constructed.line_id
+        line_id: constructed.line_id,
+        ...(rule.detector === 'task_due' && matchingSignal.data?.reminder_key ? {
+          task_id: matchingSignal.data.task_id,
+          reminder_key: matchingSignal.data.reminder_key,
+        } : {}),
       };
     }
 

@@ -37,7 +37,15 @@ export class EventQueue {
   private storage: QueueStorage;
   private storageKey: string;
   private sender: EventSender;
-  private isFlushing = false;
+  private activeFlush: ReturnType<EventQueue['drain']> | null = null;
+  private mutations: Promise<void> = Promise.resolve();
+  private generation = 0;
+
+  private mutate<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.mutations.then(work);
+    this.mutations = result.then(() => {}, () => {});
+    return result;
+  }
 
   constructor(options: {
     storage: QueueStorage;
@@ -65,56 +73,69 @@ export class EventQueue {
   }
 
   async enqueue(event: Omit<QueuedEvent, 'attempts'>): Promise<QueuedEvent> {
-    const queue = await this.getQueue();
-    const existing = queue.find((e) => e.client_event_id === event.client_event_id);
-    if (existing) {
-      return existing;
-    }
+    return this.mutate(async () => {
+      const queue = await this.getQueue();
+      const existing = queue.find((e) => e.client_event_id === event.client_event_id);
+      if (existing) return existing;
 
-    const queuedEvent: QueuedEvent = {
-      ...event,
-      attempts: 0,
-    };
-    queue.push(queuedEvent);
-    await this.saveQueue(queue);
-    return queuedEvent;
+      const queuedEvent: QueuedEvent = { ...event, attempts: 0 };
+      await this.saveQueue([...queue, queuedEvent]);
+      return queuedEvent;
+    });
   }
 
-  async flush(): Promise<{ sent: number; failed: number; remaining: number }> {
-    if (this.isFlushing) {
-      const queue = await this.getQueue();
-      return { sent: 0, failed: 0, remaining: queue.length };
-    }
+  flush(): Promise<{ sent: number; failed: number; remaining: number }> {
+    if (this.activeFlush) return this.activeFlush;
 
-    this.isFlushing = true;
+    const run = this.drain().finally(() => {
+      if (this.activeFlush === run) this.activeFlush = null;
+    });
+    this.activeFlush = run;
+    return run;
+  }
+
+  private async drain(): Promise<{ sent: number; failed: number; remaining: number }> {
     let sent = 0;
-    let failed = 0;
-
-    try {
-      const queue = await this.getQueue();
-
-      while (queue.length > 0) {
-        const currentEvent = queue[0];
-        try {
-          currentEvent.attempts = (currentEvent.attempts ?? 0) + 1;
-          await this.sender(currentEvent);
-          queue.shift();
-          await this.saveQueue(queue);
-          sent++;
-        } catch (err) {
-          await this.saveQueue(queue);
-          failed++;
-          break;
+    while (true) {
+      const head = await this.mutate(async () => {
+        const [event, ...rest] = await this.getQueue();
+        if (!event) {
+          // Release while still serialized so an enqueue can start a fresh drain.
+          this.activeFlush = null;
+          return null;
         }
+        const attempted = { ...event, attempts: (event.attempts ?? 0) + 1 };
+        await this.saveQueue([attempted, ...rest]);
+        return { event: attempted, generation: this.generation };
+      });
+      if (!head) return { sent, failed: 0, remaining: 0 };
+
+      try {
+        // Never hold the storage lock while waiting on the network.
+        await this.sender(head.event);
+      } catch {
+        const remaining = await this.mutate(async () => {
+          const pending = await this.getQueue();
+          this.activeFlush = null;
+          return pending.length;
+        });
+        return { sent, failed: 1, remaining };
       }
 
-      return { sent, failed, remaining: queue.length };
-    } finally {
-      this.isFlushing = false;
+      await this.mutate(async () => {
+        if (head.generation !== this.generation) return;
+        const pending = await this.getQueue();
+        // Read the current queue instead of overwriting actions captured during the send.
+        await this.saveQueue(pending.filter((e) => e.client_event_id !== head.event.client_event_id));
+      });
+      sent++;
     }
   }
 
   async clear(): Promise<void> {
-    await this.saveQueue([]);
+    await this.mutate(async () => {
+      await this.saveQueue([]);
+      this.generation++;
+    });
   }
 }

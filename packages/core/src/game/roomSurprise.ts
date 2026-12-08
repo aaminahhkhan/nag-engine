@@ -1,0 +1,32 @@
+export type RoomSurpriseLedger = { visits: number; shownAtVisit: number; shownOn: string };
+export const emptySurpriseLedger: RoomSurpriseLedger = {visits:0,shownAtVisit:0,shownOn:''};
+
+export type RoomMomentKind = 'mic' | 'window';
+export type RoomMomentContext = { hour?: number; trust?: number };
+
+export function enterRoomSurprise(before: RoomSurpriseLedger, day: string, characterSeed: string, context:RoomMomentContext={}) {
+  const visits = before.visits + 1;
+  const seed = [...characterSeed].reduce((sum,c)=>(sum+c.charCodeAt(0))%4,0);
+  const eligible = !!day && before.shownOn !== day &&
+    (before.shownAtVisit ? visits - before.shownAtVisit >= 8 : visits >= 6 + seed);
+  const evening = context.hour !== undefined && (context.hour >= 18 || context.hour < 5);
+  const moment:RoomMomentKind | null = !eligible ? null : evening ? 'window' : 'mic';
+  return {
+    moment,
+    ledger: moment ? {visits,shownAtVisit:visits,shownOn:day} : {...before,visits},
+  };
+}
+
+export function readSurpriseLedger(raw: string | null): RoomSurpriseLedger {
+  try {
+    const value = JSON.parse(raw ?? 'null');
+    if (value && Number.isSafeInteger(value.visits) && Number.isSafeInteger(value.shownAtVisit) &&
+      value.visits >= value.shownAtVisit && value.shownAtVisit >= 0 && typeof value.shownOn === 'string') return value;
+  } catch { /* An invalid optional moment must not block the room. */ }
+  return emptySurpriseLedger;
+}
+
+export function windowMomentLine(trust: number): string {
+  return trust >= 27 ? 'Stay a minute? I like the quiet better when you’re here.'
+    : 'I’m listening to the rain. You can sit, if you like.';
+}

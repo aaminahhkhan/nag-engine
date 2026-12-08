@@ -1,0 +1,120 @@
+import { validProjectDate, type ProjectCard } from './projects';
+
+import { studyReminderDate } from '../notifications/studyReminders';
+
+export interface StudySession {
+  id: string;
+  day: string;
+  minutes: number;
+  topic: string;
+  complete: boolean;
+  onAgenda?: boolean;
+  completedOn?: string;
+  reminderTime?: string | null;
+}
+export interface StudyPlan {
+  targetMinutes: number;
+  sessions: StudySession[];
+}
+
+export function studyWeekBounds(day: string): { start: string; end: string } | null {
+  if (!validProjectDate(day)) return null;
+  const date = new Date(day + 'T00:00:00Z');
+  const weekday = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - weekday);
+  const start = date.toISOString().slice(0, 10);
+  date.setUTCDate(date.getUTCDate() + 6);
+  return { start, end: date.toISOString().slice(0, 10) };
+}
+
+export function studyMinutes(value: string, max: number): number | null {
+  const normalized = value.trim();
+  if (!/^\d+$/.test(normalized)) return null;
+  const minutes = Number(normalized);
+  return Number.isInteger(minutes) && minutes >= 1 && minutes <= max ? minutes : null;
+}
+
+export function validateStudySession(
+  day: string, duration: string, today: string, deadline: string,
+): { minutes: number } | { error: string } {
+  if (!validProjectDate(day)) return { error: 'Enter a real date as YYYY-MM-DD.' };
+  if (day < today) return { error: 'Pick today or a future day.' };
+  if (deadline && day > deadline) return { error: 'Pick a day on or before the exam date.' };
+  const minutes = studyMinutes(duration, 240);
+  if (minutes === null) return { error: 'Enter between 1 and 240 minutes.' };
+  return { minutes };
+}
+
+export function studyWeekSummary(plan: StudyPlan, today: string) {
+  const bounds = studyWeekBounds(today);
+  const thisWeek = bounds
+    ? plan.sessions.filter(item => item.day >= bounds.start && item.day <= bounds.end)
+    : [];
+  const done = bounds ? plan.sessions.filter(item => {
+    const creditedDay = item.completedOn ?? item.day;
+    return item.complete && creditedDay >= bounds.start && creditedDay <= today;
+  }).reduce((sum, item) => sum + item.minutes, 0) : 0;
+  const planned = thisWeek.filter(item => !item.complete && item.day >= today).reduce((sum, item) => sum + item.minutes, 0);
+  return { bounds, done, planned, remaining: Math.max(0, plan.targetMinutes - done) };
+}
+
+export type StudySessionRef = { cardId: string; sessionId: string };
+export type StudySessionFields = { day: string; minutes: number; topic: string; onAgenda: boolean; reminderTime?: string | null };
+export type StudySessionChange =
+  | { kind: 'complete'; complete: boolean }
+  | { kind: 'edit'; fields: StudySessionFields }
+  | { kind: 'remove' };
+
+export function updateStudySession(
+  cards: ProjectCard[], ref: StudySessionRef, change: StudySessionChange, today: string,
+): ProjectCard[] {
+  const card = cards.find(item => item.id === ref.cardId);
+  if (!card?.studyPlan || card.completed || card.kind !== 'exam') return cards;
+  const plan = card.studyPlan;
+  const item = plan.sessions.find(session => session.id === ref.sessionId);
+  if (!item) return cards;
+
+  let sessions: StudySession[];
+  if (change.kind === 'remove') {
+    if (item.complete) return cards;
+    sessions = plan.sessions.filter(session => session.id !== ref.sessionId);
+  } else if (change.kind === 'complete') {
+    if (item.complete === change.complete || (change.complete && item.day > today)) return cards;
+    sessions = plan.sessions.map(session => session.id === ref.sessionId ? { ...session, complete: change.complete, completedOn: change.complete ? today : undefined } : session);
+  } else {
+    if (item.complete) return cards;
+    const fields = change.fields;
+    if ('error' in validateStudySession(fields.day, String(fields.minutes), today, card.dueDate)) return cards;
+    if (fields.reminderTime && !studyReminderDate(fields.day, fields.reminderTime)) return cards;
+    sessions = plan.sessions.map(session => session.id === ref.sessionId ? { ...session, ...fields } : session);
+  }
+  return cards.map(entry => entry.id === ref.cardId ? { ...entry, studyPlan: { ...plan, sessions } } : entry);
+}
+
+export function studyAgendaItems(cards: ProjectCard[], today: string) {
+  return cards.flatMap(card => {
+    if (card.kind !== 'exam' || card.completed || !card.studyPlan) return [];
+    return card.studyPlan.sessions
+      .filter(session => session.onAgenda === true && (!session.complete || (session.completedOn ?? session.day) === today))
+      .map(session => ({
+        cardId: card.id, sessionId: session.id, session, title: card.title, deadline: card.dueDate,
+        group: session.complete || session.day === today ? 'today' as const : session.day < today ? 'overdue' as const : 'upcoming' as const,
+      }));
+  }).sort((a, b) => a.session.day.localeCompare(b.session.day) || a.title.localeCompare(b.title) ||
+    a.sessionId.localeCompare(b.sessionId));
+}
+
+export function studyProgressForChat(cards: ProjectCard[], today: string) {
+  return cards.filter(card => card.kind === 'exam' && !card.completed && !!card.studyPlan)
+    .map(card => ({ title: card.title, ...studyWeekSummary(card.studyPlan!, today) }))
+    .slice(0, 3);
+}
+
+export function nextStudyForChat(cards: ProjectCard[], today: string) {
+  const sessions = cards.filter(card => card.kind === 'exam' && !card.completed)
+    .flatMap(card => (card.studyPlan?.sessions ?? []).filter(session => !session.complete)
+      .map(session => ({ title: card.title, session })));
+  const next = sessions.filter(({session}) => session.day >= today).sort((a,b) =>
+    a.session.day.localeCompare(b.session.day) || a.title.localeCompare(b.title))[0] ?? null;
+  return { next, missed: sessions.filter(({session}) => session.day < today).length };
+}

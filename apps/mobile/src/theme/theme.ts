@@ -1,3 +1,5 @@
+import { worldPalette } from './worldPalette';
+
 export type TimeOfDayBand = 'dawn' | 'morning' | 'afternoon' | 'evening' | 'night';
 
 export function getTimeOfDayBand(hour: number): TimeOfDayBand {
@@ -11,7 +13,7 @@ export function getTimeOfDayBand(hour: number): TimeOfDayBand {
 export const theme = {
   colors: {
     // Outer web backdrop behind the centered phone column
-    webBackdrop: '#181c1a',
+    webBackdrop: worldPalette.dusk,
 
     // Time-of-day 2D scene background tints (Section O)
     sceneByTime: {
@@ -23,31 +25,31 @@ export const theme = {
     } as Record<TimeOfDayBand, string>,
 
     // Surfaces
-    surface: '#ffffff',
-    surfaceMuted: '#f7f9f6',
+    surface: worldPalette.cream,
+    surfaceMuted: worldPalette.paper,
     surfaceDisabled: '#eaeeea',
 
     // Borders
-    border: '#cfd8d1',
+    border: worldPalette.edge,
     borderSubtle: '#dfe6e0',
-    borderAccent: '#174d3c',
+    borderAccent: worldPalette.teal,
 
     // Text
-    textPrimary: '#172c24',
-    textSecondary: '#4d6057',
-    textMuted: '#72827a',
+    textPrimary: worldPalette.ink,
+    textSecondary: worldPalette.secondaryInk,
+    textMuted: worldPalette.mutedInk,
     textInverse: '#ffffff',
 
     // Brand & Accents
-    primary: '#174d3c',
-    primaryPressed: '#10382b',
+    primary: worldPalette.teal,
+    primaryPressed: worldPalette.tealPressed,
     accent: '#b04e34',
     urgentBg: '#fdf0ec',
     urgentText: '#9c3622',
-    coinText: '#8a5a14',
+    coinText: worldPalette.amberInk,
     coinBg: '#fbf4e4',
-    xpText: '#174d3c',
-    xpBg: '#e7f2ec',
+    xpText: worldPalette.teal,
+    xpBg: worldPalette.softTeal,
     doneBg: '#edf3ef',
     doneText: '#5c7167',
     lockedBg: '#f6e7e5',
@@ -62,8 +64,8 @@ export const theme = {
     xAvatarBg: '#1c2421',
     xAvatarBorder: '#3a4a43',
     xAvatarText: '#f5f7f6',
-    xBubbleBg: '#1f2824',
-    xBubbleText: '#f4f7f5',
+    xBubbleBg: worldPalette.dusk,
+    xBubbleText: worldPalette.cream,
     xBubbleBorder: '#33423b',
   },
 

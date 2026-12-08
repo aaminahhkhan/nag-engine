@@ -1,4 +1,11 @@
-import { Detector, Event, RulesConfig, Signal, UserState, EngineContext } from '../types';
+import { getTaskReminderTimes } from '../../notifications/taskTiming';
+import { Detector, Event, RulesConfig, Signal, UserState, EngineContext, TaskContext } from '../types';
+
+export function taskReminderKey(task: TaskContext, scheduledMs: number): string {
+  // Include schedule time so moving an occurrence gives it a fresh reminder.
+  // The rule ID distinguishes start and check-in for the same occurrence.
+  return JSON.stringify([task.id, task.occurrence_id ?? task.occurrence_date ?? '', scheduledMs]);
+}
 
 export const taskDueDetector: Detector = (
   events: Event[],
@@ -24,7 +31,8 @@ export const taskDueDetector: Detector = (
   for (const e of completionEvents) {
     const taskId = e.payload?.task_id || e.payload?.id;
     if (taskId) {
-      latestCompletionByTask.set(taskId, e.type as 'task_completed' | 'task_uncompleted');
+      const key = e.payload?.occurrence_id ?? taskId;
+      latestCompletionByTask.set(key, e.type as 'task_completed' | 'task_uncompleted');
     }
   }
 
@@ -33,7 +41,7 @@ export const taskDueDetector: Detector = (
     if (
       task.status === 'done' ||
       task.status === 'skipped' ||
-      latestCompletionByTask.get(task.id) === 'task_completed'
+      latestCompletionByTask.get(task.occurrence_id ?? task.id) === 'task_completed'
     ) {
       continue;
     }
@@ -42,50 +50,31 @@ export const taskDueDetector: Detector = (
       continue;
     }
 
-    const scheduledTime = new Date(task.scheduled_at);
-    if (isNaN(scheduledTime.getTime())) continue;
+    const timing = getTaskReminderTimes(task.scheduled_at, task.duration_min, config.task_due.grace_period_s);
+    if (!timing) continue;
+    const currentMs = now.getTime();
+    const elapsedMs = currentMs - timing.startsAt;
+    const atStart = elapsedMs >= 0 && elapsedMs < timing.windowMs;
+    const atCheckIn = timing.checkInAt !== null && currentMs >= timing.checkInAt
+      && currentMs < timing.checkInAt + timing.windowMs;
+    if (!atStart && !atCheckIn) continue;
 
-    // Check if scheduled time has arrived
-    const elapsedSec = (now.getTime() - scheduledTime.getTime()) / 1000;
-    if (elapsedSec < 0) {
-      // Future task, not due yet
-      continue;
-    }
-
-    const gracePeriodSec = config.task_due.grace_period_s; // 300s (5 min)
-
-    if (elapsedSec < gracePeriodSec) {
-      // At the scheduled time, before 5 min grace elapsed
-      signals.push({
-        id: `task_due_${task.id}`,
-        detector: 'task_due',
-        data: {
-          task_id: task.id,
-          task_title: task.title,
-          phase: 'at_time',
-          elapsed_sec: elapsedSec,
-          scheduled_time: scheduledTime
-        },
-        confidence: 1.0,
-        occurred_at: now
-      });
-    } else {
-      // 5 min or more past scheduled time and still unmarked
-      signals.push({
-        id: `task_due_${task.id}`,
-        detector: 'task_due',
-        data: {
-          task_id: task.id,
-          task_title: task.title,
-          phase: 'unmarked_grace_passed',
-          elapsed_sec: elapsedSec,
-          scheduled_time: scheduledTime
-        },
-        confidence: 1.0,
-        occurred_at: now
-      });
-    }
+    signals.push({
+      id: `task_due_${task.id}`,
+      detector: 'task_due',
+      data: {
+        task_id: task.id,
+        reminder_key: taskReminderKey(task, timing.startsAt),
+        task_title: task.title,
+        phase: atCheckIn ? 'unmarked_grace_passed' : 'at_time',
+        elapsed_sec: elapsedMs / 1000,
+        scheduled_time: new Date(timing.startsAt),
+      },
+      confidence: 1.0,
+      occurred_at: now,
+    });
   }
 
-  return signals;
+  // The oldest still-relevant reminder gets the next available bubble.
+  return signals.sort((a, b) => a.data.scheduled_time.getTime() - b.data.scheduled_time.getTime());
 };

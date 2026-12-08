@@ -26,7 +26,8 @@
     "android": "expo start --android --dev-client",
     "ios": "expo start --ios --dev-client",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:notifications": "vitest run tests/mobileTaskNotifications.test.ts"
   },
   "private": true
 }

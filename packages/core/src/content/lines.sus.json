@@ -59,21 +59,12 @@
       "you did this to yourself."
     ],
     "B1_beat_1": [
-      "have you done {task} now?",
-      "{task}. have you done it?",
-      "it’s {task} time. done?",
-      "{task}. did you start?",
-      "so. {task}.",
-      "{task} time. are you on it?"
+      "Time to start {task}.",
+      "Ready to start {task}?"
     ],
     "B1_beat_2": [
-      "i guess you’re slacking off.",
-      "nothing yet. i see.",
-      "hm. {task} is still sitting there.",
-      "so you’re not doing {task}.",
-      "still no {task}. noted.",
-      "i guess you forgot {task} today.",
-      "maybe you’re doing it right now. maybe you already did."
+      "Still working on {task}, or is it done?",
+      "Need more time for {task}?"
     ],
     "B1_beat_3": [
       "if you’re done with {task}, mark it.",

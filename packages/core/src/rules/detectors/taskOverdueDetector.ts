@@ -13,7 +13,9 @@ export const taskOverdueDetector: Detector = (_events, _state, now, _config, con
     if (!task.scheduled_at) return false;
     const schedMs = new Date(task.scheduled_at).getTime();
     if (Number.isNaN(schedMs)) return false;
-    return now.getTime() - schedMs >= OVERDUE_THRESHOLD_MS;
+    const plannedWorkMs = typeof task.duration_min === 'number' && task.duration_min > 0
+      ? task.duration_min * 60_000 : 0;
+    return now.getTime() - schedMs - plannedWorkMs >= OVERDUE_THRESHOLD_MS;
   });
 
   if (overdueTasks.length < 2) return [];

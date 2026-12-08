@@ -5,6 +5,7 @@ export * from './rules/rules';
 export * from './rules/detectors';
 export * from './rules/engine';
 export * from './notifications/scheduler';
+export * from './notifications/studyReminders';
 export * from './home/taskOrdering';
 export * from './home/xSession';
 export * from './prayers/prayerSchedule';
@@ -12,3 +13,32 @@ export * from './promises/promiseValidation';
 export * from './promises/vowCheckinUi';
 export * from './clock/devClock';
 export * from './testing/scenarios';
+
+export * from './planner/freeTime';
+export * from './home/pokeBurst';
+export * from './planner/chatIntent';
+export * from './planner/projects';
+export * from './planner/studyWeek';
+export * from './game/rewards';
+export * from './game/roomVisit';
+export * from './planner/memory';
+
+export * from './planner/fileEvidence';
+
+export * from './planner/dayCheckIn';
+
+export * from './game/roomNote';
+
+export * from './game/roomDialogue';
+
+export * from './planner/workloadCapture';
+
+export * from './game/roomSurprise';
+
+export * from './game/micMoment';
+
+export * from './game/deskFocus';
+
+export * from './planner/studyCatchUp';
+
+export * from './planner/taskMove';

@@ -1,0 +1,33 @@
+import { useEffect, useRef } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import {windowMomentLine} from '@foundation/core';
+
+const figure = require('../../assets/room-props/x-attic-idle.png');
+
+export default function RoomWindowMoment({trust,onEnd}:{trust:number;onEnd:()=>void}) {
+  const end=useRef(onEnd);
+  end.current=onEnd;
+  useEffect(()=>{
+    const timer=setTimeout(()=>end.current(),8000);
+    return ()=>clearTimeout(timer);
+  },[]);
+  return <View pointerEvents="box-none" style={styles.layer} testID="window-moment">
+    <View style={styles.figure} accessible accessibilityRole="image" accessibilityLabel="X turns toward the rainy window">
+      <Image source={figure} resizeMode="contain" style={styles.sprite} accessible={false}/>
+    </View>
+    <Text style={styles.speech} accessibilityLiveRegion="polite">{windowMomentLine(trust)}</Text>
+    <Pressable accessibilityRole="button" onPress={()=>end.current()} style={styles.stay}>
+      <Text style={styles.label}>Back to room</Text>
+    </Pressable>
+  </View>;
+}
+const styles=StyleSheet.create({
+  layer:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:4},
+  figure:{position:'absolute',left:'36%',top:'45%',width:'24%',height:'25%'},
+  sprite:{width:'100%',height:'100%',transform:[{scaleX:-1}]},
+  speech:{position:'absolute',top:'36%',left:'13%',maxWidth:'65%',padding:8,borderRadius:8,
+    color:'#322720',backgroundColor:'#ecd8b3',borderColor:'#6c513d',borderWidth:2,fontSize:14},
+  stay:{position:'absolute',bottom:'10%',alignSelf:'center',minHeight:44,justifyContent:'center',
+    paddingHorizontal:10,borderRadius:8,backgroundColor:'#28211de8',borderColor:'#927b5a',borderWidth:1},
+  label:{color:'#f0e0ba',fontSize:14,fontWeight:'700'},
+});

@@ -17,31 +17,40 @@ describe('Notification Scheduler', () => {
 
   const now = new Date('2026-11-23T10:00:00Z');
 
-  it('schedules beats 1, 2, and 3 for a future task', () => {
+  it('sends a start reminder and one check-in after the planned end', () => {
     const task = {
       id: 'task-workout',
       title: 'Workout',
-      scheduled_at: '2026-11-23T11:00:00Z', // 1 hour in future
-      status: 'pending' as const
+      scheduled_at: '2026-11-23T11:00:00Z',
+      duration_min: 30,
+      status: 'pending' as const,
     };
 
     const schedule = computeTaskNotificationSchedule(task, baseState, now);
-    expect(schedule.length).toBe(3);
+    expect(schedule.map((item) => [item.id, item.triggerTime.toISOString(), item.body])).toEqual([
+      ['task_task-workout_beat1', '2026-11-23T11:00:00.000Z', 'Time to start Workout.'],
+      ['task_task-workout_beat2', '2026-11-23T11:35:00.000Z', 'Still working on Workout, or is it done?'],
+    ]);
+    expect(computeTaskNotificationSchedule(task, baseState, new Date('2026-11-23T11:06:00Z')))
+      .toEqual([schedule[1]]);
+  });
 
-    // Beat 1
-    expect(schedule[0].id).toBe('task_task-workout_beat1');
-    expect(schedule[0].triggerTime).toEqual(new Date('2026-11-23T11:00:00Z'));
-    expect(schedule[0].body).toBe('have you done Workout now?');
+  it('gives a start reminder only if there is no work duration', () => {
+    const task = { id: 'task', title: 'Read', scheduled_at: '2026-11-23T11:00:00Z' };
+    for (const duration_min of [undefined, null, -1, NaN]) {
+      expect(computeTaskNotificationSchedule({ ...task, duration_min }, baseState, now)
+        .map((item) => item.beatNumber)).toEqual([1]);
+    }
+  });
 
-    // Beat 2 (+5 min)
-    expect(schedule[1].id).toBe('task_task-workout_beat2');
-    expect(schedule[1].triggerTime).toEqual(new Date('2026-11-23T11:05:00Z'));
-    expect(schedule[1].body).toBe('i guess you’re slacking off.');
-
-    // Beat 3 (+5 min 4s)
-    expect(schedule[2].id).toBe('task_task-workout_beat3');
-    expect(schedule[2].triggerTime).toEqual(new Date('2026-11-23T11:05:04Z'));
-    expect(schedule[2].body).toBe('if you’re done with Workout, mark it.');
+  it('does not send an extra check-in that falls in quiet hours', () => {
+    const task = {
+      id: 'task-evening', title: 'Read', scheduled_at: '2026-11-23T21:45:00Z',
+      duration_min: 30,
+    };
+    const quietState = { ...baseState, quiet_hours: { start: '22:00', end: '07:00' } };
+    expect(computeTaskNotificationSchedule(task, quietState, now).map((i) => i.beatNumber))
+      .toEqual([1]);
   });
 
   it('does not schedule notifications for completed or skipped tasks', () => {
@@ -104,22 +113,12 @@ describe('Notification Scheduler', () => {
     expect(schedule).toEqual([]); // Suppressed
   });
 
-  it('skips beats whose trigger time has already passed', () => {
-    // Scheduled 2 minutes ago relative to now
+  it('does not recreate past alerts', () => {
     const task = {
-      id: 'task-late',
-      title: 'Check email',
-      scheduled_at: new Date(now.getTime() - 120_000).toISOString(),
-      status: 'pending' as const
+      id: 'task-late', title: 'Check email', scheduled_at: '2026-11-23T08:00:00Z',
+      duration_min: 30, status: 'pending' as const,
     };
-
-    const schedule = computeTaskNotificationSchedule(task, baseState, now);
-    // Beat 1 already passed (-2 min) -> skipped
-    // Beat 2 is in future (+3 min) -> included
-    // Beat 3 is in future (+3 min 4s) -> included
-    expect(schedule.length).toBe(2);
-    expect(schedule[0].beatNumber).toBe(2);
-    expect(schedule[1].beatNumber).toBe(3);
+    expect(computeTaskNotificationSchedule(task, baseState, now)).toEqual([]);
   });
 
   it('computes schedule diff to cancel and reschedule tasks cleanly without duplicates', () => {
@@ -131,17 +130,37 @@ describe('Notification Scheduler', () => {
     };
 
     const desired = computeAllNotificationSchedules([task1], baseState, now);
-    expect(desired.length).toBe(3);
+    expect(desired.length).toBe(1);
 
     // Initial state: old task 't-old' is currently scheduled in system
-    const existingIds = ['task_t-old_beat1', 'task_t-old_beat2'];
+    const existingIds = ['task_t-old_beat1', 'task_t-old_beat2', 'task_t-1_beat3'];
 
-    const diff = diffNotificationSchedules(existingIds, desired);
-    expect(diff.toCancel).toEqual(['task_t-old_beat1', 'task_t-old_beat2']);
+    const diff = diffNotificationSchedules(existingIds.map(id => ({id, triggerMs: null, title: null, body: null})), desired);
+    expect(diff.toCancel).toEqual(['task_t-old_beat1', 'task_t-old_beat2', 'task_t-1_beat3']);
     expect(diff.toSchedule.map((s) => s.id)).toEqual([
       'task_t-1_beat1',
-      'task_t-1_beat2',
-      'task_t-1_beat3'
     ]);
   });
+
+  it('keeps an unchanged OS reminder without replacing it', () => {
+    const [item] = computeAllNotificationSchedules([
+      {id: 'math', title: 'Practice math', scheduled_at: '2026-11-23T11:00:00Z', status: 'pending'},
+    ], baseState, now);
+    const old = {id: item.id, triggerMs: item.triggerTime.getTime(), title: item.title, body: item.body};
+    expect(diffNotificationSchedules([old], [item])).toEqual({toSchedule: [], toCancel: []});
+  });
+
+  it('cancels the old alert before replacing edited time or wording', () => {
+    const [item] = computeAllNotificationSchedules([
+      {id: 'math', title: 'Practice math', scheduled_at: '2026-11-23T11:00:00Z', status: 'pending'},
+    ], baseState, now);
+    const stored = {id: item.id, triggerMs: item.triggerTime.getTime(), title: item.title, body: item.body};
+    for (const stale of [{...stored, triggerMs: stored.triggerMs - 300000}, {...stored, body: 'Old wording'},
+      {...stored, triggerMs: null}]) {
+      expect(diffNotificationSchedules([stale], [item])).toEqual({toCancel: [item.id], toSchedule: [item]});
+    }
+    expect(diffNotificationSchedules([stored, stored], [item])).toEqual({toCancel: [item.id], toSchedule: [item]});
+    expect(diffNotificationSchedules([stored], [])).toEqual({toCancel: [item.id], toSchedule: []});
+  });
+
 });

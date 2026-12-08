@@ -251,7 +251,8 @@ export function computeTeaseScore(
 
   // 1. Pokes in rolling 60s
   const pokesIn60s = events.filter((ev) => {
-    if (ev.type !== 'x_poked') return false;
+    // The room handles its own playful boundary without locking X elsewhere.
+    if (ev.type !== 'x_poked' || ev.screen === 'room') return false;
     const t = new Date(ev.occurred_at).getTime();
     return t >= cutoffMs && t <= nowMs;
   }).length;

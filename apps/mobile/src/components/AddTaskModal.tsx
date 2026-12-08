@@ -2,16 +2,19 @@ import { useState } from 'react';
 import {
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import type { HomeTaskItem } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
 type AddTaskModalProps = {
   visible: boolean;
+  task?: HomeTaskItem | null;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -26,16 +29,18 @@ function formatHHMM(date: Date): string {
 
 export default function AddTaskModal({
   visible,
+  task,
   busy,
   error,
   onClose,
   onSubmit,
 }: AddTaskModalProps) {
-  const [title, setTitle] = useState('');
-  const [kind, setKind] = useState<'one_off' | 'routine'>('one_off');
-  const [effort, setEffort] = useState('2');
-  const [scheduleTime, setScheduleTime] = useState('');
-  const [important, setImportant] = useState(false);
+  const [title, setTitle] = useState(task?.title ?? '');
+  const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? 'one_off');
+  const [effort, setEffort] = useState(String(task?.effort ?? 2));
+  const [scheduleTime, setScheduleTime] = useState(task?.schedule_time?.slice(0, 5) ?? '');
+  const [duration, setDuration] = useState(task?.duration_min ? String(task.duration_min) : '');
+  const [important, setImportant] = useState(task?.important ?? false);
   const [localError, setLocalError] = useState<string | null>(null);
 
   function resetForm() {
@@ -43,6 +48,7 @@ export default function AddTaskModal({
     setKind('one_off');
     setEffort('2');
     setScheduleTime('');
+    setDuration('');
     setImportant(false);
     setLocalError(null);
   }
@@ -74,6 +80,14 @@ export default function AddTaskModal({
       return;
     }
 
+    const durationText = duration.trim();
+    const durationMinutes = durationText ? Number(durationText) : null;
+    if (durationMinutes !== null && (!/^\d+$/.test(durationText)
+      || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440)) {
+      setLocalError('Enter a duration from 1 to 1440 minutes, or leave it blank.');
+      return;
+    }
+
     setLocalError(null);
     const ok = await onSubmit({
       title: trimmed,
@@ -81,6 +95,7 @@ export default function AddTaskModal({
       effort: parsedEffort,
       important,
       scheduleTime: scheduleTime.trim(),
+      durationMinutes,
     });
     if (ok) {
       resetForm();
@@ -93,9 +108,9 @@ export default function AddTaskModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
           <View style={styles.header}>
-            <Text style={styles.title}>New task</Text>
+            <Text style={styles.title}>{task ? 'Edit task' : 'New task'}</Text>
             <Pressable accessibilityRole="button" onPress={handleClose} style={styles.closeButton}>
               <Text style={styles.closeText}>Close</Text>
             </Pressable>
@@ -112,7 +127,7 @@ export default function AddTaskModal({
           />
 
           <View style={styles.row}>
-            <View style={styles.flexOne}>
+            {!task && <View style={styles.flexOne}>
               <Text style={styles.label}>Type</Text>
               <View style={styles.segment}>
                 <Pressable
@@ -136,7 +151,7 @@ export default function AddTaskModal({
                   </Text>
                 </Pressable>
               </View>
-            </View>
+            </View>}
 
             <View style={styles.effortCol}>
               <Text style={styles.label}>Effort (1-5)</Text>
@@ -151,6 +166,7 @@ export default function AddTaskModal({
             </View>
           </View>
 
+          {!task && <>
           <View style={styles.scheduleHeader}>
             <Text style={styles.label}>Time (HH:MM, optional)</Text>
             <Pressable accessibilityRole="button" onPress={setTwoMinutesFromNow} style={styles.quickBtn}>
@@ -165,6 +181,22 @@ export default function AddTaskModal({
             style={styles.input}
             value={scheduleTime}
           />
+          </>}
+
+          <View>
+              <Text style={styles.label}>Work time in minutes (optional)</Text>
+              <TextInput
+                accessibilityLabel="Work time in minutes"
+                keyboardType="number-pad"
+                maxLength={4}
+                onChangeText={setDuration}
+                placeholder="e.g. 30"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.input}
+                value={duration}
+              />
+              <Text style={styles.hint}>{scheduleTime ? 'Leave blank for a start reminder only.' : 'Helps X suggest work that fits your free time.'}</Text>
+          </View>
 
           <Pressable
             accessibilityRole="checkbox"
@@ -196,9 +228,9 @@ export default function AddTaskModal({
               pressed && styles.pressed,
             ]}
           >
-            <Text style={styles.submitText}>{busy ? 'Saving…' : 'Add task'}</Text>
+            <Text style={styles.submitText}>{busy ? 'Saving…' : task ? 'Save changes' : 'Add task'}</Text>
           </Pressable>
-        </View>
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -215,10 +247,13 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: theme.layout.phoneWidth - 24,
+    flexGrow: 0,
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radii.lg,
     borderWidth: 1,
     borderColor: theme.colors.border,
+  },
+  sheetContent: {
     padding: theme.spacing.lg,
     gap: theme.spacing.sm,
   },
@@ -246,6 +281,11 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     fontWeight: theme.typography.weight.semibold,
     marginBottom: theme.spacing.xxs,
+  },
+  hint: {
+    color: theme.colors.textSecondary,
+    fontSize: theme.typography.size.sm,
+    marginTop: theme.spacing.xxs,
   },
   input: {
     minHeight: 44,

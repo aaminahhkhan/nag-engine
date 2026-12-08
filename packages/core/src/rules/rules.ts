@@ -432,7 +432,7 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.tier === 'tier_1'
   },
 
-  // 4. Task due after 5 min grace unmarked (Priority 60)
+  // 4. Task check-in after the planned work block and grace (Priority 60)
   {
     id: 'B1_task_due_unmarked',
     enabled: true,
@@ -445,8 +445,7 @@ export const FIRST_THREE_RULES: Rule[] = [
     pool_id: 'B1_beat_2',
     delivery: 'both',
     beats: [
-      { delay_ms: 0, pool_key: 'B1_beat_2' },
-      { delay_ms: 4000, pool_key: 'B1_beat_3' }
+      { delay_ms: 0, pool_key: 'B1_beat_2' }
     ],
     match: (signal: Signal) => signal.data?.phase === 'unmarked_grace_passed'
   },

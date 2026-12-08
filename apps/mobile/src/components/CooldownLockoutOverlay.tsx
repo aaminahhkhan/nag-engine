@@ -23,8 +23,8 @@ export default function CooldownLockoutOverlay({
       <View style={styles.card}>
         <Text style={styles.icon}>✕</Text>
         <Text style={styles.title}>get out.</Text>
-        <Text style={styles.subtitle}>
-          X locked the app because you kept teasing. Behave and wait for the cooldown to finish.
+        <Text accessibilityRole="alert" style={styles.subtitle}>
+          X paused the app after repeated teasing. It will reopen when the timer ends.
         </Text>
         <Text style={styles.timer}>{formatCountdown(remainingMs)}</Text>
         <Text style={styles.meta}>Shutdowns today: {Math.max(1, shutdownsToday)}</Text>

@@ -23,17 +23,12 @@ export default function PhoneFrame({ children, hour }: PhoneFrameProps) {
   }
 
   const verticalPad = windowHeight > theme.layout.phoneMaxHeight + 24 ? theme.spacing.md : theme.spacing.xs;
-  const frameHeight = Math.max(
-    360,
-    Math.min(windowHeight - verticalPad * 2, theme.layout.phoneMaxHeight)
-  );
-
   return (
-    <View style={[styles.webOuter, { height: windowHeight, paddingVertical: verticalPad }]}>
+    <View style={[styles.webOuter, { paddingVertical: verticalPad }]}>
       <View
         style={[
           styles.webPhoneColumn,
-          { backgroundColor: sceneBg, height: frameHeight },
+          { backgroundColor: sceneBg },
         ]}
       >
         {children}
@@ -48,7 +43,9 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   webOuter: {
+    flex: 1,
     width: '100%',
+    minHeight: 0,
     backgroundColor: theme.colors.webBackdrop,
     alignItems: 'center',
     justifyContent: 'center',
@@ -56,6 +53,8 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   webPhoneColumn: {
+    flex: 1,
+    minHeight: 0,
     width: '100%',
     maxWidth: theme.layout.phoneWidth,
     maxHeight: theme.layout.phoneMaxHeight,

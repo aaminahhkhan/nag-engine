@@ -11,14 +11,24 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { plannerRestPreference, activeStudyBlocks, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type HomeTaskItem } from '@foundation/core';
+import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
-import { initNotifications, requestNotificationPermissions, setAppForeground } from './src/lib/notifications';
+import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
+import { useStudyReminders } from './src/lib/useStudyReminders';
+import { useProjectCards } from './src/lib/useProjectCards';
+import ProjectCardsScreen from './src/components/ProjectCardsScreen';
+import RewardsScreen, { type RewardsPage } from './src/components/RewardsScreen';
+import MemoryScreen from './src/components/MemoryScreen';
+import { usePlannerMemory } from './src/lib/usePlannerMemory';
+import XChatScreen from './src/components/XChatScreen';
 import HomeScreen from './src/components/HomeScreen';
 import AgendaScreen from './src/components/AgendaScreen';
+import TaskMoveForm from './src/components/TaskMoveForm';
 import PromisesScreen from './src/components/PromisesScreen';
 import AddTaskModal from './src/components/AddTaskModal';
 import OnboardingModal from './src/components/OnboardingModal';
@@ -28,13 +38,17 @@ import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'dev';
+type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
   const hash = window.location.hash.toLowerCase();
   const path = window.location.pathname.toLowerCase();
   if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return 'dev';
+  for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
+  if (hash === '#/memory') return 'memory';
+  if (hash === '#/cards' || path === '/cards') return 'cards';
+  if (hash === '#/chat' || path === '/chat') return 'chat';
   if (hash === '#/agenda' || path === '/agenda') return 'agenda';
   if (hash === '#/promises' || path === '/promises') return 'promises';
   return 'home';
@@ -60,10 +74,25 @@ function SignedInShell({
   onSignOut: () => void;
 }) {
   const [route, setRoute] = useState<AppRoute>(readInitialWebRoute);
+  const [roomSulkEndsAt, setRoomSulkEndsAt] = useState(0);
+  const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editedTask, setEditedTask] = useState<HomeTaskItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
+  const [moving,setMoving] = useState<{draft:ChatTaskMoveDraft; reply:(notice:string|null)=>void}|null>(null);
 
   const data = useLifeQuestData(session, route);
+  const appLocked = data.cooldownRemainingMs > 0;
+  const savedProjects = useProjectCards(session.user.id);
+  const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
+  const projects = { ...savedProjects, reminderStatus };
+  const memory = usePlannerMemory(session.user.id);
+  const restPreference = plannerRestPreference(memory.entries,data.todayDate);
+  const previewMove = (draft:ChatTaskMoveDraft, reply:(notice:string|null)=>void) => {
+    if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
+    setMoving({draft,reply});
+  };
 
   useEffect(() => {
     void logEvent('screen_viewed', { screen: route }, route);
@@ -83,7 +112,7 @@ function SignedInShell({
     };
   }, []);
 
-  if (route === 'dev') {
+  if (route === 'dev' && !appLocked) {
     return (
       <View style={styles.devWrapper}>
         {!!data.devClockBanner && (
@@ -145,14 +174,61 @@ function SignedInShell({
 
   return (
     <PhoneFrame>
+      <View style={appLocked ? styles.lockedContent : styles.signedInContent}>
       {!!data.devClockBanner && (
         <View style={styles.devClockBanner}>
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
-      {route === 'agenda' ? (
+      <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
+        <XChatScreen tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
+          onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
+          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} today={data.todayDate} now={data.now} busy={data.busy} taskError={data.error}
+          onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} onCreate={data.createTask}
+          onCards={() => setRoute('cards')} onSaveCatchUp={async (availability,moves) => {
+            let applied = false;
+            const ok = await projects.write(before => {
+              const next = applyStudyCatchUp(before,data.todayDate,availability,moves);
+              if (next) applied = true;
+              return next ?? before;
+            });
+            return !ok ? 'error' : applied ? 'saved' : 'changed';
+          }} onCaptureCards={async items=>{
+            let count = 0;
+            const ok = await projects.write(before=>{
+              const key = (kind:string,title:string) => kind+':'+title.trim().replace(/\s+/g,' ').toLowerCase();
+              const known = new Set(before.map(card=>key(card.kind,card.title)));
+              const newCards = items.flatMap(item=>{
+                const normalized=key(item.kind,item.title);
+                if(known.has(normalized))return [];
+                known.add(normalized);
+                count++;
+                return [{...item,id:Crypto.randomUUID(),progress:[]}];
+              });
+              return newCards.length ? [...before,...newCards] : before;
+            });
+            return ok ? count : null;
+          }} />
+      </View>
+      {route === 'chat' ? null : route === 'memory' ? (
+        <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft}
+          onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
+      ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
+        <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? 20} roomNoteKey={session.user.id + '/' + data.todayDate}
+          onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
+          roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute('home')} onPage={setRoute}
+          onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
+          onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
+      ) : route === 'cards' ? (
+        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
+      ) : route === 'agenda' ? (
         <AgendaScreen
+          restPreference={restPreference}
+          onPreviewMove={(task,reply)=>previewMove({task},reply)}
+          upcomingOccurrences={data.upcomingOccurrences}
           todayDate={data.todayDate}
+          projects={projects}
+          onOpenCards={() => setRoute('cards')}
           userState={data.userState}
           occurrences={data.occurrences}
           now={data.now}
@@ -167,6 +243,7 @@ function SignedInShell({
           onBackHome={() => setRoute('home')}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onDeleteTask={(taskId) => void data.deleteTask(taskId)}
+          onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
           onOpenAddTask={() => setAddModalOpen(true)}
           onPokeX={() => void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
@@ -213,6 +290,12 @@ function SignedInShell({
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onTogglePrayer={(item) => void data.togglePrayer(item)}
           onOpenAgenda={() => setRoute('agenda')}
+          onOpenChat={() => setRoute('chat')}
+          onOpenCards={() => setRoute('cards')}
+          onOpenGift={() => setRoute('gift')}
+          onOpenShop={() => setRoute('shop')}
+          onOpenRoom={() => setRoute('room')}
+          onOpenAchievements={() => setRoute('achievements')}
           onOpenPromises={() => setRoute('promises')}
           onOpenAddTask={() => setAddModalOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -222,16 +305,31 @@ function SignedInShell({
         />
       )}
 
+      {!appLocked && moving && <TaskMoveForm key={moving.draft.task.id} task={moving.draft.task}
+        today={data.todayDate} timezone={data.timezone} busy={data.busy}
+        initialDay={moving.draft.initialDay} initialTime={moving.draft.initialTime}
+        onClose={()=>{setMoving(null);moving.reply(null);}}
+        onSave={async (day,time)=>{
+          if (!projects.ready) return 'Study plans haven’t loaded. Try again after they open.';
+          const error=await data.moveTask(moving.draft.task,day,time,activeStudyBlocks(projects.cards,new Date()));
+          if(!error){
+            setMoving(null);
+            moving.reply(`“${moving.draft.task.title}” is scheduled for ${time} ${day===data.todayDate?'today':'on '+formatProjectDate(day)}.`);
+          }
+          return error;
+        }}/>}
       <AddTaskModal
-        visible={addModalOpen}
+        key={editedTask?.id ?? 'new'}
+        task={editedTask}
+        visible={!appLocked && (addModalOpen || !!editedTask)}
         busy={data.busy}
         error={data.error}
-        onClose={() => setAddModalOpen(false)}
-        onSubmit={data.createTask}
+        onClose={() => { setAddModalOpen(false); setEditedTask(null); }}
+        onSubmit={editedTask ? (input) => data.editTask(editedTask.task_id, input) : data.createTask}
       />
 
       <OnboardingModal
-        visible={data.needsOnboarding}
+        visible={!appLocked && data.needsOnboarding}
         initialName={data.profile?.display_name ?? ''}
         busy={data.busy}
         error={data.error}
@@ -239,7 +337,7 @@ function SignedInShell({
       />
 
       <ProfileSettingsModal
-        visible={settingsOpen}
+        visible={!appLocked && settingsOpen}
         profile={data.profile}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
@@ -249,6 +347,8 @@ function SignedInShell({
         onSignOut={onSignOut}
         onOpenDev={() => setRoute('dev')}
       />
+
+      </View>
 
       <CooldownLockoutOverlay
         remainingMs={data.cooldownRemainingMs}
@@ -268,8 +368,7 @@ export default function App() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    void initNotifications();
-    void requestNotificationPermissions();
+    void prepareTaskNotificationAccess();
     void logEvent('app_opened', { platform: Platform.OS }, 'app');
 
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
@@ -313,6 +412,13 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (ready && !session) {
+      void syncStudyReminders([]);
+      void clearTaskReminders().catch(() => {});
+    }
+  }, [ready, session]);
+
   async function submitAuth() {
     if (!supabase) return;
     setBusy(true);
@@ -350,7 +456,7 @@ export default function App() {
   }
 
   if (session) {
-    return <SignedInShell session={session} onSignOut={() => void signOut()} />;
+    return <SignedInShell key={session.user.id} session={session} onSignOut={() => void signOut()} />;
   }
 
   return (
@@ -443,6 +549,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  signedInContent: { flex: 1, minHeight: 0 },
+  lockedContent: { display: 'none' },
   devWrapper: {
     flex: 1,
     backgroundColor: theme.colors.sceneByTime.morning,

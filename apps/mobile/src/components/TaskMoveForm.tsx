@@ -1,0 +1,56 @@
+import { useRef, useState } from 'react';
+import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
+import { catchUpDays, formatProjectDate, validReminderTime, type HomeTaskItem } from '@foundation/core';
+import { theme } from '../theme/theme';
+import { StudyAction } from './StudySessionForm';
+
+export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,initialDay,initialTime}:{
+  task: HomeTaskItem; today:string; timezone:string; busy:boolean; initialDay?:string; initialTime?:string; onClose:()=>void;
+  onSave:(day:string,time:string)=>Promise<string|null>;
+}) {
+  const [time,setTime] = useState(initialTime ?? '');
+  const [day,setDay] = useState(initialDay ?? task.occurrence_date);
+  const days=catchUpDays(today);
+  const [error,setError] = useState('');
+  const locked = useRef(false);
+  const canMove = Number.isInteger(task.duration_min) && (task.duration_min ?? 0)>0;
+  const close = () => { if (!locked.current && !busy) onClose(); };
+  const save = async () => {
+    if (!canMove || busy || locked.current) return;
+    const next=time.trim();
+    if (!days.includes(day)) {setError('Choose one of the available days.');return;}
+    if (!validReminderTime(next)) {setError('Enter a time like 18:30.');return;}
+    locked.current = true;setError('');
+    try { const result=await onSave(day,next); if(result)setError(result); }
+    finally { locked.current=false; }
+  };
+  return <Modal visible transparent animationType="fade" onRequestClose={close}>
+    <View style={styles.backdrop}>
+      <View style={styles.panel} accessibilityViewIsModal>
+        <Text accessibilityRole="header" style={styles.title}>Move task</Text>
+        <Text style={styles.copy}>{task.title}{task.schedule_time ? ' · currently '+task.schedule_time.slice(0,5) : ' · no time set'}</Text>
+        <Text style={styles.copy}>{canMove ? 'Pick a day and time in '+timezone+'. Your other plans won’t move.' : 'Add an estimated duration in Edit first so LifeQuest can check what fits.'}</Text>
+        {canMove && <View style={styles.actions}>{days.map(value=>(
+          <StudyAction key={value} label={(value===day?'✓ ':'')+(value===today?'Today':formatProjectDate(value))}
+            onPress={()=>{setDay(value);setError('');}} disabled={busy}/>
+        ))}</View>}
+        {canMove && <TextInput accessibilityLabel="New task time" placeholder="18:30" maxLength={5} autoCorrect={false}
+          value={time} onChangeText={value=>{setTime(value);setError('');}} editable={!busy} style={styles.field}/>}
+        {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+        <View style={styles.actions}>
+          {canMove && <StudyAction label={busy?'Saving…':'Save new time'} onPress={()=>void save()} disabled={busy}/>}
+          <StudyAction label="Cancel move" onPress={close} disabled={busy}/>
+        </View>
+      </View>
+    </View>
+  </Modal>;
+}
+const styles=StyleSheet.create({
+  backdrop:{flex:1,backgroundColor:'#17262e99',justifyContent:'center',alignItems:'center',padding:18},
+  panel:{width:'100%',maxWidth:350,borderRadius:12,borderWidth:1,borderColor:theme.colors.border,padding:14,gap:10,backgroundColor:theme.colors.surface},
+  title:{fontSize:17,fontWeight:'700',color:theme.colors.textPrimary},
+  copy:{fontSize:14,lineHeight:20,color:theme.colors.textSecondary},
+  field:{minHeight:44,paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:theme.colors.border,color:theme.colors.textPrimary},
+  actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  error:{color:theme.colors.errorText,lineHeight:20},
+});

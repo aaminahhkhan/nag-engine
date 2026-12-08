@@ -1,5 +1,6 @@
 import linesData from '../content/lines.sus.json';
 import { interpolateText, isQuietHours } from '../rules/engine';
+import { getTaskReminderTimes } from './taskTiming';
 import { TaskContext, UserState } from '../rules/types';
 
 export interface ScheduledNotificationItem {
@@ -34,8 +35,8 @@ export function computeTaskNotificationSchedule(
   }
   if (!task.scheduled_at) return [];
 
-  const scheduledTime = new Date(task.scheduled_at);
-  if (isNaN(scheduledTime.getTime())) return [];
+  const timing = getTaskReminderTimes(task.scheduled_at, task.duration_min);
+  if (!timing) return [];
 
   const pools = options?.linePools || (linesData as any).pools || {};
   const randomFn = options?.randomFn || (() => 0); // default deterministic for stability
@@ -59,9 +60,9 @@ export function computeTaskNotificationSchedule(
   const notifications: ScheduledNotificationItem[] = [];
 
   // Beat 1: Exactly at task scheduled time
-  const beat1Time = scheduledTime;
+  const beat1Time = new Date(timing.startsAt);
   if (beat1Time > now && !isQuietHours(beat1Time, state.quiet_hours)) {
-    const text = getLine('B1_beat_1', 'have you done {task} now?');
+    const text = getLine('B1_beat_1', 'Time to start {task}.');
     notifications.push({
       id: `task_${task.id}_beat1`,
       taskId: task.id,
@@ -77,42 +78,20 @@ export function computeTaskNotificationSchedule(
     });
   }
 
-  // Beat 2: 5 minutes later (300,000 ms)
-  const beat2Time = new Date(scheduledTime.getTime() + 300_000);
-  if (beat2Time > now && !isQuietHours(beat2Time, state.quiet_hours)) {
-    const text = getLine('B1_beat_2', 'i guess you’re slacking off.');
-    notifications.push({
-      id: `task_${task.id}_beat2`,
-      taskId: task.id,
-      beatNumber: 2,
-      triggerTime: beat2Time,
-      title: 'LifeQuest',
-      body: text,
-      data: {
+  // With no estimate, send the start reminder only. Don't guess when work is finished.
+  if (timing.checkInAt !== null) {
+    const checkIn = new Date(timing.checkInAt);
+    if (checkIn > now && !isQuietHours(checkIn, state.quiet_hours)) {
+      notifications.push({
+        id: `task_${task.id}_beat2`,
         taskId: task.id,
         beatNumber: 2,
-        ruleId: 'B1_task_due_unmarked'
-      }
-    });
-  }
-
-  // Beat 3: 4 seconds after Beat 2 (304,000 ms after scheduled time)
-  const beat3Time = new Date(scheduledTime.getTime() + 304_000);
-  if (beat3Time > now && !isQuietHours(beat3Time, state.quiet_hours)) {
-    const text = getLine('B1_beat_3', 'if you’re done with {task}, mark it.');
-    notifications.push({
-      id: `task_${task.id}_beat3`,
-      taskId: task.id,
-      beatNumber: 3,
-      triggerTime: beat3Time,
-      title: 'LifeQuest',
-      body: text,
-      data: {
-        taskId: task.id,
-        beatNumber: 3,
-        ruleId: 'B1_task_due_unmarked'
-      }
-    });
+        triggerTime: checkIn,
+        title: 'LifeQuest',
+        body: getLine('B1_beat_2', 'Still working on {task}, or is it done?'),
+        data: { taskId: task.id, beatNumber: 2, ruleId: 'B1_task_due_unmarked' },
+      });
+    }
   }
 
   return notifications;
@@ -132,34 +111,36 @@ export function computeAllNotificationSchedules(
   return result;
 }
 
+export interface ExistingTaskNotification {
+  id: string;
+  triggerMs: number | null;
+  title: string | null;
+  body: string | null;
+}
+
 export function diffNotificationSchedules(
-  existingIds: string[],
-  desiredItems: ScheduledNotificationItem[]
-): {
-  toSchedule: ScheduledNotificationItem[];
-  toCancel: string[];
-} {
-  const desiredMap = new Map<string, ScheduledNotificationItem>();
-  for (const item of desiredItems) {
-    desiredMap.set(item.id, item);
+  existing: ExistingTaskNotification[],
+  desiredItems: ScheduledNotificationItem[],
+): { toSchedule: ScheduledNotificationItem[]; toCancel: string[] } {
+  const desired = new Map(desiredItems.map(item => [item.id, item]));
+  const current = new Map<string, ExistingTaskNotification>();
+  const duplicates = new Set<string>();
+  for (const item of existing) {
+    if (current.has(item.id)) duplicates.add(item.id);
+    current.set(item.id, item);
   }
 
-  const toSchedule: ScheduledNotificationItem[] = [];
   const toCancel: string[] = [];
-
-  for (const existingId of existingIds) {
-    if (!desiredMap.has(existingId)) {
-      toCancel.push(existingId);
+  const toSchedule: ScheduledNotificationItem[] = [];
+  for (const [id, item] of current) {
+    const next = desired.get(id);
+    if (!next || duplicates.has(id) || item.triggerMs !== next.triggerTime.getTime() ||
+        item.title !== next.title || item.body !== next.body) {
+      toCancel.push(id);
+    } else {
+      desired.delete(id);
     }
   }
-
-  for (const item of desiredItems) {
-    // If it's already scheduled, cancel the old one and reschedule to ensure fresh timing/text
-    toSchedule.push(item);
-  }
-
-  return {
-    toSchedule,
-    toCancel
-  };
+  toSchedule.push(...desired.values());
+  return { toSchedule, toCancel };
 }

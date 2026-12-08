@@ -204,6 +204,7 @@ describe('RulesEngine', () => {
         id: 'task-gym',
         title: 'gym',
         scheduled_at: '2026-11-23T10:00:00Z',
+        duration_min: 30,
         status: 'pending' as const
       }
     ];
@@ -231,7 +232,7 @@ describe('RulesEngine', () => {
       expect(nag?.rule_id).toBe('B1_task_due_at_time');
       expect(nag?.delivery).toBe('notification');
       expect(nag?.beats.length).toBe(1);
-      expect(nag?.beats[0].text).toBe('have you done gym now?');
+      expect(nag?.beats[0].text).toBe('Time to start gym.');
     });
 
     it('does not fire at all if task is marked completed', () => {
@@ -248,8 +249,8 @@ describe('RulesEngine', () => {
       expect(nag).toBeNull();
     });
 
-    it('fires beat 2 and beat 3 (without repeating beat 1) when 5+ minutes passed and still unmarked', () => {
-      const now = new Date('2026-11-23T10:06:00Z'); // 6 min past
+    it('offers one neutral check-in after the scheduled end plus grace', () => {
+      const now = new Date('2026-11-23T10:36:00Z'); // 6 min past planned end
       const nag = engine.evaluate({
         events: [],
         state: baseState,
@@ -258,16 +259,23 @@ describe('RulesEngine', () => {
       });
       expect(nag).not.toBeNull();
       expect(nag?.rule_id).toBe('B1_task_due_unmarked');
-      expect(nag?.beats.length).toBe(2);
-      expect(nag?.beats[0].text).toBe('i guess you’re slacking off.');
+      expect(nag?.beats.length).toBe(1);
+      expect(nag?.beats[0].text).toBe('Still working on gym, or is it done?');
       expect(nag?.beats[0].delay_ms).toBe(0);
-      expect(nag?.beats[1].text).toBe('if you’re done with gym, mark it.');
-      expect(nag?.beats[1].delay_ms).toBe(4000);
-      expect(nag?.beats.some((b) => b.text === 'have you done gym now?')).toBe(false);
+      expect(nag?.beats.some((b) => b.text === 'Time to start gym.')).toBe(false);
+    });
+
+    it('stays quiet mid-task, ignores stale follow-ups and does not guess a duration', () => {
+      for (const [time, duration_min] of [['10:06', 30], ['10:40', 30], ['10:36', null]] as const) {
+        expect(engine.evaluate({
+          now: new Date(`2026-11-23T${time}:00Z`), events: [], state: baseState,
+          context: { tasks: [{ ...taskContext[0], duration_min }] },
+        })).toBeNull();
+      }
     });
 
     it('fires task_due after a task is completed and then undone', () => {
-      const now = new Date('2026-11-23T10:06:00Z');
+      const now = new Date('2026-11-23T10:36:00Z');
       const events: Event[] = [
         { type: 'task_completed', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:00:30Z' },
         { type: 'task_uncompleted', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:01:00Z' }
@@ -283,7 +291,7 @@ describe('RulesEngine', () => {
     });
 
     it('does not fire task_due after complete -> undo -> complete', () => {
-      const now = new Date('2026-11-23T10:06:00Z');
+      const now = new Date('2026-11-23T10:36:00Z');
       const events: Event[] = [
         { type: 'task_completed', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:00:30Z' },
         { type: 'task_uncompleted', payload: { task_id: 'task-gym' }, occurred_at: '2026-11-23T10:01:00Z' },

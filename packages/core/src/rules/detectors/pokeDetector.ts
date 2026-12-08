@@ -5,11 +5,20 @@ export const pokeDetector: Detector = (
   _state: UserState,
   now: Date,
   config: RulesConfig,
-  _context?: EngineContext
+  context?: EngineContext
 ): Signal[] => {
+  if (context?.allow_poke_reply === false) return [];
+
   // Find all x_poked events sorted chronologically
   const pokes = events
-    .filter((e) => e.type === 'x_poked')
+    .filter((event) => {
+      if (event.type !== 'x_poked') return false;
+      if (context?.current_screen === 'room') {
+        return event.screen === 'room' && (context.room_poke_boundary === undefined ||
+          new Date(event.occurred_at).getTime() > context.room_poke_boundary);
+      }
+      return context?.current_screen ? event.screen !== 'room' : true;
+    })
     .map((e) => ({
       ...e,
       date: new Date(e.occurred_at)

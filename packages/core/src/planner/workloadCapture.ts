@@ -1,0 +1,49 @@
+import type {ProjectInput} from './projects';
+
+const months = 'January February March April May June July August September October November December'.split(' ');
+const gradeNames: Record<string,string> = {'9':'Grade 9','9th':'Grade 9','ix':'Grade 9','10':'Grade 10','10th':'Grade 10','x':'Grade 10',
+  '11':'First year','11th':'First year','xi':'First year','1st year':'First year','first year':'First year',
+  '12':'Second year','12th':'Second year','xii':'Second year','2nd year':'Second year','second year':'Second year'};
+const testRequest = /\b(?:i\s+)?(?:need to|have to|must|want to|(?:i['’]ll|i will))\s+(?:make|prepare|draft|write|create)\s+(?:new\s+|some\s+|a\s+)?(?:tests?|papers?|quizzes|exams?)\s+for\s+/i;
+const ownExams = /\b(?:my (?:own )?(?:upcoming )?(?:exams?|papers?)|i have (?:my (?:own )?)?exams?)\b/i;
+
+export type WorkloadCapture = { items: ProjectInput[]; needsSubjects: boolean };
+
+export function captureWorkload(input: string): WorkloadCapture | null {
+  const text = input.trim().replace(/\s+/g,' ');
+  if (!text || text.length > 1500) return null;
+  const results: ProjectInput[] = [];
+  const teaching = testRequest.exec(text);
+  const personal = ownExams.exec(text);
+  if (teaching) {
+    const before = text.slice(Math.max(0, teaching.index - 12),teaching.index);
+    if (!/\b(?:don['’]t|do not|no longer)\s*$/i.test(before)) {
+      const after = text.slice(teaching.index+teaching[0].length);
+      // Only pick up grade names in the direct object of “tests for …”.
+      const names = /^(?:(?:(?:grade|class)\s+)?(?:second year|first year|[12](?:st|nd) year|9th|10th|11th|12th|xii|xi|ix|x|9|10|11|12)\b(?:\s*,\s*(?:and\s+)?|\s*(?:&|and)\s*|\s+)?)+/i.exec(after)?.[0] ?? '';
+      const ids = names.match(/\b(?:second year|first year|[12](?:st|nd) year|9th|10th|11th|12th|xii|xi|ix|x|9|10|11|12)\b/gi) ?? [];
+      const grades = [...new Set(ids.map(id=>gradeNames[id.toLowerCase()]))];
+      const continued = personal ? text.slice(0,personal.index) : text;
+      const secondTerm = /\b(?:second|2nd) term\b/i.test(continued);
+      if (grades.length) grades.forEach(grade=>results.push({kind:'project',title:grade+': draft '+(secondTerm?'second-term ':'')+'test',dueDate:'',nextStep:''}));
+    }
+  }
+  const teachingArea = personal ? text.slice(0,personal.index) : text;
+  if (results.length && /\b(?:make them prepare|help (?:them|my students) prepare|prepare (?:them|my students))\s+for\s+(?:the\s+)?board\b/i.test(teachingArea)) {
+    results.push({kind:'project',title:'Plan board prep for students',dueDate:'',nextStep:''});
+  }
+  if (personal) {
+    const before = text.slice(Math.max(0,personal.index-24),personal.index);
+    const after = text.slice(personal.index+personal[0].length);
+    if (!/\b(?:not|don['’]t have|finished|done with)\s*$/i.test(before) &&
+        !/^\s*(?:are|were)\s+(?:over|done|finished)\b/i.test(after)) {
+      const monthMatch = new RegExp('^\\s*(?:(?:are|will be|are scheduled)\\s+)?(?:in|this|next)\\s+('+months.join('|')+')\\b','i').exec(after);
+      const month = months.find(value=>value.toLowerCase()===monthMatch?.[1].toLowerCase());
+      if (results.length || month || /\b(?:prepare|study|revise)\b/i.test(after)) {
+        results.push({kind:'exam',title:month ? month+' exams' : 'My exams',dueDate:'',nextStep:''});
+      }
+    }
+  }
+  if (!results.length) return null;
+  return {items:results.slice(0,6), needsSubjects:results.some(item=>item.kind==='exam')};
+}

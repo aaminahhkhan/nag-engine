@@ -1,0 +1,95 @@
+import { useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { studyReminderDate, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
+import { requestNotificationPermissions } from '../lib/notifications';
+import { theme } from '../theme/theme';
+
+export function StudyAction({label, onPress, disabled = false}: {
+  label: string; onPress: () => void; disabled?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
+    style={[styles.action, disabled && styles.disabled]}><Text style={styles.link}>{label}</Text></Pressable>;
+}
+
+export default function StudySessionForm({session, today, deadline, saving, onSave, onCancel}: {
+  session?: StudySession; today: string; deadline: string; saving: boolean;
+  onSave: (fields: StudySessionFields) => Promise<boolean>; onCancel?: () => void;
+}) {
+  const [day, setDay] = useState(session?.day ?? today);
+  const [minutes, setMinutes] = useState(String(session?.minutes ?? 25));
+  const [topic, setTopic] = useState(session?.topic ?? '');
+  const [onAgenda, setOnAgenda] = useState(session?.onAgenda === true);
+  const [reminderOn, setReminderOn] = useState(!!session?.reminderTime);
+  const [time, setTime] = useState(session?.reminderTime ?? '');
+  const [error, setError] = useState('');
+  const [added, setAdded] = useState(false);
+  const pending = useRef(false);
+
+  async function save() {
+    if (saving || added || pending.current) return;
+    const cleanDay = day.trim();
+    const result = validateStudySession(cleanDay, minutes, today, deadline);
+    if ('error' in result) { setError(result.error); return; }
+    const reminderTime = reminderOn ? time.trim() : null;
+    if (reminderOn) {
+      const at = studyReminderDate(cleanDay, reminderTime ?? '');
+      if (!at) { setError('Enter a valid reminder time in 24-hour format, e.g. 18:30.'); return; }
+      if (at <= new Date()) { setError('Choose a reminder time in the future, or turn it off.'); return; }
+    }
+    pending.current = true;
+    try {
+      if (reminderOn && Platform.OS !== 'web') await requestNotificationPermissions().catch(() => false);
+      if (await onSave({ day:cleanDay, minutes:result.minutes, topic:topic.trim(), onAgenda, reminderTime })) {
+        setError('');
+        if (!session) { setTopic(''); setReminderOn(false); setTime(''); setAdded(true); }
+      }
+    } finally {
+      pending.current = false;
+    }
+  }
+
+  return <View style={styles.root}>
+    <Text style={styles.label}>{session ? 'Edit study session' : 'Choose a day and duration'}</Text>
+    <TextInput accessibilityLabel="Study day" placeholder="YYYY-MM-DD" value={day} onChangeText={value => { setDay(value); setAdded(false); }}
+      maxLength={10} editable={!saving} style={styles.input} />
+    <TextInput accessibilityLabel="Study minutes" value={minutes} onChangeText={value => { setMinutes(value); setAdded(false); }}
+      keyboardType="number-pad" maxLength={3} editable={!saving} style={styles.input} />
+    <TextInput accessibilityLabel="Study topic" value={topic} onChangeText={value => { setTopic(value); setAdded(false); }} placeholder="Topic (optional)"
+      maxLength={100} editable={!saving} style={styles.input} />
+    <Pressable accessibilityLabel="Show in Agenda" accessibilityRole="checkbox" aria-checked={onAgenda} accessibilityState={{checked:onAgenda}}
+      disabled={saving} onPress={() => { setOnAgenda(value => !value); setAdded(false); }} style={styles.action}>
+      <Text style={styles.link}>{onAgenda ? '✓' : '□'} Show in Agenda</Text>
+    </Pressable>
+    <Pressable accessibilityLabel="Set a reminder" accessibilityRole="checkbox" aria-checked={reminderOn}
+      accessibilityState={{checked:reminderOn}} disabled={saving} style={styles.action}
+      onPress={() => { setReminderOn(value => !value); setAdded(false); }}>
+      <Text style={styles.link}>{reminderOn ? '✓' : '□'} Set a reminder</Text>
+    </Pressable>
+    {reminderOn && <>
+      <Text style={styles.label}>Reminder time (24-hour, device time)</Text>
+      <TextInput accessibilityLabel="Study reminder time" value={time} placeholder="18:30" maxLength={5}
+        editable={!saving} onChangeText={setTime} style={styles.input} />
+      {Platform.OS === 'web' && <Text style={styles.note}>Browser preview saves the time but does not send phone alerts.</Text>}
+    </>}
+    {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+    <View style={styles.row}>
+      {added
+        ? <StudyAction label="Add another session" onPress={() => setAdded(false)} disabled={saving} />
+        : <StudyAction label={session ? 'Save study changes' : 'Add study session'} onPress={() => void save()} disabled={saving} />}
+      {!!onCancel && <StudyAction label="Cancel edit" onPress={onCancel} disabled={saving} />}
+    </View>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  root:{gap:6},
+  row:{flexDirection:'row',flexWrap:'wrap',columnGap:8},
+  action:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:6},
+  link:{color:theme.colors.primary,fontWeight:'700'},
+  disabled:{opacity:0.55},
+  label:{color:theme.colors.textPrimary,fontWeight:'700'},
+  error:{color:theme.colors.errorText},
+  note:{color:theme.colors.textSecondary},
+  input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,
+    backgroundColor:theme.colors.surface,color:theme.colors.textPrimary,paddingHorizontal:10},
+});

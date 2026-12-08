@@ -97,7 +97,7 @@ type DeveloperHomeProps = {
   onDevUnlockPrayers?: () => void;
   onTriggerShutdownTest?: () => void;
   onSeedThreeTasks?: () => void;
-  onAddScheduledTaskOffset?: (offsetMinutes: number, title: string) => Promise<boolean>;
+  onAddScheduledTaskOffset?: (offsetMinutes: number, title: string, durationMinutes?: number) => Promise<boolean>;
   onBurstPokeX?: (count: number) => void;
   onResetOnboarding?: () => Promise<boolean>;
   onSeedSamplePromises?: () => Promise<void>;
@@ -898,7 +898,7 @@ export default function DeveloperHome({
           break;
         case 'm45_task_due_beats':
           if (onAddScheduledTaskOffset) {
-            await onAddScheduledTaskOffset(0, 'gym');
+            await onAddScheduledTaskOffset(0, 'gym', 5);
           }
           break;
         case 'm45_quiet_hours_and_off':
@@ -1223,7 +1223,7 @@ export default function DeveloperHome({
             <Text style={styles.cardBadge}>M2 · M5 · M6</Text>
             <Text style={styles.sectionTitle}>Tasks, XP/Coins & Due Notifications</Text>
             <Text style={styles.body}>
-              Seed tasks or create time-offset tasks to immediately test Task-Due beats (T+0 / T+5m) and Overdue nags on Home.
+              Seed tasks or create time-offset tasks to immediately test task-start reminders and post-work check-ins and Overdue nags on Home.
             </Text>
             <View style={styles.buttonGrid}>
               {!!onSeedThreeTasks && (

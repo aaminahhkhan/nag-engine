@@ -5,9 +5,12 @@ import * as Crypto from 'expo-crypto';
 import {
   buildBeatSchedule,
   buildDefaultPrayerWindows,
+  catchUpDays,
   DevClock,
   formatDevClockBanner,
+  PokeBurst,
   type HomeTaskItem,
+  type StudyBlock,
   type Nag,
   type PrayerOccurrenceItem,
   type PromiseCheckType,
@@ -22,7 +25,7 @@ import {
 } from '@foundation/core';
 import { supabase } from './supabase';
 import { logEvent } from './events';
-import { cancelTaskReminders, syncAllTaskReminders } from './notifications';
+import { cancelTaskReminders, isAppForeground, syncAllTaskReminders } from './notifications';
 
 export type GenderOption = 'male' | 'female' | 'unset';
 
@@ -70,6 +73,7 @@ export type CreateTaskInput = {
   effort: number;
   important: boolean;
   scheduleTime: string;
+  durationMinutes?: number | null;
 };
 
 type OccurrenceRow = {
@@ -89,6 +93,7 @@ type TaskRow = {
   effort: number;
   important: boolean;
   schedule_time?: string | null;
+  duration_min?: number | null;
 };
 
 export function localDateForTimezone(timezone: string, now: Date = new Date()): string {
@@ -148,8 +153,10 @@ function toEngineState(profile: ProfileData | null, userState: UserStateData | n
 function toTaskContexts(items: HomeTaskItem[]): TaskContext[] {
   return items.map((item) => ({
     id: item.task_id,
+    occurrence_id: item.id,
     title: item.title,
     scheduled_time: item.schedule_time,
+    duration_min: item.duration_min,
     scheduled_at: item.scheduled_at,
     occurrence_date: item.occurrence_date,
     status: item.status,
@@ -161,6 +168,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [userState, setUserState] = useState<UserStateData | null>(null);
   const [occurrences, setOccurrences] = useState<HomeTaskItem[]>([]);
+  const [upcomingOccurrences, setUpcomingOccurrences] = useState<HomeTaskItem[]>([]);
   const [prayerOccurrences, setPrayerOccurrences] = useState<PrayerOccurrenceItem[]>([]);
   const [prayerDayLocked, setPrayerDayLocked] = useState(false);
   const [prayerLockedUntil, setPrayerLockedUntil] = useState<string | null>(null);
@@ -185,6 +193,12 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const activeRuleIdRef = useRef<string | null>(null);
   const refreshDataRef = useRef<((options?: { silent?: boolean }) => Promise<void>) | null>(null);
   const initialOpenLoggedRef = useRef(false);
+  const reminderRefreshVersion = useRef(0);
+  const reminderOwnerMounted = useRef(false);
+  useEffect(() => {
+    reminderOwnerMounted.current = true;
+    return () => { reminderOwnerMounted.current = false; };
+  }, []);
   const closedDaysCheckedDateRef = useRef<string | null>(null);
   const latestRef = useRef({
     profile: null as ProfileData | null,
@@ -249,6 +263,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           rule_id: nag.rule_id,
           line_id: nag.line_id ?? null,
           line_text: nag.beats[0]?.text ?? null,
+          ...(nag.reminder_key ? { task_id: nag.task_id, reminder_key: nag.reminder_key } : {}),
         },
         screen
       );
@@ -288,7 +303,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       const activeState = overrideState !== undefined ? overrideState : latestRef.current.userState;
       const screen = latestRef.current.screen;
 
-      if (activeOccurrences.length === 0) return;
+      // Don't record a reminder we won't be able to show.
+      if (!isAppForeground() || pendingBeatsCountRef.current > 0 || activeOccurrences.length === 0) return;
 
       const nag = controllerRef.current.evaluateDueTasks({
         now,
@@ -307,6 +323,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
   const refreshData = useCallback(
     async (options?: { silent?: boolean }) => {
+      const reminderVersion = ++reminderRefreshVersion.current;
       if (!supabase) {
         setError('Supabase client is not configured.');
         setLoading(false);
@@ -388,25 +405,25 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           return;
         }
 
-        const { data: occurrenceData, error: occurrenceError } = await supabase
-          .from('task_occurrences')
-          .select('id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at')
-          .eq('occurrence_date', occurrenceDate)
-          .order('scheduled_at', { ascending: true, nullsFirst: false });
-
-        if (occurrenceError) {
-          setError(occurrenceError.message);
-          return;
-        }
-
-        const occurrenceRows = (occurrenceData ?? []) as OccurrenceRow[];
-        const taskIds = [...new Set(occurrenceRows.map((row) => row.task_id))];
+        const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at';
+        const horizon = catchUpDays(occurrenceDate).at(-1) ?? occurrenceDate;
+        const [todayRows, futureRows] = await Promise.all([
+          supabase.from('task_occurrences').select(occurrenceSelect)
+            .eq('occurrence_date', occurrenceDate).order('scheduled_at',{ascending:true,nullsFirst:false}),
+          supabase.from('task_occurrences').select(occurrenceSelect)
+            .gt('occurrence_date', occurrenceDate).lte('occurrence_date',horizon).eq('status','pending')
+            .order('occurrence_date',{ascending:true}).order('scheduled_at',{ascending:true,nullsFirst:false}),
+        ]);
+        if (todayRows.error) {setError(todayRows.error.message);return;}
+        if (futureRows.error) setError('Upcoming tasks couldn’t load. Refresh Agenda to try again.');
+        const occurrenceRows = [...(todayRows.data ?? []), ...(futureRows.data ?? [])] as OccurrenceRow[];
+        const taskIds = [...new Set(occurrenceRows.map(row=>row.task_id))];
         let taskRows: TaskRow[] = [];
 
         if (taskIds.length > 0) {
           const { data: taskData, error: taskError } = await supabase
             .from('tasks')
-            .select('id, title, kind, effort, important, schedule_time')
+            .select('id, title, kind, effort, important, schedule_time, duration_min')
             .in('id', taskIds)
             .is('archived_at', null);
 
@@ -418,7 +435,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         }
 
         const tasksById = new Map(taskRows.map((task) => [task.id, task]));
-        const mergedOccurrences: HomeTaskItem[] = occurrenceRows.flatMap((occurrence) => {
+        const mergedRows: HomeTaskItem[] = occurrenceRows.flatMap((occurrence) => {
           const task = tasksById.get(occurrence.task_id);
           return task
             ? [
@@ -430,6 +447,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
                   effort: task.effort,
                   important: task.important,
                   schedule_time: task.schedule_time,
+                  duration_min: task.duration_min,
                   scheduled_at: occurrence.scheduled_at,
                   occurrence_date: occurrence.occurrence_date,
                   status: occurrence.status,
@@ -439,7 +457,10 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
               ]
             : [];
         });
+        const mergedOccurrences = mergedRows.filter(item=>item.occurrence_date===occurrenceDate);
+        const upcoming = mergedRows.filter(item=>item.occurrence_date>occurrenceDate&&item.kind==='one_off');
         setOccurrences(mergedOccurrences);
+        if (!futureRows.error) setUpcomingOccurrences(upcoming);
 
         // Load today's prayers via Aladhan Edge Function + ensure_prayer_occurrences(p_date)
         const loc = nextProfile.prayer_location;
@@ -652,12 +673,16 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
         // Sync native reminders (no-op on web)
         try {
-          await syncAllTaskReminders(
-            toTaskContexts(mergedOccurrences),
-            toEngineState(nextProfile, nextState)
+          if (!futureRows.error) await syncAllTaskReminders(
+            toTaskContexts([...mergedOccurrences,...upcoming]),
+            toEngineState(nextProfile, nextState),
+            new Date(),
+            () => reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current,
           );
         } catch (reminderError) {
-          setError(`Notification sync failed: ${formatError(reminderError)}`);
+          if (reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current) {
+            setError('Tasks are saved, but phone reminders could not be updated. Refresh to try again.');
+          }
         }
 
         // Run task_due check after load/task change
@@ -687,6 +712,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     const appSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
         runDueTaskCheck();
+        // Reconcile again after changes in OS Settings or work done on another device.
+        if (Platform.OS !== 'web') void refreshDataRef.current?.({silent: true});
       }
     });
 
@@ -745,27 +772,47 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     []
   );
 
-  const pokeX = useCallback(async () => {
-    setError(null);
-    try {
+  const pokeBurstRef = useRef<PokeBurst<Date> | null>(null);
+  useEffect(() => {
+    const burst = new PokeBurst<Date>((taps) => {
+      const latest = latestRef.current;
+      if (latest.screen !== currentScreen || !isAppForeground()) return;
       const now = getNow();
-      await logEvent('x_poked', { count: 1 }, latestRef.current.screen);
-
-      const nag = controllerRef.current.recordPoke({
+      const controller = controllerRef.current;
+      const nag = controller.recordPokeBurst({
+        taps,
         now,
-        screen: latestRef.current.screen,
-        state: toEngineState(latestRef.current.profile, latestRef.current.userState),
-        tasks: toTaskContexts(latestRef.current.occurrences),
+        screen: currentScreen,
+        state: toEngineState(latest.profile, latest.userState),
+        tasks: toTaskContexts(latest.occurrences),
       });
-      presentNag(nag, latestRef.current.screen);
-
-      if (controllerRef.current.shouldTriggerShutdown(now)) {
-        await applyServerShutdown('poke_spam');
+      presentNag(nag, currentScreen);
+      if (currentScreen !== 'room' && controller.shouldTriggerShutdown(now)) {
+        void applyServerShutdown('poke_spam').catch((err) => {
+          setError(formatError(err, 'Could not update X’s cooldown.'));
+        });
       }
+    });
+    pokeBurstRef.current = burst;
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') burst.cancel();
+    });
+    return () => {
+      appState.remove();
+      burst.cancel();
+      pokeBurstRef.current = null;
+    };
+  }, [applyServerShutdown, currentScreen, getNow, presentNag]);
+
+  const pokeX = useCallback(async () => {
+    const { screen } = latestRef.current;
+    pokeBurstRef.current?.add(getNow());
+    try {
+      await logEvent('x_poked', { count: 1 }, screen);
     } catch (err) {
-      setError(formatError(err, 'Failed to poke X.'));
+      setError(formatError(err, 'Failed to record the poke.'));
     }
-  }, [applyServerShutdown, presentNag]);
+  }, [getNow]);
 
   const toggleOccurrence = useCallback(
     async (occurrence: HomeTaskItem) => {
@@ -778,6 +825,22 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       if (controllerRef.current.isTaskLocked(occurrence.task_id, now)) {
         setError(`Marking "${occurrence.title}" is temporarily locked.`);
         return;
+      }
+
+      // A physical tap that happened moments before marking work is still a tap,
+      // but its delayed line must not show up in response to a task completion.
+      const taps = pokeBurstRef.current?.takePending() ?? [];
+      if (taps.length) {
+        const {screen, profile, userState, occurrences:active} = latestRef.current;
+        controllerRef.current.recordPokeBurst({
+          taps, now, screen, reply:false, state:toEngineState(profile,userState),tasks:toTaskContexts(active),
+        });
+      }
+      if (activeRuleIdRef.current?.startsWith('A1_poke_')) {
+        clearBeatTimers();
+        activeRuleIdRef.current=null;
+        setActiveRuleId(null);
+        setBubbles([]);
       }
 
       setBusy(true);
@@ -866,7 +929,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setBusy(false);
       }
     },
-    [applyServerShutdown, presentNag, refreshData]
+    [applyServerShutdown, clearBeatTimers, getNow, presentNag, refreshData]
   );
 
   const createTask = useCallback(
@@ -892,7 +955,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           p_effort: input.effort,
           p_important: input.important,
           p_schedule_time: input.scheduleTime.trim() || null,
-          p_duration_min: null,
+          p_duration_min: input.durationMinutes ?? null,
           p_recurrence: input.kind === 'routine' ? { days: [1, 2, 3, 4, 5, 6, 7] } : null,
           p_occurrence_date: input.kind === 'one_off' ? today : null,
         });
@@ -917,6 +980,79 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       }
     },
     [refreshData, timezone]
+  );
+
+  const moveTask = useCallback(async (task: HomeTaskItem, day: string, time: string, studyBlocks: StudyBlock[]) => {
+    if (!supabase) return 'Couldn’t connect. Nothing was moved.';
+    setBusy(true);
+    setError(null);
+    try {
+      const {data,error} = await supabase.rpc('move_one_off_task', {
+        p_occurrence_id: task.id, p_expected_at: task.scheduled_at ?? null,
+        p_expected_duration: task.duration_min ?? null, p_expected_day: task.occurrence_date,
+        p_target_day: day, p_time: time, p_study_blocks: studyBlocks,
+      });
+      if (error) return 'Couldn’t confirm the move. Refresh Agenda to check the saved time before trying again.';
+      const outcome = data?.outcome as string;
+      if ((outcome === 'moved' || outcome === 'unchanged') && typeof data?.scheduled_at === 'string' && data?.occurrence_date === day) {
+        const scheduledAt = data.scheduled_at as string;
+        const updated = {...task,scheduled_at:scheduledAt,schedule_time:time,occurrence_date:day};
+        const isToday = day === localDateForTimezone(timezone,getNow());
+        const without = (items: HomeTaskItem[]) => items.filter(item=>item.id!==task.id);
+        setOccurrences(current => isToday ? [...without(current),updated] : without(current));
+        setUpcomingOccurrences(current => isToday ? without(current) : [...without(current),updated]);
+        if (outcome === 'moved') {
+          void logEvent('task_rescheduled',{task_id:task.task_id,from:task.scheduled_at ?? null,to:scheduledAt,from_day:task.occurrence_date,to_day:day},latestRef.current.screen).catch(()=>{});
+        }
+        await refreshData({silent:true});
+        return null;
+      }
+      if (outcome === 'conflict') return 'That time overlaps another Agenda task. Pick another time.';
+      if (outcome === 'study_conflict') return 'That time overlaps a timed study session. Pick another time.';
+      if (outcome === 'time') return 'Pick a future time that leaves enough time to finish that day.';
+      if (outcome === 'day') return 'Choose a day in the next seven days, including today.';
+      if (outcome === 'duration') return 'Add an estimated duration in Edit first.';
+      if (outcome === 'closed') return 'That day is closed. Your old plan was kept.';
+      if (outcome === 'stale') return 'This task changed. Close this form, refresh Agenda, then try again.';
+      if (outcome === 'locked') return 'This task is temporarily locked. Try again when it unlocks.';
+      return 'This task can no longer be moved. Refresh Agenda.';
+    } catch {
+      return 'Couldn’t confirm the move. Refresh Agenda to check the saved time before trying again.';
+    } finally { setBusy(false); }
+  },[getNow,refreshData,timezone]);
+
+  const editTask = useCallback(
+    async (taskId: string, input: CreateTaskInput): Promise<boolean> => {
+      if (!supabase) return false;
+      const title = input.title.trim();
+      if (!title || !Number.isInteger(input.effort) || input.effort < 1 || input.effort > 5) {
+        setError('Enter a title and effort from 1 to 5.');
+        return false;
+      }
+      setBusy(true);
+      setError(null);
+      try {
+        const changes = {
+          title, effort: input.effort, important: input.important,
+          duration_min: input.durationMinutes ?? null,
+        };
+        const { data, error: updateError } = await supabase.from('tasks')
+          .update(changes).eq('id', taskId).is('archived_at', null).select('id').maybeSingle();
+        if (updateError) throw updateError;
+        if (!data) throw new Error('This task is no longer available.');
+        setOccurrences((existing) => existing.map((item) => item.task_id === taskId
+          ? { ...item, ...changes } : item));
+        void logEvent('task_edited', { task_id: taskId }, latestRef.current.screen).catch(() => {});
+        await refreshData({ silent: true });
+        return true;
+      } catch (err) {
+        setError(formatError(err, 'Failed to save task changes.'));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshData]
   );
 
   const deleteTask = useCallback(
@@ -1405,7 +1541,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   }, [createTask]);
 
   const addScheduledTaskOffset = useCallback(
-    async (offsetMinutes: number, title: string) => {
+    async (offsetMinutes: number, title: string, durationMinutes?: number) => {
       const target = new Date(Date.now() + offsetMinutes * 60_000);
       const parts = new Intl.DateTimeFormat('en-GB', {
         timeZone: timezone,
@@ -1422,6 +1558,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         effort: 2,
         important: true,
         scheduleTime: `${safeHour}:${mm}`,
+        durationMinutes,
       });
     },
     [createTask, timezone]
@@ -1570,11 +1707,15 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     dismissBubbles,
     refreshData,
     pokeX,
+    endRoomPokeVisit: () => controllerRef.current.endRoomPokeVisit(getNow()),
     toggleOccurrence,
     togglePrayer,
     simulateEarlyPrayer,
     devUnlockPrayers,
     createTask,
+    editTask,
+    moveTask,
+    upcomingOccurrences,
     deleteTask,
     createPromise,
     recordPromiseResult,

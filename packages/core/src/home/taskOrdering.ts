@@ -6,6 +6,7 @@ export interface HomeTaskItem {
   effort: number;
   important: boolean;
   schedule_time?: string | null;
+  duration_min?: number | null;
   scheduled_at?: string | null;
   occurrence_date: string;
   status: 'pending' | 'done' | 'skipped';

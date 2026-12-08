@@ -1,8 +1,9 @@
+import { getTaskReminderTimes } from '../notifications/taskTiming';
 import { DEFAULT_RULES_CONFIG } from '../rules/config';
-import { isQuietHours, RulesEngine } from '../rules/engine';
+import { isQuietHours, RulesEngine, type EvaluateParams } from '../rules/engine';
 import { idleDetector } from '../rules/detectors/idleDetector';
 import { prayerDetector } from '../rules/detectors/prayerDetector';
-import { taskDueDetector } from '../rules/detectors/taskDueDetector';
+import { taskDueDetector, taskReminderKey } from '../rules/detectors/taskDueDetector';
 import { taskOverdueDetector } from '../rules/detectors/taskOverdueDetector';
 import { computeTeaseScore, idleTeasingDetector } from '../rules/detectors/teasingDetectors';
 import { FIRST_THREE_RULES } from '../rules/rules';
@@ -15,6 +16,7 @@ export interface RuleHistoryEntry {
   line_id?: string;
   line?: string;
   task_id?: string;
+  reminder_key?: string;
   prayer?: string;
 }
 
@@ -40,6 +42,7 @@ export function buildRuleHistoryFromEvents(events: Event[]): RuleHistoryEntry[] 
             ? ev.payload.line
             : undefined,
       task_id: typeof ev.payload?.task_id === 'string' ? ev.payload.task_id : undefined,
+      reminder_key: typeof ev.payload?.reminder_key === 'string' ? ev.payload.reminder_key : undefined,
       prayer: typeof ev.payload?.prayer === 'string' ? ev.payload.prayer : undefined,
     });
   }
@@ -114,11 +117,11 @@ export class XSessionController {
   private engine: RulesEngine;
   private config: RulesConfig;
   private events: Event[] = [];
+  private roomPokeBoundary: number | undefined;
   private ruleHistory: RuleHistoryEntry[] = [];
   private lockedTasks = new Map<string, Date>();
   private cooldownUntil: Date | null = null;
   private lastCooldownEndedAt: Date | null = null;
-  private firedDueBeatsByTask = new Map<string, Set<'beat1' | 'beat2_3'>>();
 
   constructor(options?: {
     config?: Partial<RulesConfig>;
@@ -217,10 +220,10 @@ export class XSessionController {
 
     if (mergedRuleHistory.length > 0) {
       const seen = new Set(
-        this.ruleHistory.map((h) => `${h.rule_id}:${h.fired_at.getTime()}`)
+        this.ruleHistory.map((h) => `${h.rule_id}:${h.reminder_key ?? h.fired_at.getTime()}`)
       );
       for (const h of mergedRuleHistory) {
-        const key = `${h.rule_id}:${h.fired_at.getTime()}`;
+        const key = `${h.rule_id}:${h.reminder_key ?? h.fired_at.getTime()}`;
         if (!seen.has(key)) {
           this.ruleHistory.push(h);
           seen.add(key);
@@ -273,8 +276,12 @@ export class XSessionController {
       delivery: 'bubble',
       beats: [{ text: line, delay_ms: 0 }],
     };
-    this.recordNagHistory(nag, now, []);
+    this.recordNagHistory(nag, now);
     return nag;
+  }
+
+  private evaluateAction(params: EvaluateParams, allowPokeReply = false): Nag | null {
+    return this.engine.evaluate({...params,context:{...params.context,allow_poke_reply:allowPokeReply}});
   }
 
   public recordTaskCreatedOrDeleted(params: {
@@ -294,7 +301,7 @@ export class XSessionController {
       occurred_at: now.toISOString(),
     });
 
-    const nag = this.engine.evaluate({
+    const nag = this.evaluateAction({
       events: this.events,
       state,
       now,
@@ -307,7 +314,7 @@ export class XSessionController {
     });
 
     if (nag) {
-      this.recordNagHistory(nag, now, tasks);
+      this.recordNagHistory(nag, now);
     }
 
     const scoreInfo = computeTeaseScore(this.events, now, this.config, { tasks });
@@ -332,7 +339,7 @@ export class XSessionController {
       occurred_at: now.toISOString(),
     });
 
-    const nag = this.engine.evaluate({
+    const nag = this.evaluateAction({
       events: this.events,
       state,
       now,
@@ -345,7 +352,7 @@ export class XSessionController {
     });
 
     if (nag) {
-      this.recordNagHistory(nag, now, tasks);
+      this.recordNagHistory(nag, now);
     }
 
     return nag;
@@ -374,7 +381,7 @@ export class XSessionController {
       occurred_at: now.toISOString(),
     });
 
-    const nag = this.engine.evaluate({
+    const nag = this.evaluateAction({
       events: this.events,
       state: { ...state, streak_current: streakCurrent },
       now,
@@ -386,7 +393,7 @@ export class XSessionController {
     });
 
     if (nag) {
-      this.recordNagHistory(nag, now, tasks);
+      this.recordNagHistory(nag, now);
     }
 
     return nag;
@@ -398,28 +405,51 @@ export class XSessionController {
     state: UserState;
     tasks: TaskContext[];
   }): Nag | null {
-    const { now, screen, state, tasks } = params;
-    this.events.push({
-      type: 'x_poked',
-      payload: { count: 1 },
-      screen,
-      occurred_at: now.toISOString(),
-    });
+    return this.recordPokeBurst({ ...params, taps: [params.now] });
+  }
 
-    const nag = this.engine.evaluate({
+  public endRoomPokeVisit(now: Date): void {
+    this.roomPokeBoundary = now.getTime();
+  }
+
+  public recordPokeBurst(params: {
+    taps: Date[];
+    reply?: boolean;
+    now: Date;
+    screen: string;
+    state: UserState;
+    tasks: TaskContext[];
+  }): Nag | null {
+    const { taps, now, screen, state, tasks } = params;
+    if (!taps.length) return null;
+    for (const tap of taps) {
+      this.events.push({
+        type: 'x_poked',
+        payload: { count: 1 },
+        screen,
+        occurred_at: tap.toISOString(),
+      });
+    }
+
+    // The room owns its authored conversation and its own boundaries. Keep
+    // tap events, but don't also issue generic poke dialogue from Home here.
+    if (screen === 'room' || params.reply === false) return null;
+
+    const nag = this.evaluateAction({
       events: this.events,
       state,
       now,
       context: {
         current_screen: screen,
+        room_poke_boundary: this.roomPokeBoundary,
         tasks,
         last_cooldown_ended_at: this.lastCooldownEndedAt,
         rule_history: this.ruleHistory,
       },
-    });
+    },true);
 
     if (nag) {
-      this.recordNagHistory(nag, now, tasks);
+      this.recordNagHistory(nag, now);
     }
 
     return nag;
@@ -442,7 +472,7 @@ export class XSessionController {
       occurred_at: now.toISOString(),
     });
 
-    const nag = this.engine.evaluate({
+    const nag = this.evaluateAction({
       events: this.events,
       state,
       now,
@@ -455,7 +485,7 @@ export class XSessionController {
     });
 
     if (nag) {
-      this.recordNagHistory(nag, now, tasks);
+      this.recordNagHistory(nag, now);
     }
 
     return nag;
@@ -478,7 +508,7 @@ export class XSessionController {
       occurred_at: now.toISOString(),
     });
 
-    const nag = this.engine.evaluate({
+    const nag = this.evaluateAction({
       events: this.events,
       state,
       now,
@@ -491,7 +521,7 @@ export class XSessionController {
     });
 
     if (nag) {
-      this.recordNagHistory(nag, now, tasks);
+      this.recordNagHistory(nag, now);
     }
 
     return nag;
@@ -532,7 +562,7 @@ export class XSessionController {
       occurred_at: now.toISOString(),
     });
 
-    const nag = this.engine.evaluate({
+    const nag = this.evaluateAction({
       events: this.events,
       state,
       now,
@@ -545,7 +575,7 @@ export class XSessionController {
     });
 
     if (nag) {
-      this.recordNagHistory(nag, now, tasks);
+      this.recordNagHistory(nag, now);
     }
 
     return nag;
@@ -575,7 +605,7 @@ export class XSessionController {
       occurred_at: now.toISOString(),
     });
 
-    const nag = this.engine.evaluate({
+    const nag = this.evaluateAction({
       events: this.events,
       state,
       now,
@@ -589,7 +619,7 @@ export class XSessionController {
 
     let requiresUnmark = false;
     if (nag) {
-      this.recordNagHistory(nag, now, tasks);
+      this.recordNagHistory(nag, now);
       if (nag.rule_id === 'D1_toggle_loop_lock') {
         this.lockedTasks.set(taskId, new Date(now.getTime() + TOGGLE_LOCK_DURATION_MS));
         // 6-flip lock must end with the task UNMARKED and locked.
@@ -631,7 +661,7 @@ export class XSessionController {
   }): Nag | null {
     const { now, screen, state, tasks, prayers } = params;
 
-    const nag = this.engine.evaluate({
+    const nag = this.evaluateAction({
       events: this.events,
       state,
       now,
@@ -665,7 +695,7 @@ export class XSessionController {
           prayer: passed?.prayer,
         });
       } else {
-        this.recordNagHistory(nag, now, tasks);
+        this.recordNagHistory(nag, now);
       }
     }
 
@@ -684,43 +714,24 @@ export class XSessionController {
     hasPendingBeats?: boolean;
   }): TaskDueDebugStatus[] {
     const { now, screen, state, tasks, activeNagRuleId = null, hasPendingBeats = false } = params;
-    const graceMs = this.config.task_due.grace_period_s * 1000;
     const atTimeRule = FIRST_THREE_RULES.find((r) => r.id === 'B1_task_due_at_time');
     const unmarkedRule = FIRST_THREE_RULES.find((r) => r.id === 'B1_task_due_unmarked');
     const todayStr = now.toISOString().slice(0, 10);
 
-    const checkCooldownOrCap = (ruleId: string, cooldownSec: number, dailyCap: number): string | null => {
-      const matching = this.ruleHistory
-        .filter((h) => h.rule_id === ruleId)
-        .sort((a, b) => b.fired_at.getTime() - a.fired_at.getTime());
-
-      if (matching.length > 0 && cooldownSec > 0) {
-        const elapsed = (now.getTime() - matching[0].fired_at.getTime()) / 1000;
-        if (elapsed < cooldownSec) {
-          const remaining = Math.ceil(cooldownSec - elapsed);
-          return `cooldown (${remaining}s left)`;
-        }
-      }
-
-      if (dailyCap > 0) {
-        const todayCount = this.ruleHistory.filter(
-          (h) => h.rule_id === ruleId && h.fired_at.toISOString().slice(0, 10) === todayStr
-        ).length;
-        if (todayCount >= dailyCap) {
-          return `daily cap (${todayCount}/${dailyCap})`;
-        }
-      }
-      return null;
-    };
-
-    const scheduledTasks = tasks.filter((t) => Boolean(t.scheduled_at));
-    return scheduledTasks.map((task) => {
-      const scheduledDate = new Date(task.scheduled_at!);
-      const graceDate = new Date(scheduledDate.getTime() + graceMs);
-      const firedSet = this.firedDueBeatsByTask.get(task.id);
+    return tasks.flatMap((task) => {
+      if (!task.scheduled_at) return [];
+      const timing = getTaskReminderTimes(task.scheduled_at, task.duration_min, this.config.task_due.grace_period_s);
+      if (!timing) return [];
+      const scheduledDate = new Date(timing.startsAt);
+      const reminderKey = taskReminderKey(task, timing.startsAt);
+      const alreadyFired = (ruleId?: string) => this.ruleHistory.some(
+        (h) => h.rule_id === ruleId && h.reminder_key === reminderKey,
+      );
+      const startFired = alreadyFired(atTimeRule?.id);
+      const checkInFired = alreadyFired(unmarkedRule?.id);
       const firedBeats: string[] = [];
-      if (firedSet?.has('beat1')) firedBeats.push('Beat 1 (at_time)');
-      if (firedSet?.has('beat2_3')) firedBeats.push('Beats 2 & 3 (T+5m)');
+      if (startFired) firedBeats.push('Beat 1 (at_time)');
+      if (checkInFired) firedBeats.push('Check-in after work block');
 
       const status = task.status ?? 'pending';
       let nextBeatLabel = 'None';
@@ -732,19 +743,21 @@ export class XSessionController {
       } else if (status === 'skipped') {
         suppressedReason = 'task skipped';
       } else {
-        const elapsedMs = now.getTime() - scheduledDate.getTime();
-        const targetRule = elapsedMs >= graceMs ? unmarkedRule : atTimeRule;
+        const currentMs = now.getTime();
+        const elapsedMs = currentMs - timing.startsAt;
+        const atStart = elapsedMs >= 0 && elapsedMs < timing.windowMs;
+        const atCheckIn = timing.checkInAt !== null && currentMs >= timing.checkInAt
+          && currentMs < timing.checkInAt + timing.windowMs;
+        const targetRule = atCheckIn ? unmarkedRule : atStart ? atTimeRule : undefined;
 
-        if (elapsedMs < 0) {
-          nextBeatLabel = 'Beat 1 (at_time)';
+        if (elapsedMs < 0 || (atStart && !startFired)) {
+          nextBeatLabel = 'Start reminder';
           nextBeatAt = scheduledDate.toISOString();
-          suppressedReason = 'not due yet';
-        } else if (elapsedMs < graceMs) {
-          nextBeatLabel = firedSet?.has('beat1') ? 'Beats 2 & 3 (T+5m)' : 'Beat 1 (at_time)';
-          nextBeatAt = firedSet?.has('beat1') ? graceDate.toISOString() : scheduledDate.toISOString();
-        } else {
-          nextBeatLabel = firedSet?.has('beat2_3') ? 'None (all beats fired)' : 'Beats 2 & 3 (T+5m)';
-          nextBeatAt = firedSet?.has('beat2_3') ? null : graceDate.toISOString();
+          if (elapsedMs < 0) suppressedReason = 'not due yet';
+        } else if (timing.checkInAt !== null && currentMs < timing.checkInAt + timing.windowMs
+          && !checkInFired) {
+          nextBeatLabel = 'Check-in after work block';
+          nextBeatAt = new Date(timing.checkInAt).toISOString();
         }
 
         if (state.nags_enabled === false) {
@@ -761,13 +774,12 @@ export class XSessionController {
         ) {
           suppressedReason = `another nag active (${activeNagRuleId})`;
         } else if (elapsedMs >= 0 && targetRule) {
-          const capOrCooldown = checkCooldownOrCap(
-            targetRule.id,
-            targetRule.cooldown_s,
-            targetRule.daily_cap
-          );
-          if (capOrCooldown) {
-            suppressedReason = capOrCooldown;
+          const count = this.ruleHistory.filter(
+            (h) => h.rule_id === targetRule.id && h.fired_at.toISOString().slice(0, 10) === todayStr,
+          ).length;
+          if (alreadyFired(targetRule.id)) suppressedReason = 'already shown for this reminder';
+          else if (targetRule.daily_cap > 0 && count >= targetRule.daily_cap) {
+            suppressedReason = `daily cap (${count}/${targetRule.daily_cap})`;
           }
         }
       }
@@ -786,31 +798,14 @@ export class XSessionController {
     });
   }
 
-  private recordNagHistory(nag: Nag, now: Date, tasks: TaskContext[]) {
-    // Track which scheduled task's due beats fired for the #/dev debug panel
-    if (nag.rule_id === 'B1_task_due_at_time' || nag.rule_id === 'B1_task_due_unmarked') {
-      const dueSignals = taskDueDetector(this.events, { trust: 20, level: 1 }, now, this.config, { tasks });
-      const targetPhase = nag.rule_id === 'B1_task_due_unmarked' ? 'unmarked_grace_passed' : 'at_time';
-      const matched = dueSignals.find((s) => s.data?.phase === targetPhase);
-      const taskId = matched?.data?.task_id as string | undefined;
-      if (taskId) {
-        const set = this.firedDueBeatsByTask.get(taskId) ?? new Set<'beat1' | 'beat2_3'>();
-        set.add(nag.rule_id === 'B1_task_due_unmarked' ? 'beat2_3' : 'beat1');
-        this.firedDueBeatsByTask.set(taskId, set);
-      }
-    }
-
-    if (nag.beats.length === 0) {
-      this.ruleHistory.push({ rule_id: nag.rule_id, fired_at: now, line_id: nag.line_id });
-      return;
-    }
-    for (const beat of nag.beats) {
-      this.ruleHistory.push({
-        rule_id: nag.rule_id,
-        fired_at: now,
-        line_id: nag.line_id,
-        line: beat.text,
-      });
-    }
+  private recordNagHistory(nag: Nag, now: Date) {
+    this.ruleHistory.push({
+      rule_id: nag.rule_id,
+      fired_at: now,
+      line_id: nag.line_id,
+      line: nag.beats[0]?.text,
+      task_id: nag.task_id,
+      reminder_key: nag.reminder_key,
+    });
   }
 }

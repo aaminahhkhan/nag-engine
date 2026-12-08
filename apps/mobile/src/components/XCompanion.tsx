@@ -10,6 +10,9 @@ type XCompanionProps = {
   avatarSource?: ImageSourcePropType;
 };
 
+const portrait = require('../../assets/room-props/x-attic-idle.png');
+const portraitScale = (theme.layout.xAvatarSize - 4) / 44;
+
 /**
  * Bottom-left X companion icon with stacked message bubbles right above it.
  */
@@ -51,9 +54,11 @@ export default function XCompanion({
         style={({ pressed }) => [styles.avatarButton, pressed && styles.avatarPressed]}
       >
         {avatarSource ? (
-          <Image source={avatarSource} style={styles.avatarImage} resizeMode="cover" />
+          <Image source={avatarSource} accessible={false} style={styles.avatarImage} resizeMode="cover" />
         ) : (
-          <Text style={styles.avatarLabel}>X</Text>
+          <View style={styles.portraitWindow} pointerEvents="none" aria-hidden>
+            <Image source={portrait} accessible={false} style={styles.portrait} resizeMode="stretch" testID="x-avatar-portrait"/>
+          </View>
         )}
       </Pressable>
     </View>
@@ -111,10 +116,8 @@ const styles = StyleSheet.create({
     height: theme.layout.xAvatarSize - 4,
     borderRadius: theme.radii.pill,
   },
-  avatarLabel: {
-    color: theme.colors.xAvatarText,
-    fontSize: theme.typography.size.xl,
-    fontWeight: theme.typography.weight.bold,
-    letterSpacing: 1,
-  },
+  portraitWindow:{width:theme.layout.xAvatarSize-4,height:theme.layout.xAvatarSize-4,
+    overflow:'hidden',borderRadius:theme.radii.pill,backgroundColor:'#283b34'},
+  portrait:{position:'absolute',width:80*portraitScale,height:112*portraitScale,
+    left:-21*portraitScale,top:3},
 });

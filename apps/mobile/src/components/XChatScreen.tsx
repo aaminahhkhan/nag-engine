@@ -1,0 +1,382 @@
+import { useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, type CatchUpAvailability, type CatchUpMove, captureWorkload, chooseFreeTimeTask, formatProjectDate, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ProjectInput } from '@foundation/core';
+import type { CreateTaskInput } from '../lib/useLifeQuestData';
+import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
+import DayCheckIn from './DayCheckIn';
+import StudyCatchUpReview from './StudyCatchUpReview';
+import { theme } from '../theme/theme';
+
+type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[] };
+type TaskDraft = { title: string; durationMinutes: number | null };
+type ChatProps = {
+  tasks: HomeTaskItem[];
+  restPreference:number;
+  upcomingTasks: HomeTaskItem[];
+  onPreviewMove: (draft:ChatTaskMoveDraft,onResult:(notice:string|null)=>void) => void;
+  projects: ProjectCard[];
+  memories: MemoryEntry[];
+  onMemory: () => void;
+  onDraftMemory: (draft:MemoryDraft) => void;
+  memoryReady: boolean;
+  projectsReady: boolean;
+  today: string;
+  now: Date;
+  busy: boolean;
+  taskError: string | null;
+  onHome: () => void;
+  onAgenda: () => void;
+  onCreate: (input: CreateTaskInput) => Promise<boolean>;
+  onCaptureCards: (items: ProjectInput[]) => Promise<number | null>;
+  onCards: () => void;
+  onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[]) => Promise<'saved'|'changed'|'error'>;
+};
+
+export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, today, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState('');
+  const [catchUpOpen, setCatchUpOpen] = useState(false);
+  const [moveChoices,setMoveChoices] = useState<ChatTaskMoveDraft[]>([]);
+  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number} | null>(null);
+  const recentCheckInSuggestions = useRef<{day:string; ids:Set<string>}>({day:today,ids:new Set()});
+  if (recentCheckInSuggestions.current.day !== today) recentCheckInSuggestions.current = {day:today,ids:new Set()};
+  const [freeUntil, setFreeUntil] = useState<number | null>(null);
+  const [restOfferUntil,setRestOfferUntil] = useState<number|null>(null);
+  const [draft, setDraft] = useState<TaskDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [workload, setWorkload] = useState<WorkloadRow[] | null>(null);
+  const [workloadError, setWorkloadError] = useState('');
+  const [showCardsLink,setShowCardsLink] = useState(false);
+  const [showError, setShowError] = useState(false);
+  const sendLock = useRef(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
+  const openMove = (move: ChatTaskMoveDraft) => {
+    setMoveChoices([]);
+    onPreviewMove(move,notice=>say(notice ?? 'Kept the old time. Nothing moved.'));
+  };
+  const suggestWork = (until: number,skipPreference=false) => {
+    setRestOfferUntil(null);
+    const current = new Date();
+    if (until <= current.getTime()) {
+      say('That window has passed. How much time do you have now?');
+      return;
+    }
+    const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + Math.ceil((until - current.getTime()) / 60_000) * 60_000),
+      {reserveFirstMinutes:skipPreference?0:restPreference});
+    if(choice.reservedRestMinutes) setRestOfferUntil(until);
+    if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
+    else if (choice.kind === 'task') say((choice.reservedRestMinutes?`After ${choice.reservedRestMinutes} minutes for rest, `:'')+`“${choice.task.title}” fits. About ${choice.task.duration_min} minutes. I haven’t moved anything.`);
+    else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
+    else if (choice.kind === 'next_commitment') say('Nothing fits around your scheduled tasks. You can leave that time free.');
+    else say('Nothing on today’s list fits. No need to fill the gap.');
+  };
+
+  const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
+    if (freeUntil === null) return;
+    setFreeUntil(null);
+    if (preference === 'work') suggestWork(freeUntil);
+    else if (preference === 'rest') say('Take the break. I haven’t moved anything or set a reminder.');
+    else say('Left it open. No task or reminder added.');
+  };
+
+  const submit = (message: string) => {
+    const trimmed = message.trim();
+    if (!trimmed || saving) return;
+    setInput('');
+    setRestOfferUntil(null);
+    setMoveChoices([]);
+    setFreeUntil(null);
+    setCheckIn(null);
+    const intent = interpretPlannerMessage(trimmed);
+    setMessages(previous=>[...previous,{from:'you',text:intent.kind==='draft_memory'?'Review a memory':trimmed}]);
+    if (catchUpOpen && (intent.kind === 'draft' || intent.kind === 'clarify')) { say('Finish or close the catch-up review first. Nothing has moved.'); return; }
+    if (workload?.some(row=>row.kind==='exam')) {
+      const subjects = /^(?:my subjects are\s+|subjects\s*:\s*)(.{2,180})$/i.exec(trimmed)?.[1]?.trim();
+      if (subjects) {
+        setWorkload(current=>current?.map(row=>row.kind==='exam'?{...row,nextStep:subjects}:row) ?? null);
+        say('I put those subjects in the exam draft. Leave the date blank if you don’t know it yet.');
+        return;
+      }
+    }
+    const capture = intent.kind === 'clarify' || intent.kind === 'draft' ? captureWorkload(trimmed) : null;
+    if (capture && (intent.kind==='clarify' || capture.items.length>1)) {
+      if (workload || draft) { say('There’s a review open. Save or discard it before starting another.'); return; }
+      setWorkloadError('');
+      setWorkload(capture.items.map((item,index)=>({...item,id:String(index),selected:true})));
+      say(capture.needsSubjects
+        ? (capture.items.some(item=>item.kind==='project') ? 'I separated the teaching work from your own exams. ' : '')
+          + 'What subjects are you studying, and do you know any exact dates? Check the draft cards below. Nothing is saved yet.'
+        : 'I pulled out the teaching work into draft cards. Check what’s still left to do. Nothing is saved yet.');
+      return;
+    }
+    if (intent.kind === 'draft_memory') {
+      if (workload || draft || catchUpOpen) {say('Finish or close the open review first. Nothing was saved.');return;}
+      if (!memoryReady) {say('I can’t open your saved memories right now. Nothing was saved.');return;}
+      say('Here’s your note to review. It won’t be saved until you confirm.');
+      onDraftMemory(intent.draft);
+    } else if (intent.kind === 'move_task') {
+      if (workload || draft || catchUpOpen) {say('Finish or close the open review first. Nothing moved.');return;}
+      if (busy) {say('Agenda is saving another change. Try again in a moment.');return;}
+      const matches=matchMovableTasks([...tasks,...upcomingTasks],intent.request,today);
+      if (!matches.length) say('I couldn’t find an unfinished one-off task with that exact name in Today or Coming up. Check the name in Agenda. Nothing moved.');
+      else if (matches.length===1) {
+        say('Check the day and time before saving. I haven’t moved it.');
+        openMove(matches[0]);
+      } else {
+        setMoveChoices(matches);
+        say('More than one task has that name. Pick the one you mean. Nothing has moved.');
+      }
+    } else if (intent.kind === 'study_catch_up') {
+      if (!projectsReady) say('I can’t read your study plans right now.');
+      else if (workload || draft) say('Save or discard the review you’ve already opened first.');
+      else if (!countMissedStudy(projects,today)) say('There aren’t any past, unfinished study sessions on your cards. I haven’t moved anything.');
+      else {
+        setCatchUpOpen(true);
+        say('Let’s move only what fits. How much time can you spare over the next few days? I’ll show you the moves before saving anything.');
+      }
+    } else if (intent.kind === 'day_check_in') {
+      setCheckIn({stage:intent.stage, at:Date.now()});
+      say(intent.stage === 'tentative' ? 'Let’s keep your plan until you know.' :
+        intent.stage === 'home' ? 'You’re home. Want to leave room to rest first?' : 'How long to get home, and how much time do you want to rest?');
+    } else if (intent.kind === 'draft') {
+      if (draft) {
+        say('There’s already one draft below. Save or discard it, then send the next one.');
+        return;
+      }
+      setShowError(false);
+      setDraft(intent);
+      say('I drafted a task for today. Check it before I put it on your list.');
+    } else if (intent.kind === 'free_time') {
+      const until = Date.now() + intent.minutes * 60_000;
+      if (intent.preference === 'rest') {
+        say('Take the break. I haven’t moved anything or set a reminder.');
+      } else if (intent.preference === 'work') {
+        suggestWork(until);
+      } else {
+        setFreeUntil(until);
+        say('Want to rest, see one thing you could do, or leave the time open?');
+      }
+    } else if (intent.kind === 'recall_memory') {
+      if (!memoryReady) {say('I can’t open your saved memories right now.');return;}
+      const notes = selectMemory(memories, intent.scope, today);
+      say(notes.length ? 'From your saved notes: ' + notes.map(item => item.text).join(' · ')
+        : 'No current notes are enabled for chat in that selection.',notes.length ? notes : undefined);
+    } else if (intent.kind === 'file_clue') {
+      if (!projectsReady) say('I can’t read your saved cards right now.');
+      else {
+        const clean = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+        const results = projects.filter(card => clean(card.title) === clean(intent.project));
+        if (results.length > 1) say('More than one card has that name. Open the card you mean to see its file clue.');
+        else if (!results.length) say('Use the exact name shown on the project card.');
+        else if (!results[0].fileEvidence) say('There’s no file clue saved for that card. That doesn’t tell me whether the work is done.');
+        else {
+          const file = results[0].fileEvidence;
+          say(file.source==='folder'
+            ? 'You found “'+file.name+'” in a folder you chose. That check only looked at the filename, not whether the work is finished.'
+            : 'You saved “'+file.name+'” as a clue. I haven’t checked the file itself. Is it ready, or still a draft?');
+        }
+      }
+    } else if (intent.kind === 'study_next') {
+      if (!projectsReady) say('I can’t read your study plans right now.');
+      else {
+        const { next, missed } = nextStudyForChat(projects, today);
+        const primary = next ? 'Next up: ' + (next.session.topic ? next.session.topic + ' for ' : '') + next.title
+          + ' · ' + next.session.minutes + ' min · ' + (next.session.day === today ? 'today.' : formatProjectDate(next.session.day) + '.')
+          : 'No upcoming study sessions are planned.';
+        const followup = missed ? ' ' + missed + (missed === 1 ? ' older session was missed' : ' older sessions were missed') +
+          '. You can move them if they still matter.' : '';
+        say(primary + followup);
+      }
+    } else if (intent.kind === 'study_progress') {
+      if (!projectsReady) say('I can’t read your study plans right now.');
+      else {
+        const plans = studyProgressForChat(projects, today);
+        say(plans.length
+          ? 'This week:\n' + plans.map(plan => plan.title+': '+plan.done+' min studied, '+plan.planned+' min planned.').join('\n')
+          : 'There’s no weekly study plan saved on this device yet.');
+      }
+    } else if (intent.kind === 'next_deadline') {
+      const card = projectsReady ? nextDatedProject(projects, today, intent.examOnly) : null;
+      if (!projectsReady) say('I can’t read your saved cards right now.');
+      else if (!card) say(`No upcoming ${intent.examOnly ? 'exam' : 'deadline'} is saved in your cards on this device.`);
+      else say(`“${card.title}” is on ${formatProjectDate(card.dueDate)}.${card.nextStep ? ' Next: ' + card.nextStep : ''}`);
+    } else if (intent.kind === 'rest') {
+      say('Take a break. I’m not moving anything on your list.');
+    } else {
+      say('I didn’t catch what you wanted me to save. Name the next thing you want on your list, or tell me which part to plan first. Try “Add: Review NCST for 15 minutes” or “What can I do in 25 minutes?” I haven’t saved anything.');
+    }
+  };
+
+  async function saveWorkload() {
+    if (sendLock.current || !workload || !projectsReady) return;
+    const rows: ProjectInput[] = [];
+    for (const row of workload.filter(item=>item.selected)) {
+      const parsed = validateProject(row);
+      if ('error' in parsed) {setWorkloadError(parsed.error);return;}
+      rows.push(parsed.value);
+    }
+    if (!rows.length) return;
+    sendLock.current = true;
+    setSaving(true);
+    setWorkloadError('');
+    try {
+      const count = await onCaptureCards(rows);
+      if (count === null) {setWorkloadError('Could not save the cards. The draft is still here.');return;}
+      setWorkload(null);
+      setShowCardsLink(true);
+      say(count ? 'Saved '+count+(count===1?' draft card':' draft cards')+'. No tasks or reminders were scheduled.'
+        : 'Those cards are already on this device, so I didn’t add duplicates.');
+    } finally {setSaving(false);sendLock.current=false;}
+  }
+
+  const saveDraft = async () => {
+    if (sendLock.current || !draft?.title.trim() || busy) return;
+    sendLock.current = true;
+    setSaving(true);
+    setShowError(false);
+    try {
+      const title = draft.title.trim();
+      const ok = await onCreate({ title, kind: 'one_off', effort: 2, important: false, scheduleTime: '', durationMinutes: draft.durationMinutes });
+      if (ok) {
+        setDraft(null);
+        say(`Added “${title}” to today’s Agenda. No reminder set.`);
+      } else {
+        setShowError(true);
+      }
+    } finally {
+      sendLock.current = false;
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" style={styles.link} onPress={onHome}><Text style={styles.linkText}>Home</Text></Pressable>
+        <Text accessibilityRole="header" style={styles.heading}>Chat with X</Text>
+        <Pressable accessibilityRole="button" style={styles.link} onPress={onAgenda}><Text style={styles.linkText}>Agenda</Text></Pressable>
+      </View>
+      <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
+        keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+        <Pressable accessibilityRole="button" style={styles.link} onPress={onMemory}>
+          <Text style={styles.linkText}>X’s memory</Text>
+        </Pressable>
+        <Text style={styles.intro}>Ask what fits your free time, what to study next, or ask X to draft a task. X won’t change your Agenda without you.</Text>
+        {!messages.length && <View style={styles.examples}>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('I have 25 minutes free')}>
+            <Text style={styles.linkText}>I have 25 minutes free</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('Leaving uni now')}>
+            <Text style={styles.linkText}>Leaving uni now</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('Help me catch up on study')}>
+            <Text style={styles.linkText}>Catch up on study</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={() => setInput('Add: ')}>
+            <Text style={styles.linkText}>Draft a task</Text>
+          </Pressable>
+        </View>}
+        {messages.map((message, index) => (
+          <View key={index} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
+            <Text style={[styles.by, message.from === 'x' && styles.xText]}>{message.from === 'you' ? 'You' : 'X'}</Text>
+            <Text selectable style={[styles.copy, message.from === 'x' && styles.xText]}>{message.recall?.some(saved=>!memories.some(now=>now.id===saved.id && now.useInChat &&
+              now.text===saved.text && now.updatedAt===saved.updatedAt &&
+              (now.kind!=='temporary' || (!!now.expiresOn && now.expiresOn>=today))))
+                ? 'This reply used a note that is no longer available to chat.' : message.text}</Text>
+          </View>
+        ))}
+        {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
+          <Pressable key={move.task.id} accessibilityRole="button" style={styles.link} onPress={()=>openMove(move)}>
+            <Text style={styles.linkText}>{move.task.title} · {formatProjectDate(move.task.occurrence_date)} · {move.task.schedule_time?.slice(0,5) || 'No time set'}</Text>
+          </Pressable>
+        ))}</View>}
+        {restOfferUntil!==null && !!restPreference && <Pressable accessibilityRole="button" style={styles.link}
+          onPress={()=>suggestWork(restOfferUntil,true)}><Text style={styles.linkText}>Skip rest this time</Text></Pressable>}
+        {freeUntil !== null && <View style={styles.examples}>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('rest')}>
+            <Text style={styles.linkText}>Rest</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('work')}>
+            <Text style={styles.linkText}>Suggest a task</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('leave')}>
+            <Text style={styles.linkText}>Leave it open</Text>
+          </Pressable>
+        </View>}
+        {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference}
+          tasks={tasks} excluded={recentCheckInSuggestions.current.ids}
+          onLeaving={() => submit('Leaving now')}
+          onClose={() => {setCheckIn(null); say('Kept your plan as it is.');}}
+          onResult={(text, id) => {
+            if (id) recentCheckInSuggestions.current.ids.add(id);
+            setCheckIn(null); say(text);
+          }} />}
+        {catchUpOpen && <StudyCatchUpReview today={today} cards={projects}
+          onClose={() => {setCatchUpOpen(false);say('Kept your original study plan.');}}
+          onSave={async (availability,moves) => {
+            const result=await onSaveCatchUp(availability,moves);
+            if(result==='saved'){setCatchUpOpen(false);say(moves.length===1?'Moved one study session. Your other plans stayed put.':'Moved '+moves.length+' study sessions. Your other plans stayed put.');}
+            return result;
+          }} />}
+        {workload && <WorkloadReview rows={workload} saving={saving} error={workloadError || (!projectsReady?'Opening your cards…':'')}
+          onChange={(id,update)=>setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null)}
+          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);say('Discarded the review. Nothing was saved.');}}/>}
+        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={styles.link} onPress={onCards}>
+          <Text style={styles.linkText}>Open project cards</Text>
+        </Pressable>}
+        {draft && <View style={styles.draft}>
+          <Text style={styles.heading}>Task draft</Text>
+          <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
+            editable={!saving} onChangeText={(title) => setDraft({ ...draft, title })} style={styles.input} />
+          <Text style={styles.intro}>Today · {draft.durationMinutes ? `${draft.durationMinutes} min · ` : ''}No reminder</Text>
+          {showError && <Text accessibilityLiveRegion="polite" style={styles.error}>{taskError || 'Could not save. Your draft is still here.'}</Text>}
+          <View style={styles.examples}>
+            <Pressable accessibilityRole="button" disabled={saving || busy || !draft.title.trim()}
+              style={styles.primary} onPress={() => void saveDraft()}>
+              <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Add to Agenda'}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={saving} style={styles.link}
+              onPress={() => { setDraft(null); setShowError(false); say('Draft discarded. Nothing added.'); }}>
+              <Text style={styles.linkText}>Discard draft</Text>
+            </Pressable>
+          </View>
+        </View>}
+      </ScrollView>
+      <View style={styles.composer}>
+        <TextInput accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
+          placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
+          value={input} onChangeText={setInput} maxLength={1500} returnKeyType="send"
+          onSubmitEditing={() => submit(input)} />
+        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving}
+          style={styles.primary} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 8 },
+  heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
+  feed: { flex: 1 },
+  feedContent: { padding: 14, gap: 12 },
+  intro: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 21 },
+  examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  link: { paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
+  linkText: { color: theme.colors.primary, fontWeight: '600' },
+  by: { color: theme.colors.textSecondary, fontSize: 12, fontWeight: '700' },
+  copy: { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 22 },
+  message: { maxWidth: '88%', padding: 12, borderRadius: 14, gap: 3 },
+  you: { alignSelf: 'flex-end', backgroundColor: theme.colors.surfaceMuted, borderWidth: 1, borderColor: theme.colors.border },
+  xText: { color: theme.colors.xBubbleText },
+  x: { alignSelf: 'flex-start', backgroundColor: theme.colors.xBubbleBg, borderWidth: 1, borderColor: theme.colors.xBubbleBorder },
+  draft: { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
+  flex: { flex: 1, minWidth: 0 },
+  composer: { flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
+  primary: { minHeight: 44, backgroundColor: theme.colors.primary, borderRadius: 9, paddingHorizontal: 12, justifyContent: 'center' },
+  primaryText: { color: '#fff', fontWeight: '700' },
+  error: { color: theme.colors.errorText },
+});

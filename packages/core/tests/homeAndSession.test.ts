@@ -192,13 +192,14 @@ describe('XSessionController', () => {
     expect(controller.isTaskLocked('task-gym', new Date(lockTime + TOGGLE_LOCK_DURATION_MS + 1))).toBe(false);
   });
 
-  it('fires task_due beat 1 at scheduled time and beats 1-3 after 5-min grace without repeating on 30s ticks', () => {
+  it('fires a start reminder and one check-in without repeating on 30s ticks', () => {
     const controller = new XSessionController({ randomFn: () => 0 });
     const tasks = [
       {
         id: 'task-study',
         title: 'study',
         scheduled_at: '2026-11-23T10:02:00Z',
+        duration_min: 30,
         status: 'pending' as const,
       },
     ];
@@ -223,7 +224,7 @@ describe('XSessionController', () => {
     expect(atTimeNag?.rule_id).toBe('B1_task_due_at_time');
     expect(atTimeNag?.beats).toHaveLength(1);
 
-    // Next 30s tick -> on cooldown, no duplicate nag
+    // Next 30s tick -> same scheduled occurrence, no duplicate nag
     expect(
       controller.evaluateDueTasks({
         now: new Date('2026-11-23T10:02:35Z'),
@@ -233,20 +234,73 @@ describe('XSessionController', () => {
       })
     ).toBeNull();
 
-    // 5 minutes later -> unmarked grace passed -> beat 2 at 0ms, beat 3 at 4000ms (no repeat of beat 1)
+    // At planned end + 5 minutes, X can check in once.
     const graceNag = controller.evaluateDueTasks({
-      now: new Date('2026-11-23T10:07:05Z'),
+      now: new Date('2026-11-23T10:37:05Z'),
       screen: 'home',
       state: baseState,
       tasks,
     });
     expect(graceNag?.rule_id).toBe('B1_task_due_unmarked');
-    expect(graceNag?.beats).toHaveLength(2);
-    expect(graceNag?.beats[0].text).toBe('i guess you’re slacking off.');
-    expect(graceNag?.beats[1].text).toBe('if you’re done with study, mark it.');
+    expect(graceNag?.beats).toHaveLength(1);
+    expect(graceNag?.beats[0].text).toBe('Still working on study, or is it done?');
 
     const schedule = buildBeatSchedule(graceNag!);
-    expect(schedule.map((b) => b.showAtOffsetMs)).toEqual([0, 4000]);
+    expect(schedule.map((b) => b.showAtOffsetMs)).toEqual([0]);
+  });
+
+  const simultaneous = [
+    { id: 'a', title: 'Write exam', occurrence_id: 'a-23', scheduled_at: '2026-11-23T10:02:00Z', duration_min: 15 },
+    { id: 'b', title: 'Read notes', occurrence_id: 'b-23', scheduled_at: '2026-11-23T10:02:00Z', duration_min: 15 },
+  ];
+  function due(controller: XSessionController, time: string,
+    tasks: Parameters<XSessionController['evaluateDueTasks']>[0]['tasks'] = simultaneous) {
+    return controller.evaluateDueTasks({ now: new Date(time), state: baseState, screen: 'home', tasks });
+  }
+
+  it('gives both overlapping tasks a start and check-in, once each', () => {
+    const controller = new XSessionController({ randomFn: () => 0 });
+    expect(due(controller, '2026-11-23T10:02:05Z')).toMatchObject({ task_id: 'a', rule_id: 'B1_task_due_at_time' });
+    expect(due(controller, '2026-11-23T10:02:35Z')).toMatchObject({ task_id: 'b', rule_id: 'B1_task_due_at_time' });
+    expect(due(controller, '2026-11-23T10:03:05Z')).toBeNull();
+    expect(due(controller, '2026-11-23T10:22:05Z')).toMatchObject({ task_id: 'a', rule_id: 'B1_task_due_unmarked' });
+    expect(due(controller, '2026-11-23T10:22:35Z')).toMatchObject({ task_id: 'b', rule_id: 'B1_task_due_unmarked' });
+    expect(due(controller, '2026-11-23T10:23:05Z')).toBeNull();
+  });
+
+  it('does not repeat the first reminder after reopening inside its time window', () => {
+    const fired = due(new XSessionController(), '2026-11-23T10:02:05Z')!;
+    const reopened = new XSessionController();
+    reopened.hydrateFromServer({
+      now: new Date('2026-11-23T10:02:20Z'),
+      events: [{ type: 'nag_shown', occurred_at: '2026-11-23T10:02:05Z',
+        payload: { rule_id: fired.rule_id, task_id: fired.task_id, reminder_key: fired.reminder_key },
+      }],
+    });
+    expect(due(reopened, '2026-11-23T10:02:20Z')?.task_id).toBe('b');
+    expect(due(reopened, '2026-11-23T10:02:35Z')).toBeNull();
+  });
+
+  it('does not let yesterday’s completion hide the next occurrence of a recurring task', () => {
+    const controller = new XSessionController();
+    const today = [{ ...simultaneous[0], occurrence_id: 'a-24', scheduled_at: '2026-11-24T10:02:00Z' }];
+    controller.hydrateFromServer({
+      now: new Date('2026-11-24T10:01:00Z'),
+      events: [{ type: 'task_completed', occurred_at: '2026-11-23T10:03:00Z',
+        payload: { task_id: 'a', occurrence_id: 'a-23' },
+      }],
+    });
+    expect(due(controller, '2026-11-24T10:02:05Z', today)?.task_id).toBe('a');
+  });
+
+  it('treats a moved reminder as new but does not remind for completed or removed tasks', () => {
+    const controller = new XSessionController();
+    expect(due(controller, '2026-11-23T10:02:05Z', [simultaneous[0]])?.task_id).toBe('a');
+    const moved = { ...simultaneous[0], scheduled_at: '2026-11-23T10:06:00Z' };
+    expect(due(controller, '2026-11-23T10:04:00Z', [moved])).toBeNull();
+    expect(due(controller, '2026-11-23T10:06:05Z', [{ ...moved, status: 'done' }])).toBeNull();
+    expect(due(controller, '2026-11-23T10:06:05Z', [])).toBeNull();
+    expect(due(controller, '2026-11-23T10:06:05Z', [moved])?.task_id).toBe('a');
   });
 
   it('requests unmark when 6-flip lock triggers on a done state and leaves task unmarked + locked', () => {
@@ -292,6 +346,7 @@ describe('XSessionController', () => {
         title: 'study',
         scheduled_time: '10:02',
         scheduled_at: '2026-11-23T10:02:00Z',
+        duration_min: 30,
         status: 'pending' as const,
       },
       {
@@ -320,8 +375,8 @@ describe('XSessionController', () => {
 
     expect(statuses).toHaveLength(2);
     expect(statuses[0].firedBeats).toEqual(['Beat 1 (at_time)']);
-    expect(statuses[0].nextBeatLabel).toBe('Beats 2 & 3 (T+5m)');
-    expect(statuses[0].suppressedReason).toMatch(/cooldown/);
+    expect(statuses[0].nextBeatLabel).toBe('Check-in after work block');
+    expect(statuses[0].suppressedReason).toBe('already shown for this reminder');
     expect(statuses[1].suppressedReason).toBe('task done');
   });
 });

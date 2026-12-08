@@ -39,6 +39,12 @@ type HomeScreenProps = {
   onToggleTask: (task: HomeTaskItem) => void;
   onTogglePrayer: (item: PrayerOccurrenceItem) => void;
   onOpenAgenda: () => void;
+  onOpenChat: () => void;
+  onOpenCards: () => void;
+  onOpenGift: () => void;
+  onOpenShop: () => void;
+  onOpenRoom: () => void;
+  onOpenAchievements: () => void;
   onOpenPromises: () => void;
   onOpenAddTask: () => void;
   onOpenSettings: () => void;
@@ -48,11 +54,12 @@ type HomeScreenProps = {
 };
 
 const RIGHT_MENU_ITEMS = [
+  { id: 'chat', label: 'Chat with X', icon: '✎', active: true },
   { id: 'agenda', label: 'Agenda', icon: '☰', active: true },
   { id: 'promises', label: 'Promises', icon: '◈', active: true },
-  { id: 'daily_gift', label: 'Daily gift', icon: '✦', active: false },
-  { id: 'shop', label: 'Shop', icon: '◇', active: false },
-  { id: 'x_room', label: "X's room", icon: '▣', active: false },
+  { id: 'daily_gift', label: 'Daily gift', icon: '✦', active: true },
+  { id: 'shop', label: 'Shop', icon: '◇', active: true },
+  { id: 'x_room', label: "X's room", icon: '▣', active: true },
 ] as const;
 
 const BOTTOM_PLACEHOLDERS = [
@@ -97,6 +104,12 @@ export default function HomeScreen({
   onToggleTask,
   onTogglePrayer,
   onOpenAgenda,
+  onOpenChat,
+  onOpenCards,
+  onOpenGift,
+  onOpenShop,
+  onOpenRoom,
+  onOpenAchievements,
   onOpenPromises,
   onOpenAddTask,
   onOpenSettings,
@@ -222,7 +235,7 @@ export default function HomeScreen({
                   return (
                     <Pressable
                       key={task.id}
-                      accessibilityRole="checkbox"
+                      accessibilityRole="checkbox" aria-checked={isDone}
                       accessibilityState={{ checked: isDone, disabled: busy || task.status === 'skipped' }}
                       disabled={busy || task.status === 'skipped'}
                       onPress={() => onToggleTask(task)}
@@ -294,7 +307,9 @@ export default function HomeScreen({
                   ? onOpenAgenda
                   : item.id === 'promises'
                     ? onOpenPromises
-                    : undefined
+                    : item.id === 'chat' ? onOpenChat
+                      : item.id === 'daily_gift' ? onOpenGift
+                      : item.id === 'shop' ? onOpenShop : onOpenRoom
               }
               style={({ pressed }) => [
                 styles.railItem,
@@ -326,7 +341,13 @@ export default function HomeScreen({
       {/* Bottom Row: Achievements, Cards, Help (placeholders) + Large Add-task button */}
       <View style={styles.bottomBar}>
         <View style={styles.bottomPlaceholders}>
-          {BOTTOM_PLACEHOLDERS.map((item) => (
+          {BOTTOM_PLACEHOLDERS.map((item) => item.id === 'cards' || item.id === 'achievements' ? (
+            <Pressable key={item.id} accessibilityLabel={item.label} accessibilityRole="button"
+              onPress={item.id === 'cards' ? onOpenCards : onOpenAchievements} style={styles.bottomItem}>
+              <Text style={styles.bottomIcon}>{item.icon}</Text>
+              <Text style={styles.bottomLabel}>{item.label}</Text>
+            </Pressable>
+          ) : (
             <View
               key={item.id}
               accessibilityLabel={`${item.label} (placeholder)`}

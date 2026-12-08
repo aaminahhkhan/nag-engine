@@ -1,0 +1,164 @@
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Crypto from 'expo-crypto';
+import { formatProjectDate, sortProjectCards, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
+import type { useProjectCards } from '../lib/useProjectCards';
+import { theme } from '../theme/theme';
+import WeeklyStudyPlan from './WeeklyStudyPlan';
+import ProjectEvidence from './ProjectEvidence';
+
+const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
+
+function Action({ label, onPress, primary, disabled }: {
+  label: string; onPress: () => void; primary?: boolean; disabled?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
+    style={[styles.action, primary && styles.primary, disabled && styles.disabled]}>
+    <Text style={primary ? styles.primaryText : styles.actionText}>{label}</Text>
+  </Pressable>;
+}
+
+export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void;
+}) {
+  const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
+  const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(null);
+  const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
+  const [validation, setValidation] = useState('');
+  const updateForm = (field: Partial<ProjectInput>) => setEditing(current => current
+    ? { ...current, form: { ...current.form, ...field } } : current);
+
+  async function saveCard() {
+    if (!editing) return;
+    const result = validateProject(editing.form);
+    if ('error' in result) { setValidation(result.error); return; }
+    const current = cards.find(card => card.id === editing.id);
+    const sessions = current?.studyPlan?.sessions ?? [];
+    if (result.value.kind !== 'exam' && sessions.length) {
+      setValidation('This card has study history. Keep it as an exam card to keep that history visible.');
+      return;
+    }
+    if (result.value.dueDate && sessions.some(session => !session.complete && session.day > result.value.dueDate)) {
+      setValidation('Move study sessions that fall after the new exam date first.');
+      return;
+    }
+    const id = editing.id ?? Crypto.randomUUID();
+    const ok = await write(existing => editing.id
+      ? existing.map(card => card.id === id ? { ...card, ...result.value } : card)
+      : [...existing, { ...result.value, id, progress: [] }]);
+    if (ok) { setEditing(null); setValidation(''); }
+  }
+
+  async function saveProgress() {
+    if (!progress || !progress.note.trim()) return;
+    const entry = { id: Crypto.randomUUID(), date: today, note: progress.note.trim() };
+    if (await write(existing => existing.map(card => card.id === progress.id
+      ? { ...card, progress: [entry, ...card.progress] } : card))) setProgress(null);
+  }
+
+  return <View style={styles.root}>
+    <View style={styles.header}>
+      <Action label="Home" onPress={onHome} disabled={saving} />
+      <Text style={styles.heading} accessibilityRole="header">Project cards</Text>
+      <Action label="New card" onPress={() => { setEditing({ id: null, form: { ...blank } }); setProgress(null); setValidation(''); }} disabled={!ready || saving} />
+    </View>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.muted}>Keep your deadlines, next steps, and progress in one place. Cards are saved on this device for this account. Study reminders are optional.</Text>
+      <Action label="Open Agenda" onPress={onAgenda} disabled={saving} />
+      {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
+      {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+      {!ready && <Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
+      {!ready && !!error && <Action label="Try again" onPress={retryLoad} />}
+      {editing && <View style={styles.card}>
+        <Text style={styles.heading}>{editing.id ? 'Edit card' : 'New card'}</Text>
+        <Text style={styles.label}>Card type: {editing.form.kind === 'exam' ? 'Exam' : 'Project'}</Text>
+        <View style={styles.row}>
+          <Action label="Exam" onPress={() => updateForm({ kind: 'exam' })} primary={editing.form.kind === 'exam'} />
+          <Action label="Project" onPress={() => updateForm({ kind: 'project' })} primary={editing.form.kind === 'project'} />
+        </View>
+        <Text style={styles.label}>Name</Text>
+        <TextInput accessibilityLabel="Card name" value={editing.form.title} onChangeText={title => updateForm({title})}
+          placeholder="e.g. NCST exam" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={100} editable={!saving} />
+        <Text style={styles.label}>Deadline (optional)</Text>
+        <TextInput accessibilityLabel="Deadline" value={editing.form.dueDate} onChangeText={dueDate => updateForm({dueDate})}
+          placeholder="YYYY-MM-DD" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={10} editable={!saving} />
+        <Text style={styles.label}>Next step (optional)</Text>
+        <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep => updateForm({nextStep})}
+          placeholder="e.g. Practice recursion questions" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving} />
+        {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
+        <View style={styles.row}>
+          <Action label={saving ? 'Saving…' : 'Save card'} primary disabled={saving} onPress={() => void saveCard()} />
+          <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null); setValidation(''); }} />
+        </View>
+      </View>}
+      {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
+      {ready && !cards.length && !editing && <Text style={styles.muted}>No cards yet. Add an exam or ongoing project when you’re ready.</Text>}
+      {sortProjectCards(cards).map((card: ProjectCard) => <View key={card.id} style={styles.card}>
+        <Text style={styles.label}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
+        <Text style={styles.heading} accessibilityRole="header">{card.title}</Text>
+        <Text style={styles.copy}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
+        <Text style={styles.copy}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
+        <View style={styles.row}>
+          <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => {
+            setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep}});
+            setProgress(null); setValidation('');
+          }} />
+          <Action label="Log progress" disabled={saving} onPress={() => { setProgress({ id: card.id, note: '' }); setEditing(null); }} />
+          <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving} onPress={() => {
+            if (!card.completed && card.studyPlan?.sessions.some(session => !session.complete && session.onAgenda)) {
+              setValidation('Finish or remove the linked study sessions before closing this card.');
+              return;
+            }
+            setValidation('');
+            void write(existing => existing.map(item => item.id === card.id ? { ...item, completed: !item.completed } : item));
+          }} />
+        </View>
+        {progress?.id === card.id && <View style={styles.field}>
+          <TextInput accessibilityLabel="Progress note" value={progress.note} onChangeText={note => setProgress({...progress,note})}
+            placeholder="What moved forward? What got in the way?" placeholderTextColor={theme.colors.textMuted}
+            style={[styles.input, styles.multiline]} maxLength={400} editable={!saving} multiline />
+          <View style={styles.row}>
+            <Action label="Save progress" primary disabled={!progress.note.trim() || saving} onPress={() => void saveProgress()} />
+            <Action label="Cancel note" disabled={saving} onPress={() => setProgress(null)} />
+          </View>
+        </View>}
+        {card.kind === 'exam' && !card.completed && <WeeklyStudyPlan plan={card.studyPlan}
+          deadline={card.dueDate} today={today} saving={saving}
+          onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
+          onSave={change => write(existing => existing.map(item => item.id === card.id
+            ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
+        <ProjectEvidence saved={card.fileEvidence} title={card.title} disabled={saving}
+          onChange={fileEvidence => write(existing => existing.map(item => item.id === card.id ? { ...item, fileEvidence } : item))} />
+        {card.progress.length > 0 && <Text style={styles.label}>Progress history</Text>}
+        {card.progress.map(entry => <View key={entry.id} style={styles.entry}>
+          <Text style={styles.muted}>{formatProjectDate(entry.date)}</Text>
+          <Text style={styles.copy}>{entry.note}</Text>
+        </View>)}
+      </View>)}
+    </ScrollView>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
+  header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:10,paddingTop:8},
+  content:{padding:14,gap:12},
+  card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
+    borderRadius:14,padding:14,gap:7},
+  heading:{fontSize:18,fontWeight:'700',color:theme.colors.textPrimary},
+  muted:{fontSize:14,color:theme.colors.textSecondary,lineHeight:20},
+  copy:{fontSize:15,color:theme.colors.textPrimary,lineHeight:22},
+  label:{fontSize:13,fontWeight:'700',color:theme.colors.textSecondary},
+  input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,
+    backgroundColor:theme.colors.surface,color:theme.colors.textPrimary,paddingHorizontal:10},
+  multiline:{minHeight:74,paddingTop:8},
+  row:{flexDirection:'row',flexWrap:'wrap',gap:5},
+  field:{gap:6},
+  action:{minHeight:44,justifyContent:'center',paddingHorizontal:9,borderRadius:8},
+  actionText:{color:theme.colors.primary,fontWeight:'700'},
+  primary:{backgroundColor:theme.colors.primary},
+  primaryText:{color:'#fff',fontWeight:'700'},
+  disabled:{opacity:0.55},
+  error:{color:theme.colors.errorText},
+  entry:{borderLeftWidth:2,borderLeftColor:theme.colors.border,paddingLeft:8},
+});

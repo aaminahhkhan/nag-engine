@@ -290,13 +290,13 @@ export const MANUAL_SCENARIOS: ManualScenarioDefinition[] = [
   {
     id: 'T-M45-05',
     milestone: 'M4-M5',
-    title: 'Scheduled Task Due Beats (T+0 & T+5m)',
-    situation: 'Scheduled task "gym" set to current time',
+    title: 'Scheduled Task Start and Post-Work Check-In',
+    situation: 'Scheduled five-minute task "gym" set to current time',
     minutes: 3,
     setupAction: 'm45_task_due_beats',
-    instruction: 'Go to Home and verify T+0 prompt naming "gym". Advance Dev Clock +1 hour (or wait for T+5m) and return to Home.',
+    instruction: 'Go to Home and check the start prompt for "gym". Advance Dev Clock +6 minutes and verify no follow-up. At +10 minutes, check for one follow-up.',
     expected: () =>
-      'X names "gym" directly (G13): Beat 1 asks if gym is done; past grace, Beat 2 + Beat 3 staggered bubble fires.',
+      'X names "gym" in the start reminder and only checks in once after the work block and grace period.',
   },
   {
     id: 'T-M45-06',

@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { activeStudyBlocks, matchMovableTasks, interpretPlannerMessage, type HomeTaskItem, type ProjectCard } from '../src';
+
+describe('study time protected during a task move', () => {
+  it('preserves timed future study and a session still in progress; ignores untimed or completed work', () => {
+    const card: ProjectCard = {
+      id:'exam',title:'NCST',dueDate:'2026-12-18',kind:'exam',nextStep:'',progress:[],
+      studyPlan:{targetMinutes:90,sessions:[
+        {id:'active',day:'2026-12-08',minutes:15,topic:'A',complete:false,reminderTime:'15:55'},
+        {id:'next',day:'2026-12-08',minutes:20,topic:'B',complete:false,reminderTime:'17:00'},
+        {id:'old',day:'2026-12-08',minutes:15,topic:'C',complete:false,reminderTime:'13:00'},
+        {id:'done',day:'2026-12-08',minutes:15,topic:'D',complete:true,reminderTime:'18:00'},
+        {id:'untimed',day:'2026-12-08',minutes:15,topic:'E',complete:false},
+      ]},
+    };
+    const next = activeStudyBlocks([card],new Date('2026-12-08T16:00'));
+    expect(next).toEqual([
+      {starts_at:new Date('2026-12-08T15:55').toISOString(),ends_at:new Date('2026-12-08T16:10').toISOString()},
+      {starts_at:new Date('2026-12-08T17:00').toISOString(),ends_at:new Date('2026-12-08T17:20').toISOString()},
+    ]);
+    expect(activeStudyBlocks([{...card,completed:true}],new Date('2026-12-08T16:00'))).toEqual([]);
+  });
+});
+
+describe('chat task move review', () => {
+  const today='2026-12-08';
+  const task=(id:string, patch:Partial<HomeTaskItem>={}): HomeTaskItem=>({
+    id,task_id:id,title:'Draft Grade 10 test',kind:'one_off',status:'pending',effort:2,
+    important:true,occurrence_date:today,xp_awarded:0,coins_awarded:0,...patch,
+  });
+  it('opens a draft with day and time, not a save instruction',()=>{
+    const intent=interpretPlannerMessage('Please move “Draft Grade 10 test” to tomorrow at 17:30.');
+    expect(intent).toEqual({kind:'move_task',request:{title:'Draft Grade 10 test',day:'tomorrow',time:'17:30'}});
+    if (intent.kind==='move_task') expect(matchMovableTasks([task('one')],intent.request,today))
+      .toEqual([{task:task('one'),initialDay:'2026-12-09',initialTime:'17:30'}]);
+  });
+  it('does not guess a partial title or choose between duplicate matches',()=>{
+    expect(matchMovableTasks([task('one')],{title:'Grade 10 test'},today)).toEqual([]);
+    const choices=matchMovableTasks([task('one'),task('two',{occurrence_date:'2026-12-10'}),
+      task('routine',{kind:'routine'}),task('done',{status:'done'}),task('past',{occurrence_date:'2026-12-07'})],
+      {title:' draft   grade 10 Test '},today);
+    expect(choices.map(choice=>choice.task.id)).toEqual(['one','two']);
+  });
+  it('keeps study catch-up distinct and does not parse negated or unrelated messages',()=>{
+    expect(interpretPlannerMessage('Reschedule my missed study sessions')).toEqual({kind:'study_catch_up'});
+    expect(interpretPlannerMessage('Do not move Draft Grade 10 test')).toEqual({kind:'clarify'});
+    expect(interpretPlannerMessage('move seats to make room')).toEqual({kind:'move_task',request:{title:'seats to make room'}});
+  });
+});

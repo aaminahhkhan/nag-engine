@@ -38,6 +38,7 @@ export interface UserState {
 
 export interface TaskContext {
   id: string;
+  occurrence_id?: string;
   title: string;
   scheduled_time?: string | null; // e.g. "14:00" or ISO
   scheduled_at?: string | Date | null;
@@ -58,6 +59,8 @@ export interface PrayerContext {
 
 export interface EngineContext {
   current_screen?: string;
+  allow_poke_reply?: boolean;
+  room_poke_boundary?: number;
   tasks?: TaskContext[];
   prayers?: PrayerContext[];
   random_roll?: number;
@@ -68,6 +71,7 @@ export interface EngineContext {
     line_id?: string;
     line?: string;
     task_id?: string;
+    reminder_key?: string;
     prayer?: string;
   }>;
 }
@@ -148,6 +152,8 @@ export interface Nag {
   delivery: DeliveryMethod;
   rule_id: string;
   line_id?: string;
+  task_id?: string;
+  reminder_key?: string;
 }
 
 export interface Rule {
