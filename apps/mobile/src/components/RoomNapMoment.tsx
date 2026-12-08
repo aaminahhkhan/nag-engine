@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomPoseLayout } from './roomPoseLayout';
 
-const sleepingX = require('../../assets/room-moments/rug-nap.png');
+const sleepingX = require('../../assets/room-moments/nap-back.webp');
+const sittingX = require('../../assets/room-moments/nap-sit-up.webp');
 const awakeX = require('../../assets/room-props/x-attic-idle.png');
 type Phase = 'asleep' | 'stirring' | 'awake';
 type Reply = 'comfy' | 'nothing';
@@ -55,14 +56,15 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
     : 'Oh. How long have you been there? I meant to close my eyes for one second.';
 
   return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">
+    {phase !== 'awake' && <View pointerEvents="none" style={styles.groundShadow}/>}
     {phase === 'awake' ? <Animated.Image source={awakeX} style={[styles.awake,
       !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.62,1]}),
         transform:[{translateY:rise.interpolate({inputRange:[0,1],outputRange:[12,0]})}]}]}
-      resizeMode="contain" accessible accessibilityLabel="X is awake and standing on the rug"/>
+      resizeMode="stretch" accessible accessibilityLabel="X is awake and standing on the rug"/>
       : <Pressable style={styles.figure} accessibilityRole="button"
-        accessibilityLabel={phase === 'asleep' ? 'X is asleep on his back. Wake X gently' : 'X is stirring'}
+        accessibilityLabel={phase === 'asleep' ? 'X is asleep on his back. Wake X gently' : 'X is sitting up on the rug'}
         disabled={phase !== 'asleep'} onPress={nudge}>
-        <Image source={sleepingX} style={styles.sprite} resizeMode="contain" accessible={false} />
+        <Image source={phase === 'asleep' ? sleepingX : sittingX} style={styles.sprite} resizeMode="contain" accessible={false} />
       </Pressable>}
     {phase === 'asleep' && !reduceMotion && <Animated.Text accessible={false} aria-hidden
       style={[styles.breath,{opacity:breath}]}>z</Animated.Text>}
@@ -88,9 +90,11 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
 const styles=StyleSheet.create({
   layer:{position:'absolute',top:0,right:0,bottom:0,left:0,zIndex:4},
   figure:{position:'absolute',...roomPoseLayout.nap},
-  sprite:{width:'100%',height:'100%'},
-  awake:{position:'absolute',...roomPoseLayout.rug},
-  breath:{position:'absolute',left:'57%',bottom:'34%',color:'#fae3aa',fontSize:14,fontWeight:'800',
+  sprite:{width:'100%',height:'100%',transform:[{scaleX:-1}]},
+  groundShadow:{position:'absolute',left:'44%',bottom:'21.4%',width:'26%',height:'4%',
+    borderRadius:28,backgroundColor:'#271a22',opacity:.27,transform:[{rotate:'-24deg'}]},
+  awake:{position:'absolute',...roomPoseLayout.rug,left:'38%',bottom:'21%'},
+  breath:{position:'absolute',left:'66%',bottom:'37%',color:'#fae3aa',fontSize:14,fontWeight:'800',
     textShadowColor:'#402e25',textShadowRadius:3},
   speech:{position:'absolute',bottom:'43%',left:'12%',maxWidth:'76%',paddingHorizontal:8,paddingVertical:6,
     backgroundColor:'#f3e2c4',borderColor:'#382d28',borderWidth:2,borderRadius:8},
