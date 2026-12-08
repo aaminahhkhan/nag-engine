@@ -28,3 +28,23 @@ export function nextGiftDay(lastStep: number, daysSince: number | null): number 
   if (daysSince <= 0) return lastStep;
   return lastStep === 7 ? 1 : lastStep + 1;
 }
+
+/** Present the server's current gift without guessing eligibility from device time. */
+export function describeDailyGift(state: Pick<RewardsState, 'gift_day' | 'claimed_today'>) {
+  const index = state.gift_day - 1;
+  const coins = giftCoins[index];
+  if (coins === undefined) return null;
+  return {
+    step: state.gift_day,
+    coins,
+    claimed: state.claimed_today,
+    nextStep: state.claimed_today ? nextGiftDay(state.gift_day, 1) : null,
+    slots: giftCoins.map((amount, i) => ({
+      step: i + 1,
+      coins: amount,
+      status: i < index || (i === index && state.claimed_today)
+        ? 'collected' as const
+        : i === index ? 'ready' as const : 'upcoming' as const,
+    })),
+  };
+}

@@ -42,3 +42,8 @@ export * from './game/deskFocus';
 export * from './planner/studyCatchUp';
 
 export * from './planner/taskMove';
+
+export { detectChatSupport } from './planner/chatSupport';
+
+export * from './planner/studyStarter';
+export * from './planner/reviewedCards';

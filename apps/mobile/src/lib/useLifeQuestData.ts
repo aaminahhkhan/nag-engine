@@ -673,12 +673,18 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
         // Sync native reminders (no-op on web)
         try {
-          if (!futureRows.error) await syncAllTaskReminders(
-            toTaskContexts([...mergedOccurrences,...upcoming]),
-            toEngineState(nextProfile, nextState),
-            new Date(),
-            () => reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current,
-          );
+          if (!futureRows.error) {
+            const current = () => reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current;
+            const reminderResult = await syncAllTaskReminders(
+              toTaskContexts([...mergedOccurrences,...upcoming]),
+              toEngineState(nextProfile, nextState),
+              new Date(),
+              current,
+            );
+            if (reminderResult === 'permission' && current()) {
+              setError('Tasks are saved. To get phone reminders, allow LifeQuest notifications in your phone settings.');
+            }
+          }
         } catch (reminderError) {
           if (reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current) {
             setError('Tasks are saved, but phone reminders could not be updated. Refresh to try again.');

@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,7 @@ import {
 } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
+import { blueHourHome as blue } from '../theme/blueHourHome';
 import PrayerStrip from './PrayerStrip';
 import TrustMeter from './TrustMeter';
 import XCompanion from './XCompanion';
@@ -80,6 +82,7 @@ function formatLockRemaining(ms: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+const skyline = require('../../assets/home/blue-hour-skyline.png');
 const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
 
 export default function HomeScreen({
@@ -122,6 +125,9 @@ export default function HomeScreen({
 
   return (
     <View style={styles.root}>
+      <View pointerEvents="none" aria-hidden style={styles.skyline}>
+        <Image source={skyline} accessible={false} resizeMode="stretch" style={styles.skylineImage} />
+      </View>
       {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
       <View style={styles.topBar}>
         <View style={styles.identityBlock}>
@@ -251,7 +257,7 @@ export default function HomeScreen({
                       </View>
                       <View style={styles.taskInfo}>
                         <Text
-                          numberOfLines={1}
+                          numberOfLines={2}
                           style={[styles.taskTitle, isDone && styles.taskTitleDone]}
                         >
                           {task.title}
@@ -314,6 +320,7 @@ export default function HomeScreen({
               style={({ pressed }) => [
                 styles.railItem,
                 item.active ? styles.railItemActive : styles.railItemDisabled,
+                item.id === 'x_room' && styles.roomEntry,
                 pressed && item.active && styles.pressed,
               ]}
             >
@@ -333,6 +340,7 @@ export default function HomeScreen({
 
       {/* Bottom-left X Companion (icon + bubbles cleanly right above it) */}
       <XCompanion
+        homeBlueHour
         bubbles={bubbles}
         onDismissBubbles={onDismissBubbles}
         onPoke={onPokeX}
@@ -351,7 +359,7 @@ export default function HomeScreen({
             <View
               key={item.id}
               accessibilityLabel={`${item.label} (placeholder)`}
-              style={styles.bottomItem}
+              style={[styles.bottomItem, styles.bottomPlaceholder]}
             >
               <Text style={styles.bottomIcon}>{item.icon}</Text>
               <Text style={styles.bottomLabel}>{item.label}</Text>
@@ -384,7 +392,16 @@ const styles = StyleSheet.create({
     minHeight: 0,
     justifyContent: 'space-between',
     overflow: 'hidden',
+    backgroundColor: blue.night,
   },
+  skyline: {
+    position: 'absolute',
+    bottom: theme.layout.bottomBarHeight,
+    width: '100%',
+    height: '39%',
+    maxHeight: 235,
+  },
+  skylineImage: { width: '100%', height: '100%' },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -401,7 +418,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   levelBadge: {
-    backgroundColor: theme.colors.primary,
+    backgroundColor: blue.violet,
     borderRadius: theme.radii.md,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xs,
@@ -410,7 +427,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   levelBadgeText: {
-    color: theme.colors.textInverse,
+    color: blue.cream,
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.bold,
   },
@@ -419,7 +436,7 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xxs,
   },
   userName: {
-    color: theme.colors.textPrimary,
+    color: blue.cream,
     fontSize: theme.typography.size.lg,
     fontWeight: theme.typography.weight.bold,
   },
@@ -429,18 +446,18 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
   },
   xpPill: {
-    backgroundColor: theme.colors.xpBg,
+    backgroundColor: '#e6d9bc',
     borderRadius: theme.radii.pill,
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: 2,
   },
   xpPillText: {
-    color: theme.colors.xpText,
+    color: blue.secondary,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.bold,
   },
   coinPill: {
-    backgroundColor: theme.colors.coinBg,
+    backgroundColor: blue.paper,
     borderRadius: theme.radii.pill,
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: 2,
@@ -455,7 +472,7 @@ const styles = StyleSheet.create({
     paddingVertical: theme.spacing.xxs,
   },
   signOutText: {
-    color: theme.colors.textSecondary,
+    color: blue.cream,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
@@ -503,10 +520,11 @@ const styles = StyleSheet.create({
   taskCard: {
     flexShrink: 1,
     minHeight: 0,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: blue.paper,
     borderRadius: theme.radii.lg,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderBottomWidth: 3,
+    borderColor: blue.paperBorder,
     padding: theme.spacing.md,
     gap: theme.spacing.sm,
     maxHeight: '100%',
@@ -517,7 +535,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   cardTitle: {
-    color: theme.colors.textPrimary,
+    color: blue.ink,
     fontSize: theme.typography.size.base,
     fontWeight: theme.typography.weight.bold,
   },
@@ -526,7 +544,7 @@ const styles = StyleSheet.create({
     paddingVertical: theme.spacing.xxs,
   },
   refreshText: {
-    color: theme.colors.primary,
+    color: blue.secondary,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
@@ -537,12 +555,12 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
   },
   emptyTitle: {
-    color: theme.colors.textPrimary,
+    color: blue.ink,
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.semibold,
   },
   stateText: {
-    color: theme.colors.textMuted,
+    color: blue.secondary,
     fontSize: theme.typography.size.sm,
     textAlign: 'center',
   },
@@ -553,12 +571,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: theme.spacing.sm,
+    minHeight: 45,
     paddingVertical: theme.spacing.sm,
     paddingHorizontal: theme.spacing.sm,
     borderRadius: theme.radii.md,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
-    backgroundColor: theme.colors.surfaceMuted,
+    borderColor: blue.paperBorder,
+    backgroundColor: blue.paper,
   },
   taskRowDone: {
     backgroundColor: theme.colors.doneBg,
@@ -570,15 +589,15 @@ const styles = StyleSheet.create({
   checkCircle: {
     width: 22,
     height: 22,
-    borderRadius: theme.radii.pill,
+    borderRadius: 4,
     borderWidth: 2,
-    borderColor: theme.colors.primary,
+    borderColor: blue.violet,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.colors.surface,
+    backgroundColor: blue.paper,
   },
   checkCircleDone: {
-    backgroundColor: theme.colors.primary,
+    backgroundColor: blue.violet,
   },
   checkMark: {
     color: theme.colors.textInverse,
@@ -590,7 +609,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   taskTitle: {
-    color: theme.colors.textPrimary,
+    color: blue.ink,
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.semibold,
   },
@@ -620,7 +639,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
   },
   metaText: {
-    color: theme.colors.textMuted,
+    color: blue.secondary,
     fontSize: theme.typography.size.xs,
   },
   rewardText: {
@@ -631,11 +650,11 @@ const styles = StyleSheet.create({
   agendaLink: {
     paddingTop: theme.spacing.xs,
     borderTopWidth: 1,
-    borderTopColor: theme.colors.borderSubtle,
+    borderTopColor: blue.paperBorder,
     alignItems: 'center',
   },
   agendaLinkText: {
-    color: theme.colors.primary,
+    color: blue.secondary,
     fontSize: theme.typography.size.sm,
     fontWeight: theme.typography.weight.bold,
   },
@@ -649,8 +668,10 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
   },
   railItem: {
-    borderRadius: theme.radii.md,
+    borderRadius: 4,
+    minHeight: 43,
     borderWidth: 1,
+    borderBottomWidth: 3,
     paddingVertical: theme.spacing.xs,
     paddingHorizontal: theme.spacing.xxs,
     alignItems: 'center',
@@ -658,21 +679,22 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   railItemActive: {
-    backgroundColor: theme.colors.surface,
-    borderColor: theme.colors.borderAccent,
+    backgroundColor: blue.tile,
+    borderColor: blue.tileBorder,
   },
+  roomEntry: { backgroundColor: blue.ember },
   railItemDisabled: {
     backgroundColor: theme.colors.surfaceDisabled,
     borderColor: theme.colors.borderSubtle,
     opacity: 0.65,
   },
   railIcon: {
-    color: theme.colors.primary,
+    color: blue.gold,
     fontSize: theme.typography.size.base,
     fontWeight: theme.typography.weight.bold,
   },
   railLabel: {
-    color: theme.colors.textPrimary,
+    color: blue.cream,
     fontSize: 10,
     fontWeight: theme.typography.weight.semibold,
     textAlign: 'center',
@@ -690,9 +712,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: theme.spacing.md,
-    backgroundColor: theme.colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
+    backgroundColor: blue.paper,
+    borderTopWidth: 2,
+    zIndex: 1,
+    borderTopColor: blue.tileBorder,
     gap: theme.spacing.sm,
   },
   bottomPlaceholders: {
@@ -704,36 +727,40 @@ const styles = StyleSheet.create({
   bottomItem: {
     alignItems: 'center',
     justifyContent: 'center',
-    opacity: 0.5,
+    minHeight: 44,
+    minWidth: 44,
     gap: 2,
   },
+  bottomPlaceholder: { opacity: 0.78 },
   bottomIcon: {
-    color: theme.colors.textSecondary,
+    color: blue.ink,
     fontSize: theme.typography.size.base,
   },
   bottomLabel: {
-    color: theme.colors.textSecondary,
+    color: blue.ink,
     fontSize: theme.typography.size.xs,
-    fontWeight: theme.typography.weight.medium,
+    fontWeight: theme.typography.weight.semibold,
   },
   addButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     height: 46,
+    borderBottomWidth: 3,
+    borderBottomColor: blue.shadow,
     paddingHorizontal: theme.spacing.lg,
-    borderRadius: theme.radii.pill,
-    backgroundColor: theme.colors.primary,
+    borderRadius: 6,
+    backgroundColor: blue.ember,
     gap: theme.spacing.xs,
   },
   addButtonPlus: {
-    color: theme.colors.textInverse,
+    color: blue.cream,
     fontSize: theme.typography.size.xl,
     fontWeight: theme.typography.weight.bold,
     lineHeight: 22,
   },
   addButtonLabel: {
-    color: theme.colors.textInverse,
+    color: blue.cream,
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.bold,
   },

@@ -88,20 +88,28 @@ export function syncStudyReminders(
   const run = studySync.then(async () => {
     if (!isCurrent()) return 'ok' as const;
     const existing = await Notifications.getAllScheduledNotificationsAsync();
+    if (items.length) await notificationStartup;
     const permitted = !items.length || hasNotificationPermission(await Notifications.getPermissionsAsync());
     if (!isCurrent()) return 'ok' as const;
     const {cancel, schedule} = diffStudyReminders(
       existing.map(request => request.identifier), permitted ? items : [],
     );
     for (const id of cancel) {
+      if (!isCurrent()) return 'ok' as const;
       await Notifications.cancelScheduledNotificationAsync(id);
     }
     for (const item of schedule) {
-      if (!isCurrent()) break;
+      if (!isCurrent()) return 'ok' as const;
       if (item.at <= new Date()) continue;
       await scheduleLocalDateNotification(item.id, item.at, {
         title: 'LifeQuest', body: 'Time for your study session.', data: {kind: 'study-reminder'},
       });
+      // An OS callback may finish after the user moved the study session or
+      // left this account. Don't keep a reminder written by an obsolete plan.
+      if (!isCurrent()) {
+        await Notifications.cancelScheduledNotificationAsync(item.id);
+        return 'ok' as const;
+      }
     }
     return permitted ? 'ok' as const : 'permission' as const;
   }).catch(() => 'error' as const);
@@ -120,10 +128,10 @@ function scheduleLocalDateNotification(id: string, date: Date, content: Notifica
 const taskReminderId = /^task_.+_beat[123]$/;
 let taskSync: Promise<void> = Promise.resolve();
 
-function queueTaskSync(work: () => Promise<void>) {
+function queueTaskSync<T>(work: () => Promise<T>) {
   const result = taskSync.then(work);
   // Let later edits retry after a platform failure rather than poisoning the queue.
-  taskSync = result.catch(() => {});
+  taskSync = result.then(() => {}, () => {});
   return result;
 }
 
@@ -151,14 +159,14 @@ export function syncAllTaskReminders(
   return reconcileTaskReminders(computeAllNotificationSchedules(tasks, userState, now), isCurrent);
 }
 
-function reconcileTaskReminders(items: ScheduledNotificationItem[], isCurrent: () => boolean) {
-  if (Platform.OS === 'web') return Promise.resolve();
+function reconcileTaskReminders(items: ScheduledNotificationItem[], isCurrent: () => boolean): Promise<'ok' | 'permission'> {
+  if (Platform.OS === 'web') return Promise.resolve('ok');
   return queueTaskSync(async () => {
-    if (!isCurrent()) return;
+    if (!isCurrent()) return 'ok';
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     if (items.length) await notificationStartup;
     const enabled = !items.length || hasNotificationPermission(await Notifications.getPermissionsAsync());
-    if (!isCurrent()) return;
+    if (!isCurrent()) return 'ok';
     const now = Date.now();
     const diff = diffNotificationSchedules(
       scheduled.filter(({identifier}) => taskReminderId.test(identifier)).map(({identifier, content}) => ({
@@ -170,11 +178,11 @@ function reconcileTaskReminders(items: ScheduledNotificationItem[], isCurrent: (
       enabled ? items.filter(item => item.triggerTime.getTime() > now) : [],
     );
     for (const id of diff.toCancel) {
-      if (!isCurrent()) return;
+      if (!isCurrent()) return 'ok';
       await Notifications.cancelScheduledNotificationAsync(id);
     }
     for (const item of diff.toSchedule) {
-      if (!isCurrent()) return;
+      if (!isCurrent()) return 'ok';
       if (item.triggerTime.getTime() <= Date.now()) continue;
       await scheduleLocalDateNotification(item.id, item.triggerTime, {
         title: item.title, body: item.body,
@@ -182,8 +190,9 @@ function reconcileTaskReminders(items: ScheduledNotificationItem[], isCurrent: (
       });
       if (!isCurrent()) {
         await Notifications.cancelScheduledNotificationAsync(item.id);
-        return;
+        return 'ok';
       }
     }
+    return enabled ? 'ok' : 'permission';
   });
 }

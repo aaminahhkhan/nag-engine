@@ -4,6 +4,7 @@ import * as Crypto from 'expo-crypto';
 import { formatProjectDate, studyMinutes, studyWeekSummary, type StudyPlan, type StudySessionChange } from '@foundation/core';
 import { theme } from '../theme/theme';
 import StudySessionForm, { StudyAction } from './StudySessionForm';
+import StudyStarterReview from './StudyStarterReview';
 
 const empty: StudyPlan = { targetMinutes: 0, sessions: [] };
 
@@ -40,6 +41,7 @@ export default function WeeklyStudyPlan({ plan = empty, deadline, today, saving,
       <TextInput accessibilityLabel="Weekly goal minutes" value={goal} onChangeText={setGoal}
         keyboardType="number-pad" maxLength={4} editable={!saving} style={styles.input} />
       <StudyAction label="Save weekly goal" onPress={() => void saveGoal()} disabled={saving} />
+      <StudyStarterReview plan={plan} today={today} deadline={deadline} saving={saving} onSave={onSave} />
       <StudySessionForm today={today} deadline={deadline} saving={saving} onSave={async fields => {
         const session = { ...fields, id: Crypto.randomUUID(), complete: false };
         return onSave(before => ({...before, sessions:[...before.sessions,session]}));

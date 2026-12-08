@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { computeTrustCeiling, getTrustTier } from '@foundation/core';
 import { theme } from '../theme/theme';
+import { blueHourHome as blue } from '../theme/blueHourHome';
 
 type TrustMeterProps = {
   trust: number;
@@ -61,10 +62,10 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.xs,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: 7,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: blue.paper,
     borderRadius: theme.radii.md,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
+    borderColor: blue.paperBorder,
     gap: 5,
   },
   topRow: {
@@ -80,16 +81,16 @@ const styles = StyleSheet.create({
   },
   streakLabel: {
     fontSize: theme.typography.size.xs,
-    color: theme.colors.textSecondary,
+    color: blue.secondary,
     fontWeight: theme.typography.weight.medium,
   },
   streakValue: {
-    color: theme.colors.textPrimary,
+    color: blue.ink,
     fontWeight: theme.typography.weight.bold,
   },
   bestLabel: {
     fontSize: 10,
-    color: theme.colors.textMuted,
+    color: blue.secondary,
   },
   trustLabelRow: {
     flexDirection: 'row',
@@ -98,15 +99,15 @@ const styles = StyleSheet.create({
   },
   trustLabel: {
     fontSize: theme.typography.size.xs,
-    color: theme.colors.textSecondary,
+    color: blue.secondary,
     fontWeight: theme.typography.weight.medium,
   },
   trustValue: {
-    color: theme.colors.textPrimary,
+    color: blue.ink,
     fontWeight: theme.typography.weight.bold,
   },
   tierBadge: {
-    backgroundColor: theme.colors.xpBg,
+    backgroundColor: '#e6d9bc',
     borderRadius: theme.radii.pill,
     paddingHorizontal: 7,
     paddingVertical: 1,
@@ -114,17 +115,17 @@ const styles = StyleSheet.create({
   tierText: {
     fontSize: 10,
     fontWeight: theme.typography.weight.bold,
-    color: theme.colors.primary,
+    color: blue.violet,
   },
   barTrack: {
     height: 6,
     borderRadius: theme.radii.pill,
-    backgroundColor: theme.colors.surfaceDisabled,
+    backgroundColor: '#e5e5dc',
     overflow: 'hidden',
   },
   barFill: {
     height: '100%',
     borderRadius: theme.radii.pill,
-    backgroundColor: theme.colors.primary,
+    backgroundColor: blue.violet,
   },
 });

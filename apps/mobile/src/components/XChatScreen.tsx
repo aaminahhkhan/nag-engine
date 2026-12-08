@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, type CatchUpAvailability, type CatchUpMove, captureWorkload, chooseFreeTimeTask, formatProjectDate, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
@@ -27,7 +27,7 @@ type ChatProps = {
   onHome: () => void;
   onAgenda: () => void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
-  onCaptureCards: (items: ProjectInput[]) => Promise<number | null>;
+  onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
   onCards: () => void;
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[]) => Promise<'saved'|'changed'|'error'>;
 };
@@ -85,6 +85,14 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
     const trimmed = message.trim();
     if (!trimmed || saving) return;
     setInput('');
+    const support = detectChatSupport(trimmed);
+    if (support) {
+      setMessages(previous => [...previous, {from:'you', text:trimmed}]);
+      say(support === 'urgent'
+        ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
+        : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
+      return;
+    }
     setRestOfferUntil(null);
     setMoveChoices([]);
     setFreeUntil(null);
@@ -104,10 +112,18 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
     if (capture && (intent.kind==='clarify' || capture.items.length>1)) {
       if (workload || draft) { say('There’s a review open. Save or discard it before starting another.'); return; }
       setWorkloadError('');
-      setWorkload(capture.items.map((item,index)=>({...item,id:String(index),selected:true})));
+      const rows=capture.items.map((item,index)=>({...item,id:String(index),selected:true,
+        dateTargetId:missingExamDateTarget(projects,item)}));
+      setWorkload(rows);
+      if (rows.length===1 && rows[0].dateTargetId) {
+        say('You already have that exam card. Review the missing date below. I haven’t changed the card.');
+        return;
+      }
       say(capture.needsSubjects
         ? (capture.items.some(item=>item.kind==='project') ? 'I separated the teaching work from your own exams. ' : '')
-          + 'What subjects are you studying, and do you know any exact dates? Check the draft cards below. Nothing is saved yet.'
+          + (capture.items.filter(item=>item.kind==='exam').every(item=>item.dueDate)
+            ? 'I put the date you gave me in a draft. What subjects do you want to prepare for? I haven’t saved anything.'
+            : 'Which subjects are you taking? If you know an exact date, you can add it below. I haven’t saved anything.')
         : 'I pulled out the teaching work into draft cards. Check what’s still left to do. Nothing is saved yet.');
       return;
     }
@@ -205,29 +221,34 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
     } else if (intent.kind === 'rest') {
       say('Take a break. I’m not moving anything on your list.');
     } else {
-      say('I didn’t catch what you wanted me to save. Name the next thing you want on your list, or tell me which part to plan first. Try “Add: Review NCST for 15 minutes” or “What can I do in 25 minutes?” I haven’t saved anything.');
+      say('I’m not sure what would help here. Want to make a plan, add something to your list, or leave it for now? I haven’t saved anything.');
     }
   };
 
   async function saveWorkload() {
     if (sendLock.current || !workload || !projectsReady) return;
-    const rows: ProjectInput[] = [];
+    const rows: ReviewedCardInput[] = [];
     for (const row of workload.filter(item=>item.selected)) {
       const parsed = validateProject(row);
       if ('error' in parsed) {setWorkloadError(parsed.error);return;}
-      rows.push(parsed.value);
+      if (row.dateTargetId && !parsed.value.dueDate) {setWorkloadError('Enter a date or unselect that exam.');return;}
+      rows.push({...parsed.value,dateTargetId:row.dateTargetId});
     }
     if (!rows.length) return;
     sendLock.current = true;
     setSaving(true);
     setWorkloadError('');
     try {
-      const count = await onCaptureCards(rows);
-      if (count === null) {setWorkloadError('Could not save the cards. The draft is still here.');return;}
+      const result = await onCaptureCards(rows);
+      if (result === null) {setWorkloadError('Could not save the cards. The draft is still here.');return;}
       setWorkload(null);
       setShowCardsLink(true);
-      say(count ? 'Saved '+count+(count===1?' draft card':' draft cards')+'. No tasks or reminders were scheduled.'
-        : 'Those cards are already on this device, so I didn’t add duplicates.');
+      const notes: string[] = [];
+      if (result.added) notes.push('Saved '+result.added+(result.added===1?' new card.':' new cards.'));
+      if (result.dated) notes.push(result.dated===1?'Filled in the date on your existing exam card.':'Filled in '+result.dated+' missing exam dates.');
+      if (result.skipped) notes.push('I left matching cards unchanged if they already had a date, had conflicting study dates, or couldn’t be matched safely.');
+      if (result.added || result.dated) notes.push('No tasks moved or reminders were scheduled.');
+      say(notes.join(' '));
     } finally {setSaving(false);sendLock.current=false;}
   }
 

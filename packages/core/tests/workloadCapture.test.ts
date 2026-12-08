@@ -25,3 +25,15 @@ describe('X’s mixed teaching and study intake',()=>{
     expect(captureWorkload('My exams are in January.')?.items).toEqual([{kind:'exam',title:'January exams',dueDate:'',nextStep:''}]);
   });
 });
+
+describe('X reviews an explicitly dated personal exam', () => {
+  it.each(['I have Calculus exam on 15th January 2031.', 'My Calculus exam is on 2031-01-15.'])('captures %s', message => {
+    expect(captureWorkload(message)).toEqual({needsSubjects:true,items:[
+      {kind:'exam',title:'Calculus exam',dueDate:'2031-01-15',nextStep:''},
+    ]});
+  });
+  it.each(['I have Calculus exam on 31 February 2027', 'I have Calculus exam on 03/04/2027',
+    'I have no Calculus exam on 15 January 2031', 'I have a test to make for students on 15 January 2031'])('does not guess from %s', message => {
+      expect(captureWorkload(message)).toBeNull();
+    });
+});

@@ -1,8 +1,8 @@
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { ProjectInput } from '@foundation/core';
+import type { ReviewedCardInput } from '@foundation/core';
 import { theme } from '../theme/theme';
 
-export type WorkloadRow = ProjectInput & {id:string; selected:boolean};
+export type WorkloadRow = ReviewedCardInput & {id:string; selected:boolean};
 
 export default function WorkloadReview({rows,saving,error,onChange,onSave,onDiscard}: {
   rows:WorkloadRow[]; saving:boolean; error:string;
@@ -10,7 +10,7 @@ export default function WorkloadReview({rows,saving,error,onChange,onSave,onDisc
 }) {
   return <View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Review what’s on your plate</Text>
-    <Text style={styles.note}>These are draft cards, not tasks for today. Nothing will be scheduled.</Text>
+    <Text style={styles.note}>Review new cards or missing exam dates. Nothing will be scheduled.</Text>
     {rows.map((row,index)=><View key={row.id} style={styles.row}>
       <Pressable accessibilityRole="checkbox" aria-checked={row.selected} accessibilityState={{checked:row.selected}}
         accessibilityLabel={'Include '+row.title} disabled={saving}
@@ -18,11 +18,12 @@ export default function WorkloadReview({rows,saving,error,onChange,onSave,onDisc
         <Text style={styles.heading}>{row.selected?'✓':'□'} {row.kind==='exam'?'Your study':'Teaching work'}</Text>
       </Pressable>
       {row.selected && <>
-        <TextInput accessibilityLabel={'Card title '+(index+1)} value={row.title} maxLength={100} editable={!saving}
+        <TextInput accessibilityLabel={'Card title '+(index+1)} value={row.title} maxLength={100} editable={!saving && !row.dateTargetId}
           onChangeText={title=>onChange(row.id,{title})} style={styles.input}/>
         {row.kind==='exam' && <>
-          <TextInput accessibilityLabel="Exam subjects" placeholder="Subjects or next step (optional)"
-            value={row.nextStep} maxLength={180} editable={!saving} onChangeText={nextStep=>onChange(row.id,{nextStep})} style={styles.input}/>
+          {row.dateTargetId ? <Text style={styles.note}>Fill in the date on this existing card. Other details stay as they are.</Text> :
+            <TextInput accessibilityLabel="Exam subjects" placeholder="Subjects or next step (optional)"
+              value={row.nextStep} maxLength={180} editable={!saving} onChangeText={nextStep=>onChange(row.id,{nextStep})} style={styles.input}/>}
           <TextInput accessibilityLabel="Exact exam date" placeholder="YYYY-MM-DD (leave blank if unknown)"
             value={row.dueDate} maxLength={10} editable={!saving} onChangeText={dueDate=>onChange(row.id,{dueDate})} style={styles.input}/>
         </>}

@@ -1,0 +1,23 @@
+import { describe, expect, it } from 'vitest';
+import { describeDailyGift } from '../src';
+
+describe('Daily Gift visible progress', () => {
+  it('shows the server-selected gift ready, leaving future gifts upcoming', () => {
+    const gift = describeDailyGift({gift_day: 3, claimed_today: false});
+    expect(gift?.coins).toBe(10);
+    expect(gift?.nextStep).toBeNull();
+    expect(gift?.slots.map(slot => slot.status)).toEqual([
+      'collected', 'collected', 'ready', 'upcoming', 'upcoming', 'upcoming', 'upcoming',
+    ]);
+  });
+  it('marks the last gift collected and points to the new cycle without enabling it', () => {
+    const gift = describeDailyGift({gift_day: 7, claimed_today: true});
+    expect(gift?.coins).toBe(40);
+    expect(gift?.nextStep).toBe(1);
+    expect(gift?.slots.every(slot => slot.status === 'collected')).toBe(true);
+    expect(describeDailyGift({gift_day: 1, claimed_today: false})?.slots[0].status).toBe('ready');
+  });
+  it.each([-1,0,1.5,8,NaN])('does not show an actionable claim for invalid gift %s', gift_day => {
+    expect(describeDailyGift({gift_day, claimed_today:false})).toBeNull();
+  });
+});

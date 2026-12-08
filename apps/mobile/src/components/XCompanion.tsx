@@ -1,6 +1,7 @@
 import { Image, type ImageSourcePropType, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BubbleMessage } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
+import { blueHourHome as blue } from '../theme/blueHourHome';
 
 type XCompanionProps = {
   bubbles: BubbleMessage[];
@@ -8,6 +9,7 @@ type XCompanionProps = {
   onDismissBubbles: () => void;
   /** Optional image source so final X art can be swapped in later without changing callers. */
   avatarSource?: ImageSourcePropType;
+  homeBlueHour?: boolean;
 };
 
 const portrait = require('../../assets/room-props/x-attic-idle.png');
@@ -21,6 +23,7 @@ export default function XCompanion({
   onPoke,
   onDismissBubbles,
   avatarSource,
+  homeBlueHour = false,
 }: XCompanionProps) {
   return (
     <View pointerEvents="box-none" style={styles.anchor}>
@@ -51,7 +54,7 @@ export default function XCompanion({
         accessibilityLabel="Poke X"
         accessibilityRole="button"
         onPress={onPoke}
-        style={({ pressed }) => [styles.avatarButton, pressed && styles.avatarPressed]}
+        style={({ pressed }) => [styles.avatarButton, homeBlueHour && styles.homeAvatar, pressed && styles.avatarPressed]}
       >
         {avatarSource ? (
           <Image source={avatarSource} accessible={false} style={styles.avatarImage} resizeMode="cover" />
@@ -107,6 +110,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  homeAvatar: { backgroundColor: blue.tile, borderColor: blue.gold },
   avatarPressed: {
     opacity: 0.82,
     transform: [{ scale: 0.96 }],

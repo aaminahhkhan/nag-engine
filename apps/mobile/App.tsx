@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type HomeTaskItem } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type HomeTaskItem } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -194,20 +194,13 @@ function SignedInShell({
             });
             return !ok ? 'error' : applied ? 'saved' : 'changed';
           }} onCaptureCards={async items=>{
-            let count = 0;
+            let result: ReviewedCardResult = {added:0,dated:0,skipped:0};
             const ok = await projects.write(before=>{
-              const key = (kind:string,title:string) => kind+':'+title.trim().replace(/\s+/g,' ').toLowerCase();
-              const known = new Set(before.map(card=>key(card.kind,card.title)));
-              const newCards = items.flatMap(item=>{
-                const normalized=key(item.kind,item.title);
-                if(known.has(normalized))return [];
-                known.add(normalized);
-                count++;
-                return [{...item,id:Crypto.randomUUID(),progress:[]}];
-              });
-              return newCards.length ? [...before,...newCards] : before;
+              const applied=applyReviewedCards(before,items,()=>Crypto.randomUUID());
+              result=applied.result;
+              return applied.cards;
             });
-            return ok ? count : null;
+            return ok ? result : null;
           }} />
       </View>
       {route === 'chat' ? null : route === 'memory' ? (

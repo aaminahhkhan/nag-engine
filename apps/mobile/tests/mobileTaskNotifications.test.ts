@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserState } from '@foundation/core';
-import { clearTaskReminders, syncAllTaskReminders } from '../src/lib/notifications';
+import { clearTaskReminders, syncAllTaskReminders, syncStudyReminders } from '../src/lib/notifications';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
@@ -60,8 +60,55 @@ describe('offline test of the mobile OS scheduling adapter', () => {
     await expect(syncAllTaskReminders([task], state)).rejects.toThrow('Simulated OS failure');
     await syncAllTaskReminders([task], state);
     phone.permissions.mockResolvedValue({granted:false});
-    await syncAllTaskReminders([task], state);
+    await expect(syncAllTaskReminders([task], state)).resolves.toBe('permission');
     expect(phone.cancel).toHaveBeenCalledExactlyOnceWith(id);
     expect(phone.records.size).toBe(0);
+    phone.permissions.mockResolvedValue({granted:true});
+    await expect(syncAllTaskReminders([task],state)).resolves.toBe('ok');
+    expect(phone.records.has(id)).toBe(true);
+  });
+});
+
+
+describe('native study reminder recovery with a mocked OS', () => {
+  it('cleans a late alert after the user changes the plan during an OS write', async () => {
+    const at = new Date('2026-12-08T12:30:00Z');
+    const old = 'lq-study:fictional-old';
+    const current = 'lq-study:fictional-current';
+    let finish!: () => void;
+    let entered!: () => void;
+    const writing = new Promise<void>(r => {entered = r;});
+    phone.schedule.mockImplementationOnce(request => new Promise<string>(resolve => {
+      entered();
+      finish = () => {
+        phone.records.set(request.identifier, request);
+        resolve(request.identifier);
+      };
+    }));
+    let stillCurrent = true;
+    const obsolete = syncStudyReminders([{id:old,at}], () => stillCurrent);
+    await writing;
+    stillCurrent = false;
+    const replacement = syncStudyReminders([{id:current,at:new Date('2026-12-08T13:30:00Z')}]);
+    finish();
+    await expect(obsolete).resolves.toBe('ok');
+    await expect(replacement).resolves.toBe('ok');
+    expect(phone.cancel).toHaveBeenCalledExactlyOnceWith(old);
+    expect([...phone.records.keys()]).toEqual([current]);
+  });
+
+  it('stops canceling old entries once a newer study plan supersedes the running sync', async () => {
+    const ids = ['lq-study:first', 'lq-study:retain'];
+    for (const identifier of ids) {
+      phone.records.set(identifier,{identifier,content:{title:'LifeQuest',body:'Study',data:{}}});
+    }
+    let active = true;
+    phone.cancel.mockImplementationOnce(async id => {
+      phone.records.delete(id);
+      active = false;
+    });
+    await syncStudyReminders([], () => active);
+    expect(phone.cancel).toHaveBeenCalledExactlyOnceWith(ids[0]);
+    expect(phone.records.has(ids[1])).toBe(true);
   });
 });

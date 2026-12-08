@@ -1,17 +1,36 @@
-import type {ProjectInput} from './projects';
+import { validProjectDate, type ProjectInput } from './projects';
 
 const months = 'January February March April May June July August September October November December'.split(' ');
 const gradeNames: Record<string,string> = {'9':'Grade 9','9th':'Grade 9','ix':'Grade 9','10':'Grade 10','10th':'Grade 10','x':'Grade 10',
   '11':'First year','11th':'First year','xi':'First year','1st year':'First year','first year':'First year',
   '12':'Second year','12th':'Second year','xii':'Second year','2nd year':'Second year','second year':'Second year'};
 const testRequest = /\b(?:i\s+)?(?:need to|have to|must|want to|(?:i['’]ll|i will))\s+(?:make|prepare|draft|write|create)\s+(?:new\s+|some\s+|a\s+)?(?:tests?|papers?|quizzes|exams?)\s+for\s+/i;
-const ownExams = /\b(?:my (?:own )?(?:upcoming )?(?:exams?|papers?)|i have (?:my (?:own )?)?exams?)\b/i;
+const ownExams = /\b(?:my (?:own )?(?:upcoming )?(?:exams?|papers?|finals)|i have (?:my (?:own )?)?(?:exams?|finals))\b/i;
 
 export type WorkloadCapture = { items: ProjectInput[]; needsSubjects: boolean };
+
+// Keep a month-only announcement undated. Accept only unambiguous complete dates.
+function datedPersonalExam(text: string): ProjectInput | null {
+  const found = /^(?:my (.{1,90}?) (?:is|are)|i have (?:an? |my )?(.{1,90}?)(?: is| are)?) on (\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)? [A-Za-z]+ \d{4})[.!]?$/i.exec(text);
+  if (!found) return null;
+  const name = (found[1] ?? found[2]).trim();
+  if (!/\b(?:exam|exams|finals)\b$/i.test(name) || /^to\b/i.test(name) || !/^[\p{L}\p{N} .&'-]+$/u.test(name)
+    || /\b(?:no|not|cancelled|canceled|student(?:s)?|classes|scheduled for)\b/i.test(name)) return null;
+  const dateText = found[3];
+  const parts = /^(\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]+) (\d{4})$/i.exec(dateText);
+  const month = parts ? months.findIndex(m=>m.toLowerCase() === parts[2].toLowerCase()) + 1 : 0;
+  const dueDate = parts && month
+    ? `${parts[3]}-${String(month).padStart(2, '0')}-${parts[1].padStart(2, '0')}`
+    : dateText;
+  if (!validProjectDate(dueDate)) return null;
+  return { kind:'exam', title:name[0].toUpperCase() + name.slice(1), dueDate, nextStep:'' };
+}
 
 export function captureWorkload(input: string): WorkloadCapture | null {
   const text = input.trim().replace(/\s+/g,' ');
   if (!text || text.length > 1500) return null;
+  const datedExam = datedPersonalExam(text);
+  if (datedExam) return {items:[datedExam], needsSubjects:true};
   const results: ProjectInput[] = [];
   const teaching = testRequest.exec(text);
   const personal = ownExams.exec(text);
@@ -40,7 +59,7 @@ export function captureWorkload(input: string): WorkloadCapture | null {
       const monthMatch = new RegExp('^\\s*(?:(?:are|will be|are scheduled)\\s+)?(?:in|this|next)\\s+('+months.join('|')+')\\b','i').exec(after);
       const month = months.find(value=>value.toLowerCase()===monthMatch?.[1].toLowerCase());
       if (results.length || month || /\b(?:prepare|study|revise)\b/i.test(after)) {
-        results.push({kind:'exam',title:month ? month+' exams' : 'My exams',dueDate:'',nextStep:''});
+        results.push({kind:'exam',title: month ? month + (/\bfinals\b/i.test(personal[0]) ? ' finals' : ' exams') : 'My exams',dueDate:'',nextStep:''});
       }
     }
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { achievementDefs, giftCoins, shopItems, type RewardAction, type RoomExitMemory, type RewardsState } from '@foundation/core';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { achievementDefs, describeDailyGift, shopItems, type RewardAction, type RoomExitMemory, type RewardsState } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
 import XRoomScene from './XRoomScene';
@@ -54,7 +54,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
       if (rpcError || !data) throw new Error('Rewards unavailable');
       const next: RewardsState = data;
       setState(next);
-      if (action === 'buy') setPending(null);
+      if (action === 'buy' && ['purchased', 'already_owned'].includes(next.outcome)) setPending(null);
       if (['purchased','gift_claimed','achievement_claimed'].includes(next.outcome)) changed.current();
     } catch {
       setError('Rewards couldn’t load or save. No change is shown until it’s confirmed. Try again.');
@@ -66,6 +66,23 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
 
   useEffect(() => { void apply('view'); }, [apply]);
   useEffect(() => { setPending(null); }, [page]);
+  useEffect(() => {
+    if (page !== 'gift') return;
+    // Refresh after switching back to a tab or foregrounding the installed app.
+    // The server remains the authority for the account's gift day.
+    const refresh = () => void apply('view');
+    const native = AppState.addEventListener('change', next => {
+      if (next === 'active') refresh();
+    });
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const visible = () => { if (document.visibilityState === 'visible') refresh(); };
+      document.addEventListener('visibilitychange', visible);
+      return () => { native.remove(); document.removeEventListener('visibilitychange', visible); };
+    }
+    return () => native.remove();
+  }, [apply, page]);
+  const gift = page === 'gift' && state ? describeDailyGift(state) : null;
+
   const button = (label: string, press: () => void, disabled = busy, key?: string) => (
     <Pressable key={key} accessibilityRole="button" disabled={disabled} onPress={press}
       style={[styles.button,disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>
@@ -91,30 +108,42 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
         <Text style={styles.meta}>{state.coins} Coins · Level {state.level}</Text>
         {!!notices[state.outcome] && !error && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notices[state.outcome]}</Text>}
         {page === 'gift' && <View style={styles.card}>
-          <Text style={styles.heading}>Gift {state.gift_day} of 7</Text>
-          <Text style={styles.body}>One gift per day. If you miss a day, pick up where you left off.</Text>
-          <View style={styles.row}>{giftCoins.map((coins, i) =>
-            <View key={i} style={[styles.day,i+1===state.gift_day&&styles.activeDay]}>
-              <Text style={styles.meta}>Day {i+1}</Text><Text style={styles.heading}>{coins}</Text>
-            </View>)}</View>
-          {button(state.claimed_today ? 'Gift claimed today' : `Open gift · ${giftCoins[state.gift_day-1]} Coins`,
-            () => void apply('gift'), busy || state.claimed_today)}
+          {gift ? <>
+            <Text style={styles.heading}>Gift {gift.step} of 7</Text>
+            <Text style={styles.body}>One gift per day. If you miss a day, pick up where you left off.</Text>
+            <View style={styles.row}>{gift.slots.map(slot =>
+              <View key={slot.step} accessible
+                accessibilityLabel={`Gift ${slot.step}: ${slot.coins} Coins, ${slot.status}`}
+                style={[styles.day,slot.step===gift.step&&styles.activeDay]}>
+                <Text style={styles.meta}>Gift {slot.step}</Text>
+                <Text style={styles.heading}>{slot.coins}</Text>
+                <Text style={styles.meta}>{slot.status === 'collected' ? 'Collected' : slot.status === 'ready' ? 'Ready' : 'Upcoming'}</Text>
+              </View>)}</View>
+            {gift.claimed ? <Text accessibilityLiveRegion="polite" style={styles.body}>
+              Today’s gift is collected. Next: gift {gift.nextStep}.
+            </Text> : button(`Open gift · ${gift.coins} Coins`, () => void apply('gift'))}
+          </> : <Text style={styles.error}>Couldn’t check which gift is ready.</Text>}
+          {!error && button('Check gift status', () => void apply('view'))}
         </View>}
         {page === 'shop' && <>
           <Text style={styles.body}>Cosmetics use Coins only. XP, level, and trust aren’t for sale.</Text>
           {state.level < 5 && <Text style={styles.notice}>Shop opens at level 5. You can browse now.</Text>}
-          {shopItems.map(item => <View style={styles.card} key={item.id}>
-            <Text style={styles.heading}>{item.icon} {item.name}</Text>
-            <Text style={styles.body}>{item.detail}</Text>
-            {button(state.owned.includes(item.id) ? 'Owned' : `Review ${item.name} · ${item.cost} Coins`,
-              () => setPending(item), busy || state.level<5 || state.owned.includes(item.id) || state.coins<item.cost)}
-          </View>)}
-          {pending && <View style={styles.card}>
-            <Text style={styles.heading}>Buy {pending.name} for {pending.cost} Coins?</Text>
-            <Text style={styles.body}>Only in-app Coins will be spent.</Text>
-            <View style={styles.row}>{button('Confirm purchase',() => void apply('buy',pending.id))}
-              {button('Cancel purchase',() => setPending(null))}</View>
-          </View>}
+          {shopItems.map(item => {
+            const owned = state.owned.includes(item.id);
+            const canBuy = !busy && !owned && state.level >= 5 && state.coins >= item.cost;
+            return <View style={styles.card} key={item.id}>
+              <Text style={styles.heading}>{item.icon} {item.name}</Text>
+              <Text style={styles.body}>{item.detail}</Text>
+              {pending?.id === item.id && !owned ? <>
+                <Text accessibilityLiveRegion="polite" style={styles.heading}>Buy {item.name} for {item.cost} Coins?</Text>
+                <Text style={styles.body}>Only in-app Coins will be spent.</Text>
+                {!busy && !canBuy && <Text style={styles.error}>This purchase isn’t available right now.</Text>}
+                <View style={styles.row}>{button('Confirm purchase', () => void apply('buy', item.id), !canBuy)}
+                  {button('Cancel purchase', () => setPending(null), busy)}</View>
+              </> : button(owned ? 'Owned' : `Review ${item.name} · ${item.cost} Coins`,
+                () => setPending(item), !canBuy)}
+            </View>;
+          })}
         </>}
         {page === 'achievements' && <>
           <Text style={styles.body}>Earn milestones from what you actually do. Nothing is lost if you take a day off.</Text>
