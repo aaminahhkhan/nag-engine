@@ -13,8 +13,16 @@ describe('quiet room surprises',()=>{
     expect(plays).toHaveLength(1);
     expect(plays[0]).toBeGreaterThanOrEqual(6);
     expect(enterRoomSurprise(ledger,'2026-12-09','sample',{hour:22,trust:29}).moment).toBe('window');
-    expect(enterRoomSurprise(ledger,'2026-12-09','sample',{hour:12,trust:29}).moment).toBe('mic');
+    expect(enterRoomSurprise(ledger,'2026-12-09','sample',{hour:12,trust:20}).moment).toBe('mic');
     expect(windowMomentLine(29)).not.toEqual(windowMomentLine(20));
+  });
+  it('offers a paper star after a previous encounter and alternates back next time',()=>{
+    const old={visits:15,shownAtVisit:8,shownOn:'2026-12-08',lastMoment:'mic' as const};
+    expect(enterRoomSurprise(old,'2026-12-09','sample',{hour:12,trust:20}).moment).toBe('mic');
+    const star=enterRoomSurprise(old,'2026-12-09','sample',{hour:12,trust:29});
+    expect(star.moment).toBe('star');
+    expect(enterRoomSurprise(star.ledger,'2026-12-09','sample',{hour:12,trust:29}).moment).toBeNull();
+    expect(enterRoomSurprise({...star.ledger,visits:23},'2026-12-10','sample',{hour:12,trust:29}).moment).toBe('mic');
   });
   it('restores a good ledger and treats bad data as empty',()=>{
     expect(readSurpriseLedger(JSON.stringify({visits:8,shownAtVisit:7,shownOn:'2026-12-08'})))

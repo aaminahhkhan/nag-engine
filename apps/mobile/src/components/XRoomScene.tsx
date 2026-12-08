@@ -3,6 +3,7 @@ import { AccessibilityInfo, Animated, Image, Platform, Pressable, ScrollView, St
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
+import RoomStarMoment from './RoomStarMoment';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
 import RoomMicMoment from './RoomMicMoment';
@@ -310,6 +311,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <View style={styles.bookmarkRibbon} />
       </View>}
       {micPlaying ? (surprise.playing === 'window' ? <RoomWindowMoment trust={trust} onEnd={surprise.stop} />
+        : surprise.playing === 'star' ? <RoomStarMoment onEnd={surprise.stop} />
         : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : (!!exitLine || sulking) ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
         <Image source={xSulk} style={styles.xSprite} resizeMode="stretch" accessible={false} />
@@ -383,6 +385,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </View>
         {detail==='desk' && <>
           <DeskStudy focus={focus} onReturnToRoom={()=>setDetail(null)} />
+          {previewControl && !focusPresent && !sulking && control('Replay paper star',()=>{
+            setDetail(null); setAside(''); clear(); setSideEye(false); surprise.start('star');
+          })}
           {previewControl && !focusPresent && !sulking && control('Replay window moment',()=>{
             setDetail(null); setAside(''); clear(); surprise.start('window');
           })}
