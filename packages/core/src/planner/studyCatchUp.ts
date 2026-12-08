@@ -7,10 +7,16 @@ export type CatchUpPlan = { moves: CatchUpMove[]; left: number };
 const BUFFER_MINUTES = 5;
 const MAX_PER_DAY = 2;
 
-export function catchUpDays(today: string): string[] {
+export type StudyHorizon = 7 | 14;
+
+export function studyDatesFrom(today: string, horizon: StudyHorizon): string[] {
   if (!validProjectDate(today)) return [];
   const start = Date.parse(today + 'T00:00:00Z');
-  return Array.from({length: 7}, (_,i) => new Date(start + i * 86_400_000).toISOString().slice(0,10));
+  return Array.from({length: horizon === 14 ? 14 : 7}, (_,i) => new Date(start + i * 86_400_000).toISOString().slice(0,10));
+}
+
+export function catchUpDays(today: string): string[] {
+  return studyDatesFrom(today, 7);
 }
 
 function missedSessions(cards: readonly ProjectCard[], today: string) {

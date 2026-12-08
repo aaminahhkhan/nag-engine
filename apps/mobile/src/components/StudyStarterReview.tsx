@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { formatProjectDate, proposeStudyStarter, starterStudyDays, studyMinutes,
-  type CatchUpAvailability, type StudyPlan } from '@foundation/core';
+  type CatchUpAvailability, type StudyHorizon, type StudyPlan } from '@foundation/core';
 import { theme } from '../theme/theme';
 import { StudyAction } from './StudySessionForm';
 
@@ -13,11 +13,13 @@ export default function StudyStarterReview({plan, today, deadline, saving, onSav
   const [open,setOpen] = useState(false);
   const [values,setValues] = useState<Record<string,string>>({});
   const [review,setReview] = useState<{
-    availability:CatchUpAvailability[]; rows:ReturnType<typeof proposeStudyStarter>;
+    availability:CatchUpAvailability[]; horizon:StudyHorizon; rows:ReturnType<typeof proposeStudyStarter>;
   }|null>(null);
+  const [horizon,setHorizon] = useState<StudyHorizon>(7);
   const [notice,setNotice] = useState('');
   const lock = useRef(false);
-  const days = starterStudyDays(today,deadline);
+  const availableDays = starterStudyDays(today,deadline,14);
+  const days = availableDays.slice(0,horizon);
   function makeReview() {
     setNotice('');
     const availability: CatchUpAvailability[] = [];
@@ -28,9 +30,9 @@ export default function StudyStarterReview({plan, today, deadline, saving, onSav
       if (minutes===null) {setNotice('Enter a whole number from 0 to 240.'); return;}
       availability.push({day,minutes});
     }
-    const rows=proposeStudyStarter(today,deadline,plan,availability);
+    const rows=proposeStudyStarter(today,deadline,plan,availability,horizon);
     if (!rows.length) {setNotice('No new study session fits. Leave the time free or choose another day.');return;}
-    setReview({availability,rows});
+    setReview({availability,horizon,rows});
   }
   async function save() {
     if (!review || saving || lock.current) return;
@@ -38,7 +40,7 @@ export default function StudyStarterReview({plan, today, deadline, saving, onSav
     try {
       let applied=false;
       const ok=await onSave(before=>{
-        const fresh=proposeStudyStarter(today,deadline,before,review.availability);
+        const fresh=proposeStudyStarter(today,deadline,before,review.availability,review.horizon);
         if (JSON.stringify(fresh)!==JSON.stringify(review.rows)) return before;
         applied=true;
         return {...before,sessions:[...before.sessions,...fresh.map(fields=>({...fields,id:Crypto.randomUUID(),complete:false}))]};
@@ -46,7 +48,7 @@ export default function StudyStarterReview({plan, today, deadline, saving, onSav
       if (!ok) {setNotice('Couldn’t save. Your draft is still here.');return;}
       if (!applied) {setNotice('Your study plan changed. Review it again before saving.');return;}
       setNotice('Study dates added to Agenda. No alarms were set.');
-      setReview(null);setValues({});setOpen(false);
+      setReview(null);setValues({});setHorizon(7);setOpen(false);
     } finally {lock.current=false;}
   }
   return <View style={styles.panel}>
@@ -61,14 +63,19 @@ export default function StudyStarterReview({plan, today, deadline, saving, onSav
       </> : <>
         <Text style={styles.label}>Free time before the exam</Text>
         <Text style={styles.copy}>{days.length ? 'Enter time after your other plans. Blank days stay free. X leaves five minutes unfilled and suggests one session per day.' : 'Add a future exam date first.'}</Text>
-        {days.map(day=><View key={day} style={styles.line}>
+        {availableDays.length > 7 && <StudyAction label={horizon===7 ? 'Plan up to 14 days' : 'Plan up to 7 days'}
+          disabled={saving} onPress={()=>{setNotice('');setHorizon(horizon===7?14:7);}}/>}
+        {days.map((day,index)=><View key={day}>
+          {index===7 && <Text style={styles.label}>Second week</Text>}
+          <View style={styles.line}>
           <Text style={styles.copy}>{day===today?'Today':formatProjectDate(day)}</Text>
           <TextInput accessibilityLabel={'Available minutes '+day} placeholder="0 min" keyboardType="number-pad"
             maxLength={3} value={values[day]??''} onChangeText={text=>setValues(before=>({...before,[day]:text}))} style={styles.field}/>
+          </View>
         </View>)}
         <StudyAction label="Review study dates" disabled={!days.length||saving} onPress={makeReview}/>
       </>}
-      <StudyAction label="Discard study draft" disabled={saving} onPress={()=>{setReview(null);setValues({});setNotice('');setOpen(false);}}/>
+      <StudyAction label="Discard study draft" disabled={saving} onPress={()=>{setReview(null);setValues({});setHorizon(7);setNotice('');setOpen(false);}}/>
     </>}
     {!!notice && <Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
   </View>;
