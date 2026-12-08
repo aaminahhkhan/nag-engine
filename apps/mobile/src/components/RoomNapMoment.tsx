@@ -3,33 +3,83 @@ import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native
 import { roomPoseLayout } from './roomPoseLayout';
 
 const sleepingX = require('../../assets/room-moments/rug-nap.png');
+const awakeX = require('../../assets/room-props/x-attic-idle.png');
+type Phase = 'asleep' | 'stirring' | 'awake';
+type Reply = 'comfy' | 'nothing';
+const naturalNapMs = 3800;
+const stirringMs = 1050;
 
 export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean;onEnd:()=>void}) {
-  const [stayed, setStayed] = useState(false);
-  const breath = useRef(new Animated.Value(.3)).current;
+  const [phase, setPhase] = useState<Phase>('asleep');
+  const [nudged, setNudged] = useState(false);
+  const [reply, setReply] = useState<Reply | null>(null);
+  const breath = useRef(new Animated.Value(.38)).current;
+  const rise = useRef(new Animated.Value(0)).current;
+
   useEffect(()=>{
-    if(reduceMotion) return;
-    const quiet=Animated.loop(Animated.sequence([
-      Animated.timing(breath,{toValue:.9,duration:1700,useNativeDriver:true,isInteraction:false}),
-      Animated.timing(breath,{toValue:.3,duration:1800,useNativeDriver:true,isInteraction:false}),
+    if(phase === 'awake') return;
+    const timer = setTimeout(() => setPhase(phase === 'asleep' ? 'stirring' : 'awake'),
+      phase === 'asleep' ? naturalNapMs : stirringMs);
+    return () => clearTimeout(timer);
+  },[phase]);
+
+  useEffect(()=>{
+    if(reduceMotion || phase !== 'asleep') return;
+    const quiet = Animated.loop(Animated.sequence([
+      Animated.timing(breath,{toValue:.92,duration:1150,useNativeDriver:true,isInteraction:false}),
+      Animated.timing(breath,{toValue:.38,duration:1400,useNativeDriver:true,isInteraction:false}),
     ]));
     quiet.start();
-    return ()=>quiet.stop();
-  },[breath,reduceMotion]);
+    return () => quiet.stop();
+  },[breath,phase,reduceMotion]);
+
+  useEffect(()=>{
+    if(phase !== 'awake' || reduceMotion) return;
+    rise.setValue(0);
+    const gettingUp = Animated.timing(rise,{toValue:1,duration:300,useNativeDriver:true,isInteraction:false});
+    gettingUp.start();
+    return () => gettingUp.stop();
+  },[phase,reduceMotion,rise]);
+
+  function nudge() {
+    if(phase !== 'asleep') return;
+    setNudged(true);
+    setPhase('stirring');
+  }
+
+  const line = phase === 'stirring' ? (nudged ? 'Mm. I’m up…' : '…Hm?')
+    : phase !== 'awake' ? ''
+    : reply === 'comfy' ? 'It was, actually. Don’t tell the chair.'
+    : reply === 'nothing' ? 'Good. Then you definitely didn’t hear me snore.'
+    : nudged ? 'Oh, it’s you. Give me a second. My hair has plans of its own.'
+    : 'Oh. How long have you been there? I meant to close my eyes for one second.';
 
   return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">
-    <Image source={sleepingX} style={styles.figure} resizeMode="stretch" accessible
-      accessibilityLabel="X is asleep on the mat, tucked under an olive blanket"/>
-    {!reduceMotion && <Animated.Text accessible={false} aria-hidden style={[styles.breath,{opacity:breath}]}>z</Animated.Text>}
-    <Text style={styles.caption} accessibilityLiveRegion="polite">{stayed
-      ? 'The rain keeps tapping at the window.'
-      : 'X has fallen asleep on the mat. One hand is still outside the blanket.'}</Text>
-    <View style={styles.actions}>
-      {!stayed && <Pressable accessibilityRole="button" style={styles.button} onPress={()=>setStayed(true)}>
-        <Text style={styles.label}>Stay a moment</Text>
+    {phase === 'awake' ? <Animated.Image source={awakeX} style={[styles.awake,
+      !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.62,1]}),
+        transform:[{translateY:rise.interpolate({inputRange:[0,1],outputRange:[12,0]})}]}]}
+      resizeMode="contain" accessible accessibilityLabel="X is awake and standing on the rug"/>
+      : <Pressable style={styles.figure} accessibilityRole="button"
+        accessibilityLabel={phase === 'asleep' ? 'Wake X gently' : 'X is stirring'}
+        disabled={phase !== 'asleep'} onPress={nudge}>
+        <Image source={sleepingX} style={styles.sprite} resizeMode="contain" accessible={false} />
       </Pressable>}
-      <Pressable accessibilityRole="button" style={styles.button} onPress={onEnd}>
-        <Text style={styles.label}>Let him sleep</Text>
+    {phase === 'asleep' && !reduceMotion && <Animated.Text accessible={false} aria-hidden
+      style={[styles.breath,{opacity:breath}]}>z</Animated.Text>}
+    {!!line && <View pointerEvents="none" style={[styles.speech, phase === 'stirring' && styles.stirSpeech]}>
+      <Text style={styles.speechText} accessibilityLiveRegion="polite">{line}</Text>
+    </View>}
+    <View style={styles.actions}>
+      {phase === 'awake' && reply === null && <>
+        <Pressable accessibilityRole="button" style={styles.button} onPress={()=>setReply('comfy')}>
+          <Text style={styles.label}>You looked comfy</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" style={styles.button} onPress={()=>setReply('nothing')}>
+          <Text style={styles.label}>I didn’t see a thing</Text>
+        </Pressable>
+      </>}
+      <Pressable accessibilityRole="button" style={[styles.button, styles.exit]} onPress={onEnd}>
+        <Text style={styles.label}>{phase === 'awake' ? 'Back to room' : 'Let him sleep'}</Text>
       </Pressable>
     </View>
   </View>;
@@ -38,12 +88,17 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
 const styles=StyleSheet.create({
   layer:{position:'absolute',top:0,right:0,bottom:0,left:0,zIndex:4},
   figure:{position:'absolute',...roomPoseLayout.nap},
-  breath:{position:'absolute',left:'34%',bottom:'28%',color:'#f5e2b5',fontSize:13,fontWeight:'800',
+  sprite:{width:'100%',height:'100%'},
+  awake:{position:'absolute',...roomPoseLayout.rug},
+  breath:{position:'absolute',left:'35%',bottom:'32%',color:'#fae3aa',fontSize:14,fontWeight:'800',
     textShadowColor:'#402e25',textShadowRadius:3},
-  caption:{position:'absolute',bottom:'32%',left:'17%',right:'17%',color:'#f1e1bf',backgroundColor:'#30231ee8',
-    borderColor:'#8b6b4a',borderWidth:1,borderRadius:8,padding:9,fontSize:14,lineHeight:20,textAlign:'center'},
-  actions:{position:'absolute',bottom:'7%',left:12,right:12,flexDirection:'row',flexWrap:'wrap',gap:8,justifyContent:'center'},
+  speech:{position:'absolute',bottom:'43%',left:'12%',maxWidth:'76%',paddingHorizontal:8,paddingVertical:6,
+    backgroundColor:'#f3e2c4',borderColor:'#382d28',borderWidth:2,borderRadius:8},
+  stirSpeech:{bottom:'34%',left:'34%',maxWidth:'60%'},
+  speechText:{fontSize:14,lineHeight:19,color:'#2a211e',fontWeight:'600'},
+  actions:{position:'absolute',bottom:'6%',left:12,right:12,flexDirection:'row',flexWrap:'wrap',gap:7,justifyContent:'center'},
   button:{minHeight:44,justifyContent:'center',backgroundColor:'#2c251f',borderColor:'#a68762',borderWidth:1,
-    borderRadius:8,paddingHorizontal:11},
-  label:{color:'#f5e8c7',fontSize:14,fontWeight:'700'},
+    borderRadius:7,paddingHorizontal:9},
+  exit:{backgroundColor:'#302921'},
+  label:{color:'#f5e8c7',fontSize:13,fontWeight:'700'},
 });

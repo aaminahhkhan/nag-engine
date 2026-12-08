@@ -1,27 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 46" shape-rendering="crispEdges">
-  <!-- Floor shadow, wool blanket, and a familiar rust scarf. Drawn on the sprite grid. -->
-  <path fill="#352320" opacity=".58" d="M7 37h105v2h10v4h-9v2H8v-2H0v-4h7z"/>
-  <path fill="#302023" d="M90 24h18v3h8v3h5v4h3v7h-7v3H25v-2H13v-4h-5v-8h7v-5h12v-2h22v-3h17v1h24z"/>
-  <path fill="#8b795c" d="M18 27h16v-2h12v10h-6v5H19v-2h-7v-6h6z"/>
-  <path fill="#ae9974" d="M22 28h18v6h-7v3H17v-3h5z"/>
-  <path fill="#3a4030" d="M54 22h16v-2h17v3h15v3h11v4h5v3h3v6h-7v2H41v-3h-5v-8h5v-4h13z"/>
-  <path fill="#68623d" d="M55 25h13v-2h18v2h15v3h10v4h6v6h-6v2H47v-3h-7v-5h5v-3h10z"/>
-  <path fill="#797049" d="M63 25h19v1h14v2h-5v1H69v2H53v-2h10zM100 31h10v2h5v3h-7v-2h-8z"/>
-  <path fill="#534a32" d="M52 36h24v1h17v-2h11v3h-9v2H50z"/>
-  <path fill="#9f8656" d="M53 37h2v3h-2zm5 0h2v3h-2zm5 0h2v3h-2zm5 0h2v3h-2z"/>
-  <!-- Face and silhouette. -->
-  <path fill="#392623" d="M50 14h4v4h3v12h-4v5h-6v4H30v-2h-6v-4h-5v-4h-4v-8h-4v-5h3v-4h-2V8h4V5h8V3h7V1h8v3h7v3h3v5h1z"/>
-  <path fill="#ce9365" d="M31 16h16v-3h4v5h3v12h-5v4h-6v3H31v-2h-5v-4h-4v-7h5v-4h4z"/>
-  <path fill="#e8ad77" d="M35 17h10v-2h5v5h3v8h-5v4h-7v3h-9v-2h-5v-6h4v-5h4z"/>
-  <path fill="#aa6550" d="M32 30h8v2h-8zm14-10h3v6h-2v-4h-1z"/>
-  <path fill="#413136" d="M33 25h3v1h5v-1h2v1h-2v2h-6v-1h-2zm9 7h5v1h-5z"/>
-  <path fill="#5b3a2c" d="M15 17h3v-4h-3v-3h4V7h9V5h6V3h4v3h7v3h3v5h-3v2h-5v3h-6v4h-5v4h-6v3h-4v-8h-4z"/>
-  <path fill="#825238" d="M18 16h5v-4h-4v-2h9V8h6V6h5v2h5v3h-6v2h-5v4h-5v5h-5v2h-4v-4h-2zM38 14h7v-2h3v4h-4v2h-5z"/>
-  <path fill="#a46c47" d="M23 11h5V9h7v1h-4v3h-8zm-2 7h5v-3h3v3h-3v3h-5z"/>
-  <path fill="#4b2b24" d="M51 27h8v3h5v7H49v-4h2z"/>
-  <path fill="#9f4c35" d="M53 29h5v3h4v3H51v-2h2z"/>
-  <path fill="#c16b49" d="M54 30h4v3h2v1h-5v-2h-1z"/>
-  <path fill="#593627" d="M33 36h8v-2h8v1h4v5h-6v2H33v-2h-3v-3h3z"/>
-  <path fill="#e2a771" d="M35 37h7v-2h6v2h3v2h-5v2H35v-2h-2v-1h2z"/>
-  <path fill="#b67857" d="M39 38h2v2h-2zm4-1h1v3h-1z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 74" shape-rendering="crispEdges">
+<!-- A curled sleeping figure, diagonal to the rug. Pillow, head, body and hand read as separate shapes. -->
+<path fill="#382623" opacity=".58" d="M4 57h9v-3h23v-6h28v-9h20v-7h33v5h7v10h-6v7h-15v6H80v6H48v4H18v-3H4z"/>
+<!-- Pillow with an indigo seam, lit on its upper-left edge. -->
+<path fill="#312832" d="M5 53h4v-6h6v-5h34v3h8v5h6v10h-5v5H18v-3H8v-4H5z"/>
+<path fill="#6b626f" d="M8 53h5v-6h37v3h8v9h-5v3H20v-3H10v-3H8z"/>
+<path fill="#a29392" d="M13 51h6v-4h28v3h5v4H31v-2H19v4h-6z"/>
+<path fill="#4c4353" d="M32 58h23v3H21v-3h4v-2h7z"/>
+<!-- Sweater and tucked trousers: a single silhouette, not a flat blanket strip. -->
+<path fill="#281e20" d="M45 41h4v-8h5v-6h8v-3h12v-4h7v-7h7V9h15v3h8v5h5v7h4v13h-4v7h-6v5H96v4H72v5H51v-5h-7z"/>
+<path fill="#464026" d="M47 44h5V34h6v-5h7v-2h12v-3h7v-6h6v-3h12v3h8v5h5v13h-4v6h-9v5H91v3H72v5H54v-5h-7z"/>
+<path fill="#7b693a" d="M52 41v-7h8v-5h10v-2h12v-3h6v-6h13v3h8v4h3v8h-5v6h-8v4H87v3H67v5H56v-4h-4z"/>
+<path fill="#8f7c4a" d="M55 37h7v-6h12v-2h10v-3h7v-5h8v3h6v5h-7v-2h-8v5H77v3H65v4H55z"/>
+<path fill="#5e5230" d="M91 32h14v4h-8v5h-9v2h-8v3H65v5H56v-5h7v-4h14v-3h10v-3h4z"/>
+<path fill="#37302b" d="M105 38h7v5h-7v4h-9v4H82v-4h11v-3h7v-3h5z"/>
+<!-- Double scarf fold around the neck. -->
+<path fill="#4f2924" d="M47 34h7v3h7v9h-5v5h-8v-4h-5v-8h4z"/>
+<path fill="#a55338" d="M46 40h5v-3h4v4h4v4h-5v4h-5v-5h-3z"/>
+<path fill="#ce7a50" d="M49 41h7v3h-7z"/>
+<!-- Curled fringe, forehead, shut eyelid and nose. -->
+<path fill="#302020" d="M17 29h4v-5h6v-4h13v2h6v4h6v6h3v13h-4v7h-7v5H27v-4h-7v-5h-5v-6h-3v-9h5z"/>
+<path fill="#cc9369" d="M24 34h6v-5h13v3h5v5h4v7h-4v6h-6v3H28v-4h-6v-5h-3v-7h5z"/>
+<path fill="#e5aa78" d="M29 35h6v-5h8v4h4v5h4v3h-4v6h-7v4H29v-5h-5v-8h5z"/>
+<path fill="#a6644c" d="M23 43h4v4h-4zm16 4h9v2h-9z"/>
+<path fill="#4b3032" d="M34 40h3v2h6v-2h3v2h-3v2h-6v-1h-3zm7 9h4v1h-4z"/>
+<path fill="#5c3b31" d="M15 36h5v-6h4v-5h7v-3h8v3h6v3h4v5h-6v3h-7v4h-5v-3h-4v5h-4v4h-4v-5h-4z"/>
+<path fill="#81543b" d="M19 34h5v-5h5v-4h9v3h5v3h-7v4h-7v-3h-4v5h-6zM31 37h4v-2h4v3h-4v2h-4z"/>
+<path fill="#aa7049" d="M24 29h6v-3h7v2h-4v3h-9z"/>
+<!-- Hand on the pillow, with separate cuff and knuckle highlight. -->
+<path fill="#3f3329" d="M43 49h7v-4h8v4h-2v5h-4v4H35v-5h4v-3h4z"/>
+<path fill="#c3865b" d="M38 54h4v-3h9v-2h4v4h-5v3H38z"/>
+<path fill="#e5aa78" d="M41 53h4v-1h6v2h-4v1h-6z"/>
 </svg>
