@@ -22,6 +22,7 @@ export interface RewardsState {
   claimed: string[];
   equipped: string | null;
   outcome: string;
+  star_jar_available?: boolean;
 }
 export function nextGiftDay(lastStep: number, daysSince: number | null): number {
   if (daysSince === null || lastStep < 1 || lastStep > 7) return 1;

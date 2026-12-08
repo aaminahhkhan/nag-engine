@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { achievementDefs, describeDailyGift, shopItems, type RewardAction, type RoomExitMemory, type RewardsState } from '@foundation/core';
+import { achievementDefs, describeDailyGift, shopItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -10,6 +10,7 @@ export type RewardsPage = 'gift' | 'shop' | 'room' | 'achievements';
 const blueTabs: RewardsPage[] = ['shop', 'gift', 'room', 'achievements'];
 const titles: Record<RewardsPage, string> = { gift: 'Daily gift', shop: 'Shop', room: 'X’s room', achievements: 'Achievements' };
 const shopArt = {
+  star_jar: require('../../assets/room-props/paper-star-jar.png'),
   lamp: require('../../assets/room-props/lamp-pixel.png'),
   plant: require('../../assets/room-props/plant-pixel.png'),
   books: require('../../assets/room-props/books-pixel.png'),
@@ -43,12 +44,14 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
   roomNoteKey: string;
   roomNoteRecipient: string;
   roomExitMemory: RoomExitMemory | null;
-  roomTrust: number;
+  roomTrust: number | null;
 }) {
   const [state, setState] = useState<RewardsState | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<(typeof shopItems)[number] | null>(null);
+  const [pending, setPending] = useState<(typeof shopItems)[number] | typeof paperStarJarItem | null>(null);
+  const [jarFirst,setJarFirst]=useState(false);
+  const nextJar=useRef(false);
   const locked = useRef(false);
   const changed = useRef(onWalletChanged);
   changed.current = onWalletChanged;
@@ -73,7 +76,12 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
   }, []);
 
   useEffect(() => { void apply('view'); }, [apply]);
-  useEffect(() => { setPending(null); }, [page]);
+  useEffect(() => {
+    const jar = page==='shop' && nextJar.current;
+    nextJar.current=false;
+    setJarFirst(jar);
+    setPending(null);
+  }, [page]);
   useEffect(() => {
     if (page !== 'gift') return;
     // Refresh after switching back to a tab or foregrounding the installed app.
@@ -100,10 +108,11 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
   );
 
   if (page === 'room') return <XRoomScene state={state} error={error} busy={busy}
-    onHome={onHome} onShop={() => onPage('shop')} onChat={onChat}
+    onHome={onHome} onShop={highlightJar => {nextJar.current=highlightJar===true;onPage('shop');}} onChat={onChat}
     onPoke={onPoke} onDismiss={onDismiss} sulkEndsAt={roomSulkEndsAt} onExit={onRoomExit} onQuiet={onRoomQuiet} noteKey={roomNoteKey} noteRecipient={roomNoteRecipient} exitMemory={roomExitMemory} trust={roomTrust}
     onRefresh={() => void apply('view')} onEquip={item => void apply('equip',item)} />;
 
+  const catalog=state?.star_jar_available ? (jarFirst ? [paperStarJarItem,...shopItems] : [...shopItems,paperStarJarItem]) : shopItems;
   const bluePage = page === 'shop' || page === 'gift';
   return <View style={[styles.root, bluePage && styles.blueRoot]}>
     {!bluePage && <View style={styles.header}>
@@ -158,7 +167,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
         </>}
         {page === 'shop' && <>
           {state.level < 5 && <Text style={styles.notice}>Shop opens at level 5. You can browse now.</Text>}
-          {shopItems.map(item => {
+          {catalog.map(item => {
             const owned = state.owned.includes(item.id);
             const canBuy = !busy && !owned && state.level >= 5 && state.coins >= item.cost;
             return <View style={[styles.card, styles.blueCard]} key={item.id}>
@@ -183,7 +192,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
                 <Text accessibilityLiveRegion="polite" style={styles.heading}>Buy {item.name} for {item.cost} Coins?</Text>
                 <Text style={styles.body}>{state.level < 5 ? 'Purchases unlock at level 5.'
                   : state.coins < item.cost ? `You need ${item.cost - state.coins} more Coins.`
-                  : `You’ll have ${state.coins - item.cost} Coins left. Buying it won’t equip it.`}</Text>
+                  : `You’ll have ${state.coins - item.cost} Coins left. ${item.id===paperStarJarItem.id?'The jar goes on the Keepsake shelf.':'Buying it won’t equip it.'}`}</Text>
                 <View style={styles.row}>{button('Confirm purchase', () => void apply('buy', item.id), !canBuy, undefined, 'primary')}
                   {button('Cancel purchase', () => setPending(null), busy)}</View>
               </View>}

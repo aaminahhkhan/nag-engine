@@ -1,13 +1,37 @@
 import { roomPoseLayout } from './roomPoseLayout';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { PaperStarScene } from '@foundation/core';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const paperStar = require('../../assets/room-moments/paper-star.png');
 const chairSprite = require('../../assets/room-props/x-attic-chair.png');
 
-export default function RoomStarMoment({onEnd}:{onEnd:()=>void}) {
+export default function RoomStarMoment({ mode, onEnd, onShop, onTeaserShown, onKeep }:{
+  mode:PaperStarScene; onEnd:()=>void; onShop:()=>void;
+  onTeaserShown:()=>void; onKeep:()=>Promise<void>;
+}) {
+  // Ownership or teaser persistence may refresh while the scene is on screen.
+  const [scene] = useState(mode);
+  const callbacks=useRef({onEnd,onTeaserShown});
+  callbacks.current={onEnd,onTeaserShown};
+  const saving=useRef(false);
+  const [saveState,setSaveState]=useState<'idle'|'saving'|'failed'|'kept'>('idle');
   const [phase, setPhase] = useState<'folding'|'offering'|'holding'>('folding');
-  const line = phase === 'folding' ? 'Wait. One corner keeps sticking out.'
+  useEffect(()=>{
+    if(scene==='skip') callbacks.current.onEnd();
+    if(scene==='teaser' && phase==='holding') callbacks.current.onTeaserShown();
+  },[scene,phase]);
+  async function keep(){
+    if(saving.current || saveState==='kept') return;
+    saving.current=true; setSaveState('saving');
+    try {await onKeep();setSaveState('kept');}
+    catch {setSaveState('failed');}
+    finally {saving.current=false;}
+  }
+  if(scene==='skip') return null;
+  const line = saveState==='kept' ? 'There. It can’t get crushed now.'
+    : phase==='holding' && scene==='teaser' ? 'It’ll get crushed in the drawer, though. Think the Shop has a jar?'
+    : phase === 'folding' ? 'Wait. One corner keeps sticking out.'
     : phase === 'offering' ? 'Okay. Not perfectly even, but it stands up.'
       : 'Oh. I thought you’d spot the crooked one first.';
   return <View pointerEvents="box-none" style={styles.layer} testID="paper-star-moment">
@@ -26,8 +50,18 @@ export default function RoomStarMoment({onEnd}:{onEnd:()=>void}) {
         onPress={()=>setPhase(phase === 'folding' ? 'offering' : 'holding')}>
         <Text style={styles.label}>{phase === 'folding' ? 'Watch him finish' : 'Hold the star'}</Text>
       </Pressable>}
-      <Pressable accessibilityRole="button" style={styles.button} onPress={onEnd}>
-        <Text style={styles.label}>{phase === 'holding' ? 'Set it down' : 'Back to room'}</Text>
+      {phase==='holding' && scene==='teaser' && <Pressable accessibilityRole="button" style={styles.button} onPress={onShop}>
+        <Text style={styles.label}>See the jar</Text>
+      </Pressable>}
+      {phase==='holding' && scene==='fold' && saveState!=='kept' && <>
+        {saveState==='failed' && <Text accessibilityLiveRegion="polite" style={styles.saveError}>Couldn’t put it away. Try again.</Text>}
+        <Pressable accessibilityRole="button" style={styles.button} disabled={saveState==='saving'} onPress={()=>void keep()}>
+          <Text style={styles.label}>{saveState==='saving'?'Putting it away…':'Keep in the jar'}</Text>
+        </Pressable>
+      </>}
+      <Pressable accessibilityRole="button" style={styles.button} onPress={onEnd} disabled={saveState==='saving'}>
+        <Text style={styles.label}>{phase!=='holding' || saveState==='kept' ? 'Back to room'
+          : scene==='teaser' ? 'Maybe later' : 'Set it down'}</Text>
       </Pressable>
     </View>
   </View>;
@@ -47,5 +81,6 @@ const styles = StyleSheet.create({
   actions:{position:'absolute',bottom:'10%',alignSelf:'center',flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:8},
   button:{minHeight:44,justifyContent:'center',paddingHorizontal:10,borderRadius:8,
     backgroundColor:'#28211de8',borderColor:'#927b5a',borderWidth:1},
+  saveError:{color:'#f0e0ba',backgroundColor:'#382d28',padding:5},
   label:{color:'#f0e0ba',fontSize:14,fontWeight:'700'},
 });

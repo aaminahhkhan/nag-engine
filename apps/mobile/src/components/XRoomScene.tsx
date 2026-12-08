@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -10,6 +10,7 @@ import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
 import RoomMicMoment from './RoomMicMoment';
 import { useRoomSurprise } from '../lib/useRoomSurprise';
+import { usePaperStarJar } from '../lib/usePaperStarJar';
 import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
@@ -23,7 +24,7 @@ type Props = {
   error: string;
   busy: boolean;
   onHome: () => void;
-  onShop: () => void;
+  onShop: (highlightJar?: boolean) => void;
   onChat: () => void;
   onPoke: () => void;
   sulkEndsAt: number;
@@ -32,12 +33,14 @@ type Props = {
   noteKey: string;
   noteRecipient: string;
   exitMemory: RoomExitMemory | null;
-  trust: number;
+  trust: number | null;
   onDismiss: () => void;
   onRefresh: () => void;
   onEquip: (id?: string) => void;
 };
 
+const starJarArt=require('../../assets/room-props/paper-star-jar.png');
+const paperStarArt=require('../../assets/room-moments/paper-star.png');
 const sceneArt = require('../../assets/x-room-attic.webp');
 const xIdle = require('../../assets/room-props/x-attic-idle.png');
 const xWarning = require('../../assets/room-props/x-attic-warning.png');
@@ -156,8 +159,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const rain = useRef(new Animated.Value(0)).current;
   const step = useRef(new Animated.Value(0)).current;
   const open = state?.room_open === true;
-  const surprise = useRoomSurprise(open && focus.ready && !focusPresent && !sulking,
-    noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust});
+  const jarSupported=state?.star_jar_available===true;
+  const ownsJar=jarSupported && state?.owned.includes(paperStarJarItem.id)===true;
+  const jar=usePaperStarJar(noteKey.split('/')[0]);
+  const surprise = useRoomSurprise(open && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
+    noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust:trust ?? undefined});
+  const starOrigin=surprise.origin ?? {kind:'replay'} as const;
+  const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
   const momentPlaying = surprise.playing && !focusPresent && !sulking && !leaving && !hasNote && !detail;
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
@@ -271,6 +279,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       style={[styles.control, disabled && styles.disabled]}><Text style={styles.controlText}>{label}</Text></Pressable>;
   }
 
+  function shelfJar(position?:ViewStyle) {
+    return <View pointerEvents="none" accessible={false} style={[styles.starJar,position]}>
+      <Image source={starJarArt} style={styles.starJarImage} resizeMode="contain" accessible={false}/>
+      {jar.memory.kept.slice(0,6).map((id,i)=><Image key={id} source={paperStarArt} accessible={false}
+        style={[styles.jarStar,{left:`${28+i%3*15}%`,bottom:`${16+Math.floor(i/3)*11}%`,transform:[{rotate:i%2?'16deg':'-13deg'}]}]}/>)}
+    </View>;
+  }
+
   function point(label: string, location: ViewStyle, onPress: () => void) {
     return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress}
       style={({pressed})=>[styles.hotspot,location,pressed&&styles.hotspotPressed]}>
@@ -294,7 +310,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <Text style={styles.kicker}>LIFEQUEST</Text>
         <Text accessibilityRole="header" style={styles.name}>X’s room</Text>
       </View>
-      {control('Shop',onShop)}
+      {control('Shop',()=>onShop())}
     </View>
 
     {open && <>
@@ -306,14 +322,21 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
           <View style={styles.trophyStand} />
         </View> : null)}
+      {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
       {!leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
       {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:'48%',width:'36%',height:'10%'},()=>openDetail('desk'))}
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
-      {momentPlaying ? (surprise.playing === 'window' ? <RoomWindowMoment trust={trust} onEnd={surprise.stop} />
-        : surprise.playing === 'star' ? <RoomStarMoment onEnd={surprise.stop} />
+      {momentPlaying ? (surprise.playing === 'window' ? <RoomWindowMoment trust={trust ?? 20} onEnd={surprise.stop} />
+        : surprise.playing === 'star' ? <RoomStarMoment mode={starMode} onEnd={surprise.stop}
+          onShop={()=>{surprise.stop();onShop(true);}}
+          onTeaserShown={()=>{void jar.markTeaser(starOrigin).catch(()=>{});}}
+          onKeep={async()=>{
+            const memory=await jar.keep(ownsJar,starOrigin);
+            if(starOrigin.kind!=='natural'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
+          }} />
         : surprise.playing === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={surprise.stop} />
         : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : (!!exitLine || sulking) ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
@@ -388,7 +411,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </View>
         {detail==='desk' && <>
           <DeskStudy focus={focus} onReturnToRoom={()=>setDetail(null)} />
-          {previewControl && !focusPresent && !sulking && control('Replay paper star',()=>{
+          {previewControl && !focusPresent && !sulking && control(jarSupported && !ownsJar ? 'Preview the jar story' : 'Replay paper star',()=>{
             setDetail(null); setAside(''); clear(); setSideEye(false); surprise.start('star');
           })}
           {previewControl && !focusPresent && !sulking && control('Replay mat nap',()=>{
@@ -417,6 +440,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         }]}>
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]}/><View style={styles.trophyStand}/>
         </View> : null)}
+      {closeUp==='shelf' && ownsJar && shelfJar({position:'absolute',left:'42%',top:'39%',width:'15.6%',height:'13%'})}
       {closeUp==='drawer' && notebook.pages.length > 0 && <View pointerEvents="none" style={styles.zoomPaperPile}>
         <View style={[styles.zoomPaper,{transform:[{rotate:'-14deg'}]}]} />
         <View style={[styles.zoomPaper,{transform:[{rotate:'6deg'}]}]} />
@@ -434,11 +458,21 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
             <Text style={styles.objectPaperText}>“{keepsakeLine[keepsake.id]}” — X</Text>
             {control('Back to shelf',()=>setKeepsakeId(null))}
-          </View> : keepsakes.length ? keepsakes.map(item => <Pressable key={item.id} accessibilityRole="button"
-            onPress={()=>setKeepsakeId(item.id)} style={styles.objectCard}>
-            <Text style={styles.objectTitle}>{item.name}</Text>
-            <Text style={styles.objectPaperText}>Look closer</Text>
-          </Pressable>) : <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>
+          </View> : <>
+            {ownsJar && <View style={styles.objectCard}>
+              {shelfJar()}
+              <Text style={styles.objectTitle}>Paper star jar</Text>
+              <Text style={styles.objectPaperText}>{!jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
+                ? 'Empty for now. Keep a star the next time X folds one.'
+                : jar.memory.kept.length===1 ? '1 star kept' : `${jar.memory.kept.length} stars kept`}</Text>
+            </View>}
+            {keepsakes.map(item => <Pressable key={item.id} accessibilityRole="button"
+              onPress={()=>setKeepsakeId(item.id)} style={styles.objectCard}>
+              <Text style={styles.objectTitle}>{item.name}</Text>
+              <Text style={styles.objectPaperText}>Look closer</Text>
+            </Pressable>)}
+            {!ownsJar && !keepsakes.length && <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
+          </>
         ) : !notebook.pages.length ? <Text style={styles.objectText}>Empty for now. Notes X puts away will stay here.</Text>
           : drawerEntry ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{drawerEntry.title}</Text>
@@ -550,6 +584,9 @@ const styles=StyleSheet.create({
     borderTopWidth:1,borderColor:'#91775a'},
   zoomContent:{padding:12,gap:8},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},
+  starJar:{width:65,height:72,alignSelf:'center'},
+  starJarImage:{width:'100%',height:'100%'},
+  jarStar:{position:'absolute',width:'18%',height:'17%'},
   objectTitle:{color:'#36291f',fontWeight:'800',fontSize:15},
   objectText:{color:'#f8ecd5',fontSize:14,lineHeight:20},
   objectPaperText:{color:'#3d2a23',fontSize:14,lineHeight:20},

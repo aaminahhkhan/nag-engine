@@ -34,6 +34,7 @@ export * from './game/roomDialogue';
 export * from './planner/workloadCapture';
 
 export * from './game/roomSurprise';
+export * from './game/paperStarJar';
 
 export * from './game/micMoment';
 
