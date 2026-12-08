@@ -228,15 +228,14 @@ export default function AgendaScreen({
         </ScrollView>
       </View>
 
-      {/* X Companion (G19: aware on Agenda too) */}
-      <XCompanion
-        bubbles={bubbles}
-        onPoke={onPokeX}
-        onDismissBubbles={onDismissBubbles}
-      />
-
-      {/* Bottom Action Bar */}
+      {/* Dock the portrait outside the scroll region to keep study rows readable. */}
       <View style={styles.bottomBar}>
+        <XCompanion
+          placement="footer"
+          bubbles={bubbles}
+          onPoke={onPokeX}
+          onDismissBubbles={onDismissBubbles}
+        />
         <Text style={styles.countText}>
           {sortedTasks.length} {sortedTasks.length === 1 ? 'task' : 'tasks'} today
         </Text>
@@ -357,7 +356,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     gap: theme.spacing.xs,
-    paddingBottom: theme.layout.xAvatarSize + theme.spacing.xl,
+    paddingBottom: theme.spacing.md,
   },
   stateBox: {
     alignItems: 'center',
@@ -477,13 +476,14 @@ const styles = StyleSheet.create({
     height: theme.layout.bottomBarHeight,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: theme.spacing.sm,
     paddingHorizontal: theme.spacing.md,
     backgroundColor: theme.colors.surface,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
   },
   countText: {
+    flex: 1,
     color: theme.colors.textSecondary,
     fontSize: theme.typography.size.sm,
     fontWeight: theme.typography.weight.semibold,

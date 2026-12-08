@@ -10,6 +10,7 @@ type XCompanionProps = {
   /** Optional image source so final X art can be swapped in later without changing callers. */
   avatarSource?: ImageSourcePropType;
   homeBlueHour?: boolean;
+  placement?: 'overlay' | 'footer';
 };
 
 const portrait = require('../../assets/room-props/x-attic-idle.png');
@@ -24,15 +25,17 @@ export default function XCompanion({
   onDismissBubbles,
   avatarSource,
   homeBlueHour = false,
+  placement = 'overlay',
 }: XCompanionProps) {
+  const inFooter = placement === 'footer';
   return (
-    <View pointerEvents="box-none" style={styles.anchor}>
+    <View pointerEvents="box-none" style={inFooter ? styles.footerAnchor : styles.anchor}>
       {bubbles.length > 0 && (
         <Pressable
           accessibilityLabel="Dismiss X messages"
           accessibilityRole="button"
           onPress={onDismissBubbles}
-          style={styles.bubbleStack}
+          style={[styles.bubbleStack, inFooter && styles.footerBubbleStack]}
         >
           {bubbles.map((bubble, idx) => (
             <View
@@ -76,6 +79,19 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     maxWidth: 270,
     zIndex: 20,
+  },
+  footerAnchor: {
+    position: 'relative',
+    flexShrink: 0,
+    alignItems: 'flex-start',
+    width: theme.layout.xAvatarSize,
+    zIndex: 20,
+  },
+  footerBubbleStack: {
+    position: 'absolute',
+    left: 0,
+    bottom: theme.layout.xAvatarSize,
+    width: 240,
   },
   bubbleStack: {
     gap: theme.spacing.xs,
