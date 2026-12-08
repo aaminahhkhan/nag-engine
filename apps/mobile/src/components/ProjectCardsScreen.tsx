@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { formatProjectDate, sortProjectCards, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
 import ProjectEvidence from './ProjectEvidence';
+import StudySessionForm from './StudySessionForm';
 
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
 
@@ -25,28 +26,32 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
   const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(null);
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
   const [validation, setValidation] = useState('');
-  const updateForm = (field: Partial<ProjectInput>) => setEditing(current => current
-    ? { ...current, form: { ...current.form, ...field } } : current);
+  const [review, setReview] = useState<{ cardId:string; sessionId:string } | null>(null);
+  const editCard = cards.find(card => card.id === editing?.id);
+  const conflicts = studySessionsAfterDeadline(editCard, editing?.form.dueDate.trim() ?? '');
+  const updateForm = (field: Partial<ProjectInput>) => {
+    setValidation('');
+    if (field.dueDate !== undefined || field.kind !== undefined) setReview(null);
+    setEditing(current => current ? { ...current, form: { ...current.form, ...field } } : current);
+  };
 
   async function saveCard() {
     if (!editing) return;
     const result = validateProject(editing.form);
     if ('error' in result) { setValidation(result.error); return; }
-    const current = cards.find(card => card.id === editing.id);
-    const sessions = current?.studyPlan?.sessions ?? [];
-    if (result.value.kind !== 'exam' && sessions.length) {
-      setValidation('This card has study history. Keep it as an exam card to keep that history visible.');
-      return;
-    }
-    if (result.value.dueDate && sessions.some(session => !session.complete && session.day > result.value.dueDate)) {
-      setValidation('Move study sessions that fall after the new exam date first.');
-      return;
-    }
+    const { value } = result;
     const id = editing.id ?? Crypto.randomUUID();
-    const ok = await write(existing => editing.id
-      ? existing.map(card => card.id === id ? { ...card, ...result.value } : card)
-      : [...existing, { ...result.value, id, progress: [] }]);
-    if (ok) { setEditing(null); setValidation(''); }
+    let blocker = '';
+    const ok = await write(existing => {
+      if (!editing.id) return [...existing, { ...value, id, progress: [] }];
+      const latest = existing.find(card => card.id === id);
+      if (!latest) { blocker = 'This card is no longer available.'; return existing; }
+      blocker = checkProjectEdit(latest, value) ?? '';
+      if (blocker) return existing;
+      return existing.map(card => card.id === id ? { ...card, ...value } : card);
+    });
+    if (blocker) { setValidation(blocker); return; }
+    if (ok) { setEditing(null); setValidation(''); setReview(null); }
   }
 
   async function saveProgress() {
@@ -85,10 +90,34 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
         <Text style={styles.label}>Next step (optional)</Text>
         <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep => updateForm({nextStep})}
           placeholder="e.g. Practice recursion questions" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving} />
+        {!!conflicts.length && <View style={styles.field}>
+          <Text style={styles.label}>Study sessions after the new deadline</Text>
+          <Text style={styles.muted}>Move these to the new exam date or earlier before saving. Nothing moves automatically.</Text>
+          {conflicts.map(session => <View key={session.id} style={styles.entry}>
+            <Text style={styles.copy}>
+              {formatProjectDate(session.day)} · {session.topic || 'Study session'} · {session.minutes} min
+              {session.reminderTime ? ' · Reminder set' : ''}
+            </Text>
+            {editCard && !editCard.completed && editing.form.kind === 'exam' && (
+              review?.cardId === editCard.id && review.sessionId === session.id
+                ? <>
+                  <Text style={styles.muted}>Saving here updates this session only. Save the card separately to change the exam date.</Text>
+                  <StudySessionForm session={session} today={today} deadline={editing.form.dueDate.trim()} saving={saving}
+                    onCancel={() => setReview(null)}
+                    onSave={async fields => {
+                      const ok = await changeStudy({cardId:editCard.id,sessionId:session.id},{kind:'edit',fields},today);
+                      if (ok) {setReview(null);setValidation('');}
+                      return ok;
+                    }}/>
+                </> : <Action label={`Move study session on ${formatProjectDate(session.day)}`} disabled={saving}
+                  onPress={() => setReview({cardId:editCard.id,sessionId:session.id})}/>
+            )}
+          </View>)}
+        </View>}
         {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
         <View style={styles.row}>
           <Action label={saving ? 'Saving…' : 'Save card'} primary disabled={saving} onPress={() => void saveCard()} />
-          <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null); setValidation(''); }} />
+          <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null); setValidation(''); setReview(null); }} />
         </View>
       </View>}
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
