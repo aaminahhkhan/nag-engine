@@ -27,6 +27,7 @@ import MemoryScreen from './src/components/MemoryScreen';
 import { usePlannerMemory } from './src/lib/usePlannerMemory';
 import XChatScreen from './src/components/XChatScreen';
 import HomeScreen from './src/components/HomeScreen';
+import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
 import TaskMoveForm from './src/components/TaskMoveForm';
 import PromisesScreen from './src/components/PromisesScreen';
@@ -38,7 +39,7 @@ import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'help' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -47,6 +48,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return 'dev';
   for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
   if (hash === '#/memory') return 'memory';
+  if (hash === '#/help') return 'help';
   if (hash === '#/cards' || path === '/cards') return 'cards';
   if (hash === '#/chat' || path === '/chat') return 'chat';
   if (hash === '#/agenda' || path === '/agenda') return 'agenda';
@@ -212,6 +214,8 @@ function SignedInShell({
           roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute('home')} onPage={setRoute}
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
+      ) : route === 'help' ? (
+        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => setSettingsOpen(true)} />
       ) : route === 'cards' ? (
         <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
       ) : route === 'agenda' ? (
@@ -285,6 +289,7 @@ function SignedInShell({
           onOpenAgenda={() => setRoute('agenda')}
           onOpenChat={() => setRoute('chat')}
           onOpenCards={() => setRoute('cards')}
+          onOpenHelp={() => setRoute('help')}
           onOpenGift={() => setRoute('gift')}
           onOpenShop={() => setRoute('shop')}
           onOpenRoom={() => setRoute('room')}

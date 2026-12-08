@@ -43,6 +43,7 @@ type HomeScreenProps = {
   onOpenAgenda: () => void;
   onOpenChat: () => void;
   onOpenCards: () => void;
+  onOpenHelp: () => void;
   onOpenGift: () => void;
   onOpenShop: () => void;
   onOpenRoom: () => void;
@@ -64,7 +65,7 @@ const RIGHT_MENU_ITEMS = [
   { id: 'x_room', label: "X's room", icon: '▣', active: true },
 ] as const;
 
-const BOTTOM_PLACEHOLDERS = [
+const BOTTOM_LINKS = [
   { id: 'achievements', label: 'Achievements', icon: '★' },
   { id: 'cards', label: 'Cards', icon: '▤' },
   { id: 'help', label: 'Help', icon: '?' },
@@ -109,6 +110,7 @@ export default function HomeScreen({
   onOpenAgenda,
   onOpenChat,
   onOpenCards,
+  onOpenHelp,
   onOpenGift,
   onOpenShop,
   onOpenRoom,
@@ -346,24 +348,16 @@ export default function HomeScreen({
         onPoke={onPokeX}
       />
 
-      {/* Bottom Row: Achievements, Cards, Help (placeholders) + Large Add-task button */}
+      {/* Bottom navigation and add-task button */}
       <View style={styles.bottomBar}>
-        <View style={styles.bottomPlaceholders}>
-          {BOTTOM_PLACEHOLDERS.map((item) => item.id === 'cards' || item.id === 'achievements' ? (
+        <View style={styles.bottomLinks}>
+          {BOTTOM_LINKS.map((item) => (
             <Pressable key={item.id} accessibilityLabel={item.label} accessibilityRole="button"
-              onPress={item.id === 'cards' ? onOpenCards : onOpenAchievements} style={styles.bottomItem}>
+              onPress={item.id==='cards' ? onOpenCards : item.id==='help' ? onOpenHelp : onOpenAchievements}
+              style={styles.bottomItem}>
               <Text style={styles.bottomIcon}>{item.icon}</Text>
               <Text style={styles.bottomLabel}>{item.label}</Text>
             </Pressable>
-          ) : (
-            <View
-              key={item.id}
-              accessibilityLabel={`${item.label} (placeholder)`}
-              style={[styles.bottomItem, styles.bottomPlaceholder]}
-            >
-              <Text style={styles.bottomIcon}>{item.icon}</Text>
-              <Text style={styles.bottomLabel}>{item.label}</Text>
-            </View>
           ))}
         </View>
 
@@ -718,7 +712,7 @@ const styles = StyleSheet.create({
     borderTopColor: blue.tileBorder,
     gap: theme.spacing.sm,
   },
-  bottomPlaceholders: {
+  bottomLinks: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -731,7 +725,6 @@ const styles = StyleSheet.create({
     minWidth: 44,
     gap: 2,
   },
-  bottomPlaceholder: { opacity: 0.78 },
   bottomIcon: {
     color: blue.ink,
     fontSize: theme.typography.size.base,
