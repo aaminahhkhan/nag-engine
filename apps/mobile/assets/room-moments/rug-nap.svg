@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 46" shape-rendering="crispEdges">
+  <!-- Floor shadow, wool blanket, and a familiar rust scarf. Drawn on the sprite grid. -->
+  <path fill="#352320" opacity=".58" d="M7 37h105v2h10v4h-9v2H8v-2H0v-4h7z"/>
+  <path fill="#302023" d="M90 24h18v3h8v3h5v4h3v7h-7v3H25v-2H13v-4h-5v-8h7v-5h12v-2h22v-3h17v1h24z"/>
+  <path fill="#8b795c" d="M18 27h16v-2h12v10h-6v5H19v-2h-7v-6h6z"/>
+  <path fill="#ae9974" d="M22 28h18v6h-7v3H17v-3h5z"/>
+  <path fill="#3a4030" d="M54 22h16v-2h17v3h15v3h11v4h5v3h3v6h-7v2H41v-3h-5v-8h5v-4h13z"/>
+  <path fill="#68623d" d="M55 25h13v-2h18v2h15v3h10v4h6v6h-6v2H47v-3h-7v-5h5v-3h10z"/>
+  <path fill="#797049" d="M63 25h19v1h14v2h-5v1H69v2H53v-2h10zM100 31h10v2h5v3h-7v-2h-8z"/>
+  <path fill="#534a32" d="M52 36h24v1h17v-2h11v3h-9v2H50z"/>
+  <path fill="#9f8656" d="M53 37h2v3h-2zm5 0h2v3h-2zm5 0h2v3h-2zm5 0h2v3h-2z"/>
+  <!-- Face and silhouette. -->
+  <path fill="#392623" d="M50 14h4v4h3v12h-4v5h-6v4H30v-2h-6v-4h-5v-4h-4v-8h-4v-5h3v-4h-2V8h4V5h8V3h7V1h8v3h7v3h3v5h1z"/>
+  <path fill="#ce9365" d="M31 16h16v-3h4v5h3v12h-5v4h-6v3H31v-2h-5v-4h-4v-7h5v-4h4z"/>
+  <path fill="#e8ad77" d="M35 17h10v-2h5v5h3v8h-5v4h-7v3h-9v-2h-5v-6h4v-5h4z"/>
+  <path fill="#aa6550" d="M32 30h8v2h-8zm14-10h3v6h-2v-4h-1z"/>
+  <path fill="#413136" d="M33 25h3v1h5v-1h2v1h-2v2h-6v-1h-2zm9 7h5v1h-5z"/>
+  <path fill="#5b3a2c" d="M15 17h3v-4h-3v-3h4V7h9V5h6V3h4v3h7v3h3v5h-3v2h-5v3h-6v4h-5v4h-6v3h-4v-8h-4z"/>
+  <path fill="#825238" d="M18 16h5v-4h-4v-2h9V8h6V6h5v2h5v3h-6v2h-5v4h-5v5h-5v2h-4v-4h-2zM38 14h7v-2h3v4h-4v2h-5z"/>
+  <path fill="#a46c47" d="M23 11h5V9h7v1h-4v3h-8zm-2 7h5v-3h3v3h-3v3h-5z"/>
+  <path fill="#4b2b24" d="M51 27h8v3h5v7H49v-4h2z"/>
+  <path fill="#9f4c35" d="M53 29h5v3h4v3H51v-2h2z"/>
+  <path fill="#c16b49" d="M54 30h4v3h2v1h-5v-2h-1z"/>
+  <path fill="#593627" d="M33 36h8v-2h8v1h4v5h-6v2H33v-2h-3v-3h3z"/>
+  <path fill="#e2a771" d="M35 37h7v-2h6v2h3v2h-5v2H35v-2h-2v-1h2z"/>
+  <path fill="#b67857" d="M39 38h2v2h-2zm4-1h1v3h-1z"/>
+</svg>

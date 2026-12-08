@@ -1,3 +1,4 @@
+import { roomPoseLayout } from './roomPoseLayout';
 import { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -34,9 +35,9 @@ export default function RoomStarMoment({onEnd}:{onEnd:()=>void}) {
 
 const styles = StyleSheet.create({
   layer:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:4},
-  figure:{position:'absolute',left:'73%',top:'42%',width:'19%',height:'21%'},
-  paper:{position:'absolute',left:'77%',top:'53%',fontSize:26,color:'#f7d69c',textShadowColor:'#3d2a20',textShadowRadius:3},
-  offeredStar:{position:'absolute',left:'78%',top:'52.7%',width:'6%',height:'3%'},
+  figure:{position:'absolute',...roomPoseLayout.chair},
+  paper:{position:'absolute',left:'77%',top:'54%',fontSize:26,color:'#f7d69c',textShadowColor:'#3d2a20',textShadowRadius:3},
+  offeredStar:{position:'absolute',left:'78%',top:'53.7%',width:'6%',height:'3%'},
   closeUp:{position:'absolute',bottom:'18%',alignSelf:'center',minWidth:144,padding:12,alignItems:'center',
     backgroundColor:'#2f2527',borderColor:'#bc9165',borderWidth:2,borderRadius:8,gap:4},
   heldStar:{width:65,height:65},

@@ -1,7 +1,7 @@
 export type RoomSurpriseLedger = { visits: number; shownAtVisit: number; shownOn: string; lastMoment?: RoomMomentKind };
 export const emptySurpriseLedger: RoomSurpriseLedger = {visits:0,shownAtVisit:0,shownOn:''};
 
-export type RoomMomentKind = 'mic' | 'window' | 'star';
+export type RoomMomentKind = 'mic' | 'window' | 'star' | 'nap';
 export type RoomMomentContext = { hour?: number; trust?: number };
 
 export function enterRoomSurprise(before: RoomSurpriseLedger, day: string, characterSeed: string, context:RoomMomentContext={}) {
@@ -11,7 +11,11 @@ export function enterRoomSurprise(before: RoomSurpriseLedger, day: string, chara
     (before.shownAtVisit ? visits - before.shownAtVisit >= 8 : visits >= 6 + seed);
   const evening = context.hour !== undefined && (context.hour >= 18 || context.hour < 5);
   const star = before.lastMoment && before.lastMoment !== 'star' && (context.trust ?? 0) >= 27;
-  const moment:RoomMomentKind | null = !eligible ? null : evening ? 'window' : star ? 'star' : 'mic';
+  const deepNight = context.hour !== undefined && (context.hour >= 22 || context.hour < 5);
+  // The first rainy window stays unchanged. On a later eligible night visit,
+  // familiar visitors can instead find X asleep.
+  const nap = deepNight && before.lastMoment === 'window' && (context.trust ?? 0) >= 27;
+  const moment:RoomMomentKind | null = !eligible ? null : nap ? 'nap' : evening ? 'window' : star ? 'star' : 'mic';
   return {
     moment,
     ledger: moment ? {visits,shownAtVisit:visits,shownOn:day,lastMoment:moment} : {...before,visits},

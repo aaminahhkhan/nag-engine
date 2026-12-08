@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { achievementDefs, describeDailyGift, shopItems, type RewardAction, type RoomExitMemory, type RewardsState } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
+import { blueHourHome as blue } from '../theme/blueHourHome';
 import XRoomScene from './XRoomScene';
 
 export type RewardsPage = 'gift' | 'shop' | 'room' | 'achievements';
+const blueTabs: RewardsPage[] = ['shop', 'gift', 'room', 'achievements'];
 const titles: Record<RewardsPage, string> = { gift: 'Daily gift', shop: 'Shop', room: 'X’s room', achievements: 'Achievements' };
+const shopArt = {
+  lamp: require('../../assets/room-props/lamp-pixel.png'),
+  plant: require('../../assets/room-props/plant-pixel.png'),
+  books: require('../../assets/room-props/books-pixel.png'),
+} as const;
+
 const notices: Record<string, string> = {
   gift_claimed: 'Today’s gift is yours.',
   purchased: 'Added to your room collection.',
@@ -83,9 +91,12 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
   }, [apply, page]);
   const gift = page === 'gift' && state ? describeDailyGift(state) : null;
 
-  const button = (label: string, press: () => void, disabled = busy, key?: string) => (
-    <Pressable key={key} accessibilityRole="button" disabled={disabled} onPress={press}
-      style={[styles.button,disabled && styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>
+  const button = (label: string, press: () => void, disabled = busy, key?: string, variant?: 'night' | 'primary', visibleLabel = label, selected = false) => (
+    <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected ? { selected: true } : undefined}
+      disabled={disabled} onPress={press}
+      style={({pressed}) => [styles.button, variant && styles[variant], selected && styles.primary,
+        disabled && styles.disabled, pressed && styles.pressed]}>
+      <Text style={[styles.buttonText, variant && styles.onNight]}>{visibleLabel}</Text></Pressable>
   );
 
   if (page === 'room') return <XRoomScene state={state} error={error} busy={busy}
@@ -93,57 +104,92 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
     onPoke={onPoke} onDismiss={onDismiss} sulkEndsAt={roomSulkEndsAt} onExit={onRoomExit} onQuiet={onRoomQuiet} noteKey={roomNoteKey} noteRecipient={roomNoteRecipient} exitMemory={roomExitMemory} trust={roomTrust}
     onRefresh={() => void apply('view')} onEquip={item => void apply('equip',item)} />;
 
-  return <View style={styles.root}>
-    <View style={styles.header}>
+  const bluePage = page === 'shop' || page === 'gift';
+  return <View style={[styles.root, bluePage && styles.blueRoot]}>
+    {!bluePage && <View style={styles.header}>
       {button('Home', onHome, false)}
       <Text accessibilityRole="header" style={styles.title}>{titles[page]}</Text>
-    </View>
+    </View>}
     <ScrollView contentContainerStyle={styles.content}>
+      {bluePage && <>
+        <View style={styles.topRow}>
+          {button('Home', onHome, false, undefined, 'night', '‹ Home')}
+          {state && <Text style={styles.wallet}>{state.coins} Coins · Lv. {state.level}</Text>}
+        </View>
+        <View style={styles.hero}>
+          <Text style={styles.eyebrow}>{page === 'gift' ? 'GIFT CALENDAR' : 'ROOM GOODS'}</Text>
+          <Text accessibilityRole="header" style={styles.blueTitle}>{titles[page]}</Text>
+          <Text style={styles.onNight}>{page === 'gift'
+            ? 'Miss a day? Pick up where you left off.'
+            : 'Little things for X’s room.'}</Text>
+        </View>
+      </>}
       <View style={styles.row}>
-        {(Object.keys(titles) as RewardsPage[]).filter(key => key !== page).map(key => button(titles[key], () => onPage(key), false, key))}
+        {(bluePage ? blueTabs : blueTabs.filter(key => key !== page))
+          .map(key => button(titles[key], () => { if (key !== page) onPage(key); },
+            false, key, bluePage ? 'night' : undefined, titles[key], key === page))}
       </View>
-      {!!error && <><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>{button('Try again', () => void apply('view'))}</>}
-      {!state && busy && <Text style={styles.body}>Loading rewards…</Text>}
+      {!!error && <><Text accessibilityLiveRegion="polite" style={[styles.error, bluePage && styles.onNight]}>{error}</Text>{button('Try again', () => void apply('view'), busy, undefined, bluePage ? 'night' : undefined)}</>}
+      {!state && busy && <Text style={[styles.body, bluePage && styles.onNight]}>Loading rewards…</Text>}
       {state && <>
-        <Text style={styles.meta}>{state.coins} Coins · Level {state.level}</Text>
+        {!bluePage && <Text style={styles.meta}>{state.coins} Coins · Level {state.level}</Text>}
         {!!notices[state.outcome] && !error && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notices[state.outcome]}</Text>}
-        {page === 'gift' && <View style={styles.card}>
+        {page === 'gift' && <><View style={[styles.card, styles.blueCard]}>
           {gift ? <>
             <Text style={styles.heading}>Gift {gift.step} of 7</Text>
-            <Text style={styles.body}>One gift per day. If you miss a day, pick up where you left off.</Text>
-            <View style={styles.row}>{gift.slots.map(slot =>
+            <Text style={styles.body}>One gift per day.</Text>
+            <View style={styles.giftGrid}>{gift.slots.map(slot =>
               <View key={slot.step} accessible
                 accessibilityLabel={`Gift ${slot.step}: ${slot.coins} Coins, ${slot.status}`}
-                style={[styles.day,slot.step===gift.step&&styles.activeDay]}>
-                <Text style={styles.meta}>Gift {slot.step}</Text>
-                <Text style={styles.heading}>{slot.coins}</Text>
-                <Text style={styles.meta}>{slot.status === 'collected' ? 'Collected' : slot.status === 'ready' ? 'Ready' : 'Upcoming'}</Text>
+                style={[styles.day,slot.status === 'ready' && styles.activeDay]}>
+                <Text style={[styles.meta, slot.status === 'ready' && styles.onNight]}>Gift {slot.step}</Text>
+                <View style={styles.giftAmount}>
+                  <View style={styles.coinMark} />
+                  <Text style={[styles.heading, slot.status === 'ready' && styles.onNight]}>{slot.coins}</Text>
+                </View>
+                <Text style={[styles.meta, slot.status === 'ready' && styles.onNight]}>{slot.status === 'collected' ? 'Collected' : slot.status === 'ready' ? 'Ready' : 'Upcoming'}</Text>
               </View>)}</View>
             {gift.claimed ? <Text accessibilityLiveRegion="polite" style={styles.body}>
               Today’s gift is collected. Next: gift {gift.nextStep}.
-            </Text> : button(`Open gift · ${gift.coins} Coins`, () => void apply('gift'))}
+            </Text> : button(`Open gift · ${gift.coins} Coins`, () => void apply('gift'), busy, undefined, 'primary')}
           </> : <Text style={styles.error}>Couldn’t check which gift is ready.</Text>}
-          {!error && button('Check gift status', () => void apply('view'))}
-        </View>}
+        </View>
+          {!error && button('Check gift status', () => void apply('view'), busy, undefined, 'night')}
+        </>}
         {page === 'shop' && <>
-          <Text style={styles.body}>Cosmetics use Coins only. XP, level, and trust aren’t for sale.</Text>
           {state.level < 5 && <Text style={styles.notice}>Shop opens at level 5. You can browse now.</Text>}
           {shopItems.map(item => {
             const owned = state.owned.includes(item.id);
             const canBuy = !busy && !owned && state.level >= 5 && state.coins >= item.cost;
-            return <View style={styles.card} key={item.id}>
-              <Text style={styles.heading}>{item.icon} {item.name}</Text>
-              <Text style={styles.body}>{item.detail}</Text>
-              {pending?.id === item.id && !owned ? <>
+            return <View style={[styles.card, styles.blueCard]} key={item.id}>
+              <View style={styles.product}>
+                <View style={styles.displayBox} accessible={false}>
+                  <View style={styles.shelf}/>
+                  <Image source={shopArt[item.id]} style={styles.productImage} resizeMode="contain" accessible={false} />
+                </View>
+                <View style={styles.productCopy}>
+                  <Text style={styles.heading}>{item.name}</Text>
+                  <Text style={styles.body}>{item.detail}</Text>
+                  <View style={styles.productActions}>
+                    {owned ? <Text style={styles.owned}>Owned</Text> : <>
+                      <Text style={styles.price}>{item.cost} Coins</Text>
+                      {pending?.id !== item.id && button(`Preview ${item.name}`,
+                        () => setPending(item), busy, undefined, 'primary', 'Preview')}
+                    </>}
+                  </View>
+                </View>
+              </View>
+              {pending?.id === item.id && !owned && <View style={styles.review}>
                 <Text accessibilityLiveRegion="polite" style={styles.heading}>Buy {item.name} for {item.cost} Coins?</Text>
-                <Text style={styles.body}>Only in-app Coins will be spent.</Text>
-                {!busy && !canBuy && <Text style={styles.error}>This purchase isn’t available right now.</Text>}
-                <View style={styles.row}>{button('Confirm purchase', () => void apply('buy', item.id), !canBuy)}
+                <Text style={styles.body}>{state.level < 5 ? 'Purchases unlock at level 5.'
+                  : state.coins < item.cost ? `You need ${item.cost - state.coins} more Coins.`
+                  : `You’ll have ${state.coins - item.cost} Coins left. Buying it won’t equip it.`}</Text>
+                <View style={styles.row}>{button('Confirm purchase', () => void apply('buy', item.id), !canBuy, undefined, 'primary')}
                   {button('Cancel purchase', () => setPending(null), busy)}</View>
-              </> : button(owned ? 'Owned' : `Review ${item.name} · ${item.cost} Coins`,
-                () => setPending(item), !canBuy)}
+              </View>}
             </View>;
           })}
+          <Text style={styles.onNight}>Coins buy room items only. XP, level, and trust aren’t for sale.</Text>
         </>}
         {page === 'achievements' && <>
           <Text style={styles.body}>Earn milestones from what you actually do. Nothing is lost if you take a day off.</Text>
@@ -151,7 +197,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
             const progress = Math.min(item.target,state[item.metric]);
             const claimed = state.claimed.includes(item.id);
             return <View key={item.id} style={styles.card}>
-              <Text style={styles.heading}>{item.name}</Text>
+              <Text style={styles.achievementHeading}>{item.name}</Text>
               <Text style={styles.body}>{item.detail} {progress}/{item.target}</Text>
               <View style={styles.track} accessibilityLabel={`${progress} of ${item.target}`}>
                 <View style={[styles.bar,{width:`${100*progress/item.target}%`}]}/>
@@ -167,10 +213,31 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
 }
 
 const styles = StyleSheet.create({
+  blueRoot:{backgroundColor:blue.night},
+  topRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'},
+  wallet:{fontSize:14,fontWeight:'800',color:blue.gold},
+  hero:{gap:3,paddingVertical:3},
+  eyebrow:{fontSize:11,fontWeight:'800',letterSpacing:1.2,color:blue.gold},
+  blueTitle:{fontSize:29,color:blue.cream,fontWeight:'800'},
+  onNight:{color:blue.cream,lineHeight:20},
+  night:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:5},
+  primary:{backgroundColor:blue.ember,borderColor:blue.tileBorder,borderWidth:1,borderRadius:5},
+  pressed:{opacity:.81},
+  blueCard:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:7},
+  product:{flexDirection:'row',alignItems:'flex-start',gap:11},
+  displayBox:{width:87,height:87,borderRadius:4,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,overflow:'hidden'},
+  shelf:{position:'absolute',bottom:10,left:0,right:0,height:9,backgroundColor:'#99683f',borderBottomColor:'#643e2d',borderBottomWidth:4},
+  productImage:{position:'absolute',width:70,height:63,left:8,bottom:16},
+  productCopy:{flex:1,minWidth:0,gap:4},
+  productActions:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8},
+  owned:{backgroundColor:'#e4d6b7',color:blue.ink,borderRadius:4,fontWeight:'700',paddingHorizontal:9,paddingVertical:4},
+  price:{color:blue.ink,fontWeight:'800'},
+  review:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:9,gap:7},
   root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
   header:{flexDirection:'row',alignItems:'center',paddingHorizontal:10,gap:10},
   title:{fontSize:22,color:theme.colors.textPrimary,fontWeight:'700'},
-  heading:{fontSize:17,color:theme.colors.textPrimary,fontWeight:'700'},
+  heading:{fontSize:17,color:blue.ink,fontWeight:'700'},
+  achievementHeading:{fontSize:17,color:theme.colors.textPrimary,fontWeight:'700'},
   meta:{fontSize:13,color:theme.colors.textSecondary,fontWeight:'600'},
   body:{fontSize:15,lineHeight:22,color:theme.colors.textPrimary},
   content:{padding:14,gap:12},
@@ -181,8 +248,11 @@ const styles = StyleSheet.create({
   disabled:{opacity:0.65},
   notice:{backgroundColor:theme.colors.xpBg,padding:9,borderRadius:8,color:theme.colors.primary,lineHeight:21},
   error:{color:theme.colors.errorText},
-  day:{padding:6,minWidth:59,borderRadius:8,borderWidth:1,borderColor:theme.colors.border,alignItems:'center'},
-  activeDay:{borderColor:theme.colors.primary,backgroundColor:theme.colors.xpBg},
+  day:{padding:6,minWidth:70,flexBasis:'23%',borderRadius:4,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#e4d6b7',alignItems:'center',gap:3},
+  coinMark:{width:11,height:11,borderRadius:3,backgroundColor:blue.gold,borderColor:'#8d653d',borderWidth:2},
+  giftAmount:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:4},
+  giftGrid:{flexDirection:'row',flexWrap:'wrap',gap:5},
+  activeDay:{borderColor:blue.tileBorder,backgroundColor:blue.tile},
   track:{backgroundColor:theme.colors.border,height:7,borderRadius:6,overflow:'hidden'},
   bar:{backgroundColor:theme.colors.primary,height:7},
 });

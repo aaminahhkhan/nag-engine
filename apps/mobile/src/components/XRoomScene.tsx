@@ -4,6 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
+import RoomNapMoment from './RoomNapMoment';
+import { roomPoseLayout } from './roomPoseLayout';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
 import RoomMicMoment from './RoomMicMoment';
@@ -156,7 +158,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const open = state?.room_open === true;
   const surprise = useRoomSurprise(open && focus.ready && !focusPresent && !sulking,
     noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust});
-  const micPlaying = surprise.playing && !focusPresent && !sulking && !leaving && !hasNote && !detail;
+  const momentPlaying = surprise.playing && !focusPresent && !sulking && !leaving && !hasNote && !detail;
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
@@ -185,11 +187,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return () => mist.stop();
   }, [open, rain, reduceMotion]);
   useEffect(() => {
-    if (!open || sulking || leaving || detail || shown || hasNote || aside || micPlaying || focusPresent) return;
+    if (!open || sulking || leaving || detail || shown || hasNote || aside || momentPlaying || focusPresent) return;
     // X moves on his own during a quiet visit, never while someone is tapping.
     const timer = setTimeout(() => setSpot(before => before === 'chair' ? 'rug' : 'chair'), spot === 'chair' ? 38_000 : 29_000);
     return () => clearTimeout(timer);
-  }, [open, sulking, leaving, detail, shown, spot, hasNote, aside, micPlaying, focusPresent]);
+  }, [open, sulking, leaving, detail, shown, spot, hasNote, aside, momentPlaying, focusPresent]);
   useEffect(() => {
     if (!sideEye) return;
     const timer = setTimeout(() => setSideEye(false), 1650);
@@ -203,7 +205,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return () => step.stopAnimation();
   }, [reduceMotion, step]);
   function tapX() {
-    if (sulking || closing.current || micPlaying || focusPresent) return;
+    if (sulking || closing.current || momentPlaying || focusPresent) return;
     if (hasNote) return; // The note’s own followups have their own reading time.
     if (aside) setAside('');
     if (detail) setDetail(null);
@@ -304,14 +306,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
           <View style={styles.trophyStand} />
         </View> : null)}
-      {!leaving && !hasNote && !micPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
-      {!leaving && !hasNote && !micPlaying && point('Desk',{left:'5%',top:'48%',width:'36%',height:'10%'},()=>openDetail('desk'))}
-      {!leaving && !hasNote && !micPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
+      {!leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
+      {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:'48%',width:'36%',height:'10%'},()=>openDetail('desk'))}
+      {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
-      {micPlaying ? (surprise.playing === 'window' ? <RoomWindowMoment trust={trust} onEnd={surprise.stop} />
+      {momentPlaying ? (surprise.playing === 'window' ? <RoomWindowMoment trust={trust} onEnd={surprise.stop} />
         : surprise.playing === 'star' ? <RoomStarMoment onEnd={surprise.stop} />
+        : surprise.playing === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={surprise.stop} />
         : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : (!!exitLine || sulking) ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
         <Image source={xSulk} style={styles.xSprite} resizeMode="stretch" accessible={false} />
@@ -323,22 +326,22 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
         <Animated.View pointerEvents="none" style={[styles.xSprite,{transform:[{translateY:step}]}]}>
-          <Image source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle} style={styles.xSprite} resizeMode={spot === 'chair' ? 'stretch' : 'contain'} accessible={false} />
+          <Image source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle} style={styles.xSprite} resizeMode="stretch" accessible={false} />
           {spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
       </Pressable>}
-      {!detail && !sulking && !leaving && !micPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
+      {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
         accessibilityRole="button" accessibilityLabel="Pick up the folded note" onPress={() => handleNote('take')}
         style={({pressed}) => [styles.noteHotspot, pressed && styles.hotspotPressed]}>
         <View style={styles.notePaperIcon}><View style={styles.noteCrease}/></View>
         <Text style={styles.noteTag}>Folded note</Text>
       </Pressable>}
-      {!detail && focusPresent && !micPlaying && <Pressable accessibilityRole="button"
+      {!detail && focusPresent && !momentPlaying && <Pressable accessibilityRole="button"
         accessibilityLabel={focus.seconds===0?'Study finished. Open desk timer':'Open desk timer'}
         onPress={()=>openDetail('desk')} style={styles.timerBadge}>
         <Text style={styles.timerText}>{focus.seconds===0?'Time’s up':(focus.state.kind==='paused'?'Paused · ':'')+deskClockText(focus.seconds)}</Text>
       </Pressable>}
-      {!detail && !micPlaying && !deskReading && roomLine && <View pointerEvents="none" style={[styles.speechAnchor,
+      {!detail && !momentPlaying && !deskReading && roomLine && <View pointerEvents="none" style={[styles.speechAnchor,
         speechSpot === 'chair' ? styles.chairSpeech : speechSpot === 'corner' ? styles.cornerSpeech : styles.rugSpeech]}>
         <View style={[styles.speech, leaving && styles.speechBoundary]}>
           <Text accessibilityLiveRegion="polite" style={styles.speechText}>{roomLine}</Text>
@@ -371,7 +374,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {control('Chat with X',onChat)}
       </View>}
       {open && sulking && !detail && !error && <Text accessibilityLiveRegion="polite" style={styles.quiet}>X wants a moment.</Text>}
-      {open && !detail && !error && !leaving && !hasNote && !micPlaying && <View style={styles.footer}>
+      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && <View style={styles.footer}>
         <Pressable accessibilityRole="button" style={styles.footerAction} onPress={() => openDetail('decor')}><Text style={styles.hotspotText}>Decorate</Text></Pressable>
         {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
           <Text style={styles.hotspotText}>Replay mic moment</Text>
@@ -387,6 +390,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <DeskStudy focus={focus} onReturnToRoom={()=>setDetail(null)} />
           {previewControl && !focusPresent && !sulking && control('Replay paper star',()=>{
             setDetail(null); setAside(''); clear(); setSideEye(false); surprise.start('star');
+          })}
+          {previewControl && !focusPresent && !sulking && control('Replay mat nap',()=>{
+            setDetail(null); setAside(''); clear(); setSideEye(false); surprise.start('nap');
           })}
           {previewControl && !focusPresent && !sulking && control('Replay window moment',()=>{
             setDetail(null); setAside(''); clear(); surprise.start('window');
@@ -476,9 +482,9 @@ const styles=StyleSheet.create({
   trophyStand:{width:'95%',height:'16%',backgroundColor:'#af8063'},
   // The sprite shadow is in every frame at the same pixel coordinate. Anchor that
   // baseline to the rug, not to a percentage of the chair's height.
-  x:{position:'absolute',zIndex:2,left:'42%',bottom:'24%',width:'24%',aspectRatio:80/112,
+  x:{position:'absolute',zIndex:2,...roomPoseLayout.rug,
     alignItems:'center',justifyContent:'center'},
-  chairX:{position:'absolute',zIndex:2,left:'73%',top:'42%',width:'19%',height:'21%',
+  chairX:{position:'absolute',zIndex:2,...roomPoseLayout.chair,
     minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},
   noteHotspot:{position:'absolute',zIndex:4,top:'59%',right:'7%',minWidth:44,minHeight:44,
     justifyContent:'center',alignItems:'center',gap:3},
@@ -509,7 +515,7 @@ const styles=StyleSheet.create({
   speechText:{color:'#2a211e',fontSize:14,lineHeight:19,fontWeight:'600'},
   // The corner sprite has transparent margins. Match its visible head width
   // to the chair frame, then align the bottom of his boots to the floorboard.
-  sulkX:{position:'absolute',zIndex:2,left:'53.5%',bottom:'35.9%',width:'27.5%',height:'18.8%'},
+  sulkX:{position:'absolute',zIndex:2,...roomPoseLayout.corner},
   deskBookmark:{position:'absolute',zIndex:2,left:'21%',top:'53%',width:15,height:15,
     backgroundColor:'#d2a974',borderWidth:1,borderColor:'#624631',transform:[{rotate:'-14deg'}]},
   bookmarkRibbon:{position:'absolute',top:0,bottom:-4,width:4,left:5,backgroundColor:'#9e4a40'},

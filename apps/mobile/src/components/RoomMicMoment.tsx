@@ -1,3 +1,4 @@
+import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MIC_MOMENT_TIMING, micMomentBeatAt } from '@foundation/core';
@@ -99,7 +100,7 @@ export default function RoomMicMoment({reduceMotion, onEnd}: {reduceMotion:boole
 
 const styles=StyleSheet.create({
   stage:{position:'absolute',top:0,left:0,bottom:0,right:0,zIndex:4},
-  figure:{position:'absolute',left:'58%',top:'43%',width:'19%',height:'24%'},
+  figure:{position:'absolute',...roomPoseLayout.mic},
   sprite:{width:'100%',height:'100%'},
   // Same scene width/height, reframed into the rectangle covering the armchair
   // so X visibly disappears behind the furniture, not through the foreground.

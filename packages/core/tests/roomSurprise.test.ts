@@ -24,6 +24,17 @@ describe('quiet room surprises',()=>{
     expect(enterRoomSurprise(star.ledger,'2026-12-09','sample',{hour:12,trust:29}).moment).toBeNull();
     expect(enterRoomSurprise({...star.ledger,visits:23},'2026-12-10','sample',{hour:12,trust:29}).moment).toBe('mic');
   });
+  it('rarely offers the mat nap after an earlier window encounter',()=>{
+    const window={visits:15,shownAtVisit:8,shownOn:'2026-12-08',lastMoment:'window' as const};
+    expect(enterRoomSurprise(window,'2026-12-09','sample',{hour:21,trust:32}).moment).toBe('window');
+    expect(enterRoomSurprise(window,'2026-12-09','sample',{hour:22,trust:26}).moment).toBe('window');
+    expect(enterRoomSurprise({...window,visits:14},'2026-12-09','sample',{hour:22,trust:27}).moment).toBeNull();
+    const nap=enterRoomSurprise(window,'2026-12-09','sample',{hour:22,trust:27});
+    expect(nap.moment).toBe('nap');
+    expect(readSurpriseLedger(JSON.stringify(nap.ledger)).lastMoment).toBe('nap');
+    expect(enterRoomSurprise(nap.ledger,'2026-12-09','sample',{hour:23,trust:27}).moment).toBeNull();
+    expect(enterRoomSurprise({...nap.ledger,visits:23},'2026-12-10','sample',{hour:0,trust:27}).moment).toBe('window');
+  });
   it('restores a good ledger and treats bad data as empty',()=>{
     expect(readSurpriseLedger(JSON.stringify({visits:8,shownAtVisit:7,shownOn:'2026-12-08'})))
       .toEqual({visits:8,shownAtVisit:7,shownOn:'2026-12-08'});
