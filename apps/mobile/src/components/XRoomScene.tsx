@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
@@ -11,6 +11,7 @@ import { useDeskFocus } from '../lib/useDeskFocus';
 import RoomMicMoment from './RoomMicMoment';
 import { useRoomSurprise } from '../lib/useRoomSurprise';
 import { usePaperStarJar } from '../lib/usePaperStarJar';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
@@ -56,6 +57,9 @@ const decorations = {
 
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
+  const panelKind = detail === 'desk' || detail === 'decor' ? detail : null;
+  const dismissPanel = useCallback(() => setDetail(null), []);
+  const panelRef = usePanelKeyboard(panelKind, dismissPanel);
   const [sideEye, setSideEye] = useState(false);
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const {shown, enqueue, clear} = useRoomSpeech();
@@ -295,7 +299,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }
 
   return <View style={styles.root}>
-    {!closeUp && <><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
+    {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind ? 'none' : 'box-none'}
+      accessibilityElementsHidden={!!panelKind} importantForAccessibility={panelKind ? 'no-hide-descendants' : 'auto'}
+      aria-hidden={!!panelKind}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
       transform:[{ translateY: rain.interpolate({inputRange:[0,1], outputRange:[0,7]}) }],
@@ -386,6 +392,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </View>
       </View>}
     </>}
+    </View>
 
     <View style={styles.bottom}>
       {!!error && <View style={styles.dialog}>
@@ -398,16 +405,20 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View>}
       {open && sulking && !detail && !error && <Text accessibilityLiveRegion="polite" style={styles.quiet}>X wants a moment.</Text>}
       {open && !detail && !error && !leaving && !hasNote && !momentPlaying && <View style={styles.footer}>
-        <Pressable accessibilityRole="button" style={styles.footerAction} onPress={() => openDetail('decor')}><Text style={styles.hotspotText}>Decorate</Text></Pressable>
+        <Pressable accessibilityRole="button" testID="room-decor-opener" style={styles.footerAction} onPress={() => openDetail('decor')}><Text style={styles.hotspotText}>Decorate</Text></Pressable>
         {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
           <Text style={styles.hotspotText}>Replay mic moment</Text>
         </Pressable>}
         {control('Chat with X',onChat)}
       </View>}
-      {open && !!detail && <View style={styles.dialog}>
+      {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
+        accessibilityViewIsModal onAccessibilityEscape={dismissPanel}
+        aria-modal={Platform.OS === 'web' ? true : undefined}
+        role={Platform.OS === 'web' ? 'dialog' : undefined} tabIndex={Platform.OS === 'web' ? -1 : undefined}
+        accessibilityLabel={panelKind === 'desk' ? 'On the desk' : 'Make it yours'}>
         <View style={styles.dialogHeader}>
           <Text style={styles.subtitle}>{detail === 'desk' ? 'On the desk' : 'Make it yours'}</Text>
-          {control('Close',()=>setDetail(null))}
+          {control('Close',dismissPanel)}
         </View>
         {detail==='desk' && <>
           <DeskStudy focus={focus} onReturnToRoom={()=>setDetail(null)} />
