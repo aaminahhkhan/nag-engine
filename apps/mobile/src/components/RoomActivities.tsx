@@ -39,7 +39,7 @@ type Prop = { game: Exclude<Game, 'menu'>; glyph: string; left: ViewStyle['left'
 const propsBySide: Record<Side, readonly Prop[]> = {
   chair: [
     { game: 'hands', glyph: '✊', left: '71%', top: '47%', hint: 'Challenge X by his chair' },
-    { game: 'puzzle', glyph: '▣', left: '69%', top: '28%', hint: 'Inspect the secret box on the shelf' },
+    { game: 'puzzle', glyph: '▣', left: '67%', top: '18%', hint: 'Inspect the secret box on the shelf' },
     { game: 'hunt', glyph: '⌕', left: '52%', top: '69%', hint: 'Search this side of the room' },
     { game: 'rain', glyph: '☂', left: '17%', top: '23%', hint: 'Draw on the rainy window' },
     { game: 'keepsakes', glyph: '✧', left: '83%', top: '27%', hint: 'Open the keepsake collection on the shelf' },
@@ -322,8 +322,8 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center' },
   huntGlyph: { color: '#fbe2ae', fontSize: 25 },
   huntCaption: { color: '#fff0cf', fontSize: 10, textTransform: 'capitalize' },
-  worldPuzzle: { position: 'absolute', left: '55%', top: '32%', width: '30%',
-    height: 78, alignItems: 'center', justifyContent: 'flex-end' },
+  worldPuzzle: { position: 'absolute', left: '64%', top: '18%', width: '25%',
+    height: 64, alignItems: 'center', justifyContent: 'flex-end' },
   puzzleLid: { width: '82%', height: 15, borderRadius: 3, backgroundColor: '#a87a4a',
     borderColor: '#e5bb80', borderWidth: 2 },
   puzzleLidOpen: { transform: [{ translateY: -25 }, { rotate: '-16deg' }] },
