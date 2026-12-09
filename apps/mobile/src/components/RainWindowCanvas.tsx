@@ -37,6 +37,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
   const [size, setSize] = useState<Size>({ width: 1, height: 1 });
   const sizeRef = useRef(size);
   const pointsRef = useRef<RainPoint[]>([]);
@@ -136,14 +137,10 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     }
   });
 
-  return <View style={styles.root} accessibilityLabel="Draw on X's rainy window">
-    <View style={styles.header}>
-      <Text style={styles.heading} accessibilityRole="header">Rainy window</Text>
-      {act('‹ Back', onClose)}
-    </View>
-    <Text style={styles.intro}>Trace shapes in the condensation. X watches quietly from the chair.</Text>
-    <View style={styles.windowFrame}>
-      <View style={styles.glass} onLayout={event => {
+  return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Draw on X's rainy window">
+    <View style={[styles.windowFrame,zoomed?styles.windowZoomed:styles.windowNatural]}>
+      <View style={styles.glass} testID="room-rain-window-glass"
+        accessibilityLabel="Rain on X's window. Draw with a finger." onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
         if (width <= 0 || height <= 0) return;
         sizeRef.current = { width, height };
@@ -160,50 +157,63 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
         ]} />)}
       </View>
     </View>
-    <Text accessibilityLiveRegion="polite" style={styles.intro}>
-      {ready ? summary.strokes + ' strokes kept · ' + (locked ? 'Window full: undo or clear to keep drawing.' : 'Use your finger to draw.') : message ? 'Drawing unavailable until storage works.' : 'Loading drawing…'}
-    </Text>
-    {!!message && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{message}</Text>}
-    <View style={styles.actions}>
-      {act('Undo last stroke', () => {
-        setDrawing(previous => undoRainStroke(previous, Date.now()));
-        setConfirmClear(false);
-      }, !ready || summary.empty)}
-      {act(confirmClear ? 'Confirm clear' : 'Clear window', () => {
-        if (!confirmClear) { setConfirmClear(true); return; }
-        setDrawing(clearRainDrawing(Date.now()));
-        setConfirmClear(false);
-      }, !ready || summary.empty)}
-      {confirmClear && act('Keep drawing', () => setConfirmClear(false))}
+    <View style={styles.header}>
+      <Text style={styles.heading} accessibilityRole="header">Rain at the window</Text>
+      {act('‹ Back', onClose)}
     </View>
-    <Text style={styles.footer}>Saved locally for this account. No coins or tasks required.</Text>
+    <View style={styles.dock}>
+      <Text style={styles.intro}>Trace the mist on the glass. X can see it from his chair.</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.intro}>
+        {ready ? summary.strokes + ' strokes kept · ' + (locked ? 'Window full: undo or clear.' : 'Draw with a finger.') : message ? 'Drawing unavailable until storage works.' : 'Opening the window…'}
+      </Text>
+      {!!message && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{message}</Text>}
+      <View style={styles.actions}>
+        {act(zoomed?'Return to window':'Zoom window',()=>setZoomed(v=>!v))}
+        {act('Undo', () => {
+          setDrawing(previous => undoRainStroke(previous, Date.now()));
+          setConfirmClear(false);
+        }, !ready || summary.empty)}
+        {act(confirmClear ? 'Confirm clear' : 'Clear', () => {
+          if (!confirmClear) { setConfirmClear(true); return; }
+          setDrawing(clearRainDrawing(Date.now()));
+          setConfirmClear(false);
+        }, !ready || summary.empty)}
+        {confirmClear && act('Keep it', () => setConfirmClear(false))}
+      </View>
+      <Text style={styles.footer}>Your drawing is saved locally. No coins or tasks required.</Text>
+    </View>
   </View>;
 }
-
 const styles = StyleSheet.create({
-  root: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
-    zIndex: 70, backgroundColor: '#19242ded', paddingHorizontal: 12 },
-  header: { flexDirection: 'row', minHeight: 55, gap: 8,
-    justifyContent: 'space-between', alignItems: 'center' },
-  heading: { fontSize: 18, fontWeight: '800', color: worldPalette.cream },
-  intro: { color: '#eddcc9', fontSize: 13, lineHeight: 20, paddingVertical: 6 },
-  windowFrame: { flex: 1, minHeight: 175, maxHeight: 460, borderWidth: 8,
-    borderColor: '#725338', borderRadius: 12, overflow: 'hidden' },
-  glass: { flex: 1, backgroundColor: '#45687c', position: 'relative', overflow: 'hidden' },
-  glassShade: { position: 'absolute', left: '5%', top: 0, width: '11%',
-    height: '100%', backgroundColor: '#ffffff12' },
-  raindropOne: { position: 'absolute', left: '17%', top: '15%', width: 2,
-    height: 35, borderRadius: 5, backgroundColor: '#b9dce871' },
-  raindropTwo: { position: 'absolute', left: '81%', top: '37%', width: 2,
-    height: 25, borderRadius: 5, backgroundColor: '#b9dce871' },
-  stroke: { position: 'absolute', height: 3, borderRadius: 3,
-    backgroundColor: '#f3ecce', opacity: 0.92 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
-  button: { borderRadius: 9, paddingHorizontal: 12, paddingVertical: 7,
-    minHeight: 44, backgroundColor: worldPalette.panel,
-    borderColor: '#ad8d66', borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  buttonLabel: { color: worldPalette.cream, fontSize: 13, fontWeight: '700' },
-  disabled: { opacity: 0.45 }, pressed: { opacity: 0.7 },
-  feedback: { color: '#f8d6ad', fontSize: 13, textAlign: 'center' },
-  footer: { color: '#d7bfa7', fontSize: 12, textAlign: 'center', paddingVertical: 9 },
+  root: { ...StyleSheet.absoluteFill, zIndex: 70 },
+  header: { position:'absolute',top:51,left:10,right:10,flexDirection:'row',
+    minHeight:48,gap:8,justifyContent:'space-between',alignItems:'center' },
+  heading: { fontSize:15,fontWeight:'800',color:worldPalette.cream,
+    paddingHorizontal:9,paddingVertical:6,backgroundColor:'#1b2933ea',borderRadius:8 },
+  dock: { position:'absolute',bottom:14,left:10,right:10,gap:8,
+    padding:12,backgroundColor:'#172834f0',borderRadius:13,borderWidth:1,borderColor:'#aa8b67' },
+  intro: { color:'#eddcc9',fontSize:12,lineHeight:17 },
+  windowFrame: { position:'absolute',borderWidth:4,borderColor:'#725338',
+    borderRadius:6,overflow:'hidden',backgroundColor:'#345b7399' },
+  // The natural glass sits over the actual window artwork in X's chair room.
+  windowNatural: { left:'16%',top:'19%',width:'19%',height:'20%' },
+  // An enlarged close-up is optional for accessibility and finger accuracy.
+  windowZoomed: { left:'11%',top:'16%',width:'78%',height:'43%' },
+  glass: { flex:1,backgroundColor:'#45687ca0',position:'relative',overflow:'hidden' },
+  glassShade: { position:'absolute',left:'5%',top:0,width:'11%',
+    height:'100%',backgroundColor:'#ffffff12' },
+  raindropOne: { position:'absolute',left:'17%',top:'15%',width:2,
+    height:35,borderRadius:5,backgroundColor:'#b9dce871' },
+  raindropTwo: { position:'absolute',left:'81%',top:'37%',width:2,
+    height:25,borderRadius:5,backgroundColor:'#b9dce871' },
+  stroke: { position:'absolute',height:3,borderRadius:3,
+    backgroundColor:'#f3ecce',opacity:.92 },
+  actions: { flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:6 },
+  button: { borderRadius:8,paddingHorizontal:10,paddingVertical:7,
+    minHeight:41,backgroundColor:worldPalette.panel,
+    borderColor:'#ad8d66',borderWidth:1,alignItems:'center',justifyContent:'center' },
+  buttonLabel: { color:worldPalette.cream,fontSize:12,fontWeight:'700' },
+  disabled: { opacity:.45 },pressed:{ opacity:.7 },
+  feedback: { color:'#f8d6ad',fontSize:12 },
+  footer: { color:'#d7bfa7',fontSize:11 },
 });
