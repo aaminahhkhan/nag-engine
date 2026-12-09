@@ -61,6 +61,14 @@ async function checkRoom(browser,width,height){
     await page.getByText(/You've shared 1 little moments/).waitFor({state:'visible'});
     await page.getByRole('button',{name:'‹ Back'}).click();
 
+    await page.getByRole('button',{name:'Watch for falling stars'}).click();
+    await page.getByRole('button',{name:'Start catching'}).click();
+    await page.getByRole('button',{name:'Catch glowing star'}).click();
+    await page.getByText('Caught 1',{exact:true}).waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,prefix+'-stars-in-room.png')});
+    await page.getByRole('button',{name:'Stop round'}).click();
+    await page.getByRole('button',{name:'‹ Back'}).click();
+
     await page.getByRole('button',{name:'Search this side of the room'}).click();
     await page.getByRole('button',{name:'Search the desk'}).click();
     await page.screenshot({path:path.join(output,prefix+'-hunt-on-furniture.png')});
