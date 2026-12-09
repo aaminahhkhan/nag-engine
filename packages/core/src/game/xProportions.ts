@@ -45,6 +45,9 @@ export function frameForX(
   if (body.standingHeight <= 0 || body.seatedHeight <= 0 || body.width <= 0) {
     throw new Error('X dimensions must be positive');
   }
+  if (!['sit','stand','walk','turn','rise','settle'].includes(pose)) throw new Error('Invalid X pose');
+  if (body.seatedHeight > body.standingHeight) throw new Error('Seated X cannot exceed standing height');
+  if (body.chairSeatY > body.floorY) throw new Error('Chair seat must not be below floor');
   const seated = pose === 'sit' || pose === 'settle';
   const height = seated ? body.seatedHeight : body.standingHeight;
   const anchorY = seated ? body.chairSeatY : body.floorY;
