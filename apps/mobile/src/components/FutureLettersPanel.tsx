@@ -12,6 +12,11 @@ function todayLocal(): string {
   return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'),
     String(now.getDate()).padStart(2, '0')].join('-');
 }
+function isValidDate(day: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const date = new Date(day + 'T00:00:00.000Z');
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
 function readLetters(raw: string | null): FutureLetter[] {
   if (!raw) return [];
   try {
@@ -21,6 +26,7 @@ function readLetters(raw: string | null): FutureLetter[] {
       typeof entry === 'object' && entry !== null &&
       typeof entry.id === 'string' && typeof entry.message === 'string' &&
       typeof entry.writtenAt === 'string' && typeof entry.openOn === 'string' &&
+      isValidDate(entry.writtenAt) && isValidDate(entry.openOn) && entry.openOn > entry.writtenAt &&
       entry.message.length <= 10000 && entry.id.length <= 100);
   } catch { return []; }
 }
@@ -28,7 +34,7 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
   ownerKey: string; onClose: () => void;
 }) {
   const [letters, setLetters] = useState<FutureLetter[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [openOn, setOpenOn] = useState('');
   const [error, setError] = useState('');
@@ -36,14 +42,15 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [currentDate, setCurrentDate] = useState(todayLocal);
   const key = '@lifequest/future-letters/v1/' + ownerKey;
+  const loaded = loadedKey === key;
 
   useEffect(() => {
     let active = true;
-    setLoaded(false);
+    setLoadedKey(null);
     AsyncStorage.getItem(key).then(raw => {
       if (!active) return;
       setLetters(readLetters(raw));
-      setLoaded(true);
+      setLoadedKey(key);
     }).catch(() => { if (active) setError('Could not load local letters.'); });
     return () => { active = false; };
   }, [key]);
