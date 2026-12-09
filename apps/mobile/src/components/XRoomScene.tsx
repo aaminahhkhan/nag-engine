@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -82,6 +82,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [showRoomHints,setShowRoomHints] = useState(false);
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
   const {shown, enqueue, clear} = useRoomSpeech();
+  const furnitureSpeechId=useRef(0);
+  function touchFurniture(action:RoomLivingAction) {
+    const feedback=roomLiving.interact(action);
+    if(!feedback)return;
+    furnitureSpeechId.current+=1;
+    clear();
+    enqueue({id:'furniture-'+furnitureSpeechId.current,text:feedback});
+  }
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
   const [exitLine, setExitLine] = useState('');
@@ -389,6 +397,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
       {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:'48%',width:'36%',height:'10%'},()=>openDetail('desk'))}
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
+      {open && roomLiving.ready && !detail && !planeActive && !leaving && !sulking && !momentPlaying && !hasNote &&
+        <>
+          {point('Switch lamp',{left:'19%',top:'44%',width:'13%',height:'8%'},()=>touchFurniture('lamp'))}
+          {point('Water plant',{left:'76%',top:'18%',width:'12%',height:'8%'},()=>touchFurniture('water-plant'))}
+        </>}
       {!leaving && !hasNote && !momentPlaying && !planeActive && !focusPresent && !detail &&
         <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
           onPress={()=>{setPlaneActive(true);setSpot('chair');}}
