@@ -43,6 +43,24 @@ async function checkRoom(browser,width,height){
     await page.screenshot({path:path.join(output,prefix+'-puzzle-on-shelf.png')});
     await page.getByRole('button',{name:'‹ Back to room objects'}).click();
 
+    await page.getByRole('button',{name:'Draw on the rainy window'}).click();
+    await page.locator('[data-testid="room-rain-window-glass"]').waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,prefix+'-rain-on-window.png')});
+    await page.getByRole('button',{name:'Zoom window'}).click();
+    await page.screenshot({path:path.join(output,prefix+'-rain-window-zoom.png')});
+    await page.getByRole('button',{name:'Return to window'}).click();
+    await page.getByRole('button',{name:'‹ Back'}).click();
+
+    await page.getByRole('button',{name:'Share tea at X’s desk'}).click();
+    await page.getByRole('button',{name:'Make tea'}).click();
+    await page.getByRole('img',{name:'Two cups of tea resting on the room furniture'})
+      .waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,prefix+'-tea-on-desk.png')});
+    await page.getByRole('button',{name:'Sit beside X'}).click();
+    await page.getByRole('button',{name:'Finish together'}).click();
+    await page.getByText(/You've shared 1 little moments/).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'‹ Back'}).click();
+
     await page.getByRole('button',{name:'Search this side of the room'}).click();
     await page.getByRole('button',{name:'Search the desk'}).click();
     await page.screenshot({path:path.join(output,prefix+'-hunt-on-furniture.png')});
