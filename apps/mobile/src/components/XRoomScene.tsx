@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -12,6 +12,7 @@ import { useDeskFocus } from '../lib/useDeskFocus';
 import RoomMicMoment from './RoomMicMoment';
 import { useRoomSurprise } from '../lib/useRoomSurprise';
 import { usePaperStarJar } from '../lib/usePaperStarJar';
+import { useStudyLamp } from '../lib/useStudyLamp';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
@@ -62,6 +63,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const dismissPanel = useCallback(() => setDetail(null), []);
   const panelRef = usePanelKeyboard(panelKind, dismissPanel);
   const [sideEye, setSideEye] = useState(false);
+  const [roomSize,setRoomSize]=useState({width:0,height:0});
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const {shown, enqueue, clear} = useRoomSpeech();
@@ -279,6 +281,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     showed_up: 'Five days. I’m keeping this even if you take tomorrow off.',
     getting_there: 'Level five looked a long way off at first, didn’t it?',
   };
+  const lamp = useStudyLamp(noteKey.split('/')[0]);
+  const lampAvailable = canUseStudyLamp(state);
   const decor = state?.equipped ? decorations[state.equipped as keyof typeof decorations] : undefined;
 
   function control(label: string, onPress: () => void, disabled = false, key?: string) {
@@ -312,10 +316,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     onPanResponderRelease:(_,g)=>{if(g.dx<-55)crossRef.current();},
   })).current;
   if(connectedPreview && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
-    <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion} onBack={()=>{setSpot('chair');setCrossFrom(null);}}/>
+    <ConnectedRoomPreview account={noteKey.split('/')[0]} start={crossFrom} reduceMotion={reduceMotion} onBack={()=>{setSpot('chair');setCrossFrom(null);}}/>
   </View>;
 
-  return <View style={styles.root} {...(canCross ? swipeAcross.panHandlers : {})}>
+  return <View style={styles.root} onLayout={({nativeEvent:{layout:{width,height}}})=>setRoomSize(s=>s.width===width&&s.height===height?s:{width,height})} {...(canCross ? swipeAcross.panHandlers : {})}>
     {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!panelKind} importantForAccessibility={panelKind ? 'no-hide-descendants' : 'auto'}
       aria-hidden={!!panelKind}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
@@ -335,11 +339,32 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View>
       {control('Shop',()=>onShop())}
     </View>
+    {connectedPreview && !error && <View style={styles.crossTop} pointerEvents="box-none">
+      <Pressable accessibilityRole="button" disabled={!canCross}
+        accessibilityState={{disabled:!canCross}} testID="room-cross-opener" onPress={goAcross}
+        style={({pressed})=>[styles.crossButton,!canCross&&styles.crossDisabled,pressed&&styles.hotspotPressed]}>
+        <Text style={styles.crossLabel}>Other side of room ›</Text>
+      </Pressable>
+      {open && !canCross && !detail && !leaving && (
+        <Text style={styles.crossHint}>{sulking ? 'Give X a moment first.' : focusPresent ? 'Finish desk time first.' : 'Finish this scene to cross.'}</Text>
+      )}
+    </View>}
 
     {open && <>
+      {lampAvailable && lamp.lit && <View pointerEvents="none" accessible={false} style={styles.lampGlow}>
+        <View style={styles.lampPool} />
+      </View>}
       {decor && <View pointerEvents="none" style={[styles.decor,decor.location]} accessibilityLabel={`${state?.equipped} displayed`}>
         <Image accessibilityIgnoresInvertColors source={decor.art} resizeMode={state?.equipped === 'books' ? 'contain' : 'stretch'} style={styles.propArt} />
       </View>}
+      {lampAvailable && !panelKind && !leaving && !hasNote && !momentPlaying && (
+        <Pressable accessibilityRole="button" accessibilityLabel={lamp.lit ? 'Turn study lamp off' : 'Turn study lamp on'}
+          accessibilityState={{disabled:!lamp.ready || lamp.saving}}
+          disabled={!lamp.ready || lamp.saving} onPress={() => void lamp.toggle()} style={styles.lampSwitch}>
+          <Text style={styles.lampLabel}>{lamp.lit ? 'On' : 'Off'}</Text>
+        </Pressable>
+      )}
+      {lampAvailable && !!lamp.error && <Text accessibilityLiveRegion="polite" style={styles.lampError}>{lamp.error}</Text>}
       {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
         <View key={item.id} pointerEvents="none" style={[styles.trophy,{left: `${69 + 9 * index}%` }]}>
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
@@ -347,7 +372,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </View> : null)}
       {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
       {!leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
-      {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:'48%',width:'36%',height:'10%'},()=>openDetail('desk'))}
+      {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:lampAvailable ? '53%' : '48%',width:'36%',height:lampAvailable ? '5%' : '10%'},()=>openDetail('desk'))}
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
@@ -370,7 +395,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View> : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
-        style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
+        style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,spot === 'rug' && roomSize.width>0 && {bottom:'auto',...standingActorBox(roomSize,rugFoot,1,warning)},pressed&&styles.hotspotPressed]}>
         <Animated.View pointerEvents="none" style={[styles.xSprite,{transform:[{translateY:step}]}]}>
           <Image source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle} style={styles.xSprite} resizeMode="stretch" accessible={false} />
           {spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
@@ -426,7 +451,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
           <Text style={styles.hotspotText}>Replay mic moment</Text>
         </Pressable>}
-        {canCross && control('Cupboard side ›',goAcross)}
         {control('Chat with X',onChat)}
       </View>}
       {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
@@ -530,6 +554,12 @@ const styles=StyleSheet.create({
   root:{flex:1,minHeight:0,position:'relative',backgroundColor:worldPalette.dusk,overflow:'hidden'},
   backgroundArt:{position:'absolute',top:0,left:0,width:'100%',height:'100%'},
   top:{position:'absolute',zIndex:3,top:0,left:0,right:0,padding:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
+  crossTop:{position:'absolute',zIndex:3,top:66,right:10,alignItems:'flex-end',gap:4},
+  crossButton:{backgroundColor:'#e9c47c',borderWidth:1,borderColor:'#ffe6a7',borderRadius:12,paddingHorizontal:12,
+    minHeight:44,justifyContent:'center'},
+  crossDisabled:{backgroundColor:'#dfd2b5',borderColor:'#dfd2b5'},
+  crossLabel:{color:'#252714',fontSize:13,fontWeight:'800'},
+  crossHint:{color:'#fff2cf',backgroundColor:'#202e37',borderRadius:8,paddingHorizontal:7,paddingVertical:3,fontSize:11},
   roomName:{alignItems:'center',backgroundColor:'rgba(13,24,31,0.84)',borderRadius:12,paddingHorizontal:16,paddingVertical:8},
   kicker:{color:'#d5c490',fontSize:9,fontWeight:'700',letterSpacing:2},
   name:{color:worldPalette.cream,fontSize:20,fontWeight:'700'},
@@ -591,8 +621,13 @@ const styles=StyleSheet.create({
   xSprite:{width:'100%',height:'100%'},
   decor:{position:'absolute',zIndex:1,width:'15%',height:'10%'},
   propArt:{width:'100%',height:'100%'},
+  lampSwitch:{position:'absolute',zIndex:3,left:'18%',bottom:'48%',width:'16%',height:'6%',minWidth:44,minHeight:44,alignItems:'flex-end',justifyContent:'flex-end'},
+  lampLabel:{backgroundColor:'#211a16',color:'#ffe4a3',borderRadius:5,fontSize:11,fontWeight:'800',paddingHorizontal:4,paddingVertical:2},
+  lampGlow:{position:'absolute',zIndex:1,left:'13.5%',top:'46.5%',width:'24%',height:'11%',borderRadius:100,backgroundColor:'rgba(255, 190, 92, 0.12)'},
+  lampPool:{position:'absolute',left:'9%',right:'9%',bottom:'12%',height:'30%',borderRadius:100,backgroundColor:'rgba(255, 208, 123, 0.24)'},
+  lampError:{position:'absolute',left:'7%',top:'40%',zIndex:4,color:'#ffe4a3',backgroundColor:'#211a16',padding:6,fontSize:12},
   bottom:{position:'absolute',zIndex:4,bottom:0,left:0,right:0,padding:10,gap:7},
-  footer:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
+  footer:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6},
   footerAction:{minHeight:44,justifyContent:'center',alignItems:'center'},
   dialog:{backgroundColor:'#141f2bf7',borderWidth:1,borderColor:'#69767f',borderRadius:16,padding:12,gap:8},
   dialogHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
