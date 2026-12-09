@@ -442,9 +442,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <Text style={styles.subtitle}>{state ? 'The door is still shut' : 'Knocking…'}</Text>
         <Text style={styles.dialogue}>{state ? 'X opens the room two days after you join. You can still talk to X.' : 'Checking whether X is home.'}</Text>
         {control('Chat with X',onChat)}
-      </View>}
+      </ScrollView>}
       {open && sulking && !detail && !error && <Text accessibilityLiveRegion="polite" style={styles.quiet}>X wants a moment.</Text>}
-      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && <View style={styles.footer}>
+      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.footerScroller} contentContainerStyle={styles.footer}>
         <Pressable accessibilityRole="button" testID="room-decor-opener" style={styles.footerAction} onPress={() => openDetail('decor')}><Text style={styles.hotspotText}>Decorate</Text></Pressable>
         {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
           <Text style={styles.hotspotText}>Replay mic moment</Text>
@@ -626,7 +626,8 @@ const styles=StyleSheet.create({
   decor:{position:'absolute',zIndex:1,width:'15%',height:'10%'},
   propArt:{width:'100%',height:'100%'},
   bottom:{position:'absolute',zIndex:4,bottom:0,left:0,right:0,padding:10,gap:7},
-  footer:{flexDirection:'row',alignItems:'center',justifyContent:'center',flexWrap:'wrap',gap:6},
+  footerScroller:{width:'100%',maxHeight:60,flexGrow:0},
+  footer:{flexDirection:'row',alignItems:'center',justifyContent:'flex-start',gap:7,paddingHorizontal:2,paddingVertical:3},
   footerAction:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:4},
   dialog:{backgroundColor:'#141f2bf7',borderWidth:1,borderColor:'#69767f',borderRadius:16,padding:12,gap:8},
   dialogHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
