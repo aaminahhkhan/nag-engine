@@ -442,7 +442,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <Text style={styles.subtitle}>{state ? 'The door is still shut' : 'Knocking…'}</Text>
         <Text style={styles.dialogue}>{state ? 'X opens the room two days after you join. You can still talk to X.' : 'Checking whether X is home.'}</Text>
         {control('Chat with X',onChat)}
-      </ScrollView>}
+      </View>}
       {open && sulking && !detail && !error && <Text accessibilityLiveRegion="polite" style={styles.quiet}>X wants a moment.</Text>}
       {open && !detail && !error && !leaving && !hasNote && !momentPlaying && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.footerScroller} contentContainerStyle={styles.footer}>
         <Pressable accessibilityRole="button" testID="room-decor-opener" style={styles.footerAction} onPress={() => openDetail('decor')}><Text style={styles.hotspotText}>Decorate</Text></Pressable>
@@ -454,7 +454,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {control('Future letters',()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);})}
         {control('Explore furniture',()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);})}
         {control('Chat with X',onChat)}
-      </View>}
+      </ScrollView>}
       {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
         accessibilityViewIsModal onAccessibilityEscape={dismissPanel}
         aria-modal={Platform.OS === 'web' ? true : undefined}
