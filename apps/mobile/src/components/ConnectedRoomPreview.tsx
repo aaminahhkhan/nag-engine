@@ -86,6 +86,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
   const width=Math.min(size.width*.19,size.height*.188*spriteAspect);
   const height=width/spriteAspect;
   const dx=(path.to.x-path.from.x)*size.width, dy=(path.to.y-path.from.y)*size.height;
+  // With reduced motion, skip interpolation but still render the final pose.
   const from=scene==='beside'||scene==='empty'||reduceMotion?path.to:path.from;
   const moving=!reduceMotion && route[scene].milliseconds>0;
   const direction=returning?-1:1;
@@ -96,7 +97,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     : scene==='leaving'||scene==='empty'?'X has gone back to his chair. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
 
-  return <View style={styles.root} onLayout={e=>setSize(e.nativeEvent.layout)} {...swipe.panHandlers}>
+  return <View style={styles.root} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
     <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
     {scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
       style={{position:'absolute',width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
