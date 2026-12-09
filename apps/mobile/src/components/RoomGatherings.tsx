@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { PUZZLE_BOX_HINTS } from '@foundation/core';
+import { PUZZLE_BOX_HINTS, chairActorBox, chairFloor, rugFoot, standingActorBox } from '@foundation/core';
 import type { RoomGameStore } from '../lib/useRoomGames';
 import { WorldButton, WorldScene, type WorldProps } from './RoomWorldGames';
 
@@ -9,6 +9,9 @@ const boxShut = require('../../assets/room-props/puzzle-box-shut.png');
 const boxOpen = require('../../assets/room-props/puzzle-box-open.png');
 const kettle = require('../../assets/room-props/tea-kettle.png');
 const cup = require('../../assets/room-props/tea-cup.png');
+const teaTable = require('../../assets/room-props/attic-tea-table.png');
+const standingX = require('../../assets/room-props/x-attic-idle.png');
+const chairX = require('../../assets/room-props/x-attic-chair.png');
 const snacks = require('../../assets/room-props/tea-snacks.png');
 const symbols = [['●','◔','◐','◕'],['○','◔','◑','●'],['·','✧','✦','✶']] as const;
 
@@ -88,15 +91,22 @@ const greetings={
   snack:['“You take the good one. I already broke mine.”','“I thought I heard someone in the biscuit tin.”'],
 };
 
-export function RoomTea({ownerKey,...world}:WorldProps & {ownerKey:string}) {
+export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & {
+  ownerKey:string;roomSize:{width:number;height:number};pose:'chair'|'rug';onSeated:()=>void;
+}) {
   const [choice,setChoice]=useState<Choice>('tea');
-  const [phase,setPhase]=useState<'choose'|'served'|'sharing'|'finished'>('choose');
+  const [phase,setPhase]=useState<'choose'|'pulling'|'served'|'sharing'|'finished'>('choose');
   const [memory,setMemory]=useState<Memory|null>(null);
   const [error,setError]=useState('');
   const [quiet,setQuiet]=useState(false);
   const finished=useRef(false);
   const mounted=useRef(true);
   const steam=useRef(new Animated.Value(0)).current;
+  const travel=useRef(new Animated.Value(0)).current;
+  const animation=useRef<Animated.CompositeAnimation|null>(null);
+  const locked=useRef(false);
+  const firstFoot=useRef(pose==='chair'?chairFloor:rugFoot).current;
+  useEffect(()=>()=>animation.current?.stop(),[]);
   const key='@lifequest/tea-with-x/v1/'+ownerKey;
   useEffect(()=>{
     mounted.current=true;
@@ -126,21 +136,66 @@ export function RoomTea({ownerKey,...world}:WorldProps & {ownerKey:string}) {
       .finally(()=>{if(writes.get(key)===write)writes.delete(key);});
   }
   const served=phase==='served'||phase==='sharing'||phase==='finished';
-  function serve(next:Choice){if(memory){setChoice(next);setPhase('served');}}
-  return <WorldScene title="At the side table" {...world}>
-    {!served && <TeaTableProp onPress={()=>serve('tea')}/>}
-    {served && <View style={styles.servedArea} pointerEvents="box-none">
-      <View pointerEvents="none" style={styles.xServing}><Image source={choice==='tea'?cup:snacks} accessible={false} resizeMode="contain" style={styles.picture}/></View>
-      <Pressable accessibilityRole="button" accessibilityLabel={choice==='tea'?'Take your cup':'Take your plate'}
-        disabled={phase!=='served'} onPress={()=>setPhase('sharing')} style={styles.yourServing}>
-        <Image source={choice==='tea'?cup:snacks} accessible={false} resizeMode="contain" style={styles.yourServingArt}/>
-      </Pressable>
-      {steaming && <Animated.View pointerEvents="none" style={[styles.steam,{opacity:world.reduceMotion?0.66:steam.interpolate({inputRange:[0,0.32,1],outputRange:[0.15,0.8,0]}),
-        transform:[{translateY:steam.interpolate({inputRange:[0,1],outputRange:[0,-14]})}]}]}><Text style={styles.steamText}>∿</Text></Animated.View>}
-    </View>}
+  const moving=phase==='pulling';
+  const width=Math.min(125,roomSize.width*.31,roomSize.height*.24);
+  const height=width*60/86;
+  const tableEnd={x:roomSize.width*.61,y:roomSize.height*.783};
+  const start={x:roomSize.width*.41,y:roomSize.height*.666};
+  const first=standingActorBox(roomSize,firstFoot);
+  const seated=chairActorBox(roomSize);
+  function serve(next:Choice){
+    if(!memory||locked.current)return;
+    locked.current=true;
+    setChoice(next);
+    if(world.reduceMotion){onSeated();setPhase('served');return;}
+    travel.setValue(0);
+    setPhase('pulling');
+    const run=Animated.timing(travel,{toValue:1,duration:1960,useNativeDriver:true,isInteraction:false});
+    animation.current=run;
+    run.start(({finished})=>{if(finished&&mounted.current){onSeated();setPhase('served');}});
+  }
+  const actorOffset=(axis:'x'|'y')=>{
+    const n=axis==='x'?roomSize.width:roomSize.height;
+    return travel.interpolate({inputRange:[0,.32,.74,1],outputRange:[
+      0,(axis==='x'?.47:.71)*n-firstFoot[axis]*n,
+      (axis==='x'?.69:.76)*n-firstFoot[axis]*n,
+      (axis==='x'?chairFloor.x:chairFloor.y)*n-firstFoot[axis]*n,
+    ]});
+  };
+  const servingArt=choice==='tea'?cup:snacks;
+  return <WorldScene title="Tea with X" {...world}>
+    {!moving && <Image source={phase==='choose'&&pose==='rug'?standingX:chairX} accessible accessibilityLabel="X"
+      resizeMode="stretch" style={[styles.teaActor,phase==='choose'&&pose==='rug'?first:seated]}/>}
+    {moving && <Animated.View pointerEvents="none" testID="x-fetching-tea-table" style={[styles.teaActor,first,
+      {transform:[{translateX:actorOffset('x')},{translateY:actorOffset('y')}]}]}>
+      <Image source={standingX} accessible accessibilityLabel="X is bringing the table over" resizeMode="stretch" style={styles.picture}/>
+    </Animated.View>}
+    {phase==='choose' && <TeaTableProp onPress={()=>serve('tea')}/>}
+    {(moving||served) && <Animated.View testID="tea-table-in-room" style={[styles.teaTable,
+      {width,height,left:tableEnd.x-width/2,top:tableEnd.y-height,opacity:moving
+        ?travel.interpolate({inputRange:[0,.31,.42,1],outputRange:[0,0,1,1]}):1,
+      transform:moving?[
+        {translateX:travel.interpolate({inputRange:[0,.32,.75,1],outputRange:[start.x-tableEnd.x,start.x-tableEnd.x,0,0]})},
+        {translateY:travel.interpolate({inputRange:[0,.32,.75,1],outputRange:[start.y-tableEnd.y,start.y-tableEnd.y,0,0]})},
+      ]:[]}]} pointerEvents={served?'box-none':'none'}>
+      <Image source={teaTable} accessible={false} resizeMode="stretch" style={styles.picture}/>
+      {served&&<>
+        <Image pointerEvents="none" testID="x-serving-on-table" source={servingArt} accessible={false} resizeMode="contain"
+          style={[styles.xSharingArt,{width:width*.28,height:width*.24,top:height*.32-width*.24}]}/>
+        <Pressable accessibilityRole="button" accessibilityLabel={choice==='tea'?'Take your cup':'Take your plate'}
+          disabled={phase!=='served'} onPress={()=>setPhase('sharing')}
+          style={[styles.servingTarget,{left:width*.19-7,top:height*.42-32}]}>
+          <Image testID="your-serving-on-table" source={servingArt} accessible={false} resizeMode="contain"
+            style={{width:width*.29,height:width*.25,position:'absolute',left:7,bottom:12}}/>
+        </Pressable>
+        {steaming && <Animated.View pointerEvents="none" style={[styles.steam,{opacity:world.reduceMotion?0.66:steam.interpolate({inputRange:[0,0.32,1],outputRange:[0.15,0.8,0]}),
+          transform:[{translateY:steam.interpolate({inputRange:[0,1],outputRange:[0,-14]})}]}]}><Text style={styles.steamText}>∿</Text></Animated.View>}
+      </>}
+    </Animated.View>}
     <View style={styles.note}>
-      <Text accessibilityLiveRegion="polite" style={styles.line}>{error || (!memory?'Setting the side table…'
-        :phase==='choose'?'“Want a cup? Kettle’s right there.”'
+      <Text accessibilityLiveRegion="polite" style={styles.line}>{error || (!memory?'Setting up…'
+        :phase==='choose'?'“Hang on. I’ve got a little table for this.”'
+        :phase==='pulling'?'X pulls the little table out from under the window.'
         :phase==='served'?greetings[choice][memory.sessions%2]
         :phase==='sharing'?(quiet?'Rain at the window. X doesn’t fill the silence.':'“We can leave the rest of the day out there for a minute.”')
         :'“Leave the dishes. I’ll get them.”')}</Text>
@@ -174,10 +229,10 @@ const styles=StyleSheet.create({
     paddingHorizontal:10,paddingVertical:7,fontSize:14,lineHeight:20,textAlign:'center'},
   row:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:6},
   count:{color:'#ffdfad',fontSize:13,backgroundColor:'#36261f',padding:6,borderRadius:5},
-  servedArea:{position:'absolute',left:'86%',top:'63%',width:'13%',height:'5.2%'},
-  xServing:{position:'absolute',left:'57%',width:'43%',top:0,height:'75%'},
-  yourServing:{position:'absolute',left:0,width:44,top:'10%',height:44,justifyContent:'flex-start'},
-  yourServingArt:{width:'62%',height:'69%'},
-  steam:{position:'absolute',left:'28%',top:'-16%'},
+  teaActor:{position:'absolute',zIndex:1},
+  teaTable:{position:'absolute',zIndex:2},
+  xSharingArt:{position:'absolute',left:'55%'},
+  servingTarget:{position:'absolute',width:48,height:44},
+  steam:{position:'absolute',left:'26%',top:'-14%'},
   steamText:{color:'#f0dbc2',fontSize:21,lineHeight:21},
 });

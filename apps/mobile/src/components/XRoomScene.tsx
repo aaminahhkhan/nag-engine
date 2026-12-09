@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, chairActorBox, cornerActorBox, ROOM_UNLOCK_EXAMPLES, ROOM_HUNT_CLUES, unlockRoomFeature, type Keepsake, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, type PaperStarOrigin, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, chairActorBox, cornerActorBox, ROOM_UNLOCK_EXAMPLES, ROOM_HUNT_CLUES, unlockRoomFeature, type Keepsake, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -198,9 +198,17 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const jar=usePaperStarJar(noteKey.split('/')[0]);
   const surprise = useRoomSurprise(open && !crossFrom && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
     noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust:trust ?? undefined});
-  const starOrigin=surprise.origin ?? {kind:'replay'} as const;
+  const [invitedStar,setInvitedStar]=useState<PaperStarOrigin|null>(null);
+  const starOrigin=invitedStar ?? surprise.origin ?? {kind:'replay'} as const;
+  const activeMoment=invitedStar?'star':surprise.playing;
+  const invitation=ownsJar&&jar.ready ? invitedPaperStar(noteDay,jar.memory) : null;
+  function startJarFold(){
+    if(!invitation||focusPresent||sulking||leaving)return;
+    surprise.stop();clear();setAside('');setSideEye(false);setDetail(null);setInvitedStar(invitation);
+  }
+  function endJarFold(){setInvitedStar(null);surprise.stop();}
   const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
-  const momentPlaying = surprise.playing && !focusPresent && !sulking && !leaving && !hasNote && !detail;
+  const momentPlaying = activeMoment && !focusPresent && !sulking && !leaving && !hasNote && !detail;
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
@@ -449,6 +457,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={styles.trophyStand} />
         </View> : null)}
       {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
+      {ownsJar && !detail && !momentPlaying && !leaving && !hasNote && <Pressable
+        accessibilityRole="button" accessibilityLabel="Paper star jar on the shelf" onPress={()=>openDetail('shelf')}
+        style={styles.jarTap}/>}
       {!inWorld && !leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
       {!inWorld && !leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:'53%',width:'23%',height:'6%'},()=>openDetail('desk'))}
       {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && <>
@@ -460,21 +471,21 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </>}
       {planeAvailable && !detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking &&
         <FoldedPaperPlane onPress={()=>openDetail('airplane')}/>}
-      {!inWorld && !leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
+      {!inWorld && !leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'87%',top:'25%',width:'11%',height:'12%'},()=>openDetail('shelf'))}
       {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && point(living.ready&&!living.state.curtainsOpen?'Open the curtains at the window':showSearch && !hunt.has('window')?'Check the window':'Window',{left:'11%',top:'22%',width:'27%',height:'9%'},()=>living.ready&&!living.state.curtainsOpen ? touchFurniture('curtains') : openDetail('window'),living.ready&&!living.state.curtainsOpen?'Open curtain':showSearch && !hunt.has('window')?'Check glass':'Window')}
       {showSearch && !hunt.has('bed') && point('Check the mat',{left:'42%',top:'81%',width:'26%',height:'8%'},()=>findClue('bed'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
-      {momentPlaying ? (surprise.playing === 'window' ? <RoomWindowMoment trust={trust ?? 20} onEnd={surprise.stop} />
-        : surprise.playing === 'star' ? <RoomStarMoment mode={starMode} onEnd={surprise.stop}
+      {detail==='tea' ? null : momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} onEnd={surprise.stop} />
+        : activeMoment === 'star' ? <RoomStarMoment mode={starMode} isReplay={starOrigin.kind==='replay'} onEnd={endJarFold}
           onShop={()=>{surprise.stop();onShop(true);}}
           onTeaserShown={()=>{void jar.markTeaser(starOrigin).catch(()=>{});}}
           onKeep={async()=>{
             const memory=await jar.keep(ownsJar,starOrigin);
-            if(starOrigin.kind!=='natural'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
+            if(starOrigin.kind==='replay'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
           }} />
-        : surprise.playing === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={surprise.stop} />
+        : activeMoment === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={surprise.stop} />
         : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : (!!exitLine || sulking) ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={[styles.sulkX,cornerActorBox(roomSize)]}>
         <Image source={xSulk} style={styles.xSprite} resizeMode="stretch" accessible={false} />
@@ -619,7 +630,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {open && detail==='window' && <RoomRainGlass journal={roomMemory} roomSize={roomSize} clue={clueReply}
       reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
     {open && game==='puzzle' && <RoomPuzzleBox store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
-    {open && detail==='tea' && <RoomTea key={noteKey.split('/')[0]} ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
+    {open && detail==='tea' && <RoomTea key={noteKey.split('/')[0]} ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel} roomSize={roomSize} pose={spot} onSeated={()=>setSpot('chair')}/>}
     {open && game==='rps' && <RoomHandGame store={games} reduceMotion={reduceMotion} panelRef={panelRef}
       onClose={dismissPanel} onWatching={setSideEye} roomSize={roomSize} pose={spot} warning={warning}/>}
     {open && detail==='stars' && <RoomWindowStars ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
@@ -665,8 +676,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
               {shelfJar()}
               <Text style={styles.objectTitle}>Paper star jar</Text>
               <Text style={styles.objectPaperText}>{!jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
-                ? 'Empty for now. Keep a star the next time X folds one.'
+                ? 'Empty for now. Fold one with X and keep it here.'
                 : jar.memory.kept.length===1 ? '1 star kept' : `${jar.memory.kept.length} stars kept`}</Text>
+              {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}
+              {jar.ready && !invitation && <Text style={styles.objectPaperText}>You already folded one together today.</Text>}
             </View>}
             {keepsakes.map(item => <Pressable key={item.id} accessibilityRole="button"
               onPress={()=>setKeepsakeId(item.id)} style={styles.objectCard}>
@@ -704,6 +717,7 @@ const styles=StyleSheet.create({
   root:{flex:1,minHeight:0,position:'relative',backgroundColor:worldPalette.dusk,overflow:'hidden'},
   backgroundArt:{position:'absolute',top:0,left:0,width:'100%',height:'100%'},
   top:{position:'absolute',zIndex:3,top:0,left:0,right:0,padding:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
+  jarTap:{position:'absolute',left:'71%',top:'26%',width:'15%',height:'10%',minHeight:44,minWidth:44,zIndex:4},
   topBalance:{width:72},
   hotspotMarker:{width:9,height:9,borderRadius:5,backgroundColor:'#d8be83de',borderWidth:1,borderColor:'#534436'},
   crossButton:{backgroundColor:'#e9c47c',borderWidth:1,borderColor:'#ffe6a7',borderRadius:12,paddingHorizontal:12,

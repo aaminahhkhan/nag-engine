@@ -6,8 +6,8 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 const paperStar = require('../../assets/room-moments/paper-star.png');
 const chairSprite = require('../../assets/room-props/x-attic-chair.png');
 
-export default function RoomStarMoment({ mode, onEnd, onShop, onTeaserShown, onKeep }:{
-  mode:PaperStarScene; onEnd:()=>void; onShop:()=>void;
+export default function RoomStarMoment({ mode, isReplay, onEnd, onShop, onTeaserShown, onKeep }:{
+  mode:PaperStarScene; isReplay:boolean; onEnd:()=>void; onShop:()=>void;
   onTeaserShown:()=>void; onKeep:()=>Promise<void>;
 }) {
   // Ownership or teaser persistence may refresh while the scene is on screen.
@@ -31,6 +31,7 @@ export default function RoomStarMoment({ mode, onEnd, onShop, onTeaserShown, onK
   if(scene==='skip') return null;
   const line = saveState==='kept' ? 'There. It can’t get crushed now.'
     : phase==='holding' && scene==='teaser' ? 'It’ll get crushed in the drawer, though. Think the Shop has a jar?'
+    : phase==='holding' && isReplay ? 'That was a replay. To fold one you can keep, open your jar on the shelf.'
     : phase === 'folding' ? 'Wait. One corner keeps sticking out.'
     : phase === 'offering' ? 'Okay. Not perfectly even, but it stands up.'
       : 'Oh. I thought you’d spot the crooked one first.';
@@ -53,9 +54,9 @@ export default function RoomStarMoment({ mode, onEnd, onShop, onTeaserShown, onK
       {phase==='holding' && scene==='teaser' && <Pressable accessibilityRole="button" style={styles.button} onPress={onShop}>
         <Text style={styles.label}>See the jar</Text>
       </Pressable>}
-      {phase==='holding' && scene==='fold' && saveState!=='kept' && <>
+      {phase!=='folding' && scene==='fold' && saveState!=='kept' && <>
         {saveState==='failed' && <Text accessibilityLiveRegion="polite" style={styles.saveError}>Couldn’t put it away. Try again.</Text>}
-        <Pressable accessibilityRole="button" style={styles.button} disabled={saveState==='saving'} onPress={()=>void keep()}>
+        <Pressable accessibilityRole="button" style={styles.button} disabled={saveState==='saving'} onPress={()=>{setPhase('holding');void keep();}}>
           <Text style={styles.label}>{saveState==='saving'?'Putting it away…':'Keep in the jar'}</Text>
         </Pressable>
       </>}
