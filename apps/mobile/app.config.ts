@@ -35,6 +35,7 @@ const config: ExpoConfig = {
   web: {
     bundler: 'metro',
     output: 'single',
+    favicon: './assets/lifequest-favicon.png',
   },
 };
 
