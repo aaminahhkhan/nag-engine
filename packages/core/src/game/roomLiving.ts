@@ -2,7 +2,7 @@
  * Reusable room-life state: local-only atmosphere and furniture interactions.
  * No rewards, payment, essential scheduling, or server mutation depend on these.
  */
-export type RoomSide = 'chair' | 'cupboard';
+export type LivingRoomSide = 'chair' | 'cupboard';
 export type RoomLivingState = Readonly<{
   lampOn: boolean;
   curtainsOpen: boolean;
