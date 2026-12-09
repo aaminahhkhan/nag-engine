@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, ROOM_UNLOCK_EXAMPLES, unlockRoomFeature, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
 import { roomPoseLayout } from './roomPoseLayout';
+import RoomGames, { type RoomGame } from './RoomGames';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
 import RoomMicMoment from './RoomMicMoment';
@@ -19,7 +20,8 @@ import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
 import { worldPalette } from '../theme/worldPalette';
 
-type Detail = 'desk' | 'shelf' | 'decor' | 'drawer' | null;
+type Detail = RoomGame | 'desk' | 'shelf' | 'decor' | 'drawer' | null;
+const paperAirplaneUnlock = ROOM_UNLOCK_EXAMPLES.find(feature => feature.id === 'paper-airplane');
 type RestingSpot = 'chair' | 'rug';
 
 type Props = {
@@ -59,11 +61,18 @@ const decorations = {
 
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
-  const panelKind = detail === 'desk' || detail === 'decor' ? detail : null;
+  const game = detail === 'airplane' || detail === 'rps' ? detail : null;
+  const panelKind = game ?? (detail === 'desk' || detail === 'decor' ? detail : null);
+  const panelTitle = game === 'airplane' ? 'Paper airplane' : game === 'rps' ? 'Rock, paper, scissors'
+    : detail === 'desk' ? 'On the desk' : 'Make it yours';
+  const planeAvailable = !!state && !!paperAirplaneUnlock && unlockRoomFeature(paperAirplaneUnlock, {
+    level: state.level, trust: trust ?? 0, discoveries: new Set(),
+  }).available;
   const dismissPanel = useCallback(() => setDetail(null), []);
   const panelRef = usePanelKeyboard(panelKind, dismissPanel);
   const [sideEye, setSideEye] = useState(false);
   const [roomSize,setRoomSize]=useState({width:0,height:0});
+  const panelContentHeight = roomSize.height ? Math.max(120, roomSize.height - 100) : 360;
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const {shown, enqueue, clear} = useRoomSpeech();
@@ -457,13 +466,22 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         accessibilityViewIsModal onAccessibilityEscape={dismissPanel}
         aria-modal={Platform.OS === 'web' ? true : undefined}
         role={Platform.OS === 'web' ? 'dialog' : undefined} tabIndex={Platform.OS === 'web' ? -1 : undefined}
-        accessibilityLabel={panelKind === 'desk' ? 'On the desk' : 'Make it yours'}>
+        accessibilityLabel={panelTitle}>
         <View style={styles.dialogHeader}>
-          <Text style={styles.subtitle}>{detail === 'desk' ? 'On the desk' : 'Make it yours'}</Text>
+          <Text style={styles.subtitle}>{panelTitle}</Text>
           {control('Close',dismissPanel)}
         </View>
-        {detail==='desk' && <>
+        {game && <ScrollView style={{maxHeight:panelContentHeight}} keyboardShouldPersistTaps="handled">
+          <RoomGames game={game} reduceMotion={reduceMotion} />
+        </ScrollView>}
+        {detail==='desk' && <ScrollView style={{maxHeight:Math.min(panelContentHeight,310)}} contentContainerStyle={styles.deskContent}>
           <DeskStudy focus={focus} onReturnToRoom={()=>setDetail(null)} />
+          {!focusPresent && !sulking && <View style={styles.gameLinks}>
+            {planeAvailable
+              ? control('Paper airplane', () => openDetail('airplane'))
+              : <Text style={styles.dialogue}>Paper airplane opens at level 2.</Text>}
+            {control('Rock, paper, scissors', () => openDetail('rps'))}
+          </View>}
           {previewControl && !focusPresent && !sulking && control(jarSupported && !ownsJar ? 'Preview the jar story' : 'Replay paper star',()=>{
             setDetail(null); setAside(''); clear(); setSideEye(false); surprise.start('star');
           })}
@@ -473,7 +491,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {previewControl && !focusPresent && !sulking && control('Replay window moment',()=>{
             setDetail(null); setAside(''); clear(); surprise.start('window');
           })}
-        </>}
+        </ScrollView>}
         {detail==='decor' && <ScrollView style={styles.collection} contentContainerStyle={styles.collectionContent}>
           {!state!.owned.length && <Text style={styles.dialogue}>Nothing in your collection yet. You can browse the shop when you’re ready.</Text>}
           {shopItems.filter(item=>state!.owned.includes(item.id)).map(item=>
@@ -634,6 +652,8 @@ const styles=StyleSheet.create({
   subtitle:{color:worldPalette.cream,fontSize:18,fontWeight:'700'},
   dialogue:{color:'#f1e9d6',fontSize:15,lineHeight:22},
   collection:{maxHeight:145},
+  deskContent:{gap:8},
+  gameLinks:{flexDirection:'row',flexWrap:'wrap',gap:6},
   zoomStage:{position:'absolute',top:0,right:0,bottom:0,left:0,overflow:'hidden',backgroundColor:worldPalette.dusk},
   zoomHeader:{position:'absolute',top:0,left:0,right:0,minHeight:56,padding:10,
     flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},

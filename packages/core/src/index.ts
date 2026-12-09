@@ -59,3 +59,6 @@ export * from './game/roomActorGeometry';
 export * from './game/roomLight';
 
 export * from './planner/agendaDayPreview';
+
+export * from './game/paperAirplane';
+export * from './game/rockPaperScissors';
