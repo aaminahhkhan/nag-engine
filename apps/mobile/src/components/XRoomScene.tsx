@@ -8,6 +8,9 @@ import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
 import RoomActivities from './RoomActivities';
 import FutureLettersPanel from './FutureLettersPanel';
+import RoomLivingPanel from './RoomLivingPanel';
+import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
+import { useRoomLiving } from '../lib/useRoomLiving';
 import { roomPoseLayout } from './roomPoseLayout';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -68,6 +71,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
   const [lettersOpen,setLettersOpen] = useState(false);
+  const [livingOpen,setLivingOpen] = useState(false);
+  const roomLiving = useRoomLiving(noteKey.split('/')[0]);
   const {shown, enqueue, clear} = useRoomSpeech();
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
@@ -306,7 +311,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </Pressable>;
   }
 
-  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying;
+  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen;
   function goAcross() {
     if(!canCross)return;
     surprise.stop();clear();setSideEye(false);setCrossFrom(spot);
@@ -318,19 +323,25 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   })).current;
   if(connectedRoom && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
     <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion}
-      onBack={()=>{setActivitiesOpen(false);setLettersOpen(false);setSpot('chair');setCrossFrom(null);}}
-      onPlay={()=>{setLettersOpen(false);setActivitiesOpen(true);}}
-      onLetters={()=>{setActivitiesOpen(false);setLettersOpen(true);}} />
+      onBack={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(false);setSpot('chair');setCrossFrom(null);}}
+      onPlay={()=>{setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
+      onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
+      onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
+      living={roomLiving.state} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       onClose={()=>setActivitiesOpen(false)}
       onChangeSide={()=>{setActivitiesOpen(false);setSpot('chair');setCrossFrom(null);}} />}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
+    {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready}
+      error={roomLiving.error} line={roomLiving.line} onAction={roomLiving.interact}
+      onClose={()=>setLivingOpen(false)}/>}
   </View>;
 
   return <View style={styles.root} {...(canCross ? swipeAcross.panHandlers : {})}>
     {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!panelKind} importantForAccessibility={panelKind ? 'no-hide-descendants' : 'auto'}
       aria-hidden={!!panelKind}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
+      <RoomAtmosphereOverlay side="chair" state={roomLiving.state}/>
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
       transform:[{ translateY: rain.interpolate({inputRange:[0,1], outputRange:[0,7]}) }],
@@ -439,8 +450,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <Text style={styles.hotspotText}>Replay mic moment</Text>
         </Pressable>}
         {canCross && control('Cupboard side ›',goAcross)}
-        {control('Play with X',()=>{setLettersOpen(false);setActivitiesOpen(true);})}
-        {control('Future letters',()=>{setActivitiesOpen(false);setLettersOpen(true);})}
+        {control('Play with X',()=>{setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);})}
+        {control('Future letters',()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);})}
+        {control('Explore furniture',()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);})}
         {control('Chat with X',onChat)}
       </View>}
       {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
@@ -477,6 +489,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onChangeSide={()=>{setActivitiesOpen(false);goAcross();}} />}
     {open && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
       onClose={()=>setLettersOpen(false)} />}
+    {open && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
+      ready={roomLiving.ready} error={roomLiving.error} line={roomLiving.line}
+      onAction={roomLiving.interact} onClose={()=>setLivingOpen(false)}/>}
     {closeUp && <View style={styles.zoomStage}>
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
