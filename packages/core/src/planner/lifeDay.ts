@@ -31,10 +31,13 @@ export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: stri
     return { item, at, until: at + item.durationMinutes * minute };
   }).sort((a,b) => a.at - b.at || a.item.id.localeCompare(b.item.id));
   const conflicts: string[] = [];
-  for (let i = 0; i < fixed.length; i++) {
-    const f = fixed[i];
+  let latestEnding: (typeof fixed)[number] | undefined;
+  for (const f of fixed) {
     if (f.at < start || f.until > end) conflicts.push('Fixed item outside day: ' + f.item.id);
-    if (i && f.at < fixed[i-1].until) conflicts.push('Fixed items overlap: ' + fixed[i-1].item.id + ', ' + f.item.id);
+    if (latestEnding && f.at < latestEnding.until) {
+      conflicts.push('Fixed items overlap: ' + latestEnding.item.id + ', ' + f.item.id);
+    }
+    if (!latestEnding || f.until > latestEnding.until) latestEnding = f;
   }
   const slots: LifeSlot[] = fixed.map(({item,at,until}) => ({
     id:item.id, title:item.title, domain:item.domain, startAt:new Date(at).toISOString(),
@@ -49,7 +52,7 @@ export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: stri
     let cursor = start;
     let found: number | undefined;
     for (const block of [...occupied, {at:end,until:end}]) {
-      if (cursor + length <= block.at) { found = cursor; break; }
+      if (cursor + length <= Math.min(block.at, end)) { found = cursor; break; }
       cursor = Math.max(cursor, block.until + bufferMinutes * minute);
     }
     if (found === undefined) { unscheduled.push(item.id); continue; }
