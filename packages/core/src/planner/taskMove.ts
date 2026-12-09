@@ -4,8 +4,9 @@ import { studyReminderDate } from '../notifications/studyReminders';
 import type { ProjectCard } from './projects';
 
 export type StudyBlock = { starts_at: string; ends_at: string };
+export type NamedStudyBlock = StudyBlock & { id: string; title: string };
 
-export function activeStudyBlocks(cards: readonly ProjectCard[], now: Date): StudyBlock[] {
+export function activeStudyBlocks(cards: readonly ProjectCard[], now: Date): NamedStudyBlock[] {
   const from = now.getTime();
   const horizon = from + 8 * 24 * 3_600_000;
   if (!Number.isFinite(from)) return [];
@@ -17,7 +18,7 @@ export function activeStudyBlocks(cards: readonly ProjectCard[], now: Date): Stu
       if (!start) return [];
       const end = new Date(start.getTime() + session.minutes * 60_000);
       return end.getTime() > from && start.getTime() < horizon
-        ? [{starts_at: start.toISOString(), ends_at: end.toISOString()}] : [];
+        ? [{id: `study:${card.id}:${session.id}`, title: card.title, starts_at: start.toISOString(), ends_at: end.toISOString()}] : [];
     })
     : []);
 }

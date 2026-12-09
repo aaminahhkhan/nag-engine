@@ -7,17 +7,20 @@ export type LifeItem = {
   startAt?: string; completed?: boolean;
 };
 export type LifeSlot = { id: string; title: string; domain: LifeDomain; startAt: string; endAt: string; fixed: boolean };
-export type LifePlan = { slots: LifeSlot[]; unscheduled: string[]; conflicts: string[]; requiresApproval: true };
+export type LifeConflict = { kind: 'overlap'; ids: [string, string] } | { kind: 'outside'; id: string };
+export type LifePlan = { slots: LifeSlot[]; unscheduled: string[]; conflicts: string[]; conflictDetails: LifeConflict[]; requiresApproval: true };
 const minute = 60000;
 const toMs = (iso: string): number => {
   const value = Date.parse(iso);
   if (!Number.isFinite(value)) throw new Error('Invalid ISO date: ' + iso);
   return value;
 };
-export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: string, bufferMinutes = 10): LifePlan {
+export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: string, bufferMinutes = 10, options: { fitNotBefore?: string; fitNotAfter?: string } = {}): LifePlan {
   const start = toMs(dayStart), end = toMs(dayEnd);
   if (end <= start) throw new Error('Day end must follow start');
   if (!Number.isFinite(bufferMinutes) || bufferMinutes < 0) throw new Error('Invalid buffer');
+  const fitStart = options.fitNotBefore ? Math.max(start, toMs(options.fitNotBefore)) : start;
+  const fitEnd = options.fitNotAfter ? Math.min(end, toMs(options.fitNotAfter)) : end;
   const seen = new Set<string>();
   for (const item of items) {
     if (!item.id || seen.has(item.id)) throw new Error('Missing or duplicate life item id');
@@ -31,11 +34,16 @@ export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: stri
     return { item, at, until: at + item.durationMinutes * minute };
   }).sort((a,b) => a.at - b.at || a.item.id.localeCompare(b.item.id));
   const conflicts: string[] = [];
+  const conflictDetails: LifeConflict[] = [];
   let latestEnding: (typeof fixed)[number] | undefined;
   for (const f of fixed) {
-    if (f.at < start || f.until > end) conflicts.push('Fixed item outside day: ' + f.item.id);
+    if (f.at < start || f.until > end) {
+      conflicts.push('Fixed item outside day: ' + f.item.id);
+      conflictDetails.push({ kind: 'outside', id: f.item.id });
+    }
     if (latestEnding && f.at < latestEnding.until) {
       conflicts.push('Fixed items overlap: ' + latestEnding.item.id + ', ' + f.item.id);
+      conflictDetails.push({ kind: 'overlap', ids: [latestEnding.item.id, f.item.id] });
     }
     if (!latestEnding || f.until > latestEnding.until) latestEnding = f;
   }
@@ -49,10 +57,10 @@ export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: stri
     .sort((a,b) => b.priority-a.priority || a.id.localeCompare(b.id));
   for (const item of flexible) {
     const length = item.durationMinutes * minute;
-    let cursor = start;
+    let cursor = fitStart;
     let found: number | undefined;
-    for (const block of [...occupied, {at:end,until:end}]) {
-      if (cursor + length <= Math.min(block.at, end)) { found = cursor; break; }
+    for (const block of [...occupied, {at:fitEnd,until:fitEnd}]) {
+      if (cursor + length <= Math.min(block.at, fitEnd)) { found = cursor; break; }
       cursor = Math.max(cursor, block.until + bufferMinutes * minute);
     }
     if (found === undefined) { unscheduled.push(item.id); continue; }
@@ -62,5 +70,5 @@ export function proposeLifeDay(items: LifeItem[], dayStart: string, dayEnd: stri
     occupied.sort((a,b)=>a.at-b.at);
   }
   slots.sort((a,b)=>a.startAt.localeCompare(b.startAt) || a.id.localeCompare(b.id));
-  return { slots, unscheduled, conflicts, requiresApproval:true };
+  return { slots, unscheduled, conflicts, conflictDetails, requiresApproval:true };
 }

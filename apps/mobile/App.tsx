@@ -220,6 +220,7 @@ function SignedInShell({
         <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
       ) : route === 'agenda' ? (
         <AgendaScreen
+          timeZone={data.timezone}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
           upcomingOccurrences={data.upcomingOccurrences}
@@ -309,7 +310,8 @@ function SignedInShell({
         onClose={()=>{setMoving(null);moving.reply(null);}}
         onSave={async (day,time)=>{
           if (!projects.ready) return 'Study plans haven’t loaded. Try again after they open.';
-          const error=await data.moveTask(moving.draft.task,day,time,activeStudyBlocks(projects.cards,new Date()));
+          const occupied = activeStudyBlocks(projects.cards, new Date()).map(({ starts_at, ends_at }) => ({ starts_at, ends_at }));
+          const error=await data.moveTask(moving.draft.task,day,time,occupied);
           if(!error){
             setMoving(null);
             moving.reply(`“${moving.draft.task.title}” is scheduled for ${time} ${day===data.todayDate?'today':'on '+formatProjectDate(day)}.`);

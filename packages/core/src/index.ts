@@ -57,3 +57,5 @@ export * from './game/roomUnlocks';
 
 export * from './game/roomActorGeometry';
 export * from './game/roomLight';
+
+export * from './planner/agendaDayPreview';

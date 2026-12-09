@@ -15,8 +15,8 @@ describe('study time protected during a task move', () => {
     };
     const next = activeStudyBlocks([card],new Date('2026-12-08T16:00'));
     expect(next).toEqual([
-      {starts_at:new Date('2026-12-08T15:55').toISOString(),ends_at:new Date('2026-12-08T16:10').toISOString()},
-      {starts_at:new Date('2026-12-08T17:00').toISOString(),ends_at:new Date('2026-12-08T17:20').toISOString()},
+      {id:'study:exam:active',title:'NCST',starts_at:new Date('2026-12-08T15:55').toISOString(),ends_at:new Date('2026-12-08T16:10').toISOString()},
+      {id:'study:exam:next',title:'NCST',starts_at:new Date('2026-12-08T17:00').toISOString(),ends_at:new Date('2026-12-08T17:20').toISOString()},
     ]);
     expect(activeStudyBlocks([{...card,completed:true}],new Date('2026-12-08T16:00'))).toEqual([]);
   });
