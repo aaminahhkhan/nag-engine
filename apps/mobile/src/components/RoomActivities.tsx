@@ -9,8 +9,9 @@ import {
   type PuzzleBoxState, type RpsRound, type RpsScore,
 } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
+import RainWindowCanvas from './RainWindowCanvas';
 
-type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'airplane';
+type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'airplane' | 'rain';
 type Side = 'chair' | 'cupboard';
 type Save = {
   puzzle: PuzzleBoxState; hunt: HuntState; score: RpsScore;
@@ -25,6 +26,7 @@ const games: readonly { id: Game; title: string; subtitle: string }[] = [
   { id: 'puzzle', title: 'Secret puzzle box', subtitle: 'Three dials, three clues.' },
   { id: 'hunt', title: 'Scavenger hunt', subtitle: 'Find secrets on both room sides.' },
   { id: 'airplane', title: 'Paper airplanes', subtitle: 'Fold, aim and throw.' },
+  { id: 'rain', title: 'Rainy window', subtitle: 'Draw in the condensation with your finger.' },
 ];
 const hands: readonly Hand[] = ['rock', 'paper', 'scissors'];
 const spots: Record<Side, readonly HuntSpot[]> = {
@@ -113,6 +115,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
     </Pressable>;
   }
   const progress = huntProgress(data.hunt);
+  if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   return <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Activities with X">
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>
