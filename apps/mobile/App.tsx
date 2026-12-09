@@ -187,10 +187,10 @@ function SignedInShell({
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} today={data.todayDate} now={data.now} busy={data.busy} taskError={data.error}
           onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} onCreate={data.createTask}
-          onCards={() => setRoute('cards')} onSaveCatchUp={async (availability,moves) => {
+          onCards={() => setRoute('cards')} onSaveCatchUp={async (availability,moves,horizon) => {
             let applied = false;
             const ok = await projects.write(before => {
-              const next = applyStudyCatchUp(before,data.todayDate,availability,moves);
+              const next = applyStudyCatchUp(before,data.todayDate,availability,moves,horizon);
               if (next) applied = true;
               return next ?? before;
             });

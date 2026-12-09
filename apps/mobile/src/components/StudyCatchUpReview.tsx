@@ -1,16 +1,16 @@
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { catchUpDays, formatProjectDate, proposeStudyCatchUp, studyMinutes, type CatchUpAvailability, type CatchUpMove, type ProjectCard } from '@foundation/core';
+import { catchUpDays, formatProjectDate, proposeStudyCatchUp, studyMinutes, type CatchUpAvailability, type CatchUpMove, type ProjectCard, type StudyHorizon } from '@foundation/core';
 import { theme } from '../theme/theme';
 import { StudyAction } from './StudySessionForm';
 
-type Review = { availability: CatchUpAvailability[]; moves: CatchUpMove[]; left: number };
+type Review = { horizon: StudyHorizon; availability: CatchUpAvailability[]; moves: CatchUpMove[]; left: number };
 const key = (move: CatchUpMove) => JSON.stringify([move.cardId,move.sessionId]);
 
 export default function StudyCatchUpReview({ today, cards, onSave, onClose }: {
   today: string;
   cards: ProjectCard[];
-  onSave: (availability: CatchUpAvailability[], moves: CatchUpMove[]) => Promise<'saved'|'changed'|'error'>;
+  onSave: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
   onClose: () => void;
 }) {
   const [values,setValues] = useState<Record<string,string>>({});
@@ -19,7 +19,8 @@ export default function StudyCatchUpReview({ today, cards, onSave, onClose }: {
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const locked = useRef(false);
-  const days = catchUpDays(today);
+  const [horizon,setHorizon] = useState<StudyHorizon>(7);
+  const days = catchUpDays(today, horizon);
   const selected = review?.moves.filter(move => !unchecked.has(key(move))) ?? [];
   const label = (day: string) => day === today ? 'Today' : formatProjectDate(day);
 
@@ -41,7 +42,7 @@ export default function StudyCatchUpReview({ today, cards, onSave, onClose }: {
       return;
     }
     setUnchecked(new Set());
-    setReview({availability,...proposeStudyCatchUp(cards,today,availability)});
+    setReview({availability,horizon,...proposeStudyCatchUp(cards,today,availability,horizon)});
   }
 
   async function save() {
@@ -50,7 +51,7 @@ export default function StudyCatchUpReview({ today, cards, onSave, onClose }: {
     setBusy(true);
     setError('');
     try {
-      const result = await onSave(review.availability,selected);
+      const result = await onSave(review.availability,selected,review.horizon);
       if (result === 'changed') setError('Your study plan changed. Go back and review a fresh draft. Nothing moved.');
       if (result === 'error') setError('Couldn’t save the moves. Your review is still here.');
     } finally {
@@ -63,11 +64,18 @@ export default function StudyCatchUpReview({ today, cards, onSave, onClose }: {
     <Text accessibilityRole="header" style={styles.title}>{review ? 'Review the moves' : 'Catch up on missed study'}</Text>
     {!review ? <>
       <Text style={styles.copy}>Enter minutes you can spare after classes, travel, and existing plans. Blank days stay free. X will leave a five-minute buffer on each day.</Text>
-      {days.map(day => <View key={day} style={styles.line}>
+      <StudyAction label={horizon === 7 ? 'Show second week' : 'Show one week'} onPress={() => {
+        setError('');
+        setHorizon(horizon === 7 ? 14 : 7);
+      }}/>
+      {days.map((day,index) => <View key={day}>
+        {index===7 && <Text accessibilityRole="header" style={styles.title}>Second week</Text>}
+        <View style={styles.line}>
         <Text style={styles.copy}>{label(day)}</Text>
         <TextInput style={styles.field} keyboardType="number-pad" maxLength={3} placeholder="0 min"
           accessibilityLabel={'Free minutes '+label(day)} value={values[day] ?? ''}
           onChangeText={value=>setValues(current=>({...current,[day]:value}))}/>
+        </View>
       </View>)}
       <View style={styles.actions}>
         <StudyAction label="Review catch-up plan" onPress={reviewPlan}/>

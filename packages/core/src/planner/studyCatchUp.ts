@@ -15,8 +15,8 @@ export function studyDatesFrom(today: string, horizon: StudyHorizon): string[] {
   return Array.from({length: horizon === 14 ? 14 : 7}, (_,i) => new Date(start + i * 86_400_000).toISOString().slice(0,10));
 }
 
-export function catchUpDays(today: string): string[] {
-  return studyDatesFrom(today, 7);
+export function catchUpDays(today: string, horizon: StudyHorizon = 7): string[] {
+  return studyDatesFrom(today, horizon);
 }
 
 function missedSessions(cards: readonly ProjectCard[], today: string) {
@@ -33,9 +33,9 @@ export function countMissedStudy(cards: readonly ProjectCard[], today: string) {
 }
 
 export function proposeStudyCatchUp(
-  cards: readonly ProjectCard[], today: string, availability: readonly CatchUpAvailability[],
+  cards: readonly ProjectCard[], today: string, availability: readonly CatchUpAvailability[], horizon: StudyHorizon = 7,
 ): CatchUpPlan {
-  const validDays = new Set(catchUpDays(today));
+  const validDays = new Set(catchUpDays(today, horizon));
   if (!validDays.size) return {moves: [], left: 0};
   const planned = new Map<string, {room: number; count: number}>();
   for (const {day, minutes} of availability) {
@@ -77,10 +77,10 @@ function matchesReview(previous: CatchUpMove, fresh: CatchUpMove) {
 }
 
 export function applyStudyCatchUp(
-  cards: ProjectCard[], today: string, availability: readonly CatchUpAvailability[], reviewed: readonly CatchUpMove[],
+  cards: ProjectCard[], today: string, availability: readonly CatchUpAvailability[], reviewed: readonly CatchUpMove[], horizon: StudyHorizon = 7,
 ): ProjectCard[] | null {
   if (!reviewed.length) return null;
-  const fresh = new Map(proposeStudyCatchUp(cards,today,availability).moves.map(move => [actionKey(move),move]));
+  const fresh = new Map(proposeStudyCatchUp(cards,today,availability,horizon).moves.map(move => [actionKey(move),move]));
   let next = cards;
   for (const move of reviewed) {
     const key = actionKey(move);

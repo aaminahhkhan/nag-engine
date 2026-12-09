@@ -47,6 +47,22 @@ describe('reviewed study catch-up',()=>{
     expect(applyStudyCatchUp(input,today,time,[plan.moves[0],plan.moves[0]])).toBeNull();
     expect(applyStudyCatchUp(input,'2026-12-09',time,plan.moves)).toBeNull();
   });
+  it('allows an explicitly reviewed second week, without scheduling on rest days or past deadlines',()=>{
+    const cards=data();
+    const availability=[
+      {day:'2026-12-15',minutes:5},
+      {day:'2026-12-16',minutes:25},
+      {day:'2026-12-21',minutes:240},
+      {day:'2026-12-22',minutes:240},
+    ];
+    expect(proposeStudyCatchUp(cards,today,availability).moves).toEqual([]);
+    const plan=proposeStudyCatchUp(cards,today,availability,14);
+    expect(plan.moves.map(({sessionId,to})=>[sessionId,to])).toEqual([['shorter','2026-12-16']]);
+    expect(plan.left).toBe(3);
+    expect(applyStudyCatchUp(cards,today,availability,plan.moves)).toBeNull();
+    expect(applyStudyCatchUp(cards,today,availability,plan.moves,14)?.[0].studyPlan?.sessions[0])
+      .toMatchObject({id:'shorter',day:'2026-12-16',reminderTime:null});
+  });
   it('rejects invalid days, duplicate availability, excessive minutes and days past deadline',()=>{
     const input=data();
     expect(catchUpDays('2026-12-29').at(-1)).toBe('2027-01-04');
