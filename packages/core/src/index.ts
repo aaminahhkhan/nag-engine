@@ -72,3 +72,5 @@ export * from './game/puzzleBox';
 export * from './game/dailyGift';
 
 export * from './game/roomNavigation';
+
+export * from './game/roomLiving';
