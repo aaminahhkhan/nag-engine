@@ -254,7 +254,8 @@ export default function TeaSnackPanel({ ownerKey, side = 'chair', onClose }: {
 const styles = StyleSheet.create({
   root: { ...StyleSheet.absoluteFill, zIndex: 65 },
   table: { position: 'absolute', width: 124, height: 74, justifyContent: 'center' },
-  deskTable: { left: '13%', top: '43%' },
+  // Align the tray with the illustrated desk surface, not the window shelf.
+  deskTable: { left: '4%', top: '47.5%' },
   stoolTable: { left: '64%', top: '46%', width: 118 },
   servedTray: { width: '100%', height: '100%', justifyContent: 'flex-end' },
   tray: { position: 'absolute', left: 5, right: 5, bottom: 10, height: 9,
