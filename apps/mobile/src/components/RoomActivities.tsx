@@ -282,13 +282,13 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
           pressed && styles.pressed]}>
         <PixelRoomObject game="hunt"/>
       </Pressable>)}
-    {loaded && game === 'puzzle' && <View pointerEvents="none" style={styles.worldPuzzle}>
+    {loaded && game === 'puzzle' && <View pointerEvents="none" style={[styles.worldPuzzle, side === 'cupboard' && styles.worldPuzzleCupboard]}>
       <View style={[styles.puzzleLid, data.puzzle.opened && styles.puzzleLidOpen]} />
       <View style={styles.puzzleFace}>
         <Text style={styles.puzzleMark}>{data.puzzle.opened ? '✦' : '☾'}</Text>
       </View>
     </View>}
-    {loaded && game === 'hands' && round && <View pointerEvents="none" style={styles.worldHands}>
+    {loaded && game === 'hands' && round && <View pointerEvents="none" style={[styles.worldHands, side === 'cupboard' && styles.worldHandsCupboard]}>
       <View style={styles.pixelPair}><PixelHand hand={round.player}/><PixelHand hand={round.x}/></View>
     </View>}
     <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
@@ -304,7 +304,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
             setGame('menu'); setHint(''); setDiscovery('');
           })}
           {game === 'menu' && <View style={styles.menuRow}>
-            <Text style={[styles.helper, styles.flex]}>Tap a symbol on X’s furniture to start an activity.</Text>
+            <Text style={[styles.helper, styles.flex]}>Touch the small objects around X’s room to play.</Text>
             {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
           {game === 'hands' && <>
@@ -377,6 +377,7 @@ const styles = StyleSheet.create({
   foundTarget: { opacity: .42 },
   worldPuzzle: { position: 'absolute', left: '64%', top: '18%', width: '25%',
     height: 64, alignItems: 'center', justifyContent: 'flex-end' },
+  worldPuzzleCupboard: { left: '38%', top: '36%' },
   puzzleLid: { width: '82%', height: 15, borderRadius: 3, backgroundColor: '#a87a4a',
     borderColor: '#e5bb80', borderWidth: 2 },
   puzzleLidOpen: { transform: [{ translateY: -25 }, { rotate: '-16deg' }] },
@@ -385,6 +386,7 @@ const styles = StyleSheet.create({
   puzzleMark: { color: '#f2d394', fontSize: 24 },
   worldHands: { position: 'absolute', left: '52%', top: '44%', width: '45%',
     alignItems: 'center', justifyContent: 'center' },
+  worldHandsCupboard: { left: '46%', top: '61%' },
   pixelPair: { flexDirection:'row',alignItems:'center',justifyContent:'center',gap:17 },
   pixelHand: { padding:3,alignItems:'center',justifyContent:'center' },
   pixelRow: { flexDirection:'row' },
