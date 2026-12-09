@@ -282,7 +282,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, zIndex: 50 },
+  overlay: { ...StyleSheet.absoluteFill, zIndex: 50 },
   worldButton: { position: 'absolute', width: 43, height: 43, borderRadius: 10,
     alignItems: 'center', justifyContent: 'center',
     backgroundColor: '#273035de', borderWidth: 1, borderColor: '#d2a877' },
