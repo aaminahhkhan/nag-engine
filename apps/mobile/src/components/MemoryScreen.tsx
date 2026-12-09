@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import * as Crypto from 'expo-crypto';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { saveMemoryEntry, validateMemoryEntry, type MemoryDraft, type MemoryEntry } from '@foundation/core';
 import { theme } from '../theme/theme';
+import MemorySyncPreview from './MemorySyncPreview';
 import type { usePlannerMemory } from '../lib/usePlannerMemory';
+
+const showSyncPreview = Platform.OS === 'web'
+  && process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid'
+  && process.env.EXPO_PUBLIC_LIFEQUEST_MEMORY_SYNC_PREVIEW === '1';
 
 const scopes = { study:'Study', routine:'Routine', rest:'Rest' } as const;
 function blankMemory(draft?:MemoryDraft): MemoryEntry {
@@ -52,6 +57,7 @@ export default function MemoryScreen({ memory, today, onHome, draft }: {
       <Text style={styles.copy}>Only what you save here. Stored on this device for this account, not sent to AI. Notes are private to this screen unless you allow X to use them in chat.</Text>
       {!!memory.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{memory.error}</Text>}
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
+      {showSyncPreview && !edit && <MemorySyncPreview today={today}/>}
       {action('Add memory',()=>{setEdit(blankMemory());setRestMinutes('');setForget(null);setValidation('');setNotice('');},!memory.ready||memory.busy)}
       {edit&&<View style={styles.card}>
         {draft&&<Text style={styles.copy}>Review this note before saving. This won’t create a task or reminder.</Text>}

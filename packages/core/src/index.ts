@@ -48,3 +48,4 @@ export { detectChatSupport } from './planner/chatSupport';
 
 export * from './planner/studyStarter';
 export * from './planner/reviewedCards';
+export * from './planner/memorySyncPolicy';
