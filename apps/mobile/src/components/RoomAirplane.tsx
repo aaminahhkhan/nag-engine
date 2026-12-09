@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState, type RefObject, type ComponentRef } from 'react';
-import { Animated, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { airplaneFrame, planeOnRoomArt, roomFoldedPlane, roomPaperBasket, type AirplaneFlight } from '@foundation/core';
+import { Animated, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { airplaneFrame, planeOnRoomArt, roomFoldedPlane, roomPaperBasket, chairActorBox, chairFloor, rugFoot, standingActorBox, type AirplaneFlight } from '@foundation/core';
+import WalkingRoomSprite from './WalkingRoomSprite';
+import ChairSideEye from './ChairSideEye';
 import type { RoomGameStore } from '../lib/useRoomGames';
 import { worldPalette as color } from '../theme/worldPalette';
 
+const chairArt=require('../../assets/room-props/x-attic-chair.png');
+const idleArt=require('../../assets/room-props/x-attic-idle.png');
+const holdArt=require('../../assets/room-props/x-attic-plane-hold.png');
+const releaseArt=require('../../assets/room-props/x-attic-plane-release.png');
 const glider = require('../../assets/room-props/paper-glider.png');
 const basket = require('../../assets/room-props/paper-basket.png');
 const aims=[{name:'Low',degrees:20},{name:'Middle',degrees:36},{name:'High',degrees:52}] as const;
@@ -19,19 +25,53 @@ export function FoldedPaperPlane({onPress}: {onPress:()=>void}) {
   </Pressable>;
 }
 
-export default function RoomAirplane({store,reduceMotion,onClose,panelRef,onWatching}: {
+export default function RoomAirplane({store,reduceMotion,onClose,panelRef,onWatching,roomSize,pose}: {
   store:RoomGameStore; reduceMotion:boolean; onClose:()=>void;
   panelRef:RefObject<ComponentRef<typeof View>|null>; onWatching:(watching:boolean)=>void;
+  roomSize:{width:number;height:number};pose:'chair'|'rug';
 }) {
-  const [planeStage,setPlaneStage]=useState<'sheet'|'folding'|'folded'>('sheet');
+  const [planeStage,setPlaneStage]=useState<'sheet'|'approach'|'folding'|'folded'>('sheet');
   const fold=useRef(new Animated.Value(0)).current;
+  const stride=useRef(new Animated.Value(0)).current;
+  const walk=useRef(new Animated.Value(0)).current;
+  const windup=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [throwing,setThrowing]=useState(false);
+  const initialPose=useRef(pose).current;
   const [angle,setAngle]=useState(1);
   const [power,setPower]=useState(1);
   const [breeze,setBreeze]=useState(0);
-  const [attempt,setAttempt]=useState<{angleDeg:number;power:number;wind:number}|null>(null);
+  const [attempt,setAttempt]=useState<{angleDeg:number;power:number;wind:number;origin:{x:number;y:number}}|null>(null);
   const [flight,setFlight]=useState<AirplaneFlight|null>(null);
   const scoring=useRef(store.recordFlight);scoring.current=store.recordFlight;
   const moving=!!attempt&&!flight?.finished;
+  const behindDesk={x:.493,y:.685};
+  const from=initialPose==='chair'?chairFloor:rugFoot;
+  const fromBox=standingActorBox(roomSize,from);
+  const deskBox=standingActorBox(roomSize,behindDesk);
+  const chair=chairActorBox(roomSize);
+  const onDesk=planeStage==='sheet'||planeStage==='approach';
+  const releasePose=throwing||moving;
+  const handPoint=(release:boolean)=>{
+    const wrist=release?{x:75/80,y:39/112}:{x:73/80,y:53/112};
+    return roomSize.width>0&&roomSize.height>0 ? {
+      x:(deskBox.left+wrist.x*deskBox.width)/roomSize.width,
+      y:(deskBox.top+wrist.y*deskBox.height)/roomSize.height,
+    }:roomFoldedPlane;
+  };
+  const held=handPoint(false);
+  useEffect(()=>()=>{if(windup.current!==null)clearTimeout(windup.current);},[]);
+  useEffect(()=>{
+    if(planeStage!=='approach')return;
+    if(reduceMotion){setPlaneStage('folding');return;}
+    walk.setValue(0);
+    const steps=Animated.loop(Animated.sequence([
+      Animated.timing(stride,{toValue:1,duration:155,useNativeDriver:true,isInteraction:false}),
+      Animated.timing(stride,{toValue:0,duration:155,useNativeDriver:true,isInteraction:false}),
+    ]));
+    const route=Animated.timing(walk,{toValue:1,duration:850,easing:Easing.inOut(Easing.quad),useNativeDriver:true,isInteraction:false});
+    steps.start();route.start(({finished})=>{if(finished)setPlaneStage('folding');});
+    return()=>{route.stop();steps.stop();};
+  },[planeStage,reduceMotion,walk,stride]);
   const nextLaunch=useRef<(dx:number,dy:number)=>void>(()=>{});
   nextLaunch.current=(dx,dy)=>{
     const motion=Math.hypot(dx,dy);
@@ -45,7 +85,7 @@ export default function RoomAirplane({store,reduceMotion,onClose,panelRef,onWatc
   useEffect(()=>{
     if(planeStage!=='folding')return;
     if(reduceMotion){setPlaneStage('folded');return;}
-    const animation=Animated.timing(fold,{toValue:1,duration:450,useNativeDriver:true,isInteraction:false});
+    const animation=Animated.timing(fold,{toValue:1,duration:670,useNativeDriver:true,isInteraction:false});
     animation.start(({finished})=>{if(finished)setPlaneStage('folded');});
     return()=>animation.stop();
   },[planeStage,reduceMotion,fold]);
@@ -75,36 +115,52 @@ export default function RoomAirplane({store,reduceMotion,onClose,panelRef,onWatc
   },[attempt,reduceMotion]);
 
   function launch(customPower?:number,customAim?:number){
-    if(moving||!store.ready||planeStage!=='folded')return;
-    const shot={angleDeg:customAim??aims[angle].degrees,power:customPower??powers[power].power,wind:wind[breeze]};
-    setFlight(airplaneFrame({...shot,elapsedMs:0}));
-    setAttempt(shot);
+    if(moving||throwing||windup.current!==null||!store.ready||planeStage!=='folded')return;
+    const shot={angleDeg:customAim??aims[angle].degrees,power:customPower??powers[power].power,wind:wind[breeze],origin:handPoint(true)};
+    const release=()=>{
+      windup.current=null;setFlight(airplaneFrame({...shot,elapsedMs:0}));setAttempt(shot);setThrowing(false);
+    };
+    if(reduceMotion){release();return;}
+    setThrowing(true);setFlight(null);setAttempt(null);windup.current=setTimeout(release,230);
   }
   const frame=flight;
   const landed=frame?.finished===true;
-  const spot=frame?planeOnRoomArt(frame):roomFoldedPlane;
-  const line=moving?'There it goes.':landed
+  const spot=frame?planeOnRoomArt(frame,attempt?.origin):throwing?handPoint(true):held;
+  const line=throwing?'“Ready?”':moving?'There it goes.':landed
     ? frame.score>=95?'“Right by the basket. I knew you could do it.”':'“On the rug. At least the lamp survived.”'
-    :planeStage==='folding'?'X watches the crease take shape.':planeStage==='sheet'?'“Here’s a sheet. The basket’s by the rug.”'
-    :'“Pull back on the plane and let go, or tap Throw.”';
+    :planeStage==='folding'?'X presses the crease flat.':planeStage==='sheet'?'“Here’s a sheet. The basket’s by the rug.”'
+    :planeStage==='approach'?'X goes to the desk.':'“Pull back on the plane and let go, or tap Throw.”';
   const cycle=(value:number)=>(value+1)%3;
   return <View ref={panelRef} style={styles.room} testID="room-airplane-scene"
     accessibilityViewIsModal onAccessibilityEscape={onClose} accessibilityLabel="Paper airplane in X’s room"
     role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
     tabIndex={Platform.OS==='web'?-1:undefined} pointerEvents="box-none">
     <View pointerEvents="none" style={styles.room}>
+      {planeStage==='sheet' && <View style={[styles.actor,initialPose==='chair'?chair:fromBox]}>
+        <Image source={initialPose==='chair'?chairArt:idleArt} accessible={false} resizeMode="stretch" style={styles.picture}/>
+        {initialPose==='chair'&&!reduceMotion&&<ChairSideEye/>}
+      </View>}
+      {planeStage==='approach' && <Animated.View testID="x-walks-to-paper" style={[styles.actor,fromBox,{transform:[
+        {translateX:walk.interpolate({inputRange:[0,1],outputRange:[0,deskBox.left-fromBox.left]})},
+        {translateY:walk.interpolate({inputRange:[0,1],outputRange:[0,deskBox.top-fromBox.top]})},
+      ]}]}>
+        <WalkingRoomSprite width={fromBox.width} height={fromBox.height} stride={stride} facing={-1}/>
+      </Animated.View>}
+      {!onDesk && <Image testID={releasePose?'x-releases-plane':'x-holds-plane'} source={landed?idleArt:releasePose?releaseArt:holdArt}
+        accessible={false} resizeMode="stretch" style={[styles.actor,deskBox]}/>}
+
       <Image accessible={false} source={basket} resizeMode="contain"
         style={[styles.basket,{left:pct(roomPaperBasket.x),top:pct(roomPaperBasket.y)}]}/>
       {planeStage==='folded' ? <Image accessible={false} source={glider} resizeMode="contain" testID="room-airplane-sprite"
         style={[styles.plane,{left:pct(spot.x),top:pct(spot.y),transform:[
           {translateX:-15},{translateY:-8},{rotate:`${frame?.rotationDeg??-10}deg`},
-        ]}]}/> : <Animated.View style={[styles.sheet,{left:pct(roomFoldedPlane.x),top:pct(roomFoldedPlane.y),
+        ]}]}/> : <Animated.View style={[styles.sheet,{left:pct(onDesk?roomFoldedPlane.x:held.x),top:pct(onDesk?roomFoldedPlane.y:held.y),
           transform:[{translateX:-11},{translateY:-8},{rotate:'-12deg'},
             {scaleY:fold.interpolate({inputRange:[0,1],outputRange:[1,.25]})}]}]}>
           <View style={styles.crease}/>
       </Animated.View>}
     </View>
-    {planeStage==='folded'&&!moving&&!landed&&<View {...drag.panHandlers} style={styles.pull}/>}
+    {planeStage==='folded'&&!throwing&&!moving&&!landed&&<View testID="held-plane-pull" {...drag.panHandlers} style={[styles.pull,{left:pct(held.x),top:pct(held.y)}]}/>}
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.name}>Paper airplane</Text>
       <Pick label="Done" onPress={onClose}/>
@@ -114,14 +170,14 @@ export default function RoomAirplane({store,reduceMotion,onClose,panelRef,onWatc
       {landed && <Text style={styles.score}>Score {frame.score} · Best {store.data?.airplaneBest??0}</Text>}
       {!!store.error && <Text style={styles.score}>{store.error}</Text>}
       <View style={styles.row}>
-        {planeStage==='sheet' && <Pick label="Fold paper" onPress={()=>setPlaneStage('folding')} primary/>}
-        {!moving && planeStage==='folded' && <>
+        {planeStage==='sheet' && <Pick label="Fold paper" onPress={()=>setPlaneStage('approach')} primary/>}
+        {!throwing && !moving && planeStage==='folded' && <>
           <Pick label={`Aim: ${aims[angle].name}`} onPress={()=>setAngle(cycle)}/>
           <Pick label={`Power: ${powers[power].name}`} onPress={()=>setPower(cycle)}/>
           <Pick label={landed?'Throw again':'Throw'} onPress={()=>launch()} disabled={!store.ready} primary/>
         </>}
       </View>
-      {!moving && planeStage==='folded' && <Pressable accessibilityRole="button" accessibilityLabel={'Change breeze: '+windLines[breeze]} onPress={()=>setBreeze(cycle)} style={styles.breeze}>
+      {!throwing && !moving && planeStage==='folded' && <Pressable accessibilityRole="button" accessibilityLabel={'Change breeze: '+windLines[breeze]} onPress={()=>setBreeze(cycle)} style={styles.breeze}>
         <Text style={styles.breezeText}>{windLines[breeze]} · change</Text>
       </Pressable>}
     </View>
@@ -137,7 +193,9 @@ const styles=StyleSheet.create({
   room:{position:'absolute',left:0,top:0,right:0,bottom:0,zIndex:8},
   deskPlane:{position:'absolute',zIndex:3,left:pct(roomFoldedPlane.x),top:pct(roomFoldedPlane.y),transform:[{translateX:-22},{translateY:-22}],height:44,width:44,alignItems:'center',justifyContent:'center'},
   deskArt:{width:24,height:15,transform:[{rotate:'-12deg'}]},
-  pull:{position:'absolute',left:pct(roomFoldedPlane.x),top:pct(roomFoldedPlane.y),width:64,height:58,
+  actor:{position:'absolute',zIndex:1},
+  picture:{width:'100%',height:'100%'},
+  pull:{position:'absolute',width:64,height:58,
     transform:[{translateX:-32},{translateY:-29}],zIndex:9},
   sheet:{position:'absolute',width:22,height:17,backgroundColor:'#ebdab6',borderColor:'#45352a',borderWidth:1,zIndex:2},
   crease:{height:2,backgroundColor:'#b9a482',margin:3,transform:[{rotate:'-18deg'}]},

@@ -477,7 +477,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
-      {detail==='tea' ? null : momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} onEnd={surprise.stop} />
+      {detail==='tea'||playingPlane ? null : momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} onEnd={surprise.stop} />
         : activeMoment === 'star' ? <RoomStarMoment mode={starMode} isReplay={starOrigin.kind==='replay'} onEnd={endJarFold}
           onShop={()=>{surprise.stop();onShop(true);}}
           onTeaserShown={()=>{void jar.markTeaser(starOrigin).catch(()=>{});}}
@@ -635,7 +635,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onClose={dismissPanel} onWatching={setSideEye} roomSize={roomSize} pose={spot} warning={warning}/>}
     {open && detail==='stars' && <RoomWindowStars ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       panelRef={panelRef} onClose={dismissPanel}/>}
-    {open && playingPlane && <RoomAirplane store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel} onWatching={setSideEye}/>}
+    {open && playingPlane && <RoomAirplane store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel} onWatching={setSideEye} roomSize={roomSize} pose={spot}/>}
     {closeUp && <View key={closeUp+':'+(memoryPage??'objects')} style={styles.zoomStage}>
       <View pointerEvents="none" style={styles.zoomArtCrop}><Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
