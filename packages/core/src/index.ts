@@ -56,3 +56,5 @@ export * from './game/xMotion';
 export * from './game/roomUnlocks';
 
 export * from './game/paperAirplane';
+
+export * from './game/rockPaperScissors';
