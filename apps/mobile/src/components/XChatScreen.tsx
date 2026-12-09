@@ -284,7 +284,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
         <Pressable accessibilityRole="button" style={styles.link} onPress={onMemory}>
           <Text style={styles.linkText}>X’s memory</Text>
         </Pressable>
-        <Text style={styles.intro}>Ask what fits your free time, what to study next, or ask X to draft a task. X won’t change your Agenda without you.</Text>
+        {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
         {!messages.length && <View style={styles.examples}>
           <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('I have 25 minutes free')}>
             <Text style={styles.linkText}>I have 25 minutes free</Text>

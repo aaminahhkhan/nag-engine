@@ -49,3 +49,30 @@ export { detectChatSupport } from './planner/chatSupport';
 export * from './planner/studyStarter';
 export * from './planner/reviewedCards';
 export * from './planner/memorySyncPolicy';
+export * from './planner/lifeDay';
+
+export * from './game/xProportions';
+export * from './game/xMotion';
+export * from './game/roomUnlocks';
+
+export * from './game/paperAirplane';
+
+export * from './game/rockPaperScissors';
+
+export * from './game/futureLetters';
+
+export * from './game/rainWindowDrawing';
+
+export * from './game/keepsakeAlbum';
+
+export * from './game/roomScavengerHunt';
+
+export * from './game/puzzleBox';
+
+export * from './game/dailyGift';
+
+export * from './game/roomNavigation';
+
+export * from './game/roomLiving';
+
+export * from './game/roomAirplaneFlight';

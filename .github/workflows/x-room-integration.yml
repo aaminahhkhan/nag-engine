@@ -1,0 +1,76 @@
+name: X Room Integration Checks
+on:
+  push:
+    branches:
+      - build/full-vision-integration
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/core/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/x-room-integration.yml'
+  pull_request:
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/core/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/x-room-integration.yml'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Typecheck core
+        run: npm run typecheck:core
+      - name: Typecheck Expo app
+        run: npm run typecheck --workspace mobile
+      - name: Core behavior regression tests
+        run: npm run test:core
+      - name: Bundle Expo web without deployment
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: local-ci-test-only
+          EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW: '1'
+          EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '1'
+          LIFEQUEST_BUILD_VARIANT: internal-preview
+        run: npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-web
+
+      - name: Keep synthetic offline web export for direct QA
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-offline-room-web-qa
+          path: /tmp/lifequest-web/
+          if-no-files-found: error
+          retention-days: 2
+
+      - name: Install isolated browser smoke tooling
+        run: |
+          mkdir -p /tmp/lifequest-browser-qa
+          npm install --prefix /tmp/lifequest-browser-qa --no-save --no-package-lock playwright
+          # Install Playwright's own browser and Linux dependencies so QA does
+          # not depend on a preinstalled system Chrome version.
+          /tmp/lifequest-browser-qa/node_modules/.bin/playwright install --with-deps chromium
+      - name: Open X Room and test interactions at real phone viewports
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/lifequest-web >/tmp/lifequest-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill $server_pid' EXIT
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualSmoke.cjs
+      - name: Upload room QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-room-qa-screenshots
+          path: /tmp/lifequest-room-shots/
+          if-no-files-found: ignore
+          retention-days: 7
