@@ -33,25 +33,25 @@ const names: Record<Exclude<Game, 'menu'>, string> = {
   rain: 'Rainy window', keepsakes: 'Keepsakes', tea: 'Tea with X',
   'falling-stars': 'Falling stars',
 };
-type Prop = { game: Exclude<Game, 'menu'>; glyph: string; left: ViewStyle['left']; top: ViewStyle['top']; hint: string };
+type Prop = { game: Exclude<Game, 'menu'>; left: ViewStyle['left']; top: ViewStyle['top']; hint: string };
 // These are room-space positions, not list-card locations. Touching an object
 // starts its activity without replacing the illustrated X Room with a menu.
 const propsBySide: Record<Side, readonly Prop[]> = {
   chair: [
-    { game: 'hands', glyph: '✊', left: '71%', top: '47%', hint: 'Challenge X by his chair' },
-    { game: 'puzzle', glyph: '▣', left: '67%', top: '18%', hint: 'Inspect the secret box on the shelf' },
-    { game: 'hunt', glyph: '⌕', left: '52%', top: '69%', hint: 'Search this side of the room' },
-    { game: 'rain', glyph: '☂', left: '17%', top: '23%', hint: 'Draw on the rainy window' },
-    { game: 'keepsakes', glyph: '✧', left: '83%', top: '27%', hint: 'Open the keepsake collection on the shelf' },
-    { game: 'tea', glyph: '♨', left: '26%', top: '52%', hint: 'Share tea at X’s desk' },
-    { game: 'falling-stars', glyph: '✦', left: '48%', top: '19%', hint: 'Watch for falling stars' },
+    { game: 'hands', left: '71%', top: '47%', hint: 'Challenge X by his chair' },
+    { game: 'puzzle', left: '67%', top: '18%', hint: 'Inspect the secret box on the shelf' },
+    { game: 'hunt', left: '52%', top: '69%', hint: 'Search this side of the room' },
+    { game: 'rain', left: '17%', top: '23%', hint: 'Draw on the rainy window' },
+    { game: 'keepsakes', left: '83%', top: '27%', hint: 'Open the keepsake collection on the shelf' },
+    { game: 'tea', left: '26%', top: '52%', hint: 'Share tea at X’s desk' },
+    { game: 'falling-stars', left: '48%', top: '19%', hint: 'Watch for falling stars' },
   ],
   cupboard: [
-    { game: 'hands', glyph: '✊', left: '57%', top: '70%', hint: 'Challenge X by the cupboard' },
-    { game: 'puzzle', glyph: '▣', left: '42%', top: '38%', hint: 'Inspect the secret box in the cupboard' },
-    { game: 'hunt', glyph: '⌕', left: '24%', top: '72%', hint: 'Search the cupboard side' },
-    { game: 'keepsakes', glyph: '✧', left: '78%', top: '22%', hint: 'Open the keepsake collection' },
-    { game: 'tea', glyph: '♨', left: '73%', top: '52%', hint: 'Pause for a snack by the stool' },
+    { game: 'hands', left: '57%', top: '70%', hint: 'Challenge X by the cupboard' },
+    { game: 'puzzle', left: '42%', top: '38%', hint: 'Inspect the secret box in the cupboard' },
+    { game: 'hunt', left: '24%', top: '72%', hint: 'Search the cupboard side' },
+    { game: 'keepsakes', left: '78%', top: '22%', hint: 'Open the keepsake collection' },
+    { game: 'tea', left: '73%', top: '52%', hint: 'Pause for a snack by the stool' },
   ],
 };
 const huntTargets: Record<Side, readonly { spot: HuntSpot; left: ViewStyle['left']; top: ViewStyle['top']; label: string }[]> = {
@@ -78,6 +78,58 @@ function PixelHand({hand}:{hand:Hand}) {
     {handTiles[hand].map((line,row)=><View key={row} style={styles.pixelRow}>
       {[...line].map((cell,col)=><View key={col} style={[
         styles.pixel, cell==='#' && styles.pixelFilled,
+      ]}/>)}
+    </View>)}
+  </View>;
+}
+
+// Small hand-drawn pixel silhouettes act as actual room objects rather than
+// floating emoji or dark menu buttons. A transparent 50px hit area stays
+// accessible even though the visible artwork is intentionally much smaller.
+const roomPropPixels: Record<Exclude<Game, 'menu'>, readonly string[]> = {
+  hands: [
+    '.........','..xxxxx..','.xxxxxxx.','.xxxxxxx.','.xxxxxxx.',
+    '..xxxxx..','...xxx...','...xxx...','.........',
+  ],
+  puzzle: [
+    '.........','..ooooo..','.oxxxxxo.','.oxoooxo.','.oxxoxxo.',
+    '.oxoooxo.','.oxxxxxo.','..+++++..','.........',
+  ],
+  hunt: [
+    '.........','..ooo....','.oxxo....','.oxxo....','..ooo+...',
+    '....+....','.....+...','......+..','.........',
+  ],
+  rain: [
+    '.........','..x...x..','..x...x..','..x.o.x..','..o.x.o..',
+    '.....o...','...o.....','.........','.........',
+  ],
+  keepsakes: [
+    '.........','..ooooo..','..ooxxo..','..oxoxo..','..ooxxo..',
+    '..ooooo..','..+++++..','.........','.........',
+  ],
+  tea: [
+    '.........','..o.o....','...o.....','.xxxxxo..','.xoooxxo.',
+    '.xoooxxo.','..xxxxx..','...+++...','.........',
+  ],
+  'falling-stars': [
+    '....o....','....o....','...oxo...','ooooxoooo','...oxo...',
+    '....o....','....o....','.........','.........',
+  ],
+};
+function PixelRoomObject({game}:{game:Exclude<Game, 'menu'>}) {
+  const colors = game === 'rain' ? ['#9fbed6','#e2f4ff','#637e9a']
+    : game === 'tea' ? ['#deb78b','#fff0cb','#876045']
+    : game === 'puzzle' ? ['#73513a','#dcac69','#463020']
+    : game === 'hunt' ? ['#b4a5a0','#fae2ab','#6a5546']
+    : game === 'falling-stars' ? ['#ddac70','#fff6c6','#9c7451']
+    : ['#a47b5d','#f3cf94','#5f463c'];
+  return <View pointerEvents="none" style={styles.worldObject}>
+    {roomPropPixels[game].map((line,row)=><View key={row} style={styles.pixelRow}>
+      {[...line].map((pixel,col)=><View key={col} style={[
+        styles.worldPixel,
+        pixel === 'x' && {backgroundColor:colors[0]},
+        pixel === 'o' && {backgroundColor:colors[1]},
+        pixel === '+' && {backgroundColor:colors[2]},
       ]}/>)}
     </View>)}
   </View>;
@@ -219,15 +271,16 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
       <Pressable key={item.game} accessibilityRole="button" accessibilityLabel={item.hint}
         onPress={() => { setGame(item.game); setHint(''); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
-        <Text style={styles.worldGlyph}>{item.glyph}</Text>
+        <PixelRoomObject game={item.game}/>
       </Pressable>)}
     {loaded && game === 'hunt' && huntTargets[side].map(item =>
       <Pressable key={item.spot} accessibilityRole="button" accessibilityLabel={item.label}
         accessibilityState={{ selected: data.hunt.found.some(id => id.includes(item.spot)) }}
         onPress={() => discover(item.spot)}
-        style={({ pressed }) => [styles.huntTarget, { left: item.left, top: item.top }, pressed && styles.pressed]}>
-        <Text style={styles.huntGlyph}>⌕</Text>
-        <Text style={styles.huntCaption}>{item.spot}</Text>
+        style={({ pressed }) => [styles.huntTarget, { left: item.left, top: item.top },
+          data.hunt.found.some(id => id.includes(item.spot)) && styles.foundTarget,
+          pressed && styles.pressed]}>
+        <PixelRoomObject game="hunt"/>
       </Pressable>)}
     {loaded && game === 'puzzle' && <View pointerEvents="none" style={styles.worldPuzzle}>
       <View style={[styles.puzzleLid, data.puzzle.opened && styles.puzzleLidOpen]} />
@@ -313,15 +366,15 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
 
 const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, zIndex: 50 },
-  worldButton: { position: 'absolute', width: 43, height: 43, borderRadius: 10,
-    alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#273035de', borderWidth: 1, borderColor: '#d2a877' },
-  worldGlyph: { color: '#f7dcab', fontSize: 22, fontWeight: '700' },
-  huntTarget: { position: 'absolute', width: 65, minHeight: 55, borderRadius: 11,
-    backgroundColor: '#28343cdd', borderColor: '#e9cf9d', borderWidth: 1,
-    alignItems: 'center', justifyContent: 'center' },
-  huntGlyph: { color: '#fbe2ae', fontSize: 25 },
-  huntCaption: { color: '#fff0cf', fontSize: 10, textTransform: 'capitalize' },
+  worldButton: { position: 'absolute', width: 50, height: 50,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+  worldObject: { alignItems: 'center', justifyContent: 'center',
+    // A subtle shadow grounds each prop without a floating dark button card.
+    shadowColor: '#150e08', shadowOpacity: .5, shadowRadius: 1, elevation: 1 },
+  worldPixel: { width: 3, height: 3 },
+  huntTarget: { position: 'absolute', width: 50, height: 50,
+    backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
+  foundTarget: { opacity: .42 },
   worldPuzzle: { position: 'absolute', left: '64%', top: '18%', width: '25%',
     height: 64, alignItems: 'center', justifyContent: 'flex-end' },
   puzzleLid: { width: '82%', height: 15, borderRadius: 3, backgroundColor: '#a87a4a',
