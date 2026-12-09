@@ -369,7 +369,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onChangeSide={resume=>{setActivitiesOpen(false);setResumeActivity(resume??null);setReturnFromGame(true);}} />}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready}
-      error={roomLiving.error} line={roomLiving.line} onAction={roomLiving.interact}
+      error={roomLiving.error} line={roomLiving.line} onAction={touchFurniture}
       onClose={()=>setLivingOpen(false)}/>}
   </View>;
 
@@ -563,7 +563,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onClose={()=>setLettersOpen(false)} />}
     {open && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
       ready={roomLiving.ready} error={roomLiving.error} line={roomLiving.line}
-      onAction={roomLiving.interact} onClose={()=>setLivingOpen(false)}/>}
+      onAction={touchFurniture} onClose={()=>setLivingOpen(false)}/>}
     {closeUp && <View style={styles.zoomStage}>
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
