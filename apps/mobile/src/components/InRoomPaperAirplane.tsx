@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import { roomAirplanePose, ROOM_AIRPLANE_DURATION_MS } from '@foundation/core';
+import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS } from '@foundation/core';
 
 type Phase = 'paper' | 'folding' | 'folded' | 'flying' | 'landed';
 type Frame = Readonly<{x:number;y:number;rotation:number}>;
@@ -17,14 +17,16 @@ function PaperPlane() {
     resizeMode="contain" accessible={false}/>;
 }
 /** The airplane is drawn in world space above the actual room, not on a score card. */
-export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook}:{
-  reduceMotion:boolean;onClose:()=>void;onXLook?:()=>void;
+export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLanded}:{
+  reduceMotion:boolean;onClose:()=>void;onXLook?:()=>void;onLanded?:(score:number)=>void;
 }) {
   const [phase,setPhase]=useState<Phase>('paper');
   const [size,setSize]=useState({width:0,height:0});
   const [power,setPower]=useState(.8);
   const [angle,setAngle]=useState(40);
   const [throwCount,setThrowCount]=useState(0);
+  const landedRef=useRef(onLanded);
+  landedRef.current=onLanded;
   const progress=useRef(new Animated.Value(0)).current;
   const foldProgress=useRef(new Animated.Value(0)).current;
   const path=useMemo(()=>sampledPath(power,angle),[power,angle]);
@@ -71,6 +73,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook}:{
       progress.setValue(1);
       setPhase('landed');
       setThrowCount(n=>n+1);
+      landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
       return;
     }
     const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
@@ -79,6 +82,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook}:{
       if(!active||!finished)return;
       setPhase('landed');
       setThrowCount(n=>n+1);
+      landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
     });
     return ()=>{active=false;movement.stop();};
   },[phase,progress,reduceMotion,size.height,size.width]);
