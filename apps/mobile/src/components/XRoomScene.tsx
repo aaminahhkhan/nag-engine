@@ -72,6 +72,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const noticePlane=useCallback(()=>setSideEye(true),[]);
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
+  const [returnFromGame,setReturnFromGame]=useState(false);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
   const [lettersOpen,setLettersOpen] = useState(false);
   const [livingOpen,setLivingOpen] = useState(false);
@@ -348,7 +349,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   })).current;
   if(connectedRoom && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
     <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion}
-      onBack={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(false);setSpot('chair');setCrossFrom(null);}}
+      onBack={()=>{setReturnFromGame(false);setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(false);setSpot('chair');setCrossFrom(null);}}
+      requestReturn={returnFromGame}
       onPlay={()=>{setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
@@ -356,7 +358,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       living={roomLiving.state} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       onClose={()=>setActivitiesOpen(false)}
-      onChangeSide={()=>{setActivitiesOpen(false);setSpot('chair');setCrossFrom(null);}} />}
+      onChangeSide={()=>{setActivitiesOpen(false);setReturnFromGame(true);}} />}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready}
       error={roomLiving.error} line={roomLiving.line} onAction={roomLiving.interact}
