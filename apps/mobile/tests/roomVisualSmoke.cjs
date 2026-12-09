@@ -30,6 +30,11 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Play with X',exact:true}).click();
     await page.getByRole('button',{name:'Challenge X by his chair'}).waitFor({state:'visible'});
+    // Props must be drawn inside the world, not emoji labels in floating cards.
+    assert.ok(await page.locator('[data-testid="room-activity-pixel-prop"]').count() >= 5,
+      'Expected pixel art game props in the actual room');
+    assert.equal((await page.getByRole('button',{name:'Challenge X by his chair'}).innerText()).trim(), '',
+      'The physical X room game hotspot must not be a text or emoji menu item');
     await page.screenshot({path:path.join(output,prefix+'-games-in-room.png')});
     await page.getByRole('button',{name:'Challenge X by his chair'}).click();
     await page.getByRole('button',{name:'Choose rock'}).click();
