@@ -13,19 +13,19 @@ type Props={
   onClose:()=>void;
 };
 const library=[
-  {title:'The desk lamp',note:'A little pool of light for late evenings.',action:'lamp' as const},
+  {title:'Desk candle',note:'Warm light by the writing desk.',action:'lamp' as const},
   {title:'Bookshelf',note:'A new page and a comment from X.',action:'read-book' as const},
-  {title:'Little plant',note:'Water only once per local day.',action:'water-plant' as const},
+  {title:'Window plant',note:'Water only once per local day.',action:'water-plant' as const},
   {title:'Desk',note:'Straighten up X’s pens and papers.',action:'tidy-desk' as const},
+  {title:'Window curtains',note:'Open or draw the real attic curtains.',action:'curtains' as const},
 ];
 const cupboard=[
-  {title:'Window curtains',note:'Let in the light or draw the curtains.',action:'curtains' as const},
-  {title:'Wardrobe',note:'The olive coat, old scarf, and folded blanket.',action:'wardrobe' as const},
-  {title:'Bed',note:'Tuck the blanket in or let it rest.',action:'make-bed' as const},
-  {title:'Mirror',note:'X has something to say to your reflection.',action:'mirror' as const},
+  {title:'Wardrobe',note:'Open the actual cupboard doors.',action:'wardrobe' as const},
+  {title:'Stool blanket',note:'Fold or loosen the blanket on the stool.',action:'make-bed' as const},
+  {title:'Books by the rug',note:'Have a quiet reading moment.',action:'read-book' as const},
 ];
 const labels:Record<RoomLivingAction,string>={
-  lamp:'Switch lamp',curtains:'Move curtains','water-plant':'Water plant',
+  lamp:'Candle light',curtains:'Move curtains','water-plant':'Water plant',
   'read-book':'Read with X','make-bed':'Tidy blanket',
   'tidy-desk':'Tidy desk',mirror:'Look in mirror',wardrobe:'Open / close',
   visit:'Visit',
@@ -39,11 +39,11 @@ export default function RoomLivingPanel({side,state,ready,error,line,onAction,on
   const watered=state.wateredOn===localDay();
   const entries=side==='chair'?library:cupboard;
   const details:Record<Exclude<RoomLivingAction,'visit'>,string>={
-    lamp:state.lampOn?'Lamp on · soft amber light':'Lamp off',
+    lamp:state.lampOn?'Candle lit · warm glow':'Candle unlit',
     curtains:state.curtainsOpen?'Curtains open':'Curtains closed',
     'water-plant':watered?'Watered today · resting':'Ready for a little water',
     'read-book':state.bookPage+' pages shared',
-    'make-bed':state.bedMade?'Blanket folded neatly':'A slightly messy blanket',
+    'make-bed':state.bedMade?'Blanket folded neatly':'Blanket resting on stool',
     'tidy-desk':state.tidyDesk?'Papers organized':'Papers everywhere',
     mirror:state.mirrorChecks+' reflections',
     wardrobe:state.wardrobeOpened?'Wardrobe open · scarf available':'Wardrobe closed',
@@ -65,8 +65,8 @@ export default function RoomLivingPanel({side,state,ready,error,line,onAction,on
     </View>
     <ScrollView contentContainerStyle={styles.content}>
       <Text style={styles.intro}>{side==='chair'
-        ? 'Try the lamp, bookshelf, plant and desk.'
-        : 'The window, wardrobe, blanket and mirror are yours to explore.'}</Text>
+        ? 'Touch the candle, books, window plant, curtains and desk.'
+        : 'Explore the wardrobe, folded blanket and books.'}</Text>
       {error!=='' && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!ready && <Text style={styles.intro}>Loading your room…</Text>}
       <View style={[styles.scene,side==='cupboard'&&styles.sceneWindow]}>
