@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { worldPalette } from '../theme/worldPalette';
 
@@ -84,6 +84,7 @@ export default function FallingStarsPanel({ ownerKey, onClose }: {
       <Text accessibilityRole="header" style={styles.title}>Catch falling stars</Text>
       {button('‹ Back', onClose)}
     </View>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Text style={styles.instruction}>Tap the bright star before it changes places. A little room game—no coins at stake.</Text>
     <View style={styles.scoreRow}>
       <Text style={styles.score}>Stars {score}</Text>
@@ -123,11 +124,13 @@ export default function FallingStarsPanel({ ownerKey, onClose }: {
       {button('Play again', start)}
     </>}
     <Text style={styles.foot}>Progress saved locally for this account.</Text>
+    </ScrollView>
   </View>;
 }
 const styles = StyleSheet.create({
   root: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0,
     zIndex: 65, backgroundColor: '#111c2cfb', paddingHorizontal: 12 },
+  content: { paddingBottom: 24, gap: 4 },
   header: { minHeight: 57, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between', gap: 9 },
   title: { fontSize: 18, fontWeight: '800', color: worldPalette.cream, flexShrink: 1 },
