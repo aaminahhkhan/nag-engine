@@ -123,7 +123,7 @@ function PixelRoomObject({game}:{game:Exclude<Game, 'menu'>}) {
     : game === 'hunt' ? ['#b4a5a0','#fae2ab','#6a5546']
     : game === 'falling-stars' ? ['#ddac70','#fff6c6','#9c7451']
     : ['#a47b5d','#f3cf94','#5f463c'];
-  return <View pointerEvents="none" style={styles.worldObject}>
+  return <View pointerEvents="none" testID="room-activity-pixel-prop" style={styles.worldObject}>
     {roomPropPixels[game].map((line,row)=><View key={row} style={styles.pixelRow}>
       {[...line].map((pixel,col)=><View key={col} style={[
         styles.worldPixel,
