@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { chairActorBox, chairFloor, chairFoot, rugFoot, roomWalkDelta, standingActorBox } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
+import CupboardInterior, { cupboardItems, type CupboardItem } from './CupboardInterior';
 
 const chairSide = require('../../assets/x-room-attic.webp');
 const cupboardSide = require('../../assets/x-room-cupboard.webp');
@@ -20,37 +21,28 @@ const route: Record<Scene, { from: Point; to: Point; milliseconds: number }> = {
   empty: { from:{x:.12,y:.73},to:{x:.12,y:.73},milliseconds:0 },
   returning: { from:{x:.94,y:.73},to:chairFloor,milliseconds:650 },
 };
-const contents = [
-  ['coat','Old olive coat','His usual one.','The cuff is shiny where he rubs it while thinking.'],
-  ['scarf','Folded scarf','Patched near the end.','Two slightly crooked stitches. He fixed it himself.'],
-  ['blanket','Spare blanket','Kept for cold evenings.','“Take it if you’re cold. Just leave me one corner.” — X'],
-] as const;
-
-// Design-review only. It deliberately has no wallet or unlock rules of its own.
-type ItemId = typeof contents[number][0];
-
 export default function ConnectedRoomPreview({ account, start, reduceMotion, onBack, onInspectClue, clueReply }: {
   account: string; start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void; onInspectClue?: () => void; clueReply?: string;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
-  const [selected,setSelected]=useState<ItemId|null>(null);
-  const [seen,setSeen]=useState<{key:string;ids:ItemId[]}|null>(null);
-  const writes=useRef<{key:string;ids:ItemId[];job:Promise<void>}|null>(null);
+  const [selected,setSelected]=useState<CupboardItem|null>(null);
+  const [seen,setSeen]=useState<{key:string;ids:CupboardItem[]}|null>(null);
+  const writes=useRef<{key:string;ids:CupboardItem[];job:Promise<void>}|null>(null);
   const seenKey='@lifequest/cupboard-seen/v1/'+account;
   useEffect(()=>{
     let active=true;
     void AsyncStorage.getItem(seenKey).then(raw=>{
       let parsed:unknown;
       try{parsed=JSON.parse(raw??'null');}catch{parsed=null;}
-      const ids=Array.isArray(parsed)?contents.map(([id])=>id).filter(id=>parsed.includes(id)):[];
+      const ids=Array.isArray(parsed)?cupboardItems.map(({ id })=>id).filter(id=>parsed.includes(id)):[];
       if(active)setSeen({key:seenKey,ids});
     }).catch(()=>{});
     return ()=>{active=false;};
   },[seenKey]);
-  function inspect(id:ItemId){
+  function inspect(id:CupboardItem){
     setSelected(id);
-    if(seen?.key!==seenKey)return;
+    if(seen?.key!==seenKey || seen.ids.includes(id))return;
     const prior=writes.current?.key===seenKey?writes.current:null;
     const ids=[...new Set([...(prior?.ids??seen.ids),id])];
     const job=(prior?.job??Promise.resolve()).catch(()=>{}).then(()=>AsyncStorage.setItem(seenKey,JSON.stringify(ids)));
@@ -182,25 +174,9 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
       <Text style={styles.badge}>Room preview</Text>
     </View>
     {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>{setOpen(true);onInspectClue?.();})}</View>}
-    {second&&open&&<View style={styles.panel} accessibilityLabel="Inside X’s cupboard">
-      <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>X’s cupboard</Text>
-        {toggle('Close cupboard',closeCupboard)}</View>
-      {!!clueReply && <Text accessibilityLiveRegion="polite" style={styles.note}>{clueReply}</Text>}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.items}>
-        {contents.map(([id,name,note,detail])=>{
-          const expanded=selected===id;
-          const familiar=seen?.key===seenKey&&seen.ids.includes(id);
-          return <View style={styles.item} key={id}>
-            <Pressable accessibilityRole="button" accessibilityLabel={name}
-              accessibilityState={{expanded}} style={styles.inspect} onPress={()=>expanded?setSelected(null):inspect(id)}>
-              <View style={styles.inspectCopy}><Text style={styles.label}>{name}</Text><Text style={styles.note}>{note}</Text></View>
-              <Text style={styles.marker}>{expanded?'−':familiar?'Seen ›':'›'}</Text>
-            </Pressable>
-            {expanded&&<Text accessibilityLiveRegion="polite" style={styles.detail}>{detail}</Text>}
-          </View>;
-        })}
-      </ScrollView>
-    </View>}
+    {second&&open&&<CupboardInterior selected={selected}
+      seen={seen?.key===seenKey?seen.ids:[]} width={size.width} height={size.height}
+      onInspect={id=>selected===id?setSelected(null):inspect(id)} onClose={closeCupboard} clueReply={clueReply}/>}
     <View style={styles.footer} pointerEvents="box-none">
       {scene==='beside'&&toggle('X heads back',()=>setScene('leaving'))}
       <Text accessibilityLiveRegion="polite" style={styles.badge}>{status}</Text>
@@ -218,16 +194,4 @@ const styles=StyleSheet.create({
   badge:{color:worldPalette.cream,fontSize:13,backgroundColor:'#1b272df0',padding:7,borderRadius:6,textAlign:'center'},
   hotspot:{position:'absolute',left:'35%',top:'42%'},footer:{position:'absolute',left:10,right:10,bottom:16,
     alignItems:'center',gap:8},
-  panel:{position:'absolute',left:'8%',right:'8%',top:'19%',maxHeight:'63%',padding:12,gap:8,backgroundColor:'#332219f7',borderWidth:2,
-    borderColor:'#9f7850',borderRadius:9},
-  row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
-  heading:{fontSize:17,fontWeight:'800',color:worldPalette.cream,flexShrink:1},
-  items:{gap:8},
-  item:{padding:7,borderRadius:5,backgroundColor:'#241a14'},
-  note:{color:'#e4c7a2',fontSize:14},
-  inspect:{minHeight:44,flexDirection:'row',alignItems:'center',gap:6,justifyContent:'space-between'},
-  inspectCopy:{flexShrink:1},
-  marker:{color:'#e9c47c',fontSize:12,fontWeight:'700'},
-  detail:{color:worldPalette.cream,fontSize:14,lineHeight:20,borderTopColor:'#624635',borderTopWidth:1,
-    paddingBottom:4,paddingTop:7,marginTop:1},
 });
