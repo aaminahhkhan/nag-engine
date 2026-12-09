@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
+import ConnectedRoomPreview from './ConnectedRoomPreview';
 import { roomPoseLayout } from './roomPoseLayout';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -62,6 +63,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const panelRef = usePanelKeyboard(panelKind, dismissPanel);
   const [sideEye, setSideEye] = useState(false);
   const [spot, setSpot] = useState<RestingSpot>('chair');
+  const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const {shown, enqueue, clear} = useRoomSpeech();
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
@@ -166,7 +168,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const jarSupported=state?.star_jar_available===true;
   const ownsJar=jarSupported && state?.owned.includes(paperStarJarItem.id)===true;
   const jar=usePaperStarJar(noteKey.split('/')[0]);
-  const surprise = useRoomSurprise(open && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
+  const surprise = useRoomSurprise(open && !crossFrom && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
     noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust:trust ?? undefined});
   const starOrigin=surprise.origin ?? {kind:'replay'} as const;
   const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
@@ -174,6 +176,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
+  const connectedPreview = previewControl && process.env.EXPO_PUBLIC_LIFEQUEST_CONNECTED_ROOM === '1';
   function replayMic() {
     setAside('');
     clear();
@@ -298,7 +301,21 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </Pressable>;
   }
 
-  return <View style={styles.root}>
+  const canCross = connectedPreview && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying;
+  function goAcross() {
+    if(!canCross)return;
+    surprise.stop();clear();setSideEye(false);setCrossFrom(spot);
+  }
+  const crossRef=useRef(goAcross);crossRef.current=goAcross;
+  const swipeAcross=useRef(PanResponder.create({
+    onMoveShouldSetPanResponder:(_,g)=>g.dx<-32 && -g.dx>Math.abs(g.dy)*1.6,
+    onPanResponderRelease:(_,g)=>{if(g.dx<-55)crossRef.current();},
+  })).current;
+  if(connectedPreview && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
+    <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion} onBack={()=>{setSpot('chair');setCrossFrom(null);}}/>
+  </View>;
+
+  return <View style={styles.root} {...(canCross ? swipeAcross.panHandlers : {})}>
     {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!panelKind} importantForAccessibility={panelKind ? 'no-hide-descendants' : 'auto'}
       aria-hidden={!!panelKind}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
@@ -409,6 +426,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
           <Text style={styles.hotspotText}>Replay mic moment</Text>
         </Pressable>}
+        {canCross && control('Cupboard side ›',goAcross)}
         {control('Chat with X',onChat)}
       </View>}
       {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
