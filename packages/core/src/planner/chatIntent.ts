@@ -26,7 +26,17 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (/^(?:i might|i may|maybe i'll|maybe i’ll) leave (?:(?:uni(?:versity)?|class|work) )?early(?: today)?$/i.test(update)) {
     return {kind:'day_check_in',stage:'tentative'};
   }
-  if (/^(?:(?:i am|i'm|i’m) )?leaving(?: (?:uni(?:versity)?|class|work))?(?: early)? (?:right )?now$/i.test(update)) {
+  // A clear travel status can lead into a second sentence about time or energy.
+  // Keep the check-in advisory: don't infer that stated free time is after travel/rest.
+  const leavingClause = update.split(/[.!?]\s+/, 1)[0];
+  const leavingNow = /^(?:(?:i am|i'm|i’m) )?leaving(?: (?:uni(?:versity)?|class|work))?(?: early)?(?: (?:right )?now)?$/i;
+  const justLeft = /^i (?:just left|left) (?:uni(?:versity)?|class|work)(?: early)?(?: (?:just )?now)?$/i;
+  const headingHome = /^i(?: am|'m|’m) (?:heading|on my way) home(?: (?:right )?now)?$/i;
+  if ([leavingNow, justLeft].some(pattern =>
+    pattern.test(leavingClause) ||
+    (headingHome.test(leavingClause.split(/,? and /i)[1] ?? '') &&
+      pattern.test(leavingClause.split(/,? and /i)[0]))
+  ) || headingHome.test(leavingClause)) {
     return {kind:'day_check_in',stage:'leaving'};
   }
   if (/^(?:(?:i am|i'm|i’m) )?(?:home now|just got home|got home early)$/i.test(update)) {

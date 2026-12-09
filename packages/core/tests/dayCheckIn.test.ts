@@ -13,6 +13,23 @@ describe('leaving-early check-in',()=>{
     expect(interpretPlannerMessage('I’m home now.')).toEqual({kind:'day_check_in',stage:'home'});
     expect(interpretPlannerMessage('Could we leave early tomorrow?').kind).not.toBe('day_check_in');
   });
+  it.each([
+    'I just left uni early and I am heading home. I have 25 minutes free and I am tired.',
+    'I’m leaving university early.',
+    'I just left class.',
+    'I’m on my way home now. I need to rest.',
+  ])('offers the same advisory check-in for %s', (message) => {
+    expect(interpretPlannerMessage(message)).toEqual({kind:'day_check_in',stage:'leaving'});
+  });
+  it.each([
+    'I left uni early yesterday.',
+    'I left uni early and got home.',
+    'I’m leaving university early tomorrow.',
+    'I did not leave uni early.',
+    'I just left uni early and I need to make a test.',
+  ])('does not assume travel from %s', (message) => {
+    expect(interpretPlannerMessage(message).kind).not.toBe('day_check_in');
+  });
   it('validates estimates instead of silently treating a blank as zero',()=>{
     expect(parseCheckInMinutes('',240)).toBeNull();
     expect(parseCheckInMinutes('241',240)).toBeNull();
