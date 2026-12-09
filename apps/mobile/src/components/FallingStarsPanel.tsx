@@ -106,7 +106,7 @@ export default function FallingStarsPanel({ ownerKey, onClose }: {
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     {phase === 'ready' && <>
       <Text style={styles.dialogue}>X: “Think you can catch them? Twenty-five seconds.”</Text>
-      {button('Start catching', start)}
+      {button(loaded ? 'Start catching' : 'Loading best score…', start, !loaded)}
     </>}
     {phase === 'playing' && <>
       <Text style={styles.status} accessibilityLiveRegion="polite">Missed taps: {missed}</Text>
