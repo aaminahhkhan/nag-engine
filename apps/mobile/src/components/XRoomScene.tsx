@@ -6,7 +6,7 @@ import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
-import RoomActivities from './RoomActivities';
+import RoomActivities, { recordRoomAirplaneLanding } from './RoomActivities';
 import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
@@ -98,6 +98,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [note, setNote] = useState<RoomNoteStage>('finished');
   const [noteNudges, setNoteNudges] = useState(0);
   const [aside, setAside] = useState('');
+  const onFlightLanding=useCallback((score:number)=>{
+    void recordRoomAirplaneLanding(noteKey.split('/')[0],score)
+      .catch(()=>setAside('The plane landed, but the keepsake could not be saved.'));
+  },[noteKey]);
   const noteRef = useRef<RoomNoteStage>('finished');
   const [notebook, setNotebook] = useState<RoomNotebook>(emptyRoomNotebook);
   const notebookRef = useRef<RoomNotebook>(emptyRoomNotebook);
@@ -446,7 +450,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </Animated.View>
       </Pressable>}
       {planeActive && <InRoomPaperAirplane reduceMotion={reduceMotion}
-        onXLook={noticePlane} onClose={()=>setPlaneActive(false)}/>}
+        onXLook={noticePlane} onLanded={onFlightLanding}
+        onClose={()=>setPlaneActive(false)}/>}
       {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
         accessibilityRole="button" accessibilityLabel="Pick up the folded note" onPress={() => handleNote('take')}
         style={({pressed}) => [styles.noteHotspot, pressed && styles.hotspotPressed]}>
