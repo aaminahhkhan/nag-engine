@@ -74,3 +74,5 @@ export * from './game/dailyGift';
 export * from './game/roomNavigation';
 
 export * from './game/roomLiving';
+
+export * from './game/roomAirplaneFlight';
