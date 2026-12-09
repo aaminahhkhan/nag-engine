@@ -84,6 +84,19 @@ function safeLoad(raw: string | null): Save {
   } catch { return initial; }
 }
 
+/** Save the physical flight's best landing without inventing a second wallet.
+ * Called only when the actual airplane has visibly finished flying in the room.
+ */
+export async function recordRoomAirplaneLanding(ownerKey: string, score: number): Promise<void> {
+  if (!ownerKey.trim() || !Number.isFinite(score)) throw new Error('Invalid airplane landing');
+  const key = '@lifequest/room-activities/v1/' + ownerKey;
+  const raw = await AsyncStorage.getItem(key);
+  const previous = safeLoad(raw);
+  const safeScore = Math.max(0, Math.min(100, Math.round(score)));
+  if (safeScore <= previous.airplaneBest) return;
+  await AsyncStorage.setItem(key, JSON.stringify({ ...previous, airplaneBest: safeScore }));
+}
+
 export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide }: {
   ownerKey: string;
   side: Side;
