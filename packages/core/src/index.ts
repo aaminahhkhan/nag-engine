@@ -54,3 +54,5 @@ export * from './planner/lifeDay';
 export * from './game/xProportions';
 export * from './game/xMotion';
 export * from './game/roomUnlocks';
+
+export * from './game/paperAirplane';
