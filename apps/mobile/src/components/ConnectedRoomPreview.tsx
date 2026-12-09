@@ -30,11 +30,11 @@ const contents = [
 ] as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, speech, requestReturn }: {
+export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, speech, requestReturn, onArrive }: {
   start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState;
-  speech?:string|null; requestReturn?:boolean;
+  speech?:string|null; requestReturn?:boolean; onArrive?:()=>void;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   // Derive the cupboard door from shared room state, so the furniture panel
@@ -52,6 +52,9 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
   const progress=useRef(new Animated.Value(0)).current;
   const backRef=useRef(onBack);
   backRef.current=onBack;
+  const arriveRef=useRef(onArrive);
+  arriveRef.current=onArrive;
+  useEffect(()=>{if(scene==='beside')arriveRef.current?.();},[scene]);
   const second = scene==='entering'||scene==='beside'||scene==='leaving'||scene==='empty';
   const returning=scene==='leaving'||scene==='returning';
   // Do not composite duplicated cropped body sprites as legs: that creates
