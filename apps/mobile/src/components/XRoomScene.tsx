@@ -152,6 +152,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   function handleNote(action: RoomNoteAction) {
     const next = advanceRoomNote(noteRef.current, action);
     if (!next.response || !currentPage) return;
+    surprise.yieldToInteraction();
     noteRef.current = next.stage;
     setNote(next.stage);
     clear();
@@ -276,6 +277,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     setClueReply('');
     if (sulking || closing.current || momentPlaying || focusPresent) return;
     if (hasNote) return; // The note’s own followups have their own reading time.
+    surprise.yieldToInteraction();
     if (aside) setAside('');
     if (detail) setDetail(null);
     const now = Date.now();
@@ -313,6 +315,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const speechSpot = exitLine || sulking ? 'corner' : spot;
 
   function touchFurniture(action: Parameters<typeof living.interact>[0]) {
+    surprise.yieldToInteraction();
     living.interact(action);
     setClueReply('');
     setAside('');
@@ -326,6 +329,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   },[living.line,open,detail,enqueue]);
 
   function openDetail(item: NonNullable<Detail>) {
+    surprise.yieldToInteraction();
     closeTools();
     setClueReply('');
     if (item === 'desk') findClue('desk');
@@ -375,7 +379,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const decor = state?.equipped ? decorations[state.equipped as keyof typeof decorations] : undefined;
 
   function control(label: string, onPress: () => void, disabled = false, key?: string) {
-    return <Pressable key={key} accessibilityRole="button" disabled={disabled} onPress={onPress}
+    return <Pressable key={key} accessibilityRole="button" disabled={disabled} onPress={()=>{surprise.yieldToInteraction();onPress();}}
       style={[styles.control, disabled && styles.disabled]}><Text style={styles.controlText}>{label}</Text></Pressable>;
   }
 
@@ -388,7 +392,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }
 
   function point(label: string, location: ViewStyle, onPress: () => void, shortLabel=label) {
-    return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress}
+    return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={()=>{surprise.yieldToInteraction();onPress();}}
       style={({pressed})=>[styles.hotspot,location,pressed&&styles.hotspotPressed]}>
       {labels ? <Text style={styles.hotspotText}>{shortLabel}</Text> : <View style={styles.hotspotMarker}/>}
     </Pressable>;
@@ -554,7 +558,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </Pressable>}
         {control('Chat with X',onChat)}
         <Pressable accessibilityRole="button" accessibilityLabel="More room actions" accessibilityState={{expanded:false}}
-          testID="room-actions-toggle" style={[styles.control,styles.more]} onPress={()=>setToolsOpen(true)}>
+          testID="room-actions-toggle" style={[styles.control,styles.more]} onPress={()=>{surprise.yieldToInteraction();setToolsOpen(true);}}>
           <Text style={styles.controlText}>⋯</Text>
         </Pressable>
       </View>}

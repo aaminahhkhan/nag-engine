@@ -53,3 +53,14 @@ describe('quiet room surprises',()=>{
     expect(readSurpriseLedger('{"visits":-5}')).toEqual(emptySurpriseLedger);
   });
 });
+
+it('keeps an eligible surprise for a later visit when the current visit is busy', () => {
+  const ledger = { visits: 21, shownAtVisit: 13, shownOn: '2026-12-08', lastMoment: 'window' as const };
+  const busy = enterRoomSurprise(ledger, '2026-12-09', 'test', { hour: 23, trust: 31, allowSurprise: false });
+  expect(busy.moment).toBeNull();
+  expect(busy.ledger).toEqual({ ...ledger, visits: 22 });
+  const later = enterRoomSurprise(busy.ledger, '2026-12-09', 'test', { hour: 23, trust: 31 });
+  expect(later.moment).toBe('nap');
+  expect(later.ledger).toEqual({ visits: 23, shownAtVisit: 23, shownOn: '2026-12-09', lastMoment: 'nap' });
+  expect(enterRoomSurprise(later.ledger, '2026-12-09', 'test', { hour: 23, trust: 31 }).moment).toBeNull();
+});

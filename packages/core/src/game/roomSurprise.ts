@@ -16,12 +16,12 @@ export type RoomSurpriseLedger = { visits: number; shownAtVisit: number; shownOn
 export const emptySurpriseLedger: RoomSurpriseLedger = {visits:0,shownAtVisit:0,shownOn:''};
 
 export type RoomMomentKind = 'mic' | 'window' | 'star' | 'nap';
-export type RoomMomentContext = { hour?: number; trust?: number };
+export type RoomMomentContext = { hour?: number; trust?: number; allowSurprise?: boolean };
 
 export function enterRoomSurprise(before: RoomSurpriseLedger, day: string, characterSeed: string, context:RoomMomentContext={}) {
   const visits = before.visits + 1;
   const seed = [...characterSeed].reduce((sum,c)=>(sum+c.charCodeAt(0))%4,0);
-  const eligible = !!day && before.shownOn !== day &&
+  const eligible = context.allowSurprise !== false && !!day && before.shownOn !== day &&
     (before.shownAtVisit ? visits - before.shownAtVisit >= 8 : visits >= 6 + seed);
   const evening = context.hour !== undefined && (context.hour >= 18 || context.hour < 5);
   const familiar = eligible && hasFamiliarEncounters(context.trust);
