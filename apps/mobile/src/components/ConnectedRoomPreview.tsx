@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
+import type { RoomLivingState } from '@foundation/core';
+import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 
 const chairSide = require('../../assets/x-room-attic.webp');
 const cupboardSide = require('../../assets/x-room-cupboard.webp');
@@ -27,9 +29,10 @@ const contents = [
 ] as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters }: {
+export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, living }: {
   start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
-  onPlay: () => void; onLetters: () => void;
+  onPlay: () => void; onLetters: () => void; onExplore: () => void;
+  living: RoomLivingState;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
@@ -96,6 +99,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
 
   return <View style={styles.root} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
     <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
+    <RoomAtmosphereOverlay side="cupboard" state={living}/>
     {scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
       style={{position:'absolute',width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
         transform:[{translateX:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dx]}):0},
@@ -123,6 +127,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
       </View>)}
     </View>}
     <View style={styles.footer} pointerEvents="box-none">
+      {second&&scene!=='entering'&&toggle('Explore furniture',onExplore)}
       {scene==='beside'&&toggle('X heads back',()=>setScene('leaving'))}
       <Text accessibilityLiveRegion="polite" style={styles.badge}>{status}</Text>
     </View>
