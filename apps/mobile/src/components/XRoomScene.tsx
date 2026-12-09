@@ -68,6 +68,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const dismissPanel = useCallback(() => setDetail(null), []);
   const panelRef = usePanelKeyboard(panelKind, dismissPanel);
   const [sideEye, setSideEye] = useState(false);
+  // Stable callback prevents restarting the airplane's phase effects on every render.
+  const noticePlane=useCallback(()=>setSideEye(true),[]);
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
@@ -323,6 +325,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     if(!canCross)return;
     surprise.stop();clear();setSideEye(false);setRoomToolsOpen(false);setCrossFrom(spot);
   }
+  function crossFromGame() {
+    // A modal is currently open, so canCross is intentionally false. Travel
+    // directly after closing the game instead of calling the guarded goAcross.
+    if (!open || hasNote || sulking || leaving || focusPresent || momentPlaying) return;
+    setActivitiesOpen(false);
+    setRoomToolsOpen(false);
+    surprise.stop();clear();setSideEye(false);setCrossFrom(spot);
+  }
   const crossRef=useRef(goAcross);crossRef.current=goAcross;
   const swipeAcross=useRef(PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>g.dx<-32 && -g.dx>Math.abs(g.dy)*1.6,
@@ -413,7 +423,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
       </Pressable>}
-      {planeActive && <InRoomPaperAirplane reduceMotion={reduceMotion} onClose={()=>setPlaneActive(false)}/>}
+      {planeActive && <InRoomPaperAirplane reduceMotion={reduceMotion}
+        onXLook={noticePlane} onClose={()=>setPlaneActive(false)}/>}
       {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
         accessibilityRole="button" accessibilityLabel="Pick up the folded note" onPress={() => handleNote('take')}
         style={({pressed}) => [styles.noteHotspot, pressed && styles.hotspotPressed]}>
@@ -519,7 +530,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </View></>}
     {open && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
       onClose={()=>setActivitiesOpen(false)}
-      onChangeSide={()=>{setActivitiesOpen(false);goAcross();}} />}
+      onChangeSide={crossFromGame} />}
     {open && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
       onClose={()=>setLettersOpen(false)} />}
     {open && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
