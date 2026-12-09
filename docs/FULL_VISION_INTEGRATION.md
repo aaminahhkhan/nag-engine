@@ -6,6 +6,16 @@ Status: implementation branch; **not** a claim of completed features. Source of 
 
 LifeQuest is a life planner embodied by X and an earned, illustrated world. Every interaction must have a reason, an observable effect, and a consistent history. Users can use the planner without AI, buying anything, checking in daily, or unlocking cosmetics. No Wishes.
 
+## Scope commitment — complete requested feature set (owner clarification, 2026-12-09)
+
+The owner requires **all features previously discussed (described as approximately 62 features)** in the finished app. **Do not reinterpret "freeze new features" as permission to cut any previously requested feature or ship a reduced MVP as the completed LifeQuest.** A freeze means avoid unrelated additions and focus on implementing, integrating, and testing the agreed requirements.
+
+- The existing product chat requirements, original requirements ledger, full-vision contract, room acceptance documents, and X catalog remain in scope; newer explicit decisions supersede conflicting earlier proposals.
+- Implementation may proceed in safe, testable slices, with interim builds clearly labeled unfinished. An early usable version is **not** a substitute for the complete requested product.
+- Before declaring completion, reconcile the approximately 62 requested items into a single traceable inventory with an exact counted list and individual evidence: implemented, connected to canonical state, tested in the running app, and Android-verified where applicable. The **exact item count has not yet been independently reconciled**, so never assert that 62/62 are finished based on this note.
+- Do not silently mark difficult requests "out of scope," replace them with mock cards, or erase existing work. Call out dependencies and feasibility constraints transparently while retaining the requested outcome.
+- Maintain stability, privacy, free core usage, and existing user data and progression while delivering the whole vision. Do not modify other repositories or push to main/release without verified acceptance.
+
 ## One connected user journey
 
 1. **First run**: account or explicit local guest choice; X introduction; preferred name and optional form of address; timezone and quiet hours; task/routine/prayer preferences; reminder opt-in; optional goals/exams; first plan preview. Every step is skippable except essential storage/account requirements. No notifications before opt-in. Returning users never re-enter onboarding. Resume partially finished setup without wiping data.
