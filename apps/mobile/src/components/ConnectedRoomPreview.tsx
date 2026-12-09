@@ -36,6 +36,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
+  const [cupboardToolsOpen,setCupboardToolsOpen]=useState(false);
   const [size,setSize]=useState({width:0,height:0});
   const exit=useRef(false);
   const progress=useRef(new Animated.Value(0)).current;
@@ -72,6 +73,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
 
 
   function back(){
+    setCupboardToolsOpen(false);
     if(scene==='beside'){exit.current=true; setOpen(false);setScene('leaving');}
     else if(scene==='empty'){setOpen(false);backRef.current();}
     else if(scene==='leaving'){exit.current=true; setOpen(false);}
@@ -90,7 +92,9 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
   const from=scene==='beside'||scene==='empty'||reduceMotion?path.to:path.from;
   const moving=!reduceMotion && route[scene].milliseconds>0;
   const direction=returning?-1:1;
-  const toggle=(label:string,fn:()=>void,disabled=false)=><Pressable accessibilityRole="button" style={styles.button} onPress={fn} disabled={disabled}>
+  const toggle=(label:string,fn:()=>void,disabled=false,accessibleName=label)=><Pressable
+    accessibilityRole="button" accessibilityLabel={accessibleName}
+    style={styles.button} onPress={fn} disabled={disabled}>
     <Text style={styles.label}>{label}</Text>
   </Pressable>;
   const status=scene==='beside'?'X is standing beside the cupboard.'
@@ -114,11 +118,21 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
       </View>
     </Animated.View>}
     <View style={styles.header}>
-      {toggle('‹ Chair side',back,!second||scene==='entering')}
-      {toggle('Play with X',onPlay,scene==='rising'||scene==='entering')}
-      {toggle('Letters',onLetters,scene==='rising'||scene==='entering')}
+      {toggle('‹ Chair',back,!second||scene==='entering')}
+      {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),
+        scene==='rising'||scene==='entering','More room actions')}
     </View>
-    {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>setOpen(true))}</View>}
+    {second&&cupboardToolsOpen&&<View style={styles.cupboardMenu}>
+      {toggle('Play with X',()=>{setCupboardToolsOpen(false);onPlay();})}
+      {toggle('Letters',()=>{setCupboardToolsOpen(false);onLetters();})}
+      {toggle('Furniture',()=>{setCupboardToolsOpen(false);onExplore();})}
+      {scene==='beside'&&toggle('Let X go back',()=>{
+        setCupboardToolsOpen(false);setOpen(false);setScene('leaving');
+      })}
+    </View>}
+    {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>
+      {toggle('▣',()=>{setCupboardToolsOpen(false);setOpen(true);},false,'Open cupboard')}
+    </View>}
     {second&&open&&<View style={styles.panel} accessibilityLabel="Inside X’s cupboard">
       <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>X’s cupboard</Text>
         {toggle('Close cupboard',()=>setOpen(false))}</View>
@@ -126,11 +140,9 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
         <Text style={styles.label}>{name}</Text><Text style={styles.note}>{note}</Text>
       </View>)}
     </View>}
-    <View style={styles.footer} pointerEvents="box-none">
-      {second&&scene!=='entering'&&toggle('Explore furniture',onExplore)}
-      {scene==='beside'&&toggle('X heads back',()=>setScene('leaving'))}
+    {scene!=='beside'&&scene!=='empty'&&<View style={styles.footer} pointerEvents="box-none">
       <Text accessibilityLiveRegion="polite" style={styles.badge}>{status}</Text>
-    </View>
+    </View>}
   </View>;
 }
 
@@ -142,6 +154,9 @@ const styles=StyleSheet.create({
     paddingHorizontal:11,paddingVertical:7,minHeight:44,justifyContent:'center'},
   label:{color:worldPalette.cream,fontSize:14,fontWeight:'700'},
   badge:{color:worldPalette.cream,fontSize:13,backgroundColor:'#1b272df0',padding:7,borderRadius:6,textAlign:'center'},
+  cupboardMenu:{position:'absolute',zIndex:9,right:10,top:63,
+    backgroundColor:'#1b272df0',borderRadius:10,borderColor:'#a18c6f',
+    borderWidth:1,padding:8,gap:6,minWidth:146},
   hotspot:{position:'absolute',zIndex:4,left:'35%',top:'42%'},footer:{position:'absolute',zIndex:5,left:10,right:10,bottom:16,
     alignItems:'center',gap:8},
   panel:{position:'absolute',zIndex:8,left:'8%',right:'8%',top:'19%',padding:12,gap:8,backgroundColor:'#332219f7',borderWidth:2,
