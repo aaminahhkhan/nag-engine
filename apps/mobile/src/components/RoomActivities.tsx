@@ -6,12 +6,13 @@ import {
   initialHunt, initialPuzzleBox, inspectHuntSpot, playRps, rotatePuzzleDial,
   tallyRps, tryOpenPuzzleBox,
   type Hand, type HuntSpot, type HuntState,
-  type PuzzleBoxState, type RpsRound, type RpsScore, type KeepsakeAlbum,
+  type PuzzleBoxState, type RpsScore, type KeepsakeAlbum,
 } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
 import RainWindowCanvas from './RainWindowCanvas';
 import TeaSnackPanel from './TeaSnackPanel';
 import FallingStarsPanel from './FallingStarsPanel';
+import RoomHandDuel,{type DuelPresentation} from './RoomHandDuel';
 
 type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'rain' | 'keepsakes' | 'tea' | 'falling-stars';
 type Side = 'chair' | 'cupboard';
@@ -65,24 +66,6 @@ const huntTargets: Record<Side, readonly { spot: HuntSpot; left: ViewStyle['left
     { spot: 'bed', left: '76%', top: '54%', label: 'Search the stool and blanket' },
   ],
 };
-const hands: readonly Hand[] = ['rock', 'paper', 'scissors'];
-// Small original pixel hand silhouettes avoid platform emoji that clash with
-// the approved pixel room and X's art. 7x7 cells keep consistent scale.
-const handTiles: Record<Hand, readonly string[]> = {
-  rock: ['..###..','.#####.','.#####.','.#####.','..###..','..###..','.......'],
-  paper: ['.#.#.#.','#######','#######','#######','.#####.','..###..','.......'],
-  scissors: ['.#...#.','.#...#.','..#.#..','...#...','..###..','.#####.','..###..'],
-};
-function PixelHand({hand}:{hand:Hand}) {
-  return <View style={styles.pixelHand} pointerEvents="none" accessibilityLabel={hand}>
-    {handTiles[hand].map((line,row)=><View key={row} style={styles.pixelRow}>
-      {[...line].map((cell,col)=><View key={col} style={[
-        styles.pixel, cell==='#' && styles.pixelFilled,
-      ]}/>)}
-    </View>)}
-  </View>;
-}
-
 // Small hand-drawn pixel silhouettes act as actual room objects rather than
 // floating emoji or dark menu buttons. A transparent 50px hit area stays
 // accessible even though the visible artwork is intentionally much smaller.
@@ -164,19 +147,22 @@ export async function recordRoomAirplaneLanding(ownerKey: string, score: number)
   await AsyncStorage.setItem(key, JSON.stringify({ ...previous, airplaneBest: safeScore }));
 }
 
-export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea }: {
+export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea, presentDuel, reduceMotion, xPresent, xPose }: {
   ownerKey: string;
   side: Side;
   initialGame?: 'hunt';
   onClose: () => void;
   onOpenTea?: () => void;
+  presentDuel:(value:DuelPresentation)=>void;
+  reduceMotion:boolean;
+  xPresent:boolean;
+  xPose?:'chair'|'rug';
   onChangeSide: (resume?: 'hunt') => void;
 }) {
   const [game, setGame] = useState<Game>(initialGame ?? 'menu');
   const [data, setData] = useState<Save>(initial);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [round, setRound] = useState<RpsRound | null>(null);
   const [hint, setHint] = useState('');
   const [discovery, setDiscovery] = useState('');
   const key = '@lifequest/room-activities/v1/' + ownerKey;
@@ -209,10 +195,9 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   }, [data, key, loaded]);
 
   function chooseHand(hand: Hand) {
-    if (!loaded) return;
     const next = playRps(hand, data.rounds, seed);
-    setRound(next);
     setData(p => ({ ...p, rounds: p.rounds + 1, score: tallyRps(p.score, next) }));
+    return next;
   }
   function tryPuzzle() {
     if (!loaded || data.puzzle.opened) return;
@@ -257,6 +242,8 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   // Existing detailed experiences are retained until their art is integrated
   // into the physical room. They now launch from in-world affordances rather
   // than an opaque list of feature cards.
+  if (game === 'hands') return <RoomHandDuel score={data.score} available={loaded&&xPresent}
+    error={error} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand} onBack={()=>setGame('menu')}/>;
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} side={side} onClose={() => setGame('menu')} />;
   if (game === 'falling-stars') return <FallingStarsPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
@@ -269,7 +256,8 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   }
 
   return <View style={styles.overlay} pointerEvents="box-none" accessibilityLabel="Activities inside X’s room">
-    {loaded && game === 'menu' && propsBySide[side].map(item =>
+    {loaded && game === 'menu' && propsBySide[side].map(item=>item.game==='hands'&&side==='chair'&&xPose==='rug'
+      ? {...item,left:'37%' as const,top:'67%' as const,hint:'Challenge X on the rug'} : item).map(item =>
       <Pressable key={item.game} accessibilityRole="button" accessibilityLabel={item.hint}
         onPress={() => { chooseGame(item.game); setHint(''); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
@@ -290,9 +278,6 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
         <Text style={styles.puzzleMark}>{data.puzzle.opened ? '✦' : '☾'}</Text>
       </View>
     </View>}
-    {loaded && game === 'hands' && round && <View pointerEvents="none" style={[styles.worldHands, side === 'cupboard' && styles.worldHandsCupboard]}>
-      <View style={styles.pixelPair}><PixelHand hand={round.player}/><PixelHand hand={round.x}/></View>
-    </View>}
     <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>{game === 'menu' ? 'Play in the room' : names[game]}</Text>
@@ -309,19 +294,6 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
             <Text style={[styles.helper, styles.flex]}>Touch the small objects around X’s room to play.</Text>
             {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
-          {game === 'hands' && <>
-            <Text style={styles.helper}>X is watching your hand. Choose on three.</Text>
-            <View style={styles.row}>{hands.map(hand =>
-              <Pressable key={hand} accessibilityRole="button" accessibilityLabel={'Choose ' + hand}
-                onPress={() => chooseHand(hand)} style={styles.handAction}>
-                <PixelHand hand={hand}/>
-                <Text style={styles.actionText}>{hand}</Text>
-              </Pressable>)}</View>
-            <Text style={styles.score}>You {data.score.wins} · X {data.score.losses} · Draws {data.score.draws}</Text>
-            {round && <Text accessibilityLiveRegion="polite" style={styles.xLine}>
-              {round.result === 'win' ? 'You got him.' : round.result === 'lose' ? 'X got you.' : 'A draw.'}  X: “{round.xLine}”
-            </Text>}
-          </>}
           {game === 'puzzle' && <>
             <Text style={styles.helper}>The box has three stiff dials. Rotate them; try the lid.</Text>
             <View style={styles.row}>{data.puzzle.dials.map((dial, index) =>
@@ -386,14 +358,7 @@ const styles = StyleSheet.create({
   puzzleFace: { width: '76%', height: 47, backgroundColor: '#5e3e29',
     borderColor: '#c39456', borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   puzzleMark: { color: '#f2d394', fontSize: 24 },
-  worldHands: { position: 'absolute', left: '52%', top: '44%', width: '45%',
-    alignItems: 'center', justifyContent: 'center' },
-  worldHandsCupboard: { left: '46%', top: '61%' },
-  pixelPair: { flexDirection:'row',alignItems:'center',justifyContent:'center',gap:17 },
-  pixelHand: { padding:3,alignItems:'center',justifyContent:'center' },
-  pixelRow: { flexDirection:'row' },
-  pixel: { width:4,height:4 },
-  pixelFilled: { backgroundColor:'#e9bd79' },
+  pixelRow:{flexDirection:'row'},
   dock: { position: 'absolute', bottom: 13, left: 10, right: 10, maxHeight: '45%',
     backgroundColor: '#17232df2', borderColor: '#ab8962', borderWidth: 1,
     borderRadius: 14, paddingBottom: 4 },
@@ -412,11 +377,8 @@ const styles = StyleSheet.create({
   disabled: { opacity: .45 }, pressed: { opacity: .75 },
   error: { color: '#ffbdb3', fontSize: 12 },
   row: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'space-around' },
-  handAction: { flex: 1, minHeight: 65, borderRadius: 10, backgroundColor: '#39434a',
-    alignItems: 'center', justifyContent: 'center', gap: 2,
-    borderWidth: 1, borderColor: '#9a805d' },
-  score: { fontSize: 15, color: '#f6d79d', fontWeight: '800', textAlign: 'center' },
-  xLine: { color: '#fbe4c4', fontSize: 12, lineHeight: 18, fontWeight: '500' },
+  score:{fontSize:15,color:'#f6d79d',fontWeight:'800',textAlign:'center'},
+  xLine:{color:'#f6d79d',fontSize:14,lineHeight:20},
   dial: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center',
     backgroundColor: '#634832', borderWidth: 2, borderColor: '#bd9764', borderRadius: 8 },
   dialNumber: { color: '#ffe0a4', fontSize: 27, fontWeight: '800' },

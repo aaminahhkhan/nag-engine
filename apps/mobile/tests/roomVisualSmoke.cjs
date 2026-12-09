@@ -38,7 +38,12 @@ async function checkRoom(browser,width,height){
     await page.screenshot({path:path.join(output,prefix+'-games-in-room.png')});
     await page.getByRole('button',{name:'Challenge X by his chair'}).click();
     await page.getByRole('button',{name:'Choose rock'}).click();
-    await page.getByText(/You \d+ · X \d+ · Draws \d+/).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Play another round'}).waitFor({state:'visible'});
+    const seatedHand = page.getByTestId('x-chair').getByTestId('x-duel-hand');
+    await seatedHand.waitFor({state:'visible'});
+    assert.equal(await page.getByTestId('x-duel-hand').count(),1,prefix+' one X hand');
+    const seatedCount = (await page.getByText(/You \d+ · X \d+ · Draws \d+/).innerText()).match(/\d+/g).map(Number);
+    assert.equal(seatedCount.reduce((a,b)=>a+b,0),1,prefix+' one counted round');
     await page.screenshot({path:path.join(output,prefix+'-rock-paper-scissors.png')});
     await page.getByRole('button',{name:'‹ Back to room objects'}).click();
 
@@ -200,6 +205,19 @@ async function checkRoom(browser,width,height){
     assert.ok(awake && normal && ['x','width','height'].every(key=>Math.abs(awake[key]-normal[key])<1.5) && Math.abs(awake.y-normal.y)<=6,
       prefix+' the same standing pose must stay anchored after the nap');
     await page.screenshot({path:path.join(output,prefix+'-awake-on-rug.png')});
+
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Play with X',exact:true}).click();
+    await page.getByRole('button',{name:'Challenge X on the rug'}).click();
+    await page.getByRole('button',{name:'Choose scissors'}).click();
+    await page.getByRole('button',{name:'Play another round'}).waitFor({state:'visible'});
+    await rug.getByTestId('x-duel-hand').waitFor({state:'visible'});
+    assert.equal(await page.getByTestId('x-chair').getByTestId('x-duel-hand').count(),0);
+    const standingCount = (await page.getByText(/You \d+ · X \d+ · Draws \d+/).innerText()).match(/\d+/g).map(Number);
+    assert.equal(standingCount.reduce((a,b)=>a+b,0),2,prefix+' both hands count exactly one round');
+    await page.screenshot({path:path.join(output,prefix+'-rock-paper-scissors-rug.png')});
+    await page.getByRole('button',{name:'‹ Back to room objects'}).click();
+    await page.getByRole('button',{name:'✕',exact:true}).click();
 
     // A rapid series of pokes must not bury the final line in older speech.
     const poke = page.getByRole('button',{name:'Tap X in the room'});

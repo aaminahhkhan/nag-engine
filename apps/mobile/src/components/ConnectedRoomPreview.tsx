@@ -3,6 +3,7 @@ import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from
 import { worldPalette } from '../theme/worldPalette';
 import type { RoomLivingState, RoomLivingAction } from '@foundation/core';
 import CupboardDoors from './CupboardDoors';
+import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 
 const chairSide = require('../../assets/x-room-attic.webp');
@@ -30,11 +31,12 @@ const contents = [
 ] as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, speech, requestReturn, onArrive }: {
+export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, speech, requestReturn, onArrive, duel, onPresence }: {
   start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState;
   speech?:string|null; requestReturn?:boolean; onArrive?:()=>void;
+  duel:DuelPresentation;onPresence:(present:boolean)=>void;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   // Derive the cupboard door from shared room state, so the furniture panel
@@ -55,6 +57,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
   const arriveRef=useRef(onArrive);
   arriveRef.current=onArrive;
   useEffect(()=>{if(scene==='beside')arriveRef.current?.();},[scene]);
+  useEffect(()=>{onPresence(scene==='beside');},[onPresence,scene]);
   const second = scene==='entering'||scene==='beside'||scene==='leaving'||scene==='empty';
   const returning=scene==='leaving'||scene==='returning';
   // Do not composite duplicated cropped body sprites as legs: that creates
@@ -86,6 +89,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
 
 
   function back(){
+    if(duel)return;
     setCupboardToolsOpen(false);
     if(open)onTouchProp('wardrobe');
     if(scene==='beside'){exit.current=true;setScene('leaving');}
@@ -146,12 +150,13 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
             style={[styles.full,{opacity:progress.interpolate({inputRange:[0,.4,1],outputRange:[0,0,1]})}]}/></>:
           <Image source={standing} resizeMode="contain" style={styles.full} accessible={false}/>}
       </View>
+      {scene==='beside'&&duel&&<RoomDuelGesture pose="cupboard" presentation={duel}/>}
     </Animated.View>}
-    <View style={styles.header}>
+    {!duel&&<View style={styles.header}>
       {toggle('‹ Chair',back,!second||scene==='entering')}
       {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),
         scene==='rising'||scene==='entering','More room actions')}
-    </View>
+    </View>}
     {second&&cupboardToolsOpen&&<View style={styles.cupboardMenu}>
       {toggle('Play with X',()=>{setCupboardToolsOpen(false);onPlay();})}
       {toggle('Letters',()=>{setCupboardToolsOpen(false);onLetters();})}
@@ -161,27 +166,27 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
       })}
     </View>}
     {second&&scene!=='entering'&&<>
-      {!open&&<Pressable accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
+      {!duel&&!open&&<Pressable accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
         accessibilityHint="Inspect the clothes inside the wardrobe" style={styles.wardrobeTouch}
         onPress={()=>{setCupboardToolsOpen(false);onTouchProp('wardrobe');}}/>}
-      <Pressable accessibilityRole="button" accessibilityLabel="Lantern on the wall"
+      {!duel&&<><Pressable accessibilityRole="button" accessibilityLabel="Lantern on the wall"
         style={styles.lanternTouch} onPress={()=>onTouchProp('lamp')}/>
       <Pressable accessibilityRole="button" accessibilityLabel="Fold the blanket on the stool"
         style={styles.blanketTouch} onPress={()=>onTouchProp('make-bed')}/>
       <Pressable accessibilityRole="button" accessibilityLabel="Read a book by the rug"
         style={styles.booksTouch} onPress={()=>onTouchProp('read-book')}/>
       <Pressable accessibilityRole="button" accessibilityLabel="Look at X's hanging scarf"
-        style={styles.scarfTouch} onPress={()=>setInspected('X: “That old scarf is still my favourite.”')}/>
+        style={styles.scarfTouch} onPress={()=>setInspected('X: “That old scarf is still my favourite.”')}/></>}
       <CupboardDoors width={size.width} height={size.height} open={open}
         onInspect={()=>setInspected(previous=>{
           const next=contents.findIndex(([name])=>previous?.includes(name)===true)+1;
           const [name,note]=contents[next%contents.length];
           return name+': '+note;
         })}/>
-      {open&&<Pressable accessibilityRole="button" accessibilityLabel="Close cupboard doors"
+      {!duel&&open&&<Pressable accessibilityRole="button" accessibilityLabel="Close cupboard doors"
         onPress={()=>{setInspected(null);onTouchProp('wardrobe');}}
         style={styles.closeWardrobe}><Text style={styles.closeWardrobeText}>×</Text></Pressable>}
-      {!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none">
+      {!duel&&!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none">
         <Text accessibilityLiveRegion="polite" style={styles.sceneSpeechText}>{inspected||speech}</Text>
       </View>}
     </>}
