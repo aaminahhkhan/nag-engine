@@ -57,23 +57,30 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'‹ Back'}).click();
 
     await page.getByRole('button',{name:'Share tea at X’s desk'}).click();
-    await page.getByRole('button',{name:'Make tea'}).click();
-    await page.getByRole('img',{name:'Two cups of tea resting on the room furniture'})
-      .waitFor({state:'visible'});
-    // Give the serving motion time to settle: an immediate capture can show
-    // an empty desk before the cups have visibly arrived.
-    await page.waitForTimeout(850);
-    const teaBounds = await page.getByRole('img', {name:'Two cups of tea resting on the room furniture'}).boundingBox();
-    assert(teaBounds && teaBounds.x < width * .12 && teaBounds.y >= height * .46 && teaBounds.y < height * .62,
-      prefix + ' tea tray must rest on the desk, not hover by the window');
-    await page.screenshot({path:path.join(output,prefix+'-tea-on-desk.png')});
-    await page.getByRole('button',{name:'Sit beside X'}).click();
-    await page.getByText('X takes the other serving.').waitFor({state:'visible'});
-    await page.waitForTimeout(980);
-    await page.screenshot({path:path.join(output,prefix+'-tea-sharing-in-room.png')});
-    await page.getByRole('button',{name:'Finish together'}).click();
-    await page.getByText(/You've shared 1 little moment\./).waitFor({state:'visible'});
-    await page.getByRole('button',{name:'‹ Back'}).click();
+    const table = page.getByTestId('tea-table-in-room');
+    await page.getByRole('button',{name:'Pour tea'}).click();
+    await page.getByLabel('X reaches into the gap beside the desk').waitFor({state:'visible'});
+    assert.equal(await table.count(),0,prefix+' table stays hidden while X first reaches');
+    await page.screenshot({path:path.join(output,prefix+'-tea-desk-gap.png')});
+    await page.getByRole('button',{name:'Take your cup'}).waitFor({state:'visible'});
+    const teaBounds = await table.boundingBox();
+    assert(teaBounds && teaBounds.x >= width * .4 && teaBounds.x <= width * .54,
+      prefix+' tea table must be on the rug, not under the desk');
+    await page.screenshot({path:path.join(output,prefix+'-tea-on-rug.png')});
+    await page.getByRole('button',{name:'Take your cup'}).click();
+    await page.getByRole('button',{name:'Finish the moment'}).click();
+    await page.getByText('Moments shared: 1',{exact:true}).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Back to room',exact:true}).click();
+
+    await page.getByRole('button',{name:'Kettle on the side table'}).click();
+    await page.getByRole('button',{name:'Share biscuits'}).click();
+    await page.getByRole('button',{name:'Take your plate'}).click();
+    await page.getByRole('button',{name:'Finish the moment'}).click();
+    await page.getByText('Moments shared: 2',{exact:true}).waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,prefix+'-biscuits-on-rug.png')});
+    await page.getByRole('button',{name:'Back to room',exact:true}).click();
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Play with X',exact:true}).click();
 
     await page.getByRole('button',{name:'Watch for falling stars'}).click();
     await page.getByRole('button',{name:'Start catching'}).click();

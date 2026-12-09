@@ -36,6 +36,8 @@ jobs:
         run: npm run typecheck --workspace mobile
       - name: Core behavior regression tests
         run: npm run test:core
+      - name: Tea memory persistence tests
+        run: npm exec --workspace mobile -- vitest run tests/teaMemory.test.ts
       - name: Task and study notification adapter tests
         run: npm run test:notifications --workspace mobile
       - name: Bundle Expo web without deployment

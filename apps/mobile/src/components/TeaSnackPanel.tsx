@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import {loadTeaMemory,saveTeaMoment,type TeaMemory} from '../lib/teaMemory';
 import { worldPalette } from '../theme/worldPalette';
 
 type Choice = 'tea' | 'snack';
 type Phase = 'choose' | 'serving' | 'sharing' | 'finished';
-type TeaMemory = Readonly<{ sessions: number; lastServed: Choice | null }>;
 const EMPTY: TeaMemory = { sessions: 0, lastServed: null };
 const xLines: Record<Choice, readonly string[]> = {
   tea: [
@@ -19,16 +18,6 @@ const xLines: Record<Choice, readonly string[]> = {
     'Fine. Half for you, half for me. No arguing.',
   ],
 };
-
-function readMemory(raw: string | null): TeaMemory {
-  if (!raw) return EMPTY;
-  try {
-    const value = JSON.parse(raw) as Partial<TeaMemory>;
-    if (!Number.isSafeInteger(value.sessions) || (value.sessions ?? -1) < 0 ||
-      (value.lastServed !== null && value.lastServed !== 'tea' && value.lastServed !== 'snack')) return EMPTY;
-    return value as TeaMemory;
-  } catch { return EMPTY; }
-}
 
 // All the art is made of deliberate square pixels, not platform-dependent
 // emoji. The saucer, tea surface, handle and steam remain in world space.
@@ -73,7 +62,7 @@ export default function TeaSnackPanel({ ownerKey, side = 'chair', onClose }: {
   const serving = useRef(new Animated.Value(0)).current;
   const shared = useRef(new Animated.Value(0)).current;
   const steam = useRef(new Animated.Value(0)).current;
-  const key = '@lifequest/tea-with-x/v1/' + ownerKey;
+  const mounted=useRef(true);
 
   useEffect(() => {
     let active = true;
@@ -86,30 +75,23 @@ export default function TeaSnackPanel({ ownerKey, side = 'chair', onClose }: {
 
   useEffect(() => {
     let active = true;
+    mounted.current=true;
     setReady(false);
     setPhase('choose');
     setQuiet(false);
     finished.current = false;
     serving.setValue(0);
     shared.setValue(0);
-    AsyncStorage.getItem(key).then(raw => {
+    loadTeaMemory(ownerKey).then(saved => {
       if (!active) return;
-      setMemory(readMemory(raw));
+      setMemory(saved);
       setError('');
       setReady(true);
     }).catch(() => {
       if (active) setError('Cannot load tea-time memories. Storage unavailable.');
     });
-    return () => { active = false; };
-  }, [key, serving, shared]);
-
-  // Persist only after the saved memory has loaded; never overwrite another
-  // account's progress or grant currency for an entirely optional room moment.
-  useEffect(() => {
-    if (!ready) return;
-    AsyncStorage.setItem(key, JSON.stringify(memory))
-      .catch(() => setError('Could not save this moment locally.'));
-  }, [key, memory, ready]);
+    return () => { active = false; mounted.current=false; };
+  }, [ownerKey, serving, shared]);
 
   useEffect(() => {
     serving.stopAnimation();
@@ -154,8 +136,14 @@ export default function TeaSnackPanel({ ownerKey, side = 'chair', onClose }: {
   function finish() {
     if (!ready || finished.current || phase !== 'sharing') return;
     finished.current = true;
-    setMemory(previous => ({ sessions: previous.sessions + 1, lastServed: choice }));
-    setPhase('finished');
+    setError('');
+    void saveTeaMoment(ownerKey,choice).then(next=>{
+      if(!mounted.current)return;
+      setMemory(next);setPhase('finished');
+    },()=>{
+      if(!mounted.current)return;
+      finished.current=false;setError('Could not save this moment locally. Try again.');
+    });
   }
   function again() {
     finished.current = false;

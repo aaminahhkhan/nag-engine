@@ -6,6 +6,7 @@ import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
+import {RoomTea,TeaTableProp} from './RoomTea';
 import RoomActivities, { recordRoomAirplaneLanding } from './RoomActivities';
 import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
@@ -95,6 +96,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [planeActive,setPlaneActive] = useState(false);
   // Keep the scene free of permanent labels. Existing actions remain available
   // in a compact, accessible menu; labels can be revealed on demand.
+  const [teaOpen,setTeaOpen]=useState(false);
   const [roomToolsOpen,setRoomToolsOpen] = useState(false);
   const [showRoomHints,setShowRoomHints] = useState(false);
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
@@ -236,7 +238,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   function endJarFold(){setInvitedStar(null);surprise.stop();}
   function finishNap(){setSpot('rug');surprise.stop();}
   const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
-  const momentPlaying = activeMoment && !focusPresent && !sulking && !leaving && !hasNote && !detail;
+  const momentPlaying = activeMoment && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen;
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
@@ -267,11 +269,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return () => mist.stop();
   }, [open, rain, reduceMotion]);
   useEffect(() => {
-    if (!open || sulking || leaving || detail || shown || hasNote || aside || momentPlaying || focusPresent || planeActive) return;
+    if (!open || sulking || leaving || detail || shown || hasNote || aside || momentPlaying || focusPresent || planeActive || teaOpen) return;
     // X moves on his own during a quiet visit, never while someone is tapping.
     const timer = setTimeout(() => setSpot(before => before === 'chair' ? 'rug' : 'chair'), spot === 'chair' ? 38_000 : 29_000);
     return () => clearTimeout(timer);
-  }, [open, sulking, leaving, detail, shown, spot, hasNote, aside, momentPlaying, focusPresent, planeActive]);
+  }, [open, sulking, leaving, detail, shown, spot, hasNote, aside, momentPlaying, focusPresent, planeActive, teaOpen]);
   useEffect(() => {
     if (!sideEye) return;
     const timer = setTimeout(() => setSideEye(false), 1650);
@@ -365,7 +367,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </Pressable>;
   }
 
-  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen && !planeActive;
+  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen && !planeActive && !teaOpen;
   function goAcross() {
     if(!canCross)return;
     surprise.stop();clear();setSideEye(false);setRoomToolsOpen(false);setCrossFrom(spot);
@@ -405,9 +407,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   </View>;
 
   return <View style={styles.root} {...(canCross ? swipeAcross.panHandlers : {})}>
-    {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind ? 'none' : 'box-none'}
-      accessibilityElementsHidden={!!panelKind} importantForAccessibility={panelKind ? 'no-hide-descendants' : 'auto'}
-      aria-hidden={!!panelKind}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
+    {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind || teaOpen ? 'none' : 'box-none'}
+      accessibilityElementsHidden={!!panelKind || teaOpen} importantForAccessibility={panelKind || teaOpen ? 'no-hide-descendants' : 'auto'}
+      aria-hidden={!!panelKind || teaOpen}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
       <RoomAtmosphereOverlay side="chair" state={roomLiving.state}/>
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
@@ -417,14 +419,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    <View style={styles.top}>
+    {!teaOpen && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
         <Text accessibilityRole="header" style={styles.name}>X’s room</Text>
       </View>
       {!open && control('Shop',()=>onShop())}
-    </View>
+    </View>}
 
     {open && <>
       {decor && <View pointerEvents="none" style={[styles.decor,decor.location]} accessibilityLabel={`${state?.equipped} displayed`}>
@@ -457,6 +459,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={styles.deskPaperSprite}/>
           {showRoomHints && <Text style={styles.planePaperLabel}>Fold paper</Text>}
         </Pressable>}
+      {!hasNote && !detail && !momentPlaying && !leaving && !sulking && !focusPresent && !planeActive && !teaOpen &&
+        <TeaTableProp onPress={()=>{surprise.yieldToInteraction();clear();setTeaOpen(true);}}/>}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
@@ -475,7 +479,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View> : focusPresent ? <View accessible accessibilityRole="image"
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
         <Image source={xChair} resizeMode="contain" style={styles.xSprite} accessible={false}/>
-      </View> : planeActive ? null : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
+      </View> : planeActive || teaOpen ? null : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
@@ -522,7 +526,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </>}
     </View>
 
-    <View style={styles.bottom}>
+    {!teaOpen && <View style={styles.bottom}>
       {!!error && <View style={styles.dialog}>
         <Text style={styles.subtitle}>Couldn’t load the room.</Text>{control('Try again',onRefresh,busy)}
       </View>}
@@ -589,11 +593,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {!!state!.equipped&&control('Put decoration away',()=>onEquip(),busy)}
         </ScrollView>}
       </View>}
-    </View></>}
+    </View>}</>}
     {open && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
+      onOpenTea={()=>{surprise.yieldToInteraction();clear();setActivitiesOpen(false);setTeaOpen(true);}}
       initialGame={resumeActivity??undefined}
       onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
+    {open && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
+      pose={spot} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
     {open && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
       onClose={()=>setLettersOpen(false)} />}
     {open && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}

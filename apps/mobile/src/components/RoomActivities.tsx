@@ -164,11 +164,12 @@ export async function recordRoomAirplaneLanding(ownerKey: string, score: number)
   await AsyncStorage.setItem(key, JSON.stringify({ ...previous, airplaneBest: safeScore }));
 }
 
-export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide }: {
+export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea }: {
   ownerKey: string;
   side: Side;
   initialGame?: 'hunt';
   onClose: () => void;
+  onOpenTea?: () => void;
   onChangeSide: (resume?: 'hunt') => void;
 }) {
   const [game, setGame] = useState<Game>(initialGame ?? 'menu');
@@ -229,6 +230,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
       ? next.discovered.map(c => c.hint).join(' ') + (next.state.finished ? ' You found every secret.' : '')
       : 'You have already checked this place.');
   }
+  function chooseGame(next:Game){if(next==='tea'&&onOpenTea)onOpenTea();else setGame(next);}
   const changeSide = () => onChangeSide(game === 'hunt' ? 'hunt' : undefined);
   const progress = huntProgress(data.hunt);
   const album = useMemo(() => {
@@ -269,7 +271,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   return <View style={styles.overlay} pointerEvents="box-none" accessibilityLabel="Activities inside X’s room">
     {loaded && game === 'menu' && propsBySide[side].map(item =>
       <Pressable key={item.game} accessibilityRole="button" accessibilityLabel={item.hint}
-        onPress={() => { setGame(item.game); setHint(''); setDiscovery(''); }}
+        onPress={() => { chooseGame(item.game); setHint(''); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>
       </Pressable>)}
