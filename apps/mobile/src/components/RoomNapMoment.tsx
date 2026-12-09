@@ -13,6 +13,7 @@ const stirringMs = 1050;
 export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean;onEnd:()=>void}) {
   const [phase, setPhase] = useState<Phase>('asleep');
   const [nudged, setNudged] = useState(false);
+  const [letSleep, setLetSleep] = useState(false);
   const [reply, setReply] = useState<Reply | null>(null);
   const breath = useRef(new Animated.Value(.38)).current;
   const rise = useRef(new Animated.Value(0)).current;
@@ -22,7 +23,7 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
     const timer = setTimeout(() => setPhase(phase === 'asleep' ? 'stirring' : 'awake'),
       phase === 'asleep' ? naturalNapMs : stirringMs);
     return () => clearTimeout(timer);
-  },[phase]);
+  },[phase,letSleep]);
 
   useEffect(()=>{
     if(reduceMotion || phase !== 'asleep') return;
@@ -43,17 +44,17 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
   },[phase,reduceMotion,rise]);
 
   function nudge() {
-    if(phase !== 'asleep') return;
+    if(phase !== 'asleep' || letSleep) return;
     setNudged(true);
     setPhase('stirring');
   }
 
   const line = phase === 'stirring' ? (nudged ? 'Mm. I’m up…' : '…Hm?')
     : phase !== 'awake' ? ''
-    : reply === 'comfy' ? 'It was, actually. Don’t tell the chair.'
+    : reply === 'comfy' ? 'I was. Might nap here again.'
     : reply === 'nothing' ? 'Good. Then you definitely didn’t hear me snore.'
     : nudged ? 'Oh, it’s you. Give me a second. My hair has plans of its own.'
-    : 'Oh. How long have you been there? I meant to close my eyes for one second.';
+    : 'You were here the whole time? …Did I snore?';
 
   return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">
     {phase !== 'awake' && <View pointerEvents="none" style={styles.groundShadow}/>}
@@ -62,8 +63,8 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
         transform:[{translateY:rise.interpolate({inputRange:[0,1],outputRange:[12,0]})}]}]}
       resizeMode="stretch" accessible accessibilityLabel="X is awake and standing on the rug"/>
       : <Pressable style={styles.figure} accessibilityRole="button"
-        accessibilityLabel={phase === 'asleep' ? 'X is asleep on his back. Wake X gently' : 'X is sitting up on the rug'}
-        disabled={phase !== 'asleep'} onPress={nudge}>
+        accessibilityLabel={phase === 'asleep' ? (letSleep ? 'X is asleep on his back' : 'X is asleep on his back. Wake X gently') : 'X is sitting up on the rug'}
+        disabled={phase !== 'asleep' || letSleep} onPress={nudge}>
         <Image source={phase === 'asleep' ? sleepingX : sittingX} style={styles.sprite} resizeMode="contain" accessible={false} />
       </Pressable>}
     {phase === 'asleep' && !reduceMotion && <Animated.Text accessible={false} aria-hidden
@@ -80,9 +81,13 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
           <Text style={styles.label}>I didn’t see a thing</Text>
         </Pressable>
       </>}
-      <Pressable accessibilityRole="button" style={[styles.button, styles.exit]} onPress={onEnd}>
-        <Text style={styles.label}>{phase === 'awake' ? 'Back to room' : 'Let him sleep'}</Text>
-      </Pressable>
+      {phase === 'asleep' && !letSleep && <Pressable accessibilityRole="button" style={styles.button}
+        onPress={()=>setLetSleep(true)}>
+        <Text style={styles.label}>Let him sleep</Text>
+      </Pressable>}
+      {phase === 'awake' && <Pressable accessibilityRole="button" style={[styles.button, styles.exit]} onPress={onEnd}>
+        <Text style={styles.label}>Back to room</Text>
+      </Pressable>}
     </View>
   </View>;
 }

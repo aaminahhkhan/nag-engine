@@ -50,8 +50,8 @@ const xChair = require('../../assets/room-props/x-attic-chair.png');
 const xSulk = require('../../assets/room-props/x-attic-sulk.png');
 
 const decorations = {
-  lamp: { art: require('../../assets/room-props/lamp-pixel.png'), location: { left: '26%', top: '45%' } as ViewStyle },
-  plant: { art: require('../../assets/room-props/plant-pixel.png'), location: { left: '27%', top: '46%' } as ViewStyle },
+  lamp: { art: require('../../assets/room-props/lamp-pixel.png'), location: { left: '19%', top: '47.5%', width: '13%', height: '7.5%' } as ViewStyle },
+  plant: { art: require('../../assets/room-props/plant-pixel.png'), location: { left: '75%', top: '19.4%', width: '13%', height: '7.5%' } as ViewStyle },
   books: { art: require('../../assets/room-props/books-pixel.png'), location: { left: '26%', top: '48%' } as ViewStyle },
 };
 
@@ -321,7 +321,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
 
     {open && <>
       {decor && <View pointerEvents="none" style={[styles.decor,decor.location]} accessibilityLabel={`${state?.equipped} displayed`}>
-        <Image accessibilityIgnoresInvertColors source={decor.art} resizeMode="contain" style={styles.propArt} />
+        <Image accessibilityIgnoresInvertColors source={decor.art} resizeMode={state?.equipped === 'books' ? 'contain' : 'stretch'} style={styles.propArt} />
       </View>}
       {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
         <View key={item.id} pointerEvents="none" style={[styles.trophy,{left: `${69 + 9 * index}%` }]}>
