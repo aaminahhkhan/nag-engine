@@ -64,7 +64,8 @@ async function checkRoom(browser,width,height){
   }finally{await context.close();}
 }
 (async()=>{
-  const browser=await chromium.launch({headless:true,channel:'chrome'});
+  // Use the Chromium bundle installed by Playwright CI, not a system Chrome channel.
+  const browser=await chromium.launch({headless:true});
   try{
     for(const [width,height] of [[360,780],[390,844],[430,900]]) {
       await checkRoom(browser,width,height);
