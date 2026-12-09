@@ -10,8 +10,10 @@ import {
 } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
 import RainWindowCanvas from './RainWindowCanvas';
+import TeaSnackPanel from './TeaSnackPanel';
+import FallingStarsPanel from './FallingStarsPanel';
 
-type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'airplane' | 'rain' | 'keepsakes';
+type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'airplane' | 'rain' | 'keepsakes' | 'tea' | 'falling-stars';
 type Side = 'chair' | 'cupboard';
 type Save = {
   puzzle: PuzzleBoxState; hunt: HuntState; score: RpsScore;
@@ -28,6 +30,8 @@ const games: readonly { id: Game; title: string; subtitle: string }[] = [
   { id: 'airplane', title: 'Paper airplanes', subtitle: 'Fold, aim and throw.' },
   { id: 'rain', title: 'Rainy window', subtitle: 'Draw in the condensation with your finger.' },
   { id: 'keepsakes', title: 'Room keepsake album', subtitle: 'Little trophies from your time with X.' },
+  { id: 'tea', title: 'Tea and snacks with X', subtitle: 'Take a small break together.' },
+  { id: 'falling-stars', title: 'Catch falling stars', subtitle: 'A quick reflex game under a starry sky.' },
 ];
 const hands: readonly Hand[] = ['rock', 'paper', 'scissors'];
 const spots: Record<Side, readonly HuntSpot[]> = {
@@ -137,6 +141,8 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
     return book;
   }, [data, progress.complete]);
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
+  if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
+  if (game === 'falling-stars') return <FallingStarsPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   return <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Activities with X">
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>
