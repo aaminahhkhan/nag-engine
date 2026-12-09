@@ -68,6 +68,7 @@ export * from './game/roomScavengerHunt';
 export * from './game/futureLetters';
 export * from './game/keepsakeAlbum';
 export * from './game/rainWindowDrawing';
+export * from './game/roomWindowGlass';
 
 export * from './game/puzzleBox';
 

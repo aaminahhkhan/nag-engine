@@ -15,7 +15,8 @@ import { useRoomSurprise } from '../lib/useRoomSurprise';
 import { usePaperStarJar } from '../lib/usePaperStarJar';
 import { useStudyLamp } from '../lib/useStudyLamp';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
-import { FutureLettersPanel, KeepsakeAlbumPanel, RainWindowPanel } from './RoomMemoryPanels';
+import { FutureLettersPanel, KeepsakeAlbumPanel } from './RoomMemoryPanels';
+import RoomRainGlass, { RoomSavedWindowMarks } from './RoomRainGlass';
 import RoomLivingPanel from './RoomLivingPanel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 import { RoomHandGame, RoomWindowStars } from './RoomWorldGames';
@@ -71,7 +72,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [detail, setDetail] = useState<Detail>(null);
   const game = detail === 'airplane' || detail === 'rps' || detail === 'puzzle' ? detail : null;
   const playingPlane=game==='airplane';
-  const inWorld=!!game||detail==='stars'||detail==='tea';
+  const inWorld=!!game||detail==='stars'||detail==='tea'||detail==='window';
   const panelKind = game ?? (detail === 'desk' || detail === 'decor' || detail === 'window' || detail === 'play' || detail==='stars' || detail==='tea' ? detail : null);
   const panelTitle = game === 'airplane' ? 'Paper airplane' : game === 'rps' ? 'Rock, paper, scissors'
     : game === 'puzzle' ? 'Puzzle box' : detail === 'play' ? 'Play with X' : detail === 'desk' ? 'On the desk' : detail === 'window' ? 'Window nook' : 'Make it yours';
@@ -389,6 +390,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!panelKind} importantForAccessibility={panelKind ? 'no-hide-descendants' : 'auto'}
       aria-hidden={!!panelKind}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
+    {detail!=='window' && (!living.ready || living.state.curtainsOpen) && <RoomSavedWindowMarks journal={roomMemory}/>}
     {living.ready && <RoomAtmosphereOverlay state={living.state} localDay={noteDay} side="chair"/>}
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
@@ -540,10 +542,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <Text style={styles.subtitle}>{panelTitle}</Text>
           {control('Close',dismissPanel)}
         </View>
-        {detail==='window' && <ScrollView style={{maxHeight:panelContentHeight}} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          {!!clueReply && <Text accessibilityLiveRegion="polite" style={styles.dialogue}>{clueReply}</Text>}
-          <RainWindowPanel journal={roomMemory}/>
-        </ScrollView>}
         {detail==='play' && <View style={styles.deskContent}>
           <Text style={styles.dialogue}>“Got a minute? Pick something.”</Text>
           <View style={styles.gameLinks}>
@@ -591,6 +589,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </ScrollView>}
       </View>}
     </View></>}
+    {open && detail==='window' && <RoomRainGlass journal={roomMemory} roomSize={roomSize} clue={clueReply}
+      reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
     {open && game==='puzzle' && <RoomPuzzleBox store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
     {open && detail==='tea' && <RoomTea key={noteKey.split('/')[0]} ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
     {open && game==='rps' && <RoomHandGame store={games} reduceMotion={reduceMotion} panelRef={panelRef}

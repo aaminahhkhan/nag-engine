@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
-import { PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
-import { addKeepsake, canOpenFutureLetter, formatProjectDate, keepsakeProgress, type Keepsake, type RainPoint } from '@foundation/core';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { addKeepsake, canOpenFutureLetter, formatProjectDate, keepsakeProgress, type Keepsake } from '@foundation/core';
 import type { RoomMemories } from '../lib/useRoomMemories';
 import { worldPalette as color } from '../theme/worldPalette';
 
@@ -64,72 +64,6 @@ export function FutureLettersPanel({journal,today}: {journal:RoomMemories;today:
   </View>;
 }
 
-const pattern:RainPoint[]=[{x:.5,y:.27},{x:.55,y:.45},{x:.73,y:.45},{x:.59,y:.55},{x:.65,y:.74},
-  {x:.5,y:.62},{x:.35,y:.74},{x:.41,y:.55},{x:.27,y:.45},{x:.45,y:.45},{x:.5,y:.27}];
-const rain=[[13,19],[29,41],[71,26],[81,53],[35,73],[61,67],[49,10],[19,59],[56,51],[86,17]];
-const maxPoints=56;
-const glassWeb = Platform.OS==='web' ? {touchAction:'none'} as ViewStyle : undefined;
-
-export function RainWindowPanel({journal}: {journal:RoomMemories}) {
-  const [size,setSize]=useState({width:1,height:1});
-  const [current,setCurrent]=useState<RainPoint[]>([]);
-  const [clear,setClear]=useState(false);
-  const points=useRef<RainPoint[]>([]);
-  const origin=useRef({x:0,y:0});
-  const latest=useRef({size,journal});latest.current={size,journal};
-  const responder=useRef(PanResponder.create({
-    onStartShouldSetPanResponder:()=>latest.current.journal.ready,
-    onMoveShouldSetPanResponder:()=>latest.current.journal.ready,
-    onPanResponderGrant:event=>{
-      origin.current={x:event.nativeEvent.locationX,y:event.nativeEvent.locationY};
-      const {width,height}=latest.current.size;
-      points.current=[{x:origin.current.x/width,y:origin.current.y/height}];
-      setCurrent(points.current);
-    },
-    onPanResponderMove:(_,g)=>{
-      const {width,height}=latest.current.size;
-      const point={x:Math.max(0,Math.min(1,(origin.current.x+g.dx)/width)),y:Math.max(0,Math.min(1,(origin.current.y+g.dy)/height))};
-      const last=points.current.at(-1);
-      if(last&&Math.hypot(point.x-last.x,point.y-last.y)<.015)return;
-      const sample=points.current.length>=maxPoints ? points.current.filter((_,index)=>index%2===0) : points.current;
-      points.current=[...sample,point];setCurrent(points.current);
-    },
-    onPanResponderRelease:()=>{
-      if(points.current.length>1)latest.current.journal.draw(points.current);
-      points.current=[];setCurrent([]);
-    },
-    onPanResponderTerminationRequest:()=>false,
-    onPanResponderTerminate:()=>{points.current=[];setCurrent([]);},
-  })).current;
-  const strokes=journal.data?.drawing.strokes??[];
-  function line(a:RainPoint,b:RainPoint,key:string) {
-    const x=(a.x+b.x)*size.width/2,y=(a.y+b.y)*size.height/2;
-    const dx=(b.x-a.x)*size.width,dy=(b.y-a.y)*size.height;
-    const width=Math.hypot(dx,dy)+1;
-    return <View key={key} style={[styles.stroke,{width,left:x-width/2,top:y-1.5,transform:[{rotate:Math.atan2(dy,dx)+'rad'}]}]}/>;
-  }
-  return <View style={styles.stack}>
-    <Text accessibilityRole="header" style={styles.title}>Rain on the glass</Text>
-    <Text style={styles.copy}>Draw with a finger or mouse. Your sketch stays on this device.</Text>
-    <View testID="rain-glass" style={[styles.glass,glassWeb]} onLayout={({nativeEvent:{layout:{width,height}}})=>setSize({width,height})} {...responder.panHandlers}>
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {rain.map(([x,y])=><View key={x} style={[styles.drop,{left:`${x}%`,top:`${y}%`}]}/>)}
-        {[...strokes.map(stroke=>stroke.points),current].map((row,i)=>row.slice(1).map((p,j)=>line(row[j],p,`${i}-${j}`)))}
-      </View>
-    </View>
-    <Text style={styles.notice} accessibilityLiveRegion="polite">{strokes.length} {strokes.length===1?'stroke':'strokes'} on the glass</Text>
-    <View style={styles.actions}>
-      <Action label="Trace a star" disabled={!journal.ready} onPress={()=>journal.draw(pattern)}/>
-      <Action label="Undo stroke" disabled={!strokes.length} onPress={()=>{setClear(false);journal.undo();}}/>
-      {clear ? <>
-        <Action label="Confirm wipe" onPress={()=>{journal.wipe();setClear(false);}}/>
-        <Action label="Keep sketch" onPress={()=>setClear(false)}/>
-      </> : <Action label="Wipe glass" disabled={!strokes.length} onPress={()=>setClear(true)}/>}
-    </View>
-    <Status journal={journal}/>
-  </View>;
-}
-
 const tags:Record<Keepsake['kind'],string>={
   'paper-star':'Paper star','letter':'Letter','gift':'Gift','discovery':'Room discovery','milestone':'Milestone',
 };
@@ -161,7 +95,4 @@ const styles=StyleSheet.create({
   action:{alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:9,minHeight:44,borderWidth:1,borderColor:'#927b62',backgroundColor:'#293742',borderRadius:6},
   actionText:{color:color.cream,fontWeight:'700',fontSize:13},
   disabled:{opacity:.55},
-  glass:{height:160,borderWidth:6,borderColor:'#7d5a3d',borderRadius:6,backgroundColor:'#273e56',overflow:'hidden'},
-  drop:{width:2,height:12,backgroundColor:'#7b9aad',opacity:.65,position:'absolute',transform:[{rotate:'12deg'}]},
-  stroke:{height:3,borderRadius:2,backgroundColor:'#d2f1f6',position:'absolute'},
 });
