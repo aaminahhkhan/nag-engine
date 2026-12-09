@@ -6,6 +6,7 @@ import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
+import RoomActivities from './RoomActivities';
 import { roomPoseLayout } from './roomPoseLayout';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -64,6 +65,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [sideEye, setSideEye] = useState(false);
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
+  const [activitiesOpen,setActivitiesOpen] = useState(false);
   const {shown, enqueue, clear} = useRoomSpeech();
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
@@ -176,7 +178,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
-  const connectedPreview = previewControl && process.env.EXPO_PUBLIC_LIFEQUEST_CONNECTED_ROOM === '1';
+  // Both halves of X's room are part of the real Expo experience, not preview-only.
+  const connectedRoom = true;
   function replayMic() {
     setAside('');
     clear();
@@ -301,7 +304,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </Pressable>;
   }
 
-  const canCross = connectedPreview && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying;
+  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying;
   function goAcross() {
     if(!canCross)return;
     surprise.stop();clear();setSideEye(false);setCrossFrom(spot);
@@ -311,8 +314,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     onMoveShouldSetPanResponder:(_,g)=>g.dx<-32 && -g.dx>Math.abs(g.dy)*1.6,
     onPanResponderRelease:(_,g)=>{if(g.dx<-55)crossRef.current();},
   })).current;
-  if(connectedPreview && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
-    <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion} onBack={()=>{setSpot('chair');setCrossFrom(null);}}/>
+  if(connectedRoom && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
+    <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion}
+      onBack={()=>{setActivitiesOpen(false);setSpot('chair');setCrossFrom(null);}}
+      onPlay={()=>setActivitiesOpen(true)} />
+    {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
+      onClose={()=>setActivitiesOpen(false)}
+      onChangeSide={()=>{setActivitiesOpen(false);setSpot('chair');setCrossFrom(null);}} />}
   </View>;
 
   return <View style={styles.root} {...(canCross ? swipeAcross.panHandlers : {})}>
@@ -427,6 +435,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <Text style={styles.hotspotText}>Replay mic moment</Text>
         </Pressable>}
         {canCross && control('Cupboard side ›',goAcross)}
+        {control('Play with X',()=>setActivitiesOpen(true))}
         {control('Chat with X',onChat)}
       </View>}
       {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
@@ -458,6 +467,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </ScrollView>}
       </View>}
     </View></>}
+    {open && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
+      onClose={()=>setActivitiesOpen(false)}
+      onChangeSide={()=>{setActivitiesOpen(false);goAcross();}} />}
     {closeUp && <View style={styles.zoomStage}>
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
