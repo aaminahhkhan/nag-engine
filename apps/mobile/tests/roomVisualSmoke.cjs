@@ -63,6 +63,9 @@ async function checkRoom(browser,width,height){
     // Give the serving motion time to settle: an immediate capture can show
     // an empty desk before the cups have visibly arrived.
     await page.waitForTimeout(850);
+    const teaBounds = await page.getByRole('img', {name:'Two cups of tea resting on the room furniture'}).boundingBox();
+    assert(teaBounds && teaBounds.x < width * .12 && teaBounds.y >= height * .46 && teaBounds.y < height * .62,
+      prefix + ' tea tray must rest on the desk, not hover by the window');
     await page.screenshot({path:path.join(output,prefix+'-tea-on-desk.png')});
     await page.getByRole('button',{name:'Sit beside X'}).click();
     await page.getByText('X takes the other serving.').waitFor({state:'visible'});
