@@ -2,16 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  ROOM_HUNT_CLUES, PUZZLE_BOX_HINTS, airplaneFrame, huntProgress,
+  ROOM_HUNT_CLUES, PUZZLE_BOX_HINTS, addKeepsake, keepsakeProgress, airplaneFrame, huntProgress,
   initialHunt, initialPuzzleBox, inspectHuntSpot, playRps, rotatePuzzleDial,
   tallyRps, tryOpenPuzzleBox,
   type AirplaneFlight, type Hand, type HuntSpot, type HuntState,
-  type PuzzleBoxState, type RpsRound, type RpsScore,
+  type PuzzleBoxState, type RpsRound, type RpsScore, type KeepsakeAlbum,
 } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
 import RainWindowCanvas from './RainWindowCanvas';
 
-type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'airplane' | 'rain';
+type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'airplane' | 'rain' | 'keepsakes';
 type Side = 'chair' | 'cupboard';
 type Save = {
   puzzle: PuzzleBoxState; hunt: HuntState; score: RpsScore;
@@ -27,6 +27,7 @@ const games: readonly { id: Game; title: string; subtitle: string }[] = [
   { id: 'hunt', title: 'Scavenger hunt', subtitle: 'Find secrets on both room sides.' },
   { id: 'airplane', title: 'Paper airplanes', subtitle: 'Fold, aim and throw.' },
   { id: 'rain', title: 'Rainy window', subtitle: 'Draw in the condensation with your finger.' },
+  { id: 'keepsakes', title: 'Room keepsake album', subtitle: 'Little trophies from your time with X.' },
 ];
 const hands: readonly Hand[] = ['rock', 'paper', 'scissors'];
 const spots: Record<Side, readonly HuntSpot[]> = {
@@ -115,6 +116,26 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
     </Pressable>;
   }
   const progress = huntProgress(data.hunt);
+  const album = useMemo(() => {
+    let book: KeepsakeAlbum = { items: [] };
+    if (data.score.wins > 0) book = addKeepsake(book, {
+      id: 'first-win', kind: 'milestone', title: 'First victory',
+      note: 'X: “I let you win. Obviously.”', earnedAt: 0,
+    });
+    if (data.puzzle.opened) book = addKeepsake(book, {
+      id: 'brass-star', kind: 'discovery', title: 'The brass star',
+      note: 'Found inside X’s three-dial puzzle box.', earnedAt: 0,
+    });
+    if (progress.complete) book = addKeepsake(book, {
+      id: 'room-explorer', kind: 'discovery', title: 'Room explorer',
+      note: 'Five small secrets, all found.', earnedAt: 0,
+    });
+    if (data.airplaneBest >= 60) book = addKeepsake(book, {
+      id: 'paper-plane', kind: 'paper-star', title: 'Paper pilot',
+      note: 'A pretty decent landing. X almost looked impressed.', earnedAt: 0,
+    });
+    return book;
+  }, [data, progress.complete]);
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   return <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Activities with X">
     <View style={styles.header}>
@@ -172,6 +193,14 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
             ? 'You discovered every secret!' : 'X: “Look closely. There are no ordinary corners.”')}</Text>
           <Text style={styles.subtle}>{ROOM_HUNT_CLUES.filter(c => data.hunt.found.includes(c.id))
             .map(c => c.id.replace(/-/g, ' ')).join(' · ')}</Text>
+        </>}
+        {game === 'keepsakes' && <>
+          <Text style={styles.score}>{keepsakeProgress(album).total} / 4 keepsakes found</Text>
+          <Text style={styles.text}>These are optional room-game memories. They appear automatically when you reach each milestone.</Text>
+          {album.items.map(item => <View key={item.id} style={styles.card}>
+            <Text style={styles.heading}>{item.title}</Text><Text style={styles.subtle}>{item.note}</Text>
+          </View>)}
+          {album.items.length === 0 && <Text style={styles.subtle}>Play with X to discover your first keepsake.</Text>}
         </>}
         {game === 'airplane' && <>
           <Text style={styles.text}>Pick a throwing strength and angle. X will judge the landing.</Text>
