@@ -3,7 +3,7 @@ import { Platform, View } from 'react-native';
 
 const tabbable = 'button, [href], input, select, textarea, [tabindex]';
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'airplane' | 'rps' | 'window' | null, dismiss: () => void) {
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'airplane' | 'rps' | 'window' | 'puzzle' | 'play' | null, dismiss: () => void) {
   const panel = useRef<ComponentRef<typeof View>>(null);
 
   useEffect(() => {

@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { airplaneFrame, playRps, tallyRps, type AirplaneFlight, type Hand, type RpsRound, type RpsScore } from '@foundation/core';
+import { airplaneFrame, PUZZLE_BOX_HINTS, type AirplaneFlight, type Hand, type RpsRound } from '@foundation/core';
 import { worldPalette as color } from '../theme/worldPalette';
 
-export type RoomGame = 'airplane' | 'rps';
+import type { RoomGameStore } from '../lib/useRoomGames';
+
+export type RoomGame = 'airplane' | 'rps' | 'puzzle';
 const hands = ['rock', 'paper', 'scissors'] as const;
 const powerModes = [
   { name: 'Soft', value: 0.38 },
@@ -25,13 +27,13 @@ function Pick({ label, onPress, selected, disabled }: {
   </Pressable>;
 }
 
-function Plane({ reduceMotion }: { reduceMotion: boolean }) {
+function Plane({ reduceMotion, store }: { reduceMotion: boolean; store:RoomGameStore }) {
   const [aim, setAim] = useState<number>(aimModes[1].value);
   const [power, setPower] = useState<number>(powerModes[1].value);
   const [breeze, setBreeze] = useState(0);
   const [attempt, setAttempt] = useState<{ angleDeg: number; power: number; wind: number } | null>(null);
   const [frame, setFrame] = useState<AirplaneFlight | null>(null);
-  const [best, setBest] = useState(0);
+  const duty=useRef(store.recordFlight);duty.current=store.recordFlight;
   const inFlight = !!attempt && !frame?.finished;
   useEffect(() => {
     if (!attempt) return;
@@ -42,7 +44,7 @@ function Plane({ reduceMotion }: { reduceMotion: boolean }) {
       const next = airplaneFrame({ ...attempt, elapsedMs: now - began });
       setFrame(next);
       if (next.finished) {
-        setBest(previous => Math.max(previous, next.score));
+        duty.current(next.score);
       } else if (!reduceMotion) {
         request = requestAnimationFrame(render);
       } else {
@@ -71,8 +73,8 @@ function Plane({ reduceMotion }: { reduceMotion: boolean }) {
       }]}>➤</Text>
     </View>
     <Text accessibilityLiveRegion="polite" style={styles.result}>
-      {frame?.finished ? (frame.score >= 95 ? 'Right by the basket! ' : 'It’s down. ') + `Score ${frame.score} · Best ${best}`
-        : inFlight ? 'In the air…' : breeze === 0 ? 'The air is still.' : breeze < 0 ? 'Breeze blows left.' : 'Breeze blows right.'}
+      {frame?.finished ? (frame.score >= 95 ? 'Right by the basket! ' : 'It’s down. ') + `Score ${frame.score} · Best ${store.data?.airplaneBest??0}`
+        : inFlight ? 'In the air…' : store.data?.airplaneBest ? `Best ${store.data.airplaneBest} / 100 on this device.` : breeze === 0 ? 'The air is still.' : breeze < 0 ? 'Breeze blows left.' : 'Breeze blows right.'}
     </Text>
     <View style={styles.options}>
       {aimModes.map(item => <Pick key={item.name} label={item.name + ' aim'} selected={aim === item.value} disabled={inFlight}
@@ -89,18 +91,10 @@ function Plane({ reduceMotion }: { reduceMotion: boolean }) {
   </View>;
 }
 
-function Hands() {
-  const [seed] = useState(() => Math.floor(Math.random() * 0x7fffffff));
-  const [game, setGame] = useState<{ index: number; round: RpsRound | null; score: RpsScore }>({
-    index: 0, round: null, score: { wins: 0, losses: 0, draws: 0 },
-  });
-  function play(hand: Hand) {
-    setGame(previous => {
-      const round = playRps(hand, previous.index, seed);
-      return { index: previous.index + 1, round, score: tallyRps(previous.score, round) };
-    });
-  }
-  const {round, score} = game;
+function Hands({store}: {store:RoomGameStore}) {
+  const [round,setRound]=useState<RpsRound|null>(null);
+  const score=store.data?.score??{wins:0,losses:0,draws:0};
+  const play=(hand:Hand)=>setRound(store.play(hand));
   return <View style={styles.game}>
     <Text style={styles.copy}>“One round while the tea cools?”</Text>
     <View style={styles.options}>
@@ -116,12 +110,56 @@ function Hands() {
   </View>;
 }
 
-export default function RoomGames({game, reduceMotion}: { game: RoomGame; reduceMotion: boolean }) {
-  return game === 'rps' ? <Hands/> : <Plane reduceMotion={reduceMotion}/>;
+const symbols = [
+  ['●','◔','◐','◕'], ['○','◔','◑','●'], ['·','✧','✦','✶'],
+] as const;
+function Puzzle({store}: {store:RoomGameStore}) {
+  const [hint,setHint]=useState<number|null>(null);
+  const puzzle=store.data?.puzzle;
+  if(!puzzle)return null;
+  return <View style={styles.game}>
+    <Text style={styles.copy}>“The marks on the lid are clues. Three dials, one little latch.”</Text>
+    <View style={styles.puzzleBox}>
+      <View style={styles.puzzleLid}/>
+      {puzzle.opened ? <View style={styles.puzzleInside}>
+        <Text style={styles.brass} accessible={false}>✶</Text>
+        <Text style={styles.result}>The brass star</Text>
+      </View> : <View style={styles.dials}>
+        {puzzle.dials.map((dial,index)=><Pressable key={index} accessibilityRole="button"
+          accessibilityLabel={`Dial ${index+1}, position ${dial}`} onPress={()=>store.rotate(index as 0|1|2)}
+          style={styles.dial}><Text style={styles.brass}>{symbols[index][dial]}</Text>
+          <Text style={styles.dialNumber}>{dial}</Text></Pressable>)}
+      </View>}
+    </View>
+    {puzzle.opened ? <Text accessibilityLiveRegion="polite" style={styles.result}>The latch opened. The brass star is in your keepsake album.</Text> : <>
+      <Text style={styles.copy} accessibilityLiveRegion="polite">{puzzle.attempts?'Not quite. The dials stay where you left them.':'Turn a dial to change its symbol.'}</Text>
+      <View style={styles.options}>
+        <Pick label="Try opening" onPress={store.open}/>
+        <Pick label="Read a clue" onPress={()=>setHint(value=>value===null?0:(value+1)%3)}/>
+      </View>
+      {hint!==null && <Text style={styles.result}>Dial {hint+1}: {PUZZLE_BOX_HINTS[hint]}</Text>}
+    </>}
+  </View>;
+}
+export default function RoomGames({game, reduceMotion, store}: { game: RoomGame; reduceMotion: boolean; store:RoomGameStore }) {
+  if(!store.ready)return <Text style={styles.copy}>{store.error||'Opening your games…'}</Text>;
+  return <View style={styles.game}>
+    {game==='rps' ? <Hands store={store}/> : game==='puzzle' ? <Puzzle store={store}/> : <Plane reduceMotion={reduceMotion} store={store}/>}
+    {!!store.error && <Text style={styles.result} accessibilityLiveRegion="polite">{store.error}</Text>}
+  </View>;
 }
 
 const styles = StyleSheet.create({
   game: { gap: 7 },
+  puzzleBox:{minHeight:120,backgroundColor:'#633b25',borderColor:'#34221c',borderWidth:3,borderBottomWidth:9,
+    overflow:'hidden',borderRadius:7,padding:9},
+  puzzleLid:{height:10,backgroundColor:'#a06f42',borderBottomColor:'#dba16e',borderBottomWidth:3},
+  dials:{flexDirection:'row',justifyContent:'space-evenly',alignItems:'center',gap:8,paddingTop:12},
+  dial:{width:56,height:62,alignItems:'center',justifyContent:'center',borderRadius:25,backgroundColor:'#37281f',
+    borderWidth:3,borderColor:'#ad8151'},
+  brass:{fontSize:25,color:'#ffdda0',fontWeight:'700'},
+  dialNumber:{fontSize:12,color:'#e9c987'},
+  puzzleInside:{alignItems:'center',paddingTop:8,gap:4,backgroundColor:'#36261e'},
   copy: { color: color.paper, fontSize: 14, lineHeight: 20 },
   result: { color: color.amber, fontSize: 14, lineHeight: 20, fontWeight: '700' },
   resultBox: { gap: 4, padding: 9, borderColor: '#56696f', borderWidth: 1, borderRadius: 6 },

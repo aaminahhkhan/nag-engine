@@ -15,6 +15,7 @@ import { usePaperStarJar } from '../lib/usePaperStarJar';
 import { useStudyLamp } from '../lib/useStudyLamp';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import { FutureLettersPanel, KeepsakeAlbumPanel, RainWindowPanel } from './RoomMemoryPanels';
+import { useRoomGames } from '../lib/useRoomGames';
 import { useRoomMemories } from '../lib/useRoomMemories';
 import { useRoomHunt } from '../lib/useRoomHunt';
 import { useRoomSpeech } from '../lib/useRoomSpeech';
@@ -22,7 +23,7 @@ import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
 import { worldPalette } from '../theme/worldPalette';
 
-type Detail = RoomGame | 'desk' | 'shelf' | 'decor' | 'drawer' | 'window' | null;
+type Detail = RoomGame | 'play' | 'desk' | 'shelf' | 'decor' | 'drawer' | 'window' | null;
 const paperAirplaneUnlock = ROOM_UNLOCK_EXAMPLES.find(feature => feature.id === 'paper-airplane');
 type RestingSpot = 'chair' | 'rug';
 
@@ -63,10 +64,10 @@ const decorations = {
 
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
-  const game = detail === 'airplane' || detail === 'rps' ? detail : null;
-  const panelKind = game ?? (detail === 'desk' || detail === 'decor' || detail === 'window' ? detail : null);
+  const game = detail === 'airplane' || detail === 'rps' || detail === 'puzzle' ? detail : null;
+  const panelKind = game ?? (detail === 'desk' || detail === 'decor' || detail === 'window' || detail === 'play' ? detail : null);
   const panelTitle = game === 'airplane' ? 'Paper airplane' : game === 'rps' ? 'Rock, paper, scissors'
-    : detail === 'desk' ? 'On the desk' : detail === 'window' ? 'Window nook' : 'Make it yours';
+    : game === 'puzzle' ? 'Puzzle box' : detail === 'play' ? 'Play with X' : detail === 'desk' ? 'On the desk' : detail === 'window' ? 'Window nook' : 'Make it yours';
   const planeAvailable = !!state && !!paperAirplaneUnlock && unlockRoomFeature(paperAirplaneUnlock, {
     level: state.level, trust: trust ?? 0, discoveries: new Set(),
   }).available;
@@ -190,7 +191,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
-  const connectedPreview = previewControl && process.env.EXPO_PUBLIC_LIFEQUEST_CONNECTED_ROOM === '1';
+  const connectedPreview = process.env.EXPO_PUBLIC_LIFEQUEST_CONNECTED_ROOM === '1';
+  const games = useRoomGames(noteKey.split('/')[0],open);
   const roomMemory = useRoomMemories(noteKey.split('/')[0],open);
   const hunt = useRoomHunt(noteKey.split('/')[0],connectedPreview && open);
   const [clueReply,setClueReply] = useState('');
@@ -316,6 +318,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   };
   const asTime=(date:string)=>Date.parse(date+'T00:00:00Z')||0;
   const album:Keepsake[]=[
+    ...(games.data?.puzzle.opened?[{id:'brass-star',kind:'discovery' as const,title:'The brass star',
+      note:'Found inside X’s three-dial puzzle box.',earnedAt:0}]:[]),
+    ...(games.data?.score.wins?[{id:'first-win',kind:'milestone' as const,title:'First victory',
+      note:'“I let you win. Obviously.” — X',earnedAt:0}]:[]),
+    ...((games.data?.airplaneBest??0)>=60?[{id:'paper-pilot',kind:'milestone' as const,title:'Paper pilot',
+      note:'A good landing. X almost looked impressed.',earnedAt:0}]:[]),
     ...keepsakes.map(item=>({id:'achievement:'+item.id,kind:'milestone' as const,title:item.name,note:keepsakeLine[item.id],earnedAt:0})),
     ...jar.memory.kept.map((id,index)=>({id:'star:'+id,kind:'paper-star' as const,title:`Paper star ${index+1}`,note:'X folded it. You kept it.',earnedAt:0})),
     ...notebook.pages.flatMap(entry=>{const page=roomNotePages.find(item=>item.id===entry.id);return entry.read&&page
@@ -515,8 +523,19 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <RainWindowPanel journal={roomMemory}/>
         </ScrollView>}
         {game && <ScrollView style={{maxHeight:panelContentHeight}} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <RoomGames game={game} reduceMotion={reduceMotion} />
+          <RoomGames game={game} reduceMotion={reduceMotion} store={games} />
+          {control('Back to games',()=>openDetail('play'))}
         </ScrollView>}
+        {detail==='play' && <View style={styles.deskContent}>
+          <Text style={styles.dialogue}>“Got a minute? Pick something.”</Text>
+          <View style={styles.gameLinks}>
+            {control('Puzzle box',()=>openDetail('puzzle'))}
+            {control('Rock, paper, scissors',()=>openDetail('rps'))}
+            {planeAvailable ? control('Paper airplane',()=>openDetail('airplane'))
+              : <Text style={styles.dialogue}>Paper airplane opens at level 2.</Text>}
+          </View>
+          {control('Back to desk',()=>openDetail('desk'))}
+        </View>}
         {detail==='desk' && <ScrollView style={{maxHeight:Math.min(panelContentHeight,310)}} showsVerticalScrollIndicator={false} contentContainerStyle={styles.deskContent}>
           <DeskStudy focus={focus} onReturnToRoom={()=>setDetail(null)} />
           {connectedPreview && hunt.ready && !focusPresent && !sulking && <View style={styles.huntCard}>
@@ -533,12 +552,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             {!!clueReply && <Text accessibilityLiveRegion="polite" style={styles.dialogue}>{clueReply}</Text>}
           </View>}
           {!!hunt.error && <Text accessibilityLiveRegion="polite" style={styles.dialogue}>{hunt.error}</Text>}
-          {!focusPresent && !sulking && <View style={styles.gameLinks}>
-            {planeAvailable
-              ? control('Paper airplane', () => openDetail('airplane'))
-              : <Text style={styles.dialogue}>Paper airplane opens at level 2.</Text>}
-            {control('Rock, paper, scissors', () => openDetail('rps'))}
-          </View>}
+          {!focusPresent && !sulking && control('Play with X',()=>openDetail('play'))}
           {previewControl && !focusPresent && !sulking && control(jarSupported && !ownsJar ? 'Preview the jar story' : 'Replay paper star',()=>{
             setDetail(null); setAside(''); clear(); setSideEye(false); surprise.start('star');
           })}

@@ -70,12 +70,7 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
 
   useEffect(()=>{
     if(!size.width||!size.height)return;
-    if(scene==='beside'){
-      if (reduceMotion) return;
-      const timer=setTimeout(()=>setScene('leaving'),18_000);
-      return ()=>clearTimeout(timer);
-    }
-    if(scene==='empty')return;
+    if(scene==='beside'||scene==='empty')return;
     let alive=true;
     const go = () => {
       if(!alive)return;
@@ -94,6 +89,12 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
     move.start(({finished})=>{if(finished)go();});
     return ()=>{alive=false;move.stop();if(plantFeet!==null)clearTimeout(plantFeet);};
   },[scene,reduceMotion,progress,size.width,size.height]);
+
+  useEffect(()=>{
+    if(scene!=='beside'||reduceMotion||open)return;
+    const timer=setTimeout(()=>setScene('leaving'),18_000);
+    return ()=>clearTimeout(timer);
+  },[scene,reduceMotion,open]);
 
   useEffect(()=>{
     if(!legSwing)return;
