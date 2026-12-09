@@ -58,3 +58,5 @@ export * from './game/roomUnlocks';
 export * from './game/paperAirplane';
 
 export * from './game/rockPaperScissors';
+
+export * from './game/futureLetters';
