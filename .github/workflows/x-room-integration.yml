@@ -49,9 +49,9 @@ jobs:
         run: |
           mkdir -p /tmp/lifequest-browser-qa
           npm install --prefix /tmp/lifequest-browser-qa --no-save --no-package-lock playwright
-          if ! command -v google-chrome >/dev/null; then
-            /tmp/lifequest-browser-qa/node_modules/.bin/playwright install chrome
-          fi
+          # Install Playwright's own browser and Linux dependencies so QA does
+          # not depend on a preinstalled system Chrome version.
+          /tmp/lifequest-browser-qa/node_modules/.bin/playwright install --with-deps chromium
       - name: Open X Room and test interactions at real phone viewports
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/lifequest-web >/tmp/lifequest-server.log 2>&1 &
