@@ -7,6 +7,7 @@ import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
 import RoomActivities from './RoomActivities';
+import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
@@ -72,6 +73,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [activitiesOpen,setActivitiesOpen] = useState(false);
   const [lettersOpen,setLettersOpen] = useState(false);
   const [livingOpen,setLivingOpen] = useState(false);
+  const [planeActive,setPlaneActive] = useState(false);
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
   const {shown, enqueue, clear} = useRoomSpeech();
   const closing = useRef(false);
@@ -212,11 +214,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return () => mist.stop();
   }, [open, rain, reduceMotion]);
   useEffect(() => {
-    if (!open || sulking || leaving || detail || shown || hasNote || aside || momentPlaying || focusPresent) return;
+    if (!open || sulking || leaving || detail || shown || hasNote || aside || momentPlaying || focusPresent || planeActive) return;
     // X moves on his own during a quiet visit, never while someone is tapping.
     const timer = setTimeout(() => setSpot(before => before === 'chair' ? 'rug' : 'chair'), spot === 'chair' ? 38_000 : 29_000);
     return () => clearTimeout(timer);
-  }, [open, sulking, leaving, detail, shown, spot, hasNote, aside, momentPlaying, focusPresent]);
+  }, [open, sulking, leaving, detail, shown, spot, hasNote, aside, momentPlaying, focusPresent, planeActive]);
   useEffect(() => {
     if (!sideEye) return;
     const timer = setTimeout(() => setSideEye(false), 1650);
@@ -311,7 +313,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </Pressable>;
   }
 
-  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen;
+  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen && !planeActive;
   function goAcross() {
     if(!canCross)return;
     surprise.stop();clear();setSideEye(false);setCrossFrom(spot);
@@ -372,6 +374,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
       {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:'48%',width:'36%',height:'10%'},()=>openDetail('desk'))}
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
+      {!leaving && !hasNote && !momentPlaying && !planeActive && !focusPresent && !detail &&
+        <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
+          onPress={()=>{setPlaneActive(true);setSpot('chair');}}
+          style={styles.planePaperHotspot}>
+          <View style={styles.deskPaperSprite}/>
+          <Text style={styles.planePaperLabel}>Fold paper</Text>
+        </Pressable>}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
@@ -399,6 +408,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
       </Pressable>}
+      {planeActive && <InRoomPaperAirplane reduceMotion={reduceMotion} onClose={()=>setPlaneActive(false)}/>}
       {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
         accessibilityRole="button" accessibilityLabel="Pick up the folded note" onPress={() => handleNote('take')}
         style={({pressed}) => [styles.noteHotspot, pressed && styles.hotspotPressed]}>
@@ -444,7 +454,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {control('Chat with X',onChat)}
       </View>}
       {open && sulking && !detail && !error && <Text accessibilityLiveRegion="polite" style={styles.quiet}>X wants a moment.</Text>}
-      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.footerScroller} contentContainerStyle={styles.footer}>
+      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && !planeActive && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.footerScroller} contentContainerStyle={styles.footer}>
         <Pressable accessibilityRole="button" testID="room-decor-opener" style={styles.footerAction} onPress={() => openDetail('decor')}><Text style={styles.hotspotText}>Decorate</Text></Pressable>
         {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
           <Text style={styles.hotspotText}>Replay mic moment</Text>
@@ -613,6 +623,12 @@ const styles=StyleSheet.create({
   // The corner sprite has transparent margins. Match its visible head width
   // to the chair frame, then align the bottom of his boots to the floorboard.
   sulkX:{position:'absolute',zIndex:2,...roomPoseLayout.corner},
+  planePaperHotspot:{position:'absolute',zIndex:5,left:'24%',top:'51%',minWidth:60,minHeight:44,
+    alignItems:'center',justifyContent:'center',gap:2},
+  deskPaperSprite:{width:23,height:15,backgroundColor:'#f4e3c2',borderColor:'#978365',
+    borderWidth:2,transform:[{rotate:'-13deg'}]},
+  planePaperLabel:{backgroundColor:'#2d2725db',color:'#f1deb7',fontSize:11,
+    fontWeight:'800',paddingHorizontal:4,paddingVertical:2,borderRadius:3},
   deskBookmark:{position:'absolute',zIndex:2,left:'21%',top:'53%',width:15,height:15,
     backgroundColor:'#d2a974',borderWidth:1,borderColor:'#624631',transform:[{rotate:'-14deg'}]},
   bookmarkRibbon:{position:'absolute',top:0,bottom:-4,width:4,left:5,backgroundColor:'#9e4a40'},
