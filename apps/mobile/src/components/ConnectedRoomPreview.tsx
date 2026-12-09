@@ -109,7 +109,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     </Animated.View>;
   };
   return <View style={styles.root} onLayout={e=>setSize(e.nativeEvent.layout)} {...swipe.panHandlers}>
-    <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="contain" accessible={false}/>
+    <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
     {scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
       style={{position:'absolute',width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
         transform:[{translateX:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dx]}):0},
