@@ -146,7 +146,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook}:{
   </View>;
 }
 const styles=StyleSheet.create({
-  overlay:{...StyleSheet.absoluteFillObject,zIndex:9},
+  overlay:{...StyleSheet.absoluteFill,zIndex:9},
   topRow:{position:'absolute',top:78,left:8,right:8,flexDirection:'row',
     alignItems:'center',justifyContent:'space-between',gap:8},
   title:{fontSize:11,letterSpacing:2,fontWeight:'900',color:'#f9e5b8',
