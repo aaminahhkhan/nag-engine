@@ -69,11 +69,31 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'‹ Back to room objects'}).click();
 
     await page.getByRole('button',{name:'Draw on the rainy window'}).click();
-    await page.locator('[data-testid="room-rain-window-glass"]').waitFor({state:'visible'});
+    const glass=page.getByTestId('room-rain-window-glass');
+    await glass.waitFor({state:'visible'});
+    const naturalWindowBounds=await glass.boundingBox();
     await page.screenshot({path:path.join(output,prefix+'-rain-on-window.png')});
     await page.getByRole('button',{name:'Zoom window'}).click();
+    const windowBounds=await glass.boundingBox();
+    assert(windowBounds && naturalWindowBounds && windowBounds.width > naturalWindowBounds.width * 2.5,prefix+' zooms real window glass');
+    await page.mouse.move(windowBounds.x+windowBounds.width*.22,windowBounds.y+windowBounds.height*.18);
+    await page.mouse.down();
+    await page.mouse.move(windowBounds.x+windowBounds.width*.37,windowBounds.y+windowBounds.height*.30,{steps:8});
+    await page.mouse.up();
+    await page.getByText('1 stroke kept',{exact:true}).waitFor({state:'visible'});
+    assert(await page.getByTestId('rain-saved-marks').locator('div').count()>0,prefix+' visible mark on pane');
     await page.screenshot({path:path.join(output,prefix+'-rain-window-zoom.png')});
     await page.getByRole('button',{name:'Return to window'}).click();
+    assert(await page.getByTestId('rain-saved-marks').locator('div').count()>0,prefix+' mark survives zoom');
+    await page.getByRole('button',{name:'‹ Back'}).click();
+    await page.getByRole('button',{name:'Draw on the rainy window'}).click();
+    await page.getByText('1 stroke kept',{exact:true}).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Clear',exact:true}).click();
+    await page.getByRole('button',{name:'Keep it',exact:true}).click();
+    await page.getByText('1 stroke kept',{exact:true}).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Undo',exact:true}).click();
+    await page.getByText('Trace the mist on the glass.',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await page.getByTestId('rain-saved-marks').locator('div').count(),0);
     await page.getByRole('button',{name:'‹ Back'}).click();
 
     await page.getByRole('button',{name:'Share tea at X’s desk'}).click();
