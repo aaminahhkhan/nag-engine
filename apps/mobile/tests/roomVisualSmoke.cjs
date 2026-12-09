@@ -117,6 +117,14 @@ async function checkRoom(browser,width,height){
     await page.screenshot({path:path.join(output,prefix+'-physical-flight-keepsake.png')});
     await page.getByRole('button',{name:'✕',exact:true}).click();
 
+    // Furniture controls must manipulate the real illustrated room and close
+    // their compact sheet, not navigate to a second imitation diorama.
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Furniture',exact:true}).click();
+    await page.getByRole('button',{name:/^Candle, (Lit|Unlit)$/}).click();
+    await page.getByRole('button',{name:'Back to room'}).waitFor({state:'hidden'});
+    await page.screenshot({path:path.join(output,prefix+'-furniture-in-real-room.png')});
+
     // Navigate without a menu-modal changing routes behind the user's back.
     await page.getByRole('button',{name:'Cupboard ›'}).click();
     await page.getByRole('button',{name:"Open X's cupboard doors"})
