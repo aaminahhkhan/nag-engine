@@ -1,14 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS } from '@foundation/core';
 
-type Phase = 'paper' | 'folding' | 'folded' | 'flying' | 'landed';
+import WalkingRoomSprite from './WalkingRoomSprite';
+import { roomPoseLayout } from './roomPoseLayout';
+
+type Phase = 'paper' | 'approach' | 'folding' | 'folded' | 'release' | 'flying' | 'landed';
+const chairArt=require('../../assets/room-props/x-attic-chair.png');
+const idleArt=require('../../assets/room-props/x-attic-idle.png');
+const holdArt=require('../../assets/room-props/x-attic-plane-hold.png');
+const releaseArt=require('../../assets/room-props/x-attic-plane-release.png');
+const deskFoot={x:.50,y:.694};
+const releaseWrist={x:75/80,y:39/112};
+const holdWrist={x:73/80,y:53/112};
+const planeWidth=44, planeHeight=30;
+type Point=Readonly<{x:number;y:number}>;
 type Frame = Readonly<{x:number;y:number;rotation:number}>;
 const samples=Array.from({length:26},(_,i)=>i/25);
-function sampledPath(power:number, angleDeg:number):readonly Frame[] {
+export function sampledPath(power:number, angleDeg:number, origin:Point):readonly Frame[] {
   return samples.map(t=>{
     const f=roomAirplanePose({power,angleDeg,wind:0.08,elapsedMs:t*ROOM_AIRPLANE_DURATION_MS});
-    return { x:f.x, y:f.y, rotation:f.rotationDeg };
+    // Transfer the launch point to X's palm while leaving the landing point
+    // (and therefore the existing score) unchanged.
+    return {x:f.x+(origin.x-.25)*(1-t),y:f.y+(origin.y-.51)*(1-t)**2,rotation:f.rotationDeg};
   });
 }
 const paperPlaneArt=require('../../assets/room-props/paper-airplane-folded.png');
@@ -17,8 +31,8 @@ function PaperPlane() {
     resizeMode="contain" accessible={false}/>;
 }
 /** The airplane is drawn in world space above the actual room, not on a score card. */
-export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLanded}:{
-  reduceMotion:boolean;onClose:()=>void;onXLook?:()=>void;onLanded?:(score:number)=>void;
+export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}:{
+  reduceMotion:boolean;onClose:()=>void;pose:'chair'|'rug';onLanded?:(score:number)=>void;
 }) {
   const [phase,setPhase]=useState<Phase>('paper');
   const [size,setSize]=useState({width:0,height:0});
@@ -29,7 +43,47 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLand
   landedRef.current=onLanded;
   const progress=useRef(new Animated.Value(0)).current;
   const foldProgress=useRef(new Animated.Value(0)).current;
-  const path=useMemo(()=>sampledPath(power,angle),[power,angle]);
+  const walk=useRef(new Animated.Value(0)).current;
+  const stride=useRef(new Animated.Value(0)).current;
+  const startingPose=useRef(pose).current;
+  const launching=useRef(false);
+  const height=Math.min(size.width*.245*112/80,size.height*.216);
+  const width=height*80/112;
+  const atDesk={left:deskFoot.x*size.width-width/2,top:deskFoot.y*size.height-height,width,height};
+  const start={left:(startingPose==='chair'?.815:.5375)*size.width-width/2,
+    top:(startingPose==='chair'?.68:.76)*size.height-height,width,height};
+  const hand=(wrist:Point)=>({x:(atDesk.left+wrist.x*width)/Math.max(1,size.width),
+    y:(atDesk.top+wrist.y*height)/Math.max(1,size.height)});
+  const held=hand(holdWrist);
+  const release=hand(releaseWrist);
+  const path=useMemo(()=>sampledPath(power,angle,release),[power,angle,release.x,release.y]);
+  const requestThrow=useRef<(power?:number,angle?:number)=>void>(()=>{});
+  requestThrow.current=(nextPower,nextAngle)=>{
+    if(phase!=='folded'||launching.current)return;
+    launching.current=true;
+    if(nextPower!==undefined)setPower(nextPower);
+    if(nextAngle!==undefined)setAngle(nextAngle);
+    progress.setValue(0);
+    setPhase(reduceMotion?'flying':'release');
+  };
+  useEffect(()=>{
+    if(phase!=='approach')return;
+    if(reduceMotion){setPhase('folding');return;}
+    walk.setValue(0);
+    stride.setValue(0);
+    const steps=Animated.loop(Animated.sequence([1,0].map(toValue=>
+      Animated.timing(stride,{toValue,duration:150,useNativeDriver:true,isInteraction:false}))));
+    const route=Animated.timing(walk,{toValue:1,duration:820,easing:Easing.inOut(Easing.quad),
+      useNativeDriver:true,isInteraction:false});
+    steps.start();
+    route.start(({finished})=>{if(finished)setPhase('folding');});
+    return ()=>{route.stop();steps.stop();};
+  },[phase,reduceMotion,walk,stride]);
+  useEffect(()=>{
+    if(phase!=='release')return;
+    const timer=setTimeout(()=>setPhase('flying'),180);
+    return ()=>clearTimeout(timer);
+  },[phase]);
   const last=path[path.length-1];
   // A natural upward-right finger flick sets the plane's angle and strength.
   // Tapping the plane remains an accessible alternative.
@@ -40,14 +94,11 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLand
       if(phase!=='folded'||g.dx<25)return;
       const newPower=Math.min(1,Math.max(.4,Math.hypot(g.dx,g.dy)/180));
       const newAngle=Math.min(75,Math.max(15,Math.atan2(Math.max(0,-g.dy),Math.max(g.dx,1))*180/Math.PI));
-      setPower(newPower);
-      setAngle(newAngle);
-      setPhase('flying');
+      requestThrow.current(newPower,newAngle);
     },
   }),[phase]);
   useEffect(()=>{
     if(phase!=='folding')return;
-    onXLook?.();
     if(reduceMotion){setPhase('folded');return;}
     foldProgress.setValue(0);
     let mounted=true;
@@ -55,13 +106,10 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLand
       useNativeDriver:true,isInteraction:false});
     animation.start(({finished})=>{if(mounted&&finished)setPhase('folded');});
     return ()=>{mounted=false;animation.stop();};
-  },[phase,foldProgress,reduceMotion,onXLook]);
-  useEffect(()=>{
-    if(phase==='flying'||phase==='landed') onXLook?.();
-  },[phase,onXLook]);
+  },[phase,foldProgress,reduceMotion]);
   const inputRange=samples;
-  const x=progress.interpolate({inputRange,outputRange:path.map(p=>p.x*size.width),extrapolate:'clamp'});
-  const y=progress.interpolate({inputRange,outputRange:path.map(p=>p.y*size.height),extrapolate:'clamp'});
+  const x=progress.interpolate({inputRange,outputRange:path.map(p=>p.x*size.width-planeWidth/2),extrapolate:'clamp'});
+  const y=progress.interpolate({inputRange,outputRange:path.map(p=>p.y*size.height-planeHeight/2),extrapolate:'clamp'});
   const rotation=progress.interpolate({inputRange,
     outputRange:path.map(p=>p.rotation+'deg'),extrapolate:'clamp'});
   useEffect(()=>{
@@ -77,7 +125,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLand
       return;
     }
     const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
-      useNativeDriver:true,isInteraction:false});
+      easing:Easing.linear,useNativeDriver:true,isInteraction:false});
     movement.start(({finished})=>{
       if(!active||!finished)return;
       setPhase('landed');
@@ -87,12 +135,17 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLand
     return ()=>{active=false;movement.stop();};
   },[phase,progress,reduceMotion,size.height,size.width]);
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
+  const retry=()=>{launching.current=false;setPhase('folded');};
   const status=phase==='paper'
     ? 'X: “Shall I fold this?”'
+    : phase==='approach'
+    ? 'X walks over to the desk.'
     : phase==='folding'
     ? 'X is folding the paper at his desk.'
     : phase==='folded'
     ? 'X: “Flick it across the room, or tap to throw.”'
+    : phase==='release'
+    ? 'X takes aim.'
     : phase==='flying'
     ? 'X watches the paper plane glide across the room.'
     : throwCount>1
@@ -109,21 +162,34 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLand
       setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});
     }}>
     {size.width>0&&size.height>0&&<>
+      {phase==='paper' && <Image pointerEvents="none" source={startingPose==='chair'?chairArt:idleArt} accessible={false}
+        resizeMode="contain" style={[styles.actor,startingPose==='chair'?roomPoseLayout.chair:roomPoseLayout.rug]}/>}
+      {phase==='approach' && <Animated.View testID="x-walks-to-paper" pointerEvents="none" style={[styles.actor,start,{transform:[
+        {translateX:walk.interpolate({inputRange:[0,1],outputRange:[0,atDesk.left-start.left]})},
+        {translateY:walk.interpolate({inputRange:[0,1],outputRange:[0,atDesk.top-start.top]})},
+      ]}]}>
+        <WalkingRoomSprite width={width} height={height} stride={stride} facing={-1}/>
+      </Animated.View>}
+      {phase!=='paper'&&phase!=='approach'&&<Image pointerEvents="none"
+        testID={phase==='release'||phase==='flying'?'x-releases-plane':'x-holds-plane'}
+        source={phase==='landed'?idleArt:phase==='release'||phase==='flying'?releaseArt:holdArt}
+        accessible={false} resizeMode="stretch" style={[styles.actor,atDesk]}/>}
       {phase==='paper' && <Pressable accessibilityRole="button" accessibilityLabel="Fold paper on X's desk"
-        onPress={()=>setPhase('folding')} style={styles.deskPaper}>
+        onPress={()=>setPhase('approach')} style={styles.deskPaper}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Pressable>}
-      {phase==='folding' && <Animated.View pointerEvents="none" style={[styles.deskPaper,{
+      {phase==='folding' && <Animated.View pointerEvents="none" style={[styles.deskPaper,{left:held.x*size.width-27,top:held.y*size.height-22,
         transform:[{scaleX:foldProgress.interpolate({inputRange:[0,.6,1],outputRange:[1,.3,.65]})},
           {rotate:foldProgress.interpolate({inputRange:[0,1],outputRange:['-16deg','-3deg']})}],
       }]}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Animated.View>}
       {phase==='folded' && <Pressable accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
-        onPress={()=>setPhase('flying')} {...flightSwipe.panHandlers} style={[styles.planeTrigger,
-          {left:size.width*.25-22,top:size.height*.50-20}]}>
+        onPress={()=>requestThrow.current()} {...flightSwipe.panHandlers} style={[styles.planeTrigger,
+          {left:held.x*size.width-26,top:held.y*size.height-22.5}]}>
         <PaperPlane/>
       </Pressable>}
+      {phase==='release'&&<View pointerEvents="none" style={[styles.animatedPlane,{left:release.x*size.width-planeWidth/2,top:release.y*size.height-planeHeight/2}]}><PaperPlane/></View>}
       {phase==='flying' && <Animated.View accessible accessibilityRole="image"
         accessibilityLabel="Paper airplane flying across X's room" pointerEvents="none"
         style={[styles.animatedPlane,{transform:[{translateX:x},{translateY:y},{rotate:rotation}]}]}>
@@ -131,8 +197,8 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLand
       </Animated.View>}
       {phase==='landed' && <Pressable accessibilityRole="button"
         accessibilityLabel="Pick up airplane from the floor"
-        onPress={()=>setPhase('folded')}
-        style={[styles.landedPlane,{left:last.x*size.width-17,top:last.y*size.height-12}]}>
+        onPress={retry}
+        style={[styles.landedPlane,{left:last.x*size.width-25,top:last.y*size.height-22}]}>
         <View style={styles.floorShadow}/>
         <PaperPlane/>
       </Pressable>}
@@ -143,13 +209,14 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook,onLand
     </View>
     <View style={styles.bottomRow}>
       <Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>
-      {phase==='paper'&&button('Fold the paper',()=>setPhase('folding'))}
-      {phase==='folded'&&button('Tap to throw · or flick the plane',()=>setPhase('flying'))}
-      {phase==='landed'&&button('Pick it up and try again',()=>setPhase('folded'))}
+      {phase==='paper'&&button('Fold the paper',()=>setPhase('approach'))}
+      {phase==='folded'&&button('Tap to throw · or flick the plane',()=>requestThrow.current())}
+      {phase==='landed'&&button('Pick it up and try again',retry)}
     </View>
   </View>;
 }
 const styles=StyleSheet.create({
+  actor:{position:'absolute'},
   overlay:{...StyleSheet.absoluteFill,zIndex:9},
   topRow:{position:'absolute',top:78,left:8,right:8,flexDirection:'row',
     alignItems:'center',justifyContent:'space-between',gap:8},

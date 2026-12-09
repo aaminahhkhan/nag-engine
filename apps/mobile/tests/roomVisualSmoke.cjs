@@ -106,7 +106,19 @@ async function checkRoom(browser,width,height){
     // The airplane must visibly travel in the original room.
     await page.getByRole('button',{name:"Fold paper airplane on X's desk"}).click();
     await page.getByRole('button',{name:'Fold the paper'}).click();
+    await page.getByTestId('x-walks-to-paper').waitFor({state:'visible'});
+    await page.getByRole('button',{name:/Tap to throw/}).waitFor({state:'visible'});
+    const [actor, held]=await Promise.all([
+      page.getByTestId('x-holds-plane').boundingBox(),
+      page.getByRole('button',{name:'Throw folded airplane into room'}).boundingBox(),
+    ]);
+    if (!actor || !held || Math.abs(held.x+held.width/2-(actor.x+actor.width*73/80))>2 ||
+        Math.abs(held.y+held.height/2-(actor.y+actor.height*53/112))>2) {
+      throw new Error('The folded plane is not anchored to X’s palm');
+    }
+    await page.screenshot({path:path.join(output,prefix+'-plane-in-hand.png')});
     await page.getByRole('button',{name:/Tap to throw/}).click();
+    await page.getByTestId('x-releases-plane').waitFor({state:'visible'});
     await page.getByRole('img',{name:/Paper airplane flying across X's room/})
       .waitFor({state:'visible',timeout:8000});
     await page.waitForTimeout(450);

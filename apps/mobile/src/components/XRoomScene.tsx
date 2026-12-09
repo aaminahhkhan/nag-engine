@@ -85,7 +85,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const panelRef = usePanelKeyboard(panelKind, dismissPanel);
   const [sideEye, setSideEye] = useState(false);
   // Stable callback prevents restarting the airplane's phase effects on every render.
-  const noticePlane=useCallback(()=>setSideEye(true),[]);
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [returnFromGame,setReturnFromGame]=useState(false);
@@ -476,7 +475,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View> : focusPresent ? <View accessible accessibilityRole="image"
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
         <Image source={xChair} resizeMode="contain" style={styles.xSprite} accessible={false}/>
-      </View> : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
+      </View> : planeActive ? null : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
@@ -486,7 +485,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </Animated.View>
       </Pressable>}
       {planeActive && <InRoomPaperAirplane reduceMotion={reduceMotion}
-        onXLook={noticePlane} onLanded={onFlightLanding}
+        pose={spot} onLanded={onFlightLanding}
         onClose={()=>setPlaneActive(false)}/>}
       {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
         accessibilityRole="button" accessibilityLabel="Pick up the folded note" onPress={() => handleNote('take')}
