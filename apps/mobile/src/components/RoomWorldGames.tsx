@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Hand, RpsRound } from '@foundation/core';
+import { roomHandRevealBox, type Hand, type RpsRound } from '@foundation/core';
 import type { RoomGameStore } from '../lib/useRoomGames';
 import { worldPalette as c } from '../theme/worldPalette';
 
@@ -43,8 +43,9 @@ export function WorldScene({children,title,onClose,panelRef}:WorldProps&{title:s
   </View>;
 }
 
-export function RoomHandGame({store,reduceMotion,onClose,panelRef,onWatching}:WorldProps&{
+export function RoomHandGame({store,reduceMotion,onClose,panelRef,onWatching,roomSize,pose,warning}:WorldProps&{
   store:RoomGameStore;onWatching:(watching:boolean)=>void;
+  roomSize:{width:number;height:number};pose:'chair'|'rug';warning:boolean;
 }) {
   const [beat,setBeat]=useState(0);
   const [chosen,setChosen]=useState<Hand|null>(null);
@@ -72,6 +73,7 @@ export function RoomHandGame({store,reduceMotion,onClose,panelRef,onWatching}:Wo
     if(locked.current||!store.ready)return;
     locked.current=true;setRound(null);setBeat(1);setChosen(hand);
   }
+  const xHand=roomHandRevealBox(roomSize,pose,warning);
   const status=round ? `You: ${round.player} · X: ${round.x} · ${round.result==='win'?'You won':round.result==='lose'?'X won':'Draw'}` : 'Pick a hand. X will show his at the same time.';
   return <WorldScene title="Rock, paper, scissors" onClose={onClose} panelRef={panelRef} reduceMotion={reduceMotion}>
     <View pointerEvents="none" style={styles.speech}>
@@ -80,8 +82,8 @@ export function RoomHandGame({store,reduceMotion,onClose,panelRef,onWatching}:Wo
       </Text>
     </View>
     {round && <View style={styles.scene} pointerEvents="none">
-      <View testID="x-revealed-hand" style={styles.xHand}>
-        <Image source={handImages[round.x]} style={styles.xHandArt} resizeMode="contain" accessible={false}/>
+      <View testID="x-revealed-hand" style={[styles.xHand,{left:xHand.left,top:xHand.top}]}>
+        <Image source={handImages[round.x]} style={{width:xHand.size,height:xHand.size*.93,transform:[{scaleX:pose==='chair'?-1:1},{rotate:pose==='chair'?'9deg':'-9deg'}]}} resizeMode="contain" accessible={false}/>
         <Text style={styles.tag}>X</Text>
       </View>
       <View testID="player-revealed-hand" style={styles.playerHand}>
@@ -216,9 +218,8 @@ const styles=StyleSheet.create({
   handPick:{width:74,minHeight:54,justifyContent:'center',alignItems:'center',gap:2,backgroundColor:c.panel,
     borderWidth:1,borderColor:'#977b5c',borderRadius:7},
   pickArt:{width:26,height:22},
-  xHand:{position:'absolute',left:'74.8%',top:'51.4%',alignItems:'center'},
+  xHand:{position:'absolute',alignItems:'center'},
   playerHand:{position:'absolute',left:'35%',top:'72%',alignItems:'center'},
-  xHandArt:{width:29,height:27,transform:[{scaleX:-1},{rotate:'9deg'}]},
   playerArt:{width:43,height:40,transform:[{rotate:'20deg'}]},
   tag:{fontWeight:'800',fontSize:11,color:c.amber,backgroundColor:'#302720e8',paddingHorizontal:4,borderRadius:4},
   starField:{position:'absolute',top:0,bottom:0,right:0,left:0,zIndex:9},

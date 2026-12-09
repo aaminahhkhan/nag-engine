@@ -55,3 +55,11 @@ export function roomWalkDelta(room:Room,from:RoomPoint,to:RoomPoint) {
   };
   return {dx:travel(from.x*room.width,to.x*room.width),dy:travel(from.y*room.height,to.y*room.height)};
 }
+
+/** Place X's revealed gesture beside the sleeve of the current painted pose. */
+export function roomHandRevealBox(room:Room,pose:'chair'|'rug',warning=false) {
+  const box=pose==='chair'?chairActorBox(room):standingActorBox(room,rugFoot,1,warning);
+  const wrist=pose==='chair' ? {x:.38,y:.57} : {x:.85,y:.65};
+  const size=Math.min(31,box.width*.4);
+  return { left:box.left+wrist.x*box.width-size/2, top:box.top+wrist.y*box.height-size*.65, size };
+}

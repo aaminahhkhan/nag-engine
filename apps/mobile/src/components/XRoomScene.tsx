@@ -621,7 +621,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {open && game==='puzzle' && <RoomPuzzleBox store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
     {open && detail==='tea' && <RoomTea key={noteKey.split('/')[0]} ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
     {open && game==='rps' && <RoomHandGame store={games} reduceMotion={reduceMotion} panelRef={panelRef}
-      onClose={dismissPanel} onWatching={setSideEye}/>}
+      onClose={dismissPanel} onWatching={setSideEye} roomSize={roomSize} pose={spot} warning={warning}/>}
     {open && detail==='stars' && <RoomWindowStars ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       panelRef={panelRef} onClose={dismissPanel}/>}
     {open && playingPlane && <RoomAirplane store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel} onWatching={setSideEye}/>}
