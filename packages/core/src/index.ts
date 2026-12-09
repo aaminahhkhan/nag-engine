@@ -72,3 +72,5 @@ export * from './game/rainWindowDrawing';
 export * from './game/puzzleBox';
 
 export * from './game/roomLiving';
+
+export * from './game/roomPlaneLayout';

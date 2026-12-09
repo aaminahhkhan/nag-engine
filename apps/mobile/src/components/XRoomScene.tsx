@@ -6,6 +6,7 @@ import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
+import RoomAirplane, { FoldedPaperPlane } from './RoomAirplane';
 import RoomGames, { type RoomGame } from './RoomGames';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -70,6 +71,7 @@ const decorations = {
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
   const game = detail === 'airplane' || detail === 'rps' || detail === 'puzzle' ? detail : null;
+  const playingPlane=game==='airplane';
   const panelKind = game ?? (detail === 'desk' || detail === 'decor' || detail === 'window' || detail === 'play' ? detail : null);
   const panelTitle = game === 'airplane' ? 'Paper airplane' : game === 'rps' ? 'Rock, paper, scissors'
     : game === 'puzzle' ? 'Puzzle box' : detail === 'play' ? 'Play with X' : detail === 'desk' ? 'On the desk' : detail === 'window' ? 'Window nook' : 'Make it yours';
@@ -399,15 +401,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    <View style={styles.top}>
+    {!playingPlane && <View style={styles.top}>
       {control('‹ Home',onHome)}
       <View style={styles.roomName}>
         <Text style={styles.kicker}>LIFEQUEST</Text>
         <Text accessibilityRole="header" style={styles.name}>X’s room</Text>
       </View>
       {control('Shop',()=>onShop())}
-    </View>
-    {connectedPreview && !error && <View style={styles.crossTop} pointerEvents="box-none">
+    </View>}
+    {!playingPlane && connectedPreview && !error && <View style={styles.crossTop} pointerEvents="box-none">
       <Pressable accessibilityRole="button" disabled={!canCross}
         accessibilityState={{disabled:!canCross}} testID="room-cross-opener" onPress={goAcross}
         style={({pressed})=>[styles.crossButton,!canCross&&styles.crossDisabled,pressed&&styles.hotspotPressed]}>
@@ -439,9 +441,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={styles.trophyStand} />
         </View> : null)}
       {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
-      {!leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
-      {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:lampAvailable ? '53%' : '48%',width:'36%',height:lampAvailable ? '5%' : '10%'},()=>openDetail('desk'))}
-      {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
+      {!playingPlane && !leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
+      {!playingPlane && !leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:lampAvailable ? '53%' : '48%',width:'23%',height:lampAvailable ? '5%' : '10%'},()=>openDetail('desk'))}
+      {planeAvailable && !detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking &&
+        <FoldedPaperPlane onPress={()=>openDetail('airplane')}/>}
+      {!playingPlane && !leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
       {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && point(showSearch && !hunt.has('window')?'Check the window':'Window',{left:'11%',top:'22%',width:'27%',height:'9%'},()=>openDetail('window'))}
       {showSearch && !hunt.has('bed') && point('Check the mat',{left:'42%',top:'81%',width:'26%',height:'8%'},()=>findClue('bed'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
@@ -524,7 +528,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {living.ready && !sulking && !focusPresent && control('Around the room',()=>openDetail('furniture'))}
         {control('Chat with X',onChat)}
       </View>}
-      {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
+      {open && !!panelKind && !playingPlane && <View ref={panelRef} style={styles.dialog}
         accessibilityViewIsModal onAccessibilityEscape={dismissPanel}
         aria-modal={Platform.OS === 'web' ? true : undefined}
         role={Platform.OS === 'web' ? 'dialog' : undefined} tabIndex={Platform.OS === 'web' ? -1 : undefined}
@@ -538,7 +542,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <RainWindowPanel journal={roomMemory}/>
         </ScrollView>}
         {game && <ScrollView style={{maxHeight:panelContentHeight}} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <RoomGames game={game} reduceMotion={reduceMotion} store={games} />
+          <RoomGames game={game} store={games} />
           {control('Back to games',()=>openDetail('play'))}
         </ScrollView>}
         {detail==='play' && <View style={styles.deskContent}>
@@ -588,6 +592,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </ScrollView>}
       </View>}
     </View></>}
+    {open && playingPlane && <RoomAirplane store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel} onWatching={setSideEye}/>}
     {closeUp && <View key={closeUp+':'+(memoryPage??'objects')} style={styles.zoomStage}>
       <View pointerEvents="none" style={styles.zoomArtCrop}><Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,

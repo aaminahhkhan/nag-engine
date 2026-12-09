@@ -45,7 +45,7 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'airplane' | 'rps' | '
         if (doc.activeElement !== doc.body && !node.contains(doc.activeElement)) return;
         const target = opener?.isConnected ? opener : kind === 'decor'
           ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]')
-          : doc.querySelector<HTMLElement>(kind === 'window' ? '[aria-label="Window"], [aria-label="Check the window"]' : '[aria-label="Desk"]');
+          : doc.querySelector<HTMLElement>(kind === 'window' ? '[aria-label="Window"], [aria-label="Check the window"]' : kind==='airplane' ? '[aria-label="Folded paper plane on the desk"]' : '[aria-label="Desk"]');
         target?.focus({ preventScroll:true });
       });
     };
