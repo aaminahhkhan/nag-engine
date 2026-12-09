@@ -18,6 +18,7 @@ import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import { FutureLettersPanel, KeepsakeAlbumPanel } from './RoomMemoryPanels';
 import RoomRainGlass, { RoomSavedWindowMarks } from './RoomRainGlass';
 import RoomLivingPanel from './RoomLivingPanel';
+import RoomToolsMenu from './RoomToolsMenu';
 import RoomFurnitureProps from './RoomFurnitureProps';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 import { RoomHandGame, RoomWindowStars } from './RoomWorldGames';
@@ -71,6 +72,9 @@ const decorations = {
 
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
+  const [toolsOpen,setToolsOpen]=useState(false);
+  const [labels,setLabels]=useState(false);
+  const closeTools=useCallback(()=>setToolsOpen(false),[]);
   const game = detail === 'airplane' || detail === 'rps' || detail === 'puzzle' ? detail : null;
   const playingPlane=game==='airplane';
   const inWorld=!!game||detail==='stars'||detail==='tea'||detail==='window';
@@ -314,6 +318,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   },[living.line,open,detail,enqueue]);
 
   function openDetail(item: NonNullable<Detail>) {
+    closeTools();
     setClueReply('');
     if (item === 'desk') findClue('desk');
     if (item === 'shelf') findClue('bookshelf');
@@ -377,12 +382,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   function point(label: string, location: ViewStyle, onPress: () => void, shortLabel=label) {
     return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress}
       style={({pressed})=>[styles.hotspot,location,pressed&&styles.hotspotPressed]}>
-      <Text style={styles.hotspotText}>{shortLabel}</Text>
+      {labels ? <Text style={styles.hotspotText}>{shortLabel}</Text> : <View style={styles.hotspotMarker}/>}
     </Pressable>;
   }
 
   const showSearch = hunt.progress && !hunt.progress.complete && !detail && !leaving && !hasNote && !momentPlaying && !sulking && !focusPresent;
-  const canCross = connectedPreview && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying;
+  const canCross = connectedPreview && !toolsOpen && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying;
   function goAcross() {
     if(!canCross)return;
     surprise.stop();clear();setClueReply('');setSideEye(false);setCrossFrom(spot);
@@ -401,9 +406,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   </View>;
 
   return <View style={styles.root} onLayout={({nativeEvent:{layout:{width,height}}})=>setRoomSize(s=>s.width===width&&s.height===height?s:{width,height})} {...(canCross ? swipeAcross.panHandlers : {})}>
-    {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind ? 'none' : 'box-none'}
-      accessibilityElementsHidden={!!panelKind} importantForAccessibility={panelKind ? 'no-hide-descendants' : 'auto'}
-      aria-hidden={!!panelKind}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
+    {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind||toolsOpen ? 'none' : 'box-none'}
+      accessibilityElementsHidden={!!panelKind||toolsOpen} importantForAccessibility={panelKind||toolsOpen ? 'no-hide-descendants' : 'auto'}
+      aria-hidden={!!panelKind||toolsOpen}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
     {detail!=='window' && (!living.ready || living.state.curtainsOpen) && <RoomSavedWindowMarks journal={roomMemory}/>}
     {living.ready && <RoomAtmosphereOverlay state={living.state} localDay={noteDay} side="chair"/>}
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
@@ -420,17 +425,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <Text style={styles.kicker}>LIFEQUEST</Text>
         <Text accessibilityRole="header" style={styles.name}>X’s room</Text>
       </View>
-      {control('Shop',()=>onShop())}
-    </View>}
-    {!inWorld && connectedPreview && !error && <View style={styles.crossTop} pointerEvents="box-none">
-      <Pressable accessibilityRole="button" disabled={!canCross}
-        accessibilityState={{disabled:!canCross}} testID="room-cross-opener" onPress={goAcross}
-        style={({pressed})=>[styles.crossButton,!canCross&&styles.crossDisabled,pressed&&styles.hotspotPressed]}>
-        <Text style={styles.crossLabel}>Other side of room ›</Text>
-      </Pressable>
-      {open && !canCross && !detail && !leaving && (
-        <Text style={styles.crossHint}>{sulking ? 'Give X a moment first.' : focusPresent ? 'Finish desk time first.' : 'Finish this scene to cross.'}</Text>
-      )}
+      <View style={styles.topBalance} />
     </View>}
 
     {open && <>
@@ -540,13 +535,17 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {control('Chat with X',onChat)}
       </View>}
       {open && sulking && !detail && !error && <Text accessibilityLiveRegion="polite" style={styles.quiet}>X wants a moment.</Text>}
-      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && <View style={styles.footer}>
-        <Pressable accessibilityRole="button" testID="room-decor-opener" style={styles.footerAction} onPress={() => openDetail('decor')}><Text style={styles.hotspotText}>Decorate</Text></Pressable>
-        {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
-          <Text style={styles.hotspotText}>Replay mic moment</Text>
+      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && !toolsOpen && <View style={styles.footer}>
+        {connectedPreview && <Pressable accessibilityRole="button" accessibilityLabel="Other side of room"
+          accessibilityState={{disabled:!canCross}} disabled={!canCross} testID="room-cross-opener" onPress={goAcross}
+          style={[styles.crossButton,!canCross&&styles.crossDisabled]}>
+          <Text style={styles.crossLabel}>Cupboard ›</Text>
         </Pressable>}
-        {living.ready && !sulking && !focusPresent && control('Around the room',()=>openDetail('furniture'))}
         {control('Chat with X',onChat)}
+        <Pressable accessibilityRole="button" accessibilityLabel="More room actions" accessibilityState={{expanded:false}}
+          testID="room-actions-toggle" style={[styles.control,styles.more]} onPress={()=>setToolsOpen(true)}>
+          <Text style={styles.controlText}>⋯</Text>
+        </Pressable>
       </View>}
       {open && !!panelKind && !inWorld && <View ref={panelRef} style={styles.dialog}
         accessibilityViewIsModal onAccessibilityEscape={dismissPanel}
@@ -604,6 +603,19 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </ScrollView>}
       </View>}
     </View></>}
+    {open && toolsOpen && !detail && <RoomToolsMenu onClose={closeTools} maxHeight={Math.min(354,Math.max(180,roomSize.height-28))} tools={[
+      {label:labels?'Hide labels':'Show labels',run:()=>{setLabels(v=>!v);closeTools();}},
+      {label:'Shop',run:()=>{closeTools();onShop();}},
+      {label:'Decorate',id:'room-decor-opener',run:()=>openDetail('decor')},
+      {label:'Desk',run:()=>openDetail('desk')},
+      {label:'Letters',run:()=>{openDetail('drawer');setMemoryPage('letters');}},
+      {label:'Keepsakes',run:()=>openDetail('shelf')},
+      ...(!sulking&&!focusPresent ? [
+        {label:'Play with X',run:()=>openDetail('play')},
+        ...(living.ready?[{label:'Furniture',run:()=>openDetail('furniture')}]:[]),
+        ...(previewControl?[{label:'Replay mic moment',run:()=>{closeTools();replayMic();}}]:[]),
+      ]:[]),
+    ]}/>}
     {open && detail==='window' && <RoomRainGlass journal={roomMemory} roomSize={roomSize} clue={clueReply}
       reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
     {open && game==='puzzle' && <RoomPuzzleBox store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel}/>}
@@ -692,17 +704,18 @@ const styles=StyleSheet.create({
   root:{flex:1,minHeight:0,position:'relative',backgroundColor:worldPalette.dusk,overflow:'hidden'},
   backgroundArt:{position:'absolute',top:0,left:0,width:'100%',height:'100%'},
   top:{position:'absolute',zIndex:3,top:0,left:0,right:0,padding:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
-  crossTop:{position:'absolute',zIndex:3,top:66,right:10,alignItems:'flex-end',gap:4},
+  topBalance:{width:72},
+  hotspotMarker:{width:9,height:9,borderRadius:5,backgroundColor:'#d8be83de',borderWidth:1,borderColor:'#534436'},
   crossButton:{backgroundColor:'#e9c47c',borderWidth:1,borderColor:'#ffe6a7',borderRadius:12,paddingHorizontal:12,
     minHeight:44,justifyContent:'center'},
   crossDisabled:{backgroundColor:'#dfd2b5',borderColor:'#dfd2b5'},
   crossLabel:{color:'#252714',fontSize:13,fontWeight:'800'},
-  crossHint:{color:'#fff2cf',backgroundColor:'#202e37',borderRadius:8,paddingHorizontal:7,paddingVertical:3,fontSize:11},
   roomName:{alignItems:'center',backgroundColor:'rgba(13,24,31,0.84)',borderRadius:12,paddingHorizontal:16,paddingVertical:8},
   kicker:{color:'#d5c490',fontSize:9,fontWeight:'700',letterSpacing:2},
   name:{color:worldPalette.cream,fontSize:20,fontWeight:'700'},
   control:{paddingHorizontal:11,paddingVertical:5,minHeight:44,justifyContent:'center',alignSelf:'flex-start',
     backgroundColor:worldPalette.panel,borderColor:'#61737a',borderWidth:1,borderRadius:12},
+  more:{minWidth:44,alignItems:'center'},
   controlText:{color:worldPalette.cream,fontSize:13,fontWeight:'700'},
   disabled:{opacity:0.65},
   hotspot:{position:'absolute',zIndex:2,alignItems:'center',justifyContent:'flex-end',minHeight:44,minWidth:44},
@@ -765,7 +778,6 @@ const styles=StyleSheet.create({
   lampError:{position:'absolute',left:'7%',top:'40%',zIndex:4,color:'#ffe4a3',backgroundColor:'#211a16',padding:6,fontSize:12},
   bottom:{position:'absolute',zIndex:4,bottom:0,left:0,right:0,padding:10,gap:7},
   footer:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:6},
-  footerAction:{minHeight:44,justifyContent:'center',alignItems:'center'},
   dialog:{backgroundColor:'#141f2bf7',borderWidth:1,borderColor:'#69767f',borderRadius:16,padding:12,gap:8},
   dialogHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
   subtitle:{color:worldPalette.cream,fontSize:18,fontWeight:'700'},
