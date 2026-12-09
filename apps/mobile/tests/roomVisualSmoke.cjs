@@ -12,7 +12,9 @@ async function checkRoom(browser,width,height){
     deviceScaleFactor:1,hasTouch:true,isMobile:true});
   const page=await context.newPage();
   const errors=[];
-  page.on('pageerror',error=>errors.push(String(error)));
+  page.on('pageerror',error=>errors.push('PAGEERROR: '+String(error)));
+  page.on('requestfailed',request=>errors.push('REQUEST FAILED: '+request.url()+' '+(request.failure()?.errorText||'')));
+  page.on('response',response=>{if(response.status()>=400) errors.push('HTTP '+response.status()+' '+response.url());});
   page.on('console',message=>{
     if(message.type()==='error') errors.push(message.text());
   });
@@ -54,6 +56,10 @@ async function checkRoom(browser,width,height){
     process.stdout.write('PASS: '+prefix+' chair → physical airplane flight → cupboard → chair\n');
   }catch(error){
     await page.screenshot({path:path.join(output,prefix+'-failure.png')}).catch(()=>{});
+    console.error('Browser errors at '+prefix+':',errors);
+    console.error('Final URL:',page.url());
+    console.error('Page body:',(await page.locator('body').innerText().catch(()=>'' )).slice(0,1200));
+    console.error('Document HTML:',(await page.content().catch(()=>'' )).slice(0,1000));
     throw error;
   }finally{await context.close();}
 }
