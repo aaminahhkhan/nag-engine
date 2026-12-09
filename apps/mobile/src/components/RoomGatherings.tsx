@@ -15,6 +15,8 @@ const teaTable = require('../../assets/room-props/attic-tea-table.png');
 const standingX = require('../../assets/room-props/x-attic-idle.png');
 const chairX = require('../../assets/room-props/x-attic-chair.png');
 const snacks = require('../../assets/room-props/tea-snacks.png');
+const emptyCup = require('../../assets/room-props/tea-cup-empty.png');
+const sharedBiscuits = require('../../assets/room-props/tea-snacks-shared.png');
 const symbols = [['●','◔','◐','◕'],['○','◔','◑','●'],['·','✧','✦','✶']] as const;
 
 export function DeskPuzzleProp({onPress}:{onPress:()=>void}) {
@@ -102,6 +104,8 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
   const [error,setError]=useState('');
   const [beat,setBeat]=useState<'rise'|'fetch'|'reach'|'pull'|'serve'|'return'>('rise');
   const [quiet,setQuiet]=useState(false);
+  const [tasted,setTasted]=useState(false);
+  const [saveState,setSaveState]=useState<'idle'|'saving'|'failed'>('idle');
   const finished=useRef(false);
   const mounted=useRef(true);
   const steam=useRef(new Animated.Value(0)).current;
@@ -130,15 +134,40 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
     const loop=Animated.loop(Animated.timing(steam,{toValue:1,duration:1150,useNativeDriver:true,isInteraction:false}));
     loop.start();return ()=>loop.stop();
   },[steam,steaming,world.reduceMotion]);
+  function takeServing() {
+    if(tasted||(phase!=='served'&&phase!=='sharing')||finished.current)return;
+    setTasted(true);
+    setPhase('sharing');
+  }
   function finish() {
     if(!memory||finished.current)return;
     finished.current=true;
-    const next={sessions:memory.sessions+1,lastServed:choice};
-    const write=AsyncStorage.setItem(key,JSON.stringify(next));
+    setError('');
+    setSaveState('saving');
+    // Reads and writes share the account's queue, including across a quick
+    // close/reopen. Never display a completed moment before storage succeeds.
+    const pending=writes.get(key);
+    const saving=(async()=>{
+      await pending?.catch(()=>{});
+      const saved=decode(await AsyncStorage.getItem(key));
+      const next={sessions:saved.sessions+1,lastServed:choice};
+      await AsyncStorage.setItem(key,JSON.stringify(next));
+      return next;
+    })();
+    const write=saving.then(()=>{});
     writes.set(key,write);
-    setPhase('finished');
-    void write.then(()=>{if(mounted.current)setMemory(next);},()=>{if(mounted.current)setError('This moment couldn’t be saved.');})
-      .finally(()=>{if(writes.get(key)===write)writes.delete(key);});
+    void write.catch(()=>{});
+    void saving.then(next=>{
+      if(!mounted.current)return;
+      setMemory(next);
+      setSaveState('idle');
+      setPhase('finished');
+    },()=>{
+      if(!mounted.current)return;
+      finished.current=false;
+      setSaveState('failed');
+      setError('This moment couldn’t be saved. Try again?');
+    }).finally(()=>{if(writes.get(key)===write)writes.delete(key);});
   }
   const served=phase==='served'||phase==='sharing'||phase==='finished';
   const moving=phase==='pulling';
@@ -196,6 +225,7 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
   const cupDrop=travel.interpolate({inputRange:[0,.7,.78,.85,1],outputRange:[-13,-13,0,0,0]});
   const servingRevealed=served||(moving&&(beat==='serve'||beat==='return'));
   const servingArt=choice==='tea'?cup:snacks;
+  const visitorArt=tasted?(choice==='tea'?emptyCup:sharedBiscuits):servingArt;
   return <WorldScene title="Tea with X" {...world}>
     {!moving && <Image source={phase==='choose'&&pose==='rug'?standingX:chairX} accessible accessibilityLabel="X"
       resizeMode="stretch" style={[styles.teaActor,phase==='choose'&&pose==='rug'?first:seated]}/>}
@@ -223,9 +253,9 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
             opacity:travel.interpolate({inputRange:[0,.75,.82,1],outputRange:[0,0,1,1]}),
             transform:[{translateY:travel.interpolate({inputRange:[0,.75,.845,1],outputRange:[-10,-10,0,0]})}]}}/>
         : <Pressable accessibilityRole="button" accessibilityLabel={choice==='tea'?'Take your cup':'Take your plate'}
-          disabled={phase!=='served'} onPress={()=>setPhase('sharing')}
+          disabled={tasted||phase==='finished'||saveState==='saving'} onPress={takeServing}
           style={[styles.servingTarget,{left:width*.19-7,top:height*.42-32}]}>
-          <Image testID="your-serving-on-table" source={servingArt} accessible={false} resizeMode="contain"
+          <Image testID="your-serving-on-table" source={visitorArt} accessible={false} resizeMode="contain"
             style={{width:width*.29,height:width*.25,position:'absolute',left:7,bottom:12}}/>
         </Pressable>}
         {steaming && <Animated.View pointerEvents="none" style={[styles.steam,{opacity:world.reduceMotion?0.66:steam.interpolate({inputRange:[0,0.32,1],outputRange:[0.15,0.8,0]}),
@@ -238,7 +268,9 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
       style={[styles.teaSpeech, phase==='choose'&&initialPose==='rug'&&styles.rugTeaSpeech]}>
       <Text accessibilityLiveRegion="polite" style={styles.teaSpeechCopy}>{phase==='choose'
         ?'“Hang on. I’ve got a little table for this.”':phase==='served'?greetings[choice][memory.sessions%2]
-          :phase==='sharing'?'“We can leave the rest of the day out there for a minute.”':'“Leave the dishes. I’ll get them.”'}</Text>
+          :phase==='sharing'?(tasted
+            ?(choice==='tea'?'“Still warm? I can put the kettle back on.”':'“I saved you the one with chocolate.”')
+            :'“We can leave the rest of the day out there for a minute.”'):'“Leave the dishes. I’ll get them.”'}</Text>
       <View style={styles.teaTail}/>
     </View>}
     <View style={styles.note}>
@@ -250,7 +282,8 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
           <WorldButton title="Share biscuits" disabled={!memory} press={()=>serve('snack')}/></>}
         {phase==='served'&&<WorldButton title="Sit with X" press={()=>setPhase('sharing')}/>}
         {phase==='sharing'&&<><WorldButton title={quiet?'Talk again':'Stay quiet'} press={()=>setQuiet(v=>!v)}/>
-          <WorldButton title="Finish the moment" press={finish}/></>}
+          <WorldButton title={saveState==='saving'?'Saving…':saveState==='failed'?'Try saving again':'Finish the moment'}
+            disabled={saveState==='saving'} press={finish}/></>}
         {phase==='finished'&&memory&&<Text style={styles.count}>Moments shared: {memory.sessions}</Text>}
       </View>
     </View>

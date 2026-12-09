@@ -55,7 +55,7 @@ def kettle(d):
     d.rectangle((11,8,21,10),fill=gold)
     d.rectangle((14,6,18,8),fill=brass)
 
-def cup(d):
+def cup(d, full=True):
     d.ellipse((0,14,24,21), fill='#211419a0')
     d.ellipse((1,13,23,19),fill='#a28157')
     d.ellipse((3,13,21,17),fill='#e2c196')
@@ -64,14 +64,14 @@ def cup(d):
     d.polygon([(4,5),(18,5),(18,12),(15,16),(8,16),(5,12)],fill=ink)
     d.polygon([(5,7),(17,7),(16,12),(14,14),(9,14),(7,12)], fill='#caa780')
     d.ellipse((4,4,18,9), fill='#ead7ab')
-    d.ellipse((6,5,16,7), fill='#855436')
+    d.ellipse((6,5,16,7), fill='#855436' if full else '#ab9069')
     d.line([(7,9),(8,12)],fill='#f5dbab')
 
-def snack(d):
+def snack(d, full=True):
     d.ellipse((1,10,24,20), fill='#231719a0')
     d.ellipse((2,7,25,18), fill='#af9068')
     d.ellipse((3,7,23,16), fill='#e2c29b')
-    for x,y in ((6,8),(13,5),(16,9)):
+    for x,y in (((6,8),(13,5),(16,9)) if full else ((16,9),)):
         d.polygon([(x,y),(x+5,y-1),(x+7,y+1),(x+6,y+5),(x+1,y+5),(x-1,y+3)],fill=wood)
         d.rectangle((x+1,y,x+5,y+3),fill='#d4a05e')
         d.point((x+3,y+1),fill=dark)
@@ -82,6 +82,8 @@ make('puzzle-box-open', (96,61), lambda d: box(d,True))
 make('tea-kettle', (30,26), kettle)
 make('tea-cup', (25,22), cup)
 make('tea-snacks', (27,21), snack)
+make('tea-cup-empty', (25,22), lambda d: cup(d, False))
+make('tea-snacks-shared', (27,21), lambda d: snack(d, False))
 
 def tea_table(d):
     d.ellipse((7,43,80,58),fill='#21141972')
