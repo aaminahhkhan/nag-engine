@@ -19,6 +19,7 @@ import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
+import RoomPreviewHarness from './src/components/RoomPreviewHarness';
 import { useStudyReminders } from './src/lib/useStudyReminders';
 import { useProjectCards } from './src/lib/useProjectCards';
 import ProjectCardsScreen from './src/components/ProjectCardsScreen';
@@ -356,7 +357,7 @@ function SignedInShell({
   );
 }
 
-export default function App() {
+function AuthenticatedApp() {
   const [mode, setMode] = useState<AuthMode>('sign-in');
   const [session, setSession] = useState<Session | null>(null);
   const [email, setEmail] = useState('');
@@ -652,3 +653,15 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
 });
+
+/**
+ * Deliberately inaccessible in real account builds: only the explicit offline
+ * visual-QA build with a .invalid backend can enter this room without auth.
+ */
+export default function App(){
+  const preview = Platform.OS === 'web' &&
+    process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
+    process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
+    process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
+  return preview ? <RoomPreviewHarness/> : <AuthenticatedApp/>;
+}
