@@ -74,6 +74,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [lettersOpen,setLettersOpen] = useState(false);
   const [livingOpen,setLivingOpen] = useState(false);
   const [planeActive,setPlaneActive] = useState(false);
+  // Keep the scene free of permanent labels. Existing actions remain available
+  // in a compact, accessible menu; labels can be revealed on demand.
+  const [roomToolsOpen,setRoomToolsOpen] = useState(false);
+  const [showRoomHints,setShowRoomHints] = useState(false);
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
   const {shown, enqueue, clear} = useRoomSpeech();
   const closing = useRef(false);
@@ -309,14 +313,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   function point(label: string, location: ViewStyle, onPress: () => void) {
     return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress}
       style={({pressed})=>[styles.hotspot,location,pressed&&styles.hotspotPressed]}>
-      <Text style={styles.hotspotText}>{label}</Text>
+      {showRoomHints ? <Text style={styles.hotspotText}>{label}</Text>
+        : <View style={styles.hotspotMarker} />}
     </Pressable>;
   }
 
   const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen && !planeActive;
   function goAcross() {
     if(!canCross)return;
-    surprise.stop();clear();setSideEye(false);setCrossFrom(spot);
+    surprise.stop();clear();setSideEye(false);setRoomToolsOpen(false);setCrossFrom(spot);
   }
   const crossRef=useRef(goAcross);crossRef.current=goAcross;
   const swipeAcross=useRef(PanResponder.create({
@@ -379,7 +384,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           onPress={()=>{setPlaneActive(true);setSpot('chair');}}
           style={styles.planePaperHotspot}>
           <View style={styles.deskPaperSprite}/>
-          <Text style={styles.planePaperLabel}>Fold paper</Text>
+          {showRoomHints && <Text style={styles.planePaperLabel}>Fold paper</Text>}
         </Pressable>}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
@@ -454,17 +459,35 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {control('Chat with X',onChat)}
       </View>}
       {open && sulking && !detail && !error && <Text accessibilityLiveRegion="polite" style={styles.quiet}>X wants a moment.</Text>}
-      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && !planeActive && <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.footerScroller} contentContainerStyle={styles.footer}>
-        <Pressable accessibilityRole="button" testID="room-decor-opener" style={styles.footerAction} onPress={() => openDetail('decor')}><Text style={styles.hotspotText}>Decorate</Text></Pressable>
-        {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
-          <Text style={styles.hotspotText}>Replay mic moment</Text>
-        </Pressable>}
-        {canCross && control('Cupboard side ›',goAcross)}
-        {control('Play with X',()=>{setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);})}
-        {control('Future letters',()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);})}
-        {control('Explore furniture',()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);})}
-        {control('Chat with X',onChat)}
-      </ScrollView>}
+      {open && !detail && !error && !leaving && !hasNote && !momentPlaying && !planeActive &&
+      <View style={styles.roomActions}>
+        {roomToolsOpen && <View style={styles.roomTools} accessibilityLabel="Room actions">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.roomToolsRow}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Decorate the room"
+              testID="room-decor-opener" style={styles.footerAction}
+              onPress={()=>{setRoomToolsOpen(false);openDetail('decor');}}>
+              <Text style={styles.hotspotText}>Decorate</Text>
+            </Pressable>
+            {control('Play with X',()=>{setRoomToolsOpen(false);setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);})}
+            {control('Letters',()=>{setRoomToolsOpen(false);setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);})}
+            {control('Furniture',()=>{setRoomToolsOpen(false);setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);})}
+            {control('Shop',()=>{setRoomToolsOpen(false);onShop();})}
+            {control(showRoomHints?'Hide labels':'Show labels',()=>setShowRoomHints(v=>!v))}
+            {previewControl && !sulking && !focusPresent && control('Replay moment',()=>{setRoomToolsOpen(false);replayMic();})}
+          </ScrollView>
+        </View>}
+        <View style={styles.roomPrimaryRow}>
+          {canCross && control('Cupboard ›',goAcross)}
+          {control('Chat',onChat)}
+          <Pressable accessibilityRole="button" accessibilityLabel={roomToolsOpen?'Hide room actions':'More room actions'}
+            accessibilityState={{expanded:roomToolsOpen}}
+            onPress={()=>setRoomToolsOpen(open=>!open)} style={styles.control}
+            testID="room-actions-toggle">
+            <Text style={styles.controlText}>{roomToolsOpen?'✕':'⋯'}</Text>
+          </Pressable>
+        </View>
+      </View>}
       {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
         accessibilityViewIsModal onAccessibilityEscape={dismissPanel}
         aria-modal={Platform.OS === 'web' ? true : undefined}
@@ -642,6 +665,13 @@ const styles=StyleSheet.create({
   decor:{position:'absolute',zIndex:1,width:'15%',height:'10%'},
   propArt:{width:'100%',height:'100%'},
   bottom:{position:'absolute',zIndex:4,bottom:0,left:0,right:0,padding:10,gap:7},
+  roomActions:{alignSelf:'stretch',gap:6,alignItems:'flex-end'},
+  roomPrimaryRow:{flexDirection:'row',gap:7,justifyContent:'flex-end',alignItems:'center'},
+  roomTools:{backgroundColor:'#202b33e9',borderColor:'#8e785c',borderWidth:1,
+    borderRadius:10,paddingVertical:6,width:'100%'},
+  roomToolsRow:{flexDirection:'row',gap:7,paddingHorizontal:8,alignItems:'center'},
+  hotspotMarker:{width:9,height:9,borderRadius:5,backgroundColor:'#e7d5a5c9',
+    borderWidth:1,borderColor:'#4d4034'},
   footerScroller:{width:'100%',maxHeight:60,flexGrow:0},
   footer:{flexDirection:'row',alignItems:'center',justifyContent:'flex-start',gap:7,paddingHorizontal:2,paddingVertical:3},
   footerAction:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:4},
