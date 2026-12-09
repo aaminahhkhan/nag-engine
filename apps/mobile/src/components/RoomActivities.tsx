@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  ROOM_HUNT_CLUES, PUZZLE_BOX_HINTS, addKeepsake, keepsakeProgress, huntProgress,
+  ROOM_HUNT_CLUES, addKeepsake, keepsakeProgress, huntProgress,
   initialHunt, initialPuzzleBox, inspectHuntSpot, playRps, rotatePuzzleDial,
   tallyRps, tryOpenPuzzleBox,
   type Hand, type HuntSpot, type HuntState,
@@ -13,6 +13,8 @@ import RainWindowCanvas from './RainWindowCanvas';
 import TeaSnackPanel from './TeaSnackPanel';
 import FallingStarsPanel from './FallingStarsPanel';
 import RoomHandDuel,{type DuelPresentation} from './RoomHandDuel';
+
+import RoomPuzzleCloseup,{RoomPuzzleProp} from './RoomPuzzleCloseup';
 
 type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'rain' | 'keepsakes' | 'tea' | 'falling-stars';
 type Side = 'chair' | 'cupboard';
@@ -69,14 +71,10 @@ const huntTargets: Record<Side, readonly { spot: HuntSpot; left: ViewStyle['left
 // Small hand-drawn pixel silhouettes act as actual room objects rather than
 // floating emoji or dark menu buttons. A transparent 50px hit area stays
 // accessible even though the visible artwork is intentionally much smaller.
-const roomPropPixels: Record<Exclude<Game, 'menu'>, readonly string[]> = {
+const roomPropPixels: Record<Exclude<Game, 'menu'|'puzzle'>, readonly string[]> = {
   hands: [
     '.........','..xxxxx..','.xxxxxxx.','.xxxxxxx.','.xxxxxxx.',
     '..xxxxx..','...xxx...','...xxx...','.........',
-  ],
-  puzzle: [
-    '.........','..ooooo..','.oxxxxxo.','.oxoooxo.','.oxxoxxo.',
-    '.oxoooxo.','.oxxxxxo.','..+++++..','.........',
   ],
   hunt: [
     '.........','..ooo....','.oxxo....','.oxxo....','..ooo+...',
@@ -100,9 +98,9 @@ const roomPropPixels: Record<Exclude<Game, 'menu'>, readonly string[]> = {
   ],
 };
 function PixelRoomObject({game}:{game:Exclude<Game, 'menu'>}) {
+  if(game==='puzzle') return <RoomPuzzleProp/>;
   const colors = game === 'rain' ? ['#9fbed6','#e2f4ff','#637e9a']
     : game === 'tea' ? ['#deb78b','#fff0cb','#876045']
-    : game === 'puzzle' ? ['#73513a','#dcac69','#463020']
     : game === 'hunt' ? ['#b4a5a0','#fae2ab','#6a5546']
     : game === 'falling-stars' ? ['#ddac70','#fff6c6','#9c7451']
     : ['#a47b5d','#f3cf94','#5f463c'];
@@ -163,7 +161,6 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   const [data, setData] = useState<Save>(initial);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [hint, setHint] = useState('');
   const [discovery, setDiscovery] = useState('');
   const key = '@lifequest/room-activities/v1/' + ownerKey;
   const loaded = loadedKey === key;
@@ -203,9 +200,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     if (!loaded || data.puzzle.opened) return;
     const next = tryOpenPuzzleBox(data.puzzle);
     setData(p => ({ ...p, puzzle: next }));
-    setHint(next.opened
-      ? 'It clicks open. X left a little brass star inside.'
-      : 'The lock refuses to budge. Maybe look around for a clue.');
+
   }
   function discover(spot: HuntSpot) {
     if (!loaded) return;
@@ -243,7 +238,10 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   // into the physical room. They now launch from in-world affordances rather
   // than an opaque list of feature cards.
   if (game === 'hands') return <RoomHandDuel score={data.score} available={loaded&&xPresent}
-    error={error} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand} onBack={()=>setGame('menu')}/>;
+    error={error} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand} onBack={()=>setGame('menu')} onClose={onClose}/>;
+  if (game === 'puzzle' && loaded) return <RoomPuzzleCloseup box={data.puzzle} side={side}
+    reduced={reduceMotion} error={error} onBack={()=>setGame('menu')} onLatch={tryPuzzle}
+    onRotate={index=>setData(p=>({...p,puzzle:rotatePuzzleDial(p.puzzle,index)}))}/>;
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} side={side} onClose={() => setGame('menu')} />;
   if (game === 'falling-stars') return <FallingStarsPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
@@ -259,7 +257,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     {loaded && game === 'menu' && propsBySide[side].map(item=>item.game==='hands'&&side==='chair'&&xPose==='rug'
       ? {...item,left:'37%' as const,top:'67%' as const,hint:'Challenge X on the rug'} : item).map(item =>
       <Pressable key={item.game} accessibilityRole="button" accessibilityLabel={item.hint}
-        onPress={() => { chooseGame(item.game); setHint(''); setDiscovery(''); }}
+        onPress={() => { chooseGame(item.game); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>
       </Pressable>)}
@@ -272,12 +270,6 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
           pressed && styles.pressed]}>
         <PixelRoomObject game="hunt"/>
       </Pressable>)}
-    {loaded && game === 'puzzle' && <View pointerEvents="none" style={[styles.worldPuzzle, side === 'cupboard' && styles.worldPuzzleCupboard]}>
-      <View style={[styles.puzzleLid, data.puzzle.opened && styles.puzzleLidOpen]} />
-      <View style={styles.puzzleFace}>
-        <Text style={styles.puzzleMark}>{data.puzzle.opened ? '✦' : '☾'}</Text>
-      </View>
-    </View>}
     <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>{game === 'menu' ? 'Play in the room' : names[game]}</Text>
@@ -288,31 +280,12 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
           contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
           {game !== 'menu' && action('‹ Back to room objects', () => {
-            setGame('menu'); setHint(''); setDiscovery('');
+            setGame('menu'); setDiscovery('');
           })}
           {game === 'menu' && <View style={styles.menuRow}>
             <Text style={[styles.helper, styles.flex]}>Touch the small objects around X’s room to play.</Text>
             {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
-          {game === 'puzzle' && <>
-            <Text style={styles.helper}>The box has three stiff dials. Rotate them; try the lid.</Text>
-            <View style={styles.row}>{data.puzzle.dials.map((dial, index) =>
-              <Pressable key={index} accessibilityRole="button"
-                accessibilityLabel={'Rotate puzzle dial ' + (index + 1) + ', currently ' + dial}
-                disabled={data.puzzle.opened}
-                onPress={() => setData(p => ({ ...p, puzzle: rotatePuzzleDial(p.puzzle, index as 0 | 1 | 2) }))}
-                style={[styles.dial, data.puzzle.opened && styles.disabled]}>
-                <Text style={styles.dialNumber}>{dial}</Text>
-              </Pressable>)}</View>
-            <View style={styles.row}>
-              {action(data.puzzle.opened ? 'Box opened ✓' : 'Lift the lid', tryPuzzle, data.puzzle.opened)}
-              {!data.puzzle.opened && action('Find a clue', () =>
-                setHint(PUZZLE_BOX_HINTS[data.puzzle.attempts % PUZZLE_BOX_HINTS.length]))}
-            </View>
-            <Text accessibilityLiveRegion="polite" style={styles.xLine}>
-              {data.puzzle.opened ? 'Inside the box: a tiny brass star, saved in Keepsakes.' : hint || 'A little moon is carved into the wood.'}
-            </Text>
-          </>}
           {game === 'hunt' && <>
             <Text style={styles.score}>{progress.found} / {progress.total} secrets</Text>
             <Text style={styles.helper}>Look for the search symbols on furniture. The other side has more hiding places.</Text>
@@ -349,15 +322,6 @@ const styles = StyleSheet.create({
   huntTarget: { position: 'absolute', width: 50, height: 50,
     backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
   foundTarget: { opacity: .42 },
-  worldPuzzle: { position: 'absolute', left: '64%', top: '18%', width: '25%',
-    height: 64, alignItems: 'center', justifyContent: 'flex-end' },
-  worldPuzzleCupboard: { left: '38%', top: '36%' },
-  puzzleLid: { width: '82%', height: 15, borderRadius: 3, backgroundColor: '#a87a4a',
-    borderColor: '#e5bb80', borderWidth: 2 },
-  puzzleLidOpen: { transform: [{ translateY: -25 }, { rotate: '-16deg' }] },
-  puzzleFace: { width: '76%', height: 47, backgroundColor: '#5e3e29',
-    borderColor: '#c39456', borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  puzzleMark: { color: '#f2d394', fontSize: 24 },
   pixelRow:{flexDirection:'row'},
   dock: { position: 'absolute', bottom: 13, left: 10, right: 10, maxHeight: '45%',
     backgroundColor: '#17232df2', borderColor: '#ab8962', borderWidth: 1,
@@ -376,12 +340,8 @@ const styles = StyleSheet.create({
   actionText: { color: '#ffe6ba', fontSize: 12, fontWeight: '700', textAlign: 'center' },
   disabled: { opacity: .45 }, pressed: { opacity: .75 },
   error: { color: '#ffbdb3', fontSize: 12 },
-  row: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'space-around' },
   score:{fontSize:15,color:'#f6d79d',fontWeight:'800',textAlign:'center'},
   xLine:{color:'#f6d79d',fontSize:14,lineHeight:20},
-  dial: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#634832', borderWidth: 2, borderColor: '#bd9764', borderRadius: 8 },
-  dialNumber: { color: '#ffe0a4', fontSize: 27, fontWeight: '800' },
   albumRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8,
     padding: 9, borderRadius: 8, backgroundColor: '#354149ac' },
   albumStar: { color: '#f8d08a', fontSize: 20 },

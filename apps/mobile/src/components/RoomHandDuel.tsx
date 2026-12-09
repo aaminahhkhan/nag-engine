@@ -39,9 +39,9 @@ export function RoomDuelGesture({pose,presentation}:{pose:Pose;presentation:Pres
   </View>;
 }
 
-export default function RoomHandDuel({score,available,reduceMotion,error,present,onPlay,onBack}:{
+export default function RoomHandDuel({score,available,reduceMotion,error,present,onPlay,onBack,onClose}:{
   score:RpsScore;available:boolean;reduceMotion:boolean;error:string;
-  present:(value:DuelPresentation)=>void;onPlay:(hand:Hand)=>RpsRound;onBack:()=>void;
+  present:(value:DuelPresentation)=>void;onPlay:(hand:Hand)=>RpsRound;onBack:()=>void;onClose:()=>void;
 }) {
   const [count,setCount]=useState<number|null>(null);
   const [round,setRound]=useState<RpsRound|null>(null);
@@ -80,7 +80,10 @@ export default function RoomHandDuel({score,available,reduceMotion,error,present
   return <View style={styles.layer} accessibilityViewIsModal onAccessibilityEscape={onBack}
     role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined} accessibilityLabel="Rock, paper, scissors">
     <View style={styles.top}><Text accessibilityRole="header" style={styles.title}>Rock, paper, scissors</Text>
-      {button('‹ Back to room objects',onBack,<Text style={styles.buttonText}>‹ Back</Text>)}</View>
+      <View style={styles.nav}>
+        {button('‹ Back to room objects',onBack,<Text style={styles.buttonText}>‹ Back</Text>)}
+        {button('✕',onClose)}
+      </View></View>
     <View style={styles.bottom}>
       {!!error&&<Text accessibilityLiveRegion="polite" style={styles.score}>{error}</Text>}
       {!available&&!error&&<Text style={styles.score}>Wait for X to join you here.</Text>}
@@ -101,6 +104,7 @@ const styles=StyleSheet.create({
   full:{position:'absolute',left:0,right:0,top:0,bottom:0},
   layer:{position:'absolute',left:0,right:0,top:0,bottom:0,zIndex:52},
   top:{position:'absolute',left:10,right:10,top:12,flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:8},
+  nav:{flexDirection:'row',gap:6},
   title:{color:worldPalette.cream,fontWeight:'800',fontSize:15,backgroundColor:'#382820eb',borderRadius:7,padding:8,flexShrink:1},
   bottom:{position:'absolute',left:12,right:12,bottom:12,alignItems:'center',gap:6},
   button:{backgroundColor:'#403029',borderColor:'#ad8d64',borderWidth:1,borderRadius:7,minHeight:44,paddingHorizontal:10,justifyContent:'center',alignItems:'center'},

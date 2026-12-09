@@ -48,9 +48,24 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'‹ Back to room objects'}).click();
 
     await page.getByRole('button',{name:'Inspect the secret box on the shelf'}).click();
-    await page.getByRole('button',{name:/Rotate puzzle dial 1/}).click();
-    await page.getByRole('button',{name:'Find a clue'}).click();
+    const latch=page.getByRole('button',{name:'Lift the brass latch'});
+    await page.getByTestId('puzzle-lid-shut').waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Read a clue on the lid'}).click();
+    await page.getByText(/halfway through its cycle/).waitFor({state:'visible'});
+    await page.getByTestId('puzzle-dial-1-0').click();
+    await latch.click();
+    await page.getByText(/Still locked/).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-puzzle-on-shelf.png')});
+    await page.getByRole('button',{name:'‹ Back to room objects'}).click();
+    await page.getByRole('button',{name:'Inspect the secret box on the shelf'}).click();
+    await page.getByTestId('puzzle-dial-1-1').click();
+    for(let n=0;n<3;n++) await page.getByTestId('puzzle-dial-3-'+n).click();
+    await latch.click();
+    await page.getByTestId('puzzle-lid-open').waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,prefix+'-puzzle-open.png')});
+    await page.getByRole('button',{name:'‹ Back to room objects'}).click();
+    await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
+    assert.equal(await page.getByText('The brass star',{exact:true}).count(),1);
     await page.getByRole('button',{name:'‹ Back to room objects'}).click();
 
     await page.getByRole('button',{name:'Draw on the rainy window'}).click();

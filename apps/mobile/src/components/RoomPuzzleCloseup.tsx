@@ -1,0 +1,88 @@
+import {useEffect,useRef,useState} from 'react';
+import {Animated,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
+import {PUZZLE_BOX_HINTS,type PuzzleBoxState} from '@foundation/core';
+import {worldPalette} from '../theme/worldPalette';
+
+const shut=require('../../assets/room-props/puzzle-box-shut.png');
+const open=require('../../assets/room-props/puzzle-box-open.png');
+const dials=[
+  [['○','new moon'],['◔','quarter moon'],['◐','half moon'],['◕','almost full moon']],
+  [['▯','blank page'],['▤','lined page'],['▧','sketched page'],['▣','filled page']],
+  [['·','dot'],['✧','outline star'],['✷','full star'],['✦','small bright star']],
+] as const;
+const clues=[PUZZLE_BOX_HINTS[0],PUZZLE_BOX_HINTS[1],'Look for the small bright star, not the full burst.'];
+
+export function RoomPuzzleProp(){
+  return <Image source={shut} accessible={false} resizeMode="contain" testID="room-activity-pixel-prop"
+    style={{width:36,height:25}} />;
+}
+
+export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLatch,onBack}:{
+  box:PuzzleBoxState;side:'chair'|'cupboard';reduced:boolean;error:string;
+  onRotate:(i:0|1|2)=>void;onLatch:()=>void;onBack:()=>void;
+}){
+  const approach=useRef(new Animated.Value(reduced?1:0)).current;
+  const [clue,setClue]=useState<number|null>(null);
+  useEffect(()=>{
+    if(reduced){approach.setValue(1);return;}
+    const motion=Animated.timing(approach,{toValue:1,duration:260,useNativeDriver:true});
+    motion.start();
+    return ()=>motion.stop();
+  },[approach,reduced]);
+  const read=()=>setClue(i=>i===null?0:(i+1)%clues.length);
+  return <View style={s.stage} role={Platform.OS==='web'?'dialog':undefined} accessibilityViewIsModal
+    accessibilityLabel="X’s puzzle box" onAccessibilityEscape={onBack}>
+    <View style={[s.top,side==='chair'&&s.belowHeading]} pointerEvents="box-none">
+      <Pressable accessibilityRole="button" accessibilityLabel="‹ Back to room objects"
+        onPress={onBack} style={s.back}><Text style={s.button}>‹ Room</Text></Pressable>
+    </View>
+    <View style={s.center} pointerEvents="box-none">
+      <Animated.View style={[s.box,{transform:[
+        {translateX:approach.interpolate({inputRange:[0,1],outputRange:[side==='chair'?85:0,0]})},
+        {translateY:approach.interpolate({inputRange:[0,1],outputRange:[side==='chair'?-135:-44,0]})},
+        {scale:approach.interpolate({inputRange:[0,1],outputRange:[.16,1]})},
+      ]}]}>
+        <Image testID={box.opened?'puzzle-lid-open':'puzzle-lid-shut'} source={box.opened?open:shut}
+          accessible={false} resizeMode="stretch" style={[StyleSheet.absoluteFill,{width:"100%",height:"100%"}]}/>
+        {!box.opened&&<>
+          <Pressable accessibilityRole="button" accessibilityLabel="Read a clue on the lid"
+            onPress={read} style={s.carving}><Text style={s.marks}>·   ·   ·</Text></Pressable>
+          <View style={s.dials} pointerEvents="box-none">
+            {box.dials.map((dial,i)=>{
+              const [icon,description]=dials[i][dial];
+              return <Pressable accessibilityRole="button" accessibilityLabel={`Rotate puzzle dial ${i+1}: ${description}`}
+                testID={`puzzle-dial-${i+1}-${dial}`} onPress={()=>onRotate(i as 0|1|2)} key={i}
+                style={s.dialTarget}>
+                <View style={s.dial}><Text style={s.icon}>{icon}</Text></View>
+              </Pressable>;
+            })}
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Lift the brass latch"
+            onPress={()=>{setClue(null);onLatch();}} style={s.latch}/>
+        </>}
+      </Animated.View>
+      <Text accessibilityLiveRegion="polite" style={s.note}>{error||(box.opened
+        ? 'A brass star. Saved in Keepsakes.'
+        : clue!==null?`${clue+1}. ${clues[clue]}`
+          : box.attempts?'Still locked. The dials haven’t moved.':'Tap the marks for a clue, then try the latch.')}</Text>
+    </View>
+  </View>;
+}
+
+const s=StyleSheet.create({
+  stage:{...StyleSheet.absoluteFill,zIndex:52,backgroundColor:'#20162077'},
+  top:{position:'absolute',left:12,right:12,top:12,zIndex:2,alignItems:'flex-end'},
+  belowHeading:{top:62},
+  back:{minHeight:44,backgroundColor:'#382820',borderColor:'#ad8d64',borderWidth:1,borderRadius:7,paddingHorizontal:12,justifyContent:'center'},
+  button:{color:worldPalette.cream,fontSize:13,fontWeight:'700'},
+  center:{...StyleSheet.absoluteFill,justifyContent:'center',alignItems:'center',gap:10,paddingHorizontal:12},
+  box:{width:'80%',maxWidth:310,aspectRatio:384/244},
+  carving:{position:'absolute',left:'15%',right:'15%',top:'13%',height:'30%',minHeight:44,alignItems:'center',justifyContent:'center'},
+  marks:{color:'#f9d28a',fontWeight:'900',fontSize:25,textShadowColor:'#55351c',textShadowOffset:{width:0,height:1},textShadowRadius:1},
+  dials:{position:'absolute',left:'14%',right:'14%',top:'46%',height:'32%',flexDirection:'row',justifyContent:'space-between',alignItems:'center'},
+  dialTarget:{width:46,height:46,alignItems:'center',justifyContent:'center'},
+  dial:{width:34,height:34,borderWidth:2,borderColor:'#d6a264',borderRadius:17,backgroundColor:'#3b271e',alignItems:'center',justifyContent:'center'},
+  icon:{color:'#fff1c7',fontSize:19,fontWeight:'700'},
+  latch:{position:'absolute',left:'41%',width:'18%',top:'76%',height:'24%',minHeight:44},
+  note:{maxWidth:300,textAlign:'center',borderRadius:6,backgroundColor:'#342720f5',color:worldPalette.cream,paddingVertical:8,paddingHorizontal:12,fontSize:13,lineHeight:18},
+});
