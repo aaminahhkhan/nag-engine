@@ -1,0 +1,14 @@
+{
+  "build": {
+    "internal-preview": {
+      "distribution": "internal",
+      "environment": "preview",
+      "env": {
+        "LIFEQUEST_BUILD_VARIANT": "internal-preview"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    }
+  }
+}
