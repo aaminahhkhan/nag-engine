@@ -21,7 +21,7 @@ async function checkRoom(browser,width,height){
   const prefix=width+'x'+height;
   try{
     await page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
-    await page.locator('[data-testid="lifequest-room-offline-preview"]').waitFor({timeout:30000});
+    await page.locator('[data-testid="lifequest-room-offline-preview"]').waitFor({timeout:12000});
     await page.getByText('X’s room',{exact:true}).waitFor({timeout:15000});
     await page.screenshot({path:path.join(output,prefix+'-chair.png')});
 
