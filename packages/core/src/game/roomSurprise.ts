@@ -50,3 +50,41 @@ export function windowMomentLine(trust: number): string {
   return hasFamiliarEncounters(trust) ? 'Stay a minute? I like the quiet better when you’re here.'
     : 'I’m listening to the rain. You can sit, if you like.';
 }
+
+// Multiple mounts can share one account's ledger while its previous write is
+// still in flight. Keep that read/decision/write ordered without blocking
+// another account or waiting to render the encounter.
+export function createRoomVisitRecorder(storage: {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+}) {
+  const pending = new Map<string, Promise<void>>();
+  const unsaved = new Map<string, RoomSurpriseLedger>();
+  return function record(
+    key: string,
+    active: () => boolean,
+    decide: (before: RoomSurpriseLedger) => RoomSurpriseLedger,
+  ): Promise<void> {
+    const job = (pending.get(key) ?? Promise.resolve()).then(async () => {
+      if (!active()) return;
+      const before = unsaved.get(key) ?? readSurpriseLedger(await storage.getItem(key));
+      if (!active()) return;
+      const next = decide(before);
+      try {
+        await storage.setItem(key, JSON.stringify(next));
+        unsaved.delete(key);
+      } catch {
+        // The player may already have seen this encounter. Remember the
+        // change for this session and persist it with the next active visit.
+        unsaved.set(key, next);
+      }
+    }).catch(() => {
+      // A failed read must not overwrite a ledger we could not load.
+    });
+    pending.set(key, job);
+    void job.then(() => {
+      if (pending.get(key) === job) pending.delete(key);
+    });
+    return job;
+  };
+}
