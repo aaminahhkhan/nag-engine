@@ -47,16 +47,17 @@ jobs:
 
       - name: Install isolated browser smoke tooling
         run: |
-          npm install --no-save --no-package-lock playwright
+          mkdir -p /tmp/lifequest-browser-qa
+          npm install --prefix /tmp/lifequest-browser-qa --no-save --no-package-lock playwright
           if ! command -v google-chrome >/dev/null; then
-            npx playwright install chrome
+            /tmp/lifequest-browser-qa/node_modules/.bin/playwright install chrome
           fi
       - name: Open X Room and test interactions at real phone viewports
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/lifequest-web >/tmp/lifequest-server.log 2>&1 &
           server_pid=$!
           trap 'kill $server_pid' EXIT
-          node apps/mobile/tests/roomVisualSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualSmoke.cjs
       - name: Upload room QA screenshots
         if: always()
         uses: actions/upload-artifact@v4
