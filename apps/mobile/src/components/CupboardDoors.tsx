@@ -72,7 +72,7 @@ export default function CupboardDoors({width,height,open,onInspect}:Props){
   </View>;
 }
 const styles=StyleSheet.create({
-  interior:{...StyleSheet.absoluteFillObject,backgroundColor:'#241811',
+  interior:{...StyleSheet.absoluteFill,backgroundColor:'#241811',
     borderWidth:5,borderColor:'#71482f',overflow:'hidden'},
   rail:{position:'absolute',left:'7%',right:'7%',top:'12%',height:5,
     backgroundColor:'#986d48'},
