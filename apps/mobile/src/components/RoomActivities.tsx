@@ -27,7 +27,7 @@ const games: readonly { id: Game; title: string; subtitle: string }[] = [
   { id: 'hands', title: 'Rock, paper, scissors', subtitle: 'Try to beat X.' },
   { id: 'puzzle', title: 'Secret puzzle box', subtitle: 'Three dials, three clues.' },
   { id: 'hunt', title: 'Scavenger hunt', subtitle: 'Find secrets on both room sides.' },
-  { id: 'airplane', title: 'Paper airplanes', subtitle: 'Fold, aim and throw.' },
+  // Paper airplanes are launched physically from the desk in XRoomScene, not from this menu.
   { id: 'rain', title: 'Rainy window', subtitle: 'Draw in the condensation with your finger.' },
   { id: 'keepsakes', title: 'Room keepsake album', subtitle: 'Little trophies from your time with X.' },
   { id: 'tea', title: 'Tea and snacks with X', subtitle: 'Take a small break together.' },
