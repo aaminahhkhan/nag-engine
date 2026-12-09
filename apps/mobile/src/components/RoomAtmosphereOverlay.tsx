@@ -17,7 +17,7 @@ export default function RoomAtmosphereOverlay({state,side}:{
 }
 const styles=StyleSheet.create({
   cover:{position:'absolute',top:0,right:0,bottom:0,left:0,zIndex:1},
-  dusk:{...StyleSheet.absoluteFillObject,backgroundColor:'#09101f'},
+  dusk:{...StyleSheet.absoluteFill,backgroundColor:'#09101f'},
   lampGlow:{position:'absolute',width:'44%',height:'49%',borderRadius:150,
     backgroundColor:'rgba(253,201,114,0.13)'},
   chairGlow:{left:'1%',top:'45%',width:'37%',height:'28%'},
