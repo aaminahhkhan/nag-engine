@@ -91,7 +91,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const panelContentHeight = roomSize.height ? Math.max(120, roomSize.height - 100) : 360;
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
-  const {shown, enqueue, clear} = useRoomSpeech();
+  const {shown, enqueue, finish, clear} = useRoomSpeech();
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
   const [exitLine, setExitLine] = useState('');
@@ -173,8 +173,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [sulking, setSulking] = useState(() => roomSulkRemaining(sulkEndsAt, Date.now()) > 0);
   const visit = useRef<RoomVisit | null>(null);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exited = useRef(false);
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
+  const leaveAfterBoundary = useCallback(() => {
+    if (exited.current) return;
+    exited.current = true;
+    if (exitTimer.current !== null) clearTimeout(exitTimer.current);
+    onExitRef.current();
+  }, []);
   useEffect(() => {
     const remaining = roomSulkRemaining(sulkEndsAt, Date.now());
     setSulking(remaining > 0);
@@ -188,8 +195,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   useEffect(() => {
     if (!leaving || !shown?.id.startsWith('exit-') || exitTimer.current !== null) return;
     setExitLine(shown.text);
-    exitTimer.current = setTimeout(() => onExitRef.current(), roomLineReadingMs(shown.text));
-  },[leaving,shown]);
+    exitTimer.current = setTimeout(leaveAfterBoundary, roomLineReadingMs(shown.text));
+  },[leaveAfterBoundary,leaving,shown]);
   const [reduceMotion, setReduceMotion] = useState(true);
   const rain = useRef(new Animated.Value(0)).current;
   const step = useRef(new Animated.Value(0)).current;
@@ -297,7 +304,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     } else if (next.reaction === 'leave') {
       closing.current = true;
       setLeaving(true);
-      enqueue({id:'exit-'+now,text:copy.exit});
+      finish({id:'exit-'+now,text:copy.exit});
     }
     onPoke();
     if (!reduceMotion && next.reaction !== 'leave') {
@@ -432,7 +439,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
     {!inWorld && <View style={styles.top}>
-      {control('‹ Home',onHome)}
+      {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         <Text style={styles.kicker}>LIFEQUEST</Text>
         <Text accessibilityRole="header" style={styles.name}>X’s room</Text>

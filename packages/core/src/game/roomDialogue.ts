@@ -35,3 +35,10 @@ export function queueRoomSpeech(current: readonly RoomSpeechLine[], incoming: re
   }
   return next;
 }
+
+// Once X asks for space, leave the currently visible beat readable but don't
+// make the boundary wait behind unrelated reactions. The exit is never dropped.
+export function prioritizeRoomExit(current: readonly RoomSpeechLine[], exit: RoomSpeechLine) {
+  const shown = current[0];
+  return shown && shown.id !== exit.id ? [shown,exit] : [exit];
+}
