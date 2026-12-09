@@ -352,6 +352,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onPlay={()=>{setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
+      onTouchProp={touchFurniture} speech={shown?.text}
       living={roomLiving.state} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       onClose={()=>setActivitiesOpen(false)}
