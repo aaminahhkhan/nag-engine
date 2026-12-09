@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   addRainStroke, clearRainDrawing, rainDrawingSummary, undoRainStroke,
@@ -8,6 +8,7 @@ import {
 import { worldPalette } from '../theme/worldPalette';
 
 const empty: RainDrawing = { strokes: [], updatedAt: 0 };
+const roomArt = require('../../assets/x-room-attic.webp');
 type Size = { width: number; height: number };
 
 function safeDrawing(raw: string | null): RainDrawing {
@@ -139,6 +140,8 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
 
   return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Draw on X's rainy window">
     <View style={[styles.windowFrame,zoomed?styles.windowZoomed:styles.windowNatural]}>
+      {zoomed && <Image source={roomArt} resizeMode="stretch" pointerEvents="none"
+        accessible={false} style={styles.zoomRoomArt}/>} 
       <View style={styles.glass} testID="room-rain-window-glass"
         accessibilityLabel="Rain on X's window. Draw with a finger." onLayout={event => {
         const { width, height } = event.nativeEvent.layout;
@@ -193,13 +196,15 @@ const styles = StyleSheet.create({
   dock: { position:'absolute',bottom:14,left:10,right:10,gap:8,
     padding:12,backgroundColor:'#172834f0',borderRadius:13,borderWidth:1,borderColor:'#aa8b67' },
   intro: { color:'#eddcc9',fontSize:12,lineHeight:17 },
-  windowFrame: { position:'absolute',borderWidth:4,borderColor:'#725338',
-    borderRadius:6,overflow:'hidden',backgroundColor:'#345b7399' },
+  windowFrame: { position:'absolute',overflow:'hidden',borderRadius:5 },
+  zoomRoomArt: { position:'absolute',left:'-62%',top:'-73%',
+    width:'450%',height:'450%' },
   // The natural glass sits over the actual window artwork in X's chair room.
-  windowNatural: { left:'16%',top:'19%',width:'19%',height:'20%' },
+  windowNatural: { left:'16%',top:'19%',width:'19%',height:'20%',borderWidth:0 },
   // An enlarged close-up is optional for accessibility and finger accuracy.
-  windowZoomed: { left:'11%',top:'16%',width:'78%',height:'43%' },
-  glass: { flex:1,backgroundColor:'#45687ca0',position:'relative',overflow:'hidden' },
+  windowZoomed: { left:'11%',top:'16%',width:'78%',height:'43%',
+    borderWidth:3,borderColor:'#9a704b' },
+  glass: { flex:1,backgroundColor:'#56778b08',position:'relative',overflow:'hidden' },
   glassShade: { position:'absolute',left:'5%',top:0,width:'11%',
     height:'100%',backgroundColor:'#ffffff12' },
   raindropOne: { position:'absolute',left:'17%',top:'15%',width:2,
