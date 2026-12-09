@@ -2,12 +2,12 @@ export type RoomSurpriseLedger = { visits: number; shownAtVisit: number; shownOn
 export const emptySurpriseLedger: RoomSurpriseLedger = {visits:0,shownAtVisit:0,shownOn:''};
 
 export type RoomMomentKind = 'mic' | 'window' | 'star' | 'nap';
-export type RoomMomentContext = { hour?: number; trust?: number };
+export type RoomMomentContext = { hour?: number; trust?: number; allowSurprise?: boolean };
 
 export function enterRoomSurprise(before: RoomSurpriseLedger, day: string, characterSeed: string, context:RoomMomentContext={}) {
   const visits = before.visits + 1;
   const seed = [...characterSeed].reduce((sum,c)=>(sum+c.charCodeAt(0))%4,0);
-  const eligible = !!day && before.shownOn !== day &&
+  const eligible = context.allowSurprise !== false && !!day && before.shownOn !== day &&
     (before.shownAtVisit ? visits - before.shownAtVisit >= 8 : visits >= 6 + seed);
   const evening = context.hour !== undefined && (context.hour >= 18 || context.hour < 5);
   const star = before.lastMoment && before.lastMoment !== 'star' && (context.trust ?? 0) >= 27;
@@ -34,4 +34,42 @@ export function readSurpriseLedger(raw: string | null): RoomSurpriseLedger {
 export function windowMomentLine(trust: number): string {
   return trust >= 27 ? 'Stay a minute? I like the quiet better when you’re here.'
     : 'I’m listening to the rain. You can sit, if you like.';
+}
+
+// Multiple mounts can share one account's ledger while its previous write is
+// still in flight. Keep that read/decision/write ordered without blocking
+// another account or waiting to render the encounter.
+export function createRoomVisitRecorder(storage: {
+  getItem(key: string): Promise<string | null>;
+  setItem(key: string, value: string): Promise<void>;
+}) {
+  const pending = new Map<string, Promise<void>>();
+  const unsaved = new Map<string, RoomSurpriseLedger>();
+  return function record(
+    key: string,
+    active: () => boolean,
+    decide: (before: RoomSurpriseLedger) => RoomSurpriseLedger,
+  ): Promise<void> {
+    const job = (pending.get(key) ?? Promise.resolve()).then(async () => {
+      if (!active()) return;
+      const before = unsaved.get(key) ?? readSurpriseLedger(await storage.getItem(key));
+      if (!active()) return;
+      const next = decide(before);
+      try {
+        await storage.setItem(key, JSON.stringify(next));
+        unsaved.delete(key);
+      } catch {
+        // The player may already have seen this encounter. Remember the
+        // change for this session and persist it with the next active visit.
+        unsaved.set(key, next);
+      }
+    }).catch(() => {
+      // A failed read must not overwrite a ledger we could not load.
+    });
+    pending.set(key, job);
+    void job.then(() => {
+      if (pending.get(key) === job) pending.delete(key);
+    });
+    return job;
+  };
 }

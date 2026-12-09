@@ -83,9 +83,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [roomToolsOpen,setRoomToolsOpen] = useState(false);
   const [showRoomHints,setShowRoomHints] = useState(false);
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
-  const {shown, enqueue, clear} = useRoomSpeech();
+  const {shown, enqueue, finish, clear} = useRoomSpeech();
   const furnitureSpeechId=useRef(0);
   function touchFurniture(action:RoomLivingAction) {
+    surprise.yieldToInteraction();
     const feedback=roomLiving.interact(action);
     if(!feedback)return;
     furnitureSpeechId.current+=1;
@@ -153,6 +154,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return () => clearTimeout(timer);
   }, [aside]);
   function handleNote(action: RoomNoteAction) {
+    surprise.yieldToInteraction();
     const next = advanceRoomNote(noteRef.current, action);
     if (!next.response || !currentPage) return;
     noteRef.current = next.stage;
@@ -175,8 +177,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [sulking, setSulking] = useState(() => roomSulkRemaining(sulkEndsAt, Date.now()) > 0);
   const visit = useRef<RoomVisit | null>(null);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exited = useRef(false);
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
+  const leaveAfterBoundary = useCallback(() => {
+    if (exited.current) return;
+    exited.current = true;
+    if (exitTimer.current !== null) clearTimeout(exitTimer.current);
+    onExitRef.current();
+  }, []);
   useEffect(() => {
     const remaining = roomSulkRemaining(sulkEndsAt, Date.now());
     setSulking(remaining > 0);
@@ -190,8 +199,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   useEffect(() => {
     if (!leaving || !shown?.id.startsWith('exit-') || exitTimer.current !== null) return;
     setExitLine(shown.text);
-    exitTimer.current = setTimeout(() => onExitRef.current(), roomLineReadingMs(shown.text));
-  },[leaving,shown]);
+    exitTimer.current = setTimeout(leaveAfterBoundary, roomLineReadingMs(shown.text));
+  },[leaveAfterBoundary,leaving,shown]);
   const [reduceMotion, setReduceMotion] = useState(true);
   const rain = useRef(new Animated.Value(0)).current;
   const step = useRef(new Animated.Value(0)).current;
@@ -254,6 +263,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   function tapX() {
     if (sulking || closing.current || momentPlaying || focusPresent) return;
     if (hasNote) return; // The note’s own followups have their own reading time.
+    surprise.yieldToInteraction();
     if (aside) setAside('');
     if (detail) setDetail(null);
     const now = Date.now();
@@ -273,7 +283,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     } else if (next.reaction === 'leave') {
       closing.current = true;
       setLeaving(true);
-      enqueue({id:'exit-'+now,text:copy.exit});
+      finish({id:'exit-'+now,text:copy.exit});
     }
     onPoke();
     if (!reduceMotion && next.reaction !== 'leave') {
@@ -291,6 +301,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const speechSpot = exitLine || sulking ? 'corner' : spot;
 
   function openDetail(item: NonNullable<Detail>) {
+    surprise.yieldToInteraction();
     setDetail(item);
     setDrawerPage(null);
     setKeepsakeId(null);
@@ -314,7 +325,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const decor = state?.equipped ? decorations[state.equipped as keyof typeof decorations] : undefined;
 
   function control(label: string, onPress: () => void, disabled = false, key?: string) {
-    return <Pressable key={key} accessibilityRole="button" disabled={disabled} onPress={onPress}
+    return <Pressable key={key} accessibilityRole="button" disabled={disabled} onPress={()=>{surprise.yieldToInteraction();onPress();}}
       style={[styles.control, disabled && styles.disabled]}><Text style={styles.controlText}>{label}</Text></Pressable>;
   }
 
@@ -327,7 +338,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }
 
   function point(label: string, location: ViewStyle, onPress: () => void) {
-    return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress}
+    return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={()=>{surprise.yieldToInteraction();onPress();}}
       style={({pressed})=>[styles.hotspot,location,pressed&&styles.hotspotPressed]}>
       {showRoomHints ? <Text style={styles.hotspotText}>{label}</Text>
         : <View style={styles.hotspotMarker} />}
@@ -387,7 +398,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
     <View style={styles.top}>
-      {control('‹ Home',onHome)}
+      {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
         <Text accessibilityRole="header" style={styles.name}>X’s room</Text>
@@ -417,7 +428,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </>}
       {!leaving && !hasNote && !momentPlaying && !planeActive && !focusPresent && !detail &&
         <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
-          onPress={()=>{setPlaneActive(true);setSpot('chair');}}
+          onPress={()=>{surprise.yieldToInteraction();setPlaneActive(true);setSpot('chair');}}
           style={styles.planePaperHotspot}>
           <View style={styles.deskPaperSprite}/>
           {showRoomHints && <Text style={styles.planePaperLabel}>Fold paper</Text>}
@@ -520,7 +531,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {control('Chat',onChat)}
           <Pressable accessibilityRole="button" accessibilityLabel={roomToolsOpen?'Hide room actions':'More room actions'}
             accessibilityState={{expanded:roomToolsOpen}}
-            onPress={()=>setRoomToolsOpen(open=>!open)} style={styles.control}
+            onPress={()=>{surprise.yieldToInteraction();setRoomToolsOpen(open=>!open);}} style={styles.control}
             testID="room-actions-toggle">
             <Text style={styles.controlText}>{roomToolsOpen?'✕':'⋯'}</Text>
           </Pressable>

@@ -146,8 +146,27 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:"Fold paper airplane on X's desk"})
       .waitFor({state:'visible',timeout:12000});
 
+    // A rapid series of pokes must not bury the final line in older speech.
+    const poke = page.getByRole('button',{name:'Tap X in the room'});
+    for(let tap=0;tap<10;tap++) await poke.click();
+    if (width === 360) {
+      // Even leaving via Home before the line ends starts the same cooldown.
+      await page.getByRole('button',{name:'‹ Home',exact:true}).click();
+    } else {
+      await page.getByText('Out. I need a minute.',{exact:true})
+        .waitFor({state:'visible',timeout:12000});
+      await page.screenshot({path:path.join(output,prefix+'-room-exit-line.png')});
+    }
+    const returnToRoom = page.getByRole('button',{name:'Re-enter X’s room'});
+    await returnToRoom.waitFor({state:'visible',timeout:12000});
+    await returnToRoom.click();
+    await page.getByRole('img',{name:'X is sitting in the corner facing the wall'})
+      .waitFor({state:'visible'});
+    assert.equal(await poke.count(),0,prefix+' room cooldown must disable pokes');
+    await page.screenshot({path:path.join(output,prefix+'-room-cooldown.png')});
+
     assert.deepEqual(errors,[],prefix+' browser console errors');
-    process.stdout.write('PASS: '+prefix+' chair → physical airplane flight → cupboard → chair\n');
+    process.stdout.write('PASS: '+prefix+' chair → physical airplane flight → cupboard → exit and quiet re-entry\n');
   }catch(error){
     await page.screenshot({path:path.join(output,prefix+'-failure.png')}).catch(()=>{});
     console.error('Browser errors at '+prefix+':',errors);

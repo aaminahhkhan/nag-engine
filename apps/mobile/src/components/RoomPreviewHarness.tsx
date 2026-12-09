@@ -1,6 +1,6 @@
 import {useState} from 'react';
-import {StyleSheet, Text, View} from 'react-native';
-import type {RewardsState} from '@foundation/core';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type RewardsState} from '@foundation/core';
 import PhoneFrame from './PhoneFrame';
 import XRoomScene from './XRoomScene';
 
@@ -17,17 +17,33 @@ const initialRoom: RewardsState = {
 export default function RoomPreviewHarness(){
   const [state,setState]=useState<RewardsState>(initialRoom);
   const [message,setMessage]=useState('');
+  const [inRoom,setInRoom]=useState(true);
+  const [sulkEndsAt,setSulkEndsAt]=useState(0);
+  const [exitMemory,setExitMemory]=useState<RoomExitMemory|null>(null);
+  const exitRoom=()=>{
+    const now=Date.now();
+    setExitMemory(before=>recordRoomExit(before,now));
+    setSulkEndsAt(now+ROOM_SULK_MS);
+    setMessage('');
+    setInRoom(false);
+  };
   return <PhoneFrame>
     <View style={styles.root} testID="lifequest-room-offline-preview">
-      <XRoomScene state={state} busy={false} error=""
+      {inRoom ? <XRoomScene state={state} busy={false} error=""
         onHome={()=>setMessage('Offline QA: Home navigation is disabled.')}
         onShop={()=>setMessage('Offline QA: Shop does not use the backend.')}
         onChat={()=>setMessage('Offline QA: Chat is disabled without a test account.')}
         onPoke={()=>{}} onDismiss={()=>{}} onRefresh={()=>{}}
         onEquip={id=>setState(current=>({...current,equipped:id??null}))}
-        sulkEndsAt={0} onExit={()=>{}} onQuiet={()=>{}}
+        sulkEndsAt={sulkEndsAt} onExit={exitRoom} onQuiet={()=>{}}
         noteKey="offline-room-preview/2026-12-09"
-        noteRecipient="Visitor" exitMemory={null} trust={null}/>
+        noteRecipient="Visitor" exitMemory={exitMemory} trust={null}/>
+        : <View style={styles.fixtureHome}>
+          <Text style={styles.noticeText}>Back outside X’s room.</Text>
+          <Pressable accessibilityRole="button" onPress={()=>setInRoom(true)} style={styles.noticeButton}>
+            <Text style={styles.noticeText}>Re-enter X’s room</Text>
+          </Pressable>
+        </View>}
       {!!message&&<View style={styles.notice}><Text style={styles.noticeText}>{message}</Text></View>}
     </View>
   </PhoneFrame>;
@@ -36,5 +52,7 @@ const styles=StyleSheet.create({
   root:{flex:1,width:'100%',minHeight:0},
   notice:{position:'absolute',top:76,left:12,right:12,zIndex:99,
     backgroundColor:'#f5e0ba',padding:7,borderRadius:6},
+  fixtureHome:{flex:1,justifyContent:'center',alignItems:'center',gap:14,backgroundColor:'#f5e0ba'},
+  noticeButton:{padding:10,borderRadius:6,backgroundColor:'#dfbf90'},
   noticeText:{fontSize:12,color:'#2a2118',fontWeight:'700',textAlign:'center'},
 });
