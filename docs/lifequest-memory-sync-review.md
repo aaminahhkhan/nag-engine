@@ -9,3 +9,9 @@
 - Expired notes cannot appear in new sync reads. A real backend also needs a purge policy for expired rows. Don’t put note text in logs, analytics, or notification previews.
 
 The isolated policy checks explicit opt-in, account boundaries, revocation, stale writes, deletion and expiry. It does not replace an authenticated integration or physical-device testing.
+
+## Database prototype
+
+The proposed SQL lives in `supabase/proposals`, outside the automatic migration directory. Its two routines derive the account from the authenticated session, disable direct access to the private table, and serialize reviewed changes against the account's latest revision. Revoking sync synchronously clears the stored notes; deleting the account also deletes the row. Expiration is checked at UTC day boundaries on the server, with any eventual client responsible for respecting the user's local date as well. Before launch, define an expiry purge and a verified authenticated client review flow; don't silently merge stale notes.
+
+Run the isolated database test with `PGLITE_MODULE=/absolute/path/to/@electric-sql/pglite/dist/index.js node supabase/tests/local/memory-sync-smoke.mjs`. It uses an in-memory database and synthetic auth identities only. It never connects to Supabase.
