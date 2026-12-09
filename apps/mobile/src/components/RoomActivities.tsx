@@ -47,7 +47,7 @@ const propsBySide: Record<Side, readonly Prop[]> = {
     { game: 'rain', left: '17%', top: '23%', hint: 'Draw on the rainy window' },
     { game: 'keepsakes', left: '83%', top: '27%', hint: 'Open the keepsake collection on the shelf' },
     { game: 'tea', left: '26%', top: '52%', hint: 'Share tea at X’s desk' },
-    { game: 'falling-stars', left: '48%', top: '19%', hint: 'Watch for falling stars' },
+    { game: 'falling-stars', left: '23%', top: '13%', hint: 'Watch for falling stars' },
   ],
   cupboard: [
     { game: 'hands', left: '57%', top: '70%', hint: 'Challenge X by the cupboard' },
@@ -244,7 +244,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     onRotate={index=>setData(p=>({...p,puzzle:rotatePuzzleDial(p.puzzle,index)}))}/>;
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} side={side} onClose={() => setGame('menu')} />;
-  if (game === 'falling-stars') return <FallingStarsPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
+  if (game === 'falling-stars') return <FallingStarsPanel key={ownerKey} ownerKey={ownerKey} reduceMotion={reduceMotion} onClose={() => setGame('menu')} />;
 
   function action(label: string, fn: () => void, disabled = false) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}

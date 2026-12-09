@@ -124,10 +124,24 @@ async function checkRoom(browser,width,height){
 
     await page.getByRole('button',{name:'Watch for falling stars'}).click();
     await page.getByRole('button',{name:'Start catching'}).click();
-    await page.getByRole('button',{name:'Catch glowing star'}).click();
+    const firstStar=page.getByTestId('room-falling-star-0');
+    await firstStar.waitFor({state:'visible',timeout:3000});
+    await firstStar.click({timeout:1600});
     await page.getByText('Caught 1',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await firstStar.count(),0,prefix+' the same star cannot be tapped twice');
+    const nextStar=page.getByTestId('room-falling-star-1');
+    await nextStar.waitFor({state:'visible',timeout:3000});
+    const windowTop=(await nextStar.boundingBox()).y;
+    await page.waitForFunction(start=>{
+      const star=document.querySelector('[data-testid="room-falling-star-1"]');
+      return star && star.getBoundingClientRect().y>start+45;
+    },windowTop,{timeout:1800});
     await page.screenshot({path:path.join(output,prefix+'-stars-in-room.png')});
     await page.getByRole('button',{name:'Stop round'}).click();
+    await page.getByText('Best 1',{exact:true}).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'‹ Back'}).click();
+    await page.getByRole('button',{name:'Watch for falling stars'}).click();
+    await page.getByText('Best 1',{exact:true}).waitFor({state:'visible'});
     await page.getByRole('button',{name:'‹ Back'}).click();
 
     await page.getByRole('button',{name:'Search this side of the room'}).click();

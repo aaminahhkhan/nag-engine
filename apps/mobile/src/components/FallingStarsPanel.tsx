@@ -1,164 +1,172 @@
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import {useEffect,useRef,useState} from 'react';
+import {Animated,Easing,Pressable,StyleSheet,Text,View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { worldPalette } from '../theme/worldPalette';
+import {worldPalette} from '../theme/worldPalette';
+import {atticGlass} from './rainWindowGeometry';
+import {catchRoomStar,readBestStarScore,starRoundAt,startStarRound,STAR_ROUND_MS,type StarRound} from './fallingStarsRound';
 
-type GameState = 'ready' | 'playing' | 'finished';
-const DURATION = 25;
-const SQUARES = 9;
-// Stars drift between different visible places in the actual room sky and
-// window. The illustrated backdrop stays visible throughout the activity.
-const starLocations = [
-  {left:'18%',top:'22%'},{left:'29%',top:'16%'},{left:'48%',top:'24%'},
-  {left:'13%',top:'31%'},{left:'37%',top:'33%'},{left:'59%',top:'29%'},
-  {left:'22%',top:'40%'},{left:'46%',top:'44%'},{left:'68%',top:'38%'},
+type Phase='ready'|'playing'|'finished';
+type Size={width:number;height:number};
+const paths=[
+  [.35,.17,.40,.53], [.76,.29,.54,.43], [.29,.34,.30,.49], [.68,.11,.44,.50],
 ] as const;
-function nextStar(index: number, turn: number): number {
-  return (index * 7 + turn * 5 + 3) % SQUARES;
+const sprite=[
+  '....g....','....g....','...gcg...','..gcccg..','ggccwccgg',
+  '..gcccg..','...gcg...','....g....','....g....',
+];
+const gold={g:'#e8ab60',c:'#fbd890',w:'#fff6ce'};
+const writes=new Map<string,Promise<number>>();
+function storeBest(key:string,score:number):Promise<number>{
+  const write=(writes.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
+    const previous=readBestStarScore(await AsyncStorage.getItem(key));
+    const best=Math.max(previous,score);
+    if(best>previous)await AsyncStorage.setItem(key,String(best));
+    return best;
+  });
+  writes.set(key,write);
+  return write.finally(()=>{if(writes.get(key)===write)writes.delete(key);});
 }
-export default function FallingStarsPanel({ ownerKey, onClose }: {
-  ownerKey: string; onClose: () => void;
-}) {
-  const [phase, setPhase] = useState<GameState>('ready');
-  const [seconds, setSeconds] = useState(DURATION);
-  const [score, setScore] = useState(0);
-  const [missed, setMissed] = useState(0);
-  const [turn, setTurn] = useState(0);
-  const [star, setStar] = useState(4);
-  const [best, setBest] = useState(0);
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState('');
-  const shine = useRef(new Animated.Value(.64)).current;
+
+function FallingStar({slot,size,reduceMotion,onCatch}:{slot:number;size:Size;reduceMotion:boolean;onCatch:(slot:number)=>void}){
+  const motion=useRef(new Animated.Value(0)).current;
+  const [lane,fromY,toX,toY]=paths[slot%paths.length];
+  const x=size.width*(atticGlass.left+atticGlass.width*lane);
+  const y=size.height*(atticGlass.top+atticGlass.height*fromY);
+  const dx=size.width*toX-x,dy=size.height*toY-y;
   useEffect(()=>{
-    if(phase!=='playing')return;
-    const animation=Animated.loop(Animated.sequence([
-      Animated.timing(shine,{toValue:1,duration:430,useNativeDriver:true,isInteraction:false}),
-      Animated.timing(shine,{toValue:.64,duration:460,useNativeDriver:true,isInteraction:false}),
-    ]));
+    if(reduceMotion){motion.setValue(1);return;}
+    const animation=Animated.sequence([
+      Animated.delay(240),
+      Animated.timing(motion,{toValue:1,duration:1_040,easing:Easing.inOut(Easing.quad),useNativeDriver:true,isInteraction:false}),
+    ]);
     animation.start();
     return ()=>animation.stop();
-  },[phase,shine]);
-  const deadlineRef = useRef(0);
-  const clockRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const key = '@lifequest/falling-stars/v1/' + ownerKey;
+  },[motion,reduceMotion]);
+  return <Animated.View style={[styles.starFloat,{left:x-24,top:y-24,transform:[
+    {translateX:motion.interpolate({inputRange:[0,1],outputRange:[0,dx]})},
+    {translateY:motion.interpolate({inputRange:[0,1],outputRange:[0,dy]})},
+  ]}]}>
+    <Pressable testID={`room-falling-star-${slot}`} accessibilityRole="button"
+      accessibilityLabel="Catch glowing star" onPress={()=>onCatch(slot)} style={styles.hit}>
+      {!reduceMotion&&<View pointerEvents="none" style={styles.trail}/>}
+      <View pointerEvents="none" style={styles.sprite}>{sprite.map((row,i)=>
+        <View style={styles.pixels} key={i}>{[...row].map((p,j)=><View key={j}
+          style={[styles.pixel,p!=='.'&&{backgroundColor:gold[p as keyof typeof gold]}]}/>)}</View>)}</View>
+    </Pressable>
+  </Animated.View>;
+}
 
-  useEffect(() => {
-    let active = true;
-    AsyncStorage.getItem(key).then(raw => {
-      if (!active) return;
-      const n = Number(raw);
-      setBest(raw !== null && Number.isSafeInteger(n) && n >= 0 ? n : 0);
-      setLoaded(true);
-    }).catch(() => { if (active) setError('Could not load your best score.'); });
-    return () => { active = false; };
-  }, [key]);
-  useEffect(() => {
-    if (phase !== 'playing') return;
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
-      setSeconds(left);
-      if (left === 0) {
-        setPhase('finished');
-      } else {
-        setTurn(previous => previous + 1);
-        setStar(previous => nextStar(previous, left));
-      }
-    };
-    clockRef.current = setInterval(tick, 1000);
-    return () => {
-      if (clockRef.current) clearInterval(clockRef.current);
-      clockRef.current = null;
-    };
-  }, [phase]);
-  useEffect(() => {
-    if (phase !== 'finished' || score <= best) return;
-    setBest(score);
-    if (loaded) AsyncStorage.setItem(key, String(score))
-      .catch(() => setError('Could not save your best score.'));
-  }, [phase, score, best, key, loaded]);
+export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
+  ownerKey:string;reduceMotion:boolean;onClose:()=>void;
+}){
+  const [phase,setPhase]=useState<Phase>('ready');
+  const [seconds,setSeconds]=useState(STAR_ROUND_MS/1000);
+  const [score,setScore]=useState(0);
+  const [slot,setSlot]=useState<number|null>(null);
+  const [best,setBest]=useState(0);
+  const [loaded,setLoaded]=useState(false);
+  const [error,setError]=useState('');
+  const [size,setSize]=useState<Size>({width:0,height:0});
+  const live=useRef<StarRound|null>(null);
+  const mounted=useRef(false);
+  const key='@lifequest/falling-stars/v1/'+ownerKey;
 
-  function start() {
-    setScore(0); setMissed(0); setTurn(0); setStar(4);
-    setSeconds(DURATION);
-    deadlineRef.current = Date.now() + DURATION * 1000;
-    setPhase('playing');
+  useEffect(()=>{
+    let active=true;
+    mounted.current=true;
+    (writes.get(key)??Promise.resolve()).catch(()=>{}).then(()=>AsyncStorage.getItem(key)).then(raw=>{
+      if(!active)return;
+      setBest(readBestStarScore(raw));setLoaded(true);
+    }).catch(()=>{if(active)setError('Could not load your best score.');});
+    return ()=>{active=false;mounted.current=false;live.current=null;};
+  },[key]);
+
+  function finish(){
+    const round=live.current;
+    if(!round)return;
+    live.current=null;
+    setSlot(null);setPhase('finished');
+    if(round.score>best){
+      void storeBest(key,round.score).then(next=>{if(mounted.current)setBest(next);}).catch(()=>{
+        if(mounted.current)setError('Could not save your best score.');
+      });
+    }
   }
-  function tap(index: number) {
-    if (phase !== 'playing' || Date.now() >= deadlineRef.current) return;
-    if (index !== star) { setMissed(n => n + 1); return; }
-    setScore(n => n + 1);
-    setTurn(n => n + 1);
-    setStar(current => nextStar(current, turn + 1));
+  useEffect(()=>{
+    if(phase!=='playing')return;
+    const id=setInterval(()=>{
+      const round=live.current;
+      if(!round)return;
+      const field=starRoundAt(round,performance.now());
+      setSeconds(Math.ceil(field.remaining/1000));
+      if(field.remaining===0)finish();else setSlot(field.slot);
+    },90);
+    return ()=>clearInterval(id);
+  },[phase,best,key]);
+  function start(){
+    if(!loaded || live.current)return;
+    live.current=startStarRound(performance.now());
+    setError('');setSeconds(STAR_ROUND_MS/1000);setScore(0);setSlot(0);setPhase('playing');
   }
-  function button(label: string, fn: () => void, disabled = false) {
-    return <Pressable accessibilityRole="button" disabled={disabled} onPress={fn}
-      style={({pressed}) => [styles.button, disabled && styles.disabled, pressed && styles.pressed]}>
+  function catchStar(id:number){
+    const current=live.current;
+    if(!current)return;
+    const next=catchRoomStar(current,id,performance.now());
+    if(next===current)return;
+    live.current=next;setScore(next.score);setSlot(null);
+  }
+  function button(label:string,fn:()=>void,disabled=false){
+    return <Pressable accessibilityRole="button" disabled={disabled}
+      onPress={fn} style={({pressed})=>[styles.button,disabled&&styles.disabled,pressed&&styles.pressed]}>
       <Text style={styles.buttonText}>{label}</Text>
     </Pressable>;
   }
-  return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Catch falling stars inside X's room">
-    {phase==='playing' && <Animated.View style={[
-      styles.starLocation,{left:starLocations[star].left,top:starLocations[star].top,opacity:shine},
-    ]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Catch glowing star"
-        onPress={()=>tap(star)} style={({pressed})=>[styles.catchStar,pressed&&styles.pressed]}>
-        <Text style={styles.star}>✦</Text>
-      </Pressable>
-    </Animated.View>}
+  return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Catch falling stars inside X’s room"
+    onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize({width,height});}}>
+    {phase==='playing'&&slot!==null&&size.width>0&&<FallingStar key={slot} slot={slot} size={size}
+      reduceMotion={reduceMotion} onCatch={catchStar}/>}
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>Falling stars</Text>
-      {button('‹ Back', onClose)}
+      {button('‹ Back',()=>{finish();onClose();})}
     </View>
-    <View style={styles.dock}>
+    <View style={styles.dock} pointerEvents="box-none">
       <View style={styles.scoreRow}>
         <Text style={styles.score}>Caught {score}</Text>
         <Text style={styles.score}>{seconds}s</Text>
         <Text style={styles.score}>Best {best}</Text>
       </View>
-      {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-      {phase === 'ready' && <>
-        <Text style={styles.dialogue}>X: “Watch the room. Catch the bright one before it moves.”</Text>
-        {button(loaded ? 'Start catching' : 'Loading best score…', start, !loaded)}
+      {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+      {phase==='ready'&&<>
+        <Text style={styles.line}>X: “Watch the window. Catch one before it fades.”</Text>
+        {button(loaded?'Start catching':error?'Best score unavailable':'Loading best score…',start,!loaded)}
       </>}
-      {phase === 'playing' && <>
-        <Text style={styles.instruction}>Tap each glowing star as it appears in the room.</Text>
-        {button('Stop round',()=>setPhase('finished'))}
-      </>}
-      {phase === 'finished' && <>
-        <Text accessibilityLiveRegion="polite" style={styles.dialogue}>
-          X: “{score >= 15 ? 'You were actually pretty good at that.' :
-            score >= 6 ? 'Not bad. The stars are faster than they look.' :
-            "Well, you've got room to improve."}”
-        </Text>
+      {phase==='playing'&&button('Stop round',finish)}
+      {phase==='finished'&&<>
+        <Text accessibilityLiveRegion="polite" style={styles.line}>{score>0?'X: “You caught some. I thought they’d all get away.”':'X: “That one got past both of us.”'}</Text>
         {button('Play again',start)}
       </>}
-      <Text style={styles.foot}>No Coins or XP. Your best is saved only for this account.</Text>
     </View>
   </View>;
 }
-const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFill,zIndex:65 },
-  header: {position:'absolute',top:50,left:10,right:10,minHeight:50,
-    flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
-  title: {fontSize:16,fontWeight:'800',color:worldPalette.cream,
-    backgroundColor:'#172735eb',borderRadius:8,paddingHorizontal:9,paddingVertical:6},
-  starLocation: {position:'absolute',width:58,height:58,zIndex:5,
-    alignItems:'center',justifyContent:'center'},
-  catchStar: {width:58,height:58,alignItems:'center',justifyContent:'center'},
-  star: {color:'#ffeda5',fontSize:36,textShadowColor:'#ffe8a7',
-    textShadowOffset:{width:0,height:0},textShadowRadius:10},
-  dock: {position:'absolute',bottom:13,left:10,right:10,gap:8,
-    padding:11,backgroundColor:'#152735f0',borderWidth:1,
-    borderColor:'#ae936e',borderRadius:13},
-  scoreRow: {flexDirection:'row',justifyContent:'space-between',gap:5},
-  score: {color:'#f7dca2',fontSize:13,fontWeight:'800'},
-  instruction: {color:'#e9dac5',fontSize:12,lineHeight:18},
-  dialogue: {color:'#f1ddbf',fontSize:13,lineHeight:18},
-  button: {minHeight:41,borderRadius:9,paddingHorizontal:11,paddingVertical:7,
-    backgroundColor:worldPalette.panel,borderWidth:1,borderColor:'#ae936e',
-    justifyContent:'center',alignItems:'center'},
-  buttonText: {fontSize:12,fontWeight:'700',color:worldPalette.cream},
-  disabled: {opacity:.5},pressed:{opacity:.7},
-  error:{color:'#ffb7ac',fontSize:12},
-  foot:{color:'#d1c0a8',fontSize:11},
+const styles=StyleSheet.create({
+  root:{...StyleSheet.absoluteFill,zIndex:65},
+  header:{position:'absolute',top:50,left:10,right:10,minHeight:50,flexDirection:'row',
+    alignItems:'center',justifyContent:'space-between',gap:8},
+  title:{fontSize:15,fontWeight:'800',color:worldPalette.cream,backgroundColor:'#30241deb',
+    borderRadius:7,paddingHorizontal:9,paddingVertical:6},
+  starFloat:{position:'absolute',width:48,height:48,zIndex:5},
+  hit:{width:48,height:48,alignItems:'center',justifyContent:'center'},
+  trail:{position:'absolute',height:14,width:2,left:18,top:7,backgroundColor:'#eebf74a0',
+    transform:[{rotate:'-28deg'}]},
+  sprite:{shadowColor:'#ffd88b',shadowRadius:7,shadowOpacity:.85,shadowOffset:{width:0,height:0}},
+  pixels:{flexDirection:'row'},pixel:{width:2,height:2},
+  dock:{position:'absolute',bottom:18,left:10,right:10,gap:7,alignItems:'center'},
+  scoreRow:{flexDirection:'row',justifyContent:'space-between',gap:16,backgroundColor:'#382820f0',
+    paddingVertical:7,paddingHorizontal:11,borderRadius:7},
+  score:{color:'#f7dca2',fontSize:13,fontWeight:'800'},
+  line:{color:'#f1ddbf',fontSize:13,lineHeight:18,backgroundColor:'#382820f0',padding:8,borderRadius:7},
+  button:{minHeight:44,borderRadius:7,paddingHorizontal:11,backgroundColor:'#403029',
+    borderWidth:1,borderColor:'#ae936e',justifyContent:'center',alignItems:'center'},
+  buttonText:{fontSize:12,fontWeight:'700',color:worldPalette.cream},
+  disabled:{opacity:.5},pressed:{opacity:.7},error:{color:'#ffb7ac',fontSize:12,backgroundColor:'#382820f0',padding:5},
 });
