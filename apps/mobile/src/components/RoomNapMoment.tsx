@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { rugFoot, standingActorBox } from '@foundation/core';
 import { roomPoseLayout } from './roomPoseLayout';
 
 const sleepingX = require('../../assets/room-moments/nap-back.webp');
@@ -10,7 +11,12 @@ type Reply = 'comfy' | 'nothing';
 const naturalNapMs = 3800;
 const stirringMs = 1050;
 
-export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean;onEnd:()=>void}) {
+type Props = {
+  reduceMotion: boolean;
+  roomSize: {width:number;height:number};
+  onEnd: () => void;
+};
+export default function RoomNapMoment({reduceMotion,roomSize,onEnd}:Props) {
   const [phase, setPhase] = useState<Phase>('asleep');
   const [nudged, setNudged] = useState(false);
   const [letSleep, setLetSleep] = useState(false);
@@ -23,7 +29,7 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
     const timer = setTimeout(() => setPhase(phase === 'asleep' ? 'stirring' : 'awake'),
       phase === 'asleep' ? naturalNapMs : stirringMs);
     return () => clearTimeout(timer);
-  },[phase,letSleep]);
+  },[phase]);
 
   useEffect(()=>{
     if(reduceMotion || phase !== 'asleep') return;
@@ -53,14 +59,14 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
     : phase !== 'awake' ? ''
     : reply === 'comfy' ? 'I was. Might nap here again.'
     : reply === 'nothing' ? 'Good. Then you definitely didn’t hear me snore.'
-    : nudged ? 'Oh, it’s you. Give me a second. My hair has plans of its own.'
+    : nudged ? 'Oh. I was only going to close my eyes for a second.'
+    : letSleep ? 'You let me sleep. Thanks.'
     : 'You were here the whole time? …Did I snore?';
 
   return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">
     {phase !== 'awake' && <View pointerEvents="none" style={styles.groundShadow}/>}
-    {phase === 'awake' ? <Animated.Image source={awakeX} style={[styles.awake,
-      !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.62,1]}),
-        transform:[{translateY:rise.interpolate({inputRange:[0,1],outputRange:[12,0]})}]}]}
+    {phase === 'awake' ? <Animated.Image source={awakeX} style={[styles.awake,standingActorBox(roomSize,rugFoot),
+      !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.7,1]})}]}
       resizeMode="stretch" accessible accessibilityLabel="X is awake and standing on the rug"/>
       : <Pressable style={styles.figure} accessibilityRole="button"
         accessibilityLabel={phase === 'asleep' ? (letSleep ? 'X is asleep on his back' : 'X is asleep on his back. Wake X gently') : 'X is sitting up on the rug'}
@@ -85,6 +91,7 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
         onPress={()=>setLetSleep(true)}>
         <Text style={styles.label}>Let him sleep</Text>
       </Pressable>}
+      {phase === 'asleep' && letSleep && <Text style={styles.quiet} accessibilityLiveRegion="polite">Letting him sleep</Text>}
       {phase === 'awake' && <Pressable accessibilityRole="button" style={[styles.button, styles.exit]} onPress={onEnd}>
         <Text style={styles.label}>Back to room</Text>
       </Pressable>}
@@ -98,7 +105,7 @@ const styles=StyleSheet.create({
   sprite:{width:'100%',height:'100%',transform:[{scaleX:-1}]},
   groundShadow:{position:'absolute',left:'44%',bottom:'21.4%',width:'26%',height:'4%',
     borderRadius:28,backgroundColor:'#271a22',opacity:.27,transform:[{rotate:'-24deg'}]},
-  awake:{position:'absolute',...roomPoseLayout.rug,left:'38%',bottom:'21%'},
+  awake:{position:'absolute'},
   breath:{position:'absolute',left:'66%',bottom:'37%',color:'#fae3aa',fontSize:14,fontWeight:'800',
     textShadowColor:'#402e25',textShadowRadius:3},
   speech:{position:'absolute',bottom:'43%',left:'12%',maxWidth:'76%',paddingHorizontal:8,paddingVertical:6,
@@ -108,6 +115,7 @@ const styles=StyleSheet.create({
   actions:{position:'absolute',bottom:'6%',left:12,right:12,flexDirection:'row',flexWrap:'wrap',gap:7,justifyContent:'center'},
   button:{minHeight:44,justifyContent:'center',backgroundColor:'#2c251f',borderColor:'#a68762',borderWidth:1,
     borderRadius:7,paddingHorizontal:9},
+  quiet:{color:'#f5e8c7',fontSize:13,padding:8,backgroundColor:'#302921',borderRadius:6},
   exit:{backgroundColor:'#302921'},
   label:{color:'#f5e8c7',fontSize:13,fontWeight:'700'},
 });

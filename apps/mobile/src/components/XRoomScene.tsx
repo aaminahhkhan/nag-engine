@@ -485,7 +485,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             const memory=await jar.keep(ownsJar,starOrigin);
             if(starOrigin.kind==='replay'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
           }} />
-        : activeMoment === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={surprise.stop} />
+        : activeMoment === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} roomSize={roomSize} onEnd={()=>{setSpot('rug');surprise.stop();}} />
         : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : (!!exitLine || sulking) ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={[styles.sulkX,cornerActorBox(roomSize)]}>
         <Image source={xSulk} style={styles.xSprite} resizeMode="stretch" accessible={false} />
