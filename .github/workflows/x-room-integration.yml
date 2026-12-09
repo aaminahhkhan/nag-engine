@@ -40,5 +40,28 @@ jobs:
         env:
           EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
           EXPO_PUBLIC_SUPABASE_ANON_KEY: local-ci-test-only
+          EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW: '1'
+          EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '1'
           LIFEQUEST_BUILD_VARIANT: internal-preview
         run: npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-web
+
+      - name: Install isolated browser smoke tooling
+        run: |
+          npm install --no-save --no-package-lock playwright
+          if ! command -v google-chrome >/dev/null; then
+            npx playwright install chrome
+          fi
+      - name: Open X Room and test interactions at real phone viewports
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory /tmp/lifequest-web >/tmp/lifequest-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill $server_pid' EXIT
+          node apps/mobile/tests/roomVisualSmoke.cjs
+      - name: Upload room QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-room-qa-screenshots
+          path: /tmp/lifequest-room-shots/
+          if-no-files-found: ignore
+          retention-days: 7
