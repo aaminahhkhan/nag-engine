@@ -62,3 +62,5 @@ export * from './game/rockPaperScissors';
 export * from './game/futureLetters';
 
 export * from './game/rainWindowDrawing';
+
+export * from './game/keepsakeAlbum';
