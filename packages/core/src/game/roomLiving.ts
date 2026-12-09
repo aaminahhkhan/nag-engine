@@ -70,7 +70,7 @@ export function interactWithRoom(
     case 'lamp': {
       const lampOn = !state.lampOn;
       return {state:{...state,lampOn},line:lampOn
-        ? 'X: “It feels warmer with the lamp on.”'
+        ? 'X: “That little candle makes the room warmer.”'
         : 'X: “A little darkness is fine, too.”',changed:true};
     }
     case 'curtains': {
@@ -90,8 +90,8 @@ export function interactWithRoom(
     case 'make-bed': {
       const bedMade = !state.bedMade;
       return {state:{...state,bedMade},line:bedMade
-        ? 'X: “Neat. It almost looks like someone responsible lives here.”'
-        : 'X: “That blanket had a good run.”',changed:true};
+        ? 'X: “That blanket is folded perfectly.”'
+        : 'X: “Back to a comfortable heap.”',changed:true};
     }
     case 'tidy-desk': {
       const tidyDesk = !state.tidyDesk;
