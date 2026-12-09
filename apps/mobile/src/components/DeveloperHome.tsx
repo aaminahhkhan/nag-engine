@@ -26,7 +26,7 @@ import {
 import ScenarioRunnerTab from './ScenarioRunnerTab';
 import { supabase } from '../lib/supabase';
 import { logEvent } from '../lib/events';
-import { cancelTaskReminders, syncAllTaskReminders } from '../lib/notifications';
+import { cancelTaskReminders } from '../lib/notifications';
 import type {
   BubbleMessage,
   ProfileData,
@@ -89,6 +89,7 @@ type DeveloperHomeProps = {
   onOpenAgenda?: () => void;
   userStateLive?: UserStateData | null;
   profileLive?: ProfileData | null;
+  onRefreshAppData: () => Promise<void>;
   promisesLive?: PromiseItem[];
   prayersLive?: PrayerOccurrenceItem[];
   cooldownRemainingMs?: number;
@@ -167,6 +168,7 @@ export default function DeveloperHome({
   onOpenAgenda,
   userStateLive,
   profileLive,
+  onRefreshAppData,
   promisesLive = [],
   prayersLive = [],
   cooldownRemainingMs = 0,
@@ -341,29 +343,8 @@ export default function DeveloperHome({
       if (stateError) setMessage(stateError.message);
       else setUserState(state as UserStateData);
 
-      const taskContextList = occurrenceRows.flatMap((occurrence) => {
-        const task = tasksById.get(occurrence.task_id);
-        return task
-          ? [
-              {
-                id: task.id,
-                title: task.title,
-                scheduled_at: occurrence.scheduled_at,
-                status: occurrence.status,
-              },
-            ]
-          : [];
-      });
-      try {
-        await syncAllTaskReminders(taskContextList, {
-          trust: (state as UserStateData | null)?.trust ?? 20,
-          level: (state as UserStateData | null)?.level || 1,
-          gender: (profile.gender as GenderOption) || 'unset',
-          nags_enabled: true,
-        });
-      } catch (reminderError) {
-        setMessage(`Notification sync failed: ${formatError(reminderError)}`);
-      }
+      // Use the regular app's full schedule and saved notification preferences.
+      await onRefreshAppData();
     } catch (error) {
       setMessage(formatError(error, 'Failed to refresh dashboard.'));
     } finally {
@@ -563,7 +544,7 @@ export default function DeveloperHome({
       else {
         if (occurrence.status !== 'done') {
           try {
-            await cancelTaskReminders(occurrence.task_id);
+            await cancelTaskReminders(occurrence.task_id, occurrence.id);
           } catch (reminderError) {
             setMessage(`Updated occurrence, but reminder cancel failed: ${formatError(reminderError)}`);
             await refreshDashboard({ preserveMessage: true });

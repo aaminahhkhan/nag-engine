@@ -36,6 +36,8 @@ jobs:
         run: npm run typecheck --workspace mobile
       - name: Core behavior regression tests
         run: npm run test:core
+      - name: Task and study notification adapter tests
+        run: npm run test:notifications --workspace mobile
       - name: Bundle Expo web without deployment
         env:
           EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid

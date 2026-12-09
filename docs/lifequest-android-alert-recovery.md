@@ -13,3 +13,9 @@ The `internal-preview` profile in `apps/mobile/eas.json` targets an installable 
 Before a cloud build, the preview needs its own EAS project/signing setup and test-only `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` for a sandbox with a fictional account. Never use a live backend for reminder QA or put service-role keys in the app. No signed APK, cloud build, or store submission is implied by adding this profile. The signed preview must still pass the physical-device checklist above.
 
 References: [Expo Android APK profiles](https://docs.expo.dev/build-reference/apk/) and [Expo app variants](https://docs.expo.dev/build-reference/variants/).
+
+## Repeating task regression
+
+The native reminder reconciler now identifies reminders by the dated occurrence, not just the task. When today’s routine is marked done, its own alerts are removed without deleting tomorrow’s. The next day’s routine occurrences are prepared while opening or refreshing the app so tomorrow’s alert can be scheduled before the app is closed overnight. The developer screen uses the same reconciliation path and settings as Agenda. This does not promise alerts indefinitely without reopening the app.
+
+Add to device QA: create a 25-minute daily routine at a near-future time. Move or edit a separate timed Agenda task, then check its old alert no longer fires and its replacement appears at the right time. Mark today’s routine done; verify its follow-up does not fire and that tomorrow’s reminder still arrives with LifeQuest in the background. Delete the routine and verify its remaining alerts are canceled. Keep the study reminder active throughout as a control.

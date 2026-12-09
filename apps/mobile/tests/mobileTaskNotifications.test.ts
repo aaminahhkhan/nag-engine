@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserState } from '@foundation/core';
-import { clearTaskReminders, syncAllTaskReminders, syncStudyReminders } from '../src/lib/notifications';
+import { cancelTaskReminders, clearTaskReminders, syncAllTaskReminders, syncStudyReminders } from '../src/lib/notifications';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
   schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),
 }));
+// Use the core source from this checkout, including under linked local dependencies.
+vi.mock('@foundation/core', () => import('../../../packages/core/src/index'));
 vi.mock('react-native', () => ({ Platform: {OS: 'android'} }));
 vi.mock('expo-notifications', () => ({
   getAllScheduledNotificationsAsync: phone.read, cancelScheduledNotificationAsync: phone.cancel,
@@ -53,6 +55,36 @@ describe('offline test of the mobile OS scheduling adapter', () => {
     ]);
     expect([...phone.records.keys()]).toEqual(['study_keep']);
     expect(phone.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves only the selected routine occurrence and completing it leaves tomorrow scheduled', async () => {
+    const today = {...task, occurrence_id:'today', duration_min:25};
+    const tomorrow = {...today, occurrence_id:'tomorrow', scheduled_at:'2026-12-09T12:30:00Z'};
+    await syncAllTaskReminders([task], state); // Old app version's reminder.
+    await syncAllTaskReminders([today,tomorrow], state);
+    const todayId = 'task_occurrence:today_beat1';
+    const tomorrowIds = ['task_occurrence:tomorrow_beat1', 'task_occurrence:tomorrow_beat2'];
+    expect(phone.records.has(id)).toBe(false);
+    expect([...phone.records.keys()]).toEqual([
+      todayId,'task_occurrence:today_beat2',...tomorrowIds,
+    ]);
+    await syncAllTaskReminders([{...today, scheduled_at:'2026-12-08T14:00:00Z'}, tomorrow], state);
+    expect(phone.schedule.mock.calls.at(-2)?.[0]).toMatchObject({identifier:todayId,
+      trigger:{date:new Date('2026-12-08T14:00:00Z'),channelId:'task-reminders'}});
+    expect(phone.schedule.mock.calls.filter(([request]) => tomorrowIds.includes(request.identifier))).toHaveLength(2);
+
+    await cancelTaskReminders(today.id,today.occurrence_id);
+    expect([...phone.records.keys()]).toEqual(tomorrowIds);
+    await syncAllTaskReminders([{...today,status:'done'},tomorrow], state);
+    expect([...phone.records.keys()]).toEqual(tomorrowIds);
+    await cancelTaskReminders(task.id);
+    expect(phone.records.size).toBe(0);
+  });
+
+  it('clears scheduled task alerts when reminders are switched off', async () => {
+    await syncAllTaskReminders([{...task,occurrence_id:'today'}],state);
+    await syncAllTaskReminders([{...task,occurrence_id:'today'}],{...state,nags_enabled:false});
+    expect(phone.records.size).toBe(0);
   });
 
   it('does not schedule after OS permission is revoked, and a failed write does not break future sync', async () => {

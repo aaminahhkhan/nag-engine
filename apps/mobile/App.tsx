@@ -128,6 +128,7 @@ function SignedInShell({
           onSignOut={onSignOut}
           userStateLive={data.userState}
           profileLive={data.profile}
+          onRefreshAppData={() => data.refreshData({silent:true})}
           promisesLive={data.promises}
           prayersLive={data.prayerOccurrences}
           cooldownRemainingMs={data.cooldownRemainingMs}

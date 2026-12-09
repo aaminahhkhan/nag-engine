@@ -406,13 +406,23 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         }
 
         const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at';
-        const horizon = catchUpDays(occurrenceDate).at(-1) ?? occurrenceDate;
-        const [todayRows, futureRows] = await Promise.all([
+        const agendaDays = catchUpDays(occurrenceDate);
+        const horizon = agendaDays.at(-1) ?? occurrenceDate;
+        // Prepare tomorrow's routines so they can alert even if the app stays closed overnight.
+        // If seeding fails, still load and reconcile the rows that are already saved.
+        const tomorrow = agendaDays[1];
+        const nextRoutineDay = Platform.OS !== 'web' && tomorrow
+          ? supabase.rpc('ensure_occurrences', {p_date: tomorrow}).then(
+              ({error}) => Boolean(error), () => true,
+            )
+          : Promise.resolve(false);
+        const [todayRows, futureRows, failedRoutinePrep] = await Promise.all([
           supabase.from('task_occurrences').select(occurrenceSelect)
             .eq('occurrence_date', occurrenceDate).order('scheduled_at',{ascending:true,nullsFirst:false}),
-          supabase.from('task_occurrences').select(occurrenceSelect)
+          nextRoutineDay.then(() => supabase!.from('task_occurrences').select(occurrenceSelect)
             .gt('occurrence_date', occurrenceDate).lte('occurrence_date',horizon).eq('status','pending')
-            .order('occurrence_date',{ascending:true}).order('scheduled_at',{ascending:true,nullsFirst:false}),
+            .order('occurrence_date',{ascending:true}).order('scheduled_at',{ascending:true,nullsFirst:false})),
+          nextRoutineDay,
         ]);
         if (todayRows.error) {setError(todayRows.error.message);return;}
         if (futureRows.error) setError('Upcoming tasks couldn’t load. Refresh Agenda to try again.');
@@ -676,13 +686,15 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           if (!futureRows.error) {
             const current = () => reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current;
             const reminderResult = await syncAllTaskReminders(
-              toTaskContexts([...mergedOccurrences,...upcoming]),
+              toTaskContexts(mergedRows),
               toEngineState(nextProfile, nextState),
               new Date(),
               current,
             );
             if (reminderResult === 'permission' && current()) {
               setError('Tasks are saved. To get phone reminders, allow LifeQuest notifications in your phone settings.');
+            } else if (failedRoutinePrep && current()) {
+              setError('Tomorrow’s routine reminders could not be prepared. Refresh Agenda to try again.');
             }
           }
         } catch (reminderError) {
@@ -874,7 +886,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
         if (nextStatus === 'done') {
           try {
-            await cancelTaskReminders(occurrence.task_id);
+            await cancelTaskReminders(occurrence.task_id, occurrence.id);
           } catch (reminderError) {
             setError(`Task updated, but reminder cancel failed: ${formatError(reminderError)}`);
           }

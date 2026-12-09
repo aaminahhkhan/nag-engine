@@ -4,7 +4,7 @@ import { getTaskReminderTimes } from './taskTiming';
 import { TaskContext, UserState } from '../rules/types';
 
 export interface ScheduledNotificationItem {
-  id: string; // e.g. `task_${task.id}_beat1`
+  id: string;
   taskId: string;
   beatNumber: 1 | 2 | 3;
   triggerTime: Date;
@@ -12,6 +12,7 @@ export interface ScheduledNotificationItem {
   body: string;
   data: {
     taskId: string;
+    occurrenceId?: string;
     beatNumber: number;
     ruleId: string;
   };
@@ -58,20 +59,22 @@ export function computeTaskNotificationSchedule(
   };
 
   const notifications: ScheduledNotificationItem[] = [];
+  const key = task.occurrence_id ? `occurrence:${task.occurrence_id}` : task.id;
+  const identity = {taskId: task.id, ...(task.occurrence_id ? {occurrenceId: task.occurrence_id} : {})};
 
   // Beat 1: Exactly at task scheduled time
   const beat1Time = new Date(timing.startsAt);
   if (beat1Time > now && !isQuietHours(beat1Time, state.quiet_hours)) {
     const text = getLine('B1_beat_1', 'Time to start {task}.');
     notifications.push({
-      id: `task_${task.id}_beat1`,
+      id: `task_${key}_beat1`,
       taskId: task.id,
       beatNumber: 1,
       triggerTime: beat1Time,
       title: 'LifeQuest',
       body: text,
       data: {
-        taskId: task.id,
+        ...identity,
         beatNumber: 1,
         ruleId: 'B1_task_due_at_time'
       }
@@ -83,13 +86,13 @@ export function computeTaskNotificationSchedule(
     const checkIn = new Date(timing.checkInAt);
     if (checkIn > now && !isQuietHours(checkIn, state.quiet_hours)) {
       notifications.push({
-        id: `task_${task.id}_beat2`,
+        id: `task_${key}_beat2`,
         taskId: task.id,
         beatNumber: 2,
         triggerTime: checkIn,
         title: 'LifeQuest',
         body: getLine('B1_beat_2', 'Still working on {task}, or is it done?'),
-        data: { taskId: task.id, beatNumber: 2, ruleId: 'B1_task_due_unmarked' },
+        data: { ...identity, beatNumber: 2, ruleId: 'B1_task_due_unmarked' },
       });
     }
   }

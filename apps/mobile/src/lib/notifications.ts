@@ -135,13 +135,20 @@ function queueTaskSync<T>(work: () => Promise<T>) {
   return result;
 }
 
-export function cancelTaskReminders(taskId: string) {
+export function cancelTaskReminders(taskId: string, occurrenceId?: string) {
   if (Platform.OS === 'web') return Promise.resolve();
   return queueTaskSync(async () => {
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-    const ids = new Set([1, 2, 3].map(beat => `task_${taskId}_beat${beat}`));
-    for (const {identifier} of scheduled) {
-      if (ids.delete(identifier)) await Notifications.cancelScheduledNotificationAsync(identifier);
+    // Remove legacy task-wide IDs during migration as well.
+    const legacy = new Set([1, 2, 3].map(beat => `task_${taskId}_beat${beat}`));
+    const selected = new Set(occurrenceId
+      ? [1, 2, 3].map(beat => `task_occurrence:${occurrenceId}_beat${beat}`)
+      : []);
+    for (const {identifier, content} of scheduled) {
+      if (legacy.has(identifier) || selected.has(identifier) ||
+          (!occurrenceId && taskReminderId.test(identifier) && content.data?.taskId === taskId)) {
+        await Notifications.cancelScheduledNotificationAsync(identifier);
+      }
     }
   });
 }
