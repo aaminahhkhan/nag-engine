@@ -50,7 +50,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
 }) {
   const [game, setGame] = useState<Game>('menu');
   const [data, setData] = useState<Save>(initial);
-  const [loaded, setLoaded] = useState(false);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [round, setRound] = useState<RpsRound | null>(null);
   const [hint, setHint] = useState('');
@@ -59,6 +59,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
   const [flight, setFlight] = useState<AirplaneFlight | null>(null);
   const [discovery, setDiscovery] = useState('');
   const key = '@lifequest/room-activities/v1/' + ownerKey;
+  const loaded = loadedKey === key;
   const seed = useMemo(() => {
     let h = 127;
     for (const c of ownerKey) h = Math.imul(h, 31) + c.charCodeAt(0) | 0;
@@ -66,14 +67,15 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
   }, [ownerKey]);
   useEffect(() => {
     let active = true;
-    setLoaded(false);
+    setLoadedKey(null);
     AsyncStorage.getItem(key).then(raw => {
       if (!active) return;
       setData(safeLoad(raw));
-      setLoaded(true);
+      setLoadedKey(key);
     }).catch(() => {
       if (!active) return;
       setData(initial);
+      setLoadedKey(null);
       setError('Could not load offline progress. Check device storage.');
     });
     return () => { active = false; };
