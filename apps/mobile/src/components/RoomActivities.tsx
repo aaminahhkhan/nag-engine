@@ -84,13 +84,14 @@ function safeLoad(raw: string | null): Save {
   } catch { return initial; }
 }
 
-export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }: {
+export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide }: {
   ownerKey: string;
   side: Side;
+  initialGame?: 'hunt';
   onClose: () => void;
-  onChangeSide: () => void;
+  onChangeSide: (resume?: 'hunt') => void;
 }) {
-  const [game, setGame] = useState<Game>('menu');
+  const [game, setGame] = useState<Game>(initialGame ?? 'menu');
   const [data, setData] = useState<Save>(initial);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -148,6 +149,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
       ? next.discovered.map(c => c.hint).join(' ') + (next.state.finished ? ' You found every secret.' : '')
       : 'You have already checked this place.');
   }
+  const changeSide = () => onChangeSide(game === 'hunt' ? 'hunt' : undefined);
   const progress = huntProgress(data.hunt);
   const album = useMemo(() => {
     let book: KeepsakeAlbum = { items: [] };
@@ -222,7 +224,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
           })}
           {game === 'menu' && <View style={styles.menuRow}>
             <Text style={[styles.helper, styles.flex]}>Tap the small symbols on X’s furniture to play. Nothing leaves the room.</Text>
-            {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', onChangeSide)}
+            {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
           {game === 'hands' && <>
             <Text style={styles.helper}>X is watching your hand. Choose on three.</Text>
@@ -259,7 +261,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
           {game === 'hunt' && <>
             <Text style={styles.score}>{progress.found} / {progress.total} secrets</Text>
             <Text style={styles.helper}>Look for the search symbols on furniture. The other side has more hiding places.</Text>
-            {action(side === 'chair' ? 'Search cupboard side ›' : '‹ Search chair side', onChangeSide)}
+            {action(side === 'chair' ? 'Search cupboard side ›' : '‹ Search chair side', changeSide)}
             <Text accessibilityLiveRegion="polite" style={styles.xLine}>{discovery ||
               (progress.complete ? 'You found everything. X looks mildly impressed.' : 'X: “You’re overlooking something.”')}</Text>
             {progress.found > 0 && <Text style={styles.helper}>
