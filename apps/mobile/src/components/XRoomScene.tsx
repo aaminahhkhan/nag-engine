@@ -316,7 +316,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     onPanResponderRelease:(_,g)=>{if(g.dx<-55)crossRef.current();},
   })).current;
   if(connectedPreview && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
-    <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion} onBack={()=>{setSpot('chair');setCrossFrom(null);}}/>
+    <ConnectedRoomPreview account={noteKey.split('/')[0]} start={crossFrom} reduceMotion={reduceMotion} onBack={()=>{setSpot('chair');setCrossFrom(null);}}/>
   </View>;
 
   return <View style={styles.root} onLayout={({nativeEvent:{layout:{width,height}}})=>setRoomSize(s=>s.width===width&&s.height===height?s:{width,height})} {...(canCross ? swipeAcross.panHandlers : {})}>
@@ -339,6 +339,16 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View>
       {control('Shop',()=>onShop())}
     </View>
+    {connectedPreview && !error && <View style={styles.crossTop} pointerEvents="box-none">
+      <Pressable accessibilityRole="button" disabled={!canCross}
+        accessibilityState={{disabled:!canCross}} testID="room-cross-opener" onPress={goAcross}
+        style={({pressed})=>[styles.crossButton,!canCross&&styles.crossDisabled,pressed&&styles.hotspotPressed]}>
+        <Text style={styles.crossLabel}>Other side of room ›</Text>
+      </Pressable>
+      {open && !canCross && !detail && !leaving && (
+        <Text style={styles.crossHint}>{sulking ? 'Give X a moment first.' : focusPresent ? 'Finish desk time first.' : 'Finish this scene to cross.'}</Text>
+      )}
+    </View>}
 
     {open && <>
       {lampAvailable && lamp.lit && <View pointerEvents="none" accessible={false} style={styles.lampGlow}>
@@ -441,7 +451,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {previewControl && !sulking && !focusPresent && <Pressable accessibilityRole="button" onPress={replayMic} style={styles.footerAction}>
           <Text style={styles.hotspotText}>Replay mic moment</Text>
         </Pressable>}
-        {canCross && control('Cupboard side ›',goAcross)}
         {control('Chat with X',onChat)}
       </View>}
       {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
@@ -545,6 +554,12 @@ const styles=StyleSheet.create({
   root:{flex:1,minHeight:0,position:'relative',backgroundColor:worldPalette.dusk,overflow:'hidden'},
   backgroundArt:{position:'absolute',top:0,left:0,width:'100%',height:'100%'},
   top:{position:'absolute',zIndex:3,top:0,left:0,right:0,padding:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
+  crossTop:{position:'absolute',zIndex:3,top:66,right:10,alignItems:'flex-end',gap:4},
+  crossButton:{backgroundColor:'#e9c47c',borderWidth:1,borderColor:'#ffe6a7',borderRadius:12,paddingHorizontal:12,
+    minHeight:44,justifyContent:'center'},
+  crossDisabled:{backgroundColor:'#dfd2b5',borderColor:'#dfd2b5'},
+  crossLabel:{color:'#252714',fontSize:13,fontWeight:'800'},
+  crossHint:{color:'#fff2cf',backgroundColor:'#202e37',borderRadius:8,paddingHorizontal:7,paddingVertical:3,fontSize:11},
   roomName:{alignItems:'center',backgroundColor:'rgba(13,24,31,0.84)',borderRadius:12,paddingHorizontal:16,paddingVertical:8},
   kicker:{color:'#d5c490',fontSize:9,fontWeight:'700',letterSpacing:2},
   name:{color:worldPalette.cream,fontSize:20,fontWeight:'700'},

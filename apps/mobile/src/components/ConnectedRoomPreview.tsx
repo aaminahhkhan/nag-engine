@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { chairActorBox, chairFloor, chairFoot, rugFoot, roomWalkDelta, standingActorBox } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
@@ -20,17 +21,45 @@ const route: Record<Scene, { from: Point; to: Point; milliseconds: number }> = {
   returning: { from:{x:.94,y:.73},to:chairFloor,milliseconds:650 },
 };
 const contents = [
-  ['Old olive coat','His usual one.'],
-  ['Folded scarf','Patched near the end.'],
-  ['Spare blanket','Kept for cold evenings.'],
+  ['coat','Old olive coat','His usual one.','The cuff is shiny where he rubs it while thinking.'],
+  ['scarf','Folded scarf','Patched near the end.','Two slightly crooked stitches. He fixed it himself.'],
+  ['blanket','Spare blanket','Kept for cold evenings.','“Take it if you’re cold. Just leave me one corner.” — X'],
 ] as const;
 
 // Design-review only. It deliberately has no wallet or unlock rules of its own.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
-  start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
+type ItemId = typeof contents[number][0];
+
+export default function ConnectedRoomPreview({ account, start, reduceMotion, onBack }: {
+  account: string; start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
+  const [selected,setSelected]=useState<ItemId|null>(null);
+  const [seen,setSeen]=useState<{key:string;ids:ItemId[]}|null>(null);
+  const writes=useRef<{key:string;ids:ItemId[];job:Promise<void>}|null>(null);
+  const seenKey='@lifequest/cupboard-seen/v1/'+account;
+  useEffect(()=>{
+    let active=true;
+    void AsyncStorage.getItem(seenKey).then(raw=>{
+      let parsed:unknown;
+      try{parsed=JSON.parse(raw??'null');}catch{parsed=null;}
+      const ids=Array.isArray(parsed)?contents.map(([id])=>id).filter(id=>parsed.includes(id)):[];
+      if(active)setSeen({key:seenKey,ids});
+    }).catch(()=>{});
+    return ()=>{active=false;};
+  },[seenKey]);
+  function inspect(id:ItemId){
+    setSelected(id);
+    if(seen?.key!==seenKey)return;
+    const prior=writes.current?.key===seenKey?writes.current:null;
+    const ids=[...new Set([...(prior?.ids??seen.ids),id])];
+    const job=(prior?.job??Promise.resolve()).catch(()=>{}).then(()=>AsyncStorage.setItem(seenKey,JSON.stringify(ids)));
+    writes.current={key:seenKey,ids,job};
+    void job.then(()=>{
+      setSeen(previous=>previous?.key===seenKey?{key:seenKey,ids}:previous);
+    }).catch(()=>{}).finally(()=>{if(writes.current?.job===job)writes.current=null;});
+  }
+  function closeCupboard(){setSelected(null);setOpen(false);}
   const [riseStanding,setRiseStanding]=useState(false);
   const [size,setSize]=useState({width:0,height:0});
   const exit=useRef(false);
@@ -95,12 +124,13 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     const onKey=(event:KeyboardEvent)=>{
       if(event.defaultPrevented||event.key!=='Escape')return;
       event.preventDefault();
-      if(open)setOpen(false);
+      if(selected)setSelected(null);
+      else if(open)closeCupboard();
       else swipeBack.current();
     };
     document.addEventListener('keydown',onKey);
     return ()=>document.removeEventListener('keydown',onKey);
-  },[open]);
+  },[open,selected]);
   const swipe=useRef(PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>g.dx>32 && g.dx>Math.abs(g.dy)*1.6,
     onPanResponderRelease:(_,g)=>{if(g.dx>55)swipeBack.current();},
@@ -154,10 +184,21 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>setOpen(true))}</View>}
     {second&&open&&<View style={styles.panel} accessibilityLabel="Inside X’s cupboard">
       <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>X’s cupboard</Text>
-        {toggle('Close cupboard',()=>setOpen(false))}</View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.items}>{contents.map(([name,note])=><View style={styles.item} key={name}>
-        <Text style={styles.label}>{name}</Text><Text style={styles.note}>{note}</Text>
-      </View>)}</ScrollView>
+        {toggle('Close cupboard',closeCupboard)}</View>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.items}>
+        {contents.map(([id,name,note,detail])=>{
+          const expanded=selected===id;
+          const familiar=seen?.key===seenKey&&seen.ids.includes(id);
+          return <View style={styles.item} key={id}>
+            <Pressable accessibilityRole="button" accessibilityLabel={name}
+              accessibilityState={{expanded}} style={styles.inspect} onPress={()=>expanded?setSelected(null):inspect(id)}>
+              <View style={styles.inspectCopy}><Text style={styles.label}>{name}</Text><Text style={styles.note}>{note}</Text></View>
+              <Text style={styles.marker}>{expanded?'−':familiar?'Seen ›':'›'}</Text>
+            </Pressable>
+            {expanded&&<Text accessibilityLiveRegion="polite" style={styles.detail}>{detail}</Text>}
+          </View>;
+        })}
+      </ScrollView>
     </View>}
     <View style={styles.footer} pointerEvents="box-none">
       {scene==='beside'&&toggle('X heads back',()=>setScene('leaving'))}
@@ -183,4 +224,9 @@ const styles=StyleSheet.create({
   items:{gap:8},
   item:{padding:7,borderRadius:5,backgroundColor:'#241a14'},
   note:{color:'#e4c7a2',fontSize:14},
+  inspect:{minHeight:44,flexDirection:'row',alignItems:'center',gap:6,justifyContent:'space-between'},
+  inspectCopy:{flexShrink:1},
+  marker:{color:'#e9c47c',fontSize:12,fontWeight:'700'},
+  detail:{color:worldPalette.cream,fontSize:14,lineHeight:20,borderTopColor:'#624635',borderTopWidth:1,
+    paddingBottom:4,paddingTop:7,marginTop:1},
 });
