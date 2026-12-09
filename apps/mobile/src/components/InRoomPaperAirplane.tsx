@@ -1,19 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import { airplaneFrame } from '@foundation/core';
+import { roomAirplanePose, ROOM_AIRPLANE_DURATION_MS } from '@foundation/core';
 
-type Phase = 'paper' | 'folded' | 'flying' | 'landed';
+type Phase = 'paper' | 'folding' | 'folded' | 'flying' | 'landed';
 type Frame = Readonly<{x:number;y:number;rotation:number}>;
 const samples=Array.from({length:26},(_,i)=>i/25);
 function sampledPath(power:number, angleDeg:number):readonly Frame[] {
   return samples.map(t=>{
-    const f=airplaneFrame({power,angleDeg,wind:0.08,elapsedMs:t*2500});
-    return {
-      // Start above X's desk; pass across his furniture and settle near floor.
-      x:Math.max(.12,Math.min(.93,.25+(f.x-.1)*.94)),
-      y:Math.max(.12,Math.min(.82,.50+(f.y-.77)*.68)),
-      rotation:f.rotationDeg,
-    };
+    const f=roomAirplanePose({power,angleDeg,wind:0.08,elapsedMs:t*ROOM_AIRPLANE_DURATION_MS});
+    return { x:f.x, y:f.y, rotation:f.rotationDeg };
   });
 }
 function PaperPlane({folded=false}:{folded?:boolean}) {
@@ -25,8 +20,8 @@ function PaperPlane({folded=false}:{folded?:boolean}) {
   </View>;
 }
 /** The airplane is drawn in world space above the actual room, not on a score card. */
-export default function InRoomPaperAirplane({reduceMotion,onClose}:{
-  reduceMotion:boolean;onClose:()=>void;
+export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook}:{
+  reduceMotion:boolean;onClose:()=>void;onXLook?:()=>void;
 }) {
   const [phase,setPhase]=useState<Phase>('paper');
   const [size,setSize]=useState({width:0,height:0});
@@ -34,6 +29,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
   const [angle,setAngle]=useState(40);
   const [throwCount,setThrowCount]=useState(0);
   const progress=useRef(new Animated.Value(0)).current;
+  const foldProgress=useRef(new Animated.Value(0)).current;
   const path=useMemo(()=>sampledPath(power,angle),[power,angle]);
   const last=path[path.length-1];
   // A natural upward-right finger flick sets the plane's angle and strength.
@@ -50,6 +46,20 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
       setPhase('flying');
     },
   }),[phase]);
+  useEffect(()=>{
+    if(phase!=='folding')return;
+    onXLook?.();
+    if(reduceMotion){setPhase('folded');return;}
+    foldProgress.setValue(0);
+    let mounted=true;
+    const animation=Animated.timing(foldProgress,{toValue:1,duration:550,
+      useNativeDriver:true,isInteraction:false});
+    animation.start(({finished})=>{if(mounted&&finished)setPhase('folded');});
+    return ()=>{mounted=false;animation.stop();};
+  },[phase,foldProgress,reduceMotion,onXLook]);
+  useEffect(()=>{
+    if(phase==='flying'||phase==='landed') onXLook?.();
+  },[phase,onXLook]);
   const inputRange=samples;
   const x=progress.interpolate({inputRange,outputRange:path.map(p=>p.x*size.width),extrapolate:'clamp'});
   const y=progress.interpolate({inputRange,outputRange:path.map(p=>p.y*size.height),extrapolate:'clamp'});
@@ -66,7 +76,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
       setThrowCount(n=>n+1);
       return;
     }
-    const movement=Animated.timing(progress,{toValue:1,duration:2500,
+    const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
       useNativeDriver:true,isInteraction:false});
     movement.start(({finished})=>{
       if(!active||!finished)return;
@@ -75,9 +85,11 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
     });
     return ()=>{active=false;movement.stop();};
   },[phase,progress,reduceMotion,size.height,size.width]);
-  useEffect(()=>()=>progress.stopAnimation(),[progress]);
+  useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const status=phase==='paper'
-    ? 'X: “There is a blank piece of paper. Shall I fold it?”'
+    ? 'X: “Shall I fold this?”'
+    : phase==='folding'
+    ? 'X is folding the paper at his desk.'
     : phase==='folded'
     ? 'X: “Flick it across the room, or tap to throw.”'
     : phase==='flying'
@@ -97,9 +109,15 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
     }}>
     {size.width>0&&size.height>0&&<>
       {phase==='paper' && <Pressable accessibilityRole="button" accessibilityLabel="Fold paper on X's desk"
-        onPress={()=>setPhase('folded')} style={styles.deskPaper}>
+        onPress={()=>setPhase('folding')} style={styles.deskPaper}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Pressable>}
+      {phase==='folding' && <Animated.View pointerEvents="none" style={[styles.deskPaper,{
+        transform:[{scaleX:foldProgress.interpolate({inputRange:[0,.6,1],outputRange:[1,.3,.65]})},
+          {rotate:foldProgress.interpolate({inputRange:[0,1],outputRange:['-16deg','-3deg']})}],
+      }]}>
+        <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
+      </Animated.View>}
       {phase==='folded' && <Pressable accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
         onPress={()=>setPhase('flying')} {...flightSwipe.panHandlers} style={[styles.planeTrigger,
           {left:size.width*.25-22,top:size.height*.50-20}]}>
@@ -111,9 +129,10 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
         <PaperPlane folded/>
       </Animated.View>}
       {phase==='landed' && <Pressable accessibilityRole="button"
-        accessibilityLabel="Pick up airplane from where it landed"
+        accessibilityLabel="Pick up airplane from the floor"
         onPress={()=>setPhase('folded')}
         style={[styles.landedPlane,{left:last.x*size.width-17,top:last.y*size.height-12}]}>
+        <View style={styles.floorShadow}/>
         <PaperPlane folded/>
       </Pressable>}
     </>}
@@ -123,7 +142,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
     </View>
     <View style={styles.bottomRow}>
       <Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>
-      {phase==='paper'&&button('Fold the paper',()=>setPhase('folded'))}
+      {phase==='paper'&&button('Fold the paper',()=>setPhase('folding'))}
       {phase==='folded'&&button('Tap to throw · or flick the plane',()=>setPhase('flying'))}
       {phase==='landed'&&button('Pick it up and try again',()=>setPhase('folded'))}
     </View>
@@ -164,4 +183,6 @@ const styles=StyleSheet.create({
   planeTrigger:{position:'absolute',width:52,height:45,alignItems:'center',justifyContent:'center'},
   animatedPlane:{position:'absolute',top:0,left:0,width:34,height:24,zIndex:10},
   landedPlane:{position:'absolute',width:50,height:44,alignItems:'center',justifyContent:'center'},
+  floorShadow:{position:'absolute',width:32,height:7,borderRadius:9,bottom:7,
+    backgroundColor:'#211a20a0'},
 });
