@@ -101,7 +101,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
     <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
     <RoomAtmosphereOverlay side="cupboard" state={living}/>
     {scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
-      style={{position:'absolute',width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
+      style={{position:'absolute',zIndex:2,width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
         transform:[{translateX:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dx]}):0},
           {translateY:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dy]}):0}]}}>
       <View style={{flex:1,transform:[{scaleX:direction}]}}>
@@ -137,14 +137,14 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
 const styles=StyleSheet.create({
   root:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:20,overflow:'hidden',backgroundColor:worldPalette.dusk},
   full:{width:'100%',height:'100%',position:'absolute',left:0,top:0},
-  header:{position:'absolute',top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4,flexWrap:'wrap'},
+  header:{position:'absolute',zIndex:5,top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4,flexWrap:'wrap'},
   button:{backgroundColor:worldPalette.panel,borderColor:'#a18c6f',borderWidth:1,borderRadius:9,
     paddingHorizontal:11,paddingVertical:7,minHeight:44,justifyContent:'center'},
   label:{color:worldPalette.cream,fontSize:14,fontWeight:'700'},
   badge:{color:worldPalette.cream,fontSize:13,backgroundColor:'#1b272df0',padding:7,borderRadius:6,textAlign:'center'},
-  hotspot:{position:'absolute',left:'35%',top:'42%'},footer:{position:'absolute',left:10,right:10,bottom:16,
+  hotspot:{position:'absolute',zIndex:4,left:'35%',top:'42%'},footer:{position:'absolute',zIndex:5,left:10,right:10,bottom:16,
     alignItems:'center',gap:8},
-  panel:{position:'absolute',left:'8%',right:'8%',top:'19%',padding:12,gap:8,backgroundColor:'#332219f7',borderWidth:2,
+  panel:{position:'absolute',zIndex:8,left:'8%',right:'8%',top:'19%',padding:12,gap:8,backgroundColor:'#332219f7',borderWidth:2,
     borderColor:'#9f7850',borderRadius:9},
   row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
   heading:{fontSize:17,fontWeight:'800',color:worldPalette.cream,flexShrink:1},
