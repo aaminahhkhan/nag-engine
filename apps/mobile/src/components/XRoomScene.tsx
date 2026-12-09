@@ -7,6 +7,7 @@ import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
 import RoomActivities from './RoomActivities';
+import FutureLettersPanel from './FutureLettersPanel';
 import { roomPoseLayout } from './roomPoseLayout';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -66,6 +67,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [spot, setSpot] = useState<RestingSpot>('chair');
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
+  const [lettersOpen,setLettersOpen] = useState(false);
   const {shown, enqueue, clear} = useRoomSpeech();
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
@@ -316,11 +318,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   })).current;
   if(connectedRoom && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
     <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion}
-      onBack={()=>{setActivitiesOpen(false);setSpot('chair');setCrossFrom(null);}}
-      onPlay={()=>setActivitiesOpen(true)} />
+      onBack={()=>{setActivitiesOpen(false);setLettersOpen(false);setSpot('chair');setCrossFrom(null);}}
+      onPlay={()=>{setLettersOpen(false);setActivitiesOpen(true);}}
+      onLetters={()=>{setActivitiesOpen(false);setLettersOpen(true);}} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       onClose={()=>setActivitiesOpen(false)}
       onChangeSide={()=>{setActivitiesOpen(false);setSpot('chair');setCrossFrom(null);}} />}
+    {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
   </View>;
 
   return <View style={styles.root} {...(canCross ? swipeAcross.panHandlers : {})}>
@@ -435,7 +439,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <Text style={styles.hotspotText}>Replay mic moment</Text>
         </Pressable>}
         {canCross && control('Cupboard side ›',goAcross)}
-        {control('Play with X',()=>setActivitiesOpen(true))}
+        {control('Play with X',()=>{setLettersOpen(false);setActivitiesOpen(true);})}
+        {control('Future letters',()=>{setActivitiesOpen(false);setLettersOpen(true);})}
         {control('Chat with X',onChat)}
       </View>}
       {open && !!panelKind && <View ref={panelRef} style={styles.dialog}
@@ -470,6 +475,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {open && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
       onClose={()=>setActivitiesOpen(false)}
       onChangeSide={()=>{setActivitiesOpen(false);goAcross();}} />}
+    {open && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
+      onClose={()=>setLettersOpen(false)} />}
     {closeUp && <View style={styles.zoomStage}>
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
@@ -604,8 +611,8 @@ const styles=StyleSheet.create({
   decor:{position:'absolute',zIndex:1,width:'15%',height:'10%'},
   propArt:{width:'100%',height:'100%'},
   bottom:{position:'absolute',zIndex:4,bottom:0,left:0,right:0,padding:10,gap:7},
-  footer:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
-  footerAction:{minHeight:44,justifyContent:'center',alignItems:'center'},
+  footer:{flexDirection:'row',alignItems:'center',justifyContent:'center',flexWrap:'wrap',gap:6},
+  footerAction:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:4},
   dialog:{backgroundColor:'#141f2bf7',borderWidth:1,borderColor:'#69767f',borderRadius:16,padding:12,gap:8},
   dialogHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
   subtitle:{color:worldPalette.cream,fontSize:18,fontWeight:'700'},
