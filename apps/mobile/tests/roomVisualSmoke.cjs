@@ -60,9 +60,13 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Make tea'}).click();
     await page.getByRole('img',{name:'Two cups of tea resting on the room furniture'})
       .waitFor({state:'visible'});
+    // Give the serving motion time to settle: an immediate capture can show
+    // an empty desk before the cups have visibly arrived.
+    await page.waitForTimeout(850);
     await page.screenshot({path:path.join(output,prefix+'-tea-on-desk.png')});
     await page.getByRole('button',{name:'Sit beside X'}).click();
     await page.getByText('X takes the other serving.').waitFor({state:'visible'});
+    await page.waitForTimeout(980);
     await page.screenshot({path:path.join(output,prefix+'-tea-sharing-in-room.png')});
     await page.getByRole('button',{name:'Finish together'}).click();
     await page.getByText(/You've shared 1 little moment\./).waitFor({state:'visible'});
