@@ -71,7 +71,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
       else if(scene==='out')setScene('entering');
       else if(scene==='entering')setScene('beside');
       else if(scene==='leaving'){
-        if(exit.current){setOpen(false);setScene('returning');}
+        if(exit.current){setScene('returning');}
         else setScene('empty');
       } else if(scene==='returning')backRef.current();
     };
