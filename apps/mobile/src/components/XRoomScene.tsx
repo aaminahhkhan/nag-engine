@@ -399,8 +399,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
       {open && roomLiving.ready && !detail && !planeActive && !leaving && !sulking && !momentPlaying && !hasNote &&
         <>
-          {point('Switch lamp',{left:'19%',top:'44%',width:'13%',height:'8%'},()=>touchFurniture('lamp'))}
-          {point('Water plant',{left:'76%',top:'18%',width:'12%',height:'8%'},()=>touchFurniture('water-plant'))}
+          {point('Candle',{left:'3%',top:'49%',width:'13%',height:'12%'},()=>touchFurniture('lamp'))}
+          {point('Window plant',{left:'12%',top:'34%',width:'20%',height:'10%'},()=>touchFurniture('water-plant'))}
+          {point('Window curtains',{left:'15%',top:'15%',width:'18%',height:'17%'},()=>touchFurniture('curtains'))}
+          {point('Read book',{left:'16%',top:'51%',width:'17%',height:'7%'},()=>touchFurniture('read-book'))}
         </>}
       {!leaving && !hasNote && !momentPlaying && !planeActive && !focusPresent && !detail &&
         <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
