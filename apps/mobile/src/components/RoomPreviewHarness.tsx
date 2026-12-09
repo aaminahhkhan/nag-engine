@@ -11,8 +11,8 @@ import XRoomScene from './XRoomScene';
  */
 const initialRoom: RewardsState = {
   coins:0,level:1,tasks:0,best_streak:0,gift_day:1,claimed_today:false,
-  room_open:true,owned:[],claimed:[],equipped:null,outcome:'',
-  star_jar_available:false,
+  room_open:true,owned:['star_jar'],claimed:[],equipped:null,outcome:'',
+  star_jar_available:true,
 };
 export default function RoomPreviewHarness(){
   const [state,setState]=useState<RewardsState>(initialRoom);

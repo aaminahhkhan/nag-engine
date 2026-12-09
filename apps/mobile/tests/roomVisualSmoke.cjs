@@ -146,6 +146,42 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:"Fold paper airplane on X's desk"})
       .waitFor({state:'visible',timeout:12000});
 
+    // A real room object leads to a saveable star, not a replay.
+    const jar = page.getByRole('button',{name:'Paper star jar on the shelf'});
+    await jar.click();
+    await page.getByRole('button',{name:'Fold a paper star with X'}).click();
+    await page.getByRole('button',{name:'Watch him finish'}).click();
+    await page.getByRole('button',{name:'Keep in the jar'}).click();
+    await page.getByText('There. It can’t get crushed now.',{exact:true}).waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,prefix+'-paper-star-kept.png')});
+    await page.getByRole('button',{name:'Back to room',exact:true}).click();
+    await jar.click();
+    await page.getByText('1 star kept',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await page.getByRole('button',{name:'Fold a paper star with X'}).count(),0);
+    await page.getByRole('button',{name:'Back to room',exact:true}).click();
+
+    await page.getByRole('button',{name:'Desk',exact:true}).click();
+    await page.getByRole('button',{name:'Replay mat nap'}).click();
+    if(width===430){
+      await page.getByRole('button',{name:/Wake X gently/}).click();
+      await page.getByText('Oh. I was only going to close my eyes for a second.',{exact:true})
+        .waitFor({state:'visible'});
+    } else {
+      await page.getByRole('button',{name:'Let him sleep'}).click();
+      await page.getByText('Letting him sleep',{exact:true}).waitFor({state:'visible'});
+      await page.screenshot({path:path.join(output,prefix+'-quiet-nap.png')});
+      await page.getByText('You let me sleep. Thanks.',{exact:true}).waitFor({state:'visible'});
+    }
+    const awake = await page.getByRole('img',{name:'X is awake and standing on the rug'}).boundingBox();
+    await page.getByRole('button',{name:'Back to room',exact:true}).click();
+    const rug = page.locator('[data-testid="x-rug"]');
+    await rug.waitFor({state:'visible'});
+    const normal = await rug.boundingBox();
+    // Native Web can trim a few pixels vertically during the button-to-image handoff.
+    assert.ok(awake && normal && ['x','width','height'].every(key=>Math.abs(awake[key]-normal[key])<1.5) && Math.abs(awake.y-normal.y)<=6,
+      prefix+' the same standing pose must stay anchored after the nap');
+    await page.screenshot({path:path.join(output,prefix+'-awake-on-rug.png')});
+
     // A rapid series of pokes must not bury the final line in older speech.
     const poke = page.getByRole('button',{name:'Tap X in the room'});
     for(let tap=0;tap<10;tap++) await poke.click();

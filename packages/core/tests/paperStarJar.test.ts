@@ -31,3 +31,17 @@ describe('paper-star jar', () => {
     expect(paperStarStorageKey('id/example')).not.toBe(paperStarStorageKey('id-example'));
   });
 });
+
+import { invitedPaperStar } from '../src/game/paperStarJar';
+it('lets an owner start one collectable paper star per date without awarding a replay',()=>{
+  const origin=invitedPaperStar('2026-12-09',empty)!;
+  expect(paperStarScene(false,empty,origin)).toBe('skip');
+  expect(paperStarScene(true,empty,origin)).toBe('fold');
+  expect(keepPaperStar(empty,false,origin)).toBe(empty);
+  const kept=keepPaperStar(empty,true,origin);
+  expect(readPaperStarMemory(JSON.stringify(kept))).toEqual(kept);
+  expect(invitedPaperStar('2026-12-09',kept)).toBeNull();
+  expect(invitedPaperStar('2026-12-10',kept)).not.toBeNull();
+  expect(invitedPaperStar('2026-02-30',kept)).toBeNull();
+  expect(keepPaperStar(kept,true,{kind:'replay'})).toBe(kept);
+});
