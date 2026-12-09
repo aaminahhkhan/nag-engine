@@ -66,7 +66,22 @@ const huntTargets: Record<Side, readonly { spot: HuntSpot; left: ViewStyle['left
   ],
 };
 const hands: readonly Hand[] = ['rock', 'paper', 'scissors'];
-const handGlyph: Record<Hand, string> = { rock: '✊', paper: '✋', scissors: '✌' };
+// Small original pixel hand silhouettes avoid platform emoji that clash with
+// the approved pixel room and X's art. 7x7 cells keep consistent scale.
+const handTiles: Record<Hand, readonly string[]> = {
+  rock: ['..###..','.#####.','.#####.','.#####.','..###..','..###..','.......'],
+  paper: ['.#.#.#.','#######','#######','#######','.#####.','..###..','.......'],
+  scissors: ['.#...#.','.#...#.','..#.#..','...#...','..###..','.#####.','..###..'],
+};
+function PixelHand({hand}:{hand:Hand}) {
+  return <View style={styles.pixelHand} pointerEvents="none" accessibilityLabel={hand}>
+    {handTiles[hand].map((line,row)=><View key={row} style={styles.pixelRow}>
+      {[...line].map((cell,col)=><View key={col} style={[
+        styles.pixel, cell==='#' && styles.pixelFilled,
+      ]}/>)}
+    </View>)}
+  </View>;
+}
 
 function safeLoad(raw: string | null): Save {
   if (!raw) return initial;
@@ -221,7 +236,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
       </View>
     </View>}
     {loaded && game === 'hands' && round && <View pointerEvents="none" style={styles.worldHands}>
-      <Text style={styles.worldHandsText}>{handGlyph[round.player]}    {handGlyph[round.x]}</Text>
+      <View style={styles.pixelPair}><PixelHand hand={round.player}/><PixelHand hand={round.x}/></View>
     </View>}
     <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
       <View style={styles.header}>
@@ -236,7 +251,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
             setGame('menu'); setHint(''); setDiscovery('');
           })}
           {game === 'menu' && <View style={styles.menuRow}>
-            <Text style={[styles.helper, styles.flex]}>Tap the small symbols on X’s furniture to play. Nothing leaves the room.</Text>
+            <Text style={[styles.helper, styles.flex]}>Tap a symbol on X’s furniture to start an activity.</Text>
             {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
           {game === 'hands' && <>
@@ -244,7 +259,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
             <View style={styles.row}>{hands.map(hand =>
               <Pressable key={hand} accessibilityRole="button" accessibilityLabel={'Choose ' + hand}
                 onPress={() => chooseHand(hand)} style={styles.handAction}>
-                <Text style={styles.handEmoji}>{handGlyph[hand]}</Text>
+                <PixelHand hand={hand}/>
                 <Text style={styles.actionText}>{hand}</Text>
               </Pressable>)}</View>
             <Text style={styles.score}>You {data.score.wins} · X {data.score.losses} · Draws {data.score.draws}</Text>
@@ -317,7 +332,11 @@ const styles = StyleSheet.create({
   puzzleMark: { color: '#f2d394', fontSize: 24 },
   worldHands: { position: 'absolute', left: '52%', top: '44%', width: '45%',
     alignItems: 'center', justifyContent: 'center' },
-  worldHandsText: { fontSize: 31 },
+  pixelPair: { flexDirection:'row',alignItems:'center',justifyContent:'center',gap:17 },
+  pixelHand: { padding:3,alignItems:'center',justifyContent:'center' },
+  pixelRow: { flexDirection:'row' },
+  pixel: { width:4,height:4 },
+  pixelFilled: { backgroundColor:'#e9bd79' },
   dock: { position: 'absolute', bottom: 13, left: 10, right: 10, maxHeight: '45%',
     backgroundColor: '#17232df2', borderColor: '#ab8962', borderWidth: 1,
     borderRadius: 14, paddingBottom: 4 },
@@ -339,7 +358,6 @@ const styles = StyleSheet.create({
   handAction: { flex: 1, minHeight: 65, borderRadius: 10, backgroundColor: '#39434a',
     alignItems: 'center', justifyContent: 'center', gap: 2,
     borderWidth: 1, borderColor: '#9a805d' },
-  handEmoji: { fontSize: 28 },
   score: { fontSize: 15, color: '#f6d79d', fontWeight: '800', textAlign: 'center' },
   xLine: { color: '#fbe4c4', fontSize: 12, lineHeight: 18, fontWeight: '500' },
   dial: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center',
