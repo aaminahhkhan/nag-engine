@@ -4,6 +4,7 @@ import { Animated, Image, PanResponder, Platform, Pressable, StyleSheet, Text, V
 import { chairActorBox, chairFloor, chairFoot, rugFoot, roomWalkDelta, standingActorBox } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
 import RoomLivingPanel from './RoomLivingPanel';
+import RoomFurnitureProps from './RoomFurnitureProps';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 import type { RoomLiving } from '../lib/useRoomLiving';
 import CupboardInterior, { cupboardItems, type CupboardItem } from './CupboardInterior';
@@ -162,6 +163,7 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
       <Image source={standing} resizeMode="stretch" accessible={false} style={{position:'absolute',left:index===0?0:-cut,top:-split,width,height}}/>
     </Animated.View>;
   };
+  const [acted,setActed]=useState(false);
   if(around&&living)return <View style={styles.root}>
     <RoomLivingPanel side="cupboard" {...living} onAction={living.interact} onClose={()=>setAround(false)}/>
   </View>;
@@ -182,8 +184,10 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
     </Animated.View>}
     <View style={styles.header}>
       {toggle('‹ Chair side',back,scene==='returning')}
-      <Text style={styles.badge}>Room preview</Text>
+      <Text style={styles.badge}>Cupboard side</Text>
     </View>
+    {second&&(scene==='beside'||scene==='empty')&&!open&&living?.ready&&
+      <RoomFurnitureProps side="cupboard" living={living} onAction={action=>{living.interact(action);setActed(true);}}/>}
     {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>{setOpen(true);onInspectClue?.();})}</View>}
     {second&&open&&<CupboardInterior selected={selected}
       seen={seen?.key===seenKey?seen.ids:[]} width={size.width} height={size.height}
@@ -191,7 +195,7 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
     <View style={styles.footer} pointerEvents="box-none">
       {(scene==='beside'||scene==='empty')&&!open&&living?.ready&&toggle('Around this side',()=>setAround(true))}
       {scene==='beside'&&toggle('X heads back',()=>setScene('leaving'))}
-      <Text accessibilityLiveRegion="polite" style={styles.badge}>{status}</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.badge}>{acted&&!open&&(scene==='beside'||scene==='empty')&&living?.line ? living.line : status}</Text>
     </View>
   </View>;
 }

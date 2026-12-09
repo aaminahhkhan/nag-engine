@@ -18,6 +18,7 @@ import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import { FutureLettersPanel, KeepsakeAlbumPanel } from './RoomMemoryPanels';
 import RoomRainGlass, { RoomSavedWindowMarks } from './RoomRainGlass';
 import RoomLivingPanel from './RoomLivingPanel';
+import RoomFurnitureProps from './RoomFurnitureProps';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 import { RoomHandGame, RoomWindowStars } from './RoomWorldGames';
 import { useRoomLiving } from '../lib/useRoomLiving';
@@ -299,6 +300,19 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       : clueReply || aside || shown?.text || null);
   const speechSpot = exitLine || sulking ? 'corner' : spot;
 
+  function touchFurniture(action: Parameters<typeof living.interact>[0]) {
+    living.interact(action);
+    setClueReply('');
+    setAside('');
+  }
+  const furnitureLine = useRef(living.line);
+  useEffect(()=>{
+    if(furnitureLine.current===living.line)return;
+    furnitureLine.current=living.line;
+    const text=living.line.replace(/^X: /,'');
+    if(open && !detail)enqueue({id:'furniture-'+Date.now(),text});
+  },[living.line,open,detail,enqueue]);
+
   function openDetail(item: NonNullable<Detail>) {
     setClueReply('');
     if (item === 'desk') findClue('desk');
@@ -360,10 +374,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </View>;
   }
 
-  function point(label: string, location: ViewStyle, onPress: () => void) {
+  function point(label: string, location: ViewStyle, onPress: () => void, shortLabel=label) {
     return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={onPress}
       style={({pressed})=>[styles.hotspot,location,pressed&&styles.hotspotPressed]}>
-      <Text style={styles.hotspotText}>{label}</Text>
+      <Text style={styles.hotspotText}>{shortLabel}</Text>
     </Pressable>;
   }
 
@@ -443,15 +457,16 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!inWorld && !leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
       {!inWorld && !leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:'53%',width:'23%',height:'6%'},()=>openDetail('desk'))}
       {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && <>
+        {living.ready && <RoomFurnitureProps side="chair" living={living} onAction={touchFurniture}/>}
         <DeskPuzzleProp onPress={()=>openDetail('puzzle')}/>
         <TeaTableProp onPress={()=>openDetail('tea')}/>
-        {point('Play hands with X',{left:'59%',top:'54%',width:'13%',height:'8%'},()=>openDetail('rps'))}
-        {point('Catch stars by the window',{left:'38%',top:'21%',width:'15%',height:'8%'},()=>openDetail('stars'))}
+        {point('Play hands with X',{left:'59%',top:'54%',width:'13%',height:'8%'},()=>openDetail('rps'),'Hands')}
+        {(!living.ready||living.state.curtainsOpen) && point('Catch stars by the window',{left:'38%',top:'21%',width:'15%',height:'8%'},()=>openDetail('stars'),'Stars')}
       </>}
       {planeAvailable && !detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking &&
         <FoldedPaperPlane onPress={()=>openDetail('airplane')}/>}
       {!inWorld && !leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
-      {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && point(showSearch && !hunt.has('window')?'Check the window':'Window',{left:'11%',top:'22%',width:'27%',height:'9%'},()=>openDetail('window'))}
+      {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && point(living.ready&&!living.state.curtainsOpen?'Open the curtains at the window':showSearch && !hunt.has('window')?'Check the window':'Window',{left:'11%',top:'22%',width:'27%',height:'9%'},()=>living.ready&&!living.state.curtainsOpen ? touchFurniture('curtains') : openDetail('window'),living.ready&&!living.state.curtainsOpen?'Open curtain':showSearch && !hunt.has('window')?'Check glass':'Window')}
       {showSearch && !hunt.has('bed') && point('Check the mat',{left:'42%',top:'81%',width:'26%',height:'8%'},()=>findClue('bed'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
@@ -547,7 +562,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={styles.gameLinks}>
             {control('Puzzle box',()=>openDetail('puzzle'))}
             {control('Tea with X',()=>openDetail('tea'))}
-            {control('Catch falling stars',()=>openDetail('stars'))}
+            {(!living.ready||living.state.curtainsOpen) && control('Catch falling stars',()=>openDetail('stars'))}
             {control('Rock, paper, scissors',()=>openDetail('rps'))}
             {planeAvailable ? control('Paper airplane',()=>openDetail('airplane'))
               : <Text style={styles.dialogue}>Paper airplane opens at level 2.</Text>}
