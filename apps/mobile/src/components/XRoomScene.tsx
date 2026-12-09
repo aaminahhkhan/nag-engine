@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, chairActorBox, cornerActorBox, ROOM_UNLOCK_EXAMPLES, ROOM_HUNT_CLUES, unlockRoomFeature, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, chairActorBox, cornerActorBox, ROOM_UNLOCK_EXAMPLES, ROOM_HUNT_CLUES, unlockRoomFeature, type Keepsake, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -14,13 +14,15 @@ import { useRoomSurprise } from '../lib/useRoomSurprise';
 import { usePaperStarJar } from '../lib/usePaperStarJar';
 import { useStudyLamp } from '../lib/useStudyLamp';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
+import { FutureLettersPanel, KeepsakeAlbumPanel, RainWindowPanel } from './RoomMemoryPanels';
+import { useRoomMemories } from '../lib/useRoomMemories';
 import { useRoomHunt } from '../lib/useRoomHunt';
 import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
 import { worldPalette } from '../theme/worldPalette';
 
-type Detail = RoomGame | 'desk' | 'shelf' | 'decor' | 'drawer' | null;
+type Detail = RoomGame | 'desk' | 'shelf' | 'decor' | 'drawer' | 'window' | null;
 const paperAirplaneUnlock = ROOM_UNLOCK_EXAMPLES.find(feature => feature.id === 'paper-airplane');
 type RestingSpot = 'chair' | 'rug';
 
@@ -62,9 +64,9 @@ const decorations = {
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
   const game = detail === 'airplane' || detail === 'rps' ? detail : null;
-  const panelKind = game ?? (detail === 'desk' || detail === 'decor' ? detail : null);
+  const panelKind = game ?? (detail === 'desk' || detail === 'decor' || detail === 'window' ? detail : null);
   const panelTitle = game === 'airplane' ? 'Paper airplane' : game === 'rps' ? 'Rock, paper, scissors'
-    : detail === 'desk' ? 'On the desk' : 'Make it yours';
+    : detail === 'desk' ? 'On the desk' : detail === 'window' ? 'Window nook' : 'Make it yours';
   const planeAvailable = !!state && !!paperAirplaneUnlock && unlockRoomFeature(paperAirplaneUnlock, {
     level: state.level, trust: trust ?? 0, discoveries: new Set(),
   }).available;
@@ -86,6 +88,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [notebook, setNotebook] = useState<RoomNotebook>(emptyRoomNotebook);
   const notebookRef = useRef<RoomNotebook>(emptyRoomNotebook);
   const [keepsakeId, setKeepsakeId] = useState<string | null>(null);
+  const [memoryPage,setMemoryPage]=useState<'letters'|'album'|null>(null);
   const [drawerPage, setDrawerPage] = useState<RoomNoteId | null>(null);
   const storageKey = '@lifequest/room-notebook/v1/' + noteKey.split('/')[0];
   const noteDay = noteKey.split('/')[1];
@@ -188,6 +191,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
   const connectedPreview = previewControl && process.env.EXPO_PUBLIC_LIFEQUEST_CONNECTED_ROOM === '1';
+  const roomMemory = useRoomMemories(noteKey.split('/')[0],open);
   const hunt = useRoomHunt(noteKey.split('/')[0],connectedPreview && open);
   const [clueReply,setClueReply] = useState('');
   function findClue(spot: Parameters<typeof hunt.inspect>[0]) {
@@ -288,6 +292,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     setClueReply('');
     if (item === 'desk') findClue('desk');
     if (item === 'shelf') findClue('bookshelf');
+    if (item === 'window') findClue('window');
+    setMemoryPage(null);
     setDetail(item);
     setDrawerPage(null);
     setKeepsakeId(null);
@@ -308,6 +314,18 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     showed_up: 'Five days. I’m keeping this even if you take tomorrow off.',
     getting_there: 'Level five looked a long way off at first, didn’t it?',
   };
+  const asTime=(date:string)=>Date.parse(date+'T00:00:00Z')||0;
+  const album:Keepsake[]=[
+    ...keepsakes.map(item=>({id:'achievement:'+item.id,kind:'milestone' as const,title:item.name,note:keepsakeLine[item.id],earnedAt:0})),
+    ...jar.memory.kept.map((id,index)=>({id:'star:'+id,kind:'paper-star' as const,title:`Paper star ${index+1}`,note:'X folded it. You kept it.',earnedAt:0})),
+    ...notebook.pages.flatMap(entry=>{const page=roomNotePages.find(item=>item.id===entry.id);return entry.read&&page
+      ? [{id:'note:'+entry.id,kind:'letter' as const,title:page.title,note:'A note from X, kept in his drawer.',earnedAt:0}] : [];}),
+    ...(roomMemory.data?.letters??[]).filter(item=>item.openedAt).map(item=>({id:'letter:'+item.id,kind:'letter' as const,
+      title:'A letter to future you',note:'Opened from your own drawer. The message stays out of the album.',earnedAt:asTime(item.openedAt!)})),
+    ...(hunt.progress?.complete?[{id:'hunt',kind:'discovery' as const,title:'All five clues',note:'You explored both sides of X’s room.',earnedAt:0}]:[]),
+    ...(roomMemory.data?.drawing.strokes.length?[{id:'window-sketch',kind:'discovery' as const,title:'Rain on the glass',
+      note:'Your sketch is still on the window.',earnedAt:roomMemory.data.drawing.updatedAt}]:[]),
+  ];
   const lamp = useStudyLamp(noteKey.split('/')[0]);
   const lampAvailable = canUseStudyLamp(state);
   const decor = state?.equipped ? decorations[state.equipped as keyof typeof decorations] : undefined;
@@ -402,7 +420,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
       {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:lampAvailable ? '53%' : '48%',width:'36%',height:lampAvailable ? '5%' : '10%'},()=>openDetail('desk'))}
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
-      {showSearch && !hunt.has('window') && point('Check the window',{left:'11%',top:'20%',width:'27%',height:'11%'},()=>findClue('window'))}
+      {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && point(showSearch && !hunt.has('window')?'Check the window':'Window',{left:'11%',top:'22%',width:'27%',height:'9%'},()=>openDetail('window'))}
       {showSearch && !hunt.has('bed') && point('Check the mat',{left:'42%',top:'81%',width:'26%',height:'8%'},()=>findClue('bed'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
@@ -492,6 +510,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <Text style={styles.subtitle}>{panelTitle}</Text>
           {control('Close',dismissPanel)}
         </View>
+        {detail==='window' && <ScrollView style={{maxHeight:panelContentHeight}} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {!!clueReply && <Text accessibilityLiveRegion="polite" style={styles.dialogue}>{clueReply}</Text>}
+          <RainWindowPanel journal={roomMemory}/>
+        </ScrollView>}
         {game && <ScrollView style={{maxHeight:panelContentHeight}} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <RoomGames game={game} reduceMotion={reduceMotion} />
         </ScrollView>}
@@ -535,10 +557,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </ScrollView>}
       </View>}
     </View></>}
-    {closeUp && <View style={styles.zoomStage}>
-      <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
+    {closeUp && <View key={closeUp+':'+(memoryPage??'objects')} style={styles.zoomStage}>
+      <View pointerEvents="none" style={styles.zoomArtCrop}><Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
         position:'absolute',left:`${zoom.left}%`,top:`${zoom.top}%`,width:`${100*zoom.scale}%`,height:`${100*zoom.scale}%`,
-      }}/>
+      }}/></View>
       {closeUp==='shelf' && achievementDefs.map((item,index)=>state?.claimed.includes(item.id) ?
         <View key={item.id} pointerEvents="none" style={[styles.trophy,{
           left:`${zoom.left + (69 + 9 * index)*zoom.scale}%`,top:`${zoom.top + 22.4*zoom.scale}%`,
@@ -553,12 +575,17 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <View style={styles.zoomDrawerLip}><View style={styles.zoomDrawerHandle}/></View>
       </View>}
       <View style={styles.zoomHeader}>
-        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);})}
+        {control(memoryPage ? 'Back to furniture' : 'Back to room',()=>{if(memoryPage){setMemoryPage(null);}else{setDetail(null);setDrawerPage(null);}})}
         <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
-          <Text accessibilityRole="header" style={styles.name}>{closeUp==='drawer' ? 'The drawer' : 'Keepsake shelf'}</Text>
+          <Text accessibilityRole="header" style={styles.name}>{memoryPage==='letters'?'Letters':memoryPage==='album'?'The album':closeUp==='drawer' ? 'The drawer' : 'Keepsake shelf'}</Text>
         </View>
       </View>
-      <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
+      <ScrollView style={[styles.zoomDetails,!!memoryPage && styles.memoryDetails]} contentContainerStyle={styles.zoomContent} keyboardShouldPersistTaps="handled">
+        {memoryPage==='letters' ? <FutureLettersPanel journal={roomMemory} today={noteDay}/>
+          : memoryPage==='album' ? <KeepsakeAlbumPanel items={album}/>
+          : <>
+        {closeUp==='drawer' && control('Letters to future me',()=>setMemoryPage('letters'))}
+        {closeUp==='shelf' && control('Open keepsake album',()=>setMemoryPage('album'))}
         {closeUp === 'shelf' && !!clueReply && <Text accessibilityLiveRegion="polite" style={styles.objectText}>{clueReply}</Text>}
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
@@ -599,6 +626,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
               <Text style={styles.objectPaperText}>{saved.read ? 'Read again' : 'Still folded'}</Text>
             </Pressable> : null;
           })}
+        </>}
       </ScrollView>
     </View>}
   </View>;
@@ -691,7 +719,8 @@ const styles=StyleSheet.create({
   huntCard:{gap:6,padding:8,backgroundColor:'#22343d',borderRadius:8},
   gameLinks:{flexDirection:'row',flexWrap:'wrap',gap:6},
   zoomStage:{position:'absolute',top:0,right:0,bottom:0,left:0,overflow:'hidden',backgroundColor:worldPalette.dusk},
-  zoomHeader:{position:'absolute',top:0,left:0,right:0,minHeight:56,padding:10,
+  zoomArtCrop:{position:'absolute',left:0,right:0,top:0,bottom:0,overflow:'hidden'},
+  zoomHeader:{position:'absolute',zIndex:2,top:0,left:0,right:0,minHeight:56,padding:10,
     flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:5},
   zoomPaperPile:{position:'absolute',left:'35%',top:'41%',width:'33%',height:'10%',transform:[{rotate:'-5deg'}],
     backgroundColor:'#563627',borderWidth:3,borderColor:'#35241d',borderTopColor:'#a1704a',borderRightColor:'#69432e'},
@@ -703,6 +732,7 @@ const styles=StyleSheet.create({
   zoomDetails:{position:'absolute',bottom:0,left:0,right:0,maxHeight:'45%',backgroundColor:'#211b19ed',
     borderTopWidth:1,borderColor:'#91775a'},
   zoomContent:{padding:12,gap:8},
+  memoryDetails:{maxHeight:'72%'},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},
   starJar:{width:65,height:72,alignSelf:'center'},
   starJarImage:{width:'100%',height:'100%'},
