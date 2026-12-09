@@ -36,3 +36,9 @@ jobs:
         run: npm run typecheck --workspace mobile
       - name: Core behavior regression tests
         run: npm run test:core
+      - name: Bundle Expo web without deployment
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: local-ci-test-only
+          LIFEQUEST_BUILD_VARIANT: internal-preview
+        run: npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-web
