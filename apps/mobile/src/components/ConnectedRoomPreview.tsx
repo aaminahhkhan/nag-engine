@@ -9,7 +9,7 @@ const chairSide = require('../../assets/x-room-attic.webp');
 const cupboardSide = require('../../assets/x-room-cupboard.webp');
 const seated = require('../../assets/room-props/x-attic-chair.png');
 const standing = require('../../assets/room-props/x-attic-idle.png');
-const spriteSize = Image.resolveAssetSource(standing);
+const spriteSize = typeof Image.resolveAssetSource === 'function' ? Image.resolveAssetSource(standing) : undefined;
 const spriteAspect = spriteSize && typeof spriteSize.width === 'number' && typeof spriteSize.height === 'number' && spriteSize.width > 0 && spriteSize.height > 0 ? spriteSize.width / spriteSize.height : 0.62;
 
 type Point = { x: number; y: number };
