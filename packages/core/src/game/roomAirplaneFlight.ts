@@ -36,3 +36,14 @@ export function roomAirplanePose(input: RoomAirplaneThrow): RoomAirplanePose {
   const rotationDeg = -(angle * 0.56) * (1 - progress) + 52 * progress * progress;
   return { x, y, rotationDeg, landed: progress >= 1 };
 }
+
+/**
+ * A small local-only collectible score, computed from the actual endpoint of
+ * the visible flight. It does not mint XP, Coins or account-bound rewards.
+ * Do not use the old independent menu-game physics for the room flight.
+ */
+export function roomAirplaneLandingScore(input: Pick<RoomAirplaneThrow, 'power' | 'angleDeg' | 'wind'>): number {
+  const position = roomAirplanePose({ ...input, elapsedMs: ROOM_AIRPLANE_DURATION_MS });
+  // The paper basket on the room's right side is near x=.82.
+  return clamp(Math.round(100 - 230 * Math.abs(position.x - 0.82)), 0, 100);
+}
