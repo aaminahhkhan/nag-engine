@@ -25,6 +25,36 @@ async function checkRoom(browser,width,height){
     await page.getByText('X’s room',{exact:true}).waitFor({timeout:15000});
     await page.screenshot({path:path.join(output,prefix+'-chair.png')});
 
+    // Games must start from visible objects inside the same physical room,
+    // rather than an opaque, full-screen menu of unrelated cards.
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Play with X',exact:true}).click();
+    await page.getByRole('button',{name:'Challenge X by his chair'}).waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,prefix+'-games-in-room.png')});
+    await page.getByRole('button',{name:'Challenge X by his chair'}).click();
+    await page.getByRole('button',{name:'Choose rock'}).click();
+    await page.getByText(/You \d+ · X \d+ · Draws \d+/).waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,prefix+'-rock-paper-scissors.png')});
+    await page.getByRole('button',{name:'‹ Back to room objects'}).click();
+
+    await page.getByRole('button',{name:'Inspect the secret box on the shelf'}).click();
+    await page.getByRole('button',{name:/Rotate puzzle dial 1/}).click();
+    await page.getByRole('button',{name:'Find a clue'}).click();
+    await page.screenshot({path:path.join(output,prefix+'-puzzle-on-shelf.png')});
+    await page.getByRole('button',{name:'‹ Back to room objects'}).click();
+
+    await page.getByRole('button',{name:'Search this side of the room'}).click();
+    await page.getByRole('button',{name:'Search the desk'}).click();
+    await page.screenshot({path:path.join(output,prefix+'-hunt-on-furniture.png')});
+    await page.getByRole('button',{name:'✕',exact:true}).click();
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Play with X',exact:true}).click();
+    await page.getByRole('button',{name:'Challenge X by his chair'}).click();
+    // The last completed round should survive closing and reopening the game.
+    await page.getByText(/You \d+ · X \d+ · Draws \d+/).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'✕',exact:true}).click();
+
+
     // The airplane must visibly travel in the original room.
     await page.getByRole('button',{name:"Fold paper airplane on X's desk"}).click();
     await page.getByRole('button',{name:'Fold the paper'}).click();
