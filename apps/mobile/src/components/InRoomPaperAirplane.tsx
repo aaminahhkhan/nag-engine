@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomAirplanePose, ROOM_AIRPLANE_DURATION_MS } from '@foundation/core';
 
 type Phase = 'paper' | 'folding' | 'folded' | 'flying' | 'landed';
@@ -11,13 +11,10 @@ function sampledPath(power:number, angleDeg:number):readonly Frame[] {
     return { x:f.x, y:f.y, rotation:f.rotationDeg };
   });
 }
-function PaperPlane({folded=false}:{folded?:boolean}) {
-  return <View pointerEvents="none" style={[styles.paperCraft,folded&&styles.paperFolded]}>
-    <View style={styles.wingTop}/>
-    <View style={styles.wingBottom}/>
-    <View style={styles.foldLine}/>
-    <View style={styles.planeNose}/>
-  </View>;
+const paperPlaneArt=require('../../assets/room-props/paper-airplane-folded.png');
+function PaperPlane() {
+  return <Image source={paperPlaneArt} style={styles.paperCraft}
+    resizeMode="contain" accessible={false}/>;
 }
 /** The airplane is drawn in world space above the actual room, not on a score card. */
 export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook}:{
@@ -121,19 +118,19 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onXLook}:{
       {phase==='folded' && <Pressable accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
         onPress={()=>setPhase('flying')} {...flightSwipe.panHandlers} style={[styles.planeTrigger,
           {left:size.width*.25-22,top:size.height*.50-20}]}>
-        <PaperPlane folded/>
+        <PaperPlane/>
       </Pressable>}
       {phase==='flying' && <Animated.View accessible accessibilityRole="image"
         accessibilityLabel="Paper airplane flying across X's room" pointerEvents="none"
         style={[styles.animatedPlane,{transform:[{translateX:x},{translateY:y},{rotate:rotation}]}]}>
-        <PaperPlane folded/>
+        <PaperPlane/>
       </Animated.View>}
       {phase==='landed' && <Pressable accessibilityRole="button"
         accessibilityLabel="Pick up airplane from the floor"
         onPress={()=>setPhase('folded')}
         style={[styles.landedPlane,{left:last.x*size.width-17,top:last.y*size.height-12}]}>
         <View style={styles.floorShadow}/>
-        <PaperPlane folded/>
+        <PaperPlane/>
       </Pressable>}
     </>}
     <View style={styles.topRow} pointerEvents="box-none">
@@ -170,18 +167,9 @@ const styles=StyleSheet.create({
   flatPaper:{width:22,height:18,backgroundColor:'#f1e4c8',borderWidth:2,borderColor:'#8e7758',
     transform:[{rotate:'-18deg'}],alignItems:'center',justifyContent:'center'},
   paperStripe:{height:2,width:12,backgroundColor:'#b1a083'},
-  paperCraft:{width:34,height:24,position:'relative',transform:[{rotate:'-12deg'}]},
-  paperFolded:{transform:[{rotate:'0deg'}]},
-  wingTop:{position:'absolute',top:2,left:0,width:0,height:0,borderLeftWidth:30,
-    borderTopWidth:10,borderBottomWidth:0,borderLeftColor:'#f7ebcf',borderTopColor:'transparent'},
-  wingBottom:{position:'absolute',top:11,left:0,width:0,height:0,borderLeftWidth:29,
-    borderTopWidth:0,borderBottomWidth:10,borderLeftColor:'#b8a98b',borderBottomColor:'transparent'},
-  foldLine:{position:'absolute',left:5,top:10,width:23,height:2,
-    backgroundColor:'#786f5e',transform:[{rotate:'-7deg'}]},
-  planeNose:{position:'absolute',right:0,top:9,width:5,height:5,backgroundColor:'#fff7dd',
-    transform:[{rotate:'45deg'}]},
+  paperCraft:{width:44,height:30},
   planeTrigger:{position:'absolute',width:52,height:45,alignItems:'center',justifyContent:'center'},
-  animatedPlane:{position:'absolute',top:0,left:0,width:34,height:24,zIndex:10},
+  animatedPlane:{position:'absolute',top:0,left:0,width:44,height:30,zIndex:10},
   landedPlane:{position:'absolute',width:50,height:44,alignItems:'center',justifyContent:'center'},
   floorShadow:{position:'absolute',width:32,height:7,borderRadius:9,bottom:7,
     backgroundColor:'#211a20a0'},
