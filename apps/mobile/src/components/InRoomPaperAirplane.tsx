@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { airplaneFrame } from '@foundation/core';
 
 type Phase = 'paper' | 'folded' | 'flying' | 'landed';
@@ -36,6 +36,20 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
   const progress=useRef(new Animated.Value(0)).current;
   const path=useMemo(()=>sampledPath(power,angle),[power,angle]);
   const last=path[path.length-1];
+  // A natural upward-right finger flick sets the plane's angle and strength.
+  // Tapping the plane remains an accessible alternative.
+  const flightSwipe=useMemo(()=>PanResponder.create({
+    onStartShouldSetPanResponder:()=>false,
+    onMoveShouldSetPanResponder:(_,g)=>phase==='folded' && g.dx>18 && g.dx>Math.abs(g.dy)*.25,
+    onPanResponderRelease:(_,g)=>{
+      if(phase!=='folded'||g.dx<25)return;
+      const newPower=Math.min(1,Math.max(.4,Math.hypot(g.dx,g.dy)/180));
+      const newAngle=Math.min(75,Math.max(15,Math.atan2(Math.max(0,-g.dy),Math.max(g.dx,1))*180/Math.PI));
+      setPower(newPower);
+      setAngle(newAngle);
+      setPhase('flying');
+    },
+  }),[phase]);
   const inputRange=samples;
   const x=progress.interpolate({inputRange,outputRange:path.map(p=>p.x*size.width),extrapolate:'clamp'});
   const y=progress.interpolate({inputRange,outputRange:path.map(p=>p.y*size.height),extrapolate:'clamp'});
@@ -65,7 +79,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
   const status=phase==='paper'
     ? 'X: “There is a blank piece of paper. Shall I fold it?”'
     : phase==='folded'
-    ? 'X: “Careful. Aim past the lamp.”'
+    ? 'X: “Flick it across the room, or tap to throw.”'
     : phase==='flying'
     ? 'X watches the paper plane glide across the room.'
     : throwCount>1
@@ -87,7 +101,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
       </Pressable>}
       {phase==='folded' && <Pressable accessibilityRole="button" accessibilityLabel="Throw folded airplane into room"
-        onPress={()=>setPhase('flying')} style={[styles.planeTrigger,
+        onPress={()=>setPhase('flying')} {...flightSwipe.panHandlers} style={[styles.planeTrigger,
           {left:size.width*.25-22,top:size.height*.50-20}]}>
         <PaperPlane folded/>
       </Pressable>}
