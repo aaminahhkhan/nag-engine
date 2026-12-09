@@ -30,11 +30,11 @@ const contents = [
 ] as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, speech }: {
+export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, speech, requestReturn }: {
   start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState;
-  speech?:string|null;
+  speech?:string|null; requestReturn?:boolean;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   // Derive the cupboard door from shared room state, so the furniture panel
@@ -94,6 +94,14 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
     onMoveShouldSetPanResponder:(_,g)=>g.dx>32 && g.dx>Math.abs(g.dy)*1.6,
     onPanResponderRelease:(_,g)=>{if(g.dx>55)swipeBack.current();},
   })).current;
+  useEffect(()=>{
+    if(!requestReturn)return;
+    setCupboardToolsOpen(false);
+    if(scene==='beside'){exit.current=true;setScene('leaving');}
+    else if(scene==='leaving')exit.current=true;
+    else if(scene==='empty')backRef.current();
+  },[requestReturn,scene]);
+
   // One canonical sprite aspect ratio across seated, rising, walking and returning.
   // Fit inside the scene without independently stretching head or limbs.
   const width=Math.min(size.width*.19,size.height*.188*spriteAspect);
