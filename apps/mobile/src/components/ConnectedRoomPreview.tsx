@@ -16,12 +16,12 @@ type Point = { x: number; y: number };
 type Scene = 'rising' | 'out' | 'entering' | 'beside' | 'leaving' | 'empty' | 'returning';
 const route: Record<Scene, { from: Point; to: Point; milliseconds: number }> = {
   rising: { from:{x:.825,y:.633},to:{x:.80,y:.704},milliseconds:490 },
-  out: { from:{x:.80,y:.704},to:{x:.94,y:.73},milliseconds:650 },
-  entering: { from:{x:.12,y:.73},to:{x:.61,y:.77},milliseconds:1160 },
+  out: { from:{x:.80,y:.704},to:{x:1.14,y:.73},milliseconds:900 },
+  entering: { from:{x:-.14,y:.73},to:{x:.61,y:.77},milliseconds:1300 },
   beside: { from:{x:.61,y:.77},to:{x:.61,y:.77},milliseconds:0 },
-  leaving: { from:{x:.61,y:.77},to:{x:.12,y:.73},milliseconds:1120 },
-  empty: { from:{x:.12,y:.73},to:{x:.12,y:.73},milliseconds:0 },
-  returning: { from:{x:.94,y:.73},to:{x:.80,y:.704},milliseconds:650 },
+  leaving: { from:{x:.61,y:.77},to:{x:-.14,y:.73},milliseconds:1300 },
+  empty: { from:{x:-.14,y:.73},to:{x:-.14,y:.73},milliseconds:0 },
+  returning: { from:{x:1.14,y:.73},to:{x:.80,y:.704},milliseconds:900 },
 };
 const contents = [
   ['Old olive coat','His usual one.'],
@@ -121,7 +121,15 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
 
   return <View style={styles.root} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
-    <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
+    <Image source={chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
+    {second && scene!=='entering' && <Image source={cupboardSide} style={styles.full}
+      resizeMode="stretch" accessible={false}/>}
+    {scene==='entering' && <Animated.Image source={cupboardSide} resizeMode="stretch"
+      accessible={false} style={[styles.full,{opacity:progress.interpolate({
+        inputRange:[0,.45,1],outputRange:[0,1,1]})}]}/>}
+    {scene==='returning' && <Animated.Image source={cupboardSide} resizeMode="stretch"
+      accessible={false} style={[styles.full,{opacity:progress.interpolate({
+        inputRange:[0,.55,1],outputRange:[1,0,0]})}]}/>}
     <RoomAtmosphereOverlay side="cupboard" state={living}/>
     {scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
       style={{position:'absolute',zIndex:2,width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
