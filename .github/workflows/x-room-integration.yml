@@ -45,6 +45,14 @@ jobs:
           LIFEQUEST_BUILD_VARIANT: internal-preview
         run: npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-web
 
+      - name: Keep synthetic offline web export for direct QA
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-offline-room-web-qa
+          path: /tmp/lifequest-web/
+          if-no-files-found: error
+          retention-days: 2
+
       - name: Install isolated browser smoke tooling
         run: |
           mkdir -p /tmp/lifequest-browser-qa
