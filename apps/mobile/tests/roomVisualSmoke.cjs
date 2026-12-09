@@ -67,6 +67,14 @@ async function checkRoom(browser,width,height){
       .waitFor({state:'visible',timeout:8000});
     await page.screenshot({path:path.join(output,prefix+'-landed.png')});
     await page.getByRole('button',{name:'‹ Back'}).click();
+    // The physical throw itself, not an old menu simulation, grants the
+    // local Paper Pilot keepsake. Never grant account Coins or XP here.
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Play with X',exact:true}).click();
+    await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
+    await page.getByText('Paper pilot',{exact:true}).waitFor({state:'visible',timeout:8000});
+    await page.screenshot({path:path.join(output,prefix+'-physical-flight-keepsake.png')});
+    await page.getByRole('button',{name:'✕',exact:true}).click();
 
     // Navigate without a menu-modal changing routes behind the user's back.
     await page.getByRole('button',{name:'Cupboard ›'}).click();
