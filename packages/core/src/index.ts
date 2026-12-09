@@ -52,3 +52,4 @@ export * from './planner/memorySyncPolicy';
 export * from './planner/lifeDay';
 
 export * from './game/xProportions';
+export * from './game/xMotion';
