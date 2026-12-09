@@ -64,6 +64,14 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Search this side of the room'}).click();
     await page.getByRole('button',{name:'Search the desk'}).click();
     await page.screenshot({path:path.join(output,prefix+'-hunt-on-furniture.png')});
+    await page.getByRole('button',{name:'Search cupboard side ›'}).click();
+    await page.getByRole('button',{name:'Search the wardrobe'})
+      .waitFor({state:'visible',timeout:16000});
+    await page.getByRole('button',{name:'Search the wardrobe'}).click();
+    await page.screenshot({path:path.join(output,prefix+'-hunt-cupboard.png')});
+    await page.getByRole('button',{name:'‹ Search chair side'}).click();
+    await page.getByRole('button',{name:'Search the desk'})
+      .waitFor({state:'visible',timeout:16000});
     await page.getByRole('button',{name:'✕',exact:true}).click();
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Play with X',exact:true}).click();
