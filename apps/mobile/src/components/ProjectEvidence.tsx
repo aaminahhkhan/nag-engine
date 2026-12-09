@@ -16,10 +16,11 @@ export default function ProjectEvidence({saved, title, disabled, onChange}: {
   const [checkedAt, setCheckedAt] = useState(0);
   const [recheck,setRecheck] = useState<{result:SavedFileCheck;at:number;name:string}|null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [pendingClue, setPendingClue] = useState<ProjectFileEvidence | null>(null);
   const web = Platform.OS === 'web' && typeof document !== 'undefined' && 'webkitdirectory' in document.createElement('input');
 
   function clearReview() {
-    setResult(null); setCheckedAt(0); setStatus(''); setManual(''); setConfirmRemove(false); setRecheck(null);
+    setResult(null); setCheckedAt(0); setStatus(''); setManual(''); setConfirmRemove(false); setRecheck(null); setPendingClue(null);
   }
 
   function folderChooser(label:string, inspect:(files:FileList)=>void) {
@@ -52,10 +53,10 @@ export default function ProjectEvidence({saved, title, disabled, onChange}: {
     setRecheck(null);
   }
 
-  async function addManual() {
+  function addManual() {
     const clue = normalizeFileClue(manual, null);
     if (!clue) { setStatus('Enter the filename only, without any folders or path.'); return; }
-    if (await onChange({...clue, checkedAt: Date.now(),source:'manual'})) clearReview();
+    setPendingClue({...clue, checkedAt: Date.now(),source:'manual'});
   }
 
   return <View style={styles.panel}>
@@ -66,6 +67,16 @@ export default function ProjectEvidence({saved, title, disabled, onChange}: {
     {saved && <Text style={styles.note}>File clue: {saved.name}. This does not mark {title} complete.</Text>}
     {open && <>
       <Text style={styles.note}>Save one filename as a clue. LifeQuest does not open, upload, or monitor your files.</Text>
+      {pendingClue ? <View style={styles.panel}>
+        <Text accessibilityLiveRegion="polite" style={styles.note}>
+          {saved ? 'Replace “'+saved.name+'” with “'+pendingClue.name+'”?' : 'Save “'+pendingClue.name+'” as the file clue?'}
+        </Text>
+        <Text style={styles.note}>This won’t change your file or mark the card complete.</Text>
+        <StudyAction label={saved ? 'Replace file clue' : 'Confirm file clue'} disabled={disabled} onPress={() => {
+          void onChange(pendingClue).then(ok => { if (ok) clearReview(); });
+        }} />
+        <StudyAction label="Discard file clue draft" disabled={disabled} onPress={clearReview} />
+      </View> : <>
       {saved && <View style={styles.panel}>
         <Text style={styles.note}>{saved.source==='folder'?'Filename checked':'Recorded'} {new Date(saved.checkedAt).toLocaleString()}. Ask X “File clue for {title}” to recall it.</Text>
         {saved.modifiedAt !== null && <Text style={styles.note}>File last modified {new Date(saved.modifiedAt).toLocaleString()}</Text>}
@@ -111,7 +122,7 @@ export default function ProjectEvidence({saved, title, disabled, onChange}: {
           {result.matches.map(clue => <View key={JSON.stringify(clue)}>
             {clue.modifiedAt !== null && <Text style={styles.note}>{new Date(clue.modifiedAt).toLocaleString()}</Text>}
             <StudyAction label={'Save clue: '+clue.name} disabled={disabled} onPress={() => {
-              void onChange({...clue, checkedAt,source:'folder'}).then(ok => { if (ok) clearReview(); });
+              setPendingClue({...clue, checkedAt,source:'folder'});
             }} />
           </View>)}
           <StudyAction label="Clear folder results" onPress={clearReview} />
@@ -119,8 +130,9 @@ export default function ProjectEvidence({saved, title, disabled, onChange}: {
       </>}
       <TextInput accessibilityLabel="Filename to record manually" placeholder="Or enter a filename" value={manual}
         onChangeText={setManual} maxLength={180} style={styles.input} />
-      <StudyAction label="Save filename" disabled={disabled || !manual.trim()} onPress={() => void addManual()} />
+      <StudyAction label="Review filename" disabled={disabled || !manual.trim()} onPress={addManual} />
       {!!status && <Text accessibilityLiveRegion="polite" style={styles.note}>{status}</Text>}
+      </>}
     </>}
   </View>;
 }
