@@ -375,16 +375,16 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         : surprise.playing === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={surprise.stop} />
         : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : (!!exitLine || sulking) ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
-        <Image source={xSulk} style={styles.xSprite} resizeMode="stretch" accessible={false} />
+        <Image source={xSulk} style={styles.xSprite} resizeMode="contain" accessible={false} />
       </View> : focusPresent ? <View accessible accessibilityRole="image"
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
-        <Image source={xChair} resizeMode="stretch" style={styles.xSprite} accessible={false}/>
+        <Image source={xChair} resizeMode="contain" style={styles.xSprite} accessible={false}/>
       </View> : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
         <Animated.View pointerEvents="none" style={[styles.xSprite,{transform:[{translateY:step}]}]}>
-          <Image source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle} style={styles.xSprite} resizeMode="stretch" accessible={false} />
+          <Image source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle} style={styles.xSprite} resizeMode="contain" accessible={false} />
           {spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
       </Pressable>}
