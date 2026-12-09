@@ -124,19 +124,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose}:{
     <View style={styles.bottomRow}>
       <Text accessibilityLiveRegion="polite" style={styles.speech}>{status}</Text>
       {phase==='paper'&&button('Fold the paper',()=>setPhase('folded'))}
-      {phase==='folded'&&<>
-        <View style={styles.aimRow}>
-          {button('Lower aim',()=>setAngle(a=>Math.max(15,a-15)))}
-          <Text style={styles.aimText}>Aim {angle}°</Text>
-          {button('Raise aim',()=>setAngle(a=>Math.min(75,a+15)))}
-        </View>
-        <View style={styles.aimRow}>
-          {button('Gentler',()=>setPower(p=>Math.max(.4,+(p-.2).toFixed(2))))}
-          <Text style={styles.aimText}>Power {Math.round(power*100)}%</Text>
-          {button('Stronger',()=>setPower(p=>Math.min(1,+(p+.2).toFixed(2))))}
-        </View>
-        {button('Throw into the room',()=>setPhase('flying'))}
-      </>}
+      {phase==='folded'&&button('Tap to throw · or flick the plane',()=>setPhase('flying'))}
       {phase==='landed'&&button('Pick it up and try again',()=>setPhase('folded'))}
     </View>
   </View>;
@@ -147,11 +135,12 @@ const styles=StyleSheet.create({
     alignItems:'center',justifyContent:'space-between',gap:8},
   title:{fontSize:11,letterSpacing:2,fontWeight:'900',color:'#f9e5b8',
     paddingHorizontal:6,paddingVertical:6,backgroundColor:'#25212ad9',borderRadius:4},
-  bottomRow:{position:'absolute',bottom:74,left:10,right:10,gap:6,
-    backgroundColor:'#1b2735e8',borderRadius:10,borderWidth:1,borderColor:'#8d775a',padding:8},
+  bottomRow:{position:'absolute',bottom:68,left:10,right:10,alignItems:'center',gap:6},
   aimRow:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:5},
   aimText:{fontSize:12,color:'#f5e3c2',fontWeight:'800',textAlign:'center'},
-  speech:{fontSize:14,color:'#f9e8cd',lineHeight:19,fontWeight:'600'},
+  speech:{fontSize:13,color:'#f9e8cd',lineHeight:19,fontWeight:'600',
+    backgroundColor:'#1b2735db',borderRadius:8,paddingHorizontal:9,paddingVertical:5,
+    textAlign:'center',overflow:'hidden'},
   action:{minHeight:44,borderRadius:8,borderColor:'#a48862',borderWidth:1,
     backgroundColor:'#393029',paddingHorizontal:10,paddingVertical:7,
     justifyContent:'center',alignItems:'center'},
