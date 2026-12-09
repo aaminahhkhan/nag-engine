@@ -447,7 +447,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         accessibilityRole="button" accessibilityLabel="Pick up the folded note" onPress={() => handleNote('take')}
         style={({pressed}) => [styles.noteHotspot, pressed && styles.hotspotPressed]}>
         <View style={styles.notePaperIcon}><View style={styles.noteCrease}/></View>
-        <Text style={styles.noteTag}>Folded note</Text>
+        {showRoomHints && <Text style={styles.noteTag}>Folded note</Text>}
       </Pressable>}
       {!detail && focusPresent && !momentPlaying && <Pressable accessibilityRole="button"
         accessibilityLabel={focus.seconds===0?'Study finished. Open desk timer':'Open desk timer'}
