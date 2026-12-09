@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, ROOM_UNLOCK_EXAMPLES, ROOM_HUNT_CLUES, unlockRoomFeature, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, chairActorBox, cornerActorBox, ROOM_UNLOCK_EXAMPLES, ROOM_HUNT_CLUES, unlockRoomFeature, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
-import { roomPoseLayout } from './roomPoseLayout';
 import RoomGames, { type RoomGame } from './RoomGames';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -418,15 +417,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           }} />
         : surprise.playing === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={surprise.stop} />
         : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : (!!exitLine || sulking) ? <View accessible accessibilityRole="image"
-        accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
+        accessibilityLabel="X is sitting in the corner facing the wall" style={[styles.sulkX,cornerActorBox(roomSize)]}>
         <Image source={xSulk} style={styles.xSprite} resizeMode="stretch" accessible={false} />
       </View> : focusPresent ? <View accessible accessibilityRole="image"
-        accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
+        accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={[styles.chairX,chairActorBox(roomSize)]}>
         <Image source={xChair} resizeMode="stretch" style={styles.xSprite} accessible={false}/>
       </View> : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
-        style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,spot === 'rug' && roomSize.width>0 && {bottom:'auto',...standingActorBox(roomSize,rugFoot,1,warning)},pressed&&styles.hotspotPressed]}>
+        style={({pressed})=>[spot === 'chair' ? [styles.chairX,chairActorBox(roomSize)] : [styles.x,standingActorBox(roomSize,rugFoot,1,warning)],pressed&&styles.hotspotPressed]}>
         <Animated.View pointerEvents="none" style={[styles.xSprite,{transform:[{translateY:step}]}]}>
           <Image source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle} style={styles.xSprite} resizeMode="stretch" accessible={false} />
           {spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
@@ -630,10 +629,9 @@ const styles=StyleSheet.create({
   trophyStand:{width:'95%',height:'16%',backgroundColor:'#af8063'},
   // The sprite shadow is in every frame at the same pixel coordinate. Anchor that
   // baseline to the rug, not to a percentage of the chair's height.
-  x:{position:'absolute',zIndex:2,...roomPoseLayout.rug,
+  x:{position:'absolute',zIndex:2,
     alignItems:'center',justifyContent:'center'},
-  chairX:{position:'absolute',zIndex:2,...roomPoseLayout.chair,
-    minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'},
+  chairX:{position:'absolute',zIndex:2,alignItems:'center',justifyContent:'center'},
   noteHotspot:{position:'absolute',zIndex:4,top:'59%',right:'7%',minWidth:44,minHeight:44,
     justifyContent:'center',alignItems:'center',gap:3},
   notePaperIcon:{width:17,height:13,backgroundColor:'#f1d48f',borderColor:'#543d30',borderWidth:2,transform:[{rotate:'-9deg'}]},
@@ -663,7 +661,7 @@ const styles=StyleSheet.create({
   speechText:{color:'#2a211e',fontSize:14,lineHeight:19,fontWeight:'600'},
   // The corner sprite has transparent margins. Match its visible head width
   // to the chair frame, then align the bottom of his boots to the floorboard.
-  sulkX:{position:'absolute',zIndex:2,...roomPoseLayout.corner},
+  sulkX:{position:'absolute',zIndex:2},
   deskBookmark:{position:'absolute',zIndex:2,left:'21%',top:'53%',width:15,height:15,
     backgroundColor:'#d2a974',borderWidth:1,borderColor:'#624631',transform:[{rotate:'-14deg'}]},
   bookmarkRibbon:{position:'absolute',top:0,bottom:-4,width:4,left:5,backgroundColor:'#9e4a40'},

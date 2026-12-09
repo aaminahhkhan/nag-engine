@@ -1,40 +1,54 @@
-import { frameForX, xRoomToViewport, type XBody } from './xProportions';
 import { movementFrame } from './xMotion';
 
 export type RoomPoint = {x:number;y:number};
+type Room = {width:number;height:number};
+type ActorArt = Readonly<{width:number;height:number;headSpan:number;pivotX:number;pivotY:number}>;
 
-// Opaque hair span in the existing, approved chair art at eye height.
-// The standing source contains more transparent padding around his body.
-const seated = {width:73,height:116,headSpan:46};
-const standing = {width:80,height:112,headSpan:40,footX:49,footY:108};
-const chairBox = {left:.73,top:.441,width:.19,height:.188};
-
+// Landmarks in the original raster, not the transparent canvas. The seated
+// anchor is the back of X's coat where it meets the cushion.
+const seated: ActorArt = { width:73, height:116, headSpan:46, pivotX:49, pivotY:76 };
+const idle: ActorArt = { width:80, height:112, headSpan:40, pivotX:49, pivotY:108 };
+const warningArt: ActorArt = { width:80, height:112, headSpan:44, pivotX:49, pivotY:111 };
+const curled: ActorArt = { width:80, height:84, headSpan:33, pivotX:44, pivotY:76 };
+const priorChair = { left:.73, top:.441, width:.19, height:.188 };
+export const chairSeat = {
+  x:priorChair.left + priorChair.width * seated.pivotX/seated.width,
+  y:priorChair.top + priorChair.height * seated.pivotY/seated.height,
+};
 export const rugFoot = {x:.54,y:.76};
-export const chairFoot = {x:chairBox.left+chairBox.width/2,y:chairBox.top+chairBox.height};
 export const chairFloor = {x:.80,y:.704};
+// The original feet were here before canvas padding was included in the box.
+export const chairFoot = {x:.80,y:.629};
+export const cornerFloor = {x:.69,y:.625};
 
-export function chairActorBox(room:{width:number;height:number}) {
-  return {left:room.width*chairBox.left,top:room.height*chairBox.top,
-    width:room.width*chairBox.width,height:room.height*chairBox.height};
+function actorBox(room:Room, anchor:RoomPoint, art:ActorArt, facing:1|-1=1) {
+  const base = Math.max(0, Math.min(room.width * priorChair.width / seated.width,
+    room.height * priorChair.height / seated.height));
+  const scale = base * seated.headSpan / art.headSpan;
+  const pivot = facing === 1 ? art.pivotX : art.width - art.pivotX;
+  return {
+    left:room.width * anchor.x - pivot * scale,
+    top:room.height * anchor.y - art.pivotY * scale,
+    width:art.width * scale,
+    height:art.height * scale,
+  };
 }
 
-/** Preserve the standing artwork's aspect ratio and put its boots, not its padded image, on the floor. */
-export function standingActorBox(room:{width:number;height:number},foot:RoomPoint,facing:1|-1=1,warning=false) {
-  const chair=chairActorBox(room);
-  const scale=Math.min(chair.width/seated.width,chair.height/seated.height)*seated.headSpan/standing.headSpan;
-  const pivot=facing===1?standing.footX:standing.width-standing.footX;
-  const sole=warning?110:standing.footY;
-  if (scale <= 0) return {left:0,top:0,width:0,height:0};
-  const body: XBody={width:standing.width,standingHeight:standing.height,
-    seatedHeight:seated.height,floorY:room.height*foot.y/scale+standing.height-sole,
-    chairSeatY:chair.top/scale+seated.height,chairX:chair.left/scale};
-  const center=room.width*foot.x/scale+standing.width/2-pivot;
-  const frame=xRoomToViewport(frameForX('stand',center,body),scale);
-  return {left:frame.left,top:frame.top,width:frame.width,height:frame.height};
+export function chairActorBox(room:Room) {
+  return actorBox(room,chairSeat,seated);
+}
+
+/** Each source retains its native aspect; only the shared head reference sets scale. */
+export function standingActorBox(room:Room,foot:RoomPoint,facing:1|-1=1,warning=false) {
+  return actorBox(room,foot,warning ? warningArt : idle,facing);
+}
+
+export function cornerActorBox(room:Room) {
+  return actorBox(room,cornerFloor,curled);
 }
 
 /** Convert the shared deterministic walk endpoints to an animated room offset. */
-export function roomWalkDelta(room:{width:number;height:number},from:RoomPoint,to:RoomPoint) {
+export function roomWalkDelta(room:Room,from:RoomPoint,to:RoomPoint) {
   const travel=(a:number,b:number)=>{
     const route={fromX:a,toX:b,durationMs:1,pose:'walk' as const};
     return movementFrame({...route,elapsedMs:1}).left-movementFrame({...route,elapsedMs:0}).left;

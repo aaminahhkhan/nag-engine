@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Animated, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { chairActorBox, chairFloor, chairFoot, rugFoot, roomWalkDelta, standingActorBox } from '@foundation/core';
@@ -55,7 +55,9 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
   const [riseStanding,setRiseStanding]=useState(false);
   const [size,setSize]=useState({width:0,height:0});
   const exit=useRef(false);
-  const progress=useRef(new Animated.Value(0)).current;
+  // Mount a new travel value for each leg. A completed 1 from the old
+  // scene cannot flash X at the destination when the next room first draws.
+  const progress=useMemo(()=>new Animated.Value(0),[scene]);
   const stride=useRef(new Animated.Value(0)).current;
   const backRef=useRef(onBack);
   backRef.current=onBack;
@@ -74,7 +76,6 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
       return ()=>clearTimeout(timer);
     }
     if(scene==='empty')return;
-    progress.setValue(0);
     let alive=true;
     const go = () => {
       if(!alive)return;
