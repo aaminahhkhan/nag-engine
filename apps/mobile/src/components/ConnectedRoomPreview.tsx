@@ -39,7 +39,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
   const second = scene==='entering'||scene==='beside'||scene==='leaving'||scene==='empty';
   const walk = scene==='out'||scene==='entering'||scene==='leaving'||scene==='returning';
   const returning=scene==='leaving'||scene==='returning';
-  const legSwing=walk&&!reduceMotion;
+  // Do not composite duplicated cropped body sprites as legs: that creates\n  // phantom limbs and inconsistent proportions. Use the original full sprite.\n  const legSwing=false;
   const path=scene==='out'&&start==='rug'
     ? { ...route.out, from:{x:.54,y:.76} } : route[scene];
 
@@ -89,7 +89,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     onMoveShouldSetPanResponder:(_,g)=>g.dx>32 && g.dx>Math.abs(g.dy)*1.6,
     onPanResponderRelease:(_,g)=>{if(g.dx>55)swipeBack.current();},
   })).current;
-  const width=size.width*(scene==='rising'?.19:.23), height=size.height*.188;
+  // One canonical sprite aspect ratio across seated, rising, walking and returning.\n  // Fit inside the scene without independently stretching head or limbs.\n  const width=Math.min(size.width*.19,size.height*.188*.62);\n  const height=width/.62;
   const dx=(path.to.x-path.from.x)*size.width, dy=(path.to.y-path.from.y)*size.height;
   const from=scene==='beside'||scene==='empty'||reduceMotion?path.to:path.from;
   const moving=!reduceMotion && route[scene].milliseconds>0;
@@ -104,25 +104,25 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     const angle=stride.interpolate({inputRange:[0,1],outputRange:index===0?['-15deg','15deg']:['15deg','-15deg']});
     return <Animated.View key={index} style={{position:'absolute',left:width/2*index,top:height*.58,width:width/2,
       height:height*.42,overflow:'hidden',transform:[{translateY:-height*.15},{rotate:angle},{translateY:height*.15}]}}>
-      <Image source={standing} resizeMode="stretch" accessible={false} style={{position:'absolute',left:-width/2*index,
+      <Image source={standing} resizeMode="contain" accessible={false} style={{position:'absolute',left:-width/2*index,
         top:-height*.58,width,height}}/>
     </Animated.View>;
   };
   return <View style={styles.root} onLayout={e=>setSize(e.nativeEvent.layout)} {...swipe.panHandlers}>
-    <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
+    <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="contain" accessible={false}/>
     {scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
       style={{position:'absolute',width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
         transform:[{translateX:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dx]}):0},
           {translateY:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dy]}):0}]}}>
       <View style={{flex:1,transform:[{scaleX:direction}]}}>
         {legSwing?<><View style={{height:height*.59,overflow:'hidden'}}>
-          <Image source={standing} resizeMode="stretch" accessible={false} style={{width,height}}/>
+          <Image source={standing} resizeMode="contain" accessible={false} style={{width,height}}/>
         </View>{leg(0)}{leg(1)}</>:scene==='rising'&&!reduceMotion?
-          <><Animated.Image source={seated} resizeMode="stretch" accessible={false}
+          <><Animated.Image source={seated} resizeMode="contain" accessible={false}
             style={[styles.full,{opacity:progress.interpolate({inputRange:[0,.5,1],outputRange:[1,0,0]})}]}/>
-          <Animated.Image source={standing} resizeMode="stretch" accessible={false}
+          <Animated.Image source={standing} resizeMode="contain" accessible={false}
             style={[styles.full,{opacity:progress.interpolate({inputRange:[0,.4,1],outputRange:[0,0,1]})}]}/></>:
-          <Image source={standing} resizeMode="stretch" style={styles.full} accessible={false}/>}
+          <Image source={standing} resizeMode="contain" style={styles.full} accessible={false}/>}
       </View>
     </Animated.View>}
     <View style={styles.header}>
