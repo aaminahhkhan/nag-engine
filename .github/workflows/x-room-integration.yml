@@ -1,0 +1,38 @@
+name: X Room Integration Checks
+on:
+  push:
+    branches:
+      - build/full-vision-integration
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/core/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/x-room-integration.yml'
+  pull_request:
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/core/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/x-room-integration.yml'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Typecheck core
+        run: npm run typecheck:core
+      - name: Typecheck Expo app
+        run: npm run typecheck --workspace mobile
+      - name: Core behavior regression tests
+        run: npm run test:core
