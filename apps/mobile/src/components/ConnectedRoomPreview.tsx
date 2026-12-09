@@ -3,6 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Animated, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { chairActorBox, chairFloor, chairFoot, rugFoot, roomWalkDelta, standingActorBox } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
+import RoomLivingPanel from './RoomLivingPanel';
+import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
+import type { RoomLiving } from '../lib/useRoomLiving';
 import CupboardInterior, { cupboardItems, type CupboardItem } from './CupboardInterior';
 
 const chairSide = require('../../assets/x-room-attic.webp');
@@ -21,11 +24,12 @@ const route: Record<Scene, { from: Point; to: Point; milliseconds: number }> = {
   empty: { from:{x:.12,y:.73},to:{x:.12,y:.73},milliseconds:0 },
   returning: { from:{x:.94,y:.73},to:chairFloor,milliseconds:650 },
 };
-export default function ConnectedRoomPreview({ account, start, reduceMotion, onBack, onInspectClue, clueReply }: {
-  account: string; start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void; onInspectClue?: () => void; clueReply?: string;
+export default function ConnectedRoomPreview({ account, start, reduceMotion, onBack, onInspectClue, clueReply, living }: {
+  living?: RoomLiving; account: string; start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void; onInspectClue?: () => void; clueReply?: string;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
+  const [around,setAround]=useState(false);
   const [selected,setSelected]=useState<CupboardItem|null>(null);
   const [seen,setSeen]=useState<{key:string;ids:CupboardItem[]}|null>(null);
   const writes=useRef<{key:string;ids:CupboardItem[];job:Promise<void>}|null>(null);
@@ -91,10 +95,10 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
   },[scene,reduceMotion,progress,size.width,size.height]);
 
   useEffect(()=>{
-    if(scene!=='beside'||reduceMotion||open)return;
+    if(scene!=='beside'||reduceMotion||open||around)return;
     const timer=setTimeout(()=>setScene('leaving'),18_000);
     return ()=>clearTimeout(timer);
-  },[scene,reduceMotion,open]);
+  },[scene,reduceMotion,open,around]);
 
   useEffect(()=>{
     if(!legSwing)return;
@@ -118,13 +122,14 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
     const onKey=(event:KeyboardEvent)=>{
       if(event.defaultPrevented||event.key!=='Escape')return;
       event.preventDefault();
-      if(selected)setSelected(null);
+      if(around)setAround(false);
+      else if(selected)setSelected(null);
       else if(open)closeCupboard();
       else swipeBack.current();
     };
     document.addEventListener('keydown',onKey);
     return ()=>document.removeEventListener('keydown',onKey);
-  },[open,selected]);
+  },[open,selected,around]);
   const swipe=useRef(PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>g.dx>32 && g.dx>Math.abs(g.dy)*1.6,
     onPanResponderRelease:(_,g)=>{if(g.dx>55)swipeBack.current();},
@@ -157,11 +162,15 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
       <Image source={standing} resizeMode="stretch" accessible={false} style={{position:'absolute',left:index===0?0:-cut,top:-split,width,height}}/>
     </Animated.View>;
   };
-  return <View style={styles.root} onLayout={e=>setSize(e.nativeEvent.layout)} {...swipe.panHandlers}>
+  if(around&&living)return <View style={styles.root}>
+    <RoomLivingPanel side="cupboard" {...living} onAction={living.interact} onClose={()=>setAround(false)}/>
+  </View>;
+  return <View style={styles.root} onLayout={e=>setSize(e.nativeEvent.layout)} {...(!around ? swipe.panHandlers : {})}>
     <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
-    {showSeated&&width>0&&<Image source={seated} resizeMode="stretch" accessible accessibilityRole="image" accessibilityLabel={status} style={{position:'absolute',...seatedBox}}/>}
+    {living?.ready && <RoomAtmosphereOverlay state={living.state} side={second?'cupboard':'chair'} localDay={living.localDay}/>}
+    {showSeated&&width>0&&<Image source={seated} resizeMode="stretch" accessible accessibilityRole="image" accessibilityLabel={status} style={{position:'absolute',zIndex:2,...seatedBox}}/>}
     {!showSeated&&scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
-      style={{position:'absolute',...box,
+      style={{position:'absolute',zIndex:2,...box,
         transform:[{translateX:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dx]}):0},
           {translateY:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dy]}):0}]}}>
       <View style={{flex:1,transform:[{scaleX:direction}]}}>
@@ -180,6 +189,7 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
       seen={seen?.key===seenKey?seen.ids:[]} width={size.width} height={size.height}
       onInspect={id=>selected===id?setSelected(null):inspect(id)} onClose={closeCupboard} clueReply={clueReply}/>}
     <View style={styles.footer} pointerEvents="box-none">
+      {(scene==='beside'||scene==='empty')&&!open&&living?.ready&&toggle('Around this side',()=>setAround(true))}
       {scene==='beside'&&toggle('X heads back',()=>setScene('leaving'))}
       <Text accessibilityLiveRegion="polite" style={styles.badge}>{status}</Text>
     </View>
@@ -189,11 +199,11 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
 const styles=StyleSheet.create({
   root:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:20,overflow:'hidden',backgroundColor:worldPalette.dusk},
   full:{width:'100%',height:'100%',position:'absolute',left:0,top:0},
-  header:{position:'absolute',top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+  header:{position:'absolute',zIndex:4,top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
   button:{backgroundColor:worldPalette.panel,borderColor:'#a18c6f',borderWidth:1,borderRadius:9,
     paddingHorizontal:11,paddingVertical:7,minHeight:44,justifyContent:'center'},
   label:{color:worldPalette.cream,fontSize:14,fontWeight:'700'},
   badge:{color:worldPalette.cream,fontSize:13,backgroundColor:'#1b272df0',padding:7,borderRadius:6,textAlign:'center'},
-  hotspot:{position:'absolute',left:'35%',top:'42%'},footer:{position:'absolute',left:10,right:10,bottom:16,
+  hotspot:{position:'absolute',zIndex:3,left:'35%',top:'42%'},footer:{position:'absolute',zIndex:4,left:10,right:10,bottom:16,
     alignItems:'center',gap:8},
 });

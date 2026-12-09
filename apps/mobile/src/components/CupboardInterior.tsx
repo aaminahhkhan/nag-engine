@@ -58,7 +58,7 @@ export default function CupboardInterior({ selected, seen, width, height, onInsp
 }
 
 const styles = StyleSheet.create({
-  overlay: { position:'absolute', top:64, bottom:86, left:12, right:12, gap:5,
+  overlay: { position:'absolute', zIndex:3, top:64, bottom:86, left:12, right:12, gap:5,
     backgroundColor:'#201a17fa', borderColor:'#976f51', borderWidth:1, borderRadius:12, overflow:'hidden' },
   header: { minHeight:52, flexDirection:'row', justifyContent:'space-between', alignItems:'center',
     paddingHorizontal:10, gap:7, borderBottomWidth:1, borderBottomColor:'#534032' },

@@ -70,3 +70,5 @@ export * from './game/keepsakeAlbum';
 export * from './game/rainWindowDrawing';
 
 export * from './game/puzzleBox';
+
+export * from './game/roomLiving';
