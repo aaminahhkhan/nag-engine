@@ -40,11 +40,12 @@ export function useRoomLiving(ownerKey: string) {
       setError('Could not save room changes on this device.');
     });
   },[key,readyKey,state]);
-  const interact=useCallback((action:RoomLivingAction)=>{
-    if(readyKey!==key)return;
+  const interact=useCallback((action:RoomLivingAction):string|undefined=>{
+    if(readyKey!==key)return undefined;
     const result=interactWithRoom(state,action,todayLocal());
     if(result.changed)setState(result.state);
     setLine(result.line);
+    return result.line;
   },[key,readyKey,state]);
   return {state,interact,line,error,ready:readyKey===key};
 }
