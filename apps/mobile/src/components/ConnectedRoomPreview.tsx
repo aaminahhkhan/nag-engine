@@ -29,8 +29,8 @@ const contents = [
 // Design-review only. It deliberately has no wallet or unlock rules of its own.
 type ItemId = typeof contents[number][0];
 
-export default function ConnectedRoomPreview({ account, start, reduceMotion, onBack }: {
-  account: string; start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
+export default function ConnectedRoomPreview({ account, start, reduceMotion, onBack, onInspectClue, clueReply }: {
+  account: string; start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void; onInspectClue?: () => void; clueReply?: string;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
@@ -181,10 +181,11 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
       {toggle('‹ Chair side',back,scene==='returning')}
       <Text style={styles.badge}>Room preview</Text>
     </View>
-    {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>setOpen(true))}</View>}
+    {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>{setOpen(true);onInspectClue?.();})}</View>}
     {second&&open&&<View style={styles.panel} accessibilityLabel="Inside X’s cupboard">
       <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>X’s cupboard</Text>
         {toggle('Close cupboard',closeCupboard)}</View>
+      {!!clueReply && <Text accessibilityLiveRegion="polite" style={styles.note}>{clueReply}</Text>}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.items}>
         {contents.map(([id,name,note,detail])=>{
           const expanded=selected===id;

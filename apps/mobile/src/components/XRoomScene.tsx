@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, ROOM_UNLOCK_EXAMPLES, unlockRoomFeature, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, paperStarScene, paperStarJarItem, canUseStudyLamp, rugFoot, standingActorBox, ROOM_UNLOCK_EXAMPLES, ROOM_HUNT_CLUES, unlockRoomFeature, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -15,6 +15,7 @@ import { useRoomSurprise } from '../lib/useRoomSurprise';
 import { usePaperStarJar } from '../lib/usePaperStarJar';
 import { useStudyLamp } from '../lib/useStudyLamp';
 import { usePanelKeyboard } from '../lib/usePanelKeyboard';
+import { useRoomHunt } from '../lib/useRoomHunt';
 import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
@@ -188,6 +189,20 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
   const connectedPreview = previewControl && process.env.EXPO_PUBLIC_LIFEQUEST_CONNECTED_ROOM === '1';
+  const hunt = useRoomHunt(noteKey.split('/')[0],connectedPreview && open);
+  const [clueReply,setClueReply] = useState('');
+  function findClue(spot: Parameters<typeof hunt.inspect>[0]) {
+    const result = hunt.inspect(spot);
+    if (!result) return;
+    const replies: Record<string,string> = {
+      'ink-mark':'“Oh, that ink mark. I thought I’d wiped it off.”',
+      'rain-note':'“It’s a note, not a leak. I stuck it there yesterday.”',
+      'folded-page':'“That fold was deliberate. Mostly.”',
+      'loose-button':'“There it is! I thought the coat ate it.”',
+      'paper-moon':'“I was making a moon and fell asleep halfway through.”',
+    };
+    setClueReply(result.complete ? '“You found every one. I might have to hide them better next time.”' : replies[result.id]);
+  }
   function replayMic() {
     setAside('');
     clear();
@@ -231,6 +246,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return () => step.stopAnimation();
   }, [reduceMotion, step]);
   function tapX() {
+    setClueReply('');
     if (sulking || closing.current || momentPlaying || focusPresent) return;
     if (hasNote) return; // The note’s own followups have their own reading time.
     if (aside) setAside('');
@@ -266,10 +282,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const roomLine = exitLine
     || (note === 'held' ? ['Hey. Give that back.','Come on. That one’s private.','I mean it. Hand it over.'][Math.min(noteNudges,2)]
       : note === 'read' ? 'You read it? …Give it back.'
-      : aside || shown?.text || null);
+      : clueReply || aside || shown?.text || null);
   const speechSpot = exitLine || sulking ? 'corner' : spot;
 
   function openDetail(item: NonNullable<Detail>) {
+    setClueReply('');
+    if (item === 'desk') findClue('desk');
+    if (item === 'shelf') findClue('bookshelf');
     setDetail(item);
     setDrawerPage(null);
     setKeepsakeId(null);
@@ -314,10 +333,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </Pressable>;
   }
 
+  const showSearch = hunt.progress && !hunt.progress.complete && !detail && !leaving && !hasNote && !momentPlaying && !sulking && !focusPresent;
   const canCross = connectedPreview && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying;
   function goAcross() {
     if(!canCross)return;
-    surprise.stop();clear();setSideEye(false);setCrossFrom(spot);
+    surprise.stop();clear();setClueReply('');setSideEye(false);setCrossFrom(spot);
   }
   const crossRef=useRef(goAcross);crossRef.current=goAcross;
   const swipeAcross=useRef(PanResponder.create({
@@ -325,7 +345,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     onPanResponderRelease:(_,g)=>{if(g.dx<-55)crossRef.current();},
   })).current;
   if(connectedPreview && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
-    <ConnectedRoomPreview account={noteKey.split('/')[0]} start={crossFrom} reduceMotion={reduceMotion} onBack={()=>{setSpot('chair');setCrossFrom(null);}}/>
+    <ConnectedRoomPreview account={noteKey.split('/')[0]} start={crossFrom} reduceMotion={reduceMotion} onInspectClue={()=>findClue('wardrobe')} clueReply={clueReply} onBack={()=>{setClueReply('');setSpot('chair');setCrossFrom(null);}}/>
   </View>;
 
   return <View style={styles.root} onLayout={({nativeEvent:{layout:{width,height}}})=>setRoomSize(s=>s.width===width&&s.height===height?s:{width,height})} {...(canCross ? swipeAcross.panHandlers : {})}>
@@ -383,6 +403,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
       {!leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:lampAvailable ? '53%' : '48%',width:'36%',height:lampAvailable ? '5%' : '10%'},()=>openDetail('desk'))}
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
+      {showSearch && !hunt.has('window') && point('Check the window',{left:'11%',top:'20%',width:'27%',height:'11%'},()=>findClue('window'))}
+      {showSearch && !hunt.has('bed') && point('Check the mat',{left:'42%',top:'81%',width:'26%',height:'8%'},()=>findClue('bed'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
@@ -471,11 +493,25 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <Text style={styles.subtitle}>{panelTitle}</Text>
           {control('Close',dismissPanel)}
         </View>
-        {game && <ScrollView style={{maxHeight:panelContentHeight}} keyboardShouldPersistTaps="handled">
+        {game && <ScrollView style={{maxHeight:panelContentHeight}} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <RoomGames game={game} reduceMotion={reduceMotion} />
         </ScrollView>}
-        {detail==='desk' && <ScrollView style={{maxHeight:Math.min(panelContentHeight,310)}} contentContainerStyle={styles.deskContent}>
+        {detail==='desk' && <ScrollView style={{maxHeight:Math.min(panelContentHeight,310)}} showsVerticalScrollIndicator={false} contentContainerStyle={styles.deskContent}>
           <DeskStudy focus={focus} onReturnToRoom={()=>setDetail(null)} />
+          {connectedPreview && hunt.ready && !focusPresent && !sulking && <View style={styles.huntCard}>
+            {!hunt.progress ? <>
+              <Text style={styles.dialogue}>“I hid five little clues around the room. Want to look?”</Text>
+              {control('Start clue hunt',()=>{hunt.begin();findClue('desk');})}
+            </> : <>
+              <Text accessibilityRole="header" style={styles.subtitle}>
+                {hunt.progress.complete ? 'All five clues found' : `Clue hunt · ${hunt.progress.found}/${hunt.progress.total}`}
+              </Text>
+              {!hunt.progress.complete && ROOM_HUNT_CLUES.filter(clue=>!hunt.state?.found.includes(clue.id)).map(clue=>
+                <Text key={clue.id} style={styles.dialogue}>{clue.hint}</Text>)}
+            </>}
+            {!!clueReply && <Text accessibilityLiveRegion="polite" style={styles.dialogue}>{clueReply}</Text>}
+          </View>}
+          {!!hunt.error && <Text accessibilityLiveRegion="polite" style={styles.dialogue}>{hunt.error}</Text>}
           {!focusPresent && !sulking && <View style={styles.gameLinks}>
             {planeAvailable
               ? control('Paper airplane', () => openDetail('airplane'))
@@ -524,6 +560,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </View>
       </View>
       <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
+        {closeUp === 'shelf' && !!clueReply && <Text accessibilityLiveRegion="polite" style={styles.objectText}>{clueReply}</Text>}
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
@@ -653,6 +690,7 @@ const styles=StyleSheet.create({
   dialogue:{color:'#f1e9d6',fontSize:15,lineHeight:22},
   collection:{maxHeight:145},
   deskContent:{gap:8},
+  huntCard:{gap:6,padding:8,backgroundColor:'#22343d',borderRadius:8},
   gameLinks:{flexDirection:'row',flexWrap:'wrap',gap:6},
   zoomStage:{position:'absolute',top:0,right:0,bottom:0,left:0,overflow:'hidden',backgroundColor:worldPalette.dusk},
   zoomHeader:{position:'absolute',top:0,left:0,right:0,minHeight:56,padding:10,

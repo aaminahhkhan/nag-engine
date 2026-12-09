@@ -62,3 +62,5 @@ export * from './planner/agendaDayPreview';
 
 export * from './game/paperAirplane';
 export * from './game/rockPaperScissors';
+
+export * from './game/roomScavengerHunt';
