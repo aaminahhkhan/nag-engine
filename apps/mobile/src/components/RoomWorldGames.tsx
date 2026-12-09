@@ -5,7 +5,7 @@ import type { Hand, RpsRound } from '@foundation/core';
 import type { RoomGameStore } from '../lib/useRoomGames';
 import { worldPalette as c } from '../theme/worldPalette';
 
-type WorldProps={
+export type WorldProps={
   onClose:()=>void;
   panelRef:RefObject<ComponentRef<typeof View>|null>;
   reduceMotion:boolean;
@@ -22,7 +22,7 @@ const roundMs=25_000;
 const starLife=1_650;
 const bestWrites=new Map<string,Promise<void>>();
 
-function Button({title,press,disabled,main}:{
+export function WorldButton({title,press,disabled,main}:{
   title:string;press:()=>void;disabled?:boolean;main?:boolean;
 }) {
   return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={press}
@@ -30,7 +30,7 @@ function Button({title,press,disabled,main}:{
     <Text style={[styles.buttonText,main&&styles.primaryText]}>{title}</Text>
   </Pressable>;
 }
-function Scene({children,title,onClose,panelRef}:WorldProps&{title:string;children:React.ReactNode}) {
+export function WorldScene({children,title,onClose,panelRef}:WorldProps&{title:string;children:React.ReactNode}) {
   return <View testID="world-game-scene" ref={panelRef} style={styles.scene} pointerEvents="box-none"
     accessibilityViewIsModal onAccessibilityEscape={onClose} accessibilityLabel={title}
     role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
@@ -38,7 +38,7 @@ function Scene({children,title,onClose,panelRef}:WorldProps&{title:string;childr
     {children}
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-      <Button title="Done" press={onClose}/>
+      <WorldButton title="Done" press={onClose}/>
     </View>
   </View>;
 }
@@ -73,7 +73,7 @@ export function RoomHandGame({store,reduceMotion,onClose,panelRef,onWatching}:Wo
     locked.current=true;setRound(null);setBeat(1);setChosen(hand);
   }
   const status=round ? `You: ${round.player} · X: ${round.x} · ${round.result==='win'?'You won':round.result==='lose'?'X won':'Draw'}` : 'Pick a hand. X will show his at the same time.';
-  return <Scene title="Rock, paper, scissors" onClose={onClose} panelRef={panelRef} reduceMotion={reduceMotion}>
+  return <WorldScene title="Rock, paper, scissors" onClose={onClose} panelRef={panelRef} reduceMotion={reduceMotion}>
     <View pointerEvents="none" style={styles.speech}>
       <Text style={styles.speechText} accessibilityLiveRegion="polite">
         {chosen ? ['','“One…”','“Two…”','“Three!”'][beat] : round ? `“${round.xLine}”` : '“Hands ready?”'}
@@ -102,7 +102,7 @@ export function RoomHandGame({store,reduceMotion,onClose,panelRef,onWatching}:Wo
       {!!score&&<Text style={styles.score}>You {score.wins} · X {score.losses} · Draws {score.draws}</Text>}
       {!!store.error&&<Text style={styles.copy}>{store.error}</Text>}
     </View>
-  </Scene>;
+  </WorldScene>;
 }
 export function RoomWindowStars({ownerKey,reduceMotion,onClose,panelRef}:WorldProps&{ownerKey:string}) {
   const [state,setState]=useState<'ready'|'playing'|'finished'>('ready');
@@ -169,7 +169,7 @@ export function RoomWindowStars({ownerKey,reduceMotion,onClose,panelRef}:WorldPr
     caught.current=star;setScore(count=>count+1);spawn();
   }
   const spot=reduceMotion?patterns[3]:patterns[(star-1+patterns.length)%patterns.length];
-  return <Scene title="Stars at the window" onClose={onClose} panelRef={panelRef} reduceMotion={reduceMotion}>
+  return <WorldScene title="Stars at the window" onClose={onClose} panelRef={panelRef} reduceMotion={reduceMotion}>
     <View style={styles.starField} pointerEvents="box-none" onLayout={event=>{area.current=event.nativeEvent.layout.height;}}>
       {state==='playing'&&<Animated.View style={[styles.starAnchor,{left:spot.x,top:spot.y,transform:[
         {translateX:-23},{translateY:reduceMotion?0:fall.interpolate({inputRange:[0,1],outputRange:[0,area.current*.25]})},
@@ -188,11 +188,11 @@ export function RoomWindowStars({ownerKey,reduceMotion,onClose,panelRef}:WorldPr
     <View style={styles.hud}>
       <Text style={styles.copy}>{state==='ready'?'Catch the stars as they fall past the window.':state==='finished'?'The sky’s gone quiet.':'Tap the glowing star before it reaches the desk.'}</Text>
       <Text style={styles.score} accessibilityLiveRegion="none">Caught {score} · {seconds}s · Best {best}</Text>
-      {state!=='playing' ? <Button title={state==='ready'?'Start catching':'Play again'} press={start} disabled={!ready} main/>
-        : <Button title="Finish round" press={()=>{setState('finished');setSeconds(0);}}/>}
+      {state!=='playing' ? <WorldButton title={state==='ready'?'Start catching':'Play again'} press={start} disabled={!ready} main/>
+        : <WorldButton title="Finish round" press={()=>{setState('finished');setSeconds(0);}}/>}
       {!!error&&<Text style={styles.copy}>{error}</Text>}
     </View>
-  </Scene>;
+  </WorldScene>;
 }
 
 const styles=StyleSheet.create({

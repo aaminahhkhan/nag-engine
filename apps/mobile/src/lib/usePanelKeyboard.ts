@@ -3,7 +3,7 @@ import { Platform, View } from 'react-native';
 
 const tabbable = 'button, [href], input, select, textarea, [tabindex]';
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'airplane' | 'rps' | 'window' | 'puzzle' | 'play' | 'stars' | null, dismiss: () => void) {
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'airplane' | 'rps' | 'window' | 'puzzle' | 'play' | 'stars' | 'tea' | null, dismiss: () => void) {
   const panel = useRef<ComponentRef<typeof View>>(null);
 
   useEffect(() => {
@@ -45,7 +45,7 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'airplane' | 'rps' | '
         if (doc.activeElement !== doc.body && !node.contains(doc.activeElement)) return;
         const target = opener?.isConnected ? opener : kind === 'decor'
           ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]')
-          : doc.querySelector<HTMLElement>(kind === 'window' ? '[aria-label="Window"], [aria-label="Check the window"]' : kind==='airplane' ? '[aria-label="Folded paper plane on the desk"]' : kind==='rps' ? '[aria-label="Play hands with X"]' : kind==='stars' ? '[aria-label="Catch stars by the window"]' : '[aria-label="Desk"]');
+          : doc.querySelector<HTMLElement>(kind === 'window' ? '[aria-label="Window"], [aria-label="Check the window"]' : kind==='airplane' ? '[aria-label="Folded paper plane on the desk"]' : kind==='rps' ? '[aria-label="Play hands with X"]' : kind==='stars' ? '[aria-label="Catch stars by the window"]' : kind==='puzzle' ? '[data-testid="desk-puzzle-prop"]' : kind==='tea' ? '[data-testid="side-table-kettle"]' : '[aria-label="Desk"]');
         target?.focus({ preventScroll:true });
       });
     };
