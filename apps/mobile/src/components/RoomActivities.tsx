@@ -176,7 +176,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   // into the physical room. They now launch from in-world affordances rather
   // than an opaque list of feature cards.
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
-  if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
+  if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} side={side} onClose={() => setGame('menu')} />;
   if (game === 'falling-stars') return <FallingStarsPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
 
   function action(label: string, fn: () => void, disabled = false) {
