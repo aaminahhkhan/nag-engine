@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { chairActorBox, chairFloor, chairFoot, rugFoot, roomWalkDelta, standingActorBox } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
 
 const chairSide = require('../../assets/x-room-attic.webp');
@@ -10,13 +11,13 @@ const standing = require('../../assets/room-props/x-attic-idle.png');
 type Point = { x: number; y: number };
 type Scene = 'rising' | 'out' | 'entering' | 'beside' | 'leaving' | 'empty' | 'returning';
 const route: Record<Scene, { from: Point; to: Point; milliseconds: number }> = {
-  rising: { from:{x:.825,y:.633},to:{x:.80,y:.704},milliseconds:490 },
-  out: { from:{x:.80,y:.704},to:{x:.94,y:.73},milliseconds:650 },
+  rising: { from:chairFoot,to:chairFloor,milliseconds:490 },
+  out: { from:chairFloor,to:{x:.94,y:.73},milliseconds:650 },
   entering: { from:{x:.12,y:.73},to:{x:.61,y:.77},milliseconds:1160 },
   beside: { from:{x:.61,y:.77},to:{x:.61,y:.77},milliseconds:0 },
   leaving: { from:{x:.61,y:.77},to:{x:.12,y:.73},milliseconds:1120 },
   empty: { from:{x:.12,y:.73},to:{x:.12,y:.73},milliseconds:0 },
-  returning: { from:{x:.94,y:.73},to:{x:.80,y:.704},milliseconds:650 },
+  returning: { from:{x:.94,y:.73},to:chairFloor,milliseconds:650 },
 };
 const contents = [
   ['Old olive coat','His usual one.'],
@@ -30,6 +31,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
+  const [riseStanding,setRiseStanding]=useState(false);
   const [size,setSize]=useState({width:0,height:0});
   const exit=useRef(false);
   const progress=useRef(new Animated.Value(0)).current;
@@ -41,7 +43,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
   const returning=scene==='leaving'||scene==='returning';
   const legSwing=walk&&!reduceMotion;
   const path=scene==='out'&&start==='rug'
-    ? { ...route.out, from:{x:.54,y:.76} } : route[scene];
+    ? { ...route.out, from:rugFoot } : route[scene];
 
   useEffect(()=>{
     if(!size.width||!size.height)return;
@@ -65,8 +67,10 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     };
     if(reduceMotion){ go();return ()=>{alive=false;}; }
     const move=Animated.timing(progress,{toValue:1,duration:route[scene].milliseconds,useNativeDriver:true,isInteraction:false});
+    // Switch poses on one frame. Cross-fading shows two faces and two bodies.
+    const plantFeet = scene==='rising' ? setTimeout(()=>{if(alive)setRiseStanding(true);},220) : null;
     move.start(({finished})=>{if(finished)go();});
-    return ()=>{alive=false;move.stop();};
+    return ()=>{alive=false;move.stop();if(plantFeet!==null)clearTimeout(plantFeet);};
   },[scene,reduceMotion,progress,size.width,size.height]);
 
   useEffect(()=>{
@@ -83,59 +87,77 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     if(scene==='beside'){exit.current=true; setOpen(false);setScene('leaving');}
     else if(scene==='empty'){setOpen(false);backRef.current();}
     else if(scene==='leaving'){exit.current=true; setOpen(false);}
+    else if(scene!=='returning'){setOpen(false);backRef.current();}
   }
   const swipeBack=useRef(back);swipeBack.current=back;
+  useEffect(()=>{
+    if(Platform.OS!=='web'||typeof document==='undefined')return;
+    const onKey=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented||event.key!=='Escape')return;
+      event.preventDefault();
+      if(open)setOpen(false);
+      else swipeBack.current();
+    };
+    document.addEventListener('keydown',onKey);
+    return ()=>document.removeEventListener('keydown',onKey);
+  },[open]);
   const swipe=useRef(PanResponder.create({
     onMoveShouldSetPanResponder:(_,g)=>g.dx>32 && g.dx>Math.abs(g.dy)*1.6,
     onPanResponderRelease:(_,g)=>{if(g.dx>55)swipeBack.current();},
   })).current;
-  const width=size.width*(scene==='rising'?.19:.23), height=size.height*.188;
-  const dx=(path.to.x-path.from.x)*size.width, dy=(path.to.y-path.from.y)*size.height;
+  const {dx,dy}=roomWalkDelta(size,path.from,path.to);
   const from=scene==='beside'||scene==='empty'||reduceMotion?path.to:path.from;
   const moving=!reduceMotion && route[scene].milliseconds>0;
   const direction=returning?-1:1;
+  const box=standingActorBox(size,from,direction);
+  const {width,height}=box;
+  const seatedBox=chairActorBox(size);
+  const rising=scene==='rising'&&!reduceMotion;
+  const showSeated=rising&&!riseStanding;
   const toggle=(label:string,fn:()=>void,disabled=false)=><Pressable accessibilityRole="button" style={styles.button} onPress={fn} disabled={disabled}>
     <Text style={styles.label}>{label}</Text>
   </Pressable>;
   const status=scene==='beside'?'X is standing beside the cupboard.'
-    : scene==='leaving'||scene==='empty'?'X has gone back to his chair. You can still look inside.'
+    : scene==='leaving'?'X is heading back to his chair.'
+    : scene==='empty'?'X has gone back to his chair. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
+  // Separate the original lower legs only below the coat. Translate a lifted
+  // foot by a few source pixels; never rotate clipped halves of the torso.
   const leg=(index:0|1)=>{
-    const angle=stride.interpolate({inputRange:[0,1],outputRange:index===0?['-15deg','15deg']:['15deg','-15deg']});
-    return <Animated.View key={index} style={{position:'absolute',left:width/2*index,top:height*.58,width:width/2,
-      height:height*.42,overflow:'hidden',transform:[{translateY:-height*.15},{rotate:angle},{translateY:height*.15}]}}>
-      <Image source={standing} resizeMode="stretch" accessible={false} style={{position:'absolute',left:-width/2*index,
-        top:-height*.58,width,height}}/>
+    const cut=width*48/80;
+    const split=height*80/112;
+    const lift=stride.interpolate({inputRange:[0,1],outputRange:index===0?[0,-height*3/112]:[-height*3/112,0]});
+    const shift=stride.interpolate({inputRange:[0,1],outputRange:index===0?[-width*2/80,width*2/80]:[width*2/80,-width*2/80]});
+    return <Animated.View key={index} style={{position:'absolute',left:index===0?0:cut,top:split,
+      width:index===0?cut:width-cut,height:height-split,overflow:'hidden',transform:[{translateY:lift},{translateX:shift}]}}>
+      <Image source={standing} resizeMode="stretch" accessible={false} style={{position:'absolute',left:index===0?0:-cut,top:-split,width,height}}/>
     </Animated.View>;
   };
   return <View style={styles.root} onLayout={e=>setSize(e.nativeEvent.layout)} {...swipe.panHandlers}>
     <Image source={second?cupboardSide:chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
-    {scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
-      style={{position:'absolute',width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
+    {showSeated&&width>0&&<Image source={seated} resizeMode="stretch" accessible accessibilityRole="image" accessibilityLabel={status} style={{position:'absolute',...seatedBox}}/>}
+    {!showSeated&&scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
+      style={{position:'absolute',...box,
         transform:[{translateX:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dx]}):0},
           {translateY:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dy]}):0}]}}>
       <View style={{flex:1,transform:[{scaleX:direction}]}}>
-        {legSwing?<><View style={{height:height*.59,overflow:'hidden'}}>
+        {legSwing?<><View style={{height:height*80/112,overflow:'hidden'}}>
           <Image source={standing} resizeMode="stretch" accessible={false} style={{width,height}}/>
-        </View>{leg(0)}{leg(1)}</>:scene==='rising'&&!reduceMotion?
-          <><Animated.Image source={seated} resizeMode="stretch" accessible={false}
-            style={[styles.full,{opacity:progress.interpolate({inputRange:[0,.5,1],outputRange:[1,0,0]})}]}/>
-          <Animated.Image source={standing} resizeMode="stretch" accessible={false}
-            style={[styles.full,{opacity:progress.interpolate({inputRange:[0,.4,1],outputRange:[0,0,1]})}]}/></>:
+        </View>{leg(0)}{leg(1)}</>:
           <Image source={standing} resizeMode="stretch" style={styles.full} accessible={false}/>}
       </View>
     </Animated.View>}
     <View style={styles.header}>
-      {toggle('‹ Chair side',back,!second||scene==='entering')}
+      {toggle('‹ Chair side',back,scene==='returning')}
       <Text style={styles.badge}>Room preview</Text>
     </View>
     {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>setOpen(true))}</View>}
     {second&&open&&<View style={styles.panel} accessibilityLabel="Inside X’s cupboard">
       <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>X’s cupboard</Text>
         {toggle('Close cupboard',()=>setOpen(false))}</View>
-      {contents.map(([name,note])=><View style={styles.item} key={name}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.items}>{contents.map(([name,note])=><View style={styles.item} key={name}>
         <Text style={styles.label}>{name}</Text><Text style={styles.note}>{note}</Text>
-      </View>)}
+      </View>)}</ScrollView>
     </View>}
     <View style={styles.footer} pointerEvents="box-none">
       {scene==='beside'&&toggle('X heads back',()=>setScene('leaving'))}
@@ -154,10 +176,11 @@ const styles=StyleSheet.create({
   badge:{color:worldPalette.cream,fontSize:13,backgroundColor:'#1b272df0',padding:7,borderRadius:6,textAlign:'center'},
   hotspot:{position:'absolute',left:'35%',top:'42%'},footer:{position:'absolute',left:10,right:10,bottom:16,
     alignItems:'center',gap:8},
-  panel:{position:'absolute',left:'8%',right:'8%',top:'19%',padding:12,gap:8,backgroundColor:'#332219f7',borderWidth:2,
+  panel:{position:'absolute',left:'8%',right:'8%',top:'19%',maxHeight:'63%',padding:12,gap:8,backgroundColor:'#332219f7',borderWidth:2,
     borderColor:'#9f7850',borderRadius:9},
   row:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
   heading:{fontSize:17,fontWeight:'800',color:worldPalette.cream,flexShrink:1},
+  items:{gap:8},
   item:{padding:7,borderRadius:5,backgroundColor:'#241a14'},
   note:{color:'#e4c7a2',fontSize:14},
 });
