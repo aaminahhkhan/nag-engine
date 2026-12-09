@@ -360,10 +360,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     <View style={styles.top}>
       {control('‹ Home',onHome)}
       <View style={styles.roomName}>
-        <Text style={styles.kicker}>LIFEQUEST</Text>
+        {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
         <Text accessibilityRole="header" style={styles.name}>X’s room</Text>
       </View>
-      {control('Shop',()=>onShop())}
+      {!open && control('Shop',()=>onShop())}
     </View>
 
     {open && <>
