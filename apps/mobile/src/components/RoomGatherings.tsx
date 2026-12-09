@@ -184,7 +184,11 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
   const width=Math.min(125,roomSize.width*.31,roomSize.height*.24);
   const height=width*60/86;
   const tableEnd={x:roomSize.width*.61,y:roomSize.height*.783};
-  const start={x:roomSize.width*.27,y:roomSize.height*.66};
+  // Floor beside the bookcase, to the right of the desk/chair silhouette.
+  // Only the folded table crosses the desk mask; X stays on the visible aisle.
+  const gapFoot={x:.548,y:.612};
+  const aisleFoot={x:.62,y:.665};
+  const start={x:roomSize.width*.385,y:roomSize.height*.608};
   const first=standingActorBox(roomSize,firstFoot);
   const seated=chairActorBox(roomSize);
   const marks=[
@@ -214,13 +218,13 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
   const actorOffset=(axis:'x'|'y')=>{
     const n=axis==='x'?roomSize.width:roomSize.height;
     return travel.interpolate({inputRange:[0,.07,.205,.29,.42,.68,.86,1],outputRange:[
-      0,0,(axis==='x'?.54:.645)*n-firstFoot[axis]*n,
-      (axis==='x'?.381:.648)*n-firstFoot[axis]*n,(axis==='x'?.381:.648)*n-firstFoot[axis]*n,
+      0,0,(aisleFoot[axis]-firstFoot[axis])*n,
+      (gapFoot[axis]-firstFoot[axis])*n,(gapFoot[axis]-firstFoot[axis])*n,
       (axis==='x'?.75:.75)*n-firstFoot[axis]*n,(axis==='x'?.75:.75)*n-firstFoot[axis]*n,
       (axis==='x'?chairFloor.x:chairFloor.y)*n-firstFoot[axis]*n,
     ]});
   };
-  const showTable=moving||served;
+  const showTable=served||(moving&&beat!=='rise'&&beat!=='fetch'&&beat!=='reach');
   const seating=beat==='rise'&&initialPose==='chair';
   const cupDrop=travel.interpolate({inputRange:[0,.7,.78,.85,1],outputRange:[-13,-13,0,0,0]});
   const servingRevealed=served||(moving&&(beat==='serve'||beat==='return'));
@@ -238,10 +242,10 @@ export function RoomTea({ownerKey,roomSize,pose,onSeated,...world}:WorldProps & 
     {phase==='choose' && <TeaTableProp onPress={()=>serve('tea')}/>}
     {showTable && <Animated.View testID="tea-table-in-room" style={[styles.teaTable,
       {width,height,left:tableEnd.x-width/2,top:tableEnd.y-height,opacity:moving
-        ?travel.interpolate({inputRange:[0,.42,.425,1],outputRange:[0,0,1,1]}):1,
+        ?travel.interpolate({inputRange:[0,.42,.485,1],outputRange:[0,0,1,1]}):1,
       transform:moving?[
-        {translateX:travel.interpolate({inputRange:[0,.42,.68,1],outputRange:[start.x-tableEnd.x,start.x-tableEnd.x,0,0]})},
-        {translateY:travel.interpolate({inputRange:[0,.42,.68,1],outputRange:[start.y-tableEnd.y,start.y-tableEnd.y,0,0]})},
+        {translateX:travel.interpolate({inputRange:[0,.42,.505,.68,1],outputRange:[start.x-tableEnd.x,start.x-tableEnd.x,roomSize.width*.49-tableEnd.x,0,0]})},
+        {translateY:travel.interpolate({inputRange:[0,.42,.505,.68,1],outputRange:[start.y-tableEnd.y,start.y-tableEnd.y,roomSize.height*.633-tableEnd.y,0,0]})},
       ]:[]}]} pointerEvents={served?'box-none':'none'}>
       <Image source={teaTable} accessible={false} resizeMode="stretch" style={styles.picture}/>
       {servingRevealed&&<>
