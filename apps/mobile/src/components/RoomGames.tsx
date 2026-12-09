@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { PUZZLE_BOX_HINTS, type Hand, type RpsRound } from '@foundation/core';
+import { PUZZLE_BOX_HINTS } from '@foundation/core';
 import { worldPalette as color } from '../theme/worldPalette';
 
 import type { RoomGameStore } from '../lib/useRoomGames';
 
 export type RoomGame = 'airplane' | 'rps' | 'puzzle';
-const hands = ['rock', 'paper', 'scissors'] as const;
 function Pick({ label, onPress, selected, disabled }: {
   label: string; onPress: () => void; selected?: boolean; disabled?: boolean;
 }) {
@@ -14,25 +13,6 @@ function Pick({ label, onPress, selected, disabled }: {
     onPress={onPress} style={[styles.button, selected && styles.selected, disabled && styles.disabled]}>
     <Text style={[styles.buttonText, selected && styles.selectedText]}>{label}</Text>
   </Pressable>;
-}
-
-function Hands({store}: {store:RoomGameStore}) {
-  const [round,setRound]=useState<RpsRound|null>(null);
-  const score=store.data?.score??{wins:0,losses:0,draws:0};
-  const play=(hand:Hand)=>setRound(store.play(hand));
-  return <View style={styles.game}>
-    <Text style={styles.copy}>“One round while the tea cools?”</Text>
-    <View style={styles.options}>
-      {hands.map(hand => <Pick key={hand} label={hand[0].toUpperCase() + hand.slice(1)} onPress={() => play(hand)}/>)}
-    </View>
-    <View style={styles.resultBox} accessibilityLiveRegion="polite">
-      <Text style={styles.result}>{round
-        ? `You: ${round.player} · X: ${round.x} · ${round.result === 'win' ? 'You won' : round.result === 'lose' ? 'X won' : 'Draw'}`
-        : 'Pick your hand.'}</Text>
-      {round && <Text style={styles.copy}>“{round.xLine}”</Text>}
-      <Text style={styles.copy}>You {score.wins} · X {score.losses} · Draws {score.draws}</Text>
-    </View>
-  </View>;
 }
 
 const symbols = [
@@ -66,10 +46,10 @@ function Puzzle({store}: {store:RoomGameStore}) {
     </>}
   </View>;
 }
-export default function RoomGames({game, store}: { game: Exclude<RoomGame,'airplane'>; store:RoomGameStore }) {
+export default function RoomGames({store}: {store:RoomGameStore}) {
   if(!store.ready)return <Text style={styles.copy}>{store.error||'Opening your games…'}</Text>;
   return <View style={styles.game}>
-    {game==='rps' ? <Hands store={store}/> : <Puzzle store={store}/>}
+    <Puzzle store={store}/>
     {!!store.error && <Text style={styles.result} accessibilityLiveRegion="polite">{store.error}</Text>}
   </View>;
 }

@@ -19,7 +19,7 @@ import { FutureLettersPanel, KeepsakeAlbumPanel, RainWindowPanel } from './RoomM
 import RoomLivingPanel from './RoomLivingPanel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 import TeaSnackPanel from './TeaSnackPanel';
-import FallingStarsPanel from './FallingStarsPanel';
+import { RoomHandGame, RoomWindowStars } from './RoomWorldGames';
 import { useRoomLiving } from '../lib/useRoomLiving';
 import { useRoomGames } from '../lib/useRoomGames';
 import { useRoomMemories } from '../lib/useRoomMemories';
@@ -72,7 +72,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [detail, setDetail] = useState<Detail>(null);
   const game = detail === 'airplane' || detail === 'rps' || detail === 'puzzle' ? detail : null;
   const playingPlane=game==='airplane';
-  const panelKind = game ?? (detail === 'desk' || detail === 'decor' || detail === 'window' || detail === 'play' ? detail : null);
+  const inWorld=playingPlane||game==='rps'||detail==='stars';
+  const panelKind = game ?? (detail === 'desk' || detail === 'decor' || detail === 'window' || detail === 'play' || detail==='stars' ? detail : null);
   const panelTitle = game === 'airplane' ? 'Paper airplane' : game === 'rps' ? 'Rock, paper, scissors'
     : game === 'puzzle' ? 'Puzzle box' : detail === 'play' ? 'Play with X' : detail === 'desk' ? 'On the desk' : detail === 'window' ? 'Window nook' : 'Make it yours';
   const planeAvailable = !!state && !!paperAirplaneUnlock && unlockRoomFeature(paperAirplaneUnlock, {
@@ -382,9 +383,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   </View>;
 
   const goGames=()=>openDetail('play');
-  if(detail==='tea'||detail==='stars'||detail==='furniture')return <View style={styles.root}>
+  if(detail==='tea'||detail==='furniture')return <View style={styles.root}>
     {detail==='tea'?<TeaSnackPanel ownerKey={noteKey.split('/')[0]} onClose={goGames}/>
-      :detail==='stars'?<FallingStarsPanel ownerKey={noteKey.split('/')[0]} onClose={goGames}/>
       :<RoomLivingPanel side="chair" {...living} onAction={living.interact} onClose={()=>setDetail(null)}/>}
   </View>;
 
@@ -401,7 +401,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!playingPlane && <View style={styles.top}>
+    {!inWorld && <View style={styles.top}>
       {control('‹ Home',onHome)}
       <View style={styles.roomName}>
         <Text style={styles.kicker}>LIFEQUEST</Text>
@@ -409,7 +409,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View>
       {control('Shop',()=>onShop())}
     </View>}
-    {!playingPlane && connectedPreview && !error && <View style={styles.crossTop} pointerEvents="box-none">
+    {!inWorld && connectedPreview && !error && <View style={styles.crossTop} pointerEvents="box-none">
       <Pressable accessibilityRole="button" disabled={!canCross}
         accessibilityState={{disabled:!canCross}} testID="room-cross-opener" onPress={goAcross}
         style={({pressed})=>[styles.crossButton,!canCross&&styles.crossDisabled,pressed&&styles.hotspotPressed]}>
@@ -441,11 +441,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={styles.trophyStand} />
         </View> : null)}
       {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
-      {!playingPlane && !leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
-      {!playingPlane && !leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:lampAvailable ? '53%' : '48%',width:'23%',height:lampAvailable ? '5%' : '10%'},()=>openDetail('desk'))}
+      {!inWorld && !leaving && !hasNote && !momentPlaying && point('Drawer',{left:'8%',top:'59%',width:'21%',height:'9%'},()=>openDetail('drawer'))}
+      {!inWorld && !leaving && !hasNote && !momentPlaying && point('Desk',{left:'5%',top:lampAvailable ? '53%' : '48%',width:'23%',height:lampAvailable ? '5%' : '10%'},()=>openDetail('desk'))}
+      {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && <>
+        {point('Play hands with X',{left:'59%',top:'54%',width:'13%',height:'8%'},()=>openDetail('rps'))}
+        {point('Catch stars by the window',{left:'38%',top:'21%',width:'15%',height:'8%'},()=>openDetail('stars'))}
+      </>}
       {planeAvailable && !detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking &&
         <FoldedPaperPlane onPress={()=>openDetail('airplane')}/>}
-      {!playingPlane && !leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
+      {!inWorld && !leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
       {!detail && !leaving && !hasNote && !momentPlaying && !focusPresent && !sulking && point(showSearch && !hunt.has('window')?'Check the window':'Window',{left:'11%',top:'22%',width:'27%',height:'9%'},()=>openDetail('window'))}
       {showSearch && !hunt.has('bed') && point('Check the mat',{left:'42%',top:'81%',width:'26%',height:'8%'},()=>findClue('bed'))}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
@@ -528,7 +532,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         {living.ready && !sulking && !focusPresent && control('Around the room',()=>openDetail('furniture'))}
         {control('Chat with X',onChat)}
       </View>}
-      {open && !!panelKind && !playingPlane && <View ref={panelRef} style={styles.dialog}
+      {open && !!panelKind && !inWorld && <View ref={panelRef} style={styles.dialog}
         accessibilityViewIsModal onAccessibilityEscape={dismissPanel}
         aria-modal={Platform.OS === 'web' ? true : undefined}
         role={Platform.OS === 'web' ? 'dialog' : undefined} tabIndex={Platform.OS === 'web' ? -1 : undefined}
@@ -542,7 +546,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <RainWindowPanel journal={roomMemory}/>
         </ScrollView>}
         {game && <ScrollView style={{maxHeight:panelContentHeight}} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <RoomGames game={game} store={games} />
+          <RoomGames store={games} />
           {control('Back to games',()=>openDetail('play'))}
         </ScrollView>}
         {detail==='play' && <View style={styles.deskContent}>
@@ -592,6 +596,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         </ScrollView>}
       </View>}
     </View></>}
+    {open && game==='rps' && <RoomHandGame store={games} reduceMotion={reduceMotion} panelRef={panelRef}
+      onClose={dismissPanel} onWatching={setSideEye}/>}
+    {open && detail==='stars' && <RoomWindowStars ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
+      panelRef={panelRef} onClose={dismissPanel}/>}
     {open && playingPlane && <RoomAirplane store={games} reduceMotion={reduceMotion} panelRef={panelRef} onClose={dismissPanel} onWatching={setSideEye}/>}
     {closeUp && <View key={closeUp+':'+(memoryPage??'objects')} style={styles.zoomStage}>
       <View pointerEvents="none" style={styles.zoomArtCrop}><Image source={sceneArt} accessible={false} resizeMode="stretch" style={{
