@@ -27,8 +27,9 @@ const contents = [
 ] as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay }: {
-  start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void; onPlay: () => void;
+export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters }: {
+  start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
+  onPlay: () => void; onLetters: () => void;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
@@ -111,6 +112,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
     <View style={styles.header}>
       {toggle('‹ Chair side',back,!second||scene==='entering')}
       {toggle('Play with X',onPlay,scene==='rising'||scene==='entering')}
+      {toggle('Letters',onLetters,scene==='rising'||scene==='entering')}
     </View>
     {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>setOpen(true))}</View>}
     {second&&open&&<View style={styles.panel} accessibilityLabel="Inside X’s cupboard">
@@ -130,7 +132,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
 const styles=StyleSheet.create({
   root:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:20,overflow:'hidden',backgroundColor:worldPalette.dusk},
   full:{width:'100%',height:'100%',position:'absolute',left:0,top:0},
-  header:{position:'absolute',top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+  header:{position:'absolute',top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4,flexWrap:'wrap'},
   button:{backgroundColor:worldPalette.panel,borderColor:'#a18c6f',borderWidth:1,borderRadius:9,
     paddingHorizontal:11,paddingVertical:7,minHeight:44,justifyContent:'center'},
   label:{color:worldPalette.cream,fontSize:14,fontWeight:'700'},
