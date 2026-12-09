@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
-import type { RoomLivingState } from '@foundation/core';
+import type { RoomLivingState, RoomLivingAction } from '@foundation/core';
+import CupboardDoors from './CupboardDoors';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 
 const chairSide = require('../../assets/x-room-attic.webp');
@@ -29,16 +30,25 @@ const contents = [
 ] as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, living }: {
+export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, speech }: {
   start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
-  living: RoomLivingState;
+  onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState;
+  speech?:string|null;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
-  const [open,setOpen]=useState(false);
+  // Derive the cupboard door from shared room state, so the furniture panel
+  // and the actual physical wardrobe cannot disagree or silently reset.
+  const open=living.wardrobeOpened;
+  const [inspected,setInspected]=useState<string|null>(null);
   const [cupboardToolsOpen,setCupboardToolsOpen]=useState(false);
   const [size,setSize]=useState({width:0,height:0});
   const exit=useRef(false);
+  useEffect(()=>{
+    if(!inspected)return;
+    const timer=setTimeout(()=>setInspected(null),3200);
+    return ()=>clearTimeout(timer);
+  },[inspected]);
   const progress=useRef(new Animated.Value(0)).current;
   const backRef=useRef(onBack);
   backRef.current=onBack;
@@ -74,9 +84,10 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
 
   function back(){
     setCupboardToolsOpen(false);
-    if(scene==='beside'){exit.current=true; setOpen(false);setScene('leaving');}
-    else if(scene==='empty'){setOpen(false);backRef.current();}
-    else if(scene==='leaving'){exit.current=true; setOpen(false);}
+    if(open)onTouchProp('wardrobe');
+    if(scene==='beside'){exit.current=true;setScene('leaving');}
+    else if(scene==='empty')backRef.current();
+    else if(scene==='leaving')exit.current=true;
   }
   const swipeBack=useRef(back);swipeBack.current=back;
   const swipe=useRef(PanResponder.create({
@@ -127,19 +138,34 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
       {toggle('Letters',()=>{setCupboardToolsOpen(false);onLetters();})}
       {toggle('Furniture',()=>{setCupboardToolsOpen(false);onExplore();})}
       {scene==='beside'&&toggle('Let X go back',()=>{
-        setCupboardToolsOpen(false);setOpen(false);setScene('leaving');
+        setCupboardToolsOpen(false);if(open)onTouchProp('wardrobe');setScene('leaving');
       })}
     </View>}
-    {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>
-      {toggle('▣',()=>{setCupboardToolsOpen(false);setOpen(true);},false,'Open cupboard')}
-    </View>}
-    {second&&open&&<View style={styles.panel} accessibilityLabel="Inside X’s cupboard">
-      <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>X’s cupboard</Text>
-        {toggle('Close cupboard',()=>setOpen(false))}</View>
-      {contents.map(([name,note])=><View style={styles.item} key={name}>
-        <Text style={styles.label}>{name}</Text><Text style={styles.note}>{note}</Text>
-      </View>)}
-    </View>}
+    {second&&scene!=='entering'&&<>
+      {!open&&<Pressable accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
+        accessibilityHint="Inspect the clothes inside the wardrobe" style={styles.wardrobeTouch}
+        onPress={()=>{setCupboardToolsOpen(false);onTouchProp('wardrobe');}}/>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Lantern on the wall"
+        style={styles.lanternTouch} onPress={()=>onTouchProp('lamp')}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Fold the blanket on the stool"
+        style={styles.blanketTouch} onPress={()=>onTouchProp('make-bed')}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Read a book by the rug"
+        style={styles.booksTouch} onPress={()=>onTouchProp('read-book')}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Look at X's hanging scarf"
+        style={styles.scarfTouch} onPress={()=>setInspected('X: “That old scarf is still my favourite.”')}/>
+      <CupboardDoors width={size.width} height={size.height} open={open}
+        onInspect={()=>setInspected(previous=>{
+          const next=contents.findIndex(([name])=>previous?.includes(name)===true)+1;
+          const [name,note]=contents[next%contents.length];
+          return name+': '+note;
+        })}/>
+      {open&&<Pressable accessibilityRole="button" accessibilityLabel="Close cupboard doors"
+        onPress={()=>{setInspected(null);onTouchProp('wardrobe');}}
+        style={styles.closeWardrobe}><Text style={styles.closeWardrobeText}>×</Text></Pressable>}
+      {!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none">
+        <Text accessibilityLiveRegion="polite" style={styles.sceneSpeechText}>{inspected||speech}</Text>
+      </View>}
+    </>}
     {scene!=='beside'&&scene!=='empty'&&<View style={styles.footer} pointerEvents="box-none">
       <Text accessibilityLiveRegion="polite" style={styles.badge}>{status}</Text>
     </View>}
@@ -157,6 +183,19 @@ const styles=StyleSheet.create({
   cupboardMenu:{position:'absolute',zIndex:9,right:10,top:63,
     backgroundColor:'#1b272df0',borderRadius:10,borderColor:'#a18c6f',
     borderWidth:1,padding:8,gap:6,minWidth:146},
+  wardrobeTouch:{position:'absolute',zIndex:5,left:'17%',top:'17%',width:'36%',height:'36%'},
+  closeWardrobe:{position:'absolute',zIndex:8,left:'47%',top:'17%',width:44,height:44,
+    alignItems:'center',justifyContent:'center',backgroundColor:'#211913dc',
+    borderRadius:5,borderWidth:1,borderColor:'#a57f52'},
+  closeWardrobeText:{color:worldPalette.cream,fontSize:24,fontWeight:'800'},
+  lanternTouch:{position:'absolute',zIndex:3,left:'0%',top:'13%',width:'11%',height:'16%'},
+  blanketTouch:{position:'absolute',zIndex:3,left:'66%',top:'46%',width:'30%',height:'12%'},
+  booksTouch:{position:'absolute',zIndex:3,left:'0%',top:'79%',width:'27%',height:'21%'},
+  scarfTouch:{position:'absolute',zIndex:3,left:'56%',top:'22%',width:'13%',height:'25%'},
+  sceneSpeech:{position:'absolute',zIndex:10,left:'12%',right:'12%',bottom:'10%',
+    backgroundColor:'#efdbbaf2',borderRadius:8,borderWidth:2,borderColor:'#4a3224',
+    padding:8,alignItems:'center'},
+  sceneSpeechText:{color:'#2f251c',fontSize:13,fontWeight:'700',textAlign:'center'},
   hotspot:{position:'absolute',zIndex:4,left:'35%',top:'42%'},footer:{position:'absolute',zIndex:5,left:10,right:10,bottom:16,
     alignItems:'center',gap:8},
   panel:{position:'absolute',zIndex:8,left:'8%',right:'8%',top:'19%',padding:12,gap:8,backgroundColor:'#332219f7',borderWidth:2,
