@@ -26,9 +26,9 @@ const contents = [
   ['Spare blanket','Kept for cold evenings.'],
 ] as const;
 
-// Design-review only. It deliberately has no wallet or unlock rules of its own.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
-  start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
+// Second half of the live room. Account rewards stay under the existing server-authoritative flow.
+export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay }: {
+  start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void; onPlay: () => void;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   const [open,setOpen]=useState(false);
@@ -38,7 +38,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
   const backRef=useRef(onBack);
   backRef.current=onBack;
   const second = scene==='entering'||scene==='beside'||scene==='leaving'||scene==='empty';
-    const returning=scene==='leaving'||scene==='returning';
+  const returning=scene==='leaving'||scene==='returning';
   // Do not composite duplicated cropped body sprites as legs: that creates
   // phantom limbs and inconsistent proportions. Use the original full sprite.
   const path=scene==='out'&&start==='rug'
@@ -46,11 +46,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
 
   useEffect(()=>{
     if(!size.width||!size.height)return;
-    if(scene==='beside'){
-      if (reduceMotion) return;
-      const timer=setTimeout(()=>setScene('leaving'),18_000);
-      return ()=>clearTimeout(timer);
-    }
+    if(scene==='beside') return; // Stay with X until the user chooses to leave.
     if(scene==='empty')return;
     progress.setValue(0);
     let alive=true;
@@ -114,7 +110,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack }: {
     </Animated.View>}
     <View style={styles.header}>
       {toggle('‹ Chair side',back,!second||scene==='entering')}
-      <Text style={styles.badge}>Room preview</Text>
+      {toggle('Play with X',onPlay,scene==='rising'||scene==='entering')}
     </View>
     {second&&scene!=='entering'&&!open&&<View style={styles.hotspot}>{toggle('Open cupboard',()=>setOpen(true))}</View>}
     {second&&open&&<View style={styles.panel} accessibilityLabel="Inside X’s cupboard">
