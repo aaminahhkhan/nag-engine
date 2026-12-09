@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  ROOM_HUNT_CLUES, PUZZLE_BOX_HINTS, addKeepsake, keepsakeProgress, airplaneFrame, huntProgress,
+  ROOM_HUNT_CLUES, PUZZLE_BOX_HINTS, addKeepsake, keepsakeProgress, huntProgress,
   initialHunt, initialPuzzleBox, inspectHuntSpot, playRps, rotatePuzzleDial,
   tallyRps, tryOpenPuzzleBox,
-  type AirplaneFlight, type Hand, type HuntSpot, type HuntState,
+  type Hand, type HuntSpot, type HuntState,
   type PuzzleBoxState, type RpsRound, type RpsScore, type KeepsakeAlbum,
 } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
@@ -13,30 +13,61 @@ import RainWindowCanvas from './RainWindowCanvas';
 import TeaSnackPanel from './TeaSnackPanel';
 import FallingStarsPanel from './FallingStarsPanel';
 
-type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'airplane' | 'rain' | 'keepsakes' | 'tea' | 'falling-stars';
+type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'rain' | 'keepsakes' | 'tea' | 'falling-stars';
 type Side = 'chair' | 'cupboard';
 type Save = {
-  puzzle: PuzzleBoxState; hunt: HuntState; score: RpsScore;
-  rounds: number; airplaneBest: number;
+  puzzle: PuzzleBoxState;
+  hunt: HuntState;
+  score: RpsScore;
+  rounds: number;
+  // Kept for backwards compatibility with existing saved plane achievements.
+  // Paper airplanes are now launched in the real room by InRoomPaperAirplane.
+  airplaneBest: number;
 };
 const initial: Save = {
   puzzle: initialPuzzleBox(), hunt: initialHunt(),
   score: { wins: 0, losses: 0, draws: 0 }, rounds: 0, airplaneBest: 0,
 };
-const games: readonly { id: Game; title: string; subtitle: string }[] = [
-  { id: 'hands', title: 'Rock, paper, scissors', subtitle: 'Try to beat X.' },
-  { id: 'puzzle', title: 'Secret puzzle box', subtitle: 'Three dials, three clues.' },
-  { id: 'hunt', title: 'Scavenger hunt', subtitle: 'Find secrets on both room sides.' },
-  // Paper airplanes are launched physically from the desk in XRoomScene, not from this menu.
-  { id: 'rain', title: 'Rainy window', subtitle: 'Draw in the condensation with your finger.' },
-  { id: 'keepsakes', title: 'Room keepsake album', subtitle: 'Little trophies from your time with X.' },
-  { id: 'tea', title: 'Tea and snacks with X', subtitle: 'Take a small break together.' },
-  { id: 'falling-stars', title: 'Catch falling stars', subtitle: 'A quick reflex game under a starry sky.' },
-];
-const hands: readonly Hand[] = ['rock', 'paper', 'scissors'];
-const spots: Record<Side, readonly HuntSpot[]> = {
-  chair: ['desk', 'bookshelf'], cupboard: ['window', 'wardrobe', 'bed'],
+const names: Record<Exclude<Game, 'menu'>, string> = {
+  hands: 'Rock, paper, scissors', puzzle: 'Secret puzzle box', hunt: 'Hidden things',
+  rain: 'Rainy window', keepsakes: 'Keepsakes', tea: 'Tea with X',
+  'falling-stars': 'Falling stars',
 };
+type Prop = { game: Exclude<Game, 'menu'>; glyph: string; left: ViewStyle['left']; top: ViewStyle['top']; hint: string };
+// These are room-space positions, not list-card locations. Touching an object
+// starts its activity without replacing the illustrated X Room with a menu.
+const propsBySide: Record<Side, readonly Prop[]> = {
+  chair: [
+    { game: 'hands', glyph: '✊', left: '71%', top: '47%', hint: 'Challenge X by his chair' },
+    { game: 'puzzle', glyph: '▣', left: '69%', top: '28%', hint: 'Inspect the secret box on the shelf' },
+    { game: 'hunt', glyph: '⌕', left: '52%', top: '69%', hint: 'Search this side of the room' },
+    { game: 'rain', glyph: '☂', left: '17%', top: '23%', hint: 'Draw on the rainy window' },
+    { game: 'keepsakes', glyph: '✧', left: '83%', top: '27%', hint: 'Open the keepsake collection on the shelf' },
+    { game: 'tea', glyph: '♨', left: '26%', top: '52%', hint: 'Share tea at X’s desk' },
+    { game: 'falling-stars', glyph: '✦', left: '48%', top: '19%', hint: 'Watch for falling stars' },
+  ],
+  cupboard: [
+    { game: 'hands', glyph: '✊', left: '57%', top: '70%', hint: 'Challenge X by the cupboard' },
+    { game: 'puzzle', glyph: '▣', left: '42%', top: '38%', hint: 'Inspect the secret box in the cupboard' },
+    { game: 'hunt', glyph: '⌕', left: '24%', top: '72%', hint: 'Search the cupboard side' },
+    { game: 'keepsakes', glyph: '✧', left: '78%', top: '22%', hint: 'Open the keepsake collection' },
+    { game: 'tea', glyph: '♨', left: '73%', top: '52%', hint: 'Pause for a snack by the stool' },
+  ],
+};
+const huntTargets: Record<Side, readonly { spot: HuntSpot; left: ViewStyle['left']; top: ViewStyle['top']; label: string }[]> = {
+  chair: [
+    { spot: 'desk', left: '20%', top: '53%', label: 'Search the desk' },
+    { spot: 'bookshelf', left: '35%', top: '33%', label: 'Search the bookshelf' },
+  ],
+  cupboard: [
+    { spot: 'window', left: '11%', top: '24%', label: 'Search the window corner' },
+    { spot: 'wardrobe', left: '48%', top: '38%', label: 'Search the wardrobe' },
+    { spot: 'bed', left: '76%', top: '54%', label: 'Search the stool and blanket' },
+  ],
+};
+const hands: readonly Hand[] = ['rock', 'paper', 'scissors'];
+const handGlyph: Record<Hand, string> = { rock: '✊', paper: '✋', scissors: '✌' };
+
 function safeLoad(raw: string | null): Save {
   if (!raw) return initial;
   try {
@@ -52,8 +83,12 @@ function safeLoad(raw: string | null): Save {
     return d as Save;
   } catch { return initial; }
 }
+
 export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }: {
-  ownerKey: string; side: Side; onClose: () => void; onChangeSide: () => void;
+  ownerKey: string;
+  side: Side;
+  onClose: () => void;
+  onChangeSide: () => void;
 }) {
   const [game, setGame] = useState<Game>('menu');
   const [data, setData] = useState<Save>(initial);
@@ -61,9 +96,6 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
   const [error, setError] = useState('');
   const [round, setRound] = useState<RpsRound | null>(null);
   const [hint, setHint] = useState('');
-  const [power, setPower] = useState(0.7);
-  const [angle, setAngle] = useState(40);
-  const [flight, setFlight] = useState<AirplaneFlight | null>(null);
   const [discovery, setDiscovery] = useState('');
   const key = '@lifequest/room-activities/v1/' + ownerKey;
   const loaded = loadedKey === key;
@@ -72,6 +104,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
     for (const c of ownerKey) h = Math.imul(h, 31) + c.charCodeAt(0) | 0;
     return h;
   }, [ownerKey]);
+
   useEffect(() => {
     let active = true;
     setLoadedKey(null);
@@ -79,6 +112,7 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
       if (!active) return;
       setData(safeLoad(raw));
       setLoadedKey(key);
+      setError('');
     }).catch(() => {
       if (!active) return;
       setData(initial);
@@ -91,33 +125,28 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
     if (!loaded) return;
     AsyncStorage.setItem(key, JSON.stringify(data)).catch(() => setError('Unable to save game progress.'));
   }, [data, key, loaded]);
+
   function chooseHand(hand: Hand) {
+    if (!loaded) return;
     const next = playRps(hand, data.rounds, seed);
     setRound(next);
     setData(p => ({ ...p, rounds: p.rounds + 1, score: tallyRps(p.score, next) }));
   }
   function tryPuzzle() {
+    if (!loaded || data.puzzle.opened) return;
     const next = tryOpenPuzzleBox(data.puzzle);
     setData(p => ({ ...p, puzzle: next }));
-    setHint(next.opened ? 'The box clicks open. X left a tiny brass star inside.' : 'The lock stays shut. Try again.');
+    setHint(next.opened
+      ? 'It clicks open. X left a little brass star inside.'
+      : 'The lock refuses to budge. Maybe look around for a clue.');
   }
   function discover(spot: HuntSpot) {
+    if (!loaded) return;
     const next = inspectHuntSpot(data.hunt, spot);
     setData(p => ({ ...p, hunt: next.state }));
     setDiscovery(next.discovered.length
-      ? next.discovered.map(c => c.hint).join(' ') + (next.state.finished ? ' You found everything!' : '')
-      : 'You already searched here.');
-  }
-  function throwPlane() {
-    const next = airplaneFrame({ power, angleDeg: angle, wind: 0.1, elapsedMs: 2500 });
-    setFlight(next);
-    setData(p => ({ ...p, airplaneBest: Math.max(p.airplaneBest, next.score) }));
-  }
-  function action(label: string, onPress: () => void, disabled = false) {
-    return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
-      onPress={onPress} style={({ pressed }) => [styles.action, disabled && styles.disabled, pressed && styles.pressed]}>
-      <Text style={styles.actionText}>{label}</Text>
-    </Pressable>;
+      ? next.discovered.map(c => c.hint).join(' ') + (next.state.finished ? ' You found every secret.' : '')
+      : 'You have already checked this place.');
   }
   const progress = huntProgress(data.hunt);
   const album = useMemo(() => {
@@ -140,115 +169,169 @@ export default function RoomActivities({ ownerKey, side, onClose, onChangeSide }
     });
     return book;
   }, [data, progress.complete]);
+
+  // Existing detailed experiences are retained until their art is integrated
+  // into the physical room. They now launch from in-world affordances rather
+  // than an opaque list of feature cards.
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'falling-stars') return <FallingStarsPanel ownerKey={ownerKey} onClose={() => setGame('menu')} />;
-  return <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Activities with X">
-    <View style={styles.header}>
-      <Text accessibilityRole="header" style={styles.title}>
-        {game === 'menu' ? 'Play with X' : games.find(g => g.id === game)?.title}
-      </Text>
-      {action('Close', onClose)}
+
+  function action(label: string, fn: () => void, disabled = false) {
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled}
+      onPress={fn} style={({ pressed }) => [styles.action, disabled && styles.disabled, pressed && styles.pressed]}>
+      <Text style={styles.actionText}>{label}</Text>
+    </Pressable>;
+  }
+
+  return <View style={styles.overlay} pointerEvents="box-none" accessibilityLabel="Activities inside X’s room">
+    {loaded && game === 'menu' && propsBySide[side].map(item =>
+      <Pressable key={item.game} accessibilityRole="button" accessibilityLabel={item.hint}
+        onPress={() => { setGame(item.game); setHint(''); setDiscovery(''); }}
+        style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
+        <Text style={styles.worldGlyph}>{item.glyph}</Text>
+      </Pressable>)}
+    {loaded && game === 'hunt' && huntTargets[side].map(item =>
+      <Pressable key={item.spot} accessibilityRole="button" accessibilityLabel={item.label}
+        accessibilityState={{ selected: data.hunt.found.some(id => id.includes(item.spot)) }}
+        onPress={() => discover(item.spot)}
+        style={({ pressed }) => [styles.huntTarget, { left: item.left, top: item.top }, pressed && styles.pressed]}>
+        <Text style={styles.huntGlyph}>⌕</Text>
+        <Text style={styles.huntCaption}>{item.spot}</Text>
+      </Pressable>)}
+    {loaded && game === 'puzzle' && <View pointerEvents="none" style={styles.worldPuzzle}>
+      <View style={[styles.puzzleLid, data.puzzle.opened && styles.puzzleLidOpen]} />
+      <View style={styles.puzzleFace}>
+        <Text style={styles.puzzleMark}>{data.puzzle.opened ? '✦' : '☾'}</Text>
+      </View>
+    </View>}
+    {loaded && game === 'hands' && round && <View pointerEvents="none" style={styles.worldHands}>
+      <Text style={styles.worldHandsText}>{handGlyph[round.player]}    {handGlyph[round.x]}</Text>
+    </View>}
+    <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.title}>{game === 'menu' ? 'Play in the room' : names[game]}</Text>
+        {action('✕', onClose)}
+      </View>
+      {!loaded ? <Text style={styles.helper}>{error || 'Opening your saved room memories…'}</Text>
+        : <ScrollView keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+          {game !== 'menu' && action('‹ Back to room objects', () => {
+            setGame('menu'); setHint(''); setDiscovery('');
+          })}
+          {game === 'menu' && <View style={styles.menuRow}>
+            <Text style={[styles.helper, styles.flex]}>Tap the small symbols on X’s furniture to play. Nothing leaves the room.</Text>
+            {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', onChangeSide)}
+          </View>}
+          {game === 'hands' && <>
+            <Text style={styles.helper}>X is watching your hand. Choose on three.</Text>
+            <View style={styles.row}>{hands.map(hand =>
+              <Pressable key={hand} accessibilityRole="button" accessibilityLabel={'Choose ' + hand}
+                onPress={() => chooseHand(hand)} style={styles.handAction}>
+                <Text style={styles.handEmoji}>{handGlyph[hand]}</Text>
+                <Text style={styles.actionText}>{hand}</Text>
+              </Pressable>)}</View>
+            <Text style={styles.score}>You {data.score.wins} · X {data.score.losses} · Draws {data.score.draws}</Text>
+            {round && <Text accessibilityLiveRegion="polite" style={styles.xLine}>
+              {round.result === 'win' ? 'You got him.' : round.result === 'lose' ? 'X got you.' : 'A draw.'}  X: “{round.xLine}”
+            </Text>}
+          </>}
+          {game === 'puzzle' && <>
+            <Text style={styles.helper}>The box has three stiff dials. Rotate them; try the lid.</Text>
+            <View style={styles.row}>{data.puzzle.dials.map((dial, index) =>
+              <Pressable key={index} accessibilityRole="button"
+                accessibilityLabel={'Rotate puzzle dial ' + (index + 1) + ', currently ' + dial}
+                disabled={data.puzzle.opened}
+                onPress={() => setData(p => ({ ...p, puzzle: rotatePuzzleDial(p.puzzle, index as 0 | 1 | 2) }))}
+                style={[styles.dial, data.puzzle.opened && styles.disabled]}>
+                <Text style={styles.dialNumber}>{dial}</Text>
+              </Pressable>)}</View>
+            <View style={styles.row}>
+              {action(data.puzzle.opened ? 'Box opened ✓' : 'Lift the lid', tryPuzzle, data.puzzle.opened)}
+              {!data.puzzle.opened && action('Find a clue', () =>
+                setHint(PUZZLE_BOX_HINTS[data.puzzle.attempts % PUZZLE_BOX_HINTS.length]))}
+            </View>
+            <Text accessibilityLiveRegion="polite" style={styles.xLine}>
+              {data.puzzle.opened ? 'Inside the box: a tiny brass star, saved in Keepsakes.' : hint || 'A little moon is carved into the wood.'}
+            </Text>
+          </>}
+          {game === 'hunt' && <>
+            <Text style={styles.score}>{progress.found} / {progress.total} secrets</Text>
+            <Text style={styles.helper}>Look for the search symbols on furniture. The other side has more hiding places.</Text>
+            {action(side === 'chair' ? 'Search cupboard side ›' : '‹ Search chair side', onChangeSide)}
+            <Text accessibilityLiveRegion="polite" style={styles.xLine}>{discovery ||
+              (progress.complete ? 'You found everything. X looks mildly impressed.' : 'X: “You’re overlooking something.”')}</Text>
+            {progress.found > 0 && <Text style={styles.helper}>
+              {ROOM_HUNT_CLUES.filter(clue => data.hunt.found.includes(clue.id)).map(clue => clue.id.replace(/-/g, ' ')).join(' · ')}
+            </Text>}
+          </>}
+          {game === 'keepsakes' && <>
+            <Text style={styles.score}>{keepsakeProgress(album).total} / 4 found</Text>
+            <Text style={styles.helper}>These are memories from playing with X, not shop purchases.</Text>
+            {album.items.map(item => <View key={item.id} style={styles.albumRow}>
+              <Text style={styles.albumStar}>✦</Text>
+              <View style={styles.flex}><Text style={styles.albumTitle}>{item.title}</Text>
+                <Text style={styles.helper}>{item.note}</Text></View>
+            </View>)}
+            {album.items.length === 0 && <Text style={styles.xLine}>The album is empty. X hasn't written anything in it yet.</Text>}
+          </>}
+        </ScrollView>}
     </View>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-      {!loaded && !error && <Text style={styles.text}>Loading your room games…</Text>}
-      {loaded && <>
-        {game !== 'menu' && action('‹ All activities', () => { setGame('menu'); setHint(''); setDiscovery(''); })}
-        {game === 'menu' && <>
-          <Text style={styles.text}>Little games for quiet moments. Your progress stays on this device.</Text>
-          {games.map(g => <Pressable key={g.id} accessibilityRole="button" onPress={() => setGame(g.id)} style={styles.card}>
-            <Text style={styles.heading}>{g.title}</Text><Text style={styles.subtle}>{g.subtitle}</Text>
-          </Pressable>)}
-        </>}
-        {game === 'hands' && <>
-          <Text style={styles.text}>X: “All right. Best of luck. You'll need it.”</Text>
-          <Text style={styles.score}>You {data.score.wins} · X {data.score.losses} · Draws {data.score.draws}</Text>
-          <View style={styles.row}>{hands.map(hand => <View key={hand} style={styles.flexAction}>
-            {action(hand[0].toUpperCase() + hand.slice(1), () => chooseHand(hand))}
-          </View>)}</View>
-          {round && <View style={styles.card}>
-            <Text style={styles.heading}>You: {round.player} · X: {round.x}</Text>
-            <Text style={styles.text}>{round.result === 'win' ? 'You win!' : round.result === 'lose' ? 'X wins!' : 'Draw!'}</Text>
-            <Text style={styles.subtle}>X: “{round.xLine}”</Text>
-          </View>}
-        </>}
-        {game === 'puzzle' && <>
-          <Text style={styles.text}>An old box rests on the shelf. Tap each dial to rotate through 0–3.</Text>
-          <View style={styles.row}>{data.puzzle.dials.map((dial, index) =>
-            <Pressable key={index} accessibilityRole="button" accessibilityLabel={'Dial ' + (index + 1) + ': ' + dial}
-              disabled={data.puzzle.opened} onPress={() => setData(p => ({
-                ...p, puzzle: rotatePuzzleDial(p.puzzle, index as 0 | 1 | 2),
-              }))} style={styles.dial}>
-              <Text style={styles.dialNumber}>{dial}</Text>
-              <Text style={styles.subtle}>Dial {index + 1}</Text>
-            </Pressable>)}</View>
-          {action('Try opening', tryPuzzle, data.puzzle.opened)}
-          {action('Read a clue', () => setHint(PUZZLE_BOX_HINTS[data.puzzle.attempts % PUZZLE_BOX_HINTS.length]))}
-          <Text accessibilityLiveRegion="polite" style={styles.text}>{data.puzzle.opened
-            ? 'Unlocked! X kept a brass star for you.' : hint || 'A tiny moon is carved into the lid.'}</Text>
-          <Text style={styles.subtle}>Attempts: {data.puzzle.attempts}</Text>
-        </>}
-        {game === 'hunt' && <>
-          <Text style={styles.score}>{progress.found} / {progress.total} secrets found</Text>
-          <Text style={styles.text}>Search objects on both sides of X's room.</Text>
-          <Text style={styles.heading}>Current side: {side === 'chair' ? 'Chair and desk' : 'Cupboard and window'}</Text>
-          {spots[side].map(spot => <View key={spot}>{action('Search ' + spot, () => discover(spot))}</View>)}
-          {action(side === 'chair' ? 'Go to cupboard side ›' : '‹ Go to chair side', onChangeSide)}
-          <Text accessibilityLiveRegion="polite" style={styles.text}>{discovery || (progress.complete
-            ? 'You discovered every secret!' : 'X: “Look closely. There are no ordinary corners.”')}</Text>
-          <Text style={styles.subtle}>{ROOM_HUNT_CLUES.filter(c => data.hunt.found.includes(c.id))
-            .map(c => c.id.replace(/-/g, ' ')).join(' · ')}</Text>
-        </>}
-        {game === 'keepsakes' && <>
-          <Text style={styles.score}>{keepsakeProgress(album).total} / 4 keepsakes found</Text>
-          <Text style={styles.text}>These are optional room-game memories. They appear automatically when you reach each milestone.</Text>
-          {album.items.map(item => <View key={item.id} style={styles.card}>
-            <Text style={styles.heading}>{item.title}</Text><Text style={styles.subtle}>{item.note}</Text>
-          </View>)}
-          {album.items.length === 0 && <Text style={styles.subtle}>Play with X to discover your first keepsake.</Text>}
-        </>}
-        {game === 'airplane' && <>
-          <Text style={styles.text}>Pick a throwing strength and angle. X will judge the landing.</Text>
-          <Text style={styles.heading}>Power: {Math.round(power * 100)}%</Text>
-          <View style={styles.row}>{[0.4, 0.7, 1].map(value => <View key={value} style={styles.flexAction}>
-            {action(Math.round(value * 100) + '%', () => setPower(value))}</View>)}</View>
-          <Text style={styles.heading}>Angle: {angle}°</Text>
-          <View style={styles.row}>{[20, 40, 60].map(value => <View key={value} style={styles.flexAction}>
-            {action(value + '°', () => setAngle(value))}</View>)}</View>
-          {action('Throw airplane ✈', throwPlane)}
-          {flight && <View style={styles.card}>
-            <Text style={styles.heading}>Landing score: {flight.score} / 100</Text>
-            <Text style={styles.text}>X: “{flight.score > 70 ? 'Not bad. Do it again.' : 'That went about as expected.'}”</Text>
-          </View>}
-          <Text style={styles.subtle}>Your best: {data.airplaneBest} / 100</Text>
-        </>}
-      </>}
-    </ScrollView>
   </View>;
 }
+
 const styles = StyleSheet.create({
-  overlay: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 50,
-    backgroundColor: '#17232cf9', paddingTop: 8 },
-  header: { minHeight: 52, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between', gap: 8 },
-  title: { color: worldPalette.cream, fontSize: 19, fontWeight: '800', flexShrink: 1 },
-  content: { paddingHorizontal: 12, paddingVertical: 12, gap: 12, paddingBottom: 34 },
-  text: { color: worldPalette.cream, fontSize: 14, lineHeight: 20 },
-  subtle: { color: '#d7bda0', fontSize: 13, lineHeight: 19 },
-  error: { color: '#f6b7aa', fontSize: 14 },
-  score: { color: '#fae1a8', fontSize: 19, fontWeight: '800', textAlign: 'center' },
-  heading: { color: '#f4dab0', fontSize: 16, fontWeight: '800' },
-  row: { flexDirection: 'row', gap: 7, justifyContent: 'space-between', alignItems: 'center' },
-  flexAction: { flex: 1 },
-  action: { backgroundColor: worldPalette.panel, borderColor: '#ae926a', borderWidth: 1,
-    borderRadius: 9, paddingHorizontal: 8, paddingVertical: 9, minHeight: 44,
+  overlay: { ...StyleSheet.absoluteFillObject, zIndex: 50 },
+  worldButton: { position: 'absolute', width: 43, height: 43, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#273035de', borderWidth: 1, borderColor: '#d2a877' },
+  worldGlyph: { color: '#f7dcab', fontSize: 22, fontWeight: '700' },
+  huntTarget: { position: 'absolute', width: 65, minHeight: 55, borderRadius: 11,
+    backgroundColor: '#28343cdd', borderColor: '#e9cf9d', borderWidth: 1,
     alignItems: 'center', justifyContent: 'center' },
-  actionText: { color: worldPalette.cream, fontSize: 13, fontWeight: '700', textAlign: 'center' },
-  disabled: { opacity: 0.5 }, pressed: { opacity: 0.7 },
-  card: { padding: 13, gap: 6, borderWidth: 1, borderColor: '#8a6d4f',
-    backgroundColor: '#33291f', borderRadius: 12 },
-  dial: { flex: 1, minHeight: 94, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: '#372b1f', borderWidth: 2, borderColor: '#b49a6d', borderRadius: 12 },
-  dialNumber: { color: '#f3d69d', fontSize: 30, fontWeight: '900' },
+  huntGlyph: { color: '#fbe2ae', fontSize: 25 },
+  huntCaption: { color: '#fff0cf', fontSize: 10, textTransform: 'capitalize' },
+  worldPuzzle: { position: 'absolute', left: '55%', top: '32%', width: '30%',
+    height: 78, alignItems: 'center', justifyContent: 'flex-end' },
+  puzzleLid: { width: '82%', height: 15, borderRadius: 3, backgroundColor: '#a87a4a',
+    borderColor: '#e5bb80', borderWidth: 2 },
+  puzzleLidOpen: { transform: [{ translateY: -25 }, { rotate: '-16deg' }] },
+  puzzleFace: { width: '76%', height: 47, backgroundColor: '#5e3e29',
+    borderColor: '#c39456', borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  puzzleMark: { color: '#f2d394', fontSize: 24 },
+  worldHands: { position: 'absolute', left: '52%', top: '44%', width: '45%',
+    alignItems: 'center', justifyContent: 'center' },
+  worldHandsText: { fontSize: 31 },
+  dock: { position: 'absolute', bottom: 13, left: 10, right: 10, maxHeight: '45%',
+    backgroundColor: '#17232df2', borderColor: '#ab8962', borderWidth: 1,
+    borderRadius: 14, paddingBottom: 4 },
+  dockExpanded: { maxHeight: '62%' },
+  header: { minHeight: 48, paddingHorizontal: 10, flexDirection: 'row',
+    justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  title: { color: worldPalette.cream, fontWeight: '800', fontSize: 15, flexShrink: 1 },
+  content: { gap: 9, padding: 10, paddingTop: 2, paddingBottom: 12 },
+  helper: { color: '#e4d4b8', fontSize: 12, lineHeight: 18 },
+  menuRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  flex: { flex: 1 },
+  action: { borderRadius: 8, borderColor: '#997b58', borderWidth: 1,
+    backgroundColor: '#35434c', paddingHorizontal: 11, paddingVertical: 8,
+    justifyContent: 'center', alignItems: 'center', minHeight: 40 },
+  actionText: { color: '#ffe6ba', fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  disabled: { opacity: .45 }, pressed: { opacity: .75 },
+  error: { color: '#ffbdb3', fontSize: 12 },
+  row: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'space-around' },
+  handAction: { flex: 1, minHeight: 65, borderRadius: 10, backgroundColor: '#39434a',
+    alignItems: 'center', justifyContent: 'center', gap: 2,
+    borderWidth: 1, borderColor: '#9a805d' },
+  handEmoji: { fontSize: 28 },
+  score: { fontSize: 15, color: '#f6d79d', fontWeight: '800', textAlign: 'center' },
+  xLine: { color: '#fbe4c4', fontSize: 12, lineHeight: 18, fontWeight: '500' },
+  dial: { flex: 1, minHeight: 60, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#634832', borderWidth: 2, borderColor: '#bd9764', borderRadius: 8 },
+  dialNumber: { color: '#ffe0a4', fontSize: 27, fontWeight: '800' },
+  albumRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8,
+    padding: 9, borderRadius: 8, backgroundColor: '#354149ac' },
+  albumStar: { color: '#f8d08a', fontSize: 20 },
+  albumTitle: { color: '#fce8bf', fontSize: 14, fontWeight: '800' },
 });
