@@ -21,7 +21,7 @@ function safeDrawing(raw: string | null): RainDrawing {
     for (const stroke of candidate.strokes) {
       if (!stroke || !Array.isArray(stroke.points) || stroke.points.length < 2 ||
         stroke.points.length > 500) return empty;
-      if (stroke.points.some(point => !point || !Number.isFinite(point.x) ||
+      if (stroke.points.some((point:RainPoint) => !point || !Number.isFinite(point.x) ||
         !Number.isFinite(point.y) || point.x < 0 || point.x > 1 ||
         point.y < 0 || point.y > 1)) return empty;
     }
