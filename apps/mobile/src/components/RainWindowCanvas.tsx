@@ -161,7 +161,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
       </View>
     </View>
     <Text accessibilityLiveRegion="polite" style={styles.intro}>
-      {ready ? summary.strokes + ' strokes kept · ' + (locked ? 'Window full: undo or clear to keep drawing.' : 'Use your finger to draw.') : 'Loading drawing…'}
+      {ready ? summary.strokes + ' strokes kept · ' + (locked ? 'Window full: undo or clear to keep drawing.' : 'Use your finger to draw.') : message ? 'Drawing unavailable until storage works.' : 'Loading drawing…'}
     </Text>
     {!!message && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{message}</Text>}
     <View style={styles.actions}>
