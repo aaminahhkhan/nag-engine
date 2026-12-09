@@ -48,7 +48,7 @@ export function roomLivingFromUnknown(value: unknown): RoomLivingState {
   if (typeof value !== 'object' || !value) return ROOM_LIVING_DEFAULT;
   const v = value as Record<string, unknown>;
   const int = (name: string, max: number) =>
-    Number.isSafeInteger(v[name]) && (v[name] as number) >= 0 && (v[name] as number) <= max
+    typeof v[name] === 'number' && Number.isSafeInteger(v[name]) && (v[name] as number) >= 0 && (v[name] as number) <= max
       ? v[name] as number : 0;
   return {
     lampOn: typeof v.lampOn === 'boolean' ? v.lampOn : false,
