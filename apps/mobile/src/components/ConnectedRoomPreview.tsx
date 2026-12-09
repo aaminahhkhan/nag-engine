@@ -5,6 +5,7 @@ import { chairActorBox, chairFloor, chairFoot, rugFoot, roomWalkDelta, standingA
 import { worldPalette } from '../theme/worldPalette';
 import RoomLivingPanel from './RoomLivingPanel';
 import RoomToolsMenu from './RoomToolsMenu';
+import WalkingRoomSprite from './WalkingRoomSprite';
 import RoomFurnitureProps from './RoomFurnitureProps';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 import type { RoomLiving } from '../lib/useRoomLiving';
@@ -156,18 +157,6 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
     : scene==='leaving'?'X is heading back to his chair.'
     : scene==='empty'?'X has gone back to his chair. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
-  // Separate the original lower legs only below the coat. Translate a lifted
-  // foot by a few source pixels; never rotate clipped halves of the torso.
-  const leg=(index:0|1)=>{
-    const cut=width*48/80;
-    const split=height*80/112;
-    const lift=stride.interpolate({inputRange:[0,1],outputRange:index===0?[0,-height*3/112]:[-height*3/112,0]});
-    const shift=stride.interpolate({inputRange:[0,1],outputRange:index===0?[-width*2/80,width*2/80]:[width*2/80,-width*2/80]});
-    return <Animated.View key={index} style={{position:'absolute',left:index===0?0:cut,top:split,
-      width:index===0?cut:width-cut,height:height-split,overflow:'hidden',transform:[{translateY:lift},{translateX:shift}]}}>
-      <Image source={standing} resizeMode="stretch" accessible={false} style={{position:'absolute',left:index===0?0:-cut,top:-split,width,height}}/>
-    </Animated.View>;
-  };
   const [acted,setActed]=useState(false);
   if(around&&living)return <View style={styles.root}>
     <RoomLivingPanel side="cupboard" {...living} onAction={living.interact} onClose={()=>setAround(false)}/>
@@ -180,12 +169,8 @@ export default function ConnectedRoomPreview({ account, start, reduceMotion, onB
       style={{position:'absolute',zIndex:2,...box,
         transform:[{translateX:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dx]}):0},
           {translateY:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dy]}):0}]}}>
-      <View style={{flex:1,transform:[{scaleX:direction}]}}>
-        {legSwing?<><View style={{height:height*80/112,overflow:'hidden'}}>
-          <Image source={standing} resizeMode="stretch" accessible={false} style={{width,height}}/>
-        </View>{leg(0)}{leg(1)}</>:
-          <Image source={standing} resizeMode="stretch" style={styles.full} accessible={false}/>}
-      </View>
+      {legSwing ? <WalkingRoomSprite width={width} height={height} stride={stride} facing={direction}/>
+        :<Image source={standing} resizeMode="stretch" style={[styles.full,{transform:[{scaleX:direction}]}]} accessible={false}/>}
     </Animated.View>}
     {!toolsOpen && <View style={styles.header}>
       {toggle('‹ Chair side',back,scene==='returning')}

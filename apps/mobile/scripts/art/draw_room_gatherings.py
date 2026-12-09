@@ -104,3 +104,31 @@ def tea_table(d):
     d.rectangle((13,35,16,36),fill=brass)
     d.rectangle((65,36,68,37),fill=brass)
 make('attic-tea-table',(86,60),tea_table)
+
+def extract_desk_foreground():
+    """Same painted pixels, cut only around the desk and its chair; keep the gaps clear."""
+    scene=Image.open(DEST.parent/'x-room-attic.webp').convert('RGBA')
+    sx,sy=scene.width/390,scene.height/700
+    bounds=tuple(round(v) for v in (0,275*sy,185*sx,540*sy))
+    art=scene.crop(bounds)
+    alpha=Image.new('L', art.size)
+    mask=ImageDraw.Draw(alpha)
+    def silhouette(points, fill=255):
+        mask.polygon([(round(x*art.width/370),round(y*art.height/530)) for x,y in points],fill=fill)
+    # Desktop, candle, books, and rear furniture support.
+    silhouette([(19,233),(40,201),(53,197),(52,155),(62,145),(59,119),(68,105),
+      (75,123),(73,148),(80,156),(77,193),(91,192),(96,182),(86,155),(91,128),
+      (102,123),(99,104),(92,82),(107,85),(106,68),(113,61),(122,103),(130,78),
+      (139,85),(128,116),(142,124),(170,108),(193,106),(203,128),(239,135),(291,147),
+      (320,158),(351,167),(352,367),(329,376),(325,238),(220,266),(175,292),
+      (170,474),(109,522),(20,526)])
+    # The desk chair can cover a passing figure without filling the gap beneath its seat.
+    silhouette([(259,166),(285,155),(311,160),(327,173),(327,223),(315,302),
+      (312,361),(317,444),(305,452),(297,450),(282,374),(253,385),(252,484),
+      (241,494),(232,488),(232,410),(215,403),(206,426),(191,431),(191,387),
+      (179,366),(178,321),(218,295),(229,291),(237,234),(238,193)])
+    silhouette([(254,246),(272,223),(270,281),(250,295)],0)
+    silhouette([(289,211),(306,202),(302,255),(286,273)],0)
+    art.putalpha(alpha)
+    art.save(DEST/'attic-desk-front.png',optimize=True)
+extract_desk_foreground()
