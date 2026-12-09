@@ -9,7 +9,7 @@ export default function RoomAtmosphereOverlay({state,side}:{
     <View style={[styles.dusk,{opacity:state.lampOn?0.035:0.12}]}/>
     {state.lampOn && <View style={[styles.lampGlow,
       side==='chair'?styles.chairGlow:styles.cupboardGlow]}/>}
-    {side==='cupboard'&&!state.curtainsOpen &&
+    {side==='chair'&&!state.curtainsOpen &&
       <View style={styles.curtainDim}/>}
     {side==='chair'&&state.wateredOn &&
       <View style={styles.plantGlow}/>}
@@ -20,10 +20,10 @@ const styles=StyleSheet.create({
   dusk:{...StyleSheet.absoluteFillObject,backgroundColor:'#09101f'},
   lampGlow:{position:'absolute',width:'44%',height:'49%',borderRadius:150,
     backgroundColor:'rgba(253,201,114,0.13)'},
-  chairGlow:{left:'6%',top:'28%'},
-  cupboardGlow:{left:'24%',top:'38%'},
-  curtainDim:{position:'absolute',left:'6%',top:'17%',height:'37%',width:'34%',
+  chairGlow:{left:'1%',top:'45%',width:'37%',height:'28%'},
+  cupboardGlow:{left:'0%',top:'13%',width:'32%',height:'30%'},
+  curtainDim:{position:'absolute',left:'7%',top:'15%',height:'29%',width:'30%',
     backgroundColor:'rgba(32,30,51,0.18)'},
-  plantGlow:{position:'absolute',left:'78%',top:'18%',width:'9%',height:'10%',
+  plantGlow:{position:'absolute',left:'13%',top:'33%',width:'18%',height:'13%',
     borderRadius:40,backgroundColor:'rgba(138,208,151,0.1)'},
 });
