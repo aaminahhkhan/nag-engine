@@ -53,3 +53,45 @@ The app is **not complete** until an actual fresh user can set up, plan a day, r
 ## Collaboration guardrails
 
 This branch is independent of `review/lifequest-tested` and `main`; do not overwrite Chuchu's ongoing commits. Cherry-pick or merge only after inspecting changes and rerunning tests. Never access production users, deploy public previews, or spend on AI providers without explicit authorization. Keep UI proposals separate until approved.
+
+## Expanded product scope: whole-life orchestration (user direction, 2026-12-09)
+
+The app must manage **the user's whole life**, not only productivity. Supported domains: meals and hydration; user-entered medication and supplements; work/projects; school/university; exam preparation; ongoing learning; sleep/rest; appointments/chores; personal goals; prayer and faith routines; commitments and follow-ups.
+
+### Unified life item model (incremental, backward compatible)
+- One common planning interface for a `life_item`: id, owner, domain, title, optional description, source (manual/chat/import), type (one-off/routine/deadline/session/reminder), recurrence, due/start/end, duration, priority, flexibility, completion policy, reminder policy, timezone, privacy level, state and audit events.
+- **Do not replace existing tasks, exam cards, prayers or promises with a second conflicting implementation.** Build an adapter/view over existing domain entities first; migrate only after tests demonstrate lossless conversion and account isolation.
+- Distinguish *must happen at a fixed time* (prescribed reminder, class, exam, appointment), *time window* (meal), and *flexible* (study, optional learning, chores). Planner never moves a fixed item without explicit confirmation.
+- Support quick natural-language capture: “I have an exam next Thursday”, “remind me to eat lunch”, “study chapters 3–5”, “practice Kotlin 20 minutes a day”. Clarify ambiguous dates, timezones and medicine instructions; show structured draft before save.
+- A shared calendar/timeline and Today screen surface all domains; filtering does not silo data. Avoid duplicate reminders across source systems.
+
+### Daily planning engine
+1. Load all user-authorized commitments and preferences.
+2. Reserve fixed appointments, work/class hours, meal and rest windows, and user-configured supplement/medication reminders.
+3. Rank deadlines, exam proximity and explicit priorities; break large work/study/learning goals into realistic sessions with buffers.
+4. Offer a proposed day with an overload warning, breaks and optional free time; user reviews and accepts changes.
+5. React to user-reported delay, early finish, low energy or changed deadline; propose a new plan **without silently modifying anything**.
+6. At end of day, reconcile completion and reschedule unfinished flexible items; never mark a meal, supplement or medication as taken based on notification delivery.
+
+### Food, medication and supplement safety
+- Food: optional meal windows, user preferences, hydration prompts; no automatic diet prescriptions.
+- Medications/supplements: user-entered name, dose, unit, instructions, schedule, start/end date and source; allow “taken”, “skipped”, “snoozed”, “not sure” with timestamp and correction history. Default to **reminder only**, not medical advice or inferred dosing. Avoid suggesting double doses or changing prescribed timing. Surface user-saved instructions; when uncertain, advise checking clinician/pharmacist.
+- Sensitive entries are private by default, with explicit consent for memory/AI processing and export/delete controls. Don't include sensitive content in lock-screen text without user opt-in.
+- A reminder can be actionable and persistent, but do not infer ingestion from tap or notification disappearance. Provide clear missed-dose guidance to consult saved instructions/clinician, not an invented catch-up dose.
+
+### Learning and exam preparation
+- Capture subjects, syllabus, chapters, exam date, difficulty, available time, study method, and confidence; generate reviewable spaced-revision sessions, practice quizzes, catch-up sessions and progress tracking.
+- Learning goals support courses, skill trees, lessons, practice, review and milestones. Optional AI can explain/quiz, but core tracking works offline.
+- Competing commitments are resolved in one scheduler; exam deadlines take priority based on user preference, not hidden arbitrary penalties.
+
+### Engagement and X behavior
+- X refers to specific user-authorized context: “You planned lunch at 1; still need a break?” or “Your exam is in three days; shall we shift practice to tomorrow?” Avoid nagging about health, guilt, or fabricated activity.
+- Morning check-in, context-aware in-day prompts, evening review and gentle recovery after absence. Quiet hours, notification categories, intensity, mute and rest mode always respected.
+- Rewards recognize completed self-reported actions without turning medicine use, eating, prayer or health adherence into coercive game mechanics. Never pressure unsafe behavior for XP or trust.
+
+### Cross-domain acceptance scenarios
+- User sets classes 9–3, work 3–7, an exam in five days, lunch at 1, an optional learning goal and a user-entered supplement reminder: the proposed plan contains no overlaps, respects fixed items and shows a manageable study block.
+- User reports they are late leaving class: propose a changed flexible study session; leave fixed and medication items unchanged pending approval.
+- User marks a supplement “not sure”: no automatic taken status, no second-dose suggestion; history and reminders remain consistent.
+- User misses three days: retain progress and ownership, propose catch-up without overwhelming backlog.
+- AI offline/provider unavailable: task capture, calendar, notifications, tracking, X rules and review still function.
