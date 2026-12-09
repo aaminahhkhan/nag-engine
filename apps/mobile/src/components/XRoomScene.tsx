@@ -74,6 +74,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [returnFromGame,setReturnFromGame]=useState(false);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
+  const [resumeActivity,setResumeActivity]=useState<'hunt'|null>(null);
   const [lettersOpen,setLettersOpen] = useState(false);
   const [livingOpen,setLivingOpen] = useState(false);
   const [planeActive,setPlaneActive] = useState(false);
@@ -334,11 +335,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     if(!canCross)return;
     surprise.stop();clear();setSideEye(false);setRoomToolsOpen(false);setCrossFrom(spot);
   }
-  function crossFromGame() {
+  function crossFromGame(resume?:'hunt') {
     // A modal is currently open, so canCross is intentionally false. Travel
     // directly after closing the game instead of calling the guarded goAcross.
     if (!open || hasNote || sulking || leaving || focusPresent || momentPlaying) return;
     setActivitiesOpen(false);
+    setResumeActivity(resume??null);
     setRoomToolsOpen(false);
     surprise.stop();clear();setSideEye(false);setCrossFrom(spot);
   }
@@ -349,16 +351,18 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   })).current;
   if(connectedRoom && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
     <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion}
-      onBack={()=>{setReturnFromGame(false);setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(false);setSpot('chair');setCrossFrom(null);}}
+      onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('chair');setCrossFrom(null);}}
+      onArrive={()=>{if(resumeActivity==='hunt')setActivitiesOpen(true);}}
       requestReturn={returnFromGame}
-      onPlay={()=>{setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
+      onPlay={()=>{setResumeActivity(null);setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
       onTouchProp={touchFurniture} speech={shown?.text}
       living={roomLiving.state} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
-      onClose={()=>setActivitiesOpen(false)}
-      onChangeSide={()=>{setActivitiesOpen(false);setReturnFromGame(true);}} />}
+      initialGame={resumeActivity??undefined}
+      onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
+      onChangeSide={resume=>{setActivitiesOpen(false);setResumeActivity(resume??null);setReturnFromGame(true);}} />}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready}
       error={roomLiving.error} line={roomLiving.line} onAction={roomLiving.interact}
@@ -547,7 +551,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View>}
     </View></>}
     {open && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
-      onClose={()=>setActivitiesOpen(false)}
+      initialGame={resumeActivity??undefined}
+      onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
     {open && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
       onClose={()=>setLettersOpen(false)} />}
