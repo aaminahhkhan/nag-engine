@@ -288,7 +288,7 @@ fs.mkdirSync(out,{recursive:true});
    await hasChrome(page.getByRole('button',{name:'Cupboard ›',exact:true}),tile);
    await hasChrome(page.getByRole('button',{name:'More room actions',exact:true}),tile);
    assert.deepEqual(errors,[]);
-   console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings mock write/reload/validation/retry, reward preview, gift and reduced motion passed');
+   console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings, timed study protection, memory consent/forget, gift and reduced motion passed');
   } finally {await ctx.close();}
  }
  }finally{await browser.close();}
