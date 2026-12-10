@@ -193,11 +193,11 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const activeRuleIdRef = useRef<string | null>(null);
   const refreshDataRef = useRef<((options?: { silent?: boolean }) => Promise<void>) | null>(null);
   const initialOpenLoggedRef = useRef(false);
-  const reminderRefreshVersion = useRef(0);
-  const reminderOwnerMounted = useRef(false);
+  const refreshVersion = useRef(0);
+  const refreshOwnerMounted = useRef(false);
   useEffect(() => {
-    reminderOwnerMounted.current = true;
-    return () => { reminderOwnerMounted.current = false; };
+    refreshOwnerMounted.current = true;
+    return () => { refreshOwnerMounted.current = false; };
   }, []);
   const closedDaysCheckedDateRef = useRef<string | null>(null);
   const latestRef = useRef({
@@ -323,7 +323,9 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
   const refreshData = useCallback(
     async (options?: { silent?: boolean }) => {
-      const reminderVersion = ++reminderRefreshVersion.current;
+      const version = ++refreshVersion.current;
+      // Resume, manual refresh and task mutations can fetch at the same time.
+      const isCurrent = () => refreshOwnerMounted.current && version === refreshVersion.current;
       if (!supabase) {
         setError('Supabase client is not configured.');
         setLoading(false);
@@ -342,6 +344,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           .eq('user_id', session.user.id)
           .single();
 
+        if (!isCurrent()) return;
         if (profileError) {
           setError(profileError.message);
           return;
@@ -361,6 +364,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             }
           }
         }
+        if (!isCurrent()) return;
         setTimezone(activeTimezone);
 
         const nextProfile: ProfileData = {
@@ -390,6 +394,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             rawOffset = Number(row.value) || 0;
           }
         }
+        if (!isCurrent()) return;
         const effectiveOffset = devToolsEnabled ? rawOffset : 0;
         devClockRef.current.setOffsetMinutes(effectiveOffset);
         setDevClockOffsetMinutes(effectiveOffset);
@@ -400,6 +405,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         const { error: ensureError } = await supabase.rpc('ensure_occurrences', {
           p_date: occurrenceDate,
         });
+        if (!isCurrent()) return;
         if (ensureError) {
           setError(ensureError.message);
           return;
@@ -414,6 +420,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             .gt('occurrence_date', occurrenceDate).lte('occurrence_date',horizon).eq('status','pending')
             .order('occurrence_date',{ascending:true}).order('scheduled_at',{ascending:true,nullsFirst:false}),
         ]);
+        if (!isCurrent()) return;
         if (todayRows.error) {setError(todayRows.error.message);return;}
         if (futureRows.error) setError('Upcoming tasks couldn’t load. Refresh Agenda to try again.');
         const occurrenceRows = [...(todayRows.data ?? []), ...(futureRows.data ?? [])] as OccurrenceRow[];
@@ -427,6 +434,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             .in('id', taskIds)
             .is('archived_at', null);
 
+          if (!isCurrent()) return;
           if (taskError) {
             setError(taskError.message);
             return;
@@ -583,6 +591,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           .eq('user_id', session.user.id)
           .single();
 
+        if (!isCurrent()) return;
         let nextState: UserStateData | null = null;
         if (stateError) {
           setError(stateError.message);
@@ -616,6 +625,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             .eq('result_date', occurrenceDate),
         ]);
 
+        if (!isCurrent()) return;
         const resultsByPromise = new Map<string, 'kept' | 'broken'>();
         for (const r of (promiseResultsRes.data ?? []) as Array<{ promise_id: string; result: 'kept' | 'broken' }>) {
           resultsByPromise.set(r.promise_id, r.result);
@@ -674,29 +684,28 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         // Sync native reminders (no-op on web)
         try {
           if (!futureRows.error) {
-            const current = () => reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current;
             const reminderResult = await syncAllTaskReminders(
               toTaskContexts([...mergedOccurrences,...upcoming]),
               toEngineState(nextProfile, nextState),
               new Date(),
-              current,
+              isCurrent,
             );
-            if (reminderResult === 'permission' && current()) {
+            if (reminderResult === 'permission' && isCurrent()) {
               setError('Tasks are saved. To get phone reminders, allow LifeQuest notifications in your phone settings.');
             }
           }
         } catch (reminderError) {
-          if (reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current) {
+          if (isCurrent()) {
             setError('Tasks are saved, but phone reminders could not be updated. Refresh to try again.');
           }
         }
 
         // Run task_due check after load/task change
-        runDueTaskCheck(mergedOccurrences, nextProfile, nextState);
+        if (isCurrent()) runDueTaskCheck(mergedOccurrences, nextProfile, nextState);
       } catch (err) {
-        setError(formatError(err, 'Failed to load your tasks.'));
+        if (isCurrent()) setError(formatError(err, 'Failed to load your tasks.'));
       } finally {
-        setLoading(false);
+        if (isCurrent()) setLoading(false);
       }
     },
     [session.user.id, runDueTaskCheck]

@@ -1,0 +1,63 @@
+name: Agenda Android QA
+on:
+  pull_request:
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/core/**'
+      - 'package*.json'
+      - '.github/workflows/agenda-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: local-ci-test-only
+      EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '1'
+      EXPO_PUBLIC_LIFEQUEST_AGENDA_QA: '1'
+      LIFEQUEST_BUILD_VARIANT: agenda-qa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+      - name: Generate the isolated Android QA project
+        run: npm exec --workspace mobile -- expo prebuild --platform android --no-install
+      - name: Build a QA APK for arm64 phones and x86_64 emulators
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Tap through Agenda on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: python3 apps/mobile/tests/agendaAndroidSmoke.py apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+      - name: Upload the QA APK and emulator test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-agenda-android-qa
+          path: |
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            /tmp/lifequest-agenda-android/
+          if-no-files-found: warn
+          retention-days: 3

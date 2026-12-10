@@ -157,11 +157,93 @@ async function checkRoom(browser,width,height){
     throw error;
   }finally{await context.close();}
 }
+async function checkAgenda(browser, width, height) {
+  const context = await browser.newContext({
+    viewport: { width, height }, deviceScaleFactor: 1, hasTouch: true, isMobile: true,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  const prefix = width + 'x' + height;
+
+  try {
+    const agendaUrl = new URL(url);
+    agendaUrl.searchParams.set('preview', 'agenda');
+    await page.goto(agendaUrl.href, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: 'Agenda', exact: true }).waitFor();
+    const today = page.getByRole('tab', { name: 'Today' });
+    const upcoming = page.getByRole('tab', { name: 'Coming up' });
+    const study = page.getByRole('tab', { name: 'Study' });
+    const taskTitle = 'Review lecture notes and outline the remaining practice questions';
+    const task = page.getByRole('checkbox', { name: taskTitle });
+    const add = page.getByRole('button', { name: 'Add task', exact: true });
+    await today.waitFor();
+    assert.equal(await today.getAttribute('aria-selected'), 'true');
+
+    // On a small phone the first task and the dock must both be usable without scrolling.
+    for (const target of [task, add]) {
+      const bounds = await target.boundingBox();
+      assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width
+        && bounds.y >= 0 && bounds.y + bounds.height <= height, 'Agenda control is outside the phone viewport');
+    }
+    await page.getByText('Overdue', { exact: true }).waitFor();
+    await page.screenshot({ path: path.join(output, prefix + '-agenda-today.png') });
+    assert.equal(await page.getByRole('checkbox', { name: 'Go for a walk' }).isDisabled(), true);
+    await task.click();
+    await page.getByText('2 of 2 complete', { exact: true }).waitFor();
+    assert.equal(await task.getAttribute('aria-checked'), 'true');
+    await task.click();
+    await page.getByText('1 of 2 complete', { exact: true }).waitFor();
+
+    const freeTime = page.getByRole('button', { name: /Find a task or take a break/ });
+    await freeTime.click();
+    await page.getByRole('button', { name: 'Rest', exact: true }).click();
+    await page.getByText('Take a break. Your tasks will still be here.').waitFor();
+    await freeTime.click();
+
+    await upcoming.click();
+    assert.equal(await upcoming.getAttribute('aria-selected'), 'true');
+    await page.getByText('Return library books', { exact: true }).waitFor();
+    assert.equal(await task.count(), 0);
+    await page.getByRole('button', { name: 'Move upcoming Return library books' }).click();
+    await page.getByText('Move selected for Return library books.', { exact: true }).waitFor();
+    await study.click();
+    await page.getByRole('heading', { name: 'Study sessions' }).waitFor();
+    await page.getByText(/No linked study sessions/).waitFor();
+    assert.equal(await page.getByText('Move selected for Return library books.').count(), 0);
+
+    await add.click();
+    await page.getByPlaceholder('e.g. gym, read 20 pages').fill('Pack a notebook');
+    await page.getByRole('dialog').getByRole('button', { name: 'Add task', exact: true }).click();
+    assert.equal(await today.getAttribute('aria-selected'), 'true');
+    await page.getByRole('checkbox', { name: 'Pack a notebook' }).waitFor();
+    await page.getByRole('button', { name: 'Edit Pack a notebook' }).click();
+    await page.getByPlaceholder('e.g. gym, read 20 pages').fill('Pack two notebooks');
+    await page.getByRole('button', { name: 'Save changes' }).click();
+    await page.getByRole('checkbox', { name: 'Pack two notebooks' }).waitFor();
+    await page.getByRole('button', { name: 'Delete Pack two notebooks' }).click();
+    await page.getByRole('checkbox', { name: 'Pack two notebooks' }).waitFor({ state: 'detached' });
+    for (const name of [taskTitle, 'Write a journal entry', 'Go for a walk']) {
+      await page.getByRole('button', { name: 'Delete ' + name, exact: true }).click();
+    }
+    await page.getByText('No tasks today', { exact: true }).waitFor();
+    await page.screenshot({ path: path.join(output, prefix + '-agenda-empty.png') });
+    assert.deepEqual(errors, [], prefix + ' Agenda browser errors');
+    process.stdout.write('PASS: ' + prefix + ' Agenda sections, completion and task editing\n');
+  } catch (error) {
+    await page.screenshot({ path: path.join(output, prefix + '-agenda-failure.png') }).catch(() => {});
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   // Use the Chromium bundle installed by Playwright CI, not a system Chrome channel.
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true, channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
   try{
     for(const [width,height] of [[360,780],[390,844],[430,900]]) {
+      await checkAgenda(browser, width, height);
       await checkRoom(browser,width,height);
     }
   }finally{await browser.close();}

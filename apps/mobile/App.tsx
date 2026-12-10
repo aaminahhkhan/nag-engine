@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import {
   ActivityIndicator,
   AppState,
@@ -19,6 +20,7 @@ import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
+import AgendaPreviewHarness from './src/components/AgendaPreviewHarness';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
 import { useStudyReminders } from './src/lib/useStudyReminders';
 import { useProjectCards } from './src/lib/useProjectCards';
@@ -77,6 +79,7 @@ function SignedInShell({
   onSignOut: () => void;
 }) {
   const [route, setRoute] = useState<AppRoute>(readInitialWebRoute);
+  const [returnToStudy, setReturnToStudy] = useState(false);
   const [roomSulkEndsAt, setRoomSulkEndsAt] = useState(0);
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -218,15 +221,16 @@ function SignedInShell({
       ) : route === 'help' ? (
         <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => setSettingsOpen(true)} />
       ) : route === 'cards' ? (
-        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
+        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => { setReturnToStudy(false); setRoute('home'); }} onAgenda={() => setRoute('agenda')} />
       ) : route === 'agenda' ? (
         <AgendaScreen
+          initialSection={returnToStudy ? 'Study' : 'Today'}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
           upcomingOccurrences={data.upcomingOccurrences}
           todayDate={data.todayDate}
           projects={projects}
-          onOpenCards={() => setRoute('cards')}
+          onOpenCards={() => { setReturnToStudy(true); setRoute('cards'); }}
           userState={data.userState}
           occurrences={data.occurrences}
           now={data.now}
@@ -238,7 +242,7 @@ function SignedInShell({
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
-          onBackHome={() => setRoute('home')}
+          onBackHome={() => { setReturnToStudy(false); setRoute('home'); }}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onDeleteTask={(taskId) => void data.deleteTask(taskId)}
           onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
@@ -656,12 +660,23 @@ const styles = StyleSheet.create({
 
 /**
  * Deliberately inaccessible in real account builds: only the explicit offline
- * visual-QA build with a .invalid backend can enter this room without auth.
+ * QA builds with a .invalid backend can enter these fixtures without auth.
  */
-export default function App(){
+function AppContent() {
+  const offlineTest = process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
+    process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
+  if (Platform.OS === 'android' && offlineTest && process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA === '1') {
+    return <AgendaPreviewHarness />;
+  }
   const preview = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
-    process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
-    process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
-  return preview ? <RoomPreviewHarness/> : <AuthenticatedApp/>;
+    offlineTest;
+  if (!preview) return <AuthenticatedApp />;
+  const showAgenda = new URLSearchParams(window.location.search).get('preview') === 'agenda';
+  return showAgenda ? <AgendaPreviewHarness /> : <RoomPreviewHarness />;
+}
+
+export default function App() {
+  if (Platform.OS === 'web') return <AppContent />;
+  return <SafeAreaProvider initialMetrics={initialWindowMetrics}><AppContent /></SafeAreaProvider>;
 }
