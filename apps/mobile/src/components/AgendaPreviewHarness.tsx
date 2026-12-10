@@ -55,7 +55,9 @@ export default function AgendaPreviewHarness({blueHourReview = false}: {blueHour
   return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today}
       onHome={()=>setView('agenda')} onAgenda={()=>setView('agenda')} /> :
     <AgendaScreen blueHourReview={blueHourReview} timeZone="Asia/Karachi" restPreference={0}
-    projects={blueHourReview?sampleProjects:{...projects,ready:true,cards}} todayDate={today} now={now} occurrences={rows} upcomingOccurrences={[]}
+    projects={blueHourReview?sampleProjects:{...projects,ready:true,cards}} todayDate={today} now={now} occurrences={rows}
+    upcomingOccurrences={blueHourReview?[{...task('future-review','Review tomorrow’s lesson',15,'17:00'),
+      occurrence_date:'2026-12-11',scheduled_at:'2026-12-11T12:00:00.000Z'}]:[]}
     userState={null} loading={false} busy={false} error={null} bubbles={[]}
     onOpenCards={blueHourReview?()=>setView('cards'):noop} onPreviewMove={blueHourReview?(task,reply)=>setMove({task,reply}):noop} onReviewSuggestion={(slot,reply)=>setDraft({slot,reply})} isTaskLocked={()=>false} getTaskLockRemainingMs={()=>0}
     onClearError={noop} onRefresh={noop} onBackHome={noop}

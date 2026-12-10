@@ -29,7 +29,11 @@ async function check(browser,width,height) {
     await page.goto(address('agenda-ui-review'));
     const review = page.getByTestId('agenda-blue-hour-review');
     await review.waitFor();
-    await page.getByRole('heading',{name:'Study sessions'}).waitFor();
+    const tab=name=>page.getByRole('tab',{name,exact:true});
+    await tab('Today').waitFor();
+    assert.equal(await tab('Today').getAttribute('aria-selected'),'true');
+    assert.equal(await page.getByRole('heading',{name:'Study sessions'}).count(),0);
+    assert.equal(await page.getByText('Review tomorrow’s lesson',{exact:true}).count(),0);
     const add = control('Add task');
     const dock=await add.boundingBox();
     assert(dock && dock.height>=44 && dock.y+dock.height<=height,prefix+' Add task must fit above viewport bottom');
@@ -44,6 +48,7 @@ async function check(browser,width,height) {
     await shot('task-done');
     await task.tap();
     assert.equal(await task.getAttribute('aria-checked'),'false');
+    await control('Plan or rest').tap();
     await control('Rest').tap();
     await page.getByText('Take a break. Your tasks will still be here.',{exact:true}).waitFor();
     await control('Clear suggestion').tap();
@@ -74,6 +79,13 @@ async function check(browser,width,height) {
     if(await submit.count()) await submit.tap();
     else await page.getByText('Add task',{exact:true}).last().tap();
     await page.getByRole('checkbox',{name:/Read two pages/}).waitFor();
+    await tab('Coming up').tap();
+    await page.getByText('Review tomorrow’s lesson',{exact:true}).waitFor();
+    assert.equal(await page.getByRole('checkbox',{name:/Read two pages/}).count(),0);
+    await shot('coming-up');
+    await tab('Study').tap();
+    await page.getByRole('heading',{name:'Study sessions'}).waitFor();
+    await shot('study');
     await control('Open project cards').tap();
     await page.getByText('NCST sample exam',{exact:true}).waitFor();
     await control('Open Agenda').tap();
