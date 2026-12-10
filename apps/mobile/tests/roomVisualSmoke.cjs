@@ -197,6 +197,10 @@ async function checkRoom(browser,width,height){
 
     // The airplane must visibly travel in the original room.
     await page.getByRole('button',{name:"Fold paper airplane on X's desk"}).click();
+    await page.getByRole('button',{name:'Fold the paper'}).waitFor({state:'visible'});
+    assert.equal(await page.getByRole('button',{name:'Tap X in the room'}).count(),0,
+      prefix+' folding has one scene actor, not the regular room X as well');
+    assert.equal(await page.getByRole('img',{name:'X is sitting in the corner facing the wall'}).count(),0);
     await page.getByRole('button',{name:'Fold the paper'}).click();
     await page.getByTestId('x-walks-to-paper').waitFor({state:'visible'});
     await page.getByRole('button',{name:/Tap to throw/}).waitFor({state:'visible'});
@@ -365,6 +369,10 @@ async function checkRoom(browser,width,height){
     await page.getByRole('img',{name:'X is sitting in the corner facing the wall'})
       .waitFor({state:'visible'});
     assert.equal(await poke.count(),0,prefix+' room cooldown must disable pokes');
+    assert.equal(await page.getByRole('button',{name:"Fold paper airplane on X's desk"}).count(),0,
+      prefix+' airplane cannot be started while X is in the corner');
+    assert.equal(await page.getByRole('button',{name:'Fold the paper'}).count(),0,
+      prefix+' a corner X and a folding X cannot appear together');
     await page.screenshot({path:path.join(output,prefix+'-room-cooldown.png')});
 
     assert.deepEqual(errors,[],prefix+' browser console errors');

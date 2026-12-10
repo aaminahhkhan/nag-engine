@@ -250,7 +250,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   function endJarFold(){setInvitedStar(null);surprise.stop();}
   function finishNap(){setSpot('rug');surprise.stop();}
   const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
-  const momentPlaying = activeMoment && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
+  // An active scene owns X's only sprite. A cooldown takes precedence.
+  const cornerOwnsX = sulking || leaving || !!exitLine;
+  const canFoldPlane = open && !cornerOwnsX && !focusPresent && !hasNote && !detail &&
+    !teaOpen && !duel && !activitiesOpen && !livingOpen && !lettersOpen;
+  const showPlane = planeActive && canFoldPlane;
+  useEffect(()=>{
+    if(planeActive&&!canFoldPlane)setPlaneActive(false);
+  },[planeActive,canFoldPlane]);
+  const momentPlaying = activeMoment && !showPlane && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
@@ -466,9 +474,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {point('Window curtains',{left:'15%',top:'15%',width:'18%',height:'17%'},()=>touchFurniture('curtains'))}
           {point('Read book',{left:'16%',top:'51%',width:'17%',height:'7%'},()=>touchFurniture('read-book'))}
         </>}
-      {!leaving && !hasNote && !momentPlaying && !planeActive && !focusPresent && !detail &&
+      {canFoldPlane && !momentPlaying && !planeActive &&
         <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
-          onPress={()=>{surprise.yieldToInteraction();setPlaneActive(true);setSpot('chair');}}
+          onPress={()=>{
+            if(!canFoldPlane||closing.current)return;
+            surprise.yieldToInteraction();clear();setAside('');setSideEye(false);
+            setPlaneActive(true);setSpot('chair');
+          }}
           style={styles.planePaperHotspot}>
           <View style={styles.deskPaperSprite}/>
           {showRoomHints && <Text style={styles.planePaperLabel}>Fold paper</Text>}
@@ -487,7 +499,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             if(starOrigin.kind==='replay'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
           }} />
         : activeMoment === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={finishNap} />
-        : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : (!!exitLine || sulking) ? <View accessible accessibilityRole="image"
+        : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : cornerOwnsX ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
         <Image source={xSulk} style={styles.xSprite} resizeMode="contain" accessible={false} />
       </View> : focusPresent ? <View accessible accessibilityRole="image"
@@ -503,7 +515,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {!duel && spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
       </Pressable>}
-      {planeActive && <InRoomPaperAirplane reduceMotion={reduceMotion}
+      {showPlane && <InRoomPaperAirplane reduceMotion={reduceMotion}
         pose={spot} onLanded={onFlightLanding}
         onClose={()=>setPlaneActive(false)}/>}
       {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
