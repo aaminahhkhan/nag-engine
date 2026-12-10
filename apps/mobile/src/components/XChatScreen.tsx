@@ -23,6 +23,7 @@ type ChatProps = {
   onDraftMemory: (draft:MemoryDraft) => void;
   memoryReady: boolean;
   projectsReady: boolean;
+  agendaLoading: boolean;
   today: string;
   timeZone: string;
   now: Date;
@@ -36,7 +37,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
 };
 
-export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [catchUpOpen, setCatchUpOpen] = useState(false);
@@ -67,13 +68,22 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
       say('That window has passed. How much time do you have now?');
       return;
     }
-    const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + Math.ceil((until - current.getTime()) / 60_000) * 60_000),
-      {reserveFirstMinutes:skipPreference?0:restPreference});
+    // A timed study session can be just as fixed as an Agenda entry.
+    // Don't offer work when either source is unavailable or mid-save.
+    if (!projectsReady || agendaLoading || busy || taskError) {
+      say('I can’t check both your Agenda and study plans yet. Try again after they load. Nothing moved.');
+      return;
+    }
+    const remaining = until - current.getTime();
+    const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + remaining), {
+      reserveFirstMinutes: skipPreference ? 0 : restPreference,
+      commitments: activeStudyBlocks(projects, now),
+    });
     if(choice.reservedRestMinutes) setRestOfferUntil(until);
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
     else if (choice.kind === 'task') say((choice.reservedRestMinutes?`After ${choice.reservedRestMinutes} minutes for rest, `:'')+`“${choice.task.title}” fits. About ${choice.task.duration_min} minutes. I haven’t moved anything.`);
     else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
-    else if (choice.kind === 'next_commitment') say('Nothing fits around your scheduled tasks. You can leave that time free.');
+    else if (choice.kind === 'next_commitment') say('Nothing fits around your scheduled tasks and timed study sessions. You can leave that time free.');
     else say('Nothing on today’s list fits. No need to fill the gap.');
   };
 
