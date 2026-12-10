@@ -420,6 +420,37 @@ async function checkNoteThenAirplane(browser,width,height){
   }finally{await context.close();}
 }
 
+async function checkLights(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
+  const page=await context.newPage();
+  const prefix=width+'x'+height;
+  const lampLit=page.getByRole('button',{name:'Wall lamp, Lit',exact:true});
+  const lampOff=page.getByRole('button',{name:'Wall lamp, Unlit',exact:true});
+  const candleLit=page.getByRole('button',{name:'Candle, Lit',exact:true});
+  const candleOff=page.getByRole('button',{name:'Candle, Unlit',exact:true});
+  try{
+    await page.goto(url);
+    await lampLit.tap();
+    await page.getByTestId('room-wall-lamp-unlit').waitFor();
+    await page.getByTestId('room-candle-lit').waitFor();
+    await candleLit.tap();
+    await page.getByTestId('room-candle-unlit').waitFor();
+    await page.getByTestId('room-wall-lamp-unlit').waitFor();
+    await page.screenshot({path:path.join(output,prefix+'-both-lights-off.png')});
+    await lampOff.tap();
+    await page.getByTestId('room-wall-lamp-lit').waitFor();
+    await page.getByTestId('room-candle-unlit').waitFor();
+    await page.reload();
+    await lampLit.waitFor();
+    await candleOff.waitFor();
+    await page.getByTestId('room-wall-lamp-lit').waitFor();
+    await page.getByTestId('room-candle-unlit').waitFor();
+    await candleOff.tap();
+    await page.getByTestId('room-candle-lit').waitFor();
+    console.log(prefix+' candle and wall lamp independently toggle and survive reload');
+  }finally{await context.close();}
+}
+
 async function checkPlant(browser,width,height){
   const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,
     reducedMotion:width===430?'reduce':'no-preference',timezoneId:'Asia/Karachi'});
@@ -531,6 +562,7 @@ async function checkAgenda(browser,width,height){
       await checkRoom(browser,width,height);
       await checkPlant(browser,width,height);
       await checkNoteThenAirplane(browser,width,height);
+      await checkLights(browser,width,height);
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

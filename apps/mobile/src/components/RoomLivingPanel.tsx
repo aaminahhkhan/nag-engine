@@ -14,7 +14,8 @@ type Props = {
   onClose: () => void;
 };
 const chairActions = [
-  { title: 'Candle', action: 'lamp' as const },
+  { title: 'Candle', action: 'candle' as const },
+  { title: 'Wall lamp', action: 'lamp' as const },
   { title: 'Book', action: 'read-book' as const },
   { title: 'Plant', action: 'water-plant' as const },
   { title: 'Desk', action: 'tidy-desk' as const },
@@ -33,6 +34,7 @@ export default function RoomLivingPanel({ side, state, ready, error, wateredToda
   const entries = side === 'chair' ? chairActions : cupboardActions;
   const status: Record<RoomLivingAction,string> = {
     lamp: state.lampOn ? 'Lit' : 'Unlit',
+    candle: state.candleOn ? 'Lit' : 'Unlit',
     curtains: state.curtainsOpen ? 'Open' : 'Closed',
     'water-plant': watered ? 'Watered today' : 'Needs water',
     'read-book': state.bookPage + ' pages read',

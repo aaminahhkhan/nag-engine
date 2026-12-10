@@ -7,9 +7,15 @@ export default function RoomAtmosphereOverlay({state,side,wateredToday=false}:{
   state:RoomLivingState;wateredToday?:boolean;side:'chair'|'cupboard';
 }) {
   return <View style={styles.cover} pointerEvents="none" accessible={false}>
-    <View style={[styles.dusk,{opacity:state.lampOn?0.035:0.12}]}/>
-    {state.lampOn && <View style={[styles.lampGlow,
-      side==='chair'?styles.chairGlow:styles.cupboardGlow]}/>}
+    <View style={[styles.dusk,{opacity:state.lampOn?0.035:state.candleOn?0.13:0.23}]}/>
+    {side==='chair'&&<>
+      {state.lampOn
+        ? <View testID="room-wall-lamp-lit" style={styles.wallGlow}/>
+        : <View testID="room-wall-lamp-unlit" style={styles.darkLantern}/>}
+      {state.candleOn
+        ? <View testID="room-candle-lit" style={styles.candleGlow}/>
+        : <View testID="room-candle-unlit" style={styles.darkCandle}/>}
+    </>}
     {side==='chair'&&!state.curtainsOpen &&
       <View style={styles.curtainDim}/>}
     {side==='chair'&&wateredToday&&<View testID="window-plant-wet-soil" style={styles.wetSoil}>
@@ -20,10 +26,14 @@ export default function RoomAtmosphereOverlay({state,side,wateredToday=false}:{
 const styles=StyleSheet.create({
   cover:{position:'absolute',top:0,right:0,bottom:0,left:0,zIndex:1},
   dusk:{...StyleSheet.absoluteFill,backgroundColor:'#09101f'},
-  lampGlow:{position:'absolute',width:'44%',height:'49%',borderRadius:150,
-    backgroundColor:'rgba(253,201,114,0.13)'},
-  chairGlow:{left:'1%',top:'45%',width:'37%',height:'28%'},
-  cupboardGlow:{left:'0%',top:'13%',width:'32%',height:'30%'},
+  wallGlow:{position:'absolute',left:'73%',top:'11%',width:'20%',height:'16%',
+    borderRadius:70,backgroundColor:'rgba(255,192,91,0.095)'},
+  candleGlow:{position:'absolute',left:'1%',top:'43.8%',width:'16%',height:'13%',
+    borderRadius:50,backgroundColor:'rgba(255,174,85,0.075)'},
+  darkLantern:{position:'absolute',left:'79.75%',top:'16.55%',width:'6.4%',height:'4.6%',
+    borderRadius:3,backgroundColor:'rgba(29,30,38,0.88)'},
+  darkCandle:{position:'absolute',left:'7.25%',top:'46.5%',width:'2.6%',height:'3.35%',
+    borderTopLeftRadius:5,borderBottomRightRadius:4,backgroundColor:'rgba(113,70,38,0.93)'},
   curtainDim:{position:'absolute',left:'7%',top:'15%',height:'29%',width:'30%',
     backgroundColor:'rgba(32,30,51,0.18)'},
   wetSoil:{position:'absolute',left:'15.2%',top:'37.1%',width:'3.1%',height:'0.45%',

@@ -469,7 +469,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',{left:'63%',top:'25%',width:'34%',height:'12%'},()=>openDetail('shelf'))}
       {open && roomLiving.ready && !detail && !planeActive && !leaving && !sulking && !momentPlaying && !hasNote &&
         <>
-          {point('Candle',{left:'3%',top:'49%',width:'13%',height:'12%'},()=>touchFurniture('lamp'))}
+          {point('Candle',{left:'2%',top:'46%',width:'12%',height:'10%'},()=>touchFurniture('candle'),roomLiving.state.candleOn?'Lit':'Unlit')}
+          {point('Wall lamp',{left:'75%',top:'13%',width:'15%',height:'11%'},()=>touchFurniture('lamp'),roomLiving.state.lampOn?'Lit':'Unlit')}
           {point('Window plant',{left:'10%',top:'33%',width:'15%',height:'10%'},()=>touchFurniture('water-plant'),roomLiving.wateredToday?'Watered today':'Needs water')}
           {point('Window curtains',{left:'15%',top:'15%',width:'18%',height:'17%'},()=>touchFurniture('curtains'))}
           {point('Read book',{left:'16%',top:'51%',width:'17%',height:'7%'},()=>touchFurniture('read-book'))}
