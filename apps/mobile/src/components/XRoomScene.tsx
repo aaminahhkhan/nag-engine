@@ -12,7 +12,7 @@ import RoomActivities, { recordRoomAirplaneLanding } from './RoomActivities';
 import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
-import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
+import RoomAtmosphereOverlay, {PlantWatering} from './RoomAtmosphereOverlay';
 import { useRoomLiving } from '../lib/useRoomLiving';
 import { crossingArtWidth } from './roomCrossing';
 import { roomPoseLayout } from './roomPoseLayout';
@@ -107,13 +107,20 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
   const {shown, enqueue, finish, clear} = useRoomSpeech();
   const furnitureSpeechId=useRef(0);
+  const [plantPour,setPlantPour]=useState(0);
+  useEffect(()=>{
+    if(!plantPour)return;
+    const timer=setTimeout(()=>setPlantPour(0),580);
+    return ()=>clearTimeout(timer);
+  },[plantPour]);
   function touchFurniture(action:RoomLivingAction) {
     surprise.yieldToInteraction();
     const feedback=roomLiving.interact(action);
-    if(!feedback)return;
+    if(!feedback?.line)return;
+    if(action==='water-plant'&&feedback.changed)setPlantPour(furnitureSpeechId.current+1);
     furnitureSpeechId.current+=1;
     clear();
-    enqueue({id:'furniture-'+furnitureSpeechId.current,text:feedback});
+    enqueue({id:'furniture-'+furnitureSpeechId.current,text:feedback.line});
   }
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
@@ -364,10 +371,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return <PaperStarJarArt kept={jar.memory.kept} position={position}/>;
   }
 
-  function point(label: string, location: ViewStyle, onPress: () => void) {
-    return <Pressable accessibilityLabel={label} accessibilityRole="button" onPress={()=>{surprise.yieldToInteraction();onPress();}}
+  function point(label: string, location: ViewStyle, onPress: () => void, detail?:string) {
+    return <Pressable accessibilityLabel={detail?label+', '+detail:label} accessibilityRole="button" onPress={()=>{surprise.yieldToInteraction();onPress();}}
       style={({pressed})=>[styles.hotspot,location,pressed&&styles.hotspotPressed]}>
-      {showRoomHints ? <Text style={styles.hotspotText}>{label}</Text>
+      {showRoomHints ? <Text style={styles.hotspotText}>{detail?label+' · '+detail:label}</Text>
         : <View style={styles.hotspotMarker} />}
     </Pressable>;
   }
@@ -400,14 +407,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
       onTouchProp={touchFurniture} speech={shown?.text}
-      living={roomLiving.state} livingReady={roomLiving.ready} />
+      living={roomLiving.state} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
       initialGame={resumeActivity??undefined}
       onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={resume=>{setActivitiesOpen(false);setResumeActivity(resume??null);setReturnFromGame(true);}} />}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
-    {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready}
+    {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready} wateredToday={roomLiving.wateredToday}
       error={roomLiving.error} line={roomLiving.line} onAction={touchFurniture}
       onClose={()=>setLivingOpen(false)}/>}
   </View>;
@@ -416,7 +423,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind || teaOpen || duel ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!panelKind || teaOpen || !!duel} importantForAccessibility={panelKind || teaOpen || duel ? 'no-hide-descendants' : 'auto'}
       aria-hidden={!!panelKind || teaOpen || !!duel}><Image source={roomPanorama} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
-      <RoomAtmosphereOverlay side="chair" state={roomLiving.state}/>
+      <RoomAtmosphereOverlay side="chair" state={roomLiving.state} wateredToday={roomLiving.wateredToday}/>
+      {plantPour>0&&!reduceMotion&&<PlantWatering pour={plantPour}/>}
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
       transform:[{ translateY: rain.interpolate({inputRange:[0,1], outputRange:[0,7]}) }],
@@ -454,7 +462,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {open && roomLiving.ready && !detail && !planeActive && !leaving && !sulking && !momentPlaying && !hasNote &&
         <>
           {point('Candle',{left:'3%',top:'49%',width:'13%',height:'12%'},()=>touchFurniture('lamp'))}
-          {point('Window plant',{left:'12%',top:'34%',width:'20%',height:'10%'},()=>touchFurniture('water-plant'))}
+          {point('Window plant',{left:'10%',top:'33%',width:'15%',height:'10%'},()=>touchFurniture('water-plant'),roomLiving.wateredToday?'Watered today':'Needs water')}
           {point('Window curtains',{left:'15%',top:'15%',width:'18%',height:'17%'},()=>touchFurniture('curtains'))}
           {point('Read book',{left:'16%',top:'51%',width:'17%',height:'7%'},()=>touchFurniture('read-book'))}
         </>}
@@ -612,7 +620,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {open && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
       onClose={()=>setLettersOpen(false)} />}
     {open && livingOpen && <RoomLivingPanel side="chair" state={roomLiving.state}
-      ready={roomLiving.ready} error={roomLiving.error} line={roomLiving.line}
+      ready={roomLiving.ready} wateredToday={roomLiving.wateredToday} error={roomLiving.error} line={roomLiving.line}
       onAction={touchFurniture} onClose={()=>setLivingOpen(false)}/>}
     {closeUp && <View style={styles.zoomStage}>
       <Image source={sceneArt} accessible={false} resizeMode="stretch" style={{

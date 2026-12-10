@@ -7,6 +7,7 @@ type Props = {
   side: Side;
   state: RoomLivingState;
   ready: boolean;
+  wateredToday: boolean;
   error: string;
   line: string;
   onAction: (action: RoomLivingAction) => void;
@@ -24,18 +25,11 @@ const cupboardActions = [
   { title: 'Blanket', action: 'make-bed' as const },
   { title: 'Read by the rug', action: 'read-book' as const },
 ];
-function localDay(): string {
-  const now = new Date();
-  return [now.getFullYear(), String(now.getMonth()+1).padStart(2,'0'),
-    String(now.getDate()).padStart(2,'0')].join('-');
-}
-
 /** Accessibility fallback for room objects. The illustration stays on screen:
  * choosing an action updates a physical object, then closes this tiny sheet.
  * Never build a second fake room or a separate furniture currency here.
  */
-export default function RoomLivingPanel({ side, state, ready, error, onAction, onClose }: Props) {
-  const watered = state.wateredOn === localDay();
+export default function RoomLivingPanel({ side, state, ready, error, wateredToday: watered, onAction, onClose }: Props) {
   const entries = side === 'chair' ? chairActions : cupboardActions;
   const status: Record<RoomLivingAction,string> = {
     lamp: state.lampOn ? 'Lit' : 'Unlit',

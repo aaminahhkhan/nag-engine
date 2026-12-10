@@ -94,7 +94,7 @@ export function interactWithRoom(
     }
     case 'water-plant': {
       if (state.wateredOn === localDay) return {state,line:'X: “It has had enough water today.”',changed:false};
-      return {state:{...state,wateredOn:localDay},line:'X: “Good. You remembered the little things.”',changed:true};
+      return {state:{...state,wateredOn:localDay},line:'X: “There. It was looking a little thirsty.”',changed:true};
     }
     case 'read-book': {
       const bookPage = state.bookPage + 1;

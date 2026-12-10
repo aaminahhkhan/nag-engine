@@ -378,6 +378,48 @@ async function checkRoom(browser,width,height){
     throw error;
   }finally{await context.close();}
 }
+async function checkPlant(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,
+    reducedMotion:width===430?'reduce':'no-preference',timezoneId:'Asia/Karachi'});
+  const page=await context.newPage();
+  const prefix=width+'x'+height;
+  const wet=page.getByTestId('window-plant-wet-soil');
+  const drops=page.getByTestId('window-plant-water-drops');
+  const dryPlant=page.getByRole('button',{name:'Window plant, Needs water'});
+  const wetPlant=page.getByRole('button',{name:'Window plant, Watered today'});
+  const start=new Date('2026-12-10T12:00:00+05:00');
+  try{
+    await page.clock.setFixedTime(start);
+    await page.goto(url);
+    await dryPlant.waitFor({state:'visible'});
+    assert.equal(await wet.count(),0);
+    await dryPlant.tap();
+    await wetPlant.waitFor({state:'visible'});
+    await wet.waitFor({state:'visible'});
+    if(width===430) assert.equal(await drops.count(),0,prefix+' reduced motion keeps just the soil');
+    else {
+      await drops.waitFor({state:'visible'});
+      const pot=await wet.boundingBox(),water=await drops.boundingBox();
+      assert(pot&&water&&Math.abs(pot.y-water.y)<1&&Math.abs(pot.x-water.x)<1,
+        prefix+' water ends in the actual pot');
+      await drops.waitFor({state:'hidden'});
+    }
+    await page.screenshot({path:path.join(output,prefix+'-plant-watered.png')});
+    await wetPlant.tap();
+    await page.getByText(/had enough water today/).waitFor({state:'visible'});
+    assert.equal(await drops.count(),0,prefix+' repeat watering does not replay drops');
+    await page.reload();
+    await wetPlant.waitFor({state:'visible'});
+    await wet.waitFor({state:'visible'});
+    assert.equal(await drops.count(),0,prefix+' saved state does not replay drops');
+    await page.clock.setFixedTime(new Date('2026-12-11T12:00:00+05:00'));
+    await page.reload();
+    await dryPlant.waitFor({state:'visible'});
+    assert.equal(await wet.count(),0,prefix+' next local day the plant can be watered again');
+    console.log(prefix+' Window Plant: first pour, same-day repeat, persisted look and next-day reset passed');
+  }finally{await context.close();}
+}
+
 async function checkAgenda(browser,width,height){
   const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:true,
     hasTouch:true,locale:'en-GB',timezoneId:'Asia/Karachi'});
@@ -431,6 +473,7 @@ async function checkAgenda(browser,width,height){
     for(const [width,height] of [[360,780],[390,844],[430,900]]) {
       await checkAgenda(browser,width,height);
       await checkRoom(browser,width,height);
+      await checkPlant(browser,width,height);
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
