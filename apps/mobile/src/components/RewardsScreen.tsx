@@ -146,7 +146,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
       {!!error && <><Text accessibilityLiveRegion="polite" style={[styles.error, styles.onNight]}>{error}</Text>{button('Try again', () => void apply('view'), busy, undefined, 'night')}</>}
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
-        notice={error ? null : pageNotice} confirmed={celebrate} onOpen={() => void apply('gift')}/>}
+        notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpen={() => void apply('gift')}/>}
       {state && <>
         {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>
           : <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>)}
