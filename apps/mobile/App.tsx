@@ -21,6 +21,7 @@ import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
 import AgendaPreviewHarness from './src/components/AgendaPreviewHarness';
+import DayCheckInHarness from './src/components/DayCheckInHarness';
 import { useStudyReminders } from './src/lib/useStudyReminders';
 import { useProjectCards } from './src/lib/useProjectCards';
 import ProjectCardsScreen from './src/components/ProjectCardsScreen';
@@ -678,6 +679,8 @@ export default function App(){
     process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
   if (!preview) return <AuthenticatedApp/>;
-  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fixture') === 'agenda'
-    ? <AgendaPreviewHarness/> : <RoomPreviewHarness/>;
+  const fixture = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fixture') : null;
+  if (fixture === 'agenda') return <AgendaPreviewHarness/>;
+  if (fixture === 'day-check-in') return <DayCheckInHarness/>;
+  return <RoomPreviewHarness/>;
 }

@@ -70,6 +70,7 @@ jobs:
           server_pid=$!
           trap 'kill $server_pid' EXIT
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dayCheckInBrowserSmoke.cjs
       - name: Upload room QA screenshots
         if: always()
         uses: actions/upload-artifact@v4
