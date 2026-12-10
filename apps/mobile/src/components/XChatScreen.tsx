@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
@@ -21,6 +21,7 @@ type ChatProps = {
   memoryReady: boolean;
   projectsReady: boolean;
   today: string;
+  timeZone: string;
   now: Date;
   busy: boolean;
   taskError: string | null;
@@ -32,7 +33,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
 };
 
-export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, today, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [catchUpOpen, setCatchUpOpen] = useState(false);
@@ -327,7 +328,8 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
           </Pressable>
         </View>}
         {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference}
-          tasks={tasks} excluded={recentCheckInSuggestions.current.ids}
+          tasks={tasks} timeZone={timeZone} ready={projectsReady && !busy && !taskError}
+          studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at))} excluded={recentCheckInSuggestions.current.ids}
           onLeaving={() => submit('Leaving now')}
           onClose={() => {setCheckIn(null); say('Kept your plan as it is.');}}
           onResult={(text, id) => {

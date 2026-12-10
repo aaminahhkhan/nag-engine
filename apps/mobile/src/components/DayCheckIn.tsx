@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInMinutes, planDayCheckIn, type CheckInStage, type HomeTaskItem } from '@foundation/core';
+import { parseCheckInMinutes, planDayCheckIn, type CheckInStage, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
 import { StudyAction } from './StudySessionForm';
 import { theme } from '../theme/theme';
 
-export default function DayCheckIn({stage, checkedInAt, tasks, onLeaving, onClose, onResult, excluded, restPreference=0}: {
+export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, timeZone, ready, onLeaving, onClose, onResult, excluded, restPreference=0}: {
   stage: CheckInStage; checkedInAt: number; tasks: HomeTaskItem[];
+  studyBlocks: readonly NamedStudyBlock[]; timeZone: string; ready: boolean;
   onLeaving: () => void; onClose: () => void; onResult: (text: string, suggestedId?: string) => void;
   excluded: ReadonlySet<string>; restPreference?:number;
 }) {
@@ -14,6 +15,10 @@ export default function DayCheckIn({stage, checkedInAt, tasks, onLeaving, onClos
   const [window, setWindow] = useState('');
   const [error, setError] = useState('');
   function preview() {
+    if (!ready) {
+      setError("I can’t check your Agenda and study plans right now. You can still choose Just rest.");
+      return;
+    }
     const trip = stage === 'home' ? 0 : parseCheckInMinutes(travel, 240);
     const breakTime = parseCheckInMinutes(rest, 240);
     const workWindow = parseCheckInMinutes(window, 240);
@@ -22,15 +27,21 @@ export default function DayCheckIn({stage, checkedInAt, tasks, onLeaving, onClos
       return;
     }
     const plan = planDayCheckIn(tasks, {checkedInAt:new Date(checkedInAt), now:new Date(),
-      travel:trip, rest:breakTime, window:workWindow, exclude:excluded});
-    const show = (date: Date) => date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
-    if (plan.kind === 'invalid' || plan.kind === 'expired') {
+      travel:trip, rest:breakTime, window:workWindow, exclude:excluded, timeZone, studyBlocks});
+    const show = (date: Date) => date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',timeZone});
+    if (plan.kind === 'invalid') {
+      setError('I couldn’t read the check-in time. Nothing was changed.'); return;
+    }
+    if (plan.kind === 'expired') {
       onResult('That check-in has expired. Tell me when you’re leaving or when you’re home.'); return;
     }
     if (plan.kind === 'no_window') {
       onResult('There’s no work window left in that estimate. I’m leaving the time open. Nothing moved.'); return;
     }
     const lead = stage === 'leaving' ? 'Estimated home at '+show(plan.arrival)+'. ' : '';
+    if (plan.kind === 'unknown_time') {
+      onResult(lead+'I can’t confirm the time for “'+plan.task.title+'”. I’m leaving the time open. Nothing moved.'); return;
+    }
     if (plan.kind === 'commitment') {
       onResult(lead+'“'+plan.task.title+'” conflicts with that plan. I won’t move it or add another task.'); return;
     }

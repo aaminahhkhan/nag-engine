@@ -5,7 +5,7 @@ import type { NamedStudyBlock } from './taskMove';
 
 const MINUTE = 60_000;
 
-function dayBoundary(now: Date, timeZone: string): number {
+export function nextLocalDayBoundary(now: Date, timeZone: string): number {
   const day = new Intl.DateTimeFormat('en-CA', { timeZone, dateStyle: 'short' });
   const today = day.format(now);
   let low = now.getTime(), high = low + 27 * 60 * MINUTE;
@@ -25,7 +25,7 @@ export function previewAgendaDay(
   const start = now.getTime();
   // Round up so a suggestion never starts in an already elapsed minute.
   const rounded = Math.ceil(start / MINUTE) * MINUTE;
-  const end = dayBoundary(now, timeZone);
+  const end = nextLocalDayBoundary(now, timeZone);
   const rest = Number.isInteger(restMinutes) && restMinutes > 0
     ? Math.min(restMinutes, 120, Math.max(0, Math.floor((end - rounded) / MINUTE))) : 0;
   let limit = end;

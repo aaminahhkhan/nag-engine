@@ -190,7 +190,7 @@ function SignedInShell({
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
         <XChatScreen tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
-          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} today={data.todayDate} now={data.now} busy={data.busy} taskError={data.error}
+          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
           onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} onCreate={data.createTask}
           onCards={() => setRoute('cards')} onSaveCatchUp={async (availability,moves,horizon) => {
             let applied = false;
