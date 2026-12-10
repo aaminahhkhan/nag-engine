@@ -207,13 +207,19 @@ async function checkRoom(browser,width,height){
 
     // Navigate without a menu-modal changing routes behind the user's back.
     await page.getByRole('button',{name:'Cupboard ›'}).click();
-    await page.getByRole('button',{name:"Open X's cupboard doors"})
-      .waitFor({state:'visible',timeout:12000});
+    const doors=page.getByRole('button',{name:"Open X's cupboard doors"});
+    await doors.waitFor({state:'visible',timeout:12000});
     await page.screenshot({path:path.join(output,prefix+'-cupboard-closed.png')});
-    await page.getByRole('button',{name:"Open X's cupboard doors"}).click();
-    await page.getByRole('button',{name:'Close cupboard doors'}).waitFor({state:'visible',timeout:5000});
-    await page.waitForTimeout(550);
+    await doors.click();
+    const coat=page.getByRole('button',{name:'Old olive coat, free starter outfit'});
+    await coat.click();
+    await page.getByText(/Free starter outfit. It’s the coat X already wears/).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-cupboard-open.png')});
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Let X go back'}).click();
+    await page.getByRole('img',{name:'X has gone back to his chair. You can still look inside.'}).waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'Inspect spare blanket'}).click();
+    await page.getByText('Spare blanket. Kept for cold evenings.',{exact:true}).waitFor({state:'visible'});
     await page.getByRole('button',{name:'Close cupboard doors'}).click();
     await page.getByRole('button',{name:'‹ Chair'}).click();
     await page.getByRole('button',{name:"Fold paper airplane on X's desk"})

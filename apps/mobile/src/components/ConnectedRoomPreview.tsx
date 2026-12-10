@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
-import type { RoomLivingState, RoomLivingAction } from '@foundation/core';
+import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction} from '@foundation/core';
 import CupboardDoors from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
@@ -24,17 +24,13 @@ const route: Record<Scene, { from: Point; to: Point; milliseconds: number }> = {
   empty: { from:{x:-.14,y:.73},to:{x:-.14,y:.73},milliseconds:0 },
   returning: { from:{x:1.14,y:.73},to:{x:.80,y:.704},milliseconds:900 },
 };
-const contents = [
-  ['Old olive coat','His usual one.'],
-  ['Folded scarf','Patched near the end.'],
-  ['Spare blanket','Kept for cold evenings.'],
-] as const;
+const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, speech, requestReturn, onArrive, duel, onPresence }: {
+export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, livingReady, speech, requestReturn, onArrive, duel, onPresence }: {
   start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
-  onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState;
+  onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; livingReady:boolean;
   speech?:string|null; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;
 }) {
@@ -42,6 +38,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
   // Derive the cupboard door from shared room state, so the furniture panel
   // and the actual physical wardrobe cannot disagree or silently reset.
   const open=living.wardrobeOpened;
+  const starter=starterWardrobeOutfit(living);
   const [inspected,setInspected]=useState<string|null>(null);
   const [cupboardToolsOpen,setCupboardToolsOpen]=useState(false);
   const [size,setSize]=useState({width:0,height:0});
@@ -56,7 +53,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
   backRef.current=onBack;
   const arriveRef=useRef(onArrive);
   arriveRef.current=onArrive;
-  useEffect(()=>{if(scene==='beside')arriveRef.current?.();},[scene]);
+  useEffect(()=>{if(scene==='beside'&&livingReady)arriveRef.current?.();},[scene,livingReady]);
   useEffect(()=>{onPresence(scene==='beside');},[onPresence,scene]);
   const second = scene==='entering'||scene==='beside'||scene==='leaving'||scene==='empty';
   const returning=scene==='leaving'||scene==='returning';
@@ -162,11 +159,11 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
       {toggle('Letters',()=>{setCupboardToolsOpen(false);onLetters();})}
       {toggle('Furniture',()=>{setCupboardToolsOpen(false);onExplore();})}
       {scene==='beside'&&toggle('Let X go back',()=>{
-        setCupboardToolsOpen(false);if(open)onTouchProp('wardrobe');setScene('leaving');
+        setCupboardToolsOpen(false);setScene('leaving');
       })}
     </View>}
     {second&&scene!=='entering'&&<>
-      {!duel&&!open&&<Pressable accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
+      {!duel&&!open&&living.cupboardUnlocked&&<Pressable accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
         accessibilityHint="Inspect the clothes inside the wardrobe" style={styles.wardrobeTouch}
         onPress={()=>{setCupboardToolsOpen(false);onTouchProp('wardrobe');}}/>}
       {!duel&&<><Pressable accessibilityRole="button" accessibilityLabel="Lantern on the wall"
@@ -177,12 +174,12 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
         style={styles.booksTouch} onPress={()=>onTouchProp('read-book')}/>
       <Pressable accessibilityRole="button" accessibilityLabel="Look at X's hanging scarf"
         style={styles.scarfTouch} onPress={()=>setInspected('X: “That old scarf is still my favourite.”')}/></>}
-      <CupboardDoors width={size.width} height={size.height} open={open}
-        onInspect={()=>setInspected(previous=>{
-          const next=contents.findIndex(([name])=>previous?.includes(name)===true)+1;
-          const [name,note]=contents[next%contents.length];
-          return name+': '+note;
-        })}/>
+      <CupboardDoors width={size.width} height={size.height} open={open} reduceMotion={reduceMotion}
+        canInspect={!duel&&open} starterName={starter?.name}
+        onInspect={item=>setInspected(item==='coat'&&starter
+          ? starter.name+' · Free starter outfit. It’s the coat X already wears.'
+          : item==='coat'?'':mementos[item])}/>
+      {!duel&&!livingReady&&<Text style={styles.lockedBadge}>Opening room memories…</Text>}
       {!duel&&open&&<Pressable accessibilityRole="button" accessibilityLabel="Close cupboard doors"
         onPress={()=>{setInspected(null);onTouchProp('wardrobe');}}
         style={styles.closeWardrobe}><Text style={styles.closeWardrobeText}>×</Text></Pressable>}
@@ -216,6 +213,7 @@ const styles=StyleSheet.create({
   blanketTouch:{position:'absolute',zIndex:3,left:'66%',top:'46%',width:'30%',height:'12%'},
   booksTouch:{position:'absolute',zIndex:3,left:'0%',top:'79%',width:'27%',height:'21%'},
   scarfTouch:{position:'absolute',zIndex:3,left:'56%',top:'22%',width:'13%',height:'25%'},
+  lockedBadge:{position:'absolute',left:'17%',top:'55%',color:worldPalette.cream,backgroundColor:'#332219',padding:6},
   sceneSpeech:{position:'absolute',zIndex:10,left:'12%',right:'12%',bottom:'10%',
     backgroundColor:'#efdbbaf2',borderRadius:8,borderWidth:2,borderColor:'#4a3224',
     padding:8,alignItems:'center'},

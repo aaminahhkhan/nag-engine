@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {interactWithRoom,ROOM_LIVING_DEFAULT,roomLivingFromUnknown} from '../src/game/roomLiving';
+import {interactWithRoom,ROOM_LIVING_DEFAULT,roomLivingFromUnknown,starterWardrobeOutfit} from '../src/game/roomLiving';
 describe('living room furniture and atmosphere',()=>{
  it('does not mutate input and toggles light and curtains',()=>{
   const original=ROOM_LIVING_DEFAULT;
@@ -24,7 +24,30 @@ describe('living room furniture and atmosphere',()=>{
   const a=interactWithRoom(ROOM_LIVING_DEFAULT,'read-book','2026-12-09');
   expect(a.state.bookPage).toBe(1);
   expect(interactWithRoom(a.state,'mirror','2026-12-09').state.mirrorChecks).toBe(1);
-  expect(interactWithRoom(a.state,'wardrobe','2026-12-09').state.wardrobeOpened).toBe(true);
+
+ });
+ it('unlocks the cupboard once on arrival and grants the starter coat without Coins',()=>{
+  const original=ROOM_LIVING_DEFAULT;
+  const date='2026-12-09';
+  expect(starterWardrobeOutfit(original)).toBeNull();
+  expect(interactWithRoom(original,'wardrobe',date).state).toBe(original);
+  const arrived=interactWithRoom(original,'arrive-cupboard',date);
+  expect(arrived.changed).toBe(true);
+  expect(starterWardrobeOutfit(arrived.state)).toMatchObject({id:'old-olive-coat',coins:0});
+  expect(interactWithRoom(arrived.state,'arrive-cupboard',date).changed).toBe(false);
+  const opened=interactWithRoom(arrived.state,'wardrobe',date).state;
+  expect(opened.wardrobeOpened).toBe(true);
+  const reloaded=roomLivingFromUnknown(JSON.parse(JSON.stringify(opened)));
+  expect(reloaded).toEqual(opened);
+  expect(interactWithRoom(reloaded,'wardrobe',date).state.wardrobeOpened).toBe(false);
+ });
+ it('preserves open and closed legacy cupboards without forcing another unlock',()=>{
+  for(const wardrobeOpened of [true,false]){
+   const old=roomLivingFromUnknown({wardrobeOpened,lampOn:true});
+   expect(old).toMatchObject({cupboardUnlocked:true,wardrobeOpened,lampOn:true});
+   expect(starterWardrobeOutfit(old)?.coins).toBe(0);
+  }
+  expect(roomLivingFromUnknown(ROOM_LIVING_DEFAULT).cupboardUnlocked).toBe(false);
  });
  it('rejects impossible calendar days',()=>{
   expect(()=>interactWithRoom(ROOM_LIVING_DEFAULT,'visit','2026-02-30')).toThrow();

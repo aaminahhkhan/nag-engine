@@ -12,11 +12,12 @@ export type RoomLivingState = Readonly<{
   tidyDesk: boolean;
   mirrorChecks: number;
   wardrobeOpened: boolean;
+  cupboardUnlocked: boolean;
   visits: number;
 }>;
 export type RoomLivingAction =
   | 'lamp' | 'curtains' | 'water-plant' | 'read-book' | 'make-bed'
-  | 'tidy-desk' | 'mirror' | 'wardrobe' | 'visit';
+  | 'tidy-desk' | 'mirror' | 'wardrobe' | 'arrive-cupboard' | 'visit';
 export type RoomLivingResult = Readonly<{
   state: RoomLivingState;
   line: string;
@@ -31,6 +32,7 @@ export const ROOM_LIVING_DEFAULT: RoomLivingState = Object.freeze({
   tidyDesk: false,
   mirrorChecks: 0,
   wardrobeOpened: false,
+  cupboardUnlocked: false,
   visits: 0,
 });
 const bookLines = [
@@ -50,6 +52,9 @@ export function roomLivingFromUnknown(value: unknown): RoomLivingState {
   const int = (name: string, max: number) =>
     typeof v[name] === 'number' && Number.isSafeInteger(v[name]) && (v[name] as number) >= 0 && (v[name] as number) <= max
       ? v[name] as number : 0;
+  // Old room saves had cupboard access without a gate. Preserve that access.
+  const cupboardUnlocked=typeof v.cupboardUnlocked==='boolean'
+    ? v.cupboardUnlocked : typeof v.wardrobeOpened==='boolean';
   return {
     lampOn: typeof v.lampOn === 'boolean' ? v.lampOn : false,
     curtainsOpen: typeof v.curtainsOpen === 'boolean' ? v.curtainsOpen : true,
@@ -58,10 +63,18 @@ export function roomLivingFromUnknown(value: unknown): RoomLivingState {
     bedMade: typeof v.bedMade === 'boolean' ? v.bedMade : false,
     tidyDesk: typeof v.tidyDesk === 'boolean' ? v.tidyDesk : false,
     mirrorChecks: int('mirrorChecks', 999999),
-    wardrobeOpened: typeof v.wardrobeOpened === 'boolean' ? v.wardrobeOpened : false,
+    wardrobeOpened: cupboardUnlocked && v.wardrobeOpened===true,
+    cupboardUnlocked,
     visits: int('visits', 999999),
   };
 }
+export const STARTER_WARDROBE_OUTFIT={id:'old-olive-coat',name:'Old olive coat',coins:0} as const;
+
+/** The first outfit is X's existing look, not a Shop purchase or new currency grant. */
+export function starterWardrobeOutfit(state:RoomLivingState){
+  return state.cupboardUnlocked?STARTER_WARDROBE_OUTFIT:null;
+}
+
 export function interactWithRoom(
   state: RoomLivingState, action: RoomLivingAction, localDay: string,
 ): RoomLivingResult {
@@ -108,7 +121,12 @@ export function interactWithRoom(
       ];
       return {state:{...state,mirrorChecks},line:lines[(mirrorChecks-1)%lines.length],changed:true};
     }
+    case 'arrive-cupboard': {
+      if(state.cupboardUnlocked)return {state,line:'',changed:false};
+      return {state:{...state,cupboardUnlocked:true},line:'X: “Go on, have a look. I don’t keep much in there.”',changed:true};
+    }
     case 'wardrobe': {
+      if(!state.cupboardUnlocked)return {state,line:'Walk over with X to open the cupboard.',changed:false};
       const wardrobeOpened = !state.wardrobeOpened;
       return {state:{...state,wardrobeOpened},line:wardrobeOpened
         ? 'X: “The olive coat is mine. You may borrow the scarf.”'

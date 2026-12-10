@@ -45,7 +45,8 @@ export default function RoomLivingPanel({ side, state, ready, error, onAction, o
     'make-bed': state.bedMade ? 'Folded' : 'Unfolded',
     'tidy-desk': state.tidyDesk ? 'Tidy' : 'Untidy',
     mirror: String(state.mirrorChecks) + ' visits',
-    wardrobe: state.wardrobeOpened ? 'Open' : 'Closed',
+    wardrobe: !state.cupboardUnlocked?'Locked':state.wardrobeOpened?'Open':'Closed',
+    'arrive-cupboard': '',
     visit: '',
   };
   function perform(action: RoomLivingAction) {
@@ -67,7 +68,8 @@ export default function RoomLivingPanel({ side, state, ready, error, onAction, o
       <ScrollView contentContainerStyle={styles.grid} keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}>
         {entries.map(entry => {
-          const disabled = !ready || (entry.action === 'water-plant' && watered);
+          const disabled = !ready || (entry.action === 'water-plant' && watered) ||
+            (entry.action==='wardrobe'&&!state.cupboardUnlocked);
           return <Pressable key={entry.action} accessibilityRole="button"
             accessibilityLabel={entry.title + ', ' + status[entry.action]}
             accessibilityState={{disabled}}

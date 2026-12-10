@@ -7,32 +7,39 @@ type Props={
   width:number;
   height:number;
   open:boolean;
-  onInspect:()=>void;
+  reduceMotion:boolean;
+  canInspect:boolean;
+  starterName?:string;
+  onInspect:(item:'coat'|'scarf'|'blanket')=>void;
 };
 /**
  * Uses actual pixels of the cupboard backdrop for each door, so its doors
  * match the scene instead of replacing the furniture with a generic modal.
  */
-export default function CupboardDoors({width,height,open,onInspect}:Props){
+export default function CupboardDoors({width,height,open,reduceMotion,canInspect,starterName,onInspect}:Props){
   const progress=useRef(new Animated.Value(open?1:0)).current;
   const [visible,setVisible]=useState(open);
   useEffect(()=>{
+    if(reduceMotion){progress.setValue(open?1:0);setVisible(open);return;}
     if(open)setVisible(true);
     const animation=Animated.timing(progress,{toValue:open?1:0,duration:480,
       isInteraction:false,useNativeDriver:true});
     animation.start(({finished})=>{if(finished&&!open)setVisible(false);});
     return ()=>animation.stop();
-  },[open,progress]);
+  },[open,progress,reduceMotion]);
   if(!visible||width<=0||height<=0)return null;
   // Boundaries measured from x-room-cupboard.webp. Keep normalized so the
   // doors align on Android portrait and resized web views.
-  const left=width*.192;
-  const top=height*.18;
-  const fullWidth=width*.31;
-  const fullHeight=height*.323;
+  const left=width*.201;
+  const top=height*.215;
+  const fullWidth=width*.345;
+  const fullHeight=height*.425;
   const half=fullWidth/2;
-  const leftShift=progress.interpolate({inputRange:[0,1],outputRange:[0,-half*.83]});
-  const rightShift=progress.interpolate({inputRange:[0,1],outputRange:[0,half*.83]});
+  // Keep the outside hinges fixed. As the door rotates away from the
+  // viewer, foreshorten it toward the hinge rather than sliding onto the wall.
+  const swing=progress.interpolate({inputRange:[0,1],outputRange:[1,.13]});
+  const leftShift=progress.interpolate({inputRange:[0,1],outputRange:[0,-half*.435]});
+  const rightShift=progress.interpolate({inputRange:[0,1],outputRange:[0,half*.435]});
   const interiorOpacity=progress.interpolate({inputRange:[0,.45,1],outputRange:[0,.7,1]});
   const leftCrop=()=>{
     return <Image source={cupboardScene} resizeMode="stretch"
@@ -54,20 +61,26 @@ export default function CupboardDoors({width,height,open,onInspect}:Props){
       <View style={styles.blanketStack}/>
       <View style={styles.bottomShelf}/>
     </Animated.View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Look inside the open cupboard"
-      accessibilityHint="Examine X's coat, scarf and spare blanket"
-      onPress={onInspect} style={StyleSheet.absoluteFill}/>
+
     <Animated.View pointerEvents="none" style={{position:'absolute',left:0,top:0,
-      width:half,height:fullHeight,overflow:'hidden',transform:[{translateX:leftShift}]}}>
+      width:half,height:fullHeight,overflow:'hidden',transform:[{translateX:leftShift},{scaleX:swing}]}}>
       {leftCrop()}
     </Animated.View>
     <Animated.View pointerEvents="none" style={{position:'absolute',left:half,top:0,
-      width:half,height:fullHeight,overflow:'hidden',transform:[{translateX:rightShift}]}}>
+      width:half,height:fullHeight,overflow:'hidden',transform:[{translateX:rightShift},{scaleX:swing}]}}>
       {rightCrop()}
     </Animated.View>
+    {canInspect&&<>
+      {starterName&&<Pressable accessibilityRole="button" accessibilityLabel={starterName+', free starter outfit'}
+        onPress={()=>onInspect('coat')} style={styles.coatTouch}/>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Inspect folded scarf"
+        onPress={()=>onInspect('scarf')} style={styles.scarfTouch}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Inspect spare blanket"
+        onPress={()=>onInspect('blanket')} style={styles.blanketTouch}/>
+    </>}
     <Animated.View pointerEvents="none" style={[styles.openHint,{
       opacity:progress.interpolate({inputRange:[0,.7,1],outputRange:[0,0,1]})}]}>
-      <Text style={styles.openHintText}>Coat · scarf · blanket</Text>
+      <Text style={styles.openHintText}>Starter coat · Free</Text>
     </Animated.View>
   </View>;
 }
@@ -92,6 +105,9 @@ const styles=StyleSheet.create({
     backgroundColor:'#bca176',borderTopWidth:5,borderTopColor:'#d8bf8d'},
   bottomShelf:{position:'absolute',left:'5%',right:'5%',bottom:'7%',height:6,
     backgroundColor:'#845636'},
+  coatTouch:{position:'absolute',left:'8%',top:'19%',width:'53%',height:'62%',minWidth:44},
+  scarfTouch:{position:'absolute',right:0,top:'19%',width:'39%',height:'47%',minWidth:44},
+  blanketTouch:{position:'absolute',right:0,top:'69%',width:'39%',height:'25%',minWidth:44,minHeight:44},
   openHint:{position:'absolute',bottom:6,left:5,right:5,paddingVertical:3,
     alignItems:'center',backgroundColor:'#1b1814db',borderRadius:4},
   openHintText:{color:'#f2ddba',fontSize:10,fontWeight:'800',textAlign:'center'},

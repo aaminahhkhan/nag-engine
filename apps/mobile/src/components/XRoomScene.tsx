@@ -392,13 +392,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   if(connectedRoom && crossFrom && open && !sulking && !leaving) return <View style={styles.root}>
     <ConnectedRoomPreview start={crossFrom} reduceMotion={reduceMotion}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('chair');setCrossFrom(null);}}
-      onArrive={()=>{if(resumeActivity==='hunt')setActivitiesOpen(true);}}
+      onArrive={()=>{touchFurniture('arrive-cupboard');if(resumeActivity==='hunt')setActivitiesOpen(true);}}
       requestReturn={returnFromGame} duel={duel} onPresence={setCupboardXPresent}
       onPlay={()=>{setResumeActivity(null);setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
       onTouchProp={touchFurniture} speech={shown?.text}
-      living={roomLiving.state} />
+      living={roomLiving.state} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
       initialGame={resumeActivity??undefined}
