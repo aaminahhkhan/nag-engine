@@ -3,6 +3,7 @@ import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from pathlib import Path
 from uuid import uuid4
 
@@ -25,6 +26,7 @@ def install_fixture(db):
         create role authenticated;
         create role service_role;
         create schema auth;
+        create table auth.users (id uuid primary key);
         create function auth.uid() returns uuid language sql stable as
           $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
         create function public._now() returns timestamptz language sql stable as
@@ -60,6 +62,8 @@ def install_fixture(db):
         db.execute(definition.group())
         db.execute(f"grant execute on function public.{name}(uuid, uuid) to authenticated")
     db.execute((MIGRATIONS / "20261210000000_serialize_reward_ledger_writes.sql").read_text())
+    db.execute("insert into auth.users values (%s),(%s)", (USER, OTHER))
+    db.execute((MIGRATIONS / "20261210000100_focus_reward_sessions.sql").read_text())
     db.execute("insert into profiles values (%s,'UTC'),(%s,'UTC')", (USER, OTHER))
     db.execute("insert into user_state values (%s,null,45,9,1),(%s,null,0,0,1)", (USER, OTHER))
     db.execute("insert into xp_ledger values (%s,45,'fixture',null,null)", (USER,))
@@ -121,6 +125,75 @@ def assert_balance(db, expected):
     assert other == (0, 0, 1), other
 
 
+def focus(db, actor, action, session_id=None, minutes=None):
+    with db.transaction():
+        db.execute("set local role authenticated")
+        db.execute("select set_config('test.uid',%s,true)", (str(actor),))
+        return db.execute(
+            "select public.focus_reward_action(%s,%s,%s)", (action, session_id, minutes)
+        ).fetchone()[0]
+
+
+def check_focus_rewards(control, client):
+    session_id, expired_id, other_id = uuid4(), uuid4(), uuid4()
+    assert focus(client, USER, "view") == {"outcome": "disabled"}
+    control.execute("update config set value='true' where key='focus_rewards_enabled'")
+
+    try:
+        with client.transaction():
+            client.execute("set local role authenticated")
+            client.execute("select * from public.focus_reward_sessions")
+    except psycopg.errors.InsufficientPrivilege:
+        pass
+    else:
+        raise AssertionError("Direct access to focus sessions was possible")
+
+    start = focus(client, USER, "start", session_id, 15)
+    assert start["outcome"] == "active"
+    assert focus(client, USER, "start", session_id, 15)["ends_at"] == start["ends_at"]
+    assert focus(client, USER, "start", uuid4(), 25)["outcome"] == "active_exists"
+    assert focus(client, USER, "view")["id"] == str(session_id)
+    assert focus(client, OTHER, "view", session_id)["outcome"] == "none"
+    assert focus(client, OTHER, "claim", session_id)["outcome"] == "none"
+    assert focus(client, OTHER, "start", other_id, 25)["outcome"] == "active"
+    assert focus(client, OTHER, "cancel", other_id)["outcome"] == "cancelled"
+    assert focus(client, USER, "confirm", session_id)["outcome"] == "too_early"
+    assert focus(client, USER, "claim", session_id)["outcome"] == "needs_confirmation"
+    assert_balance(control, (45, 12, 1))
+
+    # Move fixture timestamps as the database owner. No client can set these times.
+    control.execute("update focus_reward_sessions set starts_at=now()-interval '8 min' where id=%s", (session_id,))
+    confirmed = focus(client, USER, "confirm", session_id)
+    assert confirmed["outcome"] == "confirmed"
+    assert focus(client, USER, "confirm", session_id)["confirmed_at"] == confirmed["confirmed_at"]
+    assert focus(client, USER, "claim", session_id)["outcome"] == "too_early"
+    control.execute("update focus_reward_sessions set starts_at=now()-interval '16 min' where id=%s", (session_id,))
+
+    ready = Barrier(2)
+
+    def concurrent_claim(_):
+        with psycopg.connect(DSN) as claimant:
+            ready.wait(timeout=5)
+            return focus(claimant, USER, "claim", session_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for claim in pool.map(concurrent_claim, range(2)):
+            assert (claim["outcome"], claim["xp_awarded"], claim["coins_awarded"]) == ("claimed", 15, 1)
+    assert_balance(control, (60, 13, 2))
+    for ledger in ("xp_ledger", "coin_ledger"):
+        count = control.execute(
+            f"select count(*) from {ledger} where user_id=%s and ref_id=%s", (USER, session_id)
+        ).fetchone()[0]
+        assert count == 1, (ledger, count)
+
+    assert focus(client, USER, "start", expired_id, 15)["outcome"] == "active"
+    control.execute("update focus_reward_sessions set starts_at=now()-interval '16 min' where id=%s", (expired_id,))
+    assert focus(client, USER, "confirm", expired_id)["outcome"] == "expired"
+    assert focus(client, USER, "claim", expired_id)["outcome"] == "expired"
+    assert focus(client, USER, "view")["outcome"] == "none"
+    assert_balance(control, (60, 13, 2))
+
+
 with (
     psycopg.connect(DSN, autocommit=True) as control,
     psycopg.connect(DSN) as wallet,
@@ -138,5 +211,8 @@ with (
     assert (undo["xp_total"], undo["coins"], undo["level"]) == (45, 12, 1), undo
     assert_balance(control, (45, 12, 1))
     assert control.execute("select count(*) from events").fetchone()[0] == 2
+    check_focus_rewards(control, client)
 
 print("PASS: concurrent gift and completion, purchase and undo, replay, ledger totals, level, and account isolation")
+
+print("PASS: default off, account isolation, timed confirmation, expiry, concurrent reward claims and exact ledger entries")
