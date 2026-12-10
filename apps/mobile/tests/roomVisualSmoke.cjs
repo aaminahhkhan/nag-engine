@@ -361,7 +361,7 @@ async function checkAgenda(browser,width,height){
     await plan.getByText('NCST sample exam',{exact:true}).waitFor();
     await plan.getByRole('heading',{name:'Needs an estimate'}).waitFor();
     await plan.getByText('Family visit',{exact:true}).waitFor();
-    await plan.getByText(/16:00.*16:20.*Suggestion/).waitFor();
+    await plan.getByText(/16:05.*16:25.*Suggestion/).waitFor();
     await page.getByRole('button',{name:'Keep the next 25 min free'}).click();
     await plan.getByText(/First 25 min/).waitFor();
     await plan.getByText(/16:25.*16:45.*Suggestion/).waitFor();
@@ -370,7 +370,21 @@ async function checkAgenda(browser,width,height){
     await page.getByRole('button',{name:'Hide day preview'}).click();
     await plan.waitFor({state:'hidden'});
     await page.getByRole('button',{name:'Plan the rest of today'}).click();
-    await plan.getByText(/16:00.*16:20.*Suggestion/).waitFor();
+    await plan.getByText(/16:05.*16:25.*Suggestion/).waitFor();
+    await page.getByRole('button',{name:'Keep the next 25 min free'}).click();
+    const review=page.getByRole('button',{name:'Review time for Draft the Grade 10 test'});
+    await review.click();
+    await page.getByRole('heading',{name:'Review suggested time'}).waitFor();
+    await page.getByText(/today at 16:25/).waitFor();
+    await page.screenshot({path:path.join(output,width+'x'+height+'-agenda-review.png')});
+    await page.getByRole('button',{name:'Cancel review'}).click();
+    assert.equal(await before.innerText(),beforeText,'Cancel must leave the task untouched');
+    await review.click();
+    await page.getByRole('button',{name:'Save suggested time'}).click();
+    await page.getByText('Scheduled for 16:25 today.',{exact:true}).waitFor();
+    await before.getByText('16:25',{exact:true}).waitFor();
+    await page.getByRole('checkbox',{name:/Tuition class 16:45/}).waitFor();
+    assert.equal(await review.count(),0,'Already scheduled tasks cannot be applied again');
     assert.deepEqual(errors,[]);
     process.stdout.write('PASS: '+width+'x'+height+' Agenda keeps rest, study, and commitments intact\n');
   }finally{await context.close();}

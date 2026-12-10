@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, type HomeTaskItem } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import XCompanion from './XCompanion';
@@ -20,6 +20,7 @@ type AgendaScreenProps = {
   timeZone: string;
   restPreference:number;
   upcomingOccurrences: HomeTaskItem[];
+  onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
   onOpenCards: () => void;
@@ -49,7 +50,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 }
 
 export default function AgendaScreen({
-  todayDate, timeZone, restPreference, onPreviewMove, upcomingOccurrences,
+  todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences,
   projects,
   onOpenCards,
   userState,
@@ -115,7 +116,11 @@ export default function AgendaScreen({
       <View style={styles.listContainer}>
         <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {!loading && <FreeTimeCard tasks={sortedTasks} now={now} restPreference={restPreference}
-            dayPlanner={projects.ready ? { timeZone, cards: projects.cards } : undefined} />}
+            dayPlanner={projects.ready ? { timeZone, cards: projects.cards } : undefined}
+            onReviewSuggestion={suggestion=>{
+              setMoveNotice('');
+              onReviewSuggestion(suggestion,notice=>{if(notice)setMoveNotice(notice);});
+            }} />}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={styles.metaText}>{moveNotice}</Text>}
           {!loading && upcomingOccurrences.length>0 && <View style={styles.taskCard} accessible={false}>
             <View style={styles.taskInfo}>

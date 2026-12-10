@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseFreeTimeTask, previewAgendaDay, type HomeTaskItem } from '../src';
+import { checkAgendaSuggestion, chooseFreeTimeTask, previewAgendaDay, reviewAgendaSlot, type HomeTaskItem } from '../src';
 
 const start = new Date('2026-12-09T16:00:00+05:00');
 const at = (localTime: string) => new Date('2026-12-09T' + localTime + ':00+05:00').toISOString();
@@ -60,4 +60,47 @@ it('does not suggest quick work during or across a timed study commitment', () =
   expect(chooseFreeTimeTask(tasks,start,new Date(at('17:00')),{commitments}).kind).toBe('next_commitment');
   expect(chooseFreeTimeTask(tasks,new Date(at('16:15')),new Date(at('16:45')),{commitments}).kind).toBe('next_commitment');
   expect(chooseFreeTimeTask(tasks,new Date(at('16:50')),new Date(at('17:20')),{commitments}).kind).toBe('task');
+});
+
+
+describe('confirm one suggested time without moving the rest of the day', () => {
+  const draftTask=task('test',20,undefined,{kind:'one_off',important:true});
+  const routine=task('routine',15,undefined,{kind:'routine'});
+  const goingToClass=task('class',50,'16:45');
+  const plan=previewAgendaDay([draftTask,routine,goingToClass],start,pk,25);
+  const draftSlot=plan.slots.find(slot=>slot.id==='test')!;
+  const suggestion=reviewAgendaSlot(draftSlot,[draftTask,routine,goingToClass],pk)!;
+  it('rounds its lead time to a minute and shows the exact local day and clock time',()=>{
+    const future=previewAgendaDay([draftTask],start,pk,0,[],at('16:05').replace(':00.000Z',':20.000Z'));
+    expect(future.slots[0].startAt).toBe(at('16:06'));
+    expect(suggestion).toMatchObject({startAt:at('16:25'),endAt:at('16:45'),day:'2026-12-09',time:'16:25'});
+    expect(draftTask.scheduled_at).toBeNull();
+  });
+  it('never gives a save action to routines, fixed tasks or completed tasks',()=>{
+    const routineSlot=previewAgendaDay([routine],start,pk).slots[0];
+    expect(reviewAgendaSlot(routineSlot,[routine],pk)).toBeNull();
+    expect(reviewAgendaSlot(plan.slots.find(slot=>slot.id==='class')!,[goingToClass],pk)).toBeNull();
+    expect(reviewAgendaSlot(draftSlot,[{...draftTask,status:'done'}],pk)).toBeNull();
+  });
+  it('does not substitute a new slot when it expired or the task changed',()=>{
+    expect(checkAgendaSuggestion(suggestion,[draftTask,goingToClass],start,pk)).toBeNull();
+    expect(checkAgendaSuggestion(suggestion,[draftTask],new Date(at('16:25')),pk)).toMatch(/passed/);
+    expect(checkAgendaSuggestion(suggestion,[{...draftTask,duration_min:25}],start,pk)).toMatch(/changed/);
+    expect(checkAgendaSuggestion(suggestion,[{...draftTask,scheduled_at:at('16:10')}],start,pk)).toMatch(/changed/);
+    expect(checkAgendaSuggestion(suggestion,[draftTask],start,'UTC')).toMatch(/time zone/);
+  });
+  it('rejects a newly booked class, study slot or commitment without an end',()=>{
+    expect(checkAgendaSuggestion(suggestion,[draftTask,task('new',30,'16:30')],start,pk)).toMatch(/no longer fits/);
+    expect(checkAgendaSuggestion(suggestion,[draftTask,task('new',null,'16:15')],start,pk)).toMatch(/no longer fits/);
+    expect(checkAgendaSuggestion(suggestion,[draftTask],start,pk,[
+      {id:'study:a',title:'Exam',starts_at:at('16:24'),ends_at:at('16:35')},
+    ])).toMatch(/no longer fits/);
+  });
+  it('never converts a slot that ends at midnight or falls in a repeated clock hour into a save',()=>{
+    const midnight=previewAgendaDay([draftTask],new Date(at('23:40')),pk).slots[0];
+    expect(reviewAgendaSlot(midnight,[draftTask],pk)).toBeNull();
+    const nyTask={...draftTask,occurrence_date:'2026-11-01'};
+    const nyPlan=previewAgendaDay([nyTask],new Date('2026-11-01T01:10:00-04:00'),'America/New_York');
+    expect(reviewAgendaSlot(nyPlan.slots[0],[nyTask],'America/New_York')).toBeNull();
+  });
 });

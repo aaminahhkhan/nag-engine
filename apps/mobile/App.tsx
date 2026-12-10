@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type HomeTaskItem } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type HomeTaskItem } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -39,6 +39,8 @@ import ProfileSettingsModal from './src/components/ProfileSettingsModal';
 import CooldownLockoutOverlay from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
+
+type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'help' | 'dev' | RewardsPage;
@@ -84,7 +86,7 @@ function SignedInShell({
   const [editedTask, setEditedTask] = useState<HomeTaskItem | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
-  const [moving,setMoving] = useState<{draft:ChatTaskMoveDraft; reply:(notice:string|null)=>void}|null>(null);
+  const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
 
   const data = useLifeQuestData(session, route);
   const appLocked = data.cooldownRemainingMs > 0;
@@ -93,7 +95,7 @@ function SignedInShell({
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
-  const previewMove = (draft:ChatTaskMoveDraft, reply:(notice:string|null)=>void) => {
+  const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
     setMoving({draft,reply});
   };
@@ -226,6 +228,9 @@ function SignedInShell({
           timeZone={data.timezone}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
+          onReviewSuggestion={(suggestion,reply)=>previewMove({
+            task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,
+          },reply)}
           upcomingOccurrences={data.upcomingOccurrences}
           todayDate={data.todayDate}
           projects={projects}
@@ -309,11 +314,17 @@ function SignedInShell({
 
       {!appLocked && moving && <TaskMoveForm key={moving.draft.task.id} task={moving.draft.task}
         today={data.todayDate} timezone={data.timezone} busy={data.busy}
-        initialDay={moving.draft.initialDay} initialTime={moving.draft.initialTime}
+        reviewOnly={!!moving.draft.suggestion} initialDay={moving.draft.initialDay} initialTime={moving.draft.initialTime}
         onClose={()=>{setMoving(null);moving.reply(null);}}
         onSave={async (day,time)=>{
           if (!projects.ready) return 'Study plans haven’t loaded. Try again after they open.';
-          const error=await data.moveTask(moving.draft.task,day,time,activeStudyBlocks(projects.cards,new Date()));
+          const now=new Date();
+          const study=activeStudyBlocks(projects.cards,now);
+          if(moving.draft.suggestion){
+            const stale=checkAgendaSuggestion(moving.draft.suggestion,data.occurrences,now,data.timezone,study);
+            if(stale) return stale;
+          }
+          const error=await data.moveTask(moving.draft.task,day,time,study);
           if(!error){
             setMoving(null);
             moving.reply(`“${moving.draft.task.title}” is scheduled for ${time} ${day===data.todayDate?'today':'on '+formatProjectDate(day)}.`);

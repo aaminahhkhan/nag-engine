@@ -4,8 +4,8 @@ import { catchUpDays, formatProjectDate, validReminderTime, type HomeTaskItem } 
 import { theme } from '../theme/theme';
 import { StudyAction } from './StudySessionForm';
 
-export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,initialDay,initialTime}:{
-  task: HomeTaskItem; today:string; timezone:string; busy:boolean; initialDay?:string; initialTime?:string; onClose:()=>void;
+export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,initialDay,initialTime,reviewOnly=false}:{
+  task: HomeTaskItem; today:string; timezone:string; busy:boolean; initialDay?:string; initialTime?:string; reviewOnly?:boolean; onClose:()=>void;
   onSave:(day:string,time:string)=>Promise<string|null>;
 }) {
   const [time,setTime] = useState(initialTime ?? '');
@@ -27,19 +27,21 @@ export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,in
   return <Modal visible transparent animationType="fade" onRequestClose={close}>
     <View style={styles.backdrop}>
       <View style={styles.panel} accessibilityViewIsModal>
-        <Text accessibilityRole="header" style={styles.title}>Move task</Text>
+        <Text accessibilityRole="header" style={styles.title}>{reviewOnly?'Review suggested time':'Move task'}</Text>
         <Text style={styles.copy}>{task.title}{task.schedule_time ? ' · currently '+task.schedule_time.slice(0,5) : ' · no time set'}</Text>
-        <Text style={styles.copy}>{canMove ? 'Pick a day and time in '+timezone+'. Your other plans won’t move.' : 'Add an estimated duration in Edit first so LifeQuest can check what fits.'}</Text>
-        {canMove && <View style={styles.actions}>{days.map(value=>(
+        <Text style={styles.copy}>{canMove ? reviewOnly
+          ? `Schedule this task for ${day===today?'today':formatProjectDate(day)} at ${time} (${timezone}). Only this task changes.`
+          : 'Pick a day and time in '+timezone+'. Your other plans won’t move.' : 'Add an estimated duration in Edit first so LifeQuest can check what fits.'}</Text>
+        {canMove && !reviewOnly && <View style={styles.actions}>{days.map(value=>(
           <StudyAction key={value} label={(value===day?'✓ ':'')+(value===today?'Today':formatProjectDate(value))}
             onPress={()=>{setDay(value);setError('');}} disabled={busy}/>
         ))}</View>}
-        {canMove && <TextInput accessibilityLabel="New task time" placeholder="18:30" maxLength={5} autoCorrect={false}
+        {canMove && !reviewOnly && <TextInput accessibilityLabel="New task time" placeholder="18:30" maxLength={5} autoCorrect={false}
           value={time} onChangeText={value=>{setTime(value);setError('');}} editable={!busy} style={styles.field}/>}
         {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
         <View style={styles.actions}>
-          {canMove && <StudyAction label={busy?'Saving…':'Save new time'} onPress={()=>void save()} disabled={busy}/>}
-          <StudyAction label="Cancel move" onPress={close} disabled={busy}/>
+          {canMove && <StudyAction label={busy?'Saving…':reviewOnly?'Save suggested time':'Save new time'} onPress={()=>void save()} disabled={busy}/>}
+          <StudyAction label={reviewOnly?'Cancel review':'Cancel move'} onPress={close} disabled={busy}/>
         </View>
       </View>
     </View>

@@ -1,10 +1,12 @@
-import { StyleSheet, Text, View } from 'react-native';
-import type { previewAgendaDay } from '@foundation/core';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { reviewAgendaSlot, type AgendaSuggestion, type HomeTaskItem, type previewAgendaDay } from '@foundation/core';
 import { theme } from '../theme/theme';
 
-export default function AgendaDayPreview({ plan, timeZone }: {
+export default function AgendaDayPreview({ plan, timeZone, tasks, onReview }: {
   plan: ReturnType<typeof previewAgendaDay>;
   timeZone: string;
+  tasks: HomeTaskItem[];
+  onReview?: (suggestion: AgendaSuggestion)=>void;
 }) {
   const clock = new Intl.DateTimeFormat(undefined, { timeZone, hour: 'numeric', minute: '2-digit' });
   const time = (iso: string) => clock.format(new Date(iso));
@@ -12,7 +14,7 @@ export default function AgendaDayPreview({ plan, timeZone }: {
   return (
     <View testID="agenda-day-preview" style={styles.preview} accessibilityLiveRegion="polite">
       <Text accessibilityRole="header" style={styles.heading}>Rest of today</Text>
-      <Text style={styles.body}>Based on your Agenda and timed study sessions. Nothing is saved or moved.</Text>
+      <Text style={styles.body}>Based on your Agenda and timed study sessions. Nothing moves until you confirm a suggestion.</Text>
       {!!plan.restMinutes && <Text style={styles.body}>First {plan.restMinutes} min kept free of new suggestions.</Text>}
       {!hasDetails && <Text style={styles.body}>Nothing to plan right now. You can leave the time open.</Text>}
       {!!plan.overlaps.length && <View style={styles.group}>
@@ -22,12 +24,18 @@ export default function AgendaDayPreview({ plan, timeZone }: {
         ))}
       </View>}
       {!!plan.slots.length && <View style={styles.group}>
-        {plan.slots.map(slot => (
+        {plan.slots.map(slot => {
+          const suggestion=onReview?reviewAgendaSlot(slot,tasks,timeZone):null;
+          return (
           <View key={slot.id} style={styles.row}>
             <Text style={styles.heading}>{slot.title}</Text>
             <Text style={styles.body}>{time(slot.startAt)} – {time(slot.endAt)} · {slot.fixed ? 'Already scheduled' : 'Suggestion'}</Text>
+            {suggestion && onReview && <Pressable accessibilityRole="button"
+              accessibilityLabel={`Review time for ${slot.title}`} onPress={()=>onReview(suggestion)} style={styles.review}>
+              <Text style={styles.reviewText}>Review time</Text>
+            </Pressable>}
           </View>
-        ))}
+        );})}
       </View>}
       {!!plan.unscheduled.length && <View style={styles.group}>
         <Text accessibilityRole="header" style={styles.heading}>Doesn’t fit today</Text>
@@ -48,5 +56,7 @@ const styles = StyleSheet.create({
   heading: { color: theme.colors.textPrimary, fontWeight: theme.typography.weight.semibold, fontSize: theme.typography.size.sm },
   body: { color: theme.colors.textSecondary, fontSize: theme.typography.size.sm },
   group: { gap: theme.spacing.xxs, paddingTop: theme.spacing.xs },
+  review: { minHeight:44, justifyContent:'center', alignSelf:'flex-start' },
+  reviewText: { color:theme.colors.primary, fontWeight:theme.typography.weight.semibold },
   row: { gap: 2, paddingVertical: theme.spacing.xxs },
 });

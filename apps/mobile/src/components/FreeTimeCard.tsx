@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { activeStudyBlocks, chooseFreeTimeTask, previewAgendaDay, type HomeTaskItem, type ProjectCard } from '@foundation/core';
+import { activeStudyBlocks, chooseFreeTimeTask, previewAgendaDay, type AgendaSuggestion, type HomeTaskItem, type ProjectCard } from '@foundation/core';
 import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 
-export default function FreeTimeCard({ tasks, now, restPreference = 0, dayPlanner }: {
+export default function FreeTimeCard({ tasks, now, restPreference = 0, dayPlanner, onReviewSuggestion }: {
   tasks: HomeTaskItem[]; now: Date; restPreference?: number;
+  onReviewSuggestion?: (suggestion:AgendaSuggestion)=>void;
   dayPlanner?: { timeZone: string; cards: ProjectCard[] };
 }) {
   const [dayOpen, setDayOpen] = useState(false);
@@ -17,7 +18,7 @@ export default function FreeTimeCard({ tasks, now, restPreference = 0, dayPlanne
     : null;
   const dayRest = extraRest ? Math.max(restPreference, 25) : restPreference;
   const dayPlan = dayOpen && dayPlanner
-    ? previewAgendaDay(tasks, now, dayPlanner.timeZone, dayRest, studyBlocks)
+    ? previewAgendaDay(tasks, now, dayPlanner.timeZone, dayRest, studyBlocks, new Date(now.getTime()+5*60_000).toISOString())
     : null;
   let message: string | null = null;
   if (result?.kind === 'task') message = `${result.task.title} · about ${result.task.duration_min} min`;
@@ -51,7 +52,7 @@ export default function FreeTimeCard({ tasks, now, restPreference = 0, dayPlanne
           accessibilityState={{selected:extraRest}} onPress={() => setExtraRest(!extraRest)} style={styles.clear}>
           <Text style={styles.optionText}>{extraRest ? 'Remove the extra rest from this preview' : 'Keep the next 25 min free'}</Text>
         </Pressable>}
-        <AgendaDayPreview plan={dayPlan} timeZone={dayPlanner.timeZone} />
+        <AgendaDayPreview plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} />
       </>}
       {!!message && (
         <View style={styles.result} accessibilityLiveRegion="polite">

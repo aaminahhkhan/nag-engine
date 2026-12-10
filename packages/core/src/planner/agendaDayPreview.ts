@@ -1,5 +1,5 @@
 import type { HomeTaskItem } from '../home/taskOrdering';
-import { proposeLifeDay, type LifeItem } from './lifeDay';
+import { proposeLifeDay, type LifeItem, type LifeSlot } from './lifeDay';
 
 import type { NamedStudyBlock } from './taskMove';
 
@@ -20,7 +20,7 @@ function dayBoundary(now: Date, timeZone: string): number {
 /** A read-only proposal. Agenda times and explicit study blocks are never moved. */
 export function previewAgendaDay(
   tasks: readonly HomeTaskItem[], now: Date, timeZone: string, restMinutes = 0,
-  studyBlocks: readonly NamedStudyBlock[] = [],
+  studyBlocks: readonly NamedStudyBlock[] = [], notBefore?: string,
 ) {
   const start = now.getTime();
   // Round up so a suggestion never starts in an already elapsed minute.
@@ -62,7 +62,7 @@ export function previewAgendaDay(
 
   const iso = (ms: number) => new Date(ms).toISOString();
   const plan = proposeLifeDay(items, iso(start), iso(end), 10, {
-    fitNotBefore: iso(rounded + rest * MINUTE),
+    fitNotBefore: iso(Math.max(rounded + rest * MINUTE, notBefore ? Math.ceil(Date.parse(notBefore) / MINUTE) * MINUTE : rounded)),
     fitNotAfter: iso(limit),
   });
   const titles = new Map(items.map(item => [item.id, item.title]));
@@ -75,4 +75,61 @@ export function previewAgendaDay(
     needsDetails: unknown,
     restMinutes: rest,
   };
+}
+
+
+// A suggestion is local, read-only data. Only eligible one-off Agenda tasks
+// can enter the existing task save flow; routines and fixed events stay put.
+export type AgendaSuggestion = {
+  task: HomeTaskItem; startAt: string; endAt: string; day: string; time: string; timeZone: string;
+};
+
+function localMinute(at: number, zone: string) {
+  const f = new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hourCycle:'h23',
+  });
+  const parts = Object.fromEntries(f.formatToParts(at).map(p=>[p.type,p.value]));
+  const day = parts.year+'-'+parts.month+'-'+parts.day;
+  const time = parts.hour+':'+parts.minute;
+  return { day, time, offset:Date.parse(day+'T'+time+':00Z')-at };
+}
+
+export function reviewAgendaSlot(
+  slot: LifeSlot, tasks: readonly HomeTaskItem[], timeZone: string,
+): AgendaSuggestion | null {
+  const task=tasks.find(task=>task.id===slot.id);
+  if (!task || slot.fixed || task.kind!=='one_off' || task.status!=='pending' ||
+      task.schedule_time || task.scheduled_at || !Number.isInteger(task.duration_min) ||
+      task.duration_min!<=0) return null;
+  const at=Date.parse(slot.startAt), until=Date.parse(slot.endAt);
+  if (!Number.isFinite(at) || at%MINUTE!==0 || until-at!==task.duration_min!*MINUTE) return null;
+  const local=localMinute(at,timeZone);
+  if (local.day!==task.occurrence_date || localMinute(until,timeZone).day!==local.day) return null;
+  // Exact reviewed instant must round-trip through the existing wall-clock RPC.
+  // Around a clock change, leave an ambiguous wall time for explicit manual scheduling.
+  const margin=3*60*MINUTE;
+  if (localMinute(at-margin,timeZone).offset!==localMinute(at+margin,timeZone).offset) return null;
+  return {task:{...task},startAt:slot.startAt,endAt:slot.endAt,day:local.day,time:local.time,timeZone};
+}
+
+export function checkAgendaSuggestion(
+  suggestion: AgendaSuggestion, tasks: readonly HomeTaskItem[], now: Date, timeZone: string,
+  studyBlocks: readonly NamedStudyBlock[] = [],
+): string | null {
+  if (timeZone!==suggestion.timeZone || Date.parse(suggestion.startAt)<=now.getTime())
+    return 'That suggested time has passed or the time zone changed. Close this review and reopen the plan.';
+  const original=suggestion.task;
+  const task=tasks.find(task=>task.id===original.id);
+  if (!task || task.task_id!==original.task_id || task.title!==original.title ||
+      task.duration_min!==original.duration_min || task.occurrence_date!==original.occurrence_date ||
+      task.status!=='pending' || task.kind!=='one_off' || task.schedule_time || task.scheduled_at)
+    return 'This task changed. Close this review and reopen the plan.';
+  // Ignore unscheduled alternatives on this one-item save. Reuse the same
+  // rest-of-day bounds and unknown-duration rules with the exact chosen start.
+  const fixed = tasks.filter(other=>other.id!==task.id && (other.scheduled_at || other.schedule_time));
+  const current=previewAgendaDay([task,...fixed],now,timeZone,0,studyBlocks,suggestion.startAt);
+  if (!current.slots.some(slot=>slot.id===task.id && slot.startAt===suggestion.startAt && slot.endAt===suggestion.endAt))
+    return 'That suggestion no longer fits around your plans. Close this review and pick another slot.';
+  return null;
 }
