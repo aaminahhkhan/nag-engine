@@ -3,12 +3,13 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { studyReminderDate, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
 import { requestNotificationPermissions } from '../lib/notifications';
 import { theme } from '../theme/theme';
+import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export function StudyAction({label, onPress, disabled = false}: {
-  label: string; onPress: () => void; disabled?: boolean;
+export function StudyAction({label, onPress, disabled = false, blueHourReview = false}: {
+  label: string; onPress: () => void; disabled?: boolean; blueHourReview?: boolean;
 }) {
   return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
-    style={[styles.action, disabled && styles.disabled]}><Text style={styles.link}>{label}</Text></Pressable>;
+    style={[styles.action, blueHourReview && review.lightLink, disabled && styles.disabled]}><Text style={[styles.link, blueHourReview && review.actionText]}>{label}</Text></Pressable>;
 }
 
 export default function StudySessionForm({session, today, deadline, saving, onSave, onCancel}: {

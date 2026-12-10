@@ -70,6 +70,7 @@ jobs:
           server_pid=$!
           trap 'kill $server_pid' EXIT
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaAppearanceBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dayCheckInBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingBrowserSmoke.cjs
       - name: Upload room QA screenshots

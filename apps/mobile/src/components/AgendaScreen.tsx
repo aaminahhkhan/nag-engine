@@ -10,12 +10,14 @@ import {
 import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
+import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import XCompanion from './XCompanion';
 import FreeTimeCard from './FreeTimeCard';
 import AgendaStudySection from './AgendaStudySection';
 import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
+  blueHourReview?: boolean;
   todayDate: string;
   timeZone: string;
   restPreference:number;
@@ -50,6 +52,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 }
 
 export default function AgendaScreen({
+  blueHourReview = false,
   todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences,
   projects,
   onOpenCards,
@@ -75,29 +78,32 @@ export default function AgendaScreen({
   const [moveNotice,setMoveNotice] = useState('');
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
 
+  const completedCount = sortedTasks.filter(task => task.status === 'done').length;
+  const displayDate = blueHourReview ? new Intl.DateTimeFormat(undefined, {weekday:'short',day:'numeric',month:'long',timeZone}).format(now) : todayDate;
+
   return (
-    <View style={styles.root}>
+    <View testID={blueHourReview ? "agenda-blue-hour-review" : undefined} style={[styles.root, blueHourReview && review.root]}>
       {/* Header */}
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={onBackHome} style={styles.backBtn}>
-          <Text style={styles.backText}>← Home</Text>
+      <View style={[styles.header, blueHourReview && review.header]}>
+        <Pressable accessibilityRole="button" onPress={onBackHome} style={[styles.backBtn, blueHourReview && review.navButton]}>
+          <Text style={[styles.backText, blueHourReview && review.navText]}>← Home</Text>
         </Pressable>
         <View style={styles.headerCenter}>
-          <Text style={styles.title}>Agenda</Text>
-          <Text style={styles.subtitle}>{todayDate}</Text>
+          <Text accessibilityRole="header" style={[styles.title, blueHourReview && review.title]}>Agenda</Text>
+          <Text style={[styles.subtitle, blueHourReview && review.date]}>{displayDate}</Text>
         </View>
-        <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.refreshBtn}>
-          <Text style={styles.refreshText}>Refresh</Text>
+        <Pressable accessibilityRole="button" onPress={onRefresh} style={[styles.refreshBtn, blueHourReview && review.navButton]}>
+          <Text style={[styles.refreshText, blueHourReview && review.navText]}>Refresh</Text>
         </Pressable>
       </View>
 
       {/* Compact Stats Bar */}
-      <View style={styles.statsStrip}>
-        <Text style={styles.statText}>Lv.{userState?.level ?? 1}</Text>
+      <View style={[styles.statsStrip, blueHourReview && review.vitals]}>
+        <Text style={[styles.statText, blueHourReview && review.vitalText]}>Lv.{userState?.level ?? 1}</Text>
         <Text style={styles.statDivider}>·</Text>
-        <Text style={styles.statText}>{userState?.xp_total ?? 0} XP</Text>
+        <Text style={[styles.statText, blueHourReview && review.vitalText]}>{userState?.xp_total ?? 0} XP</Text>
         <Text style={styles.statDivider}>·</Text>
-        <Text style={styles.statText}>{userState?.coins ?? 0} Coins</Text>
+        <Text style={[styles.statText, blueHourReview && review.vitalText]}>{userState?.coins ?? 0} Coins</Text>
       </View>
 
       {/* Visible Error Banner */}
@@ -114,34 +120,38 @@ export default function AgendaScreen({
 
       {/* Full Task List */}
       <View style={styles.listContainer}>
-        <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          {!loading && <FreeTimeCard tasks={sortedTasks} now={now} restPreference={restPreference}
+        <ScrollView contentContainerStyle={[styles.listContent, blueHourReview && review.stream]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {!loading && <FreeTimeCard blueHourReview={blueHourReview} tasks={sortedTasks} now={now} restPreference={restPreference}
             dayPlanner={projects.ready ? { timeZone, cards: projects.cards } : undefined}
             onReviewSuggestion={suggestion=>{
               setMoveNotice('');
               onReviewSuggestion(suggestion,notice=>{if(notice)setMoveNotice(notice);});
             }} />}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={styles.metaText}>{moveNotice}</Text>}
-          {!loading && upcomingOccurrences.length>0 && <View style={styles.taskCard} accessible={false}>
+          {!loading && upcomingOccurrences.length>0 && <View style={[styles.taskCard, blueHourReview && review.panel]} accessible={false}>
             <View style={styles.taskInfo}>
-              <Text accessibilityRole="header" style={styles.taskTitle}>Coming up</Text>
+              <Text accessibilityRole="header" style={[styles.taskTitle, blueHourReview && review.heading]}>Coming up</Text>
               {[...upcomingOccurrences].sort((a,b)=>a.occurrence_date.localeCompare(b.occurrence_date)
                 || (a.scheduled_at ?? 'Z').localeCompare(b.scheduled_at ?? 'Z')).map(task=>(
                 <View key={task.id} style={styles.metaRow}>
                   <View style={styles.taskInfo}>
-                    <Text style={styles.taskTitle}>{task.title}</Text>
-                    <Text style={styles.metaText}>{formatProjectDate(task.occurrence_date)} · {formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
+                    <Text style={[styles.taskTitle, blueHourReview && review.ink]}>{task.title}</Text>
+                    <Text style={[styles.metaText, blueHourReview && review.body]}>{formatProjectDate(task.occurrence_date)} · {formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
                   </View>
                   <Pressable accessibilityLabel={`Move upcoming ${task.title}`} accessibilityRole="button"
                     disabled={busy||isTaskLocked(task.task_id)} style={styles.editBtn}
                     onPress={()=>{setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}>
-                    <Text style={styles.editText}>Move</Text>
+                    <Text style={[styles.editText, blueHourReview && review.actionText]}>Move</Text>
                   </Pressable>
                 </View>
               ))}
             </View>
           </View>}
-          <AgendaStudySection projects={projects} today={todayDate} onOpenCards={onOpenCards} />
+          <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={onOpenCards} />
+          {blueHourReview && !loading && <View style={review.taskHeader}>
+            <Text accessibilityRole="header" style={review.streamHeading}>Today’s tasks</Text>
+            <Text accessibilityLiveRegion="polite" style={review.streamMeta}>{completedCount} of {sortedTasks.length} done</Text>
+          </View>}
           {loading ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />
             <Text style={styles.stateText}>Loading today’s tasks…</Text>
@@ -161,13 +171,33 @@ export default function AgendaScreen({
                 Boolean(task.scheduled_at) &&
                 new Date(task.scheduled_at!).getTime() <= now.getTime();
 
+              const actions = <>
+                  <Pressable accessibilityLabel={`Edit ${task.title}`} accessibilityRole="button" disabled={busy}
+                    onPress={() => onEditTask(task)} style={[styles.editBtn, blueHourReview && review.lightButton]}>
+                    <Text style={[styles.editText, blueHourReview && review.actionText]}>Edit</Text>
+                  </Pressable>
+                  {task.kind==='one_off' && task.status==='pending' && <Pressable
+                    accessibilityLabel={`Move ${task.title}`} accessibilityRole="button" disabled={busy||locked}
+                    onPress={()=>{setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}
+                    style={[styles.editBtn, blueHourReview && review.lightButton]}>
+                    <Text style={[styles.editText, blueHourReview && review.actionText]}>Move</Text>
+                  </Pressable>}
+                  <Pressable accessibilityLabel={`Delete ${task.title}`} accessibilityRole="button" disabled={busy}
+                    onPress={() => onDeleteTask(task.task_id)} style={({ pressed }) => [
+                      styles.deleteBtn, blueHourReview && review.destructive, pressed && styles.pressed]}>
+                    <Text style={[styles.deleteText, blueHourReview && review.destructiveText]}>Delete</Text>
+                  </Pressable>
+                </>;
               return (
                 <View
                   key={task.id}
                   style={[
                     styles.taskCard,
+                    blueHourReview && review.taskCard,
                     isDone && styles.taskCardDone,
                     locked && styles.taskCardLocked,
+                    blueHourReview && isDone && review.completed,
+                    blueHourReview && locked && review.locked,
                   ]}
                 >
                   <Pressable
@@ -175,21 +205,21 @@ export default function AgendaScreen({
                     accessibilityState={{ checked: isDone, disabled: busy || task.status === 'skipped' }}
                     disabled={busy || task.status === 'skipped'}
                     onPress={() => onToggleTask(task)}
-                    style={styles.taskMainPress}
+                    style={[styles.taskMainPress, blueHourReview && review.taskHit]}
                   >
-                    <View style={[styles.checkCircle, isDone && styles.checkCircleDone]}>
-                      {isDone && <Text style={styles.checkMark}>✓</Text>}
+                    <View style={[styles.checkCircle, isDone && styles.checkCircleDone, blueHourReview && review.check, blueHourReview && isDone && review.checked]}>
+                      {isDone && <Text style={[styles.checkMark, blueHourReview && review.checkMark]}>✓</Text>}
                     </View>
                     <View style={styles.taskInfo}>
-                      <Text style={[styles.taskTitle, isDone && styles.taskTitleDone]}>
+                      <Text style={[styles.taskTitle, isDone && styles.taskTitleDone, blueHourReview && review.ink, blueHourReview && isDone && review.completeTitle]}>
                         {task.title}
                       </Text>
                       <View style={styles.metaRow}>
-                        {isOverdue && <Text style={styles.urgentTag}>Due</Text>}
-                        {task.important && <Text style={styles.urgentTag}>Urgent</Text>}
-                        {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}
-                        <Text style={styles.metaText}>Effort {task.effort}</Text>
-                        {!!task.duration_min && <Text style={styles.metaText}>{task.duration_min} min</Text>}
+                        {isOverdue && <Text style={[styles.urgentTag, blueHourReview && review.urgent]}>Due</Text>}
+                        {task.important && <Text style={[styles.urgentTag, blueHourReview && review.urgent]}>Urgent</Text>}
+                        {!!timeLabel && <Text style={[styles.metaText, blueHourReview && review.body]}>{timeLabel}</Text>}
+                        <Text style={[styles.metaText, blueHourReview && review.body]}>Effort {task.effort}</Text>
+                        {!!task.duration_min && <Text style={[styles.metaText, blueHourReview && review.body]}>{task.duration_min} min</Text>}
                         {locked && (
                           <Text style={styles.lockedTag}>
                             Locked · {Math.floor(Math.ceil(getTaskLockRemainingMs(task.task_id) / 1000) / 60)}:
@@ -197,7 +227,7 @@ export default function AgendaScreen({
                           </Text>
                         )}
                         {isDone && (
-                          <Text style={styles.rewardText}>
+                          <Text style={[styles.rewardText, blueHourReview && review.reward]}>
                             +{task.xp_awarded} XP · +{task.coins_awarded}c
                           </Text>
                         )}
@@ -205,29 +235,7 @@ export default function AgendaScreen({
                     </View>
                   </Pressable>
 
-                  <Pressable
-                    accessibilityLabel={`Edit ${task.title}`}
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() => onEditTask(task)}
-                    style={styles.editBtn}
-                  >
-                    <Text style={styles.editText}>Edit</Text>
-                  </Pressable>
-                  {task.kind==='one_off' && task.status==='pending' && <Pressable
-                    accessibilityLabel={`Move ${task.title}`} accessibilityRole="button" disabled={busy||locked}
-                    onPress={()=>{setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}} style={styles.editBtn}>
-                    <Text style={styles.editText}>Move</Text>
-                  </Pressable>}
-                  <Pressable
-                    accessibilityLabel={`Delete ${task.title}`}
-                    accessibilityRole="button"
-                    disabled={busy}
-                    onPress={() => onDeleteTask(task.task_id)}
-                    style={({ pressed }) => [styles.deleteBtn, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.deleteText}>Delete</Text>
-                  </Pressable>
+                  {blueHourReview ? <View style={review.taskActions}>{actions}</View> : actions}
                 </View>
               );
             })}
@@ -236,14 +244,14 @@ export default function AgendaScreen({
       </View>
 
       {/* Dock the portrait outside the scroll region to keep study rows readable. */}
-      <View style={styles.bottomBar}>
+      <View style={[styles.bottomBar, blueHourReview && review.bottom]}>
         <XCompanion
           placement="footer"
           bubbles={bubbles}
           onPoke={onPokeX}
           onDismissBubbles={onDismissBubbles}
         />
-        <Text style={styles.countText}>
+        <Text style={[styles.countText, blueHourReview && review.dockText]}>
           {sortedTasks.length} {sortedTasks.length === 1 ? 'task' : 'tasks'} today
         </Text>
         <Pressable
@@ -253,11 +261,12 @@ export default function AgendaScreen({
           onPress={onOpenAddTask}
           style={({ pressed }) => [
             styles.addButton,
+            blueHourReview && review.add,
             busy && styles.disabled,
             pressed && styles.pressed,
           ]}
         >
-          <Text style={styles.addButtonText}>+ Add task</Text>
+          <Text style={[styles.addButtonText, blueHourReview && review.addText]}>+ Add task</Text>
         </Pressable>
       </View>
     </View>

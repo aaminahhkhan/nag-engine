@@ -684,6 +684,7 @@ export default function App(){
   if (!preview) return <AuthenticatedApp/>;
   const fixture = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fixture') : null;
   if (fixture === 'agenda') return <AgendaPreviewHarness/>;
+  if (fixture === 'agenda-ui-review') return <AgendaPreviewHarness blueHourReview/>;
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
   return <RoomPreviewHarness/>;

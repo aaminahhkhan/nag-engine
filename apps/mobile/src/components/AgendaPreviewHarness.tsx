@@ -1,8 +1,11 @@
-import {useState} from 'react';
-import {activeStudyBlocks,checkAgendaSuggestion,type AgendaSuggestion,type HomeTaskItem,type ProjectCard} from '@foundation/core';
+import {useRef,useState} from 'react';
+import {activeStudyBlocks,checkAgendaSuggestion,updateStudySession,type AgendaSuggestion,type HomeTaskItem,type ProjectCard} from '@foundation/core';
 import AgendaScreen from './AgendaScreen';
 import TaskMoveForm from './TaskMoveForm';
 import PhoneFrame from './PhoneFrame';
+import AddTaskModal from './AddTaskModal';
+import ProjectCardsScreen from './ProjectCardsScreen';
+import type {CreateTaskInput} from '../lib/useLifeQuestData';
 import {useProjectCards} from '../lib/useProjectCards';
 
 const today='2026-12-10';
@@ -26,22 +29,60 @@ const cards:ProjectCard[]=[{
 }];
 const noop=()=>{};
 /** Exact Agenda screen, using fictional data only. Selected by the offline build guard in App. */
-export default function AgendaPreviewHarness() {
+export default function AgendaPreviewHarness({blueHourReview = false}: {blueHourReview?: boolean} = {}) {
   const projects=useProjectCards('offline-agenda-fixture');
   const [rows,setRows]=useState(tasks);
+  const [fixtureCards,setFixtureCards]=useState(cards);
+  const [view,setView]=useState<'agenda'|'cards'>('agenda');
+  const [editor,setEditor]=useState<{task?: HomeTaskItem}|null>(null);
+  const [move,setMove]=useState<{task:HomeTaskItem;reply:(notice:string|null)=>void}|null>(null);
+  const counter=useRef(0);
+  const sampleProjects:typeof projects={...projects,ready:true,cards:fixtureCards,
+    write:async change=>{setFixtureCards(change);return true;},
+    changeStudy:async(ref,change,day)=>{setFixtureCards(previous=>updateStudySession(previous,ref,change,day));return true;},
+  };
+  const saveRow=(input:CreateTaskInput)=> {
+    const selected=editor?.task;
+    const id=selected?.id ?? 'fixture-added-'+(++counter.current);
+    const scheduled=input.scheduleTime || undefined;
+    const edited={...task(id,input.title,input.durationMinutes??null,scheduled),
+      kind:input.kind,effort:input.effort,important:input.important,status:selected?.status??'pending' as const};
+    setRows(current=>selected?current.map(row=>row.id===id?edited:row):[...current,edited]);
+    setEditor(null);
+    return true;
+  };
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
-  return <PhoneFrame><AgendaScreen timeZone="Asia/Karachi" restPreference={0}
-    projects={{...projects,ready:true,cards}} todayDate={today} now={now} occurrences={rows} upcomingOccurrences={[]}
+  return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today}
+      onHome={()=>setView('agenda')} onAgenda={()=>setView('agenda')} /> :
+    <AgendaScreen blueHourReview={blueHourReview} timeZone="Asia/Karachi" restPreference={0}
+    projects={blueHourReview?sampleProjects:{...projects,ready:true,cards}} todayDate={today} now={now} occurrences={rows} upcomingOccurrences={[]}
     userState={null} loading={false} busy={false} error={null} bubbles={[]}
-    onOpenCards={noop} onPreviewMove={noop} onReviewSuggestion={(slot,reply)=>setDraft({slot,reply})} isTaskLocked={()=>false} getTaskLockRemainingMs={()=>0}
-    onClearError={noop} onRefresh={noop} onBackHome={noop} onToggleTask={noop} onDeleteTask={noop}
-    onEditTask={noop} onOpenAddTask={noop} onPokeX={noop} onDismissBubbles={noop}/>
-    {draft && <TaskMoveForm key={draft.slot.task.id} task={draft.slot.task} today={today} timezone="Asia/Karachi"
+    onOpenCards={blueHourReview?()=>setView('cards'):noop} onPreviewMove={blueHourReview?(task,reply)=>setMove({task,reply}):noop} onReviewSuggestion={(slot,reply)=>setDraft({slot,reply})} isTaskLocked={()=>false} getTaskLockRemainingMs={()=>0}
+    onClearError={noop} onRefresh={noop} onBackHome={noop}
+    onToggleTask={blueHourReview?task=>setRows(current=>current.map(row=>row.id===task.id
+      ? {...row,status:row.status==='done'?'pending':'done'}:row)):noop}
+    onDeleteTask={blueHourReview?id=>setRows(current=>current.filter(row=>row.task_id!==id)):noop}
+    onEditTask={blueHourReview?task=>setEditor({task}):noop} onOpenAddTask={blueHourReview?()=>setEditor({}):noop}
+    onPokeX={noop} onDismissBubbles={noop}/>}
+    {editor && <AddTaskModal key={editor.task?.id??'create'} visible task={editor.task} error={null} busy={false}
+      onClose={()=>setEditor(null)} onSubmit={async input=>saveRow(input)}/>}
+    {move && <TaskMoveForm blueHourReview={blueHourReview} key={move.task.id} task={move.task} today={today} timezone="Asia/Karachi" busy={false}
+      onClose={()=>setMove(null)}
+      onSave={async (day,time)=>{
+        const at=new Date(day+'T'+time+':00+05:00');
+        if(!Number.isFinite(at.getTime())) return 'Choose a valid time.';
+        setRows(previous=>previous.map(row=>row.id===move.task.id
+          ? {...row,schedule_time:time,scheduled_at:at.toISOString(),occurrence_date:day}:row));
+        move.reply('Sample task moved.');
+        setMove(null);
+        return null;
+      }}/>}
+    {draft && <TaskMoveForm blueHourReview={blueHourReview} key={draft.slot.task.id} task={draft.slot.task} today={today} timezone="Asia/Karachi"
       reviewOnly initialDay={draft.slot.day} initialTime={draft.slot.time} busy={false}
       onClose={()=>setDraft(null)}
       onSave={async (_,time)=>{
         // Simulate the existing account-scoped storage update offline. No server calls.
-        const error=checkAgendaSuggestion(draft.slot,rows,now,'Asia/Karachi',activeStudyBlocks(cards,now));
+        const error=checkAgendaSuggestion(draft.slot,rows,now,'Asia/Karachi',activeStudyBlocks(blueHourReview?fixtureCards:cards,now));
         if(error) return error;
         setRows(prev=>prev.map(row=>row.id===draft.slot.task.id
           ? {...row,schedule_time:time,scheduled_at:draft.slot.startAt}:row));
