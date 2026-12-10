@@ -1,7 +1,9 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +12,7 @@ import {
 } from 'react-native';
 import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
+import { useReducedMotion } from '../lib/useReducedMotion';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import XCompanion from './XCompanion';
@@ -87,6 +90,20 @@ export default function AgendaScreen({
   const completedCount = sortedTasks.filter(task => task.status === 'done').length;
   const pendingCount = sortedTasks.filter(task => task.status === 'pending').length;
   const trackCount = completedCount + pendingCount;
+  const fraction = trackCount ? completedCount / trackCount : 0;
+  const progress = useRef(new Animated.Value(fraction)).current;
+  const reduceMotion = useReducedMotion();
+  useEffect(() => {
+    if (reduceMotion || !blueHourReview) {
+      progress.setValue(fraction);
+      return;
+    }
+    const animation = Animated.timing(progress, {
+      toValue: fraction, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [blueHourReview, fraction, progress, reduceMotion]);
   const showToday = !blueHourReview || section === 'Today';
   const showUpcoming = !blueHourReview || section === 'Coming up';
   const showStudy = !blueHourReview || section === 'Study';
@@ -155,7 +172,7 @@ export default function AgendaScreen({
             </View>
             {trackCount > 0 && <View accessibilityRole="progressbar" accessibilityLabel="Today’s task progress"
               accessibilityValue={{min:0,max:trackCount,now:completedCount}} style={review.progressTrack}>
-              <View style={[review.progressFill,{width:`${100*completedCount/trackCount}%`}]}/>
+              <Animated.View style={[review.progressFill,{width:progress.interpolate({inputRange:[0,1],outputRange:['0%','100%']})}]}/>
             </View>}
             <Pressable accessibilityRole="button" accessibilityState={{expanded:plannerOpen}}
               onPress={()=>setPlannerOpen(open=>!open)} style={review.plannerToggle}>

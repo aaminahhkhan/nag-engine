@@ -12,7 +12,10 @@
       "still here.",
       "what do you want.",
       "i see you.",
-      "is there a reason for that."
+      "is there a reason for that.",
+      "Hi. That was a very loud hello.",
+      "I’m awake. What’s up?",
+      "Okay, you have my attention. Now what?"
     ],
     "A1_taps_3_5": [
       "again?",
@@ -21,7 +24,10 @@
       "stop that.",
       "is this fun for you.",
       "i can do this all day. you can’t.",
-      "you have tasks."
+      "you have tasks.",
+      "Still me. No upgrades since the last tap.",
+      "Okay, okay. What is it?",
+      "You can say hi, you know."
     ],
     "A1_taps_6_9": [
       "stop poking me.",
@@ -30,14 +36,20 @@
       "are you done.",
       "this is not a game.",
       "last warning.",
-      "{title}. enough."
+      "{title}. enough.",
+      "I heard you the first several times.",
+      "Hey. Can I finish this page?",
+      "I’m going to need my elbow back."
     ],
     "A1_taps_10_up": [
       "STOP.",
       "ENOUGH.",
       "I SAID STOP POKING ME.",
       "GET BACK TO YOUR TASKS.",
-      "UNBELIEVABLE."
+      "UNBELIEVABLE.",
+      "Enough. I need a bit of space.",
+      "Okay, stop. Give me a minute.",
+      "Take your hand off the poke button. Please."
     ],
     "D1_tier_1": [
       "make up your mind.",
@@ -60,11 +72,17 @@
     ],
     "B1_beat_1": [
       "Time to start {task}.",
-      "Ready to start {task}?"
+      "Ready to start {task}?",
+      "There’s your cue. Time for {task}.",
+      "Okay, {task}. Start with the part you can do.",
+      "Your spot for {task} is open. Go on."
     ],
     "B1_beat_2": [
       "Still working on {task}, or is it done?",
-      "Need more time for {task}?"
+      "Need more time for {task}?",
+      "How’s {task} going? Done, stuck, or still at it?",
+      "Checking in on {task}. Want more time?",
+      "Time check. Where’d you get to with {task}?"
     ],
     "B1_beat_3": [
       "if you’re done with {task}, mark it.",
@@ -81,7 +99,10 @@
       "you keep saying later.",
       "{task} is still waiting. again.",
       "{n} tasks. all untouched.",
-      "do {task}. now."
+      "do {task}. now.",
+      "Want to pick one of those tasks and start there?",
+      "{n} still open. Just pick the next one.",
+      "The list can wait its turn. What’s first?"
     ],
     "B3": [
       "{n} tasks. not done. i counted.",
@@ -107,7 +128,10 @@
       "{n} tasks. ambitious."
     ],
     "C4": [
-      "adding. deleting. adding. decide."
+      "adding. deleting. adding. decide.",
+      "You got it done. Good. Take a breath.",
+      "Look at that. You actually made it off the list.",
+      "Nice. I’ll leave you to enjoy that for a second."
     ],
     "C5": [
       "no plan for today? that’s new.",
@@ -278,7 +302,9 @@
       "i’m tired, {title}.",
       "yes. i’m here. unfortunately.",
       "this again.",
-      "do you ever get bored of this."
+      "do you ever get bored of this.",
+      "I’m here. Just need it quiet for a bit.",
+      "Can we leave it there for now?"
     ],
     "fatigue_tired_toggle": [
       "not again.",
@@ -296,7 +322,9 @@
       "i’m done.",
       "stop.",
       "i have no energy for you.",
-      "every. single. day."
+      "every. single. day.",
+      "Not up for this right now.",
+      "I’d rather sit quietly for a bit."
     ],
     "fatigue_exhausted_toggle": [
       "no.",
@@ -329,13 +357,83 @@
       "...you’ve been quiet. don’t ruin it.",
       "hm. better.",
       "{n} days without games. noted."
+    ],
+    "B1_beat_1_gentle": [
+      "Your time for {task} is here. Start small if you like.",
+      "Ready for {task}? One little step is enough to begin.",
+      "Hey. You set aside this time for {task}."
+    ],
+    "B1_beat_1_direct": [
+      "It’s time for {task}. Start now.",
+      "Start {task}. Just the first step.",
+      "{task} is on the schedule now. Open it up."
+    ],
+    "B1_beat_2_gentle": [
+      "How’s {task} going? It’s okay if you need more time.",
+      "Quick check on {task}. Finished, or still working?",
+      "Still with {task}? Take a moment to check in."
+    ],
+    "B1_beat_2_direct": [
+      "Check {task}. Mark it done if it’s finished.",
+      "Status check on {task}. Done or still working?",
+      "Look at {task} now. Finish it or give it more time."
+    ],
+    "B2_gentle": [
+      "The list is still here. Is there one task you feel up to?",
+      "{n} still open. Pick one when you’re ready."
+    ],
+    "B2_direct": [
+      "{n} tasks are open. Pick one to start.",
+      "Choose the next task and open it now."
+    ],
+    "C4_gentle": [
+      "You got that done. Let yourself enjoy it.",
+      "Nice work. Want a minute before the next thing?"
+    ],
+    "C4_direct": [
+      "That’s done. Good work.",
+      "Finished. Take a break or pick the next thing."
+    ],
+    "A1_taps_1_2_gentle": [
+      "Hey. Need me for something?",
+      "Mm? Hi. I’m listening.",
+      "There you are. What’s up?"
+    ],
+    "A1_taps_1_2_direct": [
+      "I’m here. What do you need?",
+      "You have my attention. Go ahead.",
+      "Yes? Say it."
+    ],
+    "A1_taps_3_5_gentle": [
+      "Hey, I’m listening. You can stop tapping.",
+      "I got the message. What’s up?"
+    ],
+    "A1_taps_3_5_direct": [
+      "Quit tapping and tell me what you need.",
+      "I heard you. Use words now."
+    ],
+    "A1_taps_6_9_gentle": [
+      "I need a little room, okay?",
+      "Could you give me a minute?"
+    ],
+    "A1_taps_6_9_direct": [
+      "Stop tapping. Give me some space.",
+      "That’s enough. Let me read."
+    ],
+    "A1_taps_10_up_gentle": [
+      "Please stop now. I need a break.",
+      "Let’s leave it here for a minute."
+    ],
+    "A1_taps_10_up_direct": [
+      "Stop. I need space.",
+      "I’m done with the poking. Give me a minute."
     ]
   },
   "metadata": {
     "tier": "sus",
     "parsedAt": "2026-11-23T05:12:36.686Z",
     "sourceFile": "docs/x-line-bank.md",
-    "poolCount": 58,
-    "totalLines": 221
+    "poolCount": 75,
+    "totalLines": 278
   }
 }

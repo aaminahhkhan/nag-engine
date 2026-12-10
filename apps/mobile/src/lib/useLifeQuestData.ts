@@ -145,6 +145,7 @@ function toEngineState(profile: ProfileData | null, userState: UserStateData | n
     last_active_date: userState?.last_active_date ?? null,
     gender: profile?.gender ?? 'unset',
     intensity: profile?.intensity ?? 2,
+    timezone: profile?.timezone,
     quiet_hours: quietHours,
     nags_enabled: profile?.nags_enabled ?? true,
   };
@@ -1168,7 +1169,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       setError(null);
       try {
         const existingPrayerLocation = latestRef.current.profile?.prayer_location ?? {};
-        const { error: updateErr } = await supabase
+        const { data: updated, error: updateErr } = await supabase
           .from('profiles')
           .update({
             display_name: input.displayName || null,
@@ -1184,10 +1185,17 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             quiet_hours_start: input.quietHoursStart ? `${input.quietHoursStart}:00` : null,
             quiet_hours_end: input.quietHoursEnd ? `${input.quietHoursEnd}:00` : null,
           })
-          .eq('user_id', session.user.id);
+          .eq('user_id', session.user.id)
+          .select('user_id')
+          .single();
 
         if (updateErr) {
           setError(updateErr.message);
+          return false;
+        }
+
+        if (updated?.user_id !== session.user.id) {
+          setError('Settings couldn’t be saved. Try again.');
           return false;
         }
 

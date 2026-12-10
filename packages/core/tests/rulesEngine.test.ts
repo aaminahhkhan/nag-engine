@@ -24,6 +24,17 @@ describe('RulesEngine', () => {
     });
   };
 
+  it('uses the saved intensity for a poke without changing the reaction rule', () => {
+    const now = new Date('2026-11-23T10:00:01Z');
+    const events: Event[] = [{ type: 'x_poked', occurred_at: '2026-11-23T10:00:00Z' }];
+    const results = [1, 2, 3].map(intensity => createEngine().evaluate({
+      events, now, state: { ...baseState, intensity },
+    }));
+    expect(results.map(result => result?.rule_id)).toEqual(Array(3).fill('A1_poke_flat'));
+    const lines = results.map(result => result?.beats[0]?.text);
+    expect(lines).toEqual(['Hey. Need me for something?', 'what.', 'I’m here. What do you need?']);
+  });
+
   describe('Tiers & Helpers', () => {
     it('calculates trust tier correctly from trust values', () => {
       expect(getTrustTier(0)).toBe('sus');

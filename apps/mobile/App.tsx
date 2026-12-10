@@ -1,7 +1,9 @@
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   AppState,
   type AppStateStatus,
   KeyboardAvoidingView,
@@ -18,6 +20,7 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
+import { useReducedMotion } from './src/lib/useReducedMotion';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
@@ -94,6 +97,26 @@ function SignedInShell({
 
   const data = useLifeQuestData(session, route);
   const appLocked = data.cooldownRemainingMs > 0;
+  const reduceMotion = useReducedMotion();
+  const routeMotion = useRef(new Animated.Value(1)).current;
+  const previousRoute = useRef(route);
+  useLayoutEffect(() => {
+    const changed = previousRoute.current !== route;
+    previousRoute.current = route;
+    if (!changed || reduceMotion || appLocked || route === 'room' || route === 'dev') {
+      routeMotion.setValue(1);
+      return;
+    }
+    routeMotion.setValue(0);
+    const animation = Animated.timing(routeMotion, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [appLocked, reduceMotion, route, routeMotion]);
   const savedProjects = useProjectCards(session.user.id);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
@@ -191,6 +214,10 @@ function SignedInShell({
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
+      <Animated.View testID="blue-hour-route-content" style={[styles.routeContent, {
+        opacity: routeMotion.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }),
+        transform: [{ translateY: routeMotion.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }],
+      }]}>
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
         <XChatScreen tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
@@ -224,7 +251,7 @@ function SignedInShell({
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
       ) : route === 'help' ? (
-        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => setSettingsOpen(true)} />
+        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route === 'cards' ? (
         <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
       ) : route === 'agenda' ? (
@@ -310,12 +337,14 @@ function SignedInShell({
           onOpenAchievements={() => setRoute('achievements')}
           onOpenPromises={() => setRoute('promises')}
           onOpenAddTask={() => setAddModalOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => { data.clearError(); setSettingsOpen(true); }}
           onOpenDev={() => setRoute('dev')}
           onPokeX={() => void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
         />
       )}
+
+      </Animated.View>
 
       {!appLocked && moving && <TaskMoveForm blueHourReview={route === 'agenda'} key={moving.draft.task.id} task={moving.draft.task}
         today={data.todayDate} timezone={data.timezone} busy={data.busy}
@@ -356,8 +385,8 @@ function SignedInShell({
         onSubmit={data.completeOnboarding}
       />}
 
-      <ProfileSettingsModal
-        visible={!appLocked && settingsOpen}
+      {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
+        reduceMotion={reduceMotion}
         profile={data.profile}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
@@ -366,7 +395,7 @@ function SignedInShell({
         onSave={data.updateProfileSettings}
         onSignOut={onSignOut}
         onOpenDev={() => setRoute('dev')}
-      />
+      />}
 
       </View>
 
@@ -569,6 +598,7 @@ function AuthenticatedApp() {
 }
 
 const styles = StyleSheet.create({
+  routeContent: { flex: 1, minHeight: 0 },
   signedInContent: { flex: 1, minHeight: 0 },
   lockedContent: { display: 'none' },
   devWrapper: {

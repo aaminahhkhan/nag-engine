@@ -47,7 +47,7 @@ export function getMissingLinePoolsReport(): {
   missingTrustTierPools: string[];
   missingCatalogSusPools: string[];
 } {
-  const susPools = Object.keys((linesData as any).pools || {});
+  const susPools = Object.keys((linesData as any).pools || {}).filter(key => !/_(gentle|direct)$/.test(key));
   const nonSusTiers: TrustTier[] = ['wary', 'grudging', 'reluctant'];
   const missingTrustTierPools: string[] = [];
   for (const tier of nonSusTiers) {
@@ -121,15 +121,29 @@ export function interpolateText(
   return text;
 }
 
-export function isQuietHours(now: Date, quiet_hours?: { start: string; end: string } | null): boolean {
+export function intensityPoolKey(pool: string, intensity: number | undefined, pools: Record<string, string[]>): string {
+  const variant = intensity === 1 ? `${pool}_gentle` : intensity === 3 ? `${pool}_direct` : pool;
+  return pools[variant]?.length ? variant : pool;
+}
+
+export function isQuietHours(now: Date, quiet_hours?: { start: string; end: string } | null, timeZone = 'UTC'): boolean {
   if (!quiet_hours || !quiet_hours.start || !quiet_hours.end) return false;
 
   const [startH, startM] = quiet_hours.start.split(':').map(Number);
   const [endH, endM] = quiet_hours.end.split(':').map(Number);
 
-  const curH = now.getUTCHours();
-  const curM = now.getUTCMinutes();
-  const currentMinutes = curH * 60 + curM;
+  let currentMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  if (timeZone !== 'UTC') {
+    try {
+      const local = new Intl.DateTimeFormat('en-GB', {
+        timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).formatToParts(now);
+      currentMinutes = Number(local.find(part => part.type === 'hour')?.value) * 60
+        + Number(local.find(part => part.type === 'minute')?.value);
+    } catch {
+      // Existing profiles with a missing or invalid zone keep the original UTC behavior.
+    }
+  }
   const startMinutes = startH * 60 + startM;
   const endMinutes = endH * 60 + endM;
 
@@ -206,7 +220,7 @@ export class RulesEngine {
     }
 
     // G8: Quiet hours
-    const inQuietHours = isQuietHours(now, state.quiet_hours);
+    const inQuietHours = isQuietHours(now, state.quiet_hours, state.timezone);
 
     // Derived tiers
     const trustTier = getTrustTier(state.trust);
@@ -350,7 +364,7 @@ export class RulesEngine {
       let primaryLineId: string | undefined;
       for (const beatConfig of rule.beats) {
         const poolKey = fatigueOverridePool || beatConfig.pool_key || rule.pool_id;
-        const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title));
+        const picked = this.pickLine(intensityPoolKey(poolKey, state.intensity, pools), trustTier, pools, config, context, now, randomFn, Boolean(title));
         if (picked) {
           if (!primaryLineId) primaryLineId = picked.line_id;
           beatsResult.push({
@@ -364,7 +378,7 @@ export class RulesEngine {
 
     // Single pool rule (may contain inline "(beat 2)" split marker as in H_streak_milestone)
     const poolKey = fatigueOverridePool || signal.data?.pool_key || rule.pool_id;
-    const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title));
+    const picked = this.pickLine(intensityPoolKey(poolKey, state.intensity, pools), trustTier, pools, config, context, now, randomFn, Boolean(title));
     if (!picked) return { beats: [] };
 
     const formatted = interpolateText(picked.text, interpData);

@@ -1,5 +1,5 @@
 import linesData from '../content/lines.sus.json';
-import { interpolateText, isQuietHours } from '../rules/engine';
+import { intensityPoolKey, interpolateText, isQuietHours } from '../rules/engine';
 import { getTaskReminderTimes } from './taskTiming';
 import { TaskContext, UserState } from '../rules/types';
 
@@ -52,8 +52,8 @@ export function computeTaskNotificationSchedule(
   };
 
   const getLine = (poolKey: string, fallback: string): string => {
-    const list = pools[poolKey];
-    if (!list || list.length === 0) return fallback;
+    const list = pools[intensityPoolKey(poolKey, state.intensity, pools)];
+    if (!list || list.length === 0) return interpolateText(fallback, interpData);
     const idx = Math.floor(randomFn() * list.length);
     return interpolateText(list[idx], interpData);
   };
@@ -64,7 +64,7 @@ export function computeTaskNotificationSchedule(
 
   // Beat 1: Exactly at task scheduled time
   const beat1Time = new Date(timing.startsAt);
-  if (beat1Time > now && !isQuietHours(beat1Time, state.quiet_hours)) {
+  if (beat1Time > now && !isQuietHours(beat1Time, state.quiet_hours, state.timezone)) {
     const text = getLine('B1_beat_1', 'Time to start {task}.');
     notifications.push({
       id: `task_${key}_beat1`,
@@ -84,7 +84,7 @@ export function computeTaskNotificationSchedule(
   // With no estimate, send the start reminder only. Don't guess when work is finished.
   if (timing.checkInAt !== null) {
     const checkIn = new Date(timing.checkInAt);
-    if (checkIn > now && !isQuietHours(checkIn, state.quiet_hours)) {
+    if (checkIn > now && !isQuietHours(checkIn, state.quiet_hours, state.timezone)) {
       notifications.push({
         id: `task_${key}_beat2`,
         taskId: task.id,
