@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatProjectDate, sortTasksUrgentFirst, type HomeTaskItem } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -18,6 +20,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
   todayDate: string;
+  initialSection?: Section;
   restPreference:number;
   upcomingOccurrences: HomeTaskItem[];
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
@@ -52,7 +55,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 }
 
 export default function AgendaScreen({
-  todayDate, restPreference, onPreviewMove, upcomingOccurrences,
+  todayDate, initialSection = 'Today', restPreference, onPreviewMove, upcomingOccurrences,
   projects,
   onOpenCards,
   userState,
@@ -74,7 +77,8 @@ export default function AgendaScreen({
   onPokeX,
   onDismissBubbles,
 }: AgendaScreenProps) {
-  const [section, setSection] = useState<Section>('Today');
+  const [section, setSection] = useState<Section>(initialSection);
+  const [freeTimeOpen, setFreeTimeOpen] = useState(false);
   const [moveNotice, setMoveNotice] = useState('');
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
   const completed = sortedTasks.filter(task => task.status === 'done').length;
@@ -87,8 +91,10 @@ export default function AgendaScreen({
     onPreviewMove(task, notice => setMoveNotice(notice ?? ''));
   }
 
+  const Frame = Platform.OS === 'web' ? View : SafeAreaView;
+
   return (
-    <View style={styles.root}>
+    <Frame style={styles.root}>
       <View style={styles.header}>
         <Pressable accessibilityRole="button" onPress={onBackHome} style={styles.backBtn}>
           <Text style={styles.backText}>← Home</Text>
@@ -179,6 +185,8 @@ export default function AgendaScreen({
                   </View>
                 </View>
               )}
+              <FreeTimeCard tasks={sortedTasks} now={now} restPreference={restPreference}
+                expanded={freeTimeOpen} onToggleExpanded={() => setFreeTimeOpen(open => !open)} />
               {sortedTasks.length === 0 && (
                 <View style={styles.stateBox}>
                   <Text style={styles.emptyTitle}>No tasks today</Text>
@@ -212,6 +220,7 @@ export default function AgendaScreen({
                       accessibilityState={{ checked: isDone, disabled: toggleDisabled }}
                       disabled={toggleDisabled}
                       onPress={() => onToggleTask(task)}
+                      accessibilityHint={isOverdue ? 'This task is overdue' : undefined}
                       style={styles.taskMainPress}
                     >
                       <View style={[styles.checkCircle, isDone && styles.checkCircleDone]}>
@@ -222,10 +231,10 @@ export default function AgendaScreen({
                           {task.title}
                         </Text>
                         <View style={styles.metaRow}>
-                          {isOverdue && <Text style={styles.urgentTag}>Due</Text>}
+                          {isOverdue && <Text style={styles.urgentTag}>Overdue</Text>}
                           {task.important && <Text style={styles.urgentTag}>Urgent</Text>}
                           {task.status === 'skipped' && <Text style={styles.metaText}>Skipped</Text>}
-                          <Text style={styles.metaText}>{timeLabel ?? 'Anytime'}</Text>
+                          <Text style={styles.metaText}>{timeLabel ? `Scheduled ${timeLabel}` : 'Anytime'}</Text>
                           <Text style={styles.metaText}>Effort {task.effort}</Text>
                           {!!task.duration_min && <Text style={styles.metaText}>{task.duration_min} min</Text>}
                           {locked && (
@@ -271,7 +280,6 @@ export default function AgendaScreen({
                   </View>
                 );
               })}
-              <FreeTimeCard tasks={sortedTasks} now={now} restPreference={restPreference} />
             </>
           )}
         </ScrollView>
@@ -302,7 +310,7 @@ export default function AgendaScreen({
           <Text style={styles.addButtonText}>+ Add task</Text>
         </Pressable>
       </View>
-    </View>
+    </Frame>
   );
 }
 

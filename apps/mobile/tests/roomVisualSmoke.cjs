@@ -186,6 +186,7 @@ async function checkAgenda(browser, width, height) {
       assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width
         && bounds.y >= 0 && bounds.y + bounds.height <= height, 'Agenda control is outside the phone viewport');
     }
+    await page.getByText('Overdue', { exact: true }).waitFor();
     await page.screenshot({ path: path.join(output, prefix + '-agenda-today.png') });
     assert.equal(await page.getByRole('checkbox', { name: 'Go for a walk' }).isDisabled(), true);
     await task.click();
@@ -193,6 +194,12 @@ async function checkAgenda(browser, width, height) {
     assert.equal(await task.getAttribute('aria-checked'), 'true');
     await task.click();
     await page.getByText('1 of 2 complete', { exact: true }).waitFor();
+
+    const freeTime = page.getByRole('button', { name: /Find a task or take a break/ });
+    await freeTime.click();
+    await page.getByRole('button', { name: 'Rest', exact: true }).click();
+    await page.getByText('Take a break. Your tasks will still be here.').waitFor();
+    await freeTime.click();
 
     await upcoming.click();
     assert.equal(await upcoming.getAttribute('aria-selected'), 'true');
@@ -216,6 +223,11 @@ async function checkAgenda(browser, width, height) {
     await page.getByRole('checkbox', { name: 'Pack two notebooks' }).waitFor();
     await page.getByRole('button', { name: 'Delete Pack two notebooks' }).click();
     await page.getByRole('checkbox', { name: 'Pack two notebooks' }).waitFor({ state: 'detached' });
+    for (const name of [taskTitle, 'Write a journal entry', 'Go for a walk']) {
+      await page.getByRole('button', { name: 'Delete ' + name, exact: true }).click();
+    }
+    await page.getByText('No tasks today', { exact: true }).waitFor();
+    await page.screenshot({ path: path.join(output, prefix + '-agenda-empty.png') });
     assert.deepEqual(errors, [], prefix + ' Agenda browser errors');
     process.stdout.write('PASS: ' + prefix + ' Agenda sections, completion and task editing\n');
   } catch (error) {
