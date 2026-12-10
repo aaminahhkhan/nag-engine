@@ -219,12 +219,11 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
         style={[styles.animatedPlane,{transform:[{translateX:x},{translateY:y},{rotate:rotation}]}]}>
         <PaperPlane/>
       </Animated.View>}
-      {phase==='retrieve' && <View testID="plane-waits-on-floor" pointerEvents="none"
-        style={[styles.landedPlane,{left:last.x*size.width-25,top:last.y*size.height-22}]}>
-        <View style={styles.floorShadow}/><PaperPlane/>
-      </View>}
-      {phase==='landed' && <Pressable accessibilityRole="button"
-        accessibilityLabel="Pick up airplane from the floor"
+      {(phase==='landed'||phase==='retrieve') && <Pressable
+        testID="plane-waits-on-floor"
+        accessibilityRole={phase==='landed'?'button':undefined}
+        accessibilityLabel={phase==='landed'?'Pick up airplane from the floor':undefined}
+        accessible={phase==='landed'} disabled={phase!=='landed'}
         onPress={retry}
         style={[styles.landedPlane,{left:last.x*size.width-25,top:last.y*size.height-22}]}>
         <View style={styles.floorShadow}/>

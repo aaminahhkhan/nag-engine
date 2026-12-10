@@ -203,9 +203,18 @@ async function checkRoom(browser,width,height){
       .waitFor({state:'visible',timeout:8000});
     await page.screenshot({path:path.join(output,prefix+'-landed.png')});
     const onFloor=page.getByRole('button',{name:'Pick up airplane from the floor'});
+    const floorBefore=await onFloor.boundingBox();
+    assert.ok(floorBefore);
     await onFloor.click();
-    await page.getByTestId('x-walks-to-landed-plane').waitFor({state:'visible'});
-    await page.getByTestId('plane-waits-on-floor').waitFor({state:'visible'});
+    const walkingToPlane=page.getByTestId('x-walks-to-landed-plane');
+    await walkingToPlane.waitFor({state:'visible'});
+    const initialWalk=await walkingToPlane.boundingBox();
+    assert.ok(initialWalk);
+    // Wait for an actual step rather than capturing the first render.
+    await page.waitForFunction(start=>document.querySelector('[data-testid="x-walks-to-landed-plane"]')
+      ?.getBoundingClientRect().left>start+9,initialWalk.x);
+    const floorDuring=await page.getByTestId('plane-waits-on-floor').boundingBox();
+    assert.deepEqual(floorDuring,floorBefore,'The floor plane must not slide with X');
     assert.equal(await page.getByRole('button',{name:/Tap to throw/}).count(),0);
     await page.screenshot({path:path.join(output,prefix+'-plane-retrieval.png')});
     await page.getByTestId('x-carries-plane-back').waitFor({state:'visible'});

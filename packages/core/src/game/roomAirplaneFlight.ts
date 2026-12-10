@@ -28,7 +28,7 @@ export function roomAirplanePose(input: RoomAirplaneThrow): RoomAirplanePose {
   const angle = clamp(angleDeg, 15, 75);
   const breeze = clamp(wind, -1, 1);
   const rise = 0.12 + (angle / 75) * 0.10;
-  const horizontal = 0.49 + strength * 0.15 + breeze * 0.035;
+  const horizontal = 0.39 + strength * 0.15 + breeze * 0.035;
   // A smooth arc: launch at desk height, climb across the room, descend
   // onto the floor at y=.75.  The settled endpoint is kept on the floor.
   const x = clamp(0.25 + horizontal * progress, 0.1, 0.94);
@@ -44,6 +44,6 @@ export function roomAirplanePose(input: RoomAirplaneThrow): RoomAirplanePose {
  */
 export function roomAirplaneLandingScore(input: Pick<RoomAirplaneThrow, 'power' | 'angleDeg' | 'wind'>): number {
   const position = roomAirplanePose({ ...input, elapsedMs: ROOM_AIRPLANE_DURATION_MS });
-  // The paper basket on the room's right side is near x=.82.
-  return clamp(Math.round(100 - 230 * Math.abs(position.x - 0.82)), 0, 100);
+  // Aim for the open right side of the rug, clear of the foreground table.
+  return clamp(Math.round(100 - 230 * Math.abs(position.x - 0.72)), 0, 100);
 }
