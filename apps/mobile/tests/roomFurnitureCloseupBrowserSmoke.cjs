@@ -1,8 +1,12 @@
 // Verify the painted props themselves are the targets at compact phone widths.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const {chromium} = require('playwright');
 
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
+const screenshots=process.env.LIFEQUEST_QA_SHOTS;
+if(screenshots)fs.mkdirSync(screenshots,{recursive:true});
 
 async function tapArtCenter(page, target) {
   const box = await target.boundingBox();
@@ -17,7 +21,14 @@ async function checkFurniture(browser, width, height) {
   const button = name => page.getByRole('button', {name,exact:true});
   const note = button('Inspect note in the drawer: When the room gets quiet');
   const drawerArt = page.getByTestId('room-drawer-open-art');
-  const artSource = () => drawerArt.evaluate(node=>getComputedStyle(node).backgroundImage + node.innerHTML);
+  const loadedArt = testId => page.waitForFunction(id => {
+    const image=document.querySelector(`[data-testid="${id}"] img`);
+    return image?.complete && image.naturalWidth>0;
+  },testId);
+  const artSource = async () => {
+    await loadedArt('room-drawer-open-art');
+    return drawerArt.locator('img').getAttribute('src');
+  };
   const speech = page.getByTestId('cupboard-room-speech');
   try {
     await page.goto(url);
@@ -31,7 +42,16 @@ async function checkFurniture(browser, width, height) {
     await button('Return unread').tap();
     await button('Drawer').tap();
     assert.equal(await artSource(),emptyGeometry,'Empty and filled drawers use identical open geometry');
-    await tapArtCenter(page,note);
+    const noteArt=page.getByTestId('room-drawer-note-art');
+    await loadedArt('room-drawer-note-art');
+    const canvas=await noteArt.boundingBox();
+    assert.ok(canvas);
+    const envelope={x:canvas.x+canvas.width*((63+102)/2)/195,y:canvas.y+canvas.height*((166+183)/2)/400};
+    const target=await note.boundingBox();
+    assert.ok(target && target.height>=44 && target.width>=44 && envelope.x>=target.x && envelope.x<=target.x+target.width &&
+      envelope.y>=target.y && envelope.y<=target.y+target.height, 'The painted envelope center must be inside its touch target');
+    if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-drawer-geometry.png`)});
+    await page.touchscreen.tap(envelope.x,envelope.y);
     await button('Open folded note').tap();
     await page.getByText(/I pretend not to notice when you come back/).waitFor();
     await button('Back to drawer').tap();

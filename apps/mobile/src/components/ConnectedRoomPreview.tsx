@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
 import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction} from '@foundation/core';
-import CupboardDoors from './CupboardDoors';
+import CupboardDoors, {CupboardItems} from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import RoomAtmosphereOverlay, {RoomDusk,roomDuskColor,roomDuskOpacity} from './RoomAtmosphereOverlay';
 import {TravelingKettle} from './RoomTea';
@@ -34,6 +34,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
   // Derive the cupboard door from shared room state, so the furniture panel
   // and the actual physical wardrobe cannot disagree or silently reset.
   const open=living.wardrobeOpened;
+  const [doorsOpened,setDoorsOpened]=useState(false);
   const starter=starterWardrobeOutfit(living);
   const [inspected,setInspected]=useState<string|null>(null);
   const [cupboardToolsOpen,setCupboardToolsOpen]=useState(false);
@@ -148,6 +149,8 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
       style={{position:'absolute',top:0,left:0,width:(1+cupboardOrigin)*W,height:H,transform:[{translateX:camera}]}}>
       <Image source={panorama} testID="room-crossing-panorama" style={styles.full} resizeMode="stretch" accessible={false}
         onLoad={()=>markLoaded('panorama')} onError={onArtFailure}/>
+      <CupboardDoors width={W} height={H} left={cupboardOrigin*W} open={open} reduceMotion={reduceMotion}
+        onOpened={setDoorsOpened}/>
       <RoomDusk state={living}/>
       <View style={{position:'absolute',left:0,top:0,width:W,height:H}}>
         <RoomAtmosphereOverlay side="chair" state={living} wateredToday={wateredToday} includeDusk={false}/>
@@ -208,13 +211,12 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
         style={styles.blanketTouch} onPress={()=>onTouchProp('make-bed')}/>
       <Pressable accessibilityRole="button" accessibilityLabel="Read a book by the rug"
         style={styles.booksTouch} onPress={()=>onTouchProp('read-book')}/>
-      <Pressable accessibilityRole="button" accessibilityLabel="Look at X's hanging scarf"
-        style={styles.scarfTouch} onPress={()=>setInspected('X: “That old scarf is still my favourite.”')}/></>}
-      <CupboardDoors width={size.width} height={size.height} open={open} reduceMotion={reduceMotion}
-        canInspect={!duel&&open} starterName={starter?.name}
+      {!open&&<Pressable accessibilityRole="button" accessibilityLabel="Look at X's hanging scarf"
+        style={styles.scarfTouch} onPress={()=>setInspected('X: “That old scarf is still my favourite.”')}/>}</>}
+      {!duel&&open&&doorsOpened&&<CupboardItems starterName={starter?.name}
         onInspect={item=>setInspected(item==='coat'&&starter
           ? starter.name+' · Free starter outfit. It’s the coat X already wears.'
-          : item==='coat'?'':mementos[item])}/>
+          : item==='coat'?'':mementos[item])}/>}
       {!duel&&!livingReady&&<Text style={styles.lockedBadge}>Opening room memories…</Text>}
       {!duel&&!activitiesOpen&&!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none" testID="cupboard-room-speech">
         <Text accessibilityLiveRegion="polite" style={styles.sceneSpeechText}>{inspected||speech}</Text>

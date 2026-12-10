@@ -19,67 +19,94 @@ def save(im, name):
     im.save(ASSETS / f"room-{name}.png", optimize=True)
 
 
+# Register all drawer pieces to one three-axis projection. The drawer face
+# follows the painted fronts below; the depth axis follows the desktop edge.
+# Translating along depth keeps the rails parallel and the floor level.
+def drawer_point(u, depth, down):
+    return (round(52 + 43*u + 24*depth), round(161 - 19*u + 13*depth + down))
+
+
+def drawer_poly(poly, points, color):
+    poly([drawer_point(*pt) for pt in points], color)
+
+
+def drawer_line(line, points, color, width=1):
+    line([drawer_point(*pt) for pt in points], color, width)
+
+
 im, poly, line = layer()
-# Socket and rails replace the first painted drawer front, not the desk or chair.
-poly([(51, 160), (95, 142), (95, 181), (51, 203)], "#321b11")
-poly([(54, 165), (92, 148), (92, 178), (54, 197)], "#21140f")
-line([(51, 160), (95, 142)], "#ad713f", 2)
-line([(54, 165), (92, 148), (92, 178)], "#4b2b19", 2)
-# The pulled-out tray extends into the foreground towards the player.
-poly([(55, 176), (95, 153), (71, 190), (32, 214)], "#2b170f")
-poly([(56, 182), (87, 164), (69, 194), (40, 212)], "#65412a")
-poly([(58, 184), (82, 171), (67, 194), (44, 207)], "#725034")
-line([(56, 180), (87, 162)], "#42291c", 2)
-poly([(51, 173), (55, 175), (32, 213), (27, 213)], "#9b6439")
-poly([(51, 173), (27, 213), (27, 221), (51, 182)], "#623d23")
-poly([(91, 152), (96, 151), (72, 193), (66, 195)], "#956039")
-poly([(93, 154), (96, 153), (72, 199), (72, 193)], "#53301c")
-poly([(27, 213), (72, 190), (72, 209), (27, 233)], "#522d19")
-poly([(29, 214), (70, 193), (70, 207), (29, 230)], "#865331")
-poly([(31, 216), (68, 197), (68, 205), (31, 225)], "#744528")
-line([(28, 213), (71, 191)], "#ab6e3a", 2)
-line([(28, 230), (71, 207)], "#361e14", 2)
-poly([(45, 211), (54, 206), (55, 206), (55, 212), (45, 218)], "#3d2417")
-line([(46, 211), (53, 208), (53, 211), (46, 215), (46, 211)], "#b27b48", 1)
-for a, b, c, d in [(31, 216, 41, 211), (55, 204, 67, 198), (33, 224, 42, 219), (57, 209, 65, 205)]:
-    line([(a, b), (c, d)], "#915b33")
+q = lambda points, color: drawer_poly(poly, points, color)
+l = lambda points, color, width=1: drawer_line(line, points, color, width)
+# Shadowed socket cut into the original closed upper drawer only.
+q([(0,0,0),(1,0,0),(1,0,27),(0,0,27)], "#341e14")
+q([(.07,0,3),(.94,0,3),(.94,0,24),(.07,0,24)], "#1c110d")
+l([(0,0,0),(1,0,0)], "#9f6637", 2)
+l([(0,0,1),(0,0,26)], "#59331c", 2)
+# Back of the opening remains recessed while a single rectangular box projects
+# toward the room. Both sides use the same slide vector and wall height.
+q([(0,.01,17),(1,.01,17),(1,.98,17),(0,.98,17)], "#805733")
+q([(.09,.06,17),(.93,.06,17),(.93,.89,17),(.09,.89,17)], "#987047")
+l([(.12,.28,17),(.89,.28,17)], "#89603d")
+l([(.1,.48,17),(.88,.48,17)], "#89603d")
+# Far side, then near side: apron and side walls, not triangular wedges.
+q([(1,0,9),(1,.98,9),(1,.98,23),(1,0,23)], "#9e6536")
+q([(.91,.03,9),(.91,.94,9),(.91,.94,16),(.91,.03,16)], "#664025")
+l([(1,0,11),(1,.98,11)], "#c38a51", 2)
+q([(0,0,9),(0,.98,9),(0,.98,23),(0,0,23)], "#6d4329")
+l([(0,.01,9),(0,.98,9)], "#b37d46", 2)
+l([(0,.1,19),(0,.87,19)], "#482a1e", 2)
+q([(0,.98,9),(1,.98,9),(1,.98,26),(0,.98,26)], "#59331e")
+q([(.04,.98,11),(.96,.98,11),(.96,.98,23),(.04,.98,23)], "#956039")
+q([(.10,.98,14),(.90,.98,14),(.90,.98,21),(.10,.98,21)], "#804f2d")
+l([(0,.98,10),(1,.98,10)], "#c0874d", 2)
+l([(0,.98,25),(1,.98,25)], "#40261a", 2)
+q([(.39,.98,15),(.63,.98,15),(.63,.98,21),(.39,.98,21)], "#41271b")
+l([(.42,.98,16),(.60,.98,16),(.60,.98,20),(.42,.98,20)], "#ba8d59")
 save(im, "drawer-open")
 
 im, poly, line = layer()
-# Transparent paper only: the open tray is identical whether or not it has a note.
-poly([(41, 200), (50, 184), (78, 170), (71, 190), (66, 196), (40, 208)], "#342519")
-poly([(41, 202), (51, 183), (77, 170), (70, 190), (67, 194), (41, 206)], "#b78f55")
-poly([(42, 201), (52, 184), (76, 172), (68, 190), (64, 194), (42, 204)], "#e2c182")
-poly([(45, 197), (52, 185), (74, 174), (69, 185), (56, 191)], "#f4dba3")
-line([(46, 198), (61, 189), (69, 181)], "#ac854c")
-line([(52, 186), (57, 189), (73, 176)], "#c09e60")
-poly([(60, 187), (64, 185), (65, 187), (63, 190), (60, 190)], "#9d4b42")
-save(im.crop((39, 169, 79, 208)), "drawer-note")
+q = lambda points, color: drawer_poly(poly, points, color)
+l = lambda points, color, width=1: drawer_line(line, points, color, width)
+# Same depth and width axes as the bottom panel: no independent paper tilt.
+q([(.16,.17,17),(.72,.17,17),(.79,.63,17),(.22,.63,17)], "#5a3e29")
+q([(.18,.15,16),(.70,.15,16),(.76,.59,16),(.23,.59,16)], "#ecd39b")
+q([(.2,.17,16),(.68,.17,16),(.73,.55,16),(.24,.55,16)], "#f2d9a5")
+l([(.20,.17,16),(.48,.43,16),(.68,.17,16)], "#ad8656")
+l([(.24,.55,16),(.45,.40,16),(.48,.43,16),(.53,.39,16),(.73,.55,16)], "#c4a16b")
+q([(.43,.37,16),(.50,.34,16),(.56,.39,16),(.52,.47,16),(.45,.47,16)], "#a45a48")
+save(im, "drawer-note")
 
 im, poly, line = layer()
-# Cabinet aperture follows the downward-to-the-left trim already painted behind it.
-aperture = [(40, 82), (108, 72), (109, 250), (41, 253)]
-poly(aperture, "#21140f")
-poly([(46, 88), (103, 79), (104, 239), (48, 242)], "#48301f")
-poly([(54, 97), (100, 90), (101, 234), (56, 236)], "#503523")
-poly([(42, 83), (107, 73), (103, 79), (46, 91)], "#130e0b")
-poly([(42, 88), (53, 98), (55, 236), (43, 249)], "#302016")
-poly([(102, 79), (108, 75), (109, 249), (102, 236)], "#2c1c13")
+# Recess boundaries align to the original painted case, above its kick plate.
+poly([(43, 83), (105, 76), (106, 248), (43, 247)], "#21140f")
+poly([(43, 83), (105, 76), (101, 90), (54, 99)], "#2b1b11")
+poly([(54, 99), (101, 90), (101, 224), (55, 226)], "#412b20")
+poly([(43, 83), (54, 99), (55, 225), (43, 246)], "#352317")
+poly([(101, 90), (105, 76), (106, 247), (101, 224)], "#251910")
+line([(46, 90), (50, 102), (51, 229), (44, 244)], "#5a3b26")
+line([(102, 93), (102, 221)], "#352216")
 rng = Random(504)
-for x in range(56, 101):
-    y = rng.randint(103, 124)
+for x in range(55, 101):
+    y = rng.randint(102, 119)
     for _ in range(4):
-        length = rng.randint(5, 26)
-        line([(x, y), (x, min(y+length, 230))], rng.choice(["#523725", "#553925", "#4a3022"]))
-        y += length + rng.randint(5, 15)
-for x in [62, 75, 89, 98]:
-    line([(x, 98), (x+1, 231)], "#412a1b")
-# Lower board and inner rail cast shadows inside the scene.
-poly([(43, 242), (103, 236), (107, 243), (46, 252)], "#795034")
-line([(46, 250), (107, 242)], "#b17a4c", 2)
-line([(48, 106), (102, 97)], "#21170e", 4)
-line([(48, 104), (102, 95)], "#af8052", 2)
-line([(50, 104), (100, 96)], "#765534")
+        length = rng.randint(6, 25)
+        line([(x, y), (x, min(y+length, 224))], rng.choice(["#493125", "#4d3324", "#3b271c", "#452e21"]))
+        y += length + rng.randint(4, 14)
+for x in [60, 73, 87, 97]:
+    line([(x, 98), (x+1, 223)], "#382318")
+# Bottom panel recedes to the back wall; the warm front lip rests on the original sill.
+poly([(55, 225), (101, 224), (105, 245), (44, 245)], "#654329")
+poly([(55, 225), (101, 224), (102, 229), (52, 231)], "#4d331f")
+for x in [56, 68, 80, 94]:
+    line([(x, 226), (x+(x-76)//5, 243)], "#573b27")
+line([(45, 245), (105, 246)], "#ad7446", 2)
+line([(45, 247), (103, 248)], "#442819")
+# Rail goes into drill holes in both sidewalls, not edge-to-edge on top of the panels.
+line([(47, 106), (102, 97)], "#241910", 5)
+line([(48, 104), (102, 95)], "#9c7049", 3)
+line([(49, 104), (101, 96)], "#c2925d")
+line([(47, 104), (47, 108)], "#513626", 3)
+line([(102, 95), (102, 99)], "#563b28", 2)
 # Hanging olive coat: folded shoulders, separate sleeves, dark opening and stitched lapels.
 line([(67, 116), (67, 108), (70, 106), (72, 108), (72, 112)], "#c1975c")
 line([(67, 115), (58, 125), (77, 121), (67, 115)], "#92754f", 2)
@@ -111,18 +138,62 @@ poly([(78, 223), (99, 218), (101, 222), (78, 228)], "#d3ab6b")
 poly([(78, 229), (101, 224), (101, 231), (78, 235)], "#b48a57")
 line([(79, 230), (100, 226)], "#624e35")
 line([(80, 235), (102, 231)], "#d2ad6e")
-# The open doors turn out at fixed hinges. Narrow panels are foreshortened,
-# with the cabinet's original warm wood and recessed panel colours.
-poly([(41, 83), (31, 93), (31, 251), (42, 256), (47, 247), (46, 86)], "#492616")
-poly([(42, 86), (33, 95), (33, 248), (42, 253)], "#87522d")
-poly([(39, 101), (35, 106), (35, 236), (39, 241)], "#5e321b")
-line([(43, 91), (42, 249)], "#bd7843", 2)
-line([(35, 108), (35, 234)], "#9b5c31")
-line([(35, 179), (36, 184)], "#cea15b", 2)
-poly([(104, 76), (110, 74), (120, 89), (119, 241), (110, 254), (104, 246)], "#4e2b1b")
-poly([(111, 77), (118, 91), (117, 240), (110, 252)], "#845131")
-poly([(113, 92), (116, 99), (115, 232), (112, 239)], "#5b331f")
-line([(109, 81), (109, 249)], "#ae6d3b", 2)
-line([(116, 173), (116, 179)], "#d1a15c", 2)
-line([(47, 252), (103, 246)], "#321c11", 2)
-save(im, "cupboard-open")
+# Use the original door paint, including its moulding, grain and latches.
+# Back sides use the same texture with an inside shadow and hinge knuckles.
+from PIL import ImageEnhance
+
+source = Image.open(ASSETS / "room-props/x-room-crossing-panorama.webp").convert("RGBA")
+source = source.crop((684, 0, 1464, 1040)).resize(SIZE, Image.Resampling.NEAREST)
+left_quad = [(44, 85), (44, 245), (74, 246), (74, 81)]
+right_quad = [(73, 81), (73, 246), (104, 247), (104, 77)]
+
+
+def door_texture(points):
+    return source.transform((31, 167), Image.Transform.QUAD,
+                            [a for xy in points for a in xy], Image.Resampling.NEAREST)
+
+
+def panel(canvas, texture, hinge_x, top, bottom, edge_x, edge_top, edge_bottom, left, back):
+    # Rasterize an outward rotating plane as vertical strip samples. Edges
+    # stay on their hinge lines. The divergent top/bottom make depth visible.
+    d = ImageDraw.Draw(canvas)
+    spread = abs(edge_x-hinge_x)
+    d.polygon([(hinge_x, top), (edge_x, edge_top), (edge_x, edge_bottom),
+               (hinge_x, bottom)], fill="#412717")
+    if back:
+        texture = ImageEnhance.Brightness(texture).enhance(.79 if left else .67)
+        texture = texture.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    start, end = sorted((hinge_x, edge_x))
+    for x in range(start, end+1):
+        depth = abs(x-hinge_x)/max(1,spread)
+        y0 = round(top+(edge_top-top)*depth)
+        y1 = round(bottom+(edge_bottom-bottom)*depth)
+        u = round((x-start)*30/max(1,spread))
+        strip = texture.crop((u, 0, u+1, texture.height)).resize((1, max(1,y1-y0+1)),
+                                                               Image.Resampling.NEAREST)
+        canvas.alpha_composite(strip, (x,y0))
+    # Front/back bevel, thickness and hinge fittings read against the frame.
+    thickness = (2 if left else -2) if back else (-1 if left else 1)
+    d.polygon([(edge_x, edge_top), (edge_x+thickness, edge_top+1),
+               (edge_x+thickness, edge_bottom-1), (edge_x, edge_bottom)],
+              fill="#988064" if left and back else "#533723")
+    d.line([(edge_x,edge_top+1),(edge_x,edge_bottom-1)], fill="#57351d")
+    if back:
+        for h in (32, 127):
+            y=top+h
+            d.rectangle((hinge_x-1, y, hinge_x+1, y+4),fill="#2b2118")
+            d.line([(hinge_x,y),(hinge_x,y+3)],fill="#a37e51")
+
+
+frames = [(28, 30), (26, 29), (21, 23), (15, 17), (8, 10), (.5, 3),
+          (-7, -4), (-13, -10), (-19, -16), (-24, -22)]
+columns = 6
+sheet = Image.new("RGBA", (SIZE[0]*columns, SIZE[1]*2))
+for index, (lw, rw) in enumerate(frames, start=1):
+    canvas = im.copy()
+    panel(canvas, door_texture(left_quad), 44, 85, 246, round(44+lw),
+          round(81+min(index,7)*1.4), round(246+min(index,10)*1.35), True, lw<0)
+    panel(canvas, door_texture(right_quad), 104, 77, 248, round(104-rw),
+          round(81+min(index,10)*1.05), round(247+min(index,10)*1.25), False, rw<0)
+    sheet.alpha_composite(canvas,(SIZE[0]*(index % columns), SIZE[1]*(index // columns)))
+save(sheet, "cupboard-open")

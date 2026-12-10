@@ -4,7 +4,7 @@ Source: [LifeQuest Visual and UX Review](https://github.com/aaminahhkhan/nag-eng
 
 | PDF page | Change and live retest |
 | --- | --- |
-| 2, 5 | Draw open furniture in the room palette. Open the empty drawer, return a note unread and reopen the drawer, then tap the note in the tray. Open the cupboard and tap the coat, scarf and blanket. No price is printed into the artwork. |
+| 2, 5 | Redraw the drawer on one consistent projection so its face and sides share the desk perspective and the letter lies on the floor of the tray. Reuse the original cupboard door wood in a fixed-hinge swing. Open the empty drawer, return a note unread and reopen the drawer, then tap the note in the tray. Open the cupboard and tap the coat, scarf and blanket. No price is printed into the artwork. |
 | 3, 4 | Keep the original room painted until crossing art, foreground, and actor are ready. The loose paper, jar and kettle travel with the scenery. Check the outward and return pan, feet behind the table, and a deliberately delayed crossing mask. |
 | 6 | Book and paper, and shelf and jar have distinct hit areas. Open the actions tray on a 320 px viewport: Show labels is visible without scrolling. Check label collision and the painted object centers. |
 | 7, 8 | Play mode names its activity markers. The hunt shows its clue and progress together. Desk study comes first, and the replays are collapsed. The rainy close-up has a visible frame and one return action. |
