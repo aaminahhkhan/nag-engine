@@ -1,95 +1,66 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { describeDailyGift } from '@foundation/core';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
-import { BlueHourReveal, RewardGlint } from './BlueHourMotion';
+import { RewardGlint, useBlueHourMotion } from './BlueHourMotion';
+import { paperGiftFrames, spriteColors, spriteGrid } from './dailyGiftSprites';
 
 type Gift = NonNullable<ReturnType<typeof describeDailyGift>>;
 
 const skyline = require('../../assets/home/blue-hour-skyline.png');
 
-// Both states share a pixel grid, a fixed footprint, and the same three-quarter angle.
-const colors: Record<string, string> = {
-  o: '#21182f',
-  s: '#3e2c54',
-  a: '#5a407b',
-  b: '#7958a0',
-  c: '#a689c6',
-  p: '#c5a8d7',
-  g: '#a86a40',
-  r: '#e1a75f',
-  y: '#f7cf89',
-  h: '#fff0c7',
-  d: '#482f60',
-};
-const wrapped = [
-  '.............................',
-  '.............................',
-  '.............................',
-  '............yyy...yyy........',
-  '............rrry.yrrr........',
-  '..........ooooohhhoooooooo...',
-  '........ooppppphhhyppppppao..',
-  '......oopppppyyyyppppppcaao..',
-  '....ooppppppyyyyppppppaaaao..',
-  '...oppppppyyyyppppppcaaaoo...',
-  '...occccccyrrccccccaaaaoao...',
-  '...occccccyrrcccccccaoaaao...',
-  '...oooooooyrroooooooaaaaao...',
-  '....odbbbbyrrbbbbbbaaaaaao...',
-  '....odbbbbyrrbbbbbbaaaaaao...',
-  '....odbbbbyrrbbbbbbaaaaao....',
-  '....odddddyrrddddddaaao......',
-  '....obbbbbbbbbbbbbbaao.......',
-  '....oooooooooooooooo.........',
-  '.............................',
-];
-const opened = [
-  '.............................',
-  '........................oo...',
-  '.........oooooooooooooocco...',
-  '........occccccccccccccsso...',
-  '........osaaaaaaaaaaasssso...',
-  '........osssssssssssssssso...',
-  '........osoooooooooooooooo...',
-  '........oocooyhyooyhyoooco...',
-  '.......ocoosgyhyggyhygocpo...',
-  '.....oocosssgyyyggyyygppoo...',
-  '....occoooooggggggggppoaao...',
-  '....opppppppppppppppooaaao...',
-  '....oooooorrgoooooooaaaaao...',
-  '....odbbbbrrgbbbbbbaaaaaao...',
-  '....odbbbbrrgbbbbbbaaaaaao...',
-  '....odbbbbrrgbbbbbbaaaaao....',
-  '....odddddrrgddddddaaao......',
-  '....obbbbbbbbbbbbbbaao.......',
-  '....oooooooooooooooo.........',
-  '.............................',
-];
-const spriteGrid = { width:29, height:20, pixel:5 } as const;
 const px = spriteGrid.pixel;
+type GiftFrame = keyof typeof paperGiftFrames;
 
-function pixelRuns(rows: string[]) {
+function pixelRuns(rows: readonly string[]) {
   return rows.flatMap((row, y) => {
     const runs = [];
     for (let x = 0; x < row.length;) {
       const value = row[x];
       let end = x + 1;
       while (row[end] === value) end++;
-      if (colors[value]) runs.push({ x, y, w: end - x, color: colors[value] });
+      if (spriteColors[value]) runs.push({ x, y, w: end - x, color: spriteColors[value] });
       x = end;
     }
     return runs;
   });
 }
-const sprites = { ready:pixelRuns(wrapped), claimed:pixelRuns(opened) };
+const sprites = {
+  wrapped:pixelRuns(paperGiftFrames.wrapped),
+  loose:pixelRuns(paperGiftFrames.loose),
+  open:pixelRuns(paperGiftFrames.open),
+};
 
-function GiftSprite({ claimed }: { claimed: boolean }) {
-  return <View style={styles.sprite} aria-hidden pointerEvents="none"
-    importantForAccessibility="no-hide-descendants" testID={claimed ? 'gift-open-art' : 'gift-wrapped-art'}>
-    {sprites[claimed ? 'claimed' : 'ready'].map(({x,y,w,color})=>
+function GiftSprite({ claimed, confirmed }: { claimed: boolean; confirmed: boolean }) {
+  const motion = useBlueHourMotion();
+  const [frame,setFrame] = useState<GiftFrame>(()=>claimed?'open':'wrapped');
+  const wasClaimed = useRef(claimed);
+  useLayoutEffect(()=>{
+    if (!claimed) {
+      wasClaimed.current=false;
+      setFrame('wrapped');
+      return;
+    }
+    if (wasClaimed.current || !confirmed || !motion) {
+      wasClaimed.current=true;
+      setFrame('open');
+      return;
+    }
+    wasClaimed.current=true;
+    const lift=setTimeout(()=>setFrame('loose'),75);
+    const reveal=setTimeout(()=>setFrame('open'),235);
+    return ()=>{clearTimeout(lift);clearTimeout(reveal);};
+  },[claimed,confirmed,motion]);
+  return <View style={styles.sprite} aria-hidden pointerEvents="none" importantForAccessibility="no-hide-descendants"
+    testID={frame==='open'?'gift-open-art':frame==='loose'?'gift-opening-art':'gift-wrapped-art'}>
+    {sprites[frame].map(({x,y,w,color})=>
       <View key={y*spriteGrid.width+x} style={[styles.pixel,{left:x*px,top:y*px,width:w*px,backgroundColor:color}]}/>)}
   </View>;
+}
+
+function CoinMark() {
+  return <View aria-hidden style={styles.coinMark}><Text style={styles.coinStamp}>✦</Text></View>;
 }
 
 export default function DailyGift({ gift, busy, unavailable, confirmed, notice, onOpen }: {
@@ -113,18 +84,20 @@ export default function DailyGift({ gift, busy, unavailable, confirmed, notice, 
         <View style={[styles.spark,{left:'21%',top:26}]}/><View style={[styles.spark,{right:'23%',top:43}]}/>
         <View style={[styles.spark,{right:'16%',top:16,width:3,height:3}]}/><View style={[styles.spark,{left:'29%',top:12,width:3,height:3}]}/>
         <View style={styles.plinth}/>
-        <BlueHourReveal trigger={claimed ? 'opened' : 'wrapped'}><GiftSprite claimed={claimed}/></BlueHourReveal>
+        <GiftSprite claimed={claimed} confirmed={confirmed}/>
       </View>
-      <Text accessibilityRole="header" style={styles.headline}>{claimed ? 'Tucked away' : 'For you'}</Text>
-      <Text style={styles.quote}>{claimed ? '“Go on. Get yourself something nice.”' : '“Here. I saved it for you.”'} <Text style={styles.by}>· X</Text></Text>
+      <Text accessibilityRole="header" style={styles.headline}>{claimed ? 'Gift opened' : 'For you'}</Text>
+      <Text style={styles.quote}>{claimed ? '“There. Now you can pick something you like.”' : '“Here. I saved it for you.”'} <Text style={styles.by}>· X</Text></Text>
       {!claimed ? <Pressable accessibilityRole="button" accessibilityLabel={`Open gift · ${gift.coins} Coins`}
         accessibilityState={{disabled:busy||unavailable,busy}} disabled={busy||unavailable} onPress={onOpen}
         style={({pressed})=>[styles.open, (busy||unavailable)&&styles.disabled, pressed&&buttonArt.pressed]}>
         {busy && <ActivityIndicator color={blue.cream} size="small"/>}
+        {!busy && <CoinMark/>}
         <Text style={styles.openText}>{busy ? 'Checking gift…' : `Open gift  ·  ${gift.coins} Coins`}</Text>
-      </Pressable> : <Text accessibilityLiveRegion="polite" style={styles.claimed}>
-        Today’s gift is collected. <Text style={styles.reward}>+{gift.coins} Coins</Text>
-      </Text>}
+      </Pressable> : <View style={styles.receipt}>
+        <View style={styles.coinCount}><CoinMark/><Text style={styles.reward}>+{gift.coins} Coins</Text></View>
+        <Text accessibilityLiveRegion="polite" style={styles.claimed}>Today’s gift is collected.</Text>
+      </View>}
     </View>
 
     {confirmed && notice ? <RewardGlint label={notice}/> : !!notice && <Text accessibilityLiveRegion="polite" style={styles.support}>{notice}</Text>}
@@ -158,7 +131,7 @@ const styles=StyleSheet.create({
   stage:{height:115,width:'100%',position:'relative',alignItems:'center',justifyContent:'flex-start'},
   sprite:{width:spriteGrid.width*px,height:spriteGrid.height*px},
   pixel:{position:'absolute',height:px},
-  plinth:{position:'absolute',top:94,width:132,height:13,borderBottomWidth:4,borderTopWidth:3,
+  plinth:{position:'absolute',top:107,width:158,height:8,borderBottomWidth:4,borderTopWidth:3,
     borderTopColor:'#826790',borderBottomColor:'#26213c',backgroundColor:'#5a4869'},
   spark:{position:'absolute',width:5,height:5,backgroundColor:blue.gold},
   headline:{color:blue.cream,fontSize:29,lineHeight:34,fontWeight:'800',textAlign:'center'},
@@ -168,8 +141,15 @@ const styles=StyleSheet.create({
     justifyContent:'center',paddingHorizontal:10,paddingVertical:7,marginTop:3},
   openText:{...buttonArt.label,fontSize:15,textAlign:'center',flexShrink:1},
   disabled:{opacity:.58},
-  claimed:{color:blue.cream,fontSize:14,lineHeight:22,textAlign:'center',paddingTop:4},
-  reward:{fontWeight:'800',color:blue.gold},
+  receipt:{alignItems:'center',gap:5},
+  claimed:{color:blue.cream,fontSize:13,lineHeight:19,textAlign:'center'},
+  coinCount:{borderRadius:4,backgroundColor:blue.shadow,borderColor:'#9c724e',borderWidth:1,
+    paddingHorizontal:12,paddingVertical:5,flexDirection:'row',alignItems:'center',gap:6},
+  reward:{fontWeight:'800',color:blue.gold,fontSize:17,letterSpacing:.3},
+  coinMark:{width:18,height:18,borderRadius:8,borderWidth:1,borderBottomWidth:3,borderColor:'#f4c580',
+    borderBottomColor:'#ad6b3b',justifyContent:'center',alignItems:'center',backgroundColor:'#e9a94f'},
+  coinStamp:{color:'#814724',fontSize:11,lineHeight:12,fontWeight:'900'},
+
   support:{color:blue.cream,lineHeight:21},
   empty:{minHeight:123,gap:10,alignItems:'center',justifyContent:'center',padding:16},
   trail:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10,gap:8},

@@ -201,6 +201,14 @@ fs.mkdirSync(out,{recursive:true});
    const giftTap=await open.boundingBox();
    assert(giftTap && giftTap.height>=44 && giftTap.y+giftTap.height<=h,'Claim fits on one phone viewport');
    await page.screenshot({path:out+'/'+w+'x'+h+'-gift-ready.png'});
+   await page.evaluate(()=>{
+     window.giftFrames=[];
+     const capture=()=>{
+       const frame=document.querySelector('[data-testid="gift-opening-art"],[data-testid="gift-open-art"]')?.dataset.testid;
+       if(frame && window.giftFrames.at(-1)!==frame) window.giftFrames.push(frame);
+     };
+     new MutationObserver(capture).observe(document.body,{attributes:true,childList:true,subtree:true,attributeFilter:['data-testid']});
+   });
    await open.tap();
    if(w===360){
      await page.getByText(/Rewards couldn’t load or save/).waitFor();
@@ -215,6 +223,9 @@ fs.mkdirSync(out,{recursive:true});
    const glint=page.getByTestId('confirmed-reward-glint');
    await glint.waitFor();
    assert.equal(await glint.getByTestId('reward-glint-particle').count(),reduced?0:3);
+   await page.getByTestId('gift-open-art').waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.giftFrames),reduced?['gift-open-art']:['gift-opening-art','gift-open-art']);
+   await page.getByText('+10 Coins',{exact:true}).waitFor();
    await page.screenshot({path:out+'/'+w+'x'+h+'-gift-confirmed.png'});
    assert.equal(giftWrites,1);
    assert.equal(giftAttempts,w===360?2:1);
