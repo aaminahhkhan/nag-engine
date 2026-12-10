@@ -14,7 +14,7 @@ const releaseArt=require('../../assets/room-props/x-attic-plane-release.png');
 const deskFoot={x:.50,y:.694};
 const releaseWrist={x:75/80,y:39/112};
 const holdWrist={x:73/80,y:53/112};
-const planeWidth=44, planeHeight=30;
+const planeWidth=51, planeHeight=35;
 type Point=Readonly<{x:number;y:number}>;
 type Frame = Readonly<{x:number;y:number;rotation:number}>;
 const samples=Array.from({length:26},(_,i)=>i/25);
@@ -213,6 +213,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
         onPress={()=>requestThrow.current()} {...flightSwipe.panHandlers} style={[styles.planeTrigger,
           {left:held.x*size.width-26,top:held.y*size.height-22.5}]}>
         <PaperPlane/>
+        <Text accessible={false} pointerEvents="none" testID="plane-hand-cue" style={styles.worldCue}>Tap or flick</Text>
       </Pressable>}
       {phase==='release'&&<View pointerEvents="none" style={[styles.animatedPlane,{left:release.x*size.width-planeWidth/2,top:release.y*size.height-planeHeight/2}]}><PaperPlane/></View>}
       {phase==='flying' && <Animated.View accessible accessibilityRole="image"
@@ -228,7 +229,9 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
         onPress={retry}
         style={[styles.landedPlane,{left:last.x*size.width-25,top:last.y*size.height-22}]}>
         <View style={styles.floorShadow}/>
+        {phase==='landed'&&<View pointerEvents="none" style={styles.landingHalo} testID="plane-landing-highlight"/>}
         <PaperPlane/>
+        {phase==='landed'&&<Text accessible={false} pointerEvents="none" style={styles.worldCue}>Pick up</Text>}
       </Pressable>}
     </>}
     <View style={styles.topRow} pointerEvents="box-none">
@@ -267,10 +270,14 @@ const styles=StyleSheet.create({
   flatPaper:{width:22,height:18,backgroundColor:'#f1e4c8',borderWidth:2,borderColor:'#8e7758',
     transform:[{rotate:'-18deg'}],alignItems:'center',justifyContent:'center'},
   paperStripe:{height:2,width:12,backgroundColor:'#b1a083'},
-  paperCraft:{width:44,height:30},
+  paperCraft:{width:planeWidth,height:planeHeight},
   planeTrigger:{position:'absolute',width:52,height:45,alignItems:'center',justifyContent:'center'},
-  animatedPlane:{position:'absolute',top:0,left:0,width:44,height:30,zIndex:10},
+  animatedPlane:{position:'absolute',top:0,left:0,width:planeWidth,height:planeHeight,zIndex:10},
   landedPlane:{position:'absolute',width:50,height:44,alignItems:'center',justifyContent:'center'},
+  worldCue:{position:'absolute',bottom:'95%',minWidth:68,textAlign:'center',backgroundColor:'#332644f7',
+    color:'#fff1cf',borderColor:'#c3a478',borderWidth:1,borderRadius:5,paddingVertical:3,paddingHorizontal:4,fontSize:10,fontWeight:'800'},
+  landingHalo:{position:'absolute',bottom:3,width:46,height:24,borderRadius:18,borderWidth:2,
+    borderColor:'#f4d591',backgroundColor:'#514353c9'},
   floorShadow:{position:'absolute',width:32,height:7,borderRadius:9,bottom:7,
     backgroundColor:'#211a20a0'},
 });

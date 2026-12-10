@@ -43,14 +43,14 @@ function FallingStar({slot,size,reduceMotion,onCatch}:{slot:number;size:Size;red
     animation.start();
     return ()=>animation.stop();
   },[motion,reduceMotion]);
-  return <Animated.View style={[styles.starFloat,{left:x-24,top:y-24,transform:[
+  return <Animated.View style={[styles.starFloat,{left:x-29,top:y-29,transform:[
     {translateX:motion.interpolate({inputRange:[0,1],outputRange:[0,dx]})},
     {translateY:motion.interpolate({inputRange:[0,1],outputRange:[0,dy]})},
   ]}]}>
     <Pressable testID={`room-falling-star-${slot}`} accessibilityRole="button"
       accessibilityLabel="Catch glowing star" onPress={()=>onCatch(slot)} style={styles.hit}>
       {!reduceMotion&&<View pointerEvents="none" style={styles.trail}/>}
-      <View pointerEvents="none" style={styles.sprite}>{sprite.map((row,i)=>
+      <View pointerEvents="none" style={styles.starPlate}/><View pointerEvents="none" style={styles.sprite}>{sprite.map((row,i)=>
         <View style={styles.pixels} key={i}>{[...row].map((p,j)=><View key={j}
           style={[styles.pixel,p!=='.'&&{backgroundColor:gold[p as keyof typeof gold]}]}/>)}</View>)}</View>
     </Pressable>
@@ -126,22 +126,22 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
     onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize({width,height});}}>
     {phase==='playing'&&slot!==null&&size.width>0&&<FallingStar key={slot} slot={slot} size={size}
       reduceMotion={reduceMotion} onCatch={catchStar}/>}
-    <View style={styles.header}>
+    {phase!=='playing'&&<View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>Falling stars</Text>
       {button('‹ Back',()=>{finish();onClose();})}
-    </View>
+    </View>}
     <View style={styles.dock} pointerEvents="box-none">
       <View style={styles.scoreRow}>
         <Text style={styles.score}>Caught {score}</Text>
         <Text style={styles.score}>{seconds}s</Text>
         <Text style={styles.score}>Best {best}</Text>
+        {phase==='playing'&&button('Stop round',finish)}
       </View>
       {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {phase==='ready'&&<>
         <Text style={styles.line}>X: “Watch the window. Catch one before it fades.”</Text>
         {button(loaded?'Start catching':error?'Best score unavailable':'Loading best score…',start,!loaded)}
       </>}
-      {phase==='playing'&&button('Stop round',finish)}
       {phase==='finished'&&<>
         <Text accessibilityLiveRegion="polite" style={styles.line}>{score>0?'X: “You caught some. I thought they’d all get away.”':'X: “That one got past both of us.”'}</Text>
         {button('Play again',start)}
@@ -155,14 +155,16 @@ const styles=StyleSheet.create({
     alignItems:'center',justifyContent:'space-between',gap:8},
   title:{fontSize:15,fontWeight:'800',color:worldPalette.cream,backgroundColor:'#30241deb',
     borderRadius:7,paddingHorizontal:9,paddingVertical:6},
-  starFloat:{position:'absolute',width:48,height:48,zIndex:5},
-  hit:{width:48,height:48,alignItems:'center',justifyContent:'center'},
+  starFloat:{position:'absolute',width:58,height:58,zIndex:5},
+  hit:{width:58,height:58,alignItems:'center',justifyContent:'center'},
   trail:{position:'absolute',height:14,width:2,left:18,top:7,backgroundColor:'#eebf74a0',
     transform:[{rotate:'-28deg'}]},
+  starPlate:{position:'absolute',width:39,height:39,borderRadius:20,backgroundColor:'#302032dd',
+    borderColor:'#c28446',borderWidth:1},
   sprite:{shadowColor:'#ffd88b',shadowRadius:7,shadowOpacity:.85,shadowOffset:{width:0,height:0}},
-  pixels:{flexDirection:'row'},pixel:{width:2,height:2},
+  pixels:{flexDirection:'row'},pixel:{width:3,height:3},
   dock:{position:'absolute',bottom:18,left:10,right:10,gap:7,alignItems:'center'},
-  scoreRow:{flexDirection:'row',justifyContent:'space-between',gap:16,backgroundColor:'#382820f0',
+  scoreRow:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:10,backgroundColor:'#382820f0',
     paddingVertical:7,paddingHorizontal:11,borderRadius:7},
   score:{color:'#f7dca2',fontSize:13,fontWeight:'800'},
   line:{color:'#f1ddbf',fontSize:13,lineHeight:18,backgroundColor:'#382820f0',padding:8,borderRadius:7},

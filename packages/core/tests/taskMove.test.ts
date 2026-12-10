@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeStudyBlocks, matchMovableTasks, interpretPlannerMessage, type HomeTaskItem, type ProjectCard } from '../src';
+import { activeStudyBlocks, computeStudyReminderPlan, previewAgendaDay, matchMovableTasks, interpretPlannerMessage, type HomeTaskItem, type ProjectCard } from '../src';
 
 describe('study time protected during a task move', () => {
   it('preserves timed future study and a session still in progress; ignores untimed or completed work', () => {
@@ -13,12 +13,30 @@ describe('study time protected during a task move', () => {
         {id:'untimed',day:'2026-12-08',minutes:15,topic:'E',complete:false},
       ]},
     };
-    const next = activeStudyBlocks([card],new Date('2026-12-08T16:00'));
+    const next = activeStudyBlocks([card],new Date('2026-12-08T11:00Z'),'Asia/Karachi');
     expect(next).toEqual([
-      {id:'study:exam:active',title:'NCST',starts_at:new Date('2026-12-08T15:55').toISOString(),ends_at:new Date('2026-12-08T16:10').toISOString()},
-      {id:'study:exam:next',title:'NCST',starts_at:new Date('2026-12-08T17:00').toISOString(),ends_at:new Date('2026-12-08T17:20').toISOString()},
+      {id:'study:exam:active',title:'NCST',starts_at:new Date('2026-12-08T10:55Z').toISOString(),ends_at:new Date('2026-12-08T11:10Z').toISOString()},
+      {id:'study:exam:next',title:'NCST',starts_at:new Date('2026-12-08T12:00Z').toISOString(),ends_at:new Date('2026-12-08T12:20Z').toISOString()},
     ]);
-    expect(activeStudyBlocks([{...card,completed:true}],new Date('2026-12-08T16:00'))).toEqual([]);
+    expect(activeStudyBlocks([{...card,completed:true}],new Date('2026-12-08T11:00Z'),'Asia/Karachi')).toEqual([]);
+  });
+
+  it('keeps the reported NCST tuition overlap and reminder on the same profile-zone instant', () => {
+    const now = new Date('2026-12-10T11:00:00Z');
+    const timeZone = 'Asia/Karachi';
+    const exams: ProjectCard[] = [{id:'ncst',title:'NCST sample exam',kind:'exam',dueDate:'2027-01-29',
+      nextStep:'',progress:[],studyPlan:{targetMinutes:30,sessions:[{
+        id:'arrays',day:'2026-12-10',minutes:30,topic:'Arrays',complete:false,onAgenda:true,reminderTime:'16:46',
+      }]}}];
+    const tuition: HomeTaskItem = {id:'tuition',task_id:'tuition',title:'Tuition class',kind:'one_off',effort:1,
+      important:false,status:'pending',occurrence_date:'2026-12-10',scheduled_at:'2026-12-10T11:45:00.000Z',
+      schedule_time:'16:45',duration_min:70,xp_awarded:0,coins_awarded:0};
+    const blocks=activeStudyBlocks(exams,now,timeZone);
+    expect(blocks[0]?.starts_at).toBe('2026-12-10T11:46:00.000Z');
+    expect(computeStudyReminderPlan(exams,'tester',now,{enabled:true,timeZone}).items[0]?.at.toISOString())
+      .toBe(blocks[0]?.starts_at);
+    const plan=previewAgendaDay([tuition],now,timeZone,0,blocks);
+    expect(plan.overlaps[0]?.titles).toEqual(['Tuition class','NCST sample exam']);
   });
 });
 

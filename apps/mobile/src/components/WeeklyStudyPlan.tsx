@@ -12,12 +12,13 @@ type Props = {
   plan?: StudyPlan;
   deadline: string;
   today: string;
+  timeZone: string;
   saving: boolean;
   onSave: (change: (before: StudyPlan) => StudyPlan) => Promise<boolean>;
   onChange: (id: string, change: StudySessionChange) => Promise<boolean>;
 };
 
-export default function WeeklyStudyPlan({ plan = empty, deadline, today, saving, onSave, onChange }: Props) {
+export default function WeeklyStudyPlan({ plan = empty, deadline, today, timeZone, saving, onSave, onChange }: Props) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [goal, setGoal] = useState(plan.targetMinutes ? String(plan.targetMinutes) : '');
@@ -42,7 +43,7 @@ export default function WeeklyStudyPlan({ plan = empty, deadline, today, saving,
         keyboardType="number-pad" maxLength={4} editable={!saving} style={styles.input} />
       <StudyAction label="Save weekly goal" onPress={() => void saveGoal()} disabled={saving} />
       <StudyStarterReview plan={plan} today={today} deadline={deadline} saving={saving} onSave={onSave} />
-      <StudySessionForm today={today} deadline={deadline} saving={saving} onSave={async fields => {
+      <StudySessionForm today={today} deadline={deadline} timeZone={timeZone} saving={saving} onSave={async fields => {
         const session = { ...fields, id: Crypto.randomUUID(), complete: false };
         return onSave(before => ({...before, sessions:[...before.sessions,session]}));
       }} />
@@ -52,7 +53,7 @@ export default function WeeklyStudyPlan({ plan = empty, deadline, today, saving,
           {!!session.topic && <Text style={styles.note}>{session.topic}</Text>}
           {!session.complete && !!session.reminderTime && <Text style={styles.note}>Reminder time: {session.reminderTime}</Text>}
           {session.onAgenda && <Text style={styles.note}>Shown in Agenda</Text>}
-          {editing === session.id ? <StudySessionForm key={session.id} session={session} today={today} deadline={deadline} saving={saving}
+          {editing === session.id ? <StudySessionForm key={session.id} session={session} today={today} deadline={deadline} timeZone={timeZone} saving={saving}
             onCancel={() => setEditing(null)}
             onSave={async fields => {
               const ok = await onChange(session.id, {kind:'edit', fields});

@@ -3,8 +3,10 @@ import { Platform, View } from 'react-native';
 
 const tabbable = 'button, [href], input, select, textarea, [tabindex]';
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | null, dismiss: () => void) {
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | null, dismiss: () => void) {
   const panel = useRef<ComponentRef<typeof View>>(null);
+  const dismissRef = useRef(dismiss);
+  dismissRef.current = dismiss;
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof HTMLElement === 'undefined' || !kind) return;
@@ -24,7 +26,7 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | null, dismiss: () => v
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        dismiss();
+        dismissRef.current();
       } else if (event.key === 'Tab') {
         const options = candidates();
         const index = options.findIndex(option => option === doc.activeElement);
@@ -44,11 +46,12 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | null, dismiss: () => v
       doc.defaultView?.requestAnimationFrame(() => {
         if (doc.activeElement !== doc.body && !node.contains(doc.activeElement)) return;
         const target = opener?.isConnected ? opener : kind === 'decor'
-          ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]') : null;
+          ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]')
+          : kind === 'task-move' ? doc.querySelector<HTMLElement>('[data-testid="agenda-planner-toggle"]') : null;
         target?.focus({ preventScroll:true });
       });
     };
-  }, [kind, dismiss]);
+  }, [kind]);
 
   return panel;
 }

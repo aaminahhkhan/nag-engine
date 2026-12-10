@@ -12,6 +12,15 @@ import {atticGlass,guideBeads,tracePoint,visibleRainSegments} from './rainWindow
 const empty: RainDrawing = { strokes: [], updatedAt: 0 };
 const roomArt = require('../../assets/x-room-attic.webp');
 type Size = { width: number; height: number };
+// Crop the real window including the lintel and sill, then place the touch
+// glass back inside that crop at its original coordinates.
+const zoomCrop={left:26/405,top:67/540,width:127/405,height:144/540};
+const glassInsideZoom={
+  left:`${100*(atticGlass.left-zoomCrop.left)/zoomCrop.width}%`,
+  top:`${100*(atticGlass.top-zoomCrop.top)/zoomCrop.height}%`,
+  width:`${100*atticGlass.width/zoomCrop.width}%`,
+  height:`${100*atticGlass.height/zoomCrop.height}%`,
+} as const;
 
 function safeDrawing(raw: string | null): RainDrawing {
   if (!raw) return empty;
@@ -194,10 +203,10 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
   const savedMarks=useMemo(()=>marks(kept,'kept-'),[kept,size]);
   return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Draw on X's rainy window">
     {zoomed&&<View style={styles.scrim}/>}
-    <View style={[styles.windowFrame,zoomed?styles.windowZoomed:styles.windowNatural]}>
+    <View testID={zoomed?"rain-illustrated-frame":undefined} style={[styles.windowFrame,zoomed?styles.windowZoomed:styles.windowNatural]}>
       {zoomed && <Image source={roomArt} resizeMode="stretch" pointerEvents="none"
         accessible={false} style={styles.zoomRoomArt}/>}
-      <View style={styles.glass} testID="room-rain-window-glass"
+      <View style={[styles.glass,zoomed&&{position:'absolute',...glassInsideZoom}]} testID="room-rain-window-glass"
         accessibilityLabel={Platform.OS==='web'
           ? 'Rain on X’s window. Arrows move. Enter starts or keeps a trace. Escape cancels.'
           : 'Rain on X’s window. Draw with a finger.'} onLayout={event => {
@@ -218,7 +227,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     </View>
     <View style={styles.header}>
       <Text style={styles.heading} accessibilityRole="header">Rain at the window</Text>
-      {act('‹ Back', onClose)}
+      {act(zoomed?'Return to window':'‹ Back',zoomed?()=>setZoomed(false):onClose)}
     </View>
     <View style={styles.dock}>
       <Text accessibilityLiveRegion="polite" style={styles.intro}>
@@ -227,7 +236,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
       {keyboardFocused && <Text style={styles.intro}>Arrows move · Enter starts or keeps · Esc cancels</Text>}
       {!!message && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{message}</Text>}
       <View style={styles.actions}>
-        {act(zoomed?'Return to window':'Zoom window',()=>setZoomed(v=>!v))}
+        {!zoomed&&act('Zoom window',()=>setZoomed(true))}
         {act('Undo', () => {
           setDrawing(previous => undoRainStroke(previous, Date.now()));
           setConfirmClear(false);
@@ -253,12 +262,12 @@ const styles = StyleSheet.create({
   intro: { color:'#eddcc9',fontSize:12,lineHeight:17 },
   scrim:{...StyleSheet.absoluteFill,backgroundColor:'#241a2399'},
   windowFrame: { position:'absolute',overflow:'hidden',borderRadius:3 },
-  zoomRoomArt: { position:'absolute',left:`${-100*atticGlass.left/atticGlass.width}%`,
-    top:`${-100*atticGlass.top/atticGlass.height}%`,width:`${100/atticGlass.width}%`,height:`${100/atticGlass.height}%` } as const,
+  zoomRoomArt: { position:'absolute',left:`${-100*zoomCrop.left/zoomCrop.width}%`,
+    top:`${-100*zoomCrop.top/zoomCrop.height}%`,width:`${100/zoomCrop.width}%`,height:`${100/zoomCrop.height}%` } as const,
   windowNatural: { left:`${atticGlass.left*100}%`,top:`${atticGlass.top*100}%`,
     width:`${atticGlass.width*100}%`,height:`${atticGlass.height*100}%` },
-  windowZoomed: { left:'15%',top:'18%',width:'70%',height:'62%',
-    borderWidth:4,borderColor:'#5c3924',backgroundColor:'#211821' },
+  windowZoomed: { left:'9%',top:'19%',width:'82%',height:'60%',
+    borderWidth:2,borderColor:'#846346',backgroundColor:'#201b21',borderRadius:5 },
   glass: { flex:1,position:'relative',overflow:'hidden',
     ...(Platform.OS==='web'?{touchAction:'none'}:{}) },
   cursor: { position:'absolute',width:8,height:8,borderRadius:4,borderWidth:2,borderColor:'#f5dc9b',backgroundColor:'#12212e' },

@@ -14,7 +14,7 @@ function restoreRevisionQuestions(input: unknown): RevisionQuestion[] | undefine
   });
 }
 
-export function useProjectCards(userId: string) {
+export function useProjectCards(userId: string, timeZone: string) {
   const key = `@lifequest/project-cards/v1/${userId}`;
   const [cards, setCards] = useState<ProjectCard[]>([]);
   const [ready, setReady] = useState(false);
@@ -77,6 +77,6 @@ export function useProjectCards(userId: string) {
   }, [key, ready]);
   const retryLoad = useCallback(() => setRetry(value => value + 1), []);
   const changeStudy = useCallback((ref: StudySessionRef, change: StudySessionChange, today: string) =>
-    write(before => updateStudySession(before, ref, change, today)), [write]);
-  return { cards, ready, saving, error, write, retryLoad, changeStudy };
+    write(before => updateStudySession(before, ref, change, today, timeZone)), [write, timeZone]);
+  return { cards, ready, timeZone, saving, error, write, retryLoad, changeStudy };
 }

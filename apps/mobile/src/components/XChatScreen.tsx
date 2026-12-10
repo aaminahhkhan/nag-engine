@@ -79,7 +79,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
     const remaining = until - current.getTime();
     const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + remaining), {
       reserveFirstMinutes: skipPreference ? 0 : restPreference,
-      commitments: activeStudyBlocks(projects, now),
+      commitments: activeStudyBlocks(projects, now, timeZone),
     });
     if(choice.reservedRestMinutes) setRestOfferUntil(until);
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
@@ -343,7 +343,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
         </View>}
         {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference}
           tasks={tasks} timeZone={timeZone} ready={projectsReady && !agendaLoading && !busy && !taskError}
-          studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at))} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
+          studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at),timeZone)} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
           onLeaving={() => submit('Leaving now')}
           onClose={() => {setCheckIn(null); say('Kept your plan as it is.');}}
           onResult={(text, id) => {

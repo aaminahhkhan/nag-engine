@@ -163,7 +163,7 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
   },[walking,world.reduceMotion,stride]);
   const width=Math.min(125,roomSize.width*.31,roomSize.height*.24);
   const height=width*60/86;
-  const tableEnd={x:roomSize.width*.61,y:roomSize.height*.783};
+  const tableEnd={x:roomSize.width*.67,y:roomSize.height*.765};
   // Floor beside the bookcase, to the right of the desk/chair silhouette.
   // Only the folded table crosses the desk mask; X stays on the visible aisle.
   const gapFoot={x:.548,y:.612};
@@ -226,6 +226,7 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
         {translateX:travel.interpolate({inputRange:[0,.42,.505,.68,1],outputRange:[start.x-tableEnd.x,start.x-tableEnd.x,roomSize.width*.49-tableEnd.x,0,0]})},
         {translateY:travel.interpolate({inputRange:[0,.42,.505,.68,1],outputRange:[start.y-tableEnd.y,start.y-tableEnd.y,roomSize.height*.633-tableEnd.y,0,0]})},
       ]:[]}]} pointerEvents={served?'box-none':'none'}>
+      <View style={styles.tableContactShadow} pointerEvents="none"/>
       <Image source={teaTable} accessible={false} resizeMode="stretch" style={styles.picture}/>
       {servingRevealed&&<>
         <Animated.Image pointerEvents="none" testID="x-serving-on-table" source={servingArt} accessible={false} resizeMode="contain"
@@ -240,6 +241,8 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
           style={[styles.servingTarget,{left:width*.19-7,top:height*.42-32}]}>
           <Image testID="your-serving-on-table" source={visitorArt} accessible={false} resizeMode="contain"
             style={{width:width*.29,height:width*.25,position:'absolute',left:7,bottom:12}}/>
+          {!tasted&&phase!=='finished'&&<Text accessible={false} pointerEvents="none"
+            style={styles.servingCue} testID="tea-serving-cue">{choice==='tea'?'Your cup':'Your plate'}</Text>}
         </Pressable>}
         {steaming && <Animated.View pointerEvents="none" style={[styles.steam,{opacity:world.reduceMotion?0.66:steam.interpolate({inputRange:[0,0.32,1],outputRange:[0.15,0.8,0]}),
           transform:[{translateY:steam.interpolate({inputRange:[0,1],outputRange:[0,-14]})}]}]}><Text style={styles.steamText}>∿</Text></Animated.View>}
@@ -295,6 +298,10 @@ const styles=StyleSheet.create({
   quietCaption:{color:'#f4dcc0',backgroundColor:'#1c2932d9',borderRadius:6,paddingHorizontal:8,fontSize:13,lineHeight:19},
   teaActor:{position:'absolute',zIndex:1},
   teaTable:{position:'absolute',zIndex:2},
+  tableContactShadow:{position:'absolute',left:'8%',right:'12%',bottom:0,height:'16%',borderRadius:30,
+    backgroundColor:'#27172183'},
+  servingCue:{position:'absolute',top:35,left:3,minWidth:62,textAlign:'center',paddingVertical:3,
+    color:'#fbecd2',backgroundColor:'#443051f1',borderColor:'#d4b078',borderWidth:1,borderRadius:4,fontSize:10,fontWeight:'800'},
   xSharingArt:{position:'absolute',left:'55%'},
   servingTarget:{position:'absolute',width:48,height:44},
   steam:{position:'absolute',left:'26%',top:'-14%'},

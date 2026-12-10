@@ -13,8 +13,8 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
 }) {
   const [dayOpen, setDayOpen] = useState(false);
   const [extraRest, setExtraRest] = useState(false);
-  const [choice, setChoice] = useState<{ until: Date; rest: boolean; skipPreference?:boolean } | null>(null);
-  const studyBlocks = dayPlanner ? activeStudyBlocks(dayPlanner.cards, now) : [];
+  const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; skipPreference?:boolean } | null>(null);
+  const studyBlocks = dayPlanner ? activeStudyBlocks(dayPlanner.cards, now, dayPlanner.timeZone) : [];
   const result = choice && choice.until.getTime() > now.getTime()
     ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:restPreference,commitments:studyBlocks})
     : null;
@@ -29,7 +29,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
   if (result?.kind === 'missing_duration') message = 'Add an estimate to a task so X can tell whether it fits.';
   if (result?.kind === 'next_commitment') message = 'Nothing fits around your scheduled tasks. Keep the gap free.';
   if (result?.kind === 'no_fit') message = 'Nothing on today’s list fits. It’s okay to leave the time open.';
-  const pick = (minutes: number, rest = false) => setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest });
+  const pick = (minutes: number, rest = false) => setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes });
   return (
     <View style={[styles.card, blueHourReview && review.panel]}>
       {blueHourReview && <Text style={review.eyebrow}>A MOMENT WITH X</Text>}
@@ -61,6 +61,17 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
               <Text style={[styles.optionText, blueHourReview && review.actionText]}>Skip rest this time</Text>
             </Pressable>
           </>}
+          {(result?.kind==='no_fit' || result?.kind==='next_commitment' || result?.kind==='missing_duration') &&
+            <View style={styles.options}>
+              <Pressable accessibilityRole="button" onPress={()=>pick(choice?.minutes??15,true)}
+                style={[styles.option,blueHourReview&&review.lightButton]}>
+                <Text style={[styles.optionText,blueHourReview&&review.actionText]}>Keep this time free</Text>
+              </Pressable>
+              {result.kind==='no_fit' && !!choice && choice.minutes<45 && <Pressable accessibilityRole="button"
+                onPress={()=>pick(choice.minutes<25?25:45)} style={[styles.option,blueHourReview&&review.lightButton]}>
+                <Text style={[styles.optionText,blueHourReview&&review.actionText]}>Try a longer window</Text>
+              </Pressable>}
+            </View>}
           <Pressable accessibilityRole="button" onPress={() => setChoice(null)} style={[styles.clear, blueHourReview && review.lightLink]}>
             <Text style={[styles.optionText, blueHourReview && review.actionText]}>Clear suggestion</Text>
           </Pressable>

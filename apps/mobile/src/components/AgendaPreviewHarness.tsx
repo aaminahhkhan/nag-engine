@@ -31,7 +31,7 @@ const cards:ProjectCard[]=[{
 const noop=()=>{};
 /** Exact Agenda screen, using fictional data only. Selected by the offline build guard in App. */
 export default function AgendaPreviewHarness({blueHourReview = false, androidReminderQA = false}: {blueHourReview?: boolean; androidReminderQA?: boolean} = {}) {
-  const projects=useProjectCards('offline-agenda-fixture');
+  const projects=useProjectCards('offline-agenda-fixture', 'Asia/Karachi');
   const [rows,setRows]=useState(tasks);
   const [fixtureCards,setFixtureCards]=useState(cards);
   const [view,setView]=useState<'agenda'|'cards'|'reminders'>('agenda');
@@ -40,7 +40,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const counter=useRef(0);
   const sampleProjects:typeof projects={...projects,ready:true,cards:fixtureCards,
     write:async change=>{setFixtureCards(change);return true;},
-    changeStudy:async(ref,change,day)=>{setFixtureCards(previous=>updateStudySession(previous,ref,change,day));return true;},
+    changeStudy:async(ref,change,day)=>{setFixtureCards(previous=>updateStudySession(previous,ref,change,day,projects.timeZone));return true;},
   };
   const saveRow=(input:CreateTaskInput)=> {
     const selected=editor?.task;
@@ -68,7 +68,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     onToggleTask={blueHourReview?task=>setRows(current=>current.map(row=>row.id===task.id
       ? {...row,status:row.status==='done'?'pending':'done'}:row)):noop}
     onDeleteTask={blueHourReview?id=>setRows(current=>current.filter(row=>row.task_id!==id)):noop}
-    onEditTask={blueHourReview?task=>setEditor({task}):noop} onOpenAddTask={blueHourReview?()=>setEditor({}):noop}
+    onEditTask={task=>setEditor({task})} onOpenAddTask={()=>setEditor({})}
     onPokeX={noop} onDismissBubbles={noop}/>}
     {editor && <AddTaskModal key={editor.task?.id??'create'} visible task={editor.task} error={null} busy={false}
       onClose={()=>setEditor(null)} onSubmit={async input=>saveRow(input)}/>}
@@ -88,7 +88,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
       onClose={()=>setDraft(null)}
       onSave={async (_,time)=>{
         // Simulate the existing account-scoped storage update offline. No server calls.
-        const error=checkAgendaSuggestion(draft.slot,rows,now,'Asia/Karachi',activeStudyBlocks(blueHourReview?fixtureCards:cards,now));
+        const error=checkAgendaSuggestion(draft.slot,rows,now,'Asia/Karachi',activeStudyBlocks(blueHourReview?fixtureCards:cards,now,projects.timeZone));
         if(error) return error;
         setRows(prev=>prev.map(row=>row.id===draft.slot.task.id
           ? {...row,schedule_time:time,scheduled_at:draft.slot.startAt}:row));

@@ -59,8 +59,9 @@ async function checkRoom(browser,width,height){
     // Props must be drawn inside the world, not emoji labels in floating cards.
     assert.ok(await page.locator('[data-testid="room-activity-pixel-prop"]').count() >= 5,
       'Expected pixel art game props in the actual room');
-    assert.equal((await page.getByRole('button',{name:'Challenge X by his chair'}).innerText()).trim(), '',
-      'The physical X room game hotspot must not be a text or emoji menu item');
+    for(const [action,caption] of [['Challenge X by his chair','Challenge X'],['Draw on the rainy window','Trace the window'],['Inspect the secret box on the shelf','Puzzle box']]){
+      await page.getByRole('button',{name:action}).getByText(caption,{exact:true}).waitFor({state:'visible'});
+    }
     await page.screenshot({path:path.join(output,prefix+'-games-in-room.png')});
     await page.getByRole('button',{name:'Challenge X by his chair'}).click();
     await page.getByRole('button',{name:'Choose rock'}).click();
@@ -88,6 +89,7 @@ async function checkRoom(browser,width,height){
     for(let n=0;n<3;n++) await page.getByTestId('puzzle-dial-3-'+n).click();
     await latch.click();
     await page.getByTestId('puzzle-lid-open').waitFor({state:'visible'});
+    await page.getByTestId('puzzle-closeup-support-shelf').waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-puzzle-open.png')});
     await page.getByRole('button',{name:'‹ Back to room objects'}).click();
     await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
@@ -116,6 +118,9 @@ async function checkRoom(browser,width,height){
     const naturalWindowBounds=await glass.boundingBox();
     await page.screenshot({path:path.join(output,prefix+'-rain-on-window.png')});
     await page.getByRole('button',{name:'Zoom window'}).click();
+    await page.getByTestId('rain-illustrated-frame').waitFor({state:'visible'});
+    assert.equal(await page.getByRole('button',{name:'‹ Back',exact:true}).count(),0,prefix+' only one exit from the close-up');
+    assert.equal(await page.getByRole('button',{name:'‹ Home',exact:true}).count(),0,prefix+' room nav stays out of the drawing');
     const windowBounds=await glass.boundingBox();
     assert(windowBounds && naturalWindowBounds && windowBounds.width > naturalWindowBounds.width * 2.5,prefix+' zooms real window glass');
     await page.mouse.move(windowBounds.x+windowBounds.width*.22,windowBounds.y+windowBounds.height*.18);
@@ -145,6 +150,7 @@ async function checkRoom(browser,width,height){
     assert.equal(await table.count(),0,prefix+' table stays hidden while X first reaches');
     await page.screenshot({path:path.join(output,prefix+'-tea-desk-gap.png')});
     await page.getByRole('button',{name:'Take your cup'}).waitFor({state:'visible'});
+    await table.getByTestId('tea-serving-cue').waitFor({state:'visible'});
     const teaBounds = await table.boundingBox();
     assert(teaBounds && teaBounds.x >= width * .4 && teaBounds.x <= width * .54,
       prefix+' tea table must be on the rug, not under the desk');
@@ -241,6 +247,7 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Fold the paper'}).click();
     await page.getByTestId('x-walks-to-paper').waitFor({state:'visible'});
     await page.getByRole('button',{name:/Tap to throw/}).waitFor({state:'visible'});
+    await page.getByTestId('plane-hand-cue').waitFor({state:'visible'});
     const [actor, held]=await Promise.all([
       page.getByTestId('x-holds-plane').boundingBox(),
       page.getByRole('button',{name:'Throw folded airplane into room'}).boundingBox(),
@@ -258,6 +265,7 @@ async function checkRoom(browser,width,height){
     await page.screenshot({path:path.join(output,prefix+'-airborne.png')});
     await page.getByRole('button',{name:'Pick up airplane from the floor'})
       .waitFor({state:'visible',timeout:8000});
+    await page.getByTestId('plane-landing-highlight').waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-landed.png')});
     const onFloor=page.getByRole('button',{name:'Pick up airplane from the floor'});
     const floorBefore=await onFloor.boundingBox();
@@ -372,6 +380,8 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Back to room',exact:true}).click();
 
     await page.getByRole('button',{name:'Desk',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Replay mat nap'}).count(),0);
+    await page.getByRole('button',{name:'More moments'}).click();
     await page.getByRole('button',{name:'Replay mat nap'}).click();
     if(width===430){
       await page.getByRole('button',{name:/Wake X gently/}).click();

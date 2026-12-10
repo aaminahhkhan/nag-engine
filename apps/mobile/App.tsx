@@ -98,7 +98,7 @@ function SignedInShell({
 
   const data = useLifeQuestData(session, route);
   const appLocked = data.cooldownRemainingMs > 0;
-  const savedProjects = useProjectCards(session.user.id);
+  const savedProjects = useProjectCards(session.user.id, data.timezone);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id);
@@ -332,7 +332,7 @@ function SignedInShell({
         onSave={async (day,time)=>{
           if (!projects.ready) return 'Study plans haven’t loaded. Try again after they open.';
           const now=new Date();
-          const study=activeStudyBlocks(projects.cards,now);
+          const study=activeStudyBlocks(projects.cards,now,data.timezone);
           if(moving.draft.suggestion){
             const stale=checkAgendaSuggestion(moving.draft.suggestion,data.occurrences,now,data.timezone,study);
             if(stale) return stale;
@@ -496,78 +496,78 @@ function AuthenticatedApp() {
         <View style={styles.content}>
           <View style={styles.panel}>
             <Text style={styles.eyebrow}>LIFEQUEST</Text>
-            <Text style={styles.title}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Text>
-            <Text style={styles.body}>Use your email and password to continue.</Text>
+            {!supabase ? <>
+              <Text accessibilityRole="header" style={styles.title}>Sign-in is unavailable</Text>
+              <Text accessibilityLiveRegion="polite" style={styles.body}>LifeQuest can’t connect to sign-in in this build. If you’re using a preview, go back to the latest shared LifeQuest link.</Text>
+            </> : <>
+              <Text accessibilityRole="header" style={styles.title}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Text>
+              <Text style={styles.body}>Use your email and password to continue.</Text>
 
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              accessibilityLabel="Email"
-              autoCapitalize="none"
-              autoComplete="email"
-              autoCorrect={false}
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              placeholder="you@example.com"
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.input}
-              textContentType="emailAddress"
-              value={email}
-            />
+              <Text style={styles.label}>Email</Text>
+              <TextInput
+                accessibilityLabel="Email"
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                keyboardType="email-address"
+                onChangeText={setEmail}
+                placeholder="you@example.com"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.input}
+                textContentType="emailAddress"
+                value={email}
+              />
 
-            <Text style={styles.label}>Password</Text>
-            <TextInput
-              accessibilityLabel="Password"
-              autoCapitalize="none"
-              autoComplete={mode === 'sign-up' ? 'new-password' : 'password'}
-              onChangeText={setPassword}
-              onSubmitEditing={submitAuth}
-              placeholder="At least 6 characters"
-              placeholderTextColor={theme.colors.textMuted}
-              secureTextEntry
-              style={styles.input}
-              textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
-              value={password}
-            />
+              <Text style={styles.label}>Password</Text>
+              <TextInput
+                accessibilityLabel="Password"
+                autoCapitalize="none"
+                autoComplete={mode === 'sign-up' ? 'new-password' : 'password'}
+                onChangeText={setPassword}
+                onSubmitEditing={submitAuth}
+                placeholder="At least 6 characters"
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry
+                style={styles.input}
+                textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
+                value={password}
+              />
 
-            {!supabase && (
-              <Text style={styles.configurationMessage}>
-                Add the Supabase URL and public key to apps/mobile/.env.local.
-              </Text>
-            )}
-            {!!message && (
-              <Text accessibilityLiveRegion="polite" style={styles.message}>
-                {message}
-              </Text>
-            )}
+              {!!message && (
+                <Text accessibilityLiveRegion="polite" style={styles.message}>
+                  {message}
+                </Text>
+              )}
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy || !supabase || !email.trim() || password.length < 6}
-              onPress={submitAuth}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                (busy || !supabase || !email.trim() || password.length < 6) && styles.disabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.primaryButtonText}>
-                {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
-              </Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || !email.trim() || password.length < 6}
+                onPress={submitAuth}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  (busy || !email.trim() || password.length < 6) && styles.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.primaryButtonText}>
+                  {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
+                </Text>
+              </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() => {
-                setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
-                setMessage('');
-              }}
-              style={styles.modeButton}
-            >
-              <Text style={styles.modeButtonText}>
-                {mode === 'sign-in' ? 'Create an account' : 'Already registered? Sign in'}
-              </Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => {
+                  setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
+                  setMessage('');
+                }}
+                style={styles.modeButton}
+              >
+                <Text style={styles.modeButtonText}>
+                  {mode === 'sign-in' ? 'Create an account' : 'Already registered? Sign in'}
+                </Text>
+              </Pressable>
+            </>}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -628,12 +628,6 @@ const styles = StyleSheet.create({
     color: theme.colors.textPrimary,
     fontSize: theme.typography.size.base,
     paddingHorizontal: theme.spacing.md,
-  },
-  configurationMessage: {
-    color: theme.colors.errorText,
-    fontSize: theme.typography.size.md,
-    lineHeight: theme.typography.lineHeight.normal,
-    marginTop: theme.spacing.md,
   },
   message: {
     color: theme.colors.errorText,

@@ -34,7 +34,7 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
         <Text style={[styles.title, blueHourReview && review.ink]}>{label}</Text>
         <Text style={[styles.muted, blueHourReview && review.body]}>{session.topic ? title+' · ' : ''}{session.day === today ? 'Today' : formatProjectDate(session.day)} · {session.minutes} min{group === 'overdue' ? ' · Missed' : ''}</Text>
         {!session.complete && !!session.reminderTime && <Text style={[styles.muted, blueHourReview && review.body]}>Reminder time: {session.reminderTime}</Text>}
-        {editOpen ? <StudySessionForm session={session} today={today} deadline={deadline} saving={saving}
+        {editOpen ? <StudySessionForm session={session} today={today} deadline={deadline} timeZone={projects.timeZone} saving={saving}
           onCancel={() => setEditing(null)}
           onSave={async fields => {
             const ok = await changeStudy(ref,{kind:'edit',fields},today);

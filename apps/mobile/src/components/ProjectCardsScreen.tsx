@@ -104,7 +104,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
               review?.cardId === editCard.id && review.sessionId === session.id
                 ? <>
                   <Text style={styles.muted}>Saving here updates this session only. Save the card separately to change the exam date.</Text>
-                  <StudySessionForm session={session} today={today} deadline={editing.form.dueDate.trim()} saving={saving}
+                  <StudySessionForm session={session} today={today} deadline={editing.form.dueDate.trim()} timeZone={projects.timeZone} saving={saving}
                     onCancel={() => setReview(null)}
                     onSave={async fields => {
                       const ok = await changeStudy({cardId:editCard.id,sessionId:session.id},{kind:'edit',fields},today);
@@ -158,7 +158,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
           </View>
         </View>}
         {card.kind === 'exam' && !card.completed && <WeeklyStudyPlan plan={card.studyPlan}
-          deadline={card.dueDate} today={today} saving={saving}
+          deadline={card.dueDate} today={today} timeZone={projects.timeZone} saving={saving}
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}

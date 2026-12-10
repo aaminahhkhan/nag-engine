@@ -38,18 +38,22 @@ const names: Record<Exclude<Game, 'menu'>, string> = {
   rain: 'Rainy window', keepsakes: 'Keepsakes', tea: 'Tea with X',
   'falling-stars': 'Falling stars',
 };
+const worldNames: Record<Exclude<Game,'menu'>,string> = {
+  hands:'Challenge X', puzzle:'Puzzle box', hunt:'Look for clues',
+  rain:'Trace the window', keepsakes:'Keepsakes', tea:'Tea & biscuits', 'falling-stars':'Falling stars',
+};
 type Prop = { game: Exclude<Game, 'menu'>; left: ViewStyle['left']; top: ViewStyle['top']; hint: string };
 // These are room-space positions, not list-card locations. Touching an object
 // starts its activity without replacing the illustrated X Room with a menu.
 const propsBySide: Record<Side, readonly Prop[]> = {
   chair: [
     { game: 'hands', left: '71%', top: '47%', hint: 'Challenge X by his chair' },
-    { game: 'puzzle', left: '67%', top: '18%', hint: 'Inspect the secret box on the shelf' },
+    { game: 'puzzle', left: '69%', top: '17%', hint: 'Inspect the secret box on the shelf' },
     { game: 'hunt', left: '52%', top: '69%', hint: 'Search this side of the room' },
-    { game: 'rain', left: '17%', top: '23%', hint: 'Draw on the rainy window' },
-    { game: 'keepsakes', left: '83%', top: '27%', hint: 'Open the keepsake collection on the shelf' },
+    { game: 'rain', left: '15%', top: '28%', hint: 'Draw on the rainy window' },
+    { game: 'keepsakes', left: '78%', top: '29%', hint: 'Open the keepsake collection on the shelf' },
     { game: 'tea', left: '26%', top: '52%', hint: 'Share tea at X’s desk' },
-    { game: 'falling-stars', left: '23%', top: '13%', hint: 'Watch for falling stars' },
+    { game: 'falling-stars', left: '26%', top: '14%', hint: 'Watch for falling stars' },
   ],
   cupboard: [
     { game: 'hands', left: '57%', top: '70%', hint: 'Challenge X by the cupboard' },
@@ -278,6 +282,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
         onPress={() => { chooseGame(item.game); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>
+        <Text accessible={false} pointerEvents="none" style={styles.worldLabel}>{worldNames[item.game]}</Text>
       </Pressable>)}
     <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
       <View style={styles.header}>
@@ -292,7 +297,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
             setGame('menu'); setDiscovery('');
           })}
           {game === 'menu' && <View style={styles.menuRow}>
-            <Text style={[styles.helper, styles.flex]}>Touch the small objects around X’s room to play.</Text>
+            <Text style={[styles.helper, styles.flex]}>Choose a labeled object in the room.</Text>
             {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
           {game === 'keepsakes' && <>
@@ -314,6 +319,9 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, zIndex: 50 },
   worldButton: { position: 'absolute', width: 50, height: 50,
     alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+  worldLabel: {position:'absolute',top:39,minWidth:65,maxWidth:95,textAlign:'center',
+    color:'#fff1cd',backgroundColor:'#263144f7',borderColor:'#b59463',borderWidth:1,borderRadius:4,
+    paddingVertical:2,paddingHorizontal:4,fontSize:10,fontWeight:'800'},
   worldObject: { alignItems: 'center', justifyContent: 'center',
     // A subtle shadow grounds each prop without a floating dark button card.
     shadowColor: '#150e08', shadowOpacity: .5, shadowRadius: 1, elevation: 1 },

@@ -66,7 +66,7 @@ export type StudySessionChange =
   | { kind: 'remove' };
 
 export function updateStudySession(
-  cards: ProjectCard[], ref: StudySessionRef, change: StudySessionChange, today: string,
+  cards: ProjectCard[], ref: StudySessionRef, change: StudySessionChange, today: string, timeZone = 'UTC',
 ): ProjectCard[] {
   const card = cards.find(item => item.id === ref.cardId);
   if (!card?.studyPlan || card.completed || card.kind !== 'exam') return cards;
@@ -85,7 +85,7 @@ export function updateStudySession(
     if (item.complete) return cards;
     const fields = change.fields;
     if ('error' in validateStudySession(fields.day, String(fields.minutes), today, card.dueDate)) return cards;
-    if (fields.reminderTime && !studyReminderDate(fields.day, fields.reminderTime)) return cards;
+    if (fields.reminderTime && !studyReminderDate(fields.day, fields.reminderTime, timeZone)) return cards;
     sessions = plan.sessions.map(session => session.id === ref.sessionId ? { ...session, ...fields } : session);
   }
   return cards.map(entry => entry.id === ref.cardId ? { ...entry, studyPlan: { ...plan, sessions } } : entry);

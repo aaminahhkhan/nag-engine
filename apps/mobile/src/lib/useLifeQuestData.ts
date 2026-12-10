@@ -351,21 +351,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           return;
         }
 
-        let activeTimezone = profileRow.timezone || 'UTC';
-        if (activeTimezone === 'UTC') {
-          const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-          if (deviceTimezone !== 'UTC') {
-            const { error: tzError } = await supabase
-              .from('profiles')
-              .update({ timezone: deviceTimezone })
-              .eq('user_id', session.user.id)
-              .eq('timezone', 'UTC');
-            if (!tzError) {
-              activeTimezone = deviceTimezone;
-            }
-          }
-        }
-        if (!isCurrent()) return;
+        // A saved UTC profile is intentional. Only onboarding selects the device default.
+        const activeTimezone = profileRow.timezone || 'UTC';
         setTimezone(activeTimezone);
 
         const nextProfile: ProfileData = {
