@@ -389,10 +389,23 @@ async function checkPlant(browser,width,height){
   const wetPlant=page.getByRole('button',{name:'Window plant, Watered today'});
   const start=new Date('2026-12-10T12:00:00+05:00');
   try{
-    await page.clock.setFixedTime(start);
+    await page.clock.install({time:start});
     await page.goto(url);
     await dryPlant.waitFor({state:'visible'});
     assert.equal(await wet.count(),0);
+    if(width!==430) await page.evaluate(()=>{
+      window.sawMovingWater=false;
+      function detectPour(){
+        const drops=document.querySelector('[data-testid="window-plant-water-drops"]');
+        if(drops&&Array.from(drops.children).some(node=>{
+          const style=getComputedStyle(node);
+          return Number(style.opacity)>.35 && style.transform!=='none' &&
+            style.transform!=='matrix(1, 0, 0, 1, 0, -22)';
+        }))window.sawMovingWater=true;
+        else requestAnimationFrame(detectPour);
+      }
+      requestAnimationFrame(detectPour);
+    });
     await dryPlant.tap();
     await wetPlant.waitFor({state:'visible'});
     await wet.waitFor({state:'visible'});
@@ -402,6 +415,7 @@ async function checkPlant(browser,width,height){
       const pot=await wet.boundingBox(),water=await drops.boundingBox();
       assert(pot&&water&&Math.abs(pot.y-water.y)<1&&Math.abs(pot.x-water.x)<1,
         prefix+' water ends in the actual pot');
+      await page.waitForFunction(()=>window.sawMovingWater,{},{timeout:2000});
       await drops.waitFor({state:'hidden'});
     }
     await page.screenshot({path:path.join(output,prefix+'-plant-watered.png')});
@@ -412,7 +426,7 @@ async function checkPlant(browser,width,height){
     await wetPlant.waitFor({state:'visible'});
     await wet.waitFor({state:'visible'});
     assert.equal(await drops.count(),0,prefix+' saved state does not replay drops');
-    await page.clock.setFixedTime(new Date('2026-12-11T12:00:00+05:00'));
+    await page.clock.setSystemTime(new Date('2026-12-11T12:00:00+05:00'));
     await page.reload();
     await dryPlant.waitFor({state:'visible'});
     assert.equal(await wet.count(),0,prefix+' next local day the plant can be watered again');
