@@ -19,6 +19,7 @@ import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
+import AgendaPreviewHarness from './src/components/AgendaPreviewHarness';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
 import { useStudyReminders } from './src/lib/useStudyReminders';
 import { useProjectCards } from './src/lib/useProjectCards';
@@ -663,5 +664,7 @@ export default function App(){
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
-  return preview ? <RoomPreviewHarness/> : <AuthenticatedApp/>;
+  if (!preview) return <AuthenticatedApp />;
+  const showAgenda = new URLSearchParams(window.location.search).get('preview') === 'agenda';
+  return showAgenda ? <AgendaPreviewHarness /> : <RoomPreviewHarness />;
 }
