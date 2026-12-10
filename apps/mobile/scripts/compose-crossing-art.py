@@ -60,7 +60,7 @@ for y in range(362 * scale, h * scale):
         target[x, y] = tuple(round(a + alpha * (b - a))
                              for a, b in zip(source[x, y], source[sx, y]))
 
-unified_rug.save(assets/"room-props"/"x-room-crossing-panorama.webp",quality=91,method=6)
+
 
 # Follow the original pixel shapes. Transparent gaps around the legs leave
 # the floor visible while X walks behind the surface and the pot.
@@ -74,7 +74,38 @@ silhouette([(343,307),(348,308),(354,315),(355,320),(363,323),(369,328),(369,337
 silhouette([(310,463),(321,452),(337,444),(339,425),(356,416),(375,420),(386,416),
  (408,416),(427,425),(430,440),(442,445),(453,453),(456,464),(448,470),(447,520),
  (310,520)])
-overlay=world.copy().convert("RGBA")
+# Register the foreground overlap locally. The cupboard painting starts right
+# at the planter/table; a straight crop through the cloth reads as a screen
+# edge. Move the cropped left edge along the painted pot rim, tabletop and
+# straight leg instead. Resample the floor and the occlusion mask together,
+# so this cannot put a floating cutout over X on the crossing frames.
+table_registration = [
+    (330,0),(341,4),(346,5),(354,2),(372,2),
+    (388,7),(421,7),(431,0),
+]
+registration = []
+for y in range(330 * scale, 431 * scale):
+    offset = projected_edge(y / scale, table_registration)
+    for x in range(320 * scale, 383 * scale):
+        room_x = x / scale
+        influence = eased((room_x - 320) / 18) * (1 - eased((room_x - 344) / 39))
+        sample = round(x + scale * offset * influence)
+        if sample != x:
+            registration.append((x, y, sample))
+
+
+def register_table(image):
+    moved = image.copy()
+    source, target = image.load(), moved.load()
+    for x, y, sample in registration:
+        target[x, y] = source[sample, y]
+    return moved
+
+
+panorama = register_table(unified_rug)
+panorama.save(assets/"room-props"/"x-room-crossing-panorama.webp",quality=91,method=6)
+overlay=panorama.convert("RGBA")
+mask=register_table(mask)
 overlay.putalpha(mask)
 overlay.crop((306*scale,302*scale,460*scale,h*scale)).save(
     assets/"room-props"/"x-room-crossing-furniture.webp",lossless=True,method=6)
