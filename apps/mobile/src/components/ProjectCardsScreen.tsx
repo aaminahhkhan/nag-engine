@@ -5,6 +5,7 @@ import { checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortPr
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
+import RevisionPractice from './RevisionPractice';
 import ProjectEvidence from './ProjectEvidence';
 import StudySessionForm from './StudySessionForm';
 
@@ -156,6 +157,14 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
+        <RevisionPractice questions={card.revisionQuestions ?? []} saving={saving}
+          onLogResult={(recalled, total) => {
+            const entry = { id: Crypto.randomUUID(), date: today, note: `Revision practice: ${recalled} of ${total} recalled.` };
+            return write(existing => existing.map(item => item.id === card.id
+              ? { ...item, progress: [entry, ...item.progress] } : item));
+          }}
+          onChange={update => write(existing => existing.map(item => item.id === card.id
+            ? { ...item, revisionQuestions: update(item.revisionQuestions ?? []) } : item))} />
         <ProjectEvidence saved={card.fileEvidence} title={card.title} disabled={saving}
           onChange={fileEvidence => write(existing => existing.map(item => item.id === card.id ? { ...item, fileEvidence } : item))} />
         {card.progress.length > 0 && <Text style={styles.label}>Progress history</Text>}
