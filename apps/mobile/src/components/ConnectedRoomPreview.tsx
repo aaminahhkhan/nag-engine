@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
 import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction} from '@foundation/core';
 import CupboardDoors from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
+import {TravelingKettle} from './RoomTea';
 import WalkingRoomSprite from './WalkingRoomSprite';
 import {crossingArtWidth,cupboardOrigin,roomCrossingRoute} from './roomCrossing';
 
@@ -20,10 +21,11 @@ const chairAspect=73/116;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, wateredToday, livingReady, speech, requestReturn, onArrive, duel, onPresence }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, requestReturn, onArrive, duel, onPresence }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; wateredToday:boolean; livingReady:boolean;
+  chairSideProps:ReactNode;
   speech?:string|null; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;
 }) {
@@ -138,6 +140,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
       <Image source={panorama} style={styles.full} resizeMode="stretch" accessible={false}/>
       <View style={{position:'absolute',left:0,top:0,width:W,height:H}}>
         <RoomAtmosphereOverlay side="chair" state={living} wateredToday={wateredToday}/>
+        {chairSideProps}
       </View>
       {scene==='rising'&&!reduceMotion&&<Animated.Image testID="room-crossing-rise" source={startChairArt} resizeMode="stretch" accessible={false}
         style={{position:'absolute',zIndex:2,left:chairLeft,top:chairTop,width:chairW,height:chairH,
@@ -162,6 +165,10 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
       </Animated.View>}
       <Image source={foreground} testID="room-crossing-foreground" resizeMode="stretch" accessible={false}
         style={[styles.crossingForeground,{left:306*W/390,top:302*H/520,width:154*W/390,height:218*H/520}]}/>
+      <View testID="room-crossing-tabletop-props" pointerEvents="none"
+        style={{position:'absolute',left:0,top:0,width:W,height:H,zIndex:4}}>
+        <TravelingKettle/>
+      </View>
     </Animated.View>}
     {!duel&&<View style={styles.header}>
       {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty')}

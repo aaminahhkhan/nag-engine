@@ -19,8 +19,17 @@ function WorldScene({children,title,onClose}:{children:ReactNode;title:string;on
 export function TeaTableProp({onPress}:{onPress:()=>void}) {
   return <Pressable accessibilityRole="button" accessibilityLabel="Kettle on the side table"
     testID="side-table-kettle" onPress={onPress} style={styles.tableProp}>
-    <Image source={kettle} accessible={false} resizeMode="contain" style={styles.tableKettleArt}/>
+    <KettleSprite/>
   </Pressable>;
+}
+function KettleSprite(){
+  return <Image testID="room-side-table-kettle-art" source={kettle} accessible={false}
+    resizeMode="contain" style={styles.tableKettleArt}/>;
+}
+export function TravelingKettle(){
+  return <View style={styles.tableProp} pointerEvents="none" accessible={false}>
+    <KettleSprite/>
+  </View>;
 }
 const kettle = require('../../assets/room-props/tea-kettle.png');
 const cup = require('../../assets/room-props/tea-cup.png');

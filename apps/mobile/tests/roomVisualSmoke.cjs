@@ -255,7 +255,8 @@ async function checkRoom(browser,width,height){
     // their compact sheet, not navigate to a second imitation diorama.
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Furniture',exact:true}).click();
-    await page.getByRole('button',{name:/^Candle, (Lit|Unlit)$/}).click();
+    const furnitureSheet=page.getByLabel('Room object actions');
+    await furnitureSheet.getByRole('button',{name:/^Candle, (Lit|Unlit)$/}).click();
     await page.getByRole('button',{name:'Back to room'}).waitFor({state:'hidden'});
     await page.screenshot({path:path.join(output,prefix+'-furniture-in-real-room.png')});
 
@@ -277,6 +278,23 @@ async function checkRoom(browser,width,height){
       capture();
     }));
     await page.getByRole('button',{name:'Cupboard ›'}).click();
+    await page.waitForFunction(()=>{
+      const world=document.querySelector('[data-testid="room-crossing-world"]');
+      const actor=document.querySelector('[data-testid="room-crossing-x"]');
+      const room=world?.parentElement?.getBoundingClientRect();
+      return room&&actor&&(room.x-world.getBoundingClientRect().x)/room.width>.29;
+    },{},{timeout:4000});
+    assert.equal(await page.getByTestId('room-crossing-x').count(),1);
+    const crossing=page.getByTestId('room-crossing-world');
+    assert.equal(await crossing.getByTestId('room-jar-art').count(),1,prefix+' jar stays on its shelf');
+    assert.equal(await crossing.getByTestId('room-side-table-kettle-art').count(),1,prefix+' kettle stays on its table');
+    const tabletopLayer=crossing.getByTestId('room-crossing-tabletop-props');
+    const foregroundLayer=crossing.getByTestId('room-crossing-foreground');
+    assert(Number(await tabletopLayer.evaluate(el=>getComputedStyle(el).zIndex))>
+      Number(await foregroundLayer.evaluate(el=>getComputedStyle(el).zIndex)),prefix+' kettle appears above its tabletop');
+    assert.equal(await page.getByRole('button',{name:'Kettle on the side table'}).count(),0,
+      prefix+' kettle cannot open tea while walking');
+    await page.screenshot({path:path.join(output,prefix+'-room-mid-crossing.png')});
     const samples=await outwardFrames;
     assert(samples.length>=15,prefix+' recorded intermediate frames');
     assert(samples.some(f=>f.pan>.22&&f.pan<.65&&f.x>.87&&f.x<1.39),prefix+' X and camera cross together');

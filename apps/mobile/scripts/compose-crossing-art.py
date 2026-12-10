@@ -1,8 +1,9 @@
-"""Register the two original room paintings and trace their foreground furniture.
+"""Register the two original room paintings along one continuous rug.
 
 Coordinates use a 390 × 520 art grid. The stitch follows the right of the
 chair, then passes to the LEFT of the intact table, pot and stacked books.
-Those props are copied onto a separate transparent layer over the walking X.
+The near painting’s duplicate rug edge is mixed into the cloth interior.
+Foreground props remain a separate transparent layer above the walking X.
 """
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
@@ -23,7 +24,43 @@ cut = [(0,382),(224,378),(310,371),(344,347),(386,344),(425,343),(520,342)]
 stitch = Image.new("L",left.size)
 ImageDraw.Draw(stitch).polygon([(0,0)] + [(x*scale,y*scale) for y,x in cut] + [(0,h*scale)],fill=255)
 world.paste(left,(0,0),stitch.filter(ImageFilter.GaussianBlur(.95*scale)))
-world.save(assets/"room-props"/"x-room-crossing-panorama.webp",quality=91,method=6)
+def projected_edge(y, anchors):
+    for (a, u), (b, v) in zip(anchors, anchors[1:]):
+        if a <= y <= b:
+            return u + (v - u) * (y - a) / (b - a)
+    return anchors[-1][1]
+
+
+def eased(t):
+    t = max(0, min(1, t))
+    return t * t * (3 - 2 * t)
+
+
+# The two paintings show the SAME rug. The near rug's right trim curves
+# inward before the far painting's real right trim (at x~420). Continue the
+# burgundy weave up to the table instead of keeping both trims. Only paint
+# inside the rug polygon: leave its top border, central motifs, chair feet,
+# and the foreground table/books unchanged.
+inside_trim = [(362,331),(380,310),(405,296),(435,271),(465,254),(495,237),(520,218)]
+cover_edge = [(362,342),(415,342),(426,335),(440,306),(520,306)]
+unified_rug = world.copy()
+source = world.load()
+target = unified_rug.load()
+for y in range(362 * scale, h * scale):
+    art_y = y / scale
+    left_edge = projected_edge(art_y, inside_trim)
+    right_edge = projected_edge(art_y, cover_edge)
+    for x in range(round(left_edge * scale), round(right_edge * scale)):
+        distance = x / scale - left_edge
+        alpha = eased(distance / 6) * eased((art_y - 362) / 11)
+        # Mirror a narrow swatch of the original cloth. Retains the pixel
+        # palette and grain; a scaled rug would distort the flower motif.
+        wave = distance % 12
+        sx = round((left_edge - 5 - min(wave, 12 - wave)) * scale)
+        target[x, y] = tuple(round(a + alpha * (b - a))
+                             for a, b in zip(source[x, y], source[sx, y]))
+
+unified_rug.save(assets/"room-props"/"x-room-crossing-panorama.webp",quality=91,method=6)
 
 # Follow the original pixel shapes. Transparent gaps around the legs leave
 # the floor visible while X walks behind the surface and the pot.

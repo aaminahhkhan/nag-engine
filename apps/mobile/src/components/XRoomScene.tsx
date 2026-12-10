@@ -71,7 +71,7 @@ function PaperStarJarArt({kept,position}:{kept:readonly string[];position?:ViewS
   // The art uses contain sizing; put the stars in that same fitted 96:108
   // rectangle, not in the larger shelf target, or they can fall outside.
   const width=Math.min(size.width,size.height*96/108);
-  return <View pointerEvents="none" accessible={false} style={[styles.starJar,position]}
+  return <View pointerEvents="none" testID="room-jar-art" accessible={false} style={[styles.starJar,position]}
     onLayout={({nativeEvent:{layout}})=>setSize(before=>before.width===layout.width&&before.height===layout.height
       ? before : {width:layout.width,height:layout.height})}>
     <View style={{width,height:width*108/96}}>
@@ -387,6 +387,18 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </Pressable>;
   }
 
+  const chairSideProps = <>
+      {decor && <View pointerEvents="none" style={[styles.decor,decor.location]} accessibilityLabel={`${state?.equipped} displayed`}>
+        <Image accessibilityIgnoresInvertColors source={decor.art} resizeMode={state?.equipped === 'books' ? 'contain' : 'stretch'} style={styles.propArt} />
+      </View>}
+      {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
+        <View key={item.id} pointerEvents="none" style={[styles.trophy,{left: `${69 + 9 * index}%` }]}>
+          <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
+          <View style={styles.trophyStand} />
+        </View> : null)}
+      {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
+  </>;
+
   const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen && !planeActive && !teaOpen;
   function goAcross() {
     if(!canCross)return;
@@ -415,6 +427,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
       onTouchProp={touchFurniture} speech={shown?.text}
+      chairSideProps={chairSideProps}
       living={roomLiving.state} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
@@ -427,10 +440,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onClose={()=>setLivingOpen(false)}/>}
   </View>;
 
+  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen;
   return <View style={styles.root} {...(canCross ? swipeAcross.panHandlers : {})}>
-    {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind || teaOpen || duel ? 'none' : 'box-none'}
-      accessibilityElementsHidden={!!panelKind || teaOpen || !!duel} importantForAccessibility={panelKind || teaOpen || duel ? 'no-hide-descendants' : 'auto'}
-      aria-hidden={!!panelKind || teaOpen || !!duel}><Image source={roomPanorama} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
+    {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={hideWorldControls ? 'none' : 'box-none'}
+      accessibilityElementsHidden={hideWorldControls} importantForAccessibility={hideWorldControls ? 'no-hide-descendants' : 'auto'}
+      aria-hidden={hideWorldControls}><Image source={roomPanorama} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
       <RoomAtmosphereOverlay side="chair" state={roomLiving.state} wateredToday={roomLiving.wateredToday}/>
       {plantPour>0&&!reduceMotion&&<PlantWatering pour={plantPour}/>}
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
@@ -451,15 +465,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </View>}
 
     {open && <>
-      {decor && <View pointerEvents="none" style={[styles.decor,decor.location]} accessibilityLabel={`${state?.equipped} displayed`}>
-        <Image accessibilityIgnoresInvertColors source={decor.art} resizeMode={state?.equipped === 'books' ? 'contain' : 'stretch'} style={styles.propArt} />
-      </View>}
-      {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
-        <View key={item.id} pointerEvents="none" style={[styles.trophy,{left: `${69 + 9 * index}%` }]}>
-          <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
-          <View style={styles.trophyStand} />
-        </View> : null)}
-      {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
+      {chairSideProps}
       {ownsJar && !detail && !momentPlaying && !leaving && !hasNote && !planeActive && <Pressable
         accessibilityLabel="Paper star jar on the shelf" accessibilityRole="button"
         onPress={()=>openDetail('shelf')}
