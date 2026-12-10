@@ -10,6 +10,8 @@ export const blueHourButtons = StyleSheet.create({
   primary: { ...bevel, borderRadius: 6, backgroundColor: blue.ember, borderColor: '#a96770' },
   selected: { ...bevel, borderRadius: 4, backgroundColor: blue.violet, borderColor: blue.gold },
   danger: { ...bevel, borderRadius: 4, backgroundColor: '#f1d8ce', borderColor: '#a87578', borderBottomColor: blue.ember },
+  // Collapse the lower bevel on touch; no layout shift or timing dependency.
+  pressed: { borderBottomColor: blue.tileBorder, opacity: .84 },
   label: { color: blue.cream, fontWeight: '700' },
   selectedLabel: { color: blue.cream, fontWeight: '800' },
   dangerLabel: { color: '#733743', fontWeight: '700' },

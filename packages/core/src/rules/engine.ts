@@ -47,7 +47,7 @@ export function getMissingLinePoolsReport(): {
   missingTrustTierPools: string[];
   missingCatalogSusPools: string[];
 } {
-  const susPools = Object.keys((linesData as any).pools || {}).filter(key => !/_(gentle|direct)$/.test(key));
+  const susPools = Object.keys((linesData as any).pools || {}).filter(key => !/_(mild|strict)$/.test(key));
   const nonSusTiers: TrustTier[] = ['wary', 'grudging', 'reluctant'];
   const missingTrustTierPools: string[] = [];
   for (const tier of nonSusTiers) {
@@ -81,6 +81,10 @@ export interface EvaluateParams {
   detectors?: Detector[];
   linePools?: Record<string, string[]>;
   randomFn?: () => number;
+}
+
+export function voicePoolSuffix(intensity?: number): 'mild' | 'strict' | null {
+  return intensity === 1 ? 'mild' : intensity === 3 ? 'strict' : null;
 }
 
 export function interpolateText(
@@ -119,11 +123,6 @@ export function interpolateText(
   }
 
   return text;
-}
-
-export function intensityPoolKey(pool: string, intensity: number | undefined, pools: Record<string, string[]>): string {
-  const variant = intensity === 1 ? `${pool}_gentle` : intensity === 3 ? `${pool}_direct` : pool;
-  return pools[variant]?.length ? variant : pool;
 }
 
 export function isQuietHours(now: Date, quiet_hours?: { start: string; end: string } | null, timeZone = 'UTC'): boolean {
@@ -364,7 +363,7 @@ export class RulesEngine {
       let primaryLineId: string | undefined;
       for (const beatConfig of rule.beats) {
         const poolKey = fatigueOverridePool || beatConfig.pool_key || rule.pool_id;
-        const picked = this.pickLine(intensityPoolKey(poolKey, state.intensity, pools), trustTier, pools, config, context, now, randomFn, Boolean(title));
+        const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity);
         if (picked) {
           if (!primaryLineId) primaryLineId = picked.line_id;
           beatsResult.push({
@@ -378,7 +377,7 @@ export class RulesEngine {
 
     // Single pool rule (may contain inline "(beat 2)" split marker as in H_streak_milestone)
     const poolKey = fatigueOverridePool || signal.data?.pool_key || rule.pool_id;
-    const picked = this.pickLine(intensityPoolKey(poolKey, state.intensity, pools), trustTier, pools, config, context, now, randomFn, Boolean(title));
+    const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity);
     if (!picked) return { beats: [] };
 
     const formatted = interpolateText(picked.text, interpData);
@@ -412,12 +411,14 @@ export class RulesEngine {
     context: EngineContext | undefined,
     now: Date,
     randomFn: () => number,
-    hasTitle = true
+    hasTitle = true,
+    intensity?: number,
   ): { text: string; line_id: string } | null {
     // Look up tier-specific pool first (e.g. I2_wary), fall back to sus pool (poolKey)
     const tierPoolKey = trustTier !== 'sus' ? `${poolKey}_${trustTier}` : poolKey;
-    const resolvedPoolKey =
-      pools[tierPoolKey] && pools[tierPoolKey].length > 0 ? tierPoolKey : poolKey;
+    const tone = voicePoolSuffix(intensity);
+    const candidates = tone ? [`${tierPoolKey}_${tone}`, `${poolKey}_${tone}`, tierPoolKey, poolKey] : [tierPoolKey, poolKey];
+    const resolvedPoolKey = candidates.find(key => pools[key]?.length) ?? poolKey;
     const rawLines = pools[resolvedPoolKey];
     if (!rawLines || rawLines.length === 0) return null;
 

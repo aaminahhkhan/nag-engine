@@ -1,9 +1,8 @@
+import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,7 +11,6 @@ import {
 } from 'react-native';
 import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
-import { useReducedMotion } from '../lib/useReducedMotion';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import XCompanion from './XCompanion';
@@ -90,20 +88,6 @@ export default function AgendaScreen({
   const completedCount = sortedTasks.filter(task => task.status === 'done').length;
   const pendingCount = sortedTasks.filter(task => task.status === 'pending').length;
   const trackCount = completedCount + pendingCount;
-  const fraction = trackCount ? completedCount / trackCount : 0;
-  const progress = useRef(new Animated.Value(fraction)).current;
-  const reduceMotion = useReducedMotion();
-  useEffect(() => {
-    if (reduceMotion || !blueHourReview) {
-      progress.setValue(fraction);
-      return;
-    }
-    const animation = Animated.timing(progress, {
-      toValue: fraction, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: false,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [blueHourReview, fraction, progress, reduceMotion]);
   const showToday = !blueHourReview || section === 'Today';
   const showUpcoming = !blueHourReview || section === 'Coming up';
   const showStudy = !blueHourReview || section === 'Study';
@@ -144,7 +128,7 @@ export default function AgendaScreen({
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
           accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setMoveNotice('');}}
-          style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&styles.pressed]}>
+          style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
       </View>}
@@ -162,7 +146,7 @@ export default function AgendaScreen({
       )}
 
       {/* Full Task List */}
-      <View style={styles.listContainer}>
+      <BlueHourReveal trigger={section} still={!blueHourReview} style={styles.listContainer} testID="agenda-panel-motion">
         <ScrollView key={blueHourReview?section:'legacy'} contentContainerStyle={[styles.listContent, blueHourReview && review.stream]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           {!loading && !blueHourReview && freeTimeCard}
           {!loading && blueHourReview && showToday && <View style={review.todayBanner}>
@@ -170,12 +154,9 @@ export default function AgendaScreen({
               <Text accessibilityRole="header" style={review.streamHeading}>Today’s tasks</Text>
               <Text accessibilityLiveRegion="polite" style={review.streamMeta}>{completedCount} of {trackCount} done</Text>
             </View>
-            {trackCount > 0 && <View accessibilityRole="progressbar" accessibilityLabel="Today’s task progress"
-              accessibilityValue={{min:0,max:trackCount,now:completedCount}} style={review.progressTrack}>
-              <Animated.View style={[review.progressFill,{width:progress.interpolate({inputRange:[0,1],outputRange:['0%','100%']})}]}/>
-            </View>}
+            {trackCount > 0 && <BlueHourProgress count={completedCount} total={trackCount}/>}
             <Pressable accessibilityRole="button" accessibilityState={{expanded:plannerOpen}}
-              onPress={()=>setPlannerOpen(open=>!open)} style={review.plannerToggle}>
+              onPress={()=>setPlannerOpen(open=>!open)} style={({pressed})=>[review.plannerToggle,pressed&&buttonArt.pressed]}>
               <Text style={review.navText}>{plannerOpen ? 'Hide planner' : 'Plan or rest'}</Text>
             </Pressable>
           </View>}
@@ -236,7 +217,7 @@ export default function AgendaScreen({
                   </Pressable>}
                   <Pressable accessibilityLabel={`Delete ${task.title}`} accessibilityRole="button" disabled={busy}
                     onPress={() => onDeleteTask(task.task_id)} style={({ pressed }) => [
-                      styles.deleteBtn, blueHourReview && review.destructive, pressed && styles.pressed]}>
+                      styles.deleteBtn, blueHourReview && review.destructive, pressed && buttonArt.pressed]}>
                     <Text style={[styles.deleteText, blueHourReview && review.destructiveText]}>Delete</Text>
                   </Pressable>
                 </>;
@@ -294,7 +275,7 @@ export default function AgendaScreen({
             })}
           </>}
         </ScrollView>
-      </View>
+      </BlueHourReveal>
 
       {/* Dock the portrait outside the scroll region to keep study rows readable. */}
       <View style={[styles.bottomBar, blueHourReview && review.bottom]}>
@@ -316,7 +297,7 @@ export default function AgendaScreen({
             styles.addButton,
             blueHourReview && review.add,
             busy && styles.disabled,
-            pressed && styles.pressed,
+            pressed && buttonArt.pressed,
           ]}
         >
           <Text style={[styles.addButtonText, blueHourReview && review.addText]}>+ Add task</Text>
@@ -571,5 +552,4 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
   },
   disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.8 },
 });

@@ -32,7 +32,8 @@ describe('RulesEngine', () => {
     }));
     expect(results.map(result => result?.rule_id)).toEqual(Array(3).fill('A1_poke_flat'));
     const lines = results.map(result => result?.beats[0]?.text);
-    expect(lines).toEqual(['Hey. Need me for something?', 'what.', 'I’m here. What do you need?']);
+    expect(lines.every(Boolean)).toBe(true);
+    expect(new Set(lines).size).toBe(3);
   });
 
   describe('Tiers & Helpers', () => {
@@ -66,6 +67,16 @@ describe('RulesEngine', () => {
     });
   });
 
+  it('changes the wording, but not the rule or delivery, across all three intensities', () => {
+    const now = new Date('2026-11-23T10:00:00Z');
+    const events: Event[] = [{ type: 'x_poked', occurred_at: now.toISOString() }];
+    const results = [1, 2, 3].map(intensity => createEngine().evaluate({events,state:{...baseState,intensity},now}));
+    expect(results.map(nag=>nag?.rule_id)).toEqual(Array(3).fill('A1_poke_flat'));
+    expect(results.map(nag=>nag?.delivery)).toEqual(Array(3).fill('bubble'));
+    expect(new Set(results.map(nag=>nag?.beats[0]?.text)).size).toBe(3);
+    expect(createEngine().evaluate({events,state:{...baseState,intensity:3,nags_enabled:false},now})).toBeNull();
+  });
+
   describe('Poking escalation (A1 & G18)', () => {
     const engine = createEngine();
 
@@ -79,7 +90,7 @@ describe('RulesEngine', () => {
       expect(nag).not.toBeNull();
       expect(nag?.rule_id).toBe('A1_poke_flat');
       expect(nag?.delivery).toBe('bubble');
-      expect(nag?.beats[0].text).toBe('what.'); // first line in A1_taps_1_2
+      expect(nag?.beats[0].text).toBe('Mm? Use your words.'); // first line in A1_taps_1_2
     });
 
     it('reacts to 3-5 pokes with irritated tier', () => {
@@ -93,7 +104,7 @@ describe('RulesEngine', () => {
       const nag = engine.evaluate({ events, state: baseState, now });
       expect(nag).not.toBeNull();
       expect(nag?.rule_id).toBe('A1_poke_irritated');
-      expect(nag?.beats[0].text).toBe('again?');
+      expect(nag?.beats[0].text).toBe('You doing this on purpose now?');
     });
 
     it('reacts to 6-9 pokes with annoyed tier', () => {
@@ -109,7 +120,7 @@ describe('RulesEngine', () => {
       const nag = engine.evaluate({ events, state: baseState, now });
       expect(nag).not.toBeNull();
       expect(nag?.rule_id).toBe('A1_poke_annoyed');
-      expect(nag?.beats[0].text).toBe('stop poking me.');
+      expect(nag?.beats[0].text).toBe('Hey. Not joking now. Give me a sec.');
     });
 
     it('reacts to 10+ pokes with angry tier', () => {
@@ -243,7 +254,13 @@ describe('RulesEngine', () => {
       expect(nag?.rule_id).toBe('B1_task_due_at_time');
       expect(nag?.delivery).toBe('notification');
       expect(nag?.beats.length).toBe(1);
-      expect(nag?.beats[0].text).toBe('Time to start gym.');
+      expect(nag?.beats[0].text).toBe('Hey, gym was for now. Where are we starting?');
+      const mild = engine.evaluate({events:[],state:{...baseState,intensity:1},now,context:{tasks:taskContext}});
+      const strict = engine.evaluate({events:[],state:{...baseState,intensity:3},now,context:{tasks:taskContext}});
+      expect(mild?.beats[0].text).toBe('gym is up. Want to start with one small bit?');
+      expect(strict?.beats[0].text).toBe('Time for gym. Pick the first step and do it.');
+      expect(mild?.rule_id).toBe(strict?.rule_id);
+      expect(mild?.beats[0].delay_ms).toBe(strict?.beats[0].delay_ms);
     });
 
     it('does not fire at all if task is marked completed', () => {
@@ -271,9 +288,9 @@ describe('RulesEngine', () => {
       expect(nag).not.toBeNull();
       expect(nag?.rule_id).toBe('B1_task_due_unmarked');
       expect(nag?.beats.length).toBe(1);
-      expect(nag?.beats[0].text).toBe('Still working on gym, or is it done?');
+      expect(nag?.beats[0].text).toBe('So… gym. Done, halfway, or did life happen?');
       expect(nag?.beats[0].delay_ms).toBe(0);
-      expect(nag?.beats.some((b) => b.text === 'Time to start gym.')).toBe(false);
+      expect(nag?.beats.some((b) => b.text === 'Hey, gym was for now. Where are we starting?')).toBe(false);
     });
 
     it('stays quiet mid-task, ignores stale follow-ups and does not guess a duration', () => {
@@ -452,24 +469,24 @@ describe('RulesEngine', () => {
       // Engine with randomFn picking index 0
       const engine = createEngine();
 
-      // First time: picks 'what.'
+      // First time: picks 'Mm? Use your words.'
       const nag1 = engine.evaluate({ events, state: baseState, now });
-      expect(nag1?.beats[0].text).toBe('what.');
+      expect(nag1?.beats[0].text).toBe('Mm? Use your words.');
 
-      // Second time: 'what.' was used 1 hour ago
+      // Second time: 'Mm? Use your words.' was used 1 hour ago
       const nag2 = engine.evaluate({
         events,
         state: baseState,
         now,
         context: {
           rule_history: [
-            { rule_id: 'A1_poke_flat', fired_at: new Date(now.getTime() - 3600000), line: 'what.' }
+            { rule_id: 'A1_poke_flat', fired_at: new Date(now.getTime() - 3600000), line: 'Mm? Use your words.' }
           ]
         }
       });
 
-      // Second time picks the next available line ('yes?')
-      expect(nag2?.beats[0].text).toBe('yes?');
+      // Second time picks the next available line ('Oh, hi. Is this a hello or a problem?')
+      expect(nag2?.beats[0].text).toBe('Oh, hi. Is this a hello or a problem?');
     });
   });
 

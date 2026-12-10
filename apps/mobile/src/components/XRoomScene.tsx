@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -46,6 +46,7 @@ type Props = {
   noteRecipient: string;
   exitMemory: RoomExitMemory | null;
   trust: number | null;
+  intensity?: number;
   onDismiss: () => void;
   onRefresh: () => void;
   onEquip: (id?: string) => void;
@@ -83,7 +84,7 @@ function PaperStarJarArt({kept,position}:{kept:readonly string[];position?:ViewS
   </View>;
 }
 
-export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust }: Props) {
+export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust, intensity }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
   const panelKind = detail === 'desk' || detail === 'decor' ? detail : null;
   const dismissPanel = useCallback(() => setDetail(null), []);
@@ -316,12 +317,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     const now = Date.now();
     const next = pokeDuringRoomVisit(visit.current, now);
     visit.current = next.visit;
-    const copy = roomDialogueForVisit(recentRoomExits(exitMemory,now));
+    const priorExits = recentRoomExits(exitMemory,now);
+    const copy = roomDialogueForVisit(priorExits,intensity);
     if (next.visit.taps === 1) {
       if (spot === 'chair' && !reduceMotion) setSideEye(true);
       onDismiss();
-      const line = recentRoomExits(exitMemory,now) > 0 ? 'Oh. Back already?'
-        : spot === 'chair' ? 'Mm? I was on the good bit.' : 'Hm? What is it?';
+      const line = roomFirstPoke(spot,priorExits,Math.random());
       enqueue({id:'poke-'+now,text:line});
     } else if (next.visit.taps === 3) {
       enqueue({id:'nudge-'+now,text:copy.nudge});

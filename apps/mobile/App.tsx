@@ -1,9 +1,8 @@
+import { BlueHourReveal } from './src/components/BlueHourMotion';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
-  Easing,
   AppState,
   type AppStateStatus,
   KeyboardAvoidingView,
@@ -20,7 +19,6 @@ import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
-import { useReducedMotion } from './src/lib/useReducedMotion';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
@@ -97,26 +95,6 @@ function SignedInShell({
 
   const data = useLifeQuestData(session, route);
   const appLocked = data.cooldownRemainingMs > 0;
-  const reduceMotion = useReducedMotion();
-  const routeMotion = useRef(new Animated.Value(1)).current;
-  const previousRoute = useRef(route);
-  useLayoutEffect(() => {
-    const changed = previousRoute.current !== route;
-    previousRoute.current = route;
-    if (!changed || reduceMotion || appLocked || route === 'room' || route === 'dev') {
-      routeMotion.setValue(1);
-      return;
-    }
-    routeMotion.setValue(0);
-    const animation = Animated.timing(routeMotion, {
-      toValue: 1,
-      duration: 180,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: Platform.OS !== 'web',
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [appLocked, reduceMotion, route, routeMotion]);
   const savedProjects = useProjectCards(session.user.id);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
@@ -214,10 +192,7 @@ function SignedInShell({
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
-      <Animated.View testID="blue-hour-route-content" style={[styles.routeContent, {
-        opacity: routeMotion.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }),
-        transform: [{ translateY: routeMotion.interpolate({ inputRange: [0, 1], outputRange: [5, 0] }) }],
-      }]}>
+      <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
         <XChatScreen tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
@@ -245,7 +220,7 @@ function SignedInShell({
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
-        <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomNoteKey={session.user.id + '/' + data.todayDate}
+        <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
           roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute('home')} onPage={setRoute}
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
@@ -344,7 +319,7 @@ function SignedInShell({
         />
       )}
 
-      </Animated.View>
+      </BlueHourReveal>
 
       {!appLocked && moving && <TaskMoveForm blueHourReview={route === 'agenda'} key={moving.draft.task.id} task={moving.draft.task}
         today={data.todayDate} timezone={data.timezone} busy={data.busy}
@@ -386,7 +361,6 @@ function SignedInShell({
       />}
 
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
-        reduceMotion={reduceMotion}
         profile={data.profile}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
@@ -598,7 +572,7 @@ function AuthenticatedApp() {
 }
 
 const styles = StyleSheet.create({
-  routeContent: { flex: 1, minHeight: 0 },
+  routeStage:{flex:1,minHeight:0},
   signedInContent: { flex: 1, minHeight: 0 },
   lockedContent: { display: 'none' },
   devWrapper: {

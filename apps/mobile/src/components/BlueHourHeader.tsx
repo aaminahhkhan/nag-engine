@@ -10,7 +10,7 @@ export default function BlueHourHeader({title,back,action,aside}:{
 }) {
   const renderAction=(item:HeaderAction)=><Pressable accessibilityRole="button"
     accessibilityLabel={item.label} accessibilityState={{disabled:!!item.disabled}} disabled={item.disabled}
-    onPress={item.onPress} style={({pressed})=>[styles.control,!!item.disabled&&styles.disabled,pressed&&styles.pressed]}>
+    onPress={item.onPress} style={({pressed})=>[styles.control,!!item.disabled&&styles.disabled,pressed&&buttonArt.pressed]}>
     <Text style={styles.controlText}>{item.label}</Text>
   </Pressable>;
   return <View style={styles.header} testID="blue-hour-screen-header">
@@ -28,5 +28,4 @@ const styles=StyleSheet.create({
   controlText:{ ...buttonArt.label, fontSize:14,lineHeight:20,textAlign:'center' },
   spacer:{minWidth:56},
   disabled:{opacity:.55},
-  pressed:{opacity:.75},
 });

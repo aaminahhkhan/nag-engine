@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import { prioritizeRoomExit,queueRoomSpeech, recentRoomExits, recordRoomExit, ROOM_EXIT_MEMORY_MS, roomDialogueForVisit, roomLineReadingMs} from '../src';
+import { prioritizeRoomExit,queueRoomSpeech, recentRoomExits, recordRoomExit, ROOM_EXIT_MEMORY_MS, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs} from '../src';
 
 describe('room dialogue timing and return visits',()=>{
   it('keeps the current line while preserving later beats and discarding duplicate IDs',()=>{
@@ -31,4 +31,11 @@ it('does not drop an exit on a full queue, and preserves the visible line', () =
   expect(next[0]).toBe(shown);
   expect(prioritizeRoomExit([],exit)).toEqual([exit]);
   expect(prioritizeRoomExit(next.slice(1),exit)).toEqual([exit]);
+});
+
+it('changes early reactions by situation and tone without changing the exit line', () => {
+  expect(new Set([roomFirstPoke('chair',0,0),roomFirstPoke('rug',0,0),roomFirstPoke('chair',1,0)]).size).toBe(3);
+  const copies = [1,2,3].map(intensity => roomDialogueForVisit(0,intensity));
+  expect(new Set(copies.map(copy => copy.warning)).size).toBe(3);
+  expect(new Set(copies.map(copy => copy.exit)).size).toBe(1);
 });

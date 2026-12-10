@@ -1,5 +1,5 @@
 import linesData from '../content/lines.sus.json';
-import { intensityPoolKey, interpolateText, isQuietHours } from '../rules/engine';
+import { interpolateText, isQuietHours, voicePoolSuffix } from '../rules/engine';
 import { getTaskReminderTimes } from './taskTiming';
 import { TaskContext, UserState } from '../rules/types';
 
@@ -52,7 +52,9 @@ export function computeTaskNotificationSchedule(
   };
 
   const getLine = (poolKey: string, fallback: string): string => {
-    const list = pools[intensityPoolKey(poolKey, state.intensity, pools)];
+    const tone = voicePoolSuffix(state.intensity);
+    const variant = tone && pools[`${poolKey}_${tone}`];
+    const list = variant && variant.length ? variant : pools[poolKey];
     if (!list || list.length === 0) return interpolateText(fallback, interpData);
     const idx = Math.floor(randomFn() * list.length);
     return interpolateText(list[idx], interpData);

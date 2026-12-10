@@ -1,3 +1,4 @@
+import { useBlueHourMotion } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { useRef, useState } from 'react';
@@ -27,7 +28,6 @@ export type ProfileSettingsInput = {
 };
 
 type ProfileSettingsModalProps = {
-  reduceMotion: boolean;
   profile: ProfileData;
   prayersEnabled: boolean;
   busy: boolean;
@@ -43,7 +43,6 @@ const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } 
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export default function ProfileSettingsModal({
-  reduceMotion,
   profile,
   prayersEnabled,
   busy,
@@ -53,6 +52,7 @@ export default function ProfileSettingsModal({
   onSignOut,
   onOpenDev,
 }: ProfileSettingsModalProps) {
+  const motion = useBlueHourMotion();
   const [displayName, setDisplayName] = useState(profile.display_name ?? '');
   const [gender, setGender] = useState<GenderOption>(profile.gender ?? 'unset');
   const [prayers, setPrayers] = useState(prayersEnabled);
@@ -99,7 +99,7 @@ export default function ProfileSettingsModal({
   };
 
   return (
-    <Modal animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={requestClose} transparent visible>
+    <Modal animationType={motion ? 'fade' : 'none'} onRequestClose={requestClose} transparent visible>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>

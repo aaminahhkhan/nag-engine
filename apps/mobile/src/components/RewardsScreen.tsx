@@ -1,3 +1,5 @@
+import DailyGift from './DailyGift';
+import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -32,7 +34,7 @@ const notices: Record<string, string> = {
   achievement_locked: 'This achievement is not ready to claim.',
 };
 
-export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust }: {
+export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
   page: RewardsPage;
   onHome: () => void;
   onPage: (page: RewardsPage) => void;
@@ -47,12 +49,14 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
   roomNoteRecipient: string;
   roomExitMemory: RoomExitMemory | null;
   roomTrust: number | null;
+  roomIntensity?: number;
 }) {
   const [state, setState] = useState<RewardsState | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<(typeof shopItems)[number] | typeof paperStarJarItem | null>(null);
   const [jarFirst,setJarFirst]=useState(false);
+  const [celebration, setCelebration] = useState<RewardsState['outcome'] | null>(null);
   const nextJar=useRef(false);
   const locked = useRef(false);
   const changed = useRef(onWalletChanged);
@@ -67,6 +71,9 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
       if (rpcError || !data) throw new Error('Rewards unavailable');
       const next: RewardsState = data;
       setState(next);
+      setCelebration((action === 'gift' && next.outcome === 'gift_claimed') ||
+        (action === 'claim' && next.outcome === 'achievement_claimed') ||
+        (action === 'buy' && next.outcome === 'purchased') ? next.outcome : null);
       if (action === 'buy' && ['purchased', 'already_owned'].includes(next.outcome)) setPending(null);
       if (['purchased','gift_claimed','achievement_claimed'].includes(next.outcome)) changed.current();
     } catch {
@@ -104,17 +111,19 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
     : page === 'shop' ? ['purchased','already_owned','not_enough_coins','shop_locked']
     : ['achievement_claimed','already_claimed','achievement_locked']).includes(state.outcome) ? notices[state.outcome] : null;
 
+  const celebrate = !!pageNotice && state?.outcome === celebration;
+
   const button = (label: string, press: () => void, disabled = busy, key?: string, variant?: 'night' | 'primary', visibleLabel = label, selected = false) => (
     <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected ? { selected: true } : undefined}
       disabled={disabled} onPress={press}
       style={({pressed}) => [styles.button, variant && styles[variant], key && styles.tab, selected && buttonArt.selected,
-        disabled && styles.disabled, pressed && styles.pressed]}>
+        disabled && styles.disabled, pressed && buttonArt.pressed]}>
       <Text style={[styles.buttonText, key && styles.tabText, variant === 'night' && styles.onNight, selected && buttonArt.selectedLabel]}>{visibleLabel}</Text></Pressable>
   );
 
   if (page === 'room') return <XRoomScene state={state} error={error} busy={busy}
     onHome={onHome} onShop={highlightJar => {nextJar.current=highlightJar===true;onPage('shop');}} onChat={onChat}
-    onPoke={onPoke} onDismiss={onDismiss} sulkEndsAt={roomSulkEndsAt} onExit={onRoomExit} onQuiet={onRoomQuiet} noteKey={roomNoteKey} noteRecipient={roomNoteRecipient} exitMemory={roomExitMemory} trust={roomTrust}
+    onPoke={onPoke} onDismiss={onDismiss} sulkEndsAt={roomSulkEndsAt} onExit={onRoomExit} onQuiet={onRoomQuiet} noteKey={roomNoteKey} noteRecipient={roomNoteRecipient} exitMemory={roomExitMemory} trust={roomTrust} intensity={roomIntensity}
     onRefresh={() => void apply('view')} onEquip={item => void apply('equip',item)} />;
 
   const catalog=state?.star_jar_available ? (jarFirst ? [paperStarJarItem,...shopItems] : [...shopItems,paperStarJarItem]) : shopItems;
@@ -123,11 +132,11 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <View style={styles.topRow}>
-          <Text style={styles.eyebrow}>{page === 'gift' ? 'GIFT CALENDAR' : page === 'shop' ? 'ROOM GOODS' : 'MILESTONES'}</Text>
+          <Text style={styles.eyebrow}>{page === 'gift' ? 'FROM X' : page === 'shop' ? 'ROOM GOODS' : 'MILESTONES'}</Text>
           {state && <Text style={styles.wallet}>{state.coins} Coins · Lv. {state.level}</Text>}
         </View>
-        <Text style={styles.onNight}>{page === 'gift' ? 'Miss a day? Pick up where you left off.'
-          : page === 'shop' ? 'Little things for X’s room.' : 'Earn milestones from what you do. Taking a day off won’t erase progress.'}</Text>
+        {page !== 'gift' && <Text style={styles.onNight}>{page === 'shop' ? 'Little things for X’s room.'
+          : 'Earn milestones from what you do. Taking a day off won’t erase progress.'}</Text>}
       </View>
       <View style={styles.tabs}>
         {blueTabs
@@ -135,31 +144,12 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
             false, key, 'night', titles[key], key === page))}
       </View>
       {!!error && <><Text accessibilityLiveRegion="polite" style={[styles.error, styles.onNight]}>{error}</Text>{button('Try again', () => void apply('view'), busy, undefined, 'night')}</>}
-      {!state && busy && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
+      {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
+      {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
+        notice={error ? null : pageNotice} confirmed={celebrate} onOpen={() => void apply('gift')}/>}
       {state && <>
-        {!!pageNotice && !error && <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>}
-        {page === 'gift' && <><View style={[styles.card, styles.blueCard]}>
-          {gift ? <>
-            <Text style={styles.heading}>Gift {gift.step} of 7</Text>
-            <Text style={styles.body}>One gift per day.</Text>
-            <View style={styles.giftGrid}>{gift.slots.map(slot =>
-              <View key={slot.step} accessible
-                accessibilityLabel={`Gift ${slot.step}: ${slot.coins} Coins, ${slot.status}`}
-                style={[styles.day,slot.status === 'ready' && styles.activeDay]}>
-                <Text style={[styles.meta, slot.status === 'ready' && styles.onNight]}>Gift {slot.step}</Text>
-                <View style={styles.giftAmount}>
-                  <View style={styles.coinMark} />
-                  <Text style={[styles.heading, slot.status === 'ready' && styles.onNight]}>{slot.coins}</Text>
-                </View>
-                <Text style={[styles.meta, slot.status === 'ready' && styles.onNight]}>{slot.status === 'collected' ? 'Collected' : slot.status === 'ready' ? 'Ready' : 'Upcoming'}</Text>
-              </View>)}</View>
-            {gift.claimed ? <Text accessibilityLiveRegion="polite" style={styles.body}>
-              Today’s gift is collected. Next: gift {gift.nextStep}.
-            </Text> : button(`Open gift · ${gift.coins} Coins`, () => void apply('gift'), busy, undefined, 'primary')}
-          </> : <Text style={styles.error}>Couldn’t check which gift is ready.</Text>}
-        </View>
-          {!error && button('Check gift status', () => void apply('view'), busy, undefined, 'night')}
-        </>}
+        {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>
+          : <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>)}
         {page === 'shop' && <>
           {state.level < 5 && <Text style={styles.notice}>Shop opens at level 5. You can browse now.</Text>}
           {catalog.map(item => {
@@ -231,7 +221,6 @@ const styles = StyleSheet.create({
   onNight:{color:blue.cream,lineHeight:20},
   night:{ ...buttonArt.tile },
   primary:{ ...buttonArt.primary },
-  pressed:{opacity:.81},
   blueCard:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:13},
   product:{flexDirection:'row',alignItems:'flex-start',gap:11},
   displayBox:{width:87,height:87,borderRadius:4,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,overflow:'hidden'},
@@ -256,11 +245,6 @@ const styles = StyleSheet.create({
   disabled:{opacity:0.65},
   notice:{backgroundColor:theme.colors.xpBg,padding:9,borderRadius:8,color:theme.colors.primary,lineHeight:21},
   error:{color:theme.colors.errorText},
-  day:{padding:6,minWidth:70,flexBasis:'23%',borderRadius:4,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#e4d6b7',alignItems:'center',gap:3},
-  coinMark:{width:11,height:11,borderRadius:3,backgroundColor:blue.gold,borderColor:'#8d653d',borderWidth:2},
-  giftAmount:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:4},
-  giftGrid:{flexDirection:'row',flexWrap:'wrap',gap:5},
-  activeDay:{borderColor:blue.tileBorder,backgroundColor:blue.tile},
   track:{backgroundColor:theme.colors.border,height:7,borderRadius:6,overflow:'hidden'},
   bar:{backgroundColor:theme.colors.primary,height:7},
 });

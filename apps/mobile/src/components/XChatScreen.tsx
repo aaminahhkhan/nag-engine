@@ -279,23 +279,26 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
   return (
     <View style={styles.root}>
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
-      <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
-        keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
-        <Pressable accessibilityRole="button" style={styles.link} onPress={onMemory}>
+      <View style={styles.memoryRail}>
+        <Text style={styles.chatKicker}>A MOMENT WITH X</Text>
+        <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
           <Text style={styles.linkText}>X’s memory</Text>
         </Pressable>
+      </View>
+      <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
+        keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
         {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
         {!messages.length && <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('I have 25 minutes free')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('I have 25 minutes free')}>
             <Text style={styles.linkText}>I have 25 minutes free</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('Leaving uni now')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Leaving uni now')}>
             <Text style={styles.linkText}>Leaving uni now</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('Help me catch up on study')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Help me catch up on study')}>
             <Text style={styles.linkText}>Catch up on study</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => setInput('Add: ')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
             <Text style={styles.linkText}>Draft a task</Text>
           </Pressable>
         </View>}
@@ -309,20 +312,20 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
           </View>
         ))}
         {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
-          <Pressable key={move.task.id} accessibilityRole="button" style={styles.link} onPress={()=>openMove(move)}>
+          <Pressable key={move.task.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>
             <Text style={styles.linkText}>{move.task.title} · {formatProjectDate(move.task.occurrence_date)} · {move.task.schedule_time?.slice(0,5) || 'No time set'}</Text>
           </Pressable>
         ))}</View>}
         {restOfferUntil!==null && !!restPreference && <Pressable accessibilityRole="button" style={styles.link}
           onPress={()=>suggestWork(restOfferUntil,true)}><Text style={styles.linkText}>Skip rest this time</Text></Pressable>}
         {freeUntil !== null && <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('rest')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('rest')}>
             <Text style={styles.linkText}>Rest</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('work')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('work')}>
             <Text style={styles.linkText}>Suggest a task</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('leave')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('leave')}>
             <Text style={styles.linkText}>Leave it open</Text>
           </Pressable>
         </View>}
@@ -345,18 +348,18 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
         {workload && <WorkloadReview rows={workload} saving={saving} error={workloadError || (!projectsReady?'Opening your cards…':'')}
           onChange={(id,update)=>setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null)}
           onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);say('Discarded the review. Nothing was saved.');}}/>}
-        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={styles.link} onPress={onCards}>
+        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onCards}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>
           <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
             editable={!saving} onChangeText={(title) => setDraft({ ...draft, title })} style={styles.input} />
-          <Text style={styles.intro}>Today · {draft.durationMinutes ? `${draft.durationMinutes} min · ` : ''}No reminder</Text>
+          <Text style={styles.draftInfo}>Today · {draft.durationMinutes ? `${draft.durationMinutes} min · ` : ''}No reminder</Text>
           {showError && <Text accessibilityLiveRegion="polite" style={styles.error}>{taskError || 'Could not save. Your draft is still here.'}</Text>}
           <View style={styles.examples}>
             <Pressable accessibilityRole="button" disabled={saving || busy || !draft.title.trim()}
-              style={styles.primary} onPress={() => void saveDraft()}>
+              style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => void saveDraft()}>
               <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Add to Agenda'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={saving} style={styles.link}
@@ -372,32 +375,36 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
           value={input} onChangeText={setInput} maxLength={1500} returnKeyType="send"
           onSubmitEditing={() => submit(input)} />
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving}
-          style={styles.primary} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
+          style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface },
+  root: { flex: 1, minHeight: 0, backgroundColor: blue.night },
+  memoryRail:{minHeight:54,flexDirection:'row',alignItems:'center',justifyContent:'space-between',
+    flexWrap:'wrap',gap:8,paddingVertical:5,paddingHorizontal:14,borderBottomWidth:1,borderBottomColor:blue.tileBorder},
+  chatKicker:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},
   heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
   feed: { flex: 1 },
-  feedContent: { padding: 14, gap: 12 },
-  intro: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 21 },
+  feedContent: { padding: 14, gap: 10 },
+  intro: { color: blue.paper, fontSize: 14, lineHeight: 21 },
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   link: { ...buttonArt.tile, paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
   linkText: { ...buttonArt.label },
   by: { color: theme.colors.textSecondary, fontSize: 12, fontWeight: '700' },
   copy: { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 22 },
-  message: { maxWidth: '88%', padding: 12, borderRadius: 14, gap: 3 },
-  you: { alignSelf: 'flex-end', backgroundColor: theme.colors.surfaceMuted, borderWidth: 1, borderColor: theme.colors.border },
-  xText: { color: theme.colors.xBubbleText },
-  x: { alignSelf: 'flex-start', backgroundColor: theme.colors.xBubbleBg, borderWidth: 1, borderColor: theme.colors.xBubbleBorder },
+  message: { maxWidth: '89%', padding: 12, borderRadius: 10, gap: 3 },
+  you: { alignSelf: 'flex-end', backgroundColor: blue.paper, borderWidth: 1, borderColor: blue.paperBorder, borderBottomRightRadius: 3 },
+  xText: { color: blue.cream },
+  x: { alignSelf: 'flex-start', backgroundColor: blue.tile, borderWidth: 1, borderColor: blue.tileBorder, borderBottomLeftRadius: 3 },
   draft: { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
   flex: { flex: 1, minWidth: 0 },
   composer: { backgroundColor:blue.tile, flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
   primary: { ...buttonArt.primary, minHeight: 44,   paddingHorizontal: 12, justifyContent: 'center' },
   primaryText: { ...buttonArt.label },
+  draftInfo:{color:blue.secondary,fontSize:14,lineHeight:21},
   error: { color: theme.colors.errorText },
 });

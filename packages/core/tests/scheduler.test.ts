@@ -28,11 +28,16 @@ describe('Notification Scheduler', () => {
 
     const schedule = computeTaskNotificationSchedule(task, baseState, now);
     expect(schedule.map((item) => [item.id, item.triggerTime.toISOString(), item.body])).toEqual([
-      ['task_task-workout_beat1', '2026-11-23T11:00:00.000Z', 'Time to start Workout.'],
-      ['task_task-workout_beat2', '2026-11-23T11:35:00.000Z', 'Still working on Workout, or is it done?'],
+      ['task_task-workout_beat1', '2026-11-23T11:00:00.000Z', 'Hey, Workout was for now. Where are we starting?'],
+      ['task_task-workout_beat2', '2026-11-23T11:35:00.000Z', 'So… Workout. Done, halfway, or did life happen?'],
     ]);
     expect(computeTaskNotificationSchedule(task, baseState, new Date('2026-11-23T11:06:00Z')))
       .toEqual([schedule[1]]);
+    const variants = [1,3].map(intensity => computeTaskNotificationSchedule(task,{...baseState,intensity},now));
+    expect(new Set([schedule,...variants].map(items=>items[0].body)).size).toBe(3);
+    for (const items of variants) {
+      expect(items.map(({id,triggerTime})=>[id,triggerTime])).toEqual(schedule.map(({id,triggerTime})=>[id,triggerTime]));
+    }
   });
 
   it('changes tone across all three intensities without moving or adding reminders', () => {
