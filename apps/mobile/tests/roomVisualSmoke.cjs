@@ -202,6 +202,16 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Pick up airplane from the floor'})
       .waitFor({state:'visible',timeout:8000});
     await page.screenshot({path:path.join(output,prefix+'-landed.png')});
+    const onFloor=page.getByRole('button',{name:'Pick up airplane from the floor'});
+    await onFloor.click();
+    await page.getByTestId('x-walks-to-landed-plane').waitFor({state:'visible'});
+    await page.getByTestId('plane-waits-on-floor').waitFor({state:'visible'});
+    assert.equal(await page.getByRole('button',{name:/Tap to throw/}).count(),0);
+    await page.screenshot({path:path.join(output,prefix+'-plane-retrieval.png')});
+    await page.getByTestId('x-carries-plane-back').waitFor({state:'visible'});
+    await page.getByTestId('plane-waits-on-floor').waitFor({state:'hidden'});
+    await page.screenshot({path:path.join(output,prefix+'-plane-carried.png')});
+    await page.getByRole('button',{name:/Tap to throw/}).waitFor({state:'visible'});
     await page.getByRole('button',{name:'‹ Back'}).click();
     // The physical throw itself, not an old menu simulation, grants the
     // local Paper Pilot keepsake. Never grant account Coins or XP here.
