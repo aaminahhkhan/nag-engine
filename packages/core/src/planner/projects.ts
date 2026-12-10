@@ -1,10 +1,11 @@
+import type { FocusSession } from './focusSession';
 import type { ProjectFileEvidence } from './fileEvidence';
 import type { StudyPlan, StudySession } from './studyWeek';
 
 export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string };
 export type ProjectProgress = { id: string; date: string; note: string };
 export type RevisionQuestion = { id: string; prompt: string; answer: string };
-export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; revisionQuestions?: RevisionQuestion[] };
+export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; revisionQuestions?: RevisionQuestion[]; focusSession?: FocusSession };
 
 export function validProjectDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
