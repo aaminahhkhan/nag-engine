@@ -34,7 +34,9 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
     <View style={[styles.card, blueHourReview && review.panel]}>
       {blueHourReview && <Text style={review.eyebrow}>A MOMENT WITH X</Text>}
       <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>What fits right now?</Text>
-      <Text style={[styles.caption, blueHourReview && review.body]}>Ask X to find a task that fits, or use the gap to rest. Nothing on your schedule moves.</Text>
+      <Text accessibilityLiveRegion="polite" style={[styles.caption, blueHourReview && review.body, !!message && styles.answer]}>
+        {message ?? 'Ask X to find a task that fits, or use the gap to rest. Nothing on your schedule moves.'}
+      </Text>
       <View style={styles.options}>
         {[15, 25, 45].map((minutes) => (
           <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Suggest work for ${minutes} minutes`}
@@ -46,20 +48,8 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
           <Text style={[styles.optionText, blueHourReview && review.actionText]}>Rest</Text>
         </Pressable>
       </View>
-      {dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
-        onPress={() => { setDayOpen(!dayOpen); setExtraRest(false); }} style={[styles.clear, blueHourReview && review.lightLink]}>
-        <Text style={[styles.optionText, blueHourReview && review.actionText]}>{dayOpen ? 'Hide day preview' : 'Plan the rest of today'}</Text>
-      </Pressable>}
-      {dayPlan && dayPlanner && <>
-        {restPreference < 25 && <Pressable accessibilityRole="button"
-          accessibilityState={{selected:extraRest}} onPress={() => setExtraRest(!extraRest)} style={[styles.clear, blueHourReview && review.lightLink]}>
-          <Text style={[styles.optionText, blueHourReview && review.actionText]}>{extraRest ? 'Remove the extra rest from this preview' : 'Keep the next 25 min free'}</Text>
-        </Pressable>}
-        <AgendaDayPreview blueHourReview={blueHourReview} plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} />
-      </>}
       {!!message && (
-        <View style={styles.result} accessibilityLiveRegion="polite">
-          <Text style={[styles.heading, blueHourReview && review.heading]}>{message}</Text>
+        <View style={styles.result}>
           {result?.kind === 'task' && (
             <Text style={[styles.caption, blueHourReview && review.body]}>{result.task.important ? 'Marked important. ' : ''}
               Fits with time to spare.</Text>
@@ -76,6 +66,17 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
           </Pressable>
         </View>
       )}
+      {dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
+        onPress={() => { setDayOpen(!dayOpen); setExtraRest(false); }} style={[styles.clear, blueHourReview && review.lightLink]}>
+        <Text style={[styles.optionText, blueHourReview && review.actionText]}>{dayOpen ? 'Hide day preview' : 'Plan the rest of today'}</Text>
+      </Pressable>}
+      {dayPlan && dayPlanner && <>
+        {restPreference < 25 && <Pressable accessibilityRole="button"
+          accessibilityState={{selected:extraRest}} onPress={() => setExtraRest(!extraRest)} style={[styles.clear, blueHourReview && review.lightLink]}>
+          <Text style={[styles.optionText, blueHourReview && review.actionText]}>{extraRest ? 'Remove the extra rest from this preview' : 'Keep the next 25 min free'}</Text>
+        </Pressable>}
+        <AgendaDayPreview blueHourReview={blueHourReview} plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} />
+      </>}
     </View>
   );
 }
@@ -90,6 +91,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.semibold,
   },
   caption: { color: theme.colors.textSecondary, fontSize: theme.typography.size.sm },
+  answer: { fontWeight: theme.typography.weight.semibold },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
   option: {
     borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.sm,

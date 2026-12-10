@@ -5,7 +5,7 @@ const {chromium} = require('playwright');
 
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
 const output = process.env.LIFEQUEST_QA_SHOTS || '/tmp/lifequest-room-shots';
-const sizes = [[360,780],[390,844],[430,900]];
+const sizes = [[320,640],[360,780],[390,844],[430,900]];
 const address = fixture => {
   const u = new URL(url);
   u.searchParams.set('fixture', fixture);
@@ -50,7 +50,11 @@ async function check(browser,width,height) {
     assert.equal(await task.getAttribute('aria-checked'),'false');
     await control('Plan or rest').tap();
     await control('Rest').tap();
-    await page.getByText('Take a break. Your tasks will still be here.',{exact:true}).waitFor();
+    const restReply=page.getByText('Take a break. Your tasks will still be here.',{exact:true});
+    await restReply.waitFor();
+    const replyBox=await restReply.boundingBox();
+    assert(replyBox && replyBox.y>=0 && replyBox.y+replyBox.height<dock.y,
+      prefix+' rest confirmation must be readable immediately without scrolling under the dock');
     await control('Clear suggestion').tap();
     await control('Plan the rest of today').tap();
     const plan=page.getByTestId('agenda-day-preview');
