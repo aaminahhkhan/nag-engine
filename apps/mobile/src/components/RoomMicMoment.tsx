@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { MIC_MOMENT_TIMING, micMomentBeatAt } from '@foundation/core';
+import { MIC_MOMENT_TIMING, micMomentBeatAt, micMomentLines } from '@foundation/core';
 
 const dancing = require('../../assets/room-props/x-attic-mic.png');
 const caught = require('../../assets/room-props/x-attic-mic-caught.png');
@@ -33,6 +33,7 @@ function BehindChair() {
 }
 
 export default function RoomMicMoment({reduceMotion, onEnd}: {reduceMotion:boolean;onEnd:()=>void}) {
+  const [lines] = useState(() => micMomentLines(Math.random()));
   const [elapsed,setElapsed] = useState(0);
   const [stageSize,setStageSize] = useState({width:0,height:0});
   const sway=useRef(new Animated.Value(0)).current;
@@ -65,7 +66,7 @@ export default function RoomMicMoment({reduceMotion, onEnd}: {reduceMotion:boole
     return ()=>move.stop();
   },[beat,dart]);
   const isDashing=beat==='dash';
-  const line=beat==='caught'?'…You saw nothing.':beat==='hide'?'I’m not here.':null;
+  const line=beat==='caught'?lines.caught:beat==='hide'?lines.hide:null;
   return <View pointerEvents="box-none" style={styles.stage}
     onLayout={event=>{const {width,height}=event.nativeEvent.layout;setStageSize({width,height});}}>
     {beat==='hide' ? <BehindChair/> : beat!=='done' && <Animated.View pointerEvents="none"

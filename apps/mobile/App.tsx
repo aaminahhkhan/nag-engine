@@ -1,3 +1,4 @@
+import { BlueHourReveal } from './src/components/BlueHourMotion';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
 import { useEffect, useState } from 'react';
 import {
@@ -191,6 +192,7 @@ function SignedInShell({
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
+      <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
         <XChatScreen tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
@@ -218,7 +220,7 @@ function SignedInShell({
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
-        <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomNoteKey={session.user.id + '/' + data.todayDate}
+        <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
           roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute('home')} onPage={setRoute}
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
@@ -316,6 +318,8 @@ function SignedInShell({
           onDismissBubbles={data.dismissBubbles}
         />
       )}
+
+      </BlueHourReveal>
 
       {!appLocked && moving && <TaskMoveForm blueHourReview={route === 'agenda'} key={moving.draft.task.id} task={moving.draft.task}
         today={data.todayDate} timezone={data.timezone} busy={data.busy}
@@ -569,6 +573,7 @@ function AuthenticatedApp() {
 }
 
 const styles = StyleSheet.create({
+  routeStage:{flex:1,minHeight:0},
   signedInContent: { flex: 1, minHeight: 0 },
   lockedContent: { display: 'none' },
   devWrapper: {

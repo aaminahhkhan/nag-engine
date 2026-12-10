@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {MIC_MOMENT_TIMING, micMomentBeatAt} from '../src';
+import {MIC_MOMENT_TIMING, micMomentBeatAt, micMomentLines} from '../src';
 
 describe('microphone scene beats',()=>{
   it('uses a caught pose before a visible dash to the chair',()=>{
@@ -14,4 +14,11 @@ describe('microphone scene beats',()=>{
     expect(MIC_MOMENT_TIMING.endAt-MIC_MOMENT_TIMING.hiddenAt).toBeGreaterThanOrEqual(3500);
     expect(micMomentBeatAt(MIC_MOMENT_TIMING.dashAt,true)).toBe('hide');
   });
+});
+
+
+it('chooses different caught-and-hiding pairs across replays', () => {
+  const pairs = [0,.25,.5,.75].map(micMomentLines);
+  expect(new Set(pairs.map(x=>x.caught)).size).toBe(4);
+  expect(new Set(pairs.map(x=>x.hide)).size).toBe(4);
 });

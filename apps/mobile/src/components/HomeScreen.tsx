@@ -252,7 +252,7 @@ export default function HomeScreen({
                         styles.taskRow,
                         isDone && styles.taskRowDone,
                         locked && styles.taskRowLocked,
-                        pressed && styles.pressed,
+                        pressed && buttonArt.pressed,
                       ]}
                     >
                       <View style={[styles.checkCircle, isDone && styles.checkCircleDone]}>
@@ -290,7 +290,7 @@ export default function HomeScreen({
             <Pressable
               accessibilityRole="button"
               onPress={onOpenAgenda}
-              style={({ pressed }) => [styles.agendaLink, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.agendaLink, pressed && buttonArt.pressed]}
             >
               <Text style={styles.agendaLinkText}>
                 See all in Agenda ({totalCount}) →
@@ -324,7 +324,7 @@ export default function HomeScreen({
                 styles.railItem,
                 !item.active && styles.railItemDisabled,
                 item.id === 'x_room' && styles.roomEntry,
-                pressed && item.active && styles.pressed,
+                pressed && item.active && buttonArt.pressed,
               ]}
             >
               <Text style={[styles.railIcon, !item.active && styles.railTextMuted]}>
@@ -370,7 +370,7 @@ export default function HomeScreen({
           style={({ pressed }) => [
             styles.addButton,
             busy && styles.disabled,
-            pressed && styles.pressed,
+            pressed && buttonArt.pressed,
           ]}
         >
           <Text style={styles.addButtonPlus}>+</Text>
@@ -752,5 +752,4 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.md,
   },
   disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.8 },
 });

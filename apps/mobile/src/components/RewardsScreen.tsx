@@ -1,3 +1,4 @@
+import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -32,7 +33,7 @@ const notices: Record<string, string> = {
   achievement_locked: 'This achievement is not ready to claim.',
 };
 
-export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust }: {
+export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
   page: RewardsPage;
   onHome: () => void;
   onPage: (page: RewardsPage) => void;
@@ -47,12 +48,14 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
   roomNoteRecipient: string;
   roomExitMemory: RoomExitMemory | null;
   roomTrust: number | null;
+  roomIntensity?: number;
 }) {
   const [state, setState] = useState<RewardsState | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<(typeof shopItems)[number] | typeof paperStarJarItem | null>(null);
   const [jarFirst,setJarFirst]=useState(false);
+  const [celebration, setCelebration] = useState<RewardsState['outcome'] | null>(null);
   const nextJar=useRef(false);
   const locked = useRef(false);
   const changed = useRef(onWalletChanged);
@@ -67,6 +70,9 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
       if (rpcError || !data) throw new Error('Rewards unavailable');
       const next: RewardsState = data;
       setState(next);
+      setCelebration((action === 'gift' && next.outcome === 'gift_claimed') ||
+        (action === 'claim' && next.outcome === 'achievement_claimed') ||
+        (action === 'buy' && next.outcome === 'purchased') ? next.outcome : null);
       if (action === 'buy' && ['purchased', 'already_owned'].includes(next.outcome)) setPending(null);
       if (['purchased','gift_claimed','achievement_claimed'].includes(next.outcome)) changed.current();
     } catch {
@@ -104,17 +110,19 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
     : page === 'shop' ? ['purchased','already_owned','not_enough_coins','shop_locked']
     : ['achievement_claimed','already_claimed','achievement_locked']).includes(state.outcome) ? notices[state.outcome] : null;
 
+  const celebrate = !!pageNotice && state?.outcome === celebration;
+
   const button = (label: string, press: () => void, disabled = busy, key?: string, variant?: 'night' | 'primary', visibleLabel = label, selected = false) => (
     <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected ? { selected: true } : undefined}
       disabled={disabled} onPress={press}
       style={({pressed}) => [styles.button, variant && styles[variant], key && styles.tab, selected && buttonArt.selected,
-        disabled && styles.disabled, pressed && styles.pressed]}>
+        disabled && styles.disabled, pressed && buttonArt.pressed]}>
       <Text style={[styles.buttonText, key && styles.tabText, variant === 'night' && styles.onNight, selected && buttonArt.selectedLabel]}>{visibleLabel}</Text></Pressable>
   );
 
   if (page === 'room') return <XRoomScene state={state} error={error} busy={busy}
     onHome={onHome} onShop={highlightJar => {nextJar.current=highlightJar===true;onPage('shop');}} onChat={onChat}
-    onPoke={onPoke} onDismiss={onDismiss} sulkEndsAt={roomSulkEndsAt} onExit={onRoomExit} onQuiet={onRoomQuiet} noteKey={roomNoteKey} noteRecipient={roomNoteRecipient} exitMemory={roomExitMemory} trust={roomTrust}
+    onPoke={onPoke} onDismiss={onDismiss} sulkEndsAt={roomSulkEndsAt} onExit={onRoomExit} onQuiet={onRoomQuiet} noteKey={roomNoteKey} noteRecipient={roomNoteRecipient} exitMemory={roomExitMemory} trust={roomTrust} intensity={roomIntensity}
     onRefresh={() => void apply('view')} onEquip={item => void apply('equip',item)} />;
 
   const catalog=state?.star_jar_available ? (jarFirst ? [paperStarJarItem,...shopItems] : [...shopItems,paperStarJarItem]) : shopItems;
@@ -137,7 +145,8 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
       {!!error && <><Text accessibilityLiveRegion="polite" style={[styles.error, styles.onNight]}>{error}</Text>{button('Try again', () => void apply('view'), busy, undefined, 'night')}</>}
       {!state && busy && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {state && <>
-        {!!pageNotice && !error && <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>}
+        {pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>
+          : <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>)}
         {page === 'gift' && <><View style={[styles.card, styles.blueCard]}>
           {gift ? <>
             <Text style={styles.heading}>Gift {gift.step} of 7</Text>
@@ -231,7 +240,6 @@ const styles = StyleSheet.create({
   onNight:{color:blue.cream,lineHeight:20},
   night:{ ...buttonArt.tile },
   primary:{ ...buttonArt.primary },
-  pressed:{opacity:.81},
   blueCard:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:13},
   product:{flexDirection:'row',alignItems:'flex-start',gap:11},
   displayBox:{width:87,height:87,borderRadius:4,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,overflow:'hidden'},

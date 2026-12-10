@@ -15,6 +15,9 @@ fs.mkdirSync(out,{recursive:true});
    page.on('pageerror',e=>errors.push(e.message));
    const today='2026-12-10', user={id:'00000000-0000-4000-8000-000000000001',aud:'authenticated',role:'authenticated',email:'agenda-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
    let done=false,giftClaimed=false; let giftWrites=0; const changed=[];
+   let profile={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',
+     prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
+   let rejectProfileWrite=true; const writes=[];
    const fixture={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
    await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
    await page.addInitScript(session=>{
@@ -27,11 +30,18 @@ fs.mkdirSync(out,{recursive:true});
    },fixture);
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
      const u=new URL(route.request().url());
-     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
+     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
      if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
      let data=[];
      if(u.pathname==='/auth/v1/user')data=user;
-     if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
+     if(u.pathname.endsWith('/rest/v1/profiles')){
+       if(route.request().method()==='PATCH'){
+         const update=route.request().postDataJSON(); writes.push(update);
+         if(rejectProfileWrite){rejectProfileWrite=false;return route.fulfill({json:{message:'Test save failed'},headers,status:400});}
+         profile={...profile,...update};
+       }
+       data=profile;
+     }
      if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
      if(u.pathname.endsWith('/rest/v1/task_occurrences') && u.searchParams.get('occurrence_date')?.startsWith('eq.'))data=[{id:'fictional-occurrence',task_id:'fictional-task',occurrence_date:today,status:done?'done':'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}];
      if(u.pathname.endsWith('/rest/v1/tasks'))data=[{id:'fictional-task',title:'Read a chapter',kind:'one_off',effort:1,important:false,schedule_time:null,duration_min:15}];
@@ -83,8 +93,12 @@ fs.mkdirSync(out,{recursive:true});
    assert(add && add.height>=44 && add.y+add.height<=h,'Add task remains visible');
    await task.tap();
    await page.getByText('1 of 1 done',{exact:true}).waitFor();
+   const fill=agenda.getByTestId('agenda-progress-fill');
+   await page.waitForFunction(()=>document.querySelector('[data-testid="agenda-progress-fill"]')?.style.width==='100%');
    await task.tap();
    await page.getByText('0 of 1 done',{exact:true}).waitFor();
+   await page.waitForFunction(()=>document.querySelector('[data-testid="agenda-progress-fill"]')?.style.width==='0%');
+   assert.equal(await fill.count(),1);
    assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence']);
    await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
    await page.getByRole('heading',{name:'Nothing coming up',exact:true}).waitFor();
@@ -112,6 +126,36 @@ fs.mkdirSync(out,{recursive:true});
    await hasChrome(page.getByRole('button',{name:'✕',exact:true}),tile);
    await hasChrome(page.getByRole('button',{name:'Save changes',exact:true}),primary);
    await page.screenshot({path:out+'/'+w+'x'+h+'-settings.png'});
+   const start=page.getByRole('textbox',{name:'Quiet hours start'});
+   const end=page.getByRole('textbox',{name:'Quiet hours end'});
+   const modal=page.getByText('Profile & Settings',{exact:true});
+   const save=page.getByRole('button',{name:'Save changes',exact:true});
+   await page.getByPlaceholder('Your name').fill('Nora QA');
+   await page.getByRole('button',{name:'Female',exact:true}).tap();
+   await page.getByRole('button',{name:/Strict/}).tap();
+   await page.getByLabel('Daily Prayer Tracker',{exact:true}).tap();
+   await page.getByLabel('X Nags Enabled',{exact:true}).tap();
+   await start.fill('22:15');
+   await save.tap();
+   await page.getByText(/Set both quiet-hours/).waitFor();
+   assert.equal(writes.length,0,'Partial quiet hours must not save');
+   await end.fill('07:30');
+   await save.tap();
+   await page.getByRole('dialog').getByText('Test save failed',{exact:true}).waitFor();
+   assert.equal(await start.inputValue(),'22:15','Failed save keeps edits');
+   await save.tap();
+   await modal.waitFor({state:'hidden'});
+   assert.deepEqual(writes.at(-1),{display_name:'Nora QA',gender:'female',prayer_location:{enabled:false,method:1,school:1},
+     intensity:3,nags_enabled:true,quiet_hours_start:'22:15:00',quiet_hours_end:'07:30:00'});
+   await page.getByText('Nora QA',{exact:true}).waitFor();
+   assert.equal(await page.getByText('PRAYERS',{exact:true}).count(),0,'Prayer strip hides on Home after saving');
+   await page.reload();
+   await page.getByRole('button',{name:'Settings',exact:true}).tap();
+   await start.waitFor();
+   assert.equal(await start.inputValue(),'22:15');
+   assert.equal(await end.inputValue(),'07:30');
+   assert.equal(await page.getByLabel('Daily Prayer Tracker',{exact:true}).isChecked(),false);
+   assert.equal(await page.getByLabel('X Nags Enabled',{exact:true}).isChecked(),true);
    await page.getByRole('button',{name:'✕',exact:true}).tap();
    await page.getByText('Profile & Settings',{exact:true}).waitFor({state:'hidden'});
    await screen('chat');await page.getByRole('button',{name:'I have 25 minutes free',exact:true}).tap();
@@ -136,10 +180,19 @@ fs.mkdirSync(out,{recursive:true});
    await plant.tap();
    await hasChrome(page.getByRole('button',{name:'Confirm purchase',exact:true}),primary);
    await page.getByRole('button',{name:'Cancel purchase',exact:true}).tap();
+   const reduced=w===360;
+   await page.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'});
    await screen('gift');await verify('Daily gift','gifts');
+   if(reduced){
+     assert.equal(await page.getByTestId('lifequest-route-stage').evaluate(node=>getComputedStyle(node).transform),'none');
+   }
    await hasChrome(page.getByRole('button',{name:/Open gift/}),primary);
    await page.getByRole('button',{name:/Open gift/}).tap();
    await page.getByText(/Today’s gift is collected/).waitFor();
+   const glint=page.getByTestId('confirmed-reward-glint');
+   await glint.waitFor();
+   assert.equal(await glint.getByTestId('reward-glint-particle').count(),reduced?0:3);
+   await page.screenshot({path:out+'/'+w+'x'+h+'-gift-confirmed.png'});
    assert.equal(giftWrites,1);
    assert.equal(await page.getByRole('button',{name:/Open gift/}).count(),0);
    await screen('achievements');await verify('Achievements','achievements');
@@ -149,7 +202,7 @@ fs.mkdirSync(out,{recursive:true});
    await hasChrome(page.getByRole('button',{name:'Cupboard ›',exact:true}),tile);
    await hasChrome(page.getByRole('button',{name:'More room actions',exact:true}),tile);
    assert.deepEqual(errors,[]);
-   console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings, reward preview and mock gift passed');
+   console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings mock write/reload/validation/retry, reward preview, gift and reduced motion passed');
   } finally {await ctx.close();}
  }
  }finally{await browser.close();}

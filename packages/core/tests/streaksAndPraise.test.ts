@@ -138,7 +138,7 @@ describe('M8a Persistence from nag_shown, Streaks (H2/H3/H4) & Rare Praise (I2)'
       context: { current_screen: 'home', tasks: doneTasks, rule_history: [] },
     });
     expect(praise?.rule_id).toBe('I2_rare_praise');
-    expect(praise?.beats[0].text).toBe('...good.');
+    expect(praise?.beats[0].text).toBe('Wait. All of it? Okay, that’s good.');
 
     // 3. Roll 0.50 (>= 0.15) on non-milestone day -> does not fire
     const engineHighRoll = new RulesEngine({ randomFn: () => 0.5 });

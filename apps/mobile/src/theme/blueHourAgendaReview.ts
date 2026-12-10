@@ -34,8 +34,6 @@ export const agendaReview = StyleSheet.create({
   tabText: { ...buttonArt.label, fontSize:14,textAlign:'center' },
   selectedTabText: { ...buttonArt.selectedLabel },
   todayBanner: {backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12,paddingHorizontal:11,paddingTop:7,gap:7},
-  progressTrack: {backgroundColor:'#746485',height:7,borderRadius:7,overflow:'hidden'},
-  progressFill: {height:7,backgroundColor:blue.gold},
   plannerToggle: { ...buttonArt.tile, paddingHorizontal:8, marginBottom:7, minHeight:44,alignSelf:'flex-start',justifyContent:'center' },
   taskHeader: {flexDirection:'row', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap', gap: 8, paddingTop: 3},
   streamHeading: {color: blue.paper, fontSize: 17, fontWeight:'800'},

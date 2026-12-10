@@ -243,7 +243,7 @@ describe('XSessionController', () => {
     });
     expect(graceNag?.rule_id).toBe('B1_task_due_unmarked');
     expect(graceNag?.beats).toHaveLength(1);
-    expect(graceNag?.beats[0].text).toBe('Still working on study, or is it done?');
+    expect(graceNag?.beats[0].text).toBe('So… study. Done, halfway, or did life happen?');
 
     const schedule = buildBeatSchedule(graceNag!);
     expect(schedule.map((b) => b.showAtOffsetMs)).toEqual([0]);
