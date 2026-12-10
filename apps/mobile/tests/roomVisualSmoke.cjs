@@ -297,7 +297,8 @@ async function checkRoom(browser,width,height){
       await page.getByRole('button',{name:'Let him sleep'}).click();
       await page.getByText('Letting him sleep',{exact:true}).waitFor({state:'visible'});
       await page.screenshot({path:path.join(output,prefix+'-quiet-nap.png')});
-      await page.getByText('You let me sleep. Thanks.',{exact:true}).waitFor({state:'visible'});
+      await page.getByText('You were here the whole time? …Did I snore?',{exact:true})
+        .waitFor({state:'visible'});
     }
     const awake = await page.getByRole('img',{name:'X is awake and standing on the rug'}).boundingBox();
     await page.getByRole('button',{name:'Back to room',exact:true}).click();
