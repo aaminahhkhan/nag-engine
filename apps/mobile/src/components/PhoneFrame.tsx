@@ -1,3 +1,4 @@
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ReactNode } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { getTimeOfDayBand, theme } from '../theme/theme';
@@ -11,7 +12,7 @@ type PhoneFrameProps = {
  * Phone-first portrait shell (~390 x up to 800).
  * On web, fits the available viewport height (capped at 800px) so the bottom bar,
  * Add-task button, and X companion stay pinned without zooming or page scrolling.
- * On native mobile, fills the viewport.
+ * On native mobile, respects system bars and display cutouts.
  */
 export default function PhoneFrame({ children, hour }: PhoneFrameProps) {
   const { height: windowHeight } = useWindowDimensions();
@@ -19,7 +20,7 @@ export default function PhoneFrame({ children, hour }: PhoneFrameProps) {
   const sceneBg = theme.colors.sceneByTime[getTimeOfDayBand(activeHour)];
 
   if (Platform.OS !== 'web') {
-    return <View style={[styles.nativeContainer, { backgroundColor: sceneBg }]}>{children}</View>;
+    return <SafeAreaView style={[styles.nativeContainer, { backgroundColor: sceneBg }]}>{children}</SafeAreaView>;
   }
 
   const verticalPad = windowHeight > theme.layout.phoneMaxHeight + 24 ? theme.spacing.md : theme.spacing.xs;
