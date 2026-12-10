@@ -686,7 +686,7 @@ function AppContent(){
   const offlineTest = process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
   if (Platform.OS === 'android' && offlineTest && process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA === '1')
-    return <AgendaPreviewHarness blueHourReview/>;
+    return <AgendaPreviewHarness blueHourReview androidReminderQA/>;
   const preview = Platform.OS === 'web' && process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' && offlineTest;
   if (!preview) return <AuthenticatedApp/>;
   const fixture = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fixture') : null;

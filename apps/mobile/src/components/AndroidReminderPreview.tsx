@@ -1,0 +1,79 @@
+import { useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, Text } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncStudyReminders } from '../lib/notifications';
+import { blueHourButtons as button } from '../theme/blueHourButtons';
+import { theme } from '../theme/theme';
+
+const task = { id: 'android-qa-task', occurrence_id: 'android-qa-occurrence', duration_min: null };
+const studyPrefix = 'lq-study:android-qa:';
+const fixtureState = { trust: 20, level: 1, nags_enabled: true };
+
+/** Mounted only by the isolated Android QA build. All reminders use fictional data. */
+export default function AndroidReminderPreview({ onBack }: { onBack: () => void }) {
+  const [result, setResult] = useState('');
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+
+  useEffect(() => {
+    setAppForeground(AppState.currentState === 'active');
+    const subscription = AppState.addEventListener('change', state => {
+      setAppForeground(state === 'active');
+    });
+    return () => subscription.remove();
+  }, []);
+
+  async function run(moved: boolean) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setResult('');
+    try {
+      await prepareTaskNotificationAccess();
+      const now = new Date();
+      const title = moved ? 'QA moved reminder' : 'QA original reminder';
+      const result = await syncAllTaskReminders([{
+        ...task, title, scheduled_at: new Date(now.getTime() + (moved ? 55_000 : 35_000)),
+      }], fixtureState, now);
+
+      if (moved && result === 'ok') {
+        const time = new Date(now.getTime() + 40_000);
+        const study = await syncStudyReminders([{ id: studyPrefix + time.getTime(), at: time }]);
+        if (study !== 'ok') throw new Error('Could not schedule the study control');
+      }
+      const queued = (await Notifications.getAllScheduledNotificationsAsync()).filter(request =>
+        request.content.data?.taskId === task.id || request.identifier.startsWith(studyPrefix));
+      setResult(result === 'permission'
+        ? `Notifications blocked · ${queued.length} queued`
+        : `${moved ? 'Replacement' : 'Original'} scheduled · ${queued.length} queued`);
+    } catch (error) {
+      setResult(error instanceof Error ? error.message : 'Scheduling failed');
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <SafeAreaView style={styles.page}>
+    <Text accessibilityRole="header" style={styles.heading}>Android reminder QA</Text>
+    <Text style={styles.body}>Schedules fictional reminders through the Android notification service.</Text>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={() => void run(false)} style={styles.action}>
+      <Text style={button.label}>Schedule original reminder</Text>
+    </Pressable>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={() => void run(true)} style={styles.action}>
+      <Text style={button.label}>Move reminder and add study control</Text>
+    </Pressable>
+    <Text accessibilityLiveRegion="polite" style={styles.body}>{result}</Text>
+    <Pressable accessibilityRole="button" disabled={busy} onPress={onBack} style={styles.action}>
+      <Text style={button.label}>Back to Agenda QA</Text>
+    </Pressable>
+  </SafeAreaView>;
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, padding: theme.spacing.md, gap: theme.spacing.sm, backgroundColor: theme.colors.surface },
+  heading: { color: theme.colors.textPrimary, fontWeight: '700', fontSize: 20 },
+  body: { color: theme.colors.textPrimary },
+  action: { ...button.tile, minHeight: 44, justifyContent: 'center', paddingHorizontal: theme.spacing.sm },
+});
