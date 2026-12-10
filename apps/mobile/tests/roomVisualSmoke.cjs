@@ -157,11 +157,81 @@ async function checkRoom(browser,width,height){
     throw error;
   }finally{await context.close();}
 }
+async function checkRevision(browser, width, height) {
+  const context = await browser.newContext({
+    viewport: { width, height }, deviceScaleFactor: 1, hasTouch: true, isMobile: true,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  try {
+    const preview = new URL(url);
+    preview.searchParams.set('preview', 'cards');
+    await page.goto(preview.href, { waitUntil: 'domcontentloaded' });
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('New card').click();
+    await page.getByRole('textbox', { name: 'Card name', exact: true }).fill('Cell biology exam');
+    await button('Save card').click();
+    await page.getByRole('heading', { name: 'Cell biology exam', exact: true }).waitFor();
+    await button('Open revision practice').click();
+    async function saveQuestion(question, answer) {
+      await page.getByRole('textbox', { name: 'Revision question', exact: true }).fill(question);
+      await page.getByRole('textbox', { name: 'Revision answer', exact: true }).fill(answer);
+      await button('Save question').click();
+      await button('Edit question: ' + question).waitFor();
+    }
+    const first = 'What is the main role of mitochondria?';
+    const second = 'What structure controls entry into a cell?';
+    await button('Add question').click();
+    await saveQuestion(first, 'Produce ATP.');
+    await button('Add question').click();
+    await saveQuestion(second, 'The cell membrane.');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open revision practice').click();
+    await button('Start revision').click();
+    await page.getByRole('heading', { name: first, exact: true }).waitFor();
+    assert.equal(await page.getByText('Produce ATP.', { exact: true }).count(), 0);
+    await button('Reveal answer').click();
+    await page.getByText('Produce ATP.', { exact: true }).waitFor();
+    await button('I remembered').click();
+    await page.getByRole('heading', { name: second, exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await button('Practise again').click();
+    await page.getByRole('heading', { name: '1 of 2 recalled', exact: true }).waitFor();
+    await button('Log revision result').click();
+    await button('Revision result saved').waitFor();
+    await page.screenshot({ path: path.join(output, width + 'x' + height + '-revision-result.png') });
+    await button('Retry missed questions').click();
+    await page.getByRole('heading', { name: second, exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await button('I remembered').click();
+    await page.getByRole('heading', { name: '1 of 1 recalled', exact: true }).waitFor();
+    await button('Back to questions').click();
+    await button('Edit question: ' + first).click();
+    await saveQuestion(first, 'Generate cellular ATP.');
+    await button('Remove question: ' + second).click();
+    await button('Confirm remove question').click();
+    await button('Edit question: ' + second).waitFor({ state: 'detached' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open revision practice').click();
+    await button('Start revision').click();
+    await page.getByText('Question 1 of 1', { exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await page.getByText('Generate cellular ATP.', { exact: true }).waitFor();
+    await page.getByText('Revision practice: 1 of 2 recalled.', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    console.log('PASS: ' + width + 'x' + height + ' revision authoring, recall, retry and reload');
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   // Use the Chromium bundle installed by Playwright CI, not a system Chrome channel.
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true, channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
   try{
     for(const [width,height] of [[360,780],[390,844],[430,900]]) {
+      await checkRevision(browser, width, height);
       await checkRoom(browser,width,height);
     }
   }finally{await browser.close();}

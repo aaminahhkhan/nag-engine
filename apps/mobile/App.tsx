@@ -19,6 +19,7 @@ import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
+import CardPreviewHarness from './src/components/CardPreviewHarness';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
 import { useStudyReminders } from './src/lib/useStudyReminders';
 import { useProjectCards } from './src/lib/useProjectCards';
@@ -656,12 +657,14 @@ const styles = StyleSheet.create({
 
 /**
  * Deliberately inaccessible in real account builds: only the explicit offline
- * visual-QA build with a .invalid backend can enter this room without auth.
+ * visual-QA build with a .invalid backend can open these fixtures without auth.
  */
 export default function App(){
   const preview = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
-  return preview ? <RoomPreviewHarness/> : <AuthenticatedApp/>;
+  if (!preview) return <AuthenticatedApp />;
+  return new URLSearchParams(window.location.search).get('preview') === 'cards'
+    ? <CardPreviewHarness /> : <RoomPreviewHarness />;
 }

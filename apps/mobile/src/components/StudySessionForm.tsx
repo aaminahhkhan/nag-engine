@@ -4,10 +4,10 @@ import { studyReminderDate, validateStudySession, type StudySession, type StudyS
 import { requestNotificationPermissions } from '../lib/notifications';
 import { theme } from '../theme/theme';
 
-export function StudyAction({label, onPress, disabled = false}: {
-  label: string; onPress: () => void; disabled?: boolean;
+export function StudyAction({label, accessibilityLabel, onPress, disabled = false}: {
+  label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} disabled={disabled}
     style={[styles.action, disabled && styles.disabled]}><Text style={styles.link}>{label}</Text></Pressable>;
 }
 
