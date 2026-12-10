@@ -275,7 +275,7 @@ export default function ProfileSettingsModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 22, 19, 0.58)',
+    backgroundColor: 'rgba(38, 37, 66, 0.58)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: theme.spacing.md,

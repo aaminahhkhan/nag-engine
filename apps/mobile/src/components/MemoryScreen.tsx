@@ -1,3 +1,4 @@
+import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -52,7 +53,7 @@ export default function MemoryScreen({ memory, today, onHome, draft }: {
     }
   }
   return <View style={styles.root}>
-    <View style={styles.header}>{action('Home',onHome,false)}<Text accessibilityRole="header" style={styles.title}>X’s memory</Text></View>
+    <BlueHourHeader title="X’s memory" back={{label:'Home',onPress:onHome}} />
     <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
       <Text style={styles.copy}>Only what you save here. Stored on this device for this account, not sent to AI. Notes are private to this screen unless you allow X to use them in chat.</Text>
       {!!memory.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{memory.error}</Text>}
@@ -103,8 +104,6 @@ export default function MemoryScreen({ memory, today, onHome, draft }: {
 
 const styles=StyleSheet.create({
   root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
-  header:{flexDirection:'row',alignItems:'center',padding:10,gap:12},
-  title:{fontSize:21,fontWeight:'700',color:theme.colors.textPrimary},
   body:{padding:14,gap:12},
   card:{backgroundColor:theme.colors.surfaceMuted,borderColor:theme.colors.border,borderWidth:1,borderRadius:12,padding:12,gap:7},
   label:{fontWeight:'700',color:theme.colors.textPrimary},

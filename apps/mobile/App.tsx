@@ -41,6 +41,7 @@ import ProfileSettingsModal from './src/components/ProfileSettingsModal';
 import CooldownLockoutOverlay from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
+import {blueHourHome as blue} from './src/theme/blueHourHome';
 
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
@@ -227,6 +228,7 @@ function SignedInShell({
         <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
       ) : route === 'agenda' ? (
         <AgendaScreen
+          blueHourReview
           timeZone={data.timezone}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
@@ -314,7 +316,7 @@ function SignedInShell({
         />
       )}
 
-      {!appLocked && moving && <TaskMoveForm key={moving.draft.task.id} task={moving.draft.task}
+      {!appLocked && moving && <TaskMoveForm blueHourReview={route === 'agenda'} key={moving.draft.task.id} task={moving.draft.task}
         today={data.todayDate} timezone={data.timezone} busy={data.busy}
         reviewOnly={!!moving.draft.suggestion} initialDay={moving.draft.initialDay} initialTime={moving.draft.initialTime}
         onClose={()=>{setMoving(null);moving.reply(null);}}
@@ -572,8 +574,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.sceneByTime.morning,
   },
-  screen: { flex: 1 },
-  topRule: { height: 8, backgroundColor: theme.colors.primary },
+  screen: { flex: 1, backgroundColor:blue.night },
+  topRule: { height: 5, backgroundColor: blue.gold },
   content: {
     flex: 1,
     width: '100%',
@@ -581,7 +583,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.xl,
     paddingVertical: theme.spacing.xl,
   },
-  panel: { width: '100%' },
+  panel: { width: '100%', backgroundColor:blue.paper, borderColor:blue.paperBorder, borderWidth:1, borderRadius:16, padding:16 },
   eyebrow: {
     color: theme.colors.accent,
     fontSize: theme.typography.size.sm,

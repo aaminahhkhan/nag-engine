@@ -1,3 +1,5 @@
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import BlueHourHeader from './BlueHourHeader';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
@@ -275,11 +277,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" style={styles.link} onPress={onHome}><Text style={styles.linkText}>Home</Text></Pressable>
-        <Text accessibilityRole="header" style={styles.heading}>Chat with X</Text>
-        <Pressable accessibilityRole="button" style={styles.link} onPress={onAgenda}><Text style={styles.linkText}>Agenda</Text></Pressable>
-      </View>
+      <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
         keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
         <Pressable accessibilityRole="button" style={styles.link} onPress={onMemory}>
@@ -381,7 +379,6 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 8 },
   heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
   feed: { flex: 1 },
   feedContent: { padding: 14, gap: 12 },
@@ -398,7 +395,7 @@ const styles = StyleSheet.create({
   draft: { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
   flex: { flex: 1, minWidth: 0 },
-  composer: { flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
+  composer: { backgroundColor:blue.tile, flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
   primary: { minHeight: 44, backgroundColor: theme.colors.primary, borderRadius: 9, paddingHorizontal: 12, justifyContent: 'center' },
   primaryText: { color: '#fff', fontWeight: '700' },
   error: { color: theme.colors.errorText },

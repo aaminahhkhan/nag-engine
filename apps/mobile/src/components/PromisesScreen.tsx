@@ -1,3 +1,5 @@
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -87,13 +89,8 @@ export default function PromisesScreen({
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" onPress={onBackHome} style={styles.backBtn}>
-          <Text style={styles.backText}>← Home</Text>
-        </Pressable>
-        <Text style={styles.title}>Promises</Text>
-        <Text style={styles.trustPill}>Trust {userState?.trust ?? 20}</Text>
-      </View>
+      <BlueHourHeader title="Promises" back={{label:'Home',onPress:onBackHome}}
+        aside={<Text style={styles.trustPill}>Trust {userState?.trust ?? 20}</Text>} />
 
       {!!error && (
         <View style={styles.errorBanner}>
@@ -116,7 +113,7 @@ export default function PromisesScreen({
           accessibilityLabel="Promise text"
           onChangeText={setText}
           placeholder="e.g. Finish 2 tasks today or no doomscrolling"
-          placeholderTextColor="#7a8494"
+          placeholderTextColor="#d3c8dd"
           style={styles.input}
           value={text}
         />
@@ -244,32 +241,17 @@ export default function PromisesScreen({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#0e1118',
+    backgroundColor: blue.night,
     paddingHorizontal: 14,
     paddingTop: 14,
     paddingBottom: 10,
     gap: 10,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  backBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#2c3445',
-    backgroundColor: '#161b26',
-  },
-  backText: { color: '#dbe2f0', fontSize: 13, fontWeight: '600' },
-  title: { color: '#f3f5fa', fontSize: 18, fontWeight: '700' },
   trustPill: {
-    color: '#9ad5b5',
+    color: blue.gold,
     fontSize: 12,
     fontWeight: '700',
-    backgroundColor: '#172924',
+    backgroundColor: blue.tile,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 12,
@@ -287,22 +269,22 @@ const styles = StyleSheet.create({
   errorText: { color: '#ffc2c8', fontSize: 12, flex: 1 },
   errorDismiss: { color: '#ffc2c8', fontWeight: '700', paddingLeft: 8 },
   summaryRow: { paddingHorizontal: 2 },
-  summaryText: { color: '#8d97aa', fontSize: 12 },
+  summaryText: { color: '#e1d6e7', fontSize: 12 },
   formCard: {
-    backgroundColor: '#151923',
+    backgroundColor: blue.tile,
     borderWidth: 1,
-    borderColor: '#262d3d',
+    borderColor: blue.tileBorder,
     borderRadius: 12,
     padding: 12,
     gap: 8,
   },
   sectionTitle: { color: '#e9edf5', fontSize: 14, fontWeight: '700' },
   input: {
-    minHeight: 40,
+    minHeight: 44,
     borderWidth: 1,
-    borderColor: '#2d3648',
+    borderColor: blue.tileBorder,
     borderRadius: 8,
-    backgroundColor: '#0f131b',
+    backgroundColor: blue.shadow,
     color: '#f3f5fa',
     paddingHorizontal: 10,
     fontSize: 14,
@@ -310,17 +292,19 @@ const styles = StyleSheet.create({
   typeRow: { flexDirection: 'row', gap: 6 },
   typeBtn: {
     flex: 1,
+    minHeight:44,
+    justifyContent:'center',
     paddingVertical: 7,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#2d3648',
+    borderColor: blue.tileBorder,
     alignItems: 'center',
   },
-  typeBtnActive: { backgroundColor: '#244b3f', borderColor: '#4da687' },
-  typeText: { color: '#9ca6b8', fontSize: 12, fontWeight: '600' },
+  typeBtnActive: { backgroundColor: blue.violet, borderColor: blue.gold },
+  typeText: { color: '#e1d6e7', fontSize: 12, fontWeight: '600' },
   typeTextActive: { color: '#ffffff' },
   submitBtn: {
-    backgroundColor: '#2d6a56',
+    backgroundColor: blue.ember,
     borderRadius: 8,
     paddingVertical: 10,
     alignItems: 'center',
@@ -328,12 +312,12 @@ const styles = StyleSheet.create({
   submitText: { color: '#fff', fontSize: 14, fontWeight: '700' },
   disabled: { opacity: 0.45 },
   listContent: { gap: 8, paddingBottom: 80 },
-  emptyText: { color: '#7a8494', fontSize: 13 },
+  emptyText: { color: '#e1d6e7', fontSize: 13 },
   promiseCard: {
     gap: 8,
-    backgroundColor: '#151923',
+    backgroundColor: blue.tile,
     borderWidth: 1,
-    borderColor: '#262d3d',
+    borderColor: blue.tileBorder,
     borderRadius: 10,
     padding: 12,
   },
@@ -349,6 +333,8 @@ const styles = StyleSheet.create({
   },
   vowKeptBtn: {
     flex: 1,
+    minHeight:44,
+    justifyContent:'center',
     paddingVertical: 7,
     borderRadius: 6,
     backgroundColor: '#1d4d3e',
@@ -359,6 +345,8 @@ const styles = StyleSheet.create({
   vowKeptText: { color: '#d7f7ea', fontSize: 12, fontWeight: '700' },
   vowBrokeBtn: {
     flex: 1,
+    minHeight:44,
+    justifyContent:'center',
     paddingVertical: 7,
     borderRadius: 6,
     backgroundColor: '#2a1d24',
@@ -367,7 +355,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   vowBrokeText: { color: '#f0b8c2', fontSize: 12, fontWeight: '600' },
-  vowFeedbackText: { color: '#9ca6b8', fontSize: 12 },
+  vowFeedbackText: { color: '#e1d6e7', fontSize: 12 },
   vowFeedbackSuccess: { color: '#7de0b4', fontWeight: '600' },
   vowFeedbackError: { color: '#ff9fa8', fontWeight: '600' },
   promiseRow: {
@@ -375,16 +363,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    backgroundColor: '#151923',
+    backgroundColor: blue.tile,
     borderWidth: 1,
-    borderColor: '#262d3d',
+    borderColor: blue.tileBorder,
     borderRadius: 10,
     padding: 12,
   },
   pastRow: { opacity: 0.65 },
   promiseInfo: { flex: 1, gap: 2 },
   promiseText: { color: '#eef2f9', fontSize: 14, fontWeight: '600' },
-  meta: { color: '#8d97aa', fontSize: 12 },
+  meta: { color: '#e1d6e7', fontSize: 12 },
   endBtn: {
     paddingHorizontal: 10,
     paddingVertical: 6,

@@ -1,3 +1,4 @@
+import BlueHourHeader from './BlueHourHeader';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 
@@ -19,11 +20,10 @@ export default function HelpScreen({onHome,onOpen,onSettings}:{
     </Pressable>
   );
   return <View style={styles.root}>
+    <BlueHourHeader title="Help" back={{label:'Home',onPress:onHome}} />
     <ScrollView contentContainerStyle={styles.content}>
-      {button('Home',onHome)}
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>LIFEQUEST GUIDE</Text>
-        <Text accessibilityRole="header" style={styles.title}>Help</Text>
         <Text style={styles.subtitle}>Find your way around, at your own pace.</Text>
       </View>
       {sections.map(section=><View key={section.title} style={styles.card}>
@@ -47,7 +47,6 @@ const styles=StyleSheet.create({
   content:{padding:14,gap:12},
   hero:{gap:3,paddingVertical:4},
   eyebrow:{fontSize:11,letterSpacing:1.2,fontWeight:'800',color:blue.gold},
-  title:{fontSize:29,fontWeight:'800',color:blue.cream},
   subtitle:{fontSize:14,lineHeight:20,color:blue.cream},
   card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:7,padding:12,gap:7},
   heading:{fontSize:17,fontWeight:'800',color:blue.ink},

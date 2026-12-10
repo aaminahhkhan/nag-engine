@@ -73,11 +73,26 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaAppearanceBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dayCheckInBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingBrowserSmoke.cjs
+      - name: Verify signed-in Blue Hour routes with synthetic responses
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: local-ci-test-only
+          EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW: '1'
+          EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '0'
+          LIFEQUEST_BUILD_VARIANT: internal-preview
+        run: |
+          npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-signed-in-qa
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-qa >/tmp/lifequest-signed-in-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill $server_pid' EXIT
+          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/blueHourScreensBrowserSmoke.cjs
       - name: Upload room QA screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lifequest-room-qa-screenshots
-          path: /tmp/lifequest-room-shots/
+          path: |
+            /tmp/lifequest-room-shots/
+            /tmp/lifequest-blue-hour-shots/
           if-no-files-found: ignore
           retention-days: 7

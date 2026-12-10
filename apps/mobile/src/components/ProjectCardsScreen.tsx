@@ -1,3 +1,4 @@
+import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -62,11 +63,8 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
   }
 
   return <View style={styles.root}>
-    <View style={styles.header}>
-      <Action label="Home" onPress={onHome} disabled={saving} />
-      <Text style={styles.heading} accessibilityRole="header">Project cards</Text>
-      <Action label="New card" onPress={() => { setEditing({ id: null, form: { ...blank } }); setProgress(null); setValidation(''); }} disabled={!ready || saving} />
-    </View>
+    <BlueHourHeader title="Project cards" back={{label:'Home',onPress:onHome,disabled:saving}}
+      action={{label:'New card',onPress:()=>{ setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving}} />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.muted}>Keep your deadlines, next steps, and progress in one place. Cards are saved on this device for this account. Study reminders are optional.</Text>
       <Action label="Open Agenda" onPress={onAgenda} disabled={saving} />
@@ -170,7 +168,6 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
 
 const styles = StyleSheet.create({
   root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
-  header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:10,paddingTop:8},
   content:{padding:14,gap:12},
   card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
     borderRadius:14,padding:14,gap:7},

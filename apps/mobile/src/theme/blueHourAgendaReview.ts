@@ -1,7 +1,7 @@
 import {StyleSheet} from 'react-native';
 import {blueHourHome as blue} from './blueHourHome';
 
-/** An offline-only visual proposal. The live app does not select this appearance. */
+/** Blue Hour appearance approved for Agenda. Shared form controls opt in only from this route. */
 export const agendaReview = StyleSheet.create({
   root: {backgroundColor: blue.night},
   header: {minHeight: 74, paddingTop: 6, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: blue.tileBorder},

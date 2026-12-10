@@ -714,11 +714,13 @@ const styles = StyleSheet.create({
   },
   bottomLinks: {
     flex: 1,
+    minWidth:0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
   },
   bottomItem: {
+    flex:1,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 44,
@@ -731,8 +733,9 @@ const styles = StyleSheet.create({
   },
   bottomLabel: {
     color: blue.ink,
-    fontSize: theme.typography.size.xs,
-    fontWeight: theme.typography.weight.semibold,
+    textAlign:'center',
+    fontSize: 12,
+    fontWeight: theme.typography.weight.bold,
   },
   addButton: {
     flexDirection: 'row',

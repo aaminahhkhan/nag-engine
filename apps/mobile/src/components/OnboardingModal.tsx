@@ -209,7 +209,7 @@ export default function OnboardingModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 22, 19, 0.72)',
+    backgroundColor: 'rgba(38, 37, 66, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: theme.spacing.lg,
