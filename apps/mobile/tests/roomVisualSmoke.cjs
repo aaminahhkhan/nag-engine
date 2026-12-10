@@ -157,6 +157,8 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Search cupboard side ›'}).click();
     await page.getByRole('button',{name:'Search the wardrobe'})
       .waitFor({state:'visible',timeout:16000});
+    assert.equal(await page.getByTestId('cupboard-room-speech').count(),0,
+      'Ambient arrival speech must leave room for the hunt status');
     await secrets(3).waitFor({state:'visible'});
     // Two clicks in one browser event turn must both count.
     await page.getByRole('button',{name:'Search the wardrobe'}).evaluate(wardrobe=>{

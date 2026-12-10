@@ -20,11 +20,11 @@ const chairAspect=73/116;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, livingReady, speech, requestReturn, onArrive, duel, onPresence }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, livingReady, speech, activitiesOpen, requestReturn, onArrive, duel, onPresence }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; livingReady:boolean;
-  speech?:string|null; requestReturn?:boolean; onArrive?:()=>void;
+  speech?:string|null; activitiesOpen:boolean; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
@@ -196,7 +196,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
       {!duel&&open&&<Pressable accessibilityRole="button" accessibilityLabel="Close cupboard doors"
         onPress={()=>{setInspected(null);onTouchProp('wardrobe');}}
         style={styles.closeWardrobe}><Text style={styles.closeWardrobeText}>×</Text></Pressable>}
-      {!duel&&!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none">
+      {!duel&&!activitiesOpen&&!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none" testID="cupboard-room-speech">
         <Text accessibilityLiveRegion="polite" style={styles.sceneSpeechText}>{inspected||speech}</Text>
       </View>}
     </>}

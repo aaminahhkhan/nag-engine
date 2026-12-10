@@ -399,7 +399,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onPlay={()=>{setResumeActivity(null);setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
-      onTouchProp={touchFurniture} speech={shown?.text}
+      onTouchProp={touchFurniture} speech={shown?.text} activitiesOpen={activitiesOpen}
       living={roomLiving.state} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
@@ -509,7 +509,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         onPress={()=>openDetail('desk')} style={styles.timerBadge}>
         <Text style={styles.timerText}>{focus.seconds===0?'Time’s up':(focus.state.kind==='paused'?'Paused · ':'')+deskClockText(focus.seconds)}</Text>
       </Pressable>}
-      {!detail && !momentPlaying && !deskReading && roomLine && <View pointerEvents="none" style={[styles.speechAnchor,
+      {!detail && !momentPlaying && !deskReading && !activitiesOpen && roomLine && <View pointerEvents="none" style={[styles.speechAnchor,
         speechSpot === 'chair' ? styles.chairSpeech : speechSpot === 'corner' ? styles.cornerSpeech : styles.rugSpeech]}>
         <View style={[styles.speech, leaving && styles.speechBoundary]}>
           <Text accessibilityLiveRegion="polite" style={styles.speechText}>{roomLine}</Text>
