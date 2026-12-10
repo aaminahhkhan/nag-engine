@@ -165,6 +165,7 @@ async function checkRevision(browser, width, height) {
   const errors = [];
   page.on('pageerror', error => errors.push(String(error)));
   try {
+    await page.clock.install({ time: new Date('2026-12-10T09:00:00Z') });
     const preview = new URL(url);
     preview.searchParams.set('preview', 'cards');
     await page.goto(preview.href, { waitUntil: 'domcontentloaded' });
@@ -219,8 +220,23 @@ async function checkRevision(browser, width, height) {
     await button('Reveal answer').click();
     await page.getByText('Generate cellular ATP.', { exact: true }).waitFor();
     await page.getByText('Revision practice: 1 of 2 recalled.', { exact: true }).waitFor();
+    await button('Focus for 15 min').click();
+    await button('Pause focus').waitFor();
+    await page.clock.fastForward(5 * 60_000);
+    await button('Pause focus').click();
+    await button('Resume focus').waitFor();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Resume focus').waitFor();
+    await button('Resume focus').click();
+    await button('Pause focus').waitFor();
+    await page.clock.fastForward(10 * 60_000);
+    await button('Log focus session').click();
+    await page.getByText('Focus session: 15 min.', { exact: true }).waitFor();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Focus for 15 min').waitFor();
+    assert.equal(await page.getByText('Focus session: 15 min.', { exact: true }).count(), 1);
     assert.deepEqual(errors, []);
-    console.log('PASS: ' + width + 'x' + height + ' revision authoring, recall, retry and reload');
+    console.log('PASS: ' + width + 'x' + height + ' revision and focus session authoring, pause, retry and reload');
   } finally {
     await context.close();
   }

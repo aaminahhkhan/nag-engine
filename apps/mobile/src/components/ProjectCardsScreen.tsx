@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
+import CardFocusTimer from './CardFocusTimer';
 import RevisionPractice from './RevisionPractice';
 import ProjectEvidence from './ProjectEvidence';
 import StudySessionForm from './StudySessionForm';
@@ -28,6 +29,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
   const [validation, setValidation] = useState('');
   const [review, setReview] = useState<{ cardId:string; sessionId:string } | null>(null);
+  const activeFocusCard = cards.find(card => card.focusSession)?.id;
   const editCard = cards.find(card => card.id === editing?.id);
   const conflicts = studySessionsAfterDeadline(editCard, editing?.form.dueDate.trim() ?? '');
   const updateForm = (field: Partial<ProjectInput>) => {
@@ -135,6 +137,10 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
           }} />
           <Action label="Log progress" disabled={saving} onPress={() => { setProgress({ id: card.id, note: '' }); setEditing(null); }} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving} onPress={() => {
+            if (!card.completed && card.focusSession) {
+              setValidation('Log or discard the focus session before closing this card.');
+              return;
+            }
             if (!card.completed && card.studyPlan?.sessions.some(session => !session.complete && session.onAgenda)) {
               setValidation('Finish or remove the linked study sessions before closing this card.');
               return;
@@ -157,6 +163,9 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
+        {(!card.completed || card.focusSession) && <CardFocusTimer session={card.focusSession} disabled={saving}
+          anotherCardActive={!!activeFocusCard && activeFocusCard !== card.id}
+          onAction={action => { void write(existing => updateCardFocus(existing, card.id, action, today, Date.now())); }} />}
         <RevisionPractice questions={card.revisionQuestions ?? []} saving={saving}
           onLogResult={(recalled, total) => {
             const entry = { id: Crypto.randomUUID(), date: today, note: `Revision practice: ${recalled} of ${total} recalled.` };

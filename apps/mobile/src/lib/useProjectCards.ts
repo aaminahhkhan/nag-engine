@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { restoreFileEvidence, validProjectDate, validReminderTime, updateStudySession, type ProjectCard, type RevisionQuestion, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, restoreFileEvidence, validProjectDate, validReminderTime, updateStudySession, type ProjectCard, type RevisionQuestion, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
 function restoreRevisionQuestions(input: unknown): RevisionQuestion[] | undefined {
   if (!Array.isArray(input)) return undefined;
@@ -44,6 +44,7 @@ export function useProjectCards(userId: string) {
         ...card,
         fileEvidence: restoreFileEvidence(card.fileEvidence),
         revisionQuestions: restoreRevisionQuestions(card.revisionQuestions),
+        focusSession: isFocusSession(card.focusSession) ? card.focusSession : undefined,
       }));
       latest.current = cards;
       setCards(cards);
