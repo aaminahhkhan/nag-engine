@@ -14,6 +14,7 @@ import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 import { useRoomLiving } from '../lib/useRoomLiving';
+import { crossingArtWidth } from './roomCrossing';
 import { roomPoseLayout } from './roomPoseLayout';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -52,6 +53,7 @@ type Props = {
 const starJarArt=require('../../assets/room-props/paper-star-jar.png');
 const paperStarArt=require('../../assets/room-moments/paper-star.png');
 const sceneArt = require('../../assets/x-room-attic.webp');
+const roomPanorama = require('../../assets/room-props/x-room-crossing-panorama.webp');
 const xIdle = require('../../assets/room-props/x-attic-idle.png');
 const xWarning = require('../../assets/room-props/x-attic-warning.png');
 const xChairAngry = require('../../assets/room-props/x-attic-chair-angry.png');
@@ -413,7 +415,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   return <View style={styles.root} {...(canCross ? swipeAcross.panHandlers : {})}>
     {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={panelKind || teaOpen || duel ? 'none' : 'box-none'}
       accessibilityElementsHidden={!!panelKind || teaOpen || !!duel} importantForAccessibility={panelKind || teaOpen || duel ? 'no-hide-descendants' : 'auto'}
-      aria-hidden={!!panelKind || teaOpen || !!duel}><Image source={sceneArt} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
+      aria-hidden={!!panelKind || teaOpen || !!duel}><Image source={roomPanorama} resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
       <RoomAtmosphereOverlay side="chair" state={roomLiving.state}/>
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
@@ -684,7 +686,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
 
 const styles=StyleSheet.create({
   root:{flex:1,minHeight:0,position:'relative',backgroundColor:worldPalette.dusk,overflow:'hidden'},
-  backgroundArt:{position:'absolute',top:0,left:0,width:'100%',height:'100%'},
+  backgroundArt:{position:'absolute',top:0,left:0,width:crossingArtWidth,height:'100%'},
   top:{position:'absolute',zIndex:3,top:0,left:0,right:0,padding:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
   roomName:{alignItems:'center',backgroundColor:'rgba(13,24,31,0.84)',borderRadius:12,paddingHorizontal:16,paddingVertical:8},
   kicker:{color:'#d5c490',fontSize:9,fontWeight:'700',letterSpacing:2},

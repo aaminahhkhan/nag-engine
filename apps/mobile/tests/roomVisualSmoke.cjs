@@ -173,7 +173,7 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
     assert.equal(await page.getByText('Room explorer',{exact:true}).count(),1);
     await page.getByRole('button',{name:'‹ Back to room objects'}).click();
-    await page.getByRole('button',{name:'Challenge X by his chair'}).click();
+    await page.getByRole('button',{name:'Challenge X on the rug'}).click();
     // The last completed round should survive closing and reopening the game.
     await page.getByText(/You \d+ · X \d+ · Draws \d+/).waitFor({state:'visible'});
     await page.getByRole('button',{name:'✕',exact:true}).click();
@@ -242,7 +242,10 @@ async function checkRoom(browser,width,height){
     assert(samples.length>=15,prefix+' recorded intermediate frames');
     assert(samples.some(f=>f.pan>.22&&f.pan<.65&&f.x>.87&&f.x<1.39),prefix+' X and camera cross together');
     assert(samples.every((f,i)=>!i||f.pan>=samples[i-1].pan-.01),prefix+' camera never jumps back mid-crossing');
-    assert(samples.at(-1).pan>.78&&samples.at(-1).pan<.82,prefix+' shared art overlap is not shown twice');
+    assert(samples.at(-1).pan>.86&&samples.at(-1).pan<.90,prefix+' shared art overlap is not shown twice');
+    const layer=await page.getByTestId('room-crossing-foreground').evaluate(el=>Number(getComputedStyle(el).zIndex));
+    const xLayer=await page.getByTestId('room-crossing-x').evaluate(el=>Number(getComputedStyle(el).zIndex));
+    assert(layer>xLayer,prefix+' table and plant must render in front of the walking sprite');
     const doors=page.getByRole('button',{name:"Open X's cupboard doors"});
     await doors.waitFor({state:'visible',timeout:12000});
     await page.screenshot({path:path.join(output,prefix+'-cupboard-closed.png')});

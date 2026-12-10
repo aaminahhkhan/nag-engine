@@ -6,11 +6,10 @@ import CupboardDoors from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
 import WalkingRoomSprite from './WalkingRoomSprite';
-import {cupboardOrigin,roomCrossingRoute} from './roomCrossing';
+import {crossingArtWidth,cupboardOrigin,roomCrossingRoute} from './roomCrossing';
 
-const chairSide = require('../../assets/x-room-attic.webp');
-const cupboardSide = require('../../assets/x-room-cupboard.webp');
-const chairForeground=require('../../assets/room-props/attic-seam-foreground.webp');
+const panorama = require('../../assets/room-props/x-room-crossing-panorama.webp');
+const foreground = require('../../assets/room-props/x-room-crossing-furniture.webp');
 const seated = require('../../assets/room-props/x-attic-chair.png');
 const standing = require('../../assets/room-props/x-attic-idle.png');
 const spriteSize = typeof Image.resolveAssetSource === 'function' ? Image.resolveAssetSource(standing) : undefined;
@@ -131,20 +130,14 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
 
   return <View style={styles.root} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
-    <Image source={chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
+    {W===0&&<Image source={panorama} style={[styles.full,{width:crossingArtWidth}]} resizeMode="stretch" accessible={false}/>}
     {W===0&&start==='chair'&&!reduceMotion&&<Image source={startChairArt} resizeMode="contain" accessible={false}
       style={{position:'absolute',left:'73%',top:'44.1%',width:'19%',height:'18.8%'}}/>}
     {W>0&&<Animated.View testID="room-crossing-world" pointerEvents="none"
       style={{position:'absolute',top:0,left:0,width:(1+cupboardOrigin)*W,height:H,transform:[{translateX:camera}]}}>
+      <Image source={panorama} style={styles.full} resizeMode="stretch" accessible={false}/>
       <View style={{position:'absolute',left:0,top:0,width:W,height:H}}>
-        <Image source={chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
         <RoomAtmosphereOverlay side="chair" state={living}/>
-      </View>
-      <View style={{position:'absolute',left:W,top:0,width:W*cupboardOrigin,height:H,overflow:'hidden'}}>
-        <View style={{position:'absolute',left:(cupboardOrigin-1)*W,top:0,width:W,height:H}}>
-          <Image source={cupboardSide} style={styles.full} resizeMode="stretch" accessible={false}/>
-          <RoomAtmosphereOverlay side="cupboard" state={living}/>
-        </View>
       </View>
       {scene==='rising'&&!reduceMotion&&<Animated.Image testID="room-crossing-rise" source={startChairArt} resizeMode="stretch" accessible={false}
         style={{position:'absolute',zIndex:2,left:chairLeft,top:chairTop,width:chairW,height:chairH,
@@ -167,10 +160,8 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
           <Image source={standing} resizeMode="contain" style={styles.full} accessible={false}/>}
         {scene==='beside'&&duel&&<RoomDuelGesture pose="cupboard" presentation={duel}/>}
       </Animated.View>}
-      {traveling&&<>
-        <Image source={chairForeground} resizeMode="stretch" accessible={false}
-          style={[styles.crossingForeground,{left:0,width:W,height:H}]}/>
-      </>}
+      <Image source={foreground} testID="room-crossing-foreground" resizeMode="stretch" accessible={false}
+        style={[styles.crossingForeground,{left:306*W/390,top:302*H/520,width:154*W/390,height:218*H/520}]}/>
     </Animated.View>}
     {!duel&&<View style={styles.header}>
       {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty')}
