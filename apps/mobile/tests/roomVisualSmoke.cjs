@@ -386,6 +386,40 @@ async function checkRoom(browser,width,height){
     throw error;
   }finally{await context.close();}
 }
+async function checkNoteThenAirplane(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
+  const page=await context.newPage();
+  const prefix=width+'x'+height;
+  try{
+    await page.clock.install();
+    await page.goto(url);
+    const corner=page.getByRole('img',{name:'X is sitting in the corner facing the wall'});
+    const paper=page.getByRole('button',{name:"Fold paper airplane on X's desk"});
+    const fold=page.getByRole('button',{name:'Fold the paper'});
+    const note=page.getByRole('button',{name:'Pick up the folded note'});
+    const kettle=page.getByRole('button',{name:'Kettle on the side table'});
+    await note.waitFor({state:'visible'});
+    const noteBounds=await note.boundingBox(), kettleBounds=await kettle.boundingBox();
+    assert(noteBounds&&kettleBounds&&noteBounds.y+noteBounds.height<=kettleBounds.y,
+      prefix+' kettle cannot cover the note');
+    await page.screenshot({path:path.join(output,prefix+'-kettle-on-side-table.png')});
+    await note.tap();
+    await page.getByRole('button',{name:'Read note',exact:true}).tap();
+    await page.getByRole('button',{name:'Give it back',exact:true}).tap();
+    await corner.waitFor({state:'visible'});
+    assert.equal(await paper.count(),0,prefix+' reading the note blocks folding during the cooldown');
+    assert.equal(await fold.count(),0,prefix+' no extra seated X while the corner pose is showing');
+    await page.screenshot({path:path.join(output,prefix+'-note-corner-no-duplicate.png')});
+    await page.clock.fastForward(21000);
+    await corner.waitFor({state:'detached'});
+    await paper.tap();
+    await fold.waitFor({state:'visible'});
+    assert.equal(await corner.count(),0);
+    assert.equal(await page.getByRole('button',{name:'Tap X in the room'}).count(),0);
+    console.log(prefix+' reading the note → corner cooldown → airplane resumes with one X');
+  }finally{await context.close();}
+}
+
 async function checkPlant(browser,width,height){
   const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,
     reducedMotion:width===430?'reduce':'no-preference',timezoneId:'Asia/Karachi'});
@@ -496,6 +530,7 @@ async function checkAgenda(browser,width,height){
       await checkAgenda(browser,width,height);
       await checkRoom(browser,width,height);
       await checkPlant(browser,width,height);
+      await checkNoteThenAirplane(browser,width,height);
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

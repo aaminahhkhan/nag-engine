@@ -19,7 +19,7 @@ function WorldScene({children,title,onClose}:{children:ReactNode;title:string;on
 export function TeaTableProp({onPress}:{onPress:()=>void}) {
   return <Pressable accessibilityRole="button" accessibilityLabel="Kettle on the side table"
     testID="side-table-kettle" onPress={onPress} style={styles.tableProp}>
-    <Image source={kettle} accessible={false} resizeMode="contain" style={styles.picture}/>
+    <Image source={kettle} accessible={false} resizeMode="contain" style={styles.tableKettleArt}/>
   </Pressable>;
 }
 const kettle = require('../../assets/room-props/tea-kettle.png');
@@ -265,7 +265,11 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
 const styles=StyleSheet.create({
   layer:{position:'absolute',left:0,right:0,top:0,bottom:0,zIndex:20},
   picture:{width:'100%',height:'100%'},
-  tableProp:{position:'absolute',left:'87%',top:'61%',width:'12%',height:'6%',minWidth:44,minHeight:44,zIndex:5},
+  // Keep the art on the front of the table, separate from the note on X's
+  // chair. The transparent hit area stays a comfortable 44px or larger.
+  tableProp:{position:'absolute',right:0,top:'69.4%',width:'13%',height:'8%',
+    minWidth:44,minHeight:44,zIndex:5,alignItems:'center',justifyContent:'center'},
+  tableKettleArt:{width:'58%',height:'55%'},
   header:{position:'absolute',left:10,right:10,top:12,flexDirection:'row',alignItems:'center',justifyContent:'space-between',zIndex:5},
   button:{minHeight:44,justifyContent:'center',paddingHorizontal:11,borderRadius:7,backgroundColor:'#3f2a24',borderWidth:1,borderColor:'#a67d57'},
   buttonText:{color:'#f2dfbd',fontWeight:'700',fontSize:14},
