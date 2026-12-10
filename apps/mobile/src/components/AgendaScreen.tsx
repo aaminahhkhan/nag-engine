@@ -237,6 +237,11 @@ export default function AgendaScreen({
                 >
                   <Pressable
                     accessibilityRole="checkbox" aria-checked={isDone}
+                    accessibilityLabel={[task.title, timeLabel, isOverdue && 'Overdue',
+                      task.status === 'skipped' && 'Skipped', task.important && 'Urgent',
+                      `Effort ${task.effort}`, task.duration_min && `${task.duration_min} min`,
+                      locked && 'Locked',
+                    ].filter(Boolean).join(' ')}
                     accessibilityState={{ checked: isDone, disabled: busy || locked || task.status === 'skipped' }}
                     disabled={busy || locked || task.status === 'skipped'}
                     onPress={() => onToggleTask(task)}

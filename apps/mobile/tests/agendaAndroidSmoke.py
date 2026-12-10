@@ -14,7 +14,7 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=45)
 
 
-def find(label, *, exact=True, timeout=30):
+def find(label, *, exact=True, checkable=False, timeout=30):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
@@ -25,13 +25,13 @@ def find(label, *, exact=True, timeout=30):
         for node in tree.iter("node"):
             values = [node.get("text", ""), node.get("content-desc", "")]
             matches = label in values if exact else any(label in value for value in values)
-            if matches:
+            if matches and (not checkable or node.get("checkable") == "true"):
                 return node
     raise AssertionError(f"Android Agenda did not show {label!r}")
 
 
-def tap(label, *, exact=True):
-    node = find(label, exact=exact)
+def tap(label, *, exact=True, checkable=False):
+    node = find(label, exact=exact, checkable=checkable)
     left, top, right, bottom = map(int, re.findall(r"\d+", node.attrib["bounds"]))
     assert right > left and bottom > top, (label, node.attrib["bounds"])
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
@@ -99,9 +99,9 @@ def smoke():
     find("Agenda")
     find("0 of 5 done")
     capture("today")
-    tap("Draft the Grade 10 test", exact=False)
+    tap("Draft the Grade 10 test", exact=False, checkable=True)
     find("1 of 5 done")
-    tap("Draft the Grade 10 test", exact=False)
+    tap("Draft the Grade 10 test", exact=False, checkable=True)
     find("0 of 5 done")
 
     tap("Plan or rest", exact=False)
@@ -131,4 +131,9 @@ if __name__ == "__main__":
     except Exception:
         capture("failure")
         (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "500"))
+        try:
+            adb("shell", "uiautomator", "dump", "/sdcard/lifequest-agenda.xml")
+            (OUTPUT / "failure-ui.xml").write_bytes(adb("shell", "cat", "/sdcard/lifequest-agenda.xml"))
+        except subprocess.SubprocessError:
+            pass
         raise
