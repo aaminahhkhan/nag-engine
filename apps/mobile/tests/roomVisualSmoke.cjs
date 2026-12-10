@@ -7,6 +7,32 @@ const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8765/';
 const output=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-room-shots';
 fs.mkdirSync(output,{recursive:true});
 
+async function sampleCrossing(page){
+  return page.evaluate(()=>new Promise(resolve=>{
+      const samples=[]; const until=performance.now()+2600;
+      const capture=()=>{
+        const world=document.querySelector('[data-testid="room-crossing-world"]');
+        const actor=document.querySelector('[data-testid="room-crossing-x"]');
+        if(world&&actor){
+          const room=world.parentElement.getBoundingClientRect();
+          const view=world.getBoundingClientRect();
+          const figure=actor.getBoundingClientRect();
+          samples.push({pan:(room.x-view.x)/room.width,x:(figure.x+figure.width/2-view.x)/room.width,
+            feet:(figure.bottom-view.top)/view.height});
+        }
+        if(performance.now()<until)requestAnimationFrame(capture);
+        else resolve(samples);
+      };
+      capture();
+    }));
+}
+
+function assertTableClearance(samples,prefix){
+  const behind=samples.filter(f=>f.x>=.90&&f.x<=1.055);
+  assert(behind.length>=4,prefix+' sampled feet behind the tabletop');
+  assert(behind.every(f=>f.feet<.706),prefix+' feet stay on the far floor behind the table');
+}
+
 async function checkRoom(browser,width,height){
   const context=await browser.newContext({viewport:{width,height},
     deviceScaleFactor:1,hasTouch:true,isMobile:true});
@@ -261,22 +287,7 @@ async function checkRoom(browser,width,height){
     await page.screenshot({path:path.join(output,prefix+'-furniture-in-real-room.png')});
 
     // Sample actual intermediate frames, not just each room endpoint.
-    const outwardFrames=page.evaluate(()=>new Promise(resolve=>{
-      const samples=[]; const until=performance.now()+2600;
-      const capture=()=>{
-        const world=document.querySelector('[data-testid="room-crossing-world"]');
-        const actor=document.querySelector('[data-testid="room-crossing-x"]');
-        if(world&&actor){
-          const room=world.parentElement.getBoundingClientRect();
-          const view=world.getBoundingClientRect();
-          const figure=actor.getBoundingClientRect();
-          samples.push({pan:(room.x-view.x)/room.width,x:(figure.x+figure.width/2-view.x)/room.width});
-        }
-        if(performance.now()<until)requestAnimationFrame(capture);
-        else resolve(samples);
-      };
-      capture();
-    }));
+    const outwardFrames=sampleCrossing(page);
     await page.getByRole('button',{name:'Cupboard ›'}).click();
     await page.waitForFunction(()=>{
       const world=document.querySelector('[data-testid="room-crossing-world"]');
@@ -298,6 +309,7 @@ async function checkRoom(browser,width,height){
     const samples=await outwardFrames;
     assert(samples.length>=15,prefix+' recorded intermediate frames');
     assert(samples.some(f=>f.pan>.22&&f.pan<.65&&f.x>.87&&f.x<1.39),prefix+' X and camera cross together');
+    assertTableClearance(samples,prefix+' chair to cupboard');
     assert(samples.every((f,i)=>!i||f.pan>=samples[i-1].pan-.01),prefix+' camera never jumps back mid-crossing');
     assert(samples.at(-1).pan>.86&&samples.at(-1).pan<.90,prefix+' shared art overlap is not shown twice');
     const layer=await page.getByTestId('room-crossing-foreground').evaluate(el=>Number(getComputedStyle(el).zIndex));
@@ -312,7 +324,9 @@ async function checkRoom(browser,width,height){
     await page.getByText(/Free starter outfit. It’s the coat X already wears/).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-cupboard-open.png')});
     await page.getByRole('button',{name:'More room actions'}).click();
+    const returnFrames=sampleCrossing(page);
     await page.getByRole('button',{name:'Let X go back'}).click();
+    assertTableClearance(await returnFrames,prefix+' cupboard to chair');
     await page.getByRole('img',{name:'X went back to the other side. You can still look inside.'}).waitFor({state:'hidden'});
     await page.getByRole('button',{name:'Inspect spare blanket'}).click();
     await page.getByText('Spare blanket. Kept for cold evenings.',{exact:true}).waitFor({state:'visible'});
