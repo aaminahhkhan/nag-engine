@@ -106,7 +106,44 @@ def active_notification_records():
     dump = adb("shell", "dumpsys", "notification", "--noredact", "--package", PACKAGE).decode(
         "utf-8", errors="replace"
     )
-    return dump.partition("\n Notification List:\n")[2].split("\n \n", 1)[0]
+    return extract_active_records(dump)
+
+
+def extract_active_records(dump):
+    # Only current OS records count. Archive, queued entries, and suggested/logged
+    # notifications cannot prove that a notification actually reached the tray.
+    start = re.search(r"(?m)^[ \t]*Notification List:[ \t]*$", dump)
+    if not start:
+        return ""
+    return re.split(r"(?m)^[ \t]*$", dump[start.end():].lstrip("\n"), maxsplit=1)[0]
+
+
+def wait_for_sleep_reminders(timeout=150, interval=0.5):
+    expected = ("QA moved reminder", "Time for your study session.")
+    seen = {}
+    wakefulness = None
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        records = active_notification_records()
+        assert "QA original reminder" not in records, "The replaced reminder posted"
+        new = [label for label in expected if label in records and label not in seen]
+        if new:
+            power = adb("shell", "dumpsys", "power").decode("utf-8", errors="replace")
+            asleep = re.search(r"mWakefulness=(Asleep|Dozing)", power)
+            assert asleep, "Notification posted without verification of screen sleep"
+            wakefulness = asleep.group(0)
+            for label in new:
+                seen[label] = wakefulness + "\n" + records
+            # Save evidence even if only one reminder arrives before the timeout.
+            (OUTPUT / "reminders-posted.txt").write_text(
+                "\n\n".join(label + "\n" + snapshot for label, snapshot in seen.items()),
+                encoding="utf-8",
+            )
+            if len(seen) == len(expected):
+                return
+        time.sleep(interval)
+    missing = ", ".join(label for label in expected if label not in seen)
+    raise AssertionError(f"Did not observe these Android notifications while asleep: {missing}")
 
 
 def reminder_smoke():
@@ -133,23 +170,12 @@ def reminder_smoke():
 
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
-    deadline = time.monotonic() + 85
     try:
-        while time.monotonic() < deadline:
-            records = active_notification_records()
-            assert "QA original reminder" not in records, "The replaced reminder posted"
-            if "QA moved reminder" in records and "Time for your study session." in records:
-                power = adb("shell", "dumpsys", "power").decode("utf-8", errors="replace")
-                asleep = re.search(r"mWakefulness=(Asleep|Dozing)", power)
-                assert asleep, "Notifications posted without verification of screen sleep"
-                (OUTPUT / "reminders-posted.txt").write_text(
-                    asleep.group(0) + "\n" + records, encoding="utf-8"
-                )
-                print("PASS: Android API 36 blocked permission, restored it, replaced a task reminder, "
-                      "and posted task and study reminders with the screen asleep")
-                return
-            time.sleep(2)
-        raise AssertionError("The replacement and study reminders did not both post")
+        # An OEM or notification listener may clear one before the other posts.
+        # Require independent OS evidence for both, not coexistence in the tray.
+        wait_for_sleep_reminders()
+        print("PASS: Android API 36 blocked permission, restored it, replaced a task reminder, "
+              "and posted task and study reminders with the screen asleep")
     finally:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
 
