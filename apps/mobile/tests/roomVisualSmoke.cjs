@@ -157,9 +157,18 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Search cupboard side ›'}).click();
     await page.getByRole('button',{name:'Search the wardrobe'})
       .waitFor({state:'visible',timeout:16000});
+    assert.equal(await page.getByTestId('cupboard-room-speech').count(),0,
+      'Ambient arrival speech must leave room for the hunt status');
     await secrets(3).waitFor({state:'visible'});
-    await page.getByRole('button',{name:'Search the wardrobe'}).click();
-    await page.getByRole('button',{name:'Search the stool and blanket'}).click();
+    // Two clicks in one browser event turn must both count.
+    await page.getByRole('button',{name:'Search the wardrobe'}).evaluate(wardrobe=>{
+      const stool=document.querySelector('[data-testid="hunt-bed-hidden"]');
+      if (!(wardrobe instanceof HTMLElement) || !(stool instanceof HTMLElement)) {
+        throw new Error('Expected both cupboard-side hunt targets');
+      }
+      wardrobe.click();
+      stool.click();
+    });
     await secrets(5).waitFor({state:'visible'});
     await page.getByText(/Room Explorer is in Keepsakes/).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-hunt-cupboard.png')});
@@ -167,6 +176,8 @@ async function checkRoom(browser,width,height){
     await page.getByTestId('hunt-desk-found')
       .waitFor({state:'visible',timeout:16000});
     await secrets(5).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Search the desk'}).click();
+    await page.getByText(/Room Explorer is in Keepsakes/).waitFor({state:'visible'});
     await page.getByRole('button',{name:'✕',exact:true}).click();
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Play with X',exact:true}).click();
@@ -288,7 +299,8 @@ async function checkRoom(browser,width,height){
       await page.getByRole('button',{name:'Let him sleep'}).click();
       await page.getByText('Letting him sleep',{exact:true}).waitFor({state:'visible'});
       await page.screenshot({path:path.join(output,prefix+'-quiet-nap.png')});
-      await page.getByText('You let me sleep. Thanks.',{exact:true}).waitFor({state:'visible'});
+      await page.getByText('You were here the whole time? …Did I snore?',{exact:true})
+        .waitFor({state:'visible'});
     }
     const awake = await page.getByRole('img',{name:'X is awake and standing on the rug'}).boundingBox();
     await page.getByRole('button',{name:'Back to room',exact:true}).click();
@@ -332,6 +344,14 @@ async function checkRoom(browser,width,height){
     assert.equal(await poke.count(),0,prefix+' room cooldown must disable pokes');
     await page.screenshot({path:path.join(output,prefix+'-room-cooldown.png')});
 
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByTestId('lifequest-room-offline-preview').waitFor({timeout:12000});
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Play with X',exact:true}).click();
+    await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
+    const roomExplorer=page.getByText('Room explorer',{exact:true});
+    await roomExplorer.waitFor();
+    assert.equal(await roomExplorer.count(),1,'Room Explorer survives reload exactly once');
     assert.deepEqual(errors,[],prefix+' browser console errors');
     process.stdout.write('PASS: '+prefix+' chair → physical airplane flight → cupboard → exit and quiet re-entry\n');
   }catch(error){
