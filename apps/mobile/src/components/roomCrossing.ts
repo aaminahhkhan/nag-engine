@@ -1,4 +1,5 @@
 // Same shared art coordinates as scripts/compose-crossing-art.py.
+export const foregroundArtCrop={x:294,y:318,width:167,height:202} as const;
 export const cupboardOrigin = 342 / 390;
 export const crossingArtWidth = `${(1+cupboardOrigin)*100}%` as const;
 export type CrossingPoint = { at: number; x: number; y: number; camera: number };

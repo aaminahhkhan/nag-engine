@@ -4,10 +4,10 @@ import { worldPalette } from '../theme/worldPalette';
 import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction} from '@foundation/core';
 import CupboardDoors from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
-import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
+import RoomAtmosphereOverlay, {RoomDusk,roomDuskColor,roomDuskOpacity} from './RoomAtmosphereOverlay';
 import {TravelingKettle} from './RoomTea';
 import WalkingRoomSprite from './WalkingRoomSprite';
-import {crossingArtWidth,cupboardOrigin,roomCrossingRoute} from './roomCrossing';
+import {crossingArtWidth,cupboardOrigin,foregroundArtCrop,roomCrossingRoute} from './roomCrossing';
 
 const panorama = require('../../assets/room-props/x-room-crossing-panorama.webp');
 const foreground = require('../../assets/room-props/x-room-crossing-furniture.webp');
@@ -127,6 +127,8 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     style={styles.button} onPress={fn} disabled={disabled}>
     <Text style={styles.label}>{label}</Text>
   </Pressable>;
+  const foregroundPosition={left:foregroundArtCrop.x*W/390,top:foregroundArtCrop.y*H/520,
+    width:foregroundArtCrop.width*W/390,height:foregroundArtCrop.height*H/520};
   const status=scene==='beside'?'X is standing beside the cupboard.'
     : scene==='empty'?'X went back to the other side. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
@@ -138,8 +140,9 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     {W>0&&<Animated.View testID="room-crossing-world" pointerEvents="none"
       style={{position:'absolute',top:0,left:0,width:(1+cupboardOrigin)*W,height:H,transform:[{translateX:camera}]}}>
       <Image source={panorama} style={styles.full} resizeMode="stretch" accessible={false}/>
+      <RoomDusk state={living}/>
       <View style={{position:'absolute',left:0,top:0,width:W,height:H}}>
-        <RoomAtmosphereOverlay side="chair" state={living} wateredToday={wateredToday}/>
+        <RoomAtmosphereOverlay side="chair" state={living} wateredToday={wateredToday} includeDusk={false}/>
         {chairSideProps}
       </View>
       {scene==='rising'&&!reduceMotion&&<Animated.Image testID="room-crossing-rise" source={startChairArt} resizeMode="stretch" accessible={false}
@@ -164,7 +167,9 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
         {scene==='beside'&&duel&&<RoomDuelGesture pose="cupboard" presentation={duel}/>}
       </Animated.View>}
       <Image source={foreground} testID="room-crossing-foreground" resizeMode="stretch" accessible={false}
-        style={[styles.crossingForeground,{left:306*W/390,top:302*H/520,width:154*W/390,height:218*H/520}]}/>
+        style={[styles.crossingForeground,foregroundPosition]}/>
+      <Image source={foreground} testID="room-crossing-foreground-dusk" resizeMode="stretch" accessible={false}
+        style={[styles.crossingForeground,foregroundPosition,{tintColor:roomDuskColor,opacity:roomDuskOpacity(living)}]}/>
       <View testID="room-crossing-tabletop-props" pointerEvents="none"
         style={{position:'absolute',left:0,top:0,width:W,height:H,zIndex:4}}>
         <TravelingKettle/>

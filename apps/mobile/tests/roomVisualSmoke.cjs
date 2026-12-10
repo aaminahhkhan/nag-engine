@@ -284,6 +284,8 @@ async function checkRoom(browser,width,height){
     const furnitureSheet=page.getByLabel('Room object actions');
     await furnitureSheet.getByRole('button',{name:/^Candle, (Lit|Unlit)$/}).click();
     await page.getByRole('button',{name:'Back to room'}).waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'Wall lamp, Lit',exact:true}).click();
+    await page.getByTestId('room-wall-lamp-unlit').waitFor();
     await page.screenshot({path:path.join(output,prefix+'-furniture-in-real-room.png')});
 
     // Sample actual intermediate frames, not just each room endpoint.
@@ -297,6 +299,15 @@ async function checkRoom(browser,width,height){
     },{},{timeout:4000});
     assert.equal(await page.getByTestId('room-crossing-x').count(),1);
     const crossing=page.getByTestId('room-crossing-world');
+    const dusk=crossing.getByTestId('room-world-dusk');
+    const foregroundDusk=crossing.getByTestId('room-crossing-foreground-dusk');
+    const [worldBounds,duskBounds]=await Promise.all([crossing.boundingBox(),dusk.boundingBox()]);
+    assert(worldBounds&&duskBounds&&Math.abs(worldBounds.width-duskBounds.width)<1,
+      prefix+' one shade covers the full panorama, never only the first viewport');
+    assert.equal(await dusk.evaluate(el=>Number(getComputedStyle(el).opacity)),.23,prefix+' both lights off while crossing');
+    assert.equal(await foregroundDusk.evaluate(el=>getComputedStyle(el).opacity),
+      await dusk.evaluate(el=>getComputedStyle(el).opacity),prefix+' foreground shade matches the room');
+
     assert.equal(await crossing.getByTestId('room-jar-art').count(),1,prefix+' jar stays on its shelf');
     assert.equal(await crossing.getByTestId('room-side-table-kettle-art').count(),1,prefix+' kettle stays on its table');
     const tabletopLayer=crossing.getByTestId('room-crossing-tabletop-props');
