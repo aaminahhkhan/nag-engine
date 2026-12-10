@@ -343,11 +343,44 @@ async function checkRoom(browser,width,height){
     throw error;
   }finally{await context.close();}
 }
+async function checkAgenda(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:true,
+    hasTouch:true,locale:'en-GB',timezoneId:'Asia/Karachi'});
+  const page=await context.newPage();
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const address=new URL(url);
+  address.searchParams.set('fixture','agenda');
+  try{
+    await page.goto(address.href);
+    const before=page.getByRole('checkbox',{name:/Draft the Grade 10 test/});
+    const beforeText=await before.innerText();
+    await page.getByRole('button',{name:'Plan the rest of today'}).click();
+    const plan=page.getByTestId('agenda-day-preview');
+    await plan.getByText('Tuition class and School call',{exact:true}).waitFor();
+    await plan.getByText('NCST sample exam',{exact:true}).waitFor();
+    await plan.getByRole('heading',{name:'Needs an estimate'}).waitFor();
+    await plan.getByText('Family visit',{exact:true}).waitFor();
+    await plan.getByText(/16:00.*16:20.*Suggestion/).waitFor();
+    await page.getByRole('button',{name:'Keep the next 25 min free'}).click();
+    await plan.getByText(/First 25 min/).waitFor();
+    await plan.getByText(/16:25.*16:45.*Suggestion/).waitFor();
+    assert.equal(await before.innerText(),beforeText,'Preview does not change the Agenda task');
+    await page.screenshot({path:path.join(output,width+'x'+height+'-agenda-day-preview.png')});
+    await page.getByRole('button',{name:'Hide day preview'}).click();
+    await plan.waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'Plan the rest of today'}).click();
+    await plan.getByText(/16:00.*16:20.*Suggestion/).waitFor();
+    assert.deepEqual(errors,[]);
+    process.stdout.write('PASS: '+width+'x'+height+' Agenda keeps rest, study, and commitments intact\n');
+  }finally{await context.close();}
+}
 (async()=>{
   // Use the Chromium bundle installed by Playwright CI, not a system Chrome channel.
   const browser=await chromium.launch({headless:true});
   try{
     for(const [width,height] of [[360,780],[390,844],[430,900]]) {
+      await checkAgenda(browser,width,height);
       await checkRoom(browser,width,height);
     }
   }finally{await browser.close();}

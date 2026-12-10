@@ -11,7 +11,7 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
   tasks: readonly T[],
   now: Date,
   freeUntil: Date,
-  options: { rest?: boolean; reserveFirstMinutes?:number; excludedIds?: ReadonlySet<string> } = {}
+  options: { rest?: boolean; reserveFirstMinutes?:number; excludedIds?: ReadonlySet<string>; commitments?: readonly { starts_at: string; ends_at: string }[] } = {}
 ): FreeTimeChoice {
   const current = now.getTime();
   const end = freeUntil.getTime();
@@ -20,13 +20,18 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
   }
   const startOf = (task: PlannerTask) => task.scheduled_at ? new Date(task.scheduled_at).getTime() : NaN;
   const pending = tasks.filter((task) => task.status === 'pending');
+  const blocks = (options.commitments ?? []).flatMap(({starts_at, ends_at}) => {
+    const start = Date.parse(starts_at), finish = Date.parse(ends_at);
+    return Number.isFinite(start) && Number.isFinite(finish) && finish > start ? [{start,finish}] : [];
+  });
+  const nextStudy = blocks.reduce((earliest, block) => block.start > current ? Math.min(earliest, block.start) : earliest, Infinity);
   const next = pending.reduce((earliest, task) => {
     const start = startOf(task);
     return start > current ? Math.min(earliest, start) : earliest;
-  }, Infinity);
+  }, nextStudy);
   const gap = Math.max(0, Math.floor((Math.min(end, next) - current) / MINUTE));
   if (options.rest) return { kind:'rest', minutesAvailable:gap };
-  if (pending.some(task=>{
+  if (blocks.some(block=>block.start<=current && block.finish>current) || pending.some(task=>{
     const start=startOf(task);
     return start<=current && start+(task.duration_min ?? 0)*MINUTE>current;
   })) return {kind:'next_commitment',minutesAvailable:0};

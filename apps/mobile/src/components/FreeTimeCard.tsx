@@ -1,12 +1,23 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { chooseFreeTimeTask, type HomeTaskItem } from '@foundation/core';
+import { activeStudyBlocks, chooseFreeTimeTask, previewAgendaDay, type HomeTaskItem, type ProjectCard } from '@foundation/core';
+import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 
-export default function FreeTimeCard({ tasks, now, restPreference=0 }: { tasks: HomeTaskItem[]; now: Date; restPreference?:number }) {
+export default function FreeTimeCard({ tasks, now, restPreference = 0, dayPlanner }: {
+  tasks: HomeTaskItem[]; now: Date; restPreference?: number;
+  dayPlanner?: { timeZone: string; cards: ProjectCard[] };
+}) {
+  const [dayOpen, setDayOpen] = useState(false);
+  const [extraRest, setExtraRest] = useState(false);
   const [choice, setChoice] = useState<{ until: Date; rest: boolean; skipPreference?:boolean } | null>(null);
+  const studyBlocks = dayPlanner ? activeStudyBlocks(dayPlanner.cards, now) : [];
   const result = choice && choice.until.getTime() > now.getTime()
-    ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:restPreference})
+    ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:restPreference,commitments:studyBlocks})
+    : null;
+  const dayRest = extraRest ? Math.max(restPreference, 25) : restPreference;
+  const dayPlan = dayOpen && dayPlanner
+    ? previewAgendaDay(tasks, now, dayPlanner.timeZone, dayRest, studyBlocks)
     : null;
   let message: string | null = null;
   if (result?.kind === 'task') message = `${result.task.title} · about ${result.task.duration_min} min`;
@@ -31,6 +42,17 @@ export default function FreeTimeCard({ tasks, now, restPreference=0 }: { tasks: 
           <Text style={styles.optionText}>Rest</Text>
         </Pressable>
       </View>
+      {dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
+        onPress={() => { setDayOpen(!dayOpen); setExtraRest(false); }} style={styles.clear}>
+        <Text style={styles.optionText}>{dayOpen ? 'Hide day preview' : 'Plan the rest of today'}</Text>
+      </Pressable>}
+      {dayPlan && dayPlanner && <>
+        {restPreference < 25 && <Pressable accessibilityRole="button"
+          accessibilityState={{selected:extraRest}} onPress={() => setExtraRest(!extraRest)} style={styles.clear}>
+          <Text style={styles.optionText}>{extraRest ? 'Remove the extra rest from this preview' : 'Keep the next 25 min free'}</Text>
+        </Pressable>}
+        <AgendaDayPreview plan={dayPlan} timeZone={dayPlanner.timeZone} />
+      </>}
       {!!message && (
         <View style={styles.result} accessibilityLiveRegion="polite">
           <Text style={styles.heading}>{message}</Text>

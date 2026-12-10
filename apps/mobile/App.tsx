@@ -20,6 +20,7 @@ import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, sy
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
+import AgendaPreviewHarness from './src/components/AgendaPreviewHarness';
 import { useStudyReminders } from './src/lib/useStudyReminders';
 import { useProjectCards } from './src/lib/useProjectCards';
 import ProjectCardsScreen from './src/components/ProjectCardsScreen';
@@ -222,6 +223,7 @@ function SignedInShell({
         <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
       ) : route === 'agenda' ? (
         <AgendaScreen
+          timeZone={data.timezone}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
           upcomingOccurrences={data.upcomingOccurrences}
@@ -664,5 +666,7 @@ export default function App(){
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
-  return preview ? <RoomPreviewHarness/> : <AuthenticatedApp/>;
+  if (!preview) return <AuthenticatedApp/>;
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fixture') === 'agenda'
+    ? <AgendaPreviewHarness/> : <RoomPreviewHarness/>;
 }

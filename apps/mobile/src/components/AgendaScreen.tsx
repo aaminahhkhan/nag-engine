@@ -17,6 +17,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
   todayDate: string;
+  timeZone: string;
   restPreference:number;
   upcomingOccurrences: HomeTaskItem[];
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
@@ -48,7 +49,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 }
 
 export default function AgendaScreen({
-  todayDate, restPreference, onPreviewMove, upcomingOccurrences,
+  todayDate, timeZone, restPreference, onPreviewMove, upcomingOccurrences,
   projects,
   onOpenCards,
   userState,
@@ -113,7 +114,8 @@ export default function AgendaScreen({
       {/* Full Task List */}
       <View style={styles.listContainer}>
         <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          {!loading && <FreeTimeCard tasks={sortedTasks} now={now} restPreference={restPreference} />}
+          {!loading && <FreeTimeCard tasks={sortedTasks} now={now} restPreference={restPreference}
+            dayPlanner={projects.ready ? { timeZone, cards: projects.cards } : undefined} />}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={styles.metaText}>{moveNotice}</Text>}
           {!loading && upcomingOccurrences.length>0 && <View style={styles.taskCard} accessible={false}>
             <View style={styles.taskInfo}>
