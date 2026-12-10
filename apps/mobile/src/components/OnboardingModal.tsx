@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -20,6 +20,7 @@ export type OnboardingSubmitInput = {
 type OnboardingModalProps = {
   visible: boolean;
   initialName: string;
+  initialGender?: GenderOption;
   busy: boolean;
   error: string | null;
   onSubmit: (input: OnboardingSubmitInput) => Promise<boolean>;
@@ -28,23 +29,33 @@ type OnboardingModalProps = {
 export default function OnboardingModal({
   visible,
   initialName,
+  initialGender = 'unset',
   busy,
   error,
   onSubmit,
 }: OnboardingModalProps) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [name, setName] = useState(initialName);
-  const [gender, setGender] = useState<GenderOption>('unset');
-  const [prayersEnabled, setPrayersEnabled] = useState(true);
+  const [gender, setGender] = useState<GenderOption>(initialGender);
+  const [prayerChoice, setPrayerChoice] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const submitting = useRef(false);
+  const pending = busy || saving;
 
   const handleFinish = async () => {
-    const ok = await onSubmit({
-      displayName: name.trim(),
-      gender,
-      prayersEnabled,
-    });
-    if (ok) {
-      setStep(0);
+    if (busy || submitting.current || prayerChoice === null) return;
+    submitting.current = true;
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      const ok = await onSubmit({ displayName: name.trim(), gender, prayersEnabled: prayerChoice });
+      if (!ok) setSaveFailed(true);
+    } catch {
+      setSaveFailed(true);
+    } finally {
+      submitting.current = false;
+      setSaving(false);
     }
   };
 
@@ -62,18 +73,19 @@ export default function OnboardingModal({
             </View>
           </View>
 
-          {!!error && (
+          {step === 2 && saveFailed && (
             <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
+              <Text accessibilityRole="alert" style={styles.errorText}>{error || 'Couldn’t save your choices. Try again when you’re ready.'}</Text>
             </View>
           )}
 
           {step === 0 && (
             <View style={styles.body}>
               <Text style={styles.xLine}>
-                {"...oh. another one.\nwhat should i call you."}
+                {"I’m X. What should I call you?"}
               </Text>
               <TextInput
+                accessibilityLabel="What X should call you"
                 autoCapitalize="words"
                 autoFocus
                 maxLength={40}
@@ -85,7 +97,7 @@ export default function OnboardingModal({
               />
               <Pressable
                 accessibilityRole="button"
-                disabled={busy}
+                disabled={pending}
                 onPress={() => setStep(1)}
                 style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
               >
@@ -97,7 +109,7 @@ export default function OnboardingModal({
           {step === 1 && (
             <View style={styles.body}>
               <Text style={styles.xLine}>
-                {"gender?\n(just so i don't get it wrong.)"}
+                {"How should I refer to you? You can skip this."}
               </Text>
               <View style={styles.choiceList}>
                 {(
@@ -124,10 +136,11 @@ export default function OnboardingModal({
                 })}
               </View>
               <View style={styles.navRow}>
-                <Pressable onPress={() => setStep(0)} style={styles.secondaryBtn}>
+                <Pressable accessibilityRole="button" onPress={() => setStep(0)} style={styles.secondaryBtn}>
                   <Text style={styles.secondaryBtnText}>Back</Text>
                 </Pressable>
                 <Pressable
+                  accessibilityRole="button"
                   onPress={() => setStep(2)}
                   style={({ pressed }) => [styles.primaryBtn, styles.flex1, pressed && styles.pressed]}
                 >
@@ -140,41 +153,45 @@ export default function OnboardingModal({
           {step === 2 && (
             <View style={styles.body}>
               <Text style={styles.xLine}>
-                {"do you want me to track your 5 daily prayers too?\n(don't try marking them early. i'll know.)"}
+                {"Want a place to keep track of your five daily prayers? You can change this later in Settings."}
               </Text>
               <View style={styles.choiceList}>
                 <Pressable
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: prayersEnabled }}
-                  onPress={() => setPrayersEnabled(true)}
-                  style={[styles.choiceBtn, prayersEnabled && styles.choiceBtnSelected]}
+                  accessibilityState={{ selected: prayerChoice === true, disabled: pending }}
+                  disabled={pending}
+                  onPress={() => setPrayerChoice(true)}
+                  style={[styles.choiceBtn, prayerChoice === true && styles.choiceBtnSelected]}
                 >
-                  <Text style={[styles.choiceText, prayersEnabled && styles.choiceTextSelected]}>
+                  <Text style={[styles.choiceText, prayerChoice === true && styles.choiceTextSelected]}>
                     Yes — Track daily prayers
                   </Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: !prayersEnabled }}
-                  onPress={() => setPrayersEnabled(false)}
-                  style={[styles.choiceBtn, !prayersEnabled && styles.choiceBtnSelected]}
+                  accessibilityState={{ selected: prayerChoice === false, disabled: pending }}
+                  disabled={pending}
+                  onPress={() => setPrayerChoice(false)}
+                  style={[styles.choiceBtn, prayerChoice === false && styles.choiceBtnSelected]}
                 >
-                  <Text style={[styles.choiceText, !prayersEnabled && styles.choiceTextSelected]}>
+                  <Text style={[styles.choiceText, prayerChoice === false && styles.choiceTextSelected]}>
                     No — Tasks only for now
                   </Text>
                 </Pressable>
               </View>
               <View style={styles.navRow}>
-                <Pressable disabled={busy} onPress={() => setStep(1)} style={styles.secondaryBtn}>
+                <Pressable accessibilityRole="button" disabled={pending} onPress={() => setStep(1)} style={styles.secondaryBtn}>
                   <Text style={styles.secondaryBtnText}>Back</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
-                  disabled={busy}
+                  accessibilityLabel="Start"
+                  accessibilityState={{ disabled: pending || prayerChoice === null, busy: pending }}
+                  disabled={pending || prayerChoice === null}
                   onPress={() => void handleFinish()}
-                  style={({ pressed }) => [styles.primaryBtn, styles.flex1, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.primaryBtn, styles.flex1, (pending || prayerChoice === null || pressed) && styles.pressed]}
                 >
-                  {busy ? (
+                  {pending ? (
                     <ActivityIndicator color={theme.colors.textInverse} size="small" />
                   ) : (
                     <Text style={styles.primaryBtnText}>Start</Text>

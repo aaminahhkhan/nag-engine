@@ -36,6 +36,7 @@ import TaskMoveForm from './src/components/TaskMoveForm';
 import PromisesScreen from './src/components/PromisesScreen';
 import AddTaskModal from './src/components/AddTaskModal';
 import OnboardingModal from './src/components/OnboardingModal';
+import OnboardingPreviewHarness from './src/components/OnboardingPreviewHarness';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
 import CooldownLockoutOverlay from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
@@ -342,13 +343,15 @@ function SignedInShell({
         onSubmit={editedTask ? (input) => data.editTask(editedTask.task_id, input) : data.createTask}
       />
 
-      <OnboardingModal
-        visible={!appLocked && data.needsOnboarding}
+      {data.needsOnboarding && <OnboardingModal
+        key={session.user.id}
+        visible={!appLocked}
         initialName={data.profile?.display_name ?? ''}
+        initialGender={data.profile?.gender ?? 'unset'}
         busy={data.busy}
         error={data.error}
         onSubmit={data.completeOnboarding}
-      />
+      />}
 
       <ProfileSettingsModal
         visible={!appLocked && settingsOpen}
@@ -681,6 +684,7 @@ export default function App(){
   if (!preview) return <AuthenticatedApp/>;
   const fixture = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fixture') : null;
   if (fixture === 'agenda') return <AgendaPreviewHarness/>;
+  if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
   return <RoomPreviewHarness/>;
 }

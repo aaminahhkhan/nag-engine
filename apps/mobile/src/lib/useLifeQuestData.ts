@@ -1127,7 +1127,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             display_name: input.displayName || null,
             gender: input.gender,
             timezone: deviceTimezone,
-            prayer_location: { enabled: input.prayersEnabled, method: 1, school: 1 },
+            prayer_location: { method: 1, school: 1, ...latestRef.current.profile?.prayer_location, enabled: input.prayersEnabled },
             onboarded_at: new Date().toISOString(),
           })
           .eq('user_id', session.user.id);
