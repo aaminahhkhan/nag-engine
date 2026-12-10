@@ -1,8 +1,10 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import { blueHourHome as blue } from '../theme/blueHourHome';
 import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,6 +37,8 @@ type ProfileSettingsModalProps = {
   onSignOut: () => void;
   onOpenDev: () => void;
 };
+
+const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } : {};
 
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
@@ -95,7 +99,7 @@ export default function ProfileSettingsModal({
   };
 
   return (
-    <Modal animationType={reduceMotion ? "none" : "fade"} onRequestClose={requestClose} transparent visible>
+    <Modal animationType={reduceMotion ? 'none' : 'fade'} onRequestClose={requestClose} transparent visible>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
@@ -169,8 +173,9 @@ export default function ProfileSettingsModal({
                 accessibilityLabel="Daily Prayer Tracker"
                 disabled={busy}
                 onValueChange={setPrayers}
-                thumbColor={theme.colors.surface}
-                trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+                {...webSwitchColors}
+                thumbColor={prayers ? blue.gold : blue.cream}
+                trackColor={{ false: blue.paperBorder, true: blue.violet }}
                 value={prayers}
               />
             </View>
@@ -185,8 +190,9 @@ export default function ProfileSettingsModal({
                 accessibilityLabel="X reminders"
                 disabled={busy}
                 onValueChange={setNagsEnabled}
-                thumbColor={theme.colors.surface}
-                trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+                {...webSwitchColors}
+                thumbColor={nagsEnabled ? blue.gold : blue.cream}
+                trackColor={{ false: blue.paperBorder, true: blue.violet }}
                 value={nagsEnabled}
               />
             </View>
@@ -275,19 +281,19 @@ export default function ProfileSettingsModal({
               </Pressable>
             </View>
           </ScrollView>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={busy ? "Saving changes" : "Save changes"}
-              disabled={busy}
-              onPress={() => void handleSave()}
-              style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
-            >
-              {busy ? (
-                <ActivityIndicator color={theme.colors.textInverse} size="small" />
-              ) : (
-                <Text style={styles.saveBtnText}>Save changes</Text>
-              )}
-            </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={busy ? "Saving changes" : "Save changes"}
+            disabled={busy}
+            onPress={() => void handleSave()}
+            style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
+          >
+            {busy ? (
+              <ActivityIndicator color={theme.colors.textInverse} size="small" />
+            ) : (
+              <Text style={styles.saveBtnText}>Save changes</Text>
+            )}
+          </Pressable>
 
         </View>
       </View>
@@ -408,6 +414,8 @@ const styles = StyleSheet.create({
   },
   flex1: {
     flex: 1,
+    minWidth: 0,
+    width: 0,
   },
   saveBtn: { ...buttonArt.primary,
     minHeight: 48, justifyContent: 'center',

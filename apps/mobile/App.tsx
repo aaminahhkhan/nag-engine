@@ -318,7 +318,7 @@ function SignedInShell({
           now={data.now}
           loading={data.loading}
           busy={data.busy}
-          error={data.error}
+          error={settingsOpen ? null : data.error}
           bubbles={data.bubbles}
           lastTrustDelta={data.lastTrustDelta}
           isTaskLocked={data.isTaskLocked}
@@ -391,7 +391,7 @@ function SignedInShell({
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
         error={data.error}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => { data.clearError(); setSettingsOpen(false); }}
         onSave={data.updateProfileSettings}
         onSignOut={onSignOut}
         onOpenDev={() => setRoute('dev')}

@@ -88,6 +88,12 @@ fs.mkdirSync(out,{recursive:true});
    assert.deepEqual(primary,['rgb(129, 63, 72)','3px','rgb(25, 24, 43)','6px']);
    await page.getByRole('button',{name:'Agenda',exact:true}).tap({timeout:15000});
    await page.waitForURL(/#\/agenda$/);
+   if (w===430) {
+     assert.deepEqual(await page.getByTestId('blue-hour-route-content').evaluate(node=>{
+       const style=getComputedStyle(node);
+       return [style.opacity,new DOMMatrix(style.transform).m42];
+     }),['1',0],'Reduced motion skips the route entrance');
+   }
    const agenda=page.getByTestId('agenda-blue-hour-review');
    await agenda.waitFor();
    const task=agenda.getByRole('checkbox',{name:/Read a chapter/});
@@ -148,7 +154,7 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(settingsWrites.length,0,'Invalid quiet hours must not reach the server');
    await field('Quiet hours end').fill('07:00');
    await save.tap();
-   await page.getByText('Temporary save failure',{exact:true}).waitFor();
+   await page.getByRole('dialog').getByText('Temporary save failure',{exact:true}).waitFor();
    assert.equal(await field('Display name').inputValue(),'Nora QA','Failed save keeps draft');
    await save.tap();
    await page.getByText('Profile & Settings',{exact:true}).waitFor({state:'hidden'});
@@ -165,7 +171,11 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await page.getByRole('radio',{name:'Direct',exact:true}).getAttribute('aria-checked'),'true');
    assert.equal(await settingToggle('Daily Prayer Tracker').isChecked(),false);
    assert.equal(await settingToggle('X reminders').isChecked(),true);
-   await page.screenshot({path:out+'/'+w+'x'+h+'-settings.png'});
+   const settingsDialog=await page.getByRole('dialog').boundingBox();
+   const quietEnd=await field('Quiet hours end').boundingBox();
+   assert(settingsDialog && quietEnd && quietEnd.x+quietEnd.width<=settingsDialog.x+settingsDialog.width,
+     'Quiet hours inputs must fit inside Settings');
+   await page.screenshot({path:out+'/'+w+'x'+h+'-settings.png',animations:'disabled'});
    await settingsButton('Close settings').tap();
    await page.getByText('Profile & Settings',{exact:true}).waitFor({state:'hidden'});
    await screen('chat');await page.getByRole('button',{name:'I have 25 minutes free',exact:true}).tap();
