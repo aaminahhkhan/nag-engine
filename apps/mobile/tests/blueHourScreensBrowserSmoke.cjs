@@ -26,7 +26,10 @@ fs.mkdirSync(out,{recursive:true});
      localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));
      localStorage.setItem('@lifequest/project-cards/v1/'+session.user.id,JSON.stringify([{
        id:'sample-card',title:'Practice exam',kind:'exam',dueDate:'2027-01-29',nextStep:'Review arrays',
-       progress:[],studyPlan:{targetMinutes:30,sessions:[]},
+       progress:[],studyPlan:{targetMinutes:30,sessions:[{
+         id:'timed-study',day:'2026-12-10',topic:'Arrays',minutes:20,complete:false,
+         onAgenda:true,reminderTime:'16:10',
+       }]},
      }]));
    },fixture);
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
@@ -174,6 +177,12 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('button',{name:'Close settings',exact:true}).tap();
    await page.getByText('Profile & Settings',{exact:true}).waitFor({state:'hidden'});
    await screen('chat');await page.getByRole('button',{name:'I have 25 minutes free',exact:true}).tap();
+   await page.getByRole('button',{name:'Suggest a task',exact:true}).tap();
+   await page.getByText('Nothing fits around your scheduled tasks and timed study sessions. You can leave that time free.',{exact:true}).waitFor();
+   assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'An advisory chat suggestion must not change tasks');
+   const composerInput=page.getByRole('textbox',{name:'Message X',exact:true});
+   await composerInput.fill('I have 25 minutes free');
+   await page.getByRole('button',{name:'Send message',exact:true}).tap();
    await page.getByRole('button',{name:'Rest',exact:true}).tap();
    await page.getByText(/rest/i).first().waitFor();
    await verify('Chat with X','chat');
@@ -184,6 +193,40 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('button',{name:'X’s memory',exact:true}).tap();
    await verify('X’s memory','memory');
    await hasChrome(page.getByRole('button',{name:'Add memory',exact:true}),tile);
+   const memoryAction=name=>page.getByRole('button',{name,exact:true});
+   const enterChat=async text=>{
+     await composerInput.fill(text);
+     await memoryAction('Send message').tap();
+   };
+   const note='I prefer a quiet start before study.';
+   const switchConsent=page.getByRole('switch',{name:'Let X use this in chat',exact:true});
+   const sharedText=page.getByText('From your saved notes: '+note,{exact:true});
+   await memoryAction('Home').tap();
+   await enterChat('Remember for rest: '+note);
+   await page.getByRole('heading',{name:'X’s memory',exact:true}).waitFor();
+   assert.equal(await page.getByRole('textbox',{name:'Memory note',exact:true}).inputValue(),note);
+   assert.equal(await switchConsent.isChecked(),false);
+   await memoryAction('Save memory').tap();
+   await page.getByText('Not used in chat',{exact:true}).waitFor();
+   await memoryAction('Home').tap();
+   await enterChat('What do you remember about my rest?');
+   await page.getByText('No current notes are enabled for chat in that selection.',{exact:true}).waitFor();
+   assert.equal(await sharedText.count(),0,'Private note must stay out of chat');
+   await memoryAction('X’s memory').tap();
+   await memoryAction('Edit memory').tap();
+   await switchConsent.tap();
+   await memoryAction('Save memory').tap();
+   await page.getByText('Can be used in chat',{exact:true}).waitFor();
+   await memoryAction('Home').tap();
+   await enterChat('What do you remember about my rest?');
+   await sharedText.waitFor();
+   await memoryAction('X’s memory').tap();
+   await memoryAction('Forget memory').tap();
+   await memoryAction('Confirm forget').tap();
+   await page.getByText('No saved memories yet.',{exact:true}).waitFor();
+   await memoryAction('Home').tap();
+   await page.getByText('This reply used a note that is no longer available to chat.',{exact:true}).waitFor();
+   assert.equal(await sharedText.count(),0,'Forgetting must remove previously recalled text from chat');
    await screen('cards');await page.getByText('Practice exam',{exact:true}).waitFor();await verify('Project cards','cards');
    await hasChrome(page.getByRole('button',{name:'Open Agenda',exact:true}),tile);
    await screen('promises');await verify('Promises','promises');
@@ -253,7 +296,7 @@ fs.mkdirSync(out,{recursive:true});
    await hasChrome(page.getByRole('button',{name:'Cupboard ›',exact:true}),tile);
    await hasChrome(page.getByRole('button',{name:'More room actions',exact:true}),tile);
    assert.deepEqual(errors,[]);
-   console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings mock write/reload/validation/retry, reward preview, gift and reduced motion passed');
+   console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings, timed study protection, memory consent/forget, gift and reduced motion passed');
   } finally {await ctx.close();}
  }
  }finally{await browser.close();}

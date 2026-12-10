@@ -22,7 +22,7 @@ const unexpectedWrite = async (): Promise<never> => {
 export default function DayCheckInHarness() {
   return <PhoneFrame><XChatScreen tasks={tasks} restPreference={0} upcomingTasks={[]}
     onPreviewMove={noop} projects={projects} memories={[]} onMemory={noop} onDraftMemory={noop}
-    memoryReady projectsReady today={today} timeZone="Asia/Karachi" now={new Date()} busy={false} taskError={null}
+    memoryReady projectsReady agendaLoading={false} today={today} timeZone="Asia/Karachi" now={new Date()} busy={false} taskError={null}
     onHome={noop} onAgenda={noop} onCreate={unexpectedWrite} onCaptureCards={unexpectedWrite}
     onCards={noop} onSaveCatchUp={unexpectedWrite}/></PhoneFrame>;
 }
