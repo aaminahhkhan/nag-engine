@@ -1,34 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
 import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction} from '@foundation/core';
 import CupboardDoors from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
+import WalkingRoomSprite from './WalkingRoomSprite';
+import {cupboardOrigin,roomCrossingRoute} from './roomCrossing';
 
 const chairSide = require('../../assets/x-room-attic.webp');
 const cupboardSide = require('../../assets/x-room-cupboard.webp');
+const chairForeground=require('../../assets/room-props/attic-seam-foreground.webp');
 const seated = require('../../assets/room-props/x-attic-chair.png');
 const standing = require('../../assets/room-props/x-attic-idle.png');
 const spriteSize = typeof Image.resolveAssetSource === 'function' ? Image.resolveAssetSource(standing) : undefined;
 const spriteAspect = spriteSize && typeof spriteSize.width === 'number' && typeof spriteSize.height === 'number' && spriteSize.width > 0 && spriteSize.height > 0 ? spriteSize.width / spriteSize.height : 0.62;
 
-type Point = { x: number; y: number };
-type Scene = 'rising' | 'out' | 'entering' | 'beside' | 'leaving' | 'empty' | 'returning';
-const route: Record<Scene, { from: Point; to: Point; milliseconds: number }> = {
-  rising: { from:{x:.825,y:.633},to:{x:.80,y:.704},milliseconds:490 },
-  out: { from:{x:.80,y:.704},to:{x:1.14,y:.73},milliseconds:900 },
-  entering: { from:{x:-.14,y:.73},to:{x:.61,y:.77},milliseconds:1300 },
-  beside: { from:{x:.61,y:.77},to:{x:.61,y:.77},milliseconds:0 },
-  leaving: { from:{x:.61,y:.77},to:{x:-.14,y:.73},milliseconds:1300 },
-  empty: { from:{x:-.14,y:.73},to:{x:-.14,y:.73},milliseconds:0 },
-  returning: { from:{x:1.14,y:.73},to:{x:.80,y:.704},milliseconds:900 },
-};
+type Scene = 'rising' | 'out' | 'beside' | 'leaving' | 'empty' | 'panning';
+const chairAspect=73/116;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, livingReady, speech, requestReturn, onArrive, duel, onPresence }: {
-  start: 'chair' | 'rug'; reduceMotion: boolean; onBack: () => void;
+export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, livingReady, speech, requestReturn, onArrive, duel, onPresence }: {
+  start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; livingReady:boolean;
   speech?:string|null; requestReturn?:boolean; onArrive?:()=>void;
@@ -43,55 +37,69 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
   const [cupboardToolsOpen,setCupboardToolsOpen]=useState(false);
   const [size,setSize]=useState({width:0,height:0});
   const exit=useRef(false);
+  const stride=useRef(new Animated.Value(0)).current;
   useEffect(()=>{
     if(!inspected)return;
     const timer=setTimeout(()=>setInspected(null),3200);
     return ()=>clearTimeout(timer);
   },[inspected]);
-  const progress=useRef(new Animated.Value(0)).current;
+  const progress=useMemo(()=>new Animated.Value(0),[scene]);
   const backRef=useRef(onBack);
   backRef.current=onBack;
   const arriveRef=useRef(onArrive);
   arriveRef.current=onArrive;
   useEffect(()=>{if(scene==='beside'&&livingReady)arriveRef.current?.();},[scene,livingReady]);
   useEffect(()=>{onPresence(scene==='beside');},[onPresence,scene]);
-  const second = scene==='entering'||scene==='beside'||scene==='leaving'||scene==='empty';
-  const returning=scene==='leaving'||scene==='returning';
-  // Do not composite duplicated cropped body sprites as legs: that creates
-  // phantom limbs and inconsistent proportions. Use the original full sprite.
-  const path=scene==='out'&&start==='rug'
-    ? { ...route.out, from:{x:.54,y:.76} } : route[scene];
+  const second=scene==='beside'||scene==='leaving'||scene==='empty';
+  const traveling=scene==='out'||scene==='leaving';
+  const moving=traveling && !reduceMotion;
+  const direction=scene==='leaving'||scene==='panning'?-1:1;
+  const route=scene==='panning'
+    ? [{at:0,x:.5375,y:.76,camera:cupboardOrigin},{at:1,x:.5375,y:.76,camera:0}]
+    : roomCrossingRoute(scene==='leaving'||scene==='beside'||scene==='empty'?'cupboard':start,exit.current);
+  const active=scene==='rising'||traveling||scene==='panning';
+  const at=active&&!reduceMotion?0:1;
+  const index=scene==='beside'?0:at;
+  const point=route[index===1?route.length-1:0]!;
+  const width=Math.min(size.width*.245,size.height*.216*spriteAspect);
+  const height=width/spriteAspect;
+  const W=size.width,H=size.height;
+  const floor=(y:number)=>y===.76 ? .652*H+height/2 : y*H;
+  const interpolate=(key:'x'|'y'|'camera',scale:number)=>progress.interpolate({
+    inputRange:route.map(p=>p.at),outputRange:route.map(p=>key==='y'?floor(p.y):p[key]*scale),extrapolate:'clamp',
+  });
+  const camera=scene==='rising'?0:(traveling||scene==='panning')&&!reduceMotion
+    ?interpolate('camera',-W):-(scene==='empty'?cupboardOrigin:point.camera)*W;
 
   useEffect(()=>{
-    if(!size.width||!size.height)return;
-    if(scene==='beside') return; // Stay with X until the user chooses to leave.
-    if(scene==='empty')return;
-    progress.setValue(0);
+    if(!W||!H||!active)return;
     let alive=true;
-    const go = () => {
+    const done=()=>{
       if(!alive)return;
       if(scene==='rising')setScene('out');
-      else if(scene==='out')setScene('entering');
-      else if(scene==='entering')setScene('beside');
-      else if(scene==='leaving'){
-        if(exit.current){setScene('returning');}
-        else setScene('empty');
-      } else if(scene==='returning')backRef.current();
+      else if(scene==='out')setScene('beside');
+      else if(scene==='leaving'&&!exit.current)setScene('empty');
+      else backRef.current();
     };
-    if(reduceMotion){ go();return ()=>{alive=false;}; }
-    const move=Animated.timing(progress,{toValue:1,duration:route[scene].milliseconds,useNativeDriver:true,isInteraction:false});
-    move.start(({finished})=>{if(finished)go();});
-    return ()=>{alive=false;move.stop();};
-  },[scene,reduceMotion,progress,size.width,size.height]);
-
+    if(reduceMotion){done();return ()=>{alive=false;};}
+    progress.setValue(0);
+    stride.setValue(0);
+    const steps=Animated.loop(Animated.sequence([1,0].map(toValue=>Animated.timing(stride,{
+      toValue,duration:146,easing:Easing.inOut(Easing.quad),useNativeDriver:true,isInteraction:false,
+    }))));
+    if(traveling)steps.start();
+    const move=Animated.timing(progress,{toValue:1,duration:scene==='rising'?360:scene==='panning'?600:start==='chair'?1550:1720,
+      easing:scene==='rising'?Easing.inOut(Easing.quad):Easing.linear,useNativeDriver:true,isInteraction:false});
+    move.start(({finished})=>{if(finished){steps.stop();done();}});
+    return ()=>{alive=false;steps.stop();move.stop();};
+  },[scene,reduceMotion,progress,stride,W,H,active,traveling,start]);
 
   function back(){
-    if(duel)return;
+    if(duel || (scene!=='beside' && scene!=='empty'))return;
     setCupboardToolsOpen(false);
     if(open)onTouchProp('wardrobe');
-    if(scene==='beside'){exit.current=true;setScene('leaving');}
-    else if(scene==='empty')backRef.current();
-    else if(scene==='leaving')exit.current=true;
+    exit.current=true;
+    setScene(scene==='empty'?'panning':'leaving');
   }
   const swipeBack=useRef(back);swipeBack.current=back;
   const swipe=useRef(PanResponder.create({
@@ -99,70 +107,84 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
     onPanResponderRelease:(_,g)=>{if(g.dx>55)swipeBack.current();},
   })).current;
   useEffect(()=>{
-    if(!requestReturn)return;
+    if(!requestReturn || (scene!=='beside'&&scene!=='empty'))return;
     setCupboardToolsOpen(false);
-    if(scene==='beside'){exit.current=true;setScene('leaving');}
-    else if(scene==='leaving')exit.current=true;
-    else if(scene==='empty')backRef.current();
+    exit.current=true;
+    setScene(scene==='empty'?'panning':'leaving');
   },[requestReturn,scene]);
 
-  // One canonical sprite aspect ratio across seated, rising, walking and returning.
-  // Fit inside the scene without independently stretching head or limbs.
-  const width=Math.min(size.width*.19,size.height*.188*spriteAspect);
-  const height=width/spriteAspect;
-  const dx=(path.to.x-path.from.x)*size.width, dy=(path.to.y-path.from.y)*size.height;
-  // With reduced motion, skip interpolation but still render the final pose.
-  const from=scene==='beside'||scene==='empty'||reduceMotion?path.to:path.from;
-  const moving=!reduceMotion && route[scene].milliseconds>0;
-  const direction=returning?-1:1;
+  const stepX=moving||scene==='panning'&&!reduceMotion?interpolate('x',W):point.x*W;
+  const stepY=moving||scene==='panning'&&!reduceMotion?interpolate('y',H):floor(point.y);
+  const chairW=Math.min(W*.19,H*.188*chairAspect);
+  const chairH=chairW/chairAspect;
+  // Begin on the exact seated art, tip forward on the cushion, then plant
+  // the standing feet before the stride starts. Never cross-fade two bodies.
+  const chairLeft=.825*W-chairW/2;
+  const chairTop=.535*H-chairH/2;
   const toggle=(label:string,fn:()=>void,disabled=false,accessibleName=label)=><Pressable
     accessibilityRole="button" accessibilityLabel={accessibleName}
     style={styles.button} onPress={fn} disabled={disabled}>
     <Text style={styles.label}>{label}</Text>
   </Pressable>;
   const status=scene==='beside'?'X is standing beside the cupboard.'
-    : scene==='leaving'||scene==='empty'?'X has gone back to his chair. You can still look inside.'
+    : scene==='empty'?'X went back to the other side. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
 
   return <View style={styles.root} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
     <Image source={chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
-    {second && scene!=='entering' && <Image source={cupboardSide} style={styles.full}
-      resizeMode="stretch" accessible={false}/>}
-    {scene==='entering' && <Animated.Image source={cupboardSide} resizeMode="stretch"
-      accessible={false} style={[styles.full,{opacity:progress.interpolate({
-        inputRange:[0,.45,1],outputRange:[0,1,1]})}]}/>}
-    {scene==='returning' && <Animated.Image source={cupboardSide} resizeMode="stretch"
-      accessible={false} style={[styles.full,{opacity:progress.interpolate({
-        inputRange:[0,.55,1],outputRange:[1,0,0]})}]}/>}
-    <RoomAtmosphereOverlay side="cupboard" state={living}/>
-    {scene!=='empty'&&width>0&&<Animated.View accessible accessibilityRole="image" accessibilityLabel={status} pointerEvents="none"
-      style={{position:'absolute',zIndex:2,width,height,left:from.x*size.width-width/2,top:from.y*size.height-height,
-        transform:[{translateX:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dx]}):0},
-          {translateY:moving?progress.interpolate({inputRange:[0,1],outputRange:[0,dy]}):0}]}}>
-      <View style={{flex:1,transform:[{scaleX:direction}]}}>
-        {scene==='rising'&&!reduceMotion?
-          <><Animated.Image source={seated} resizeMode="contain" accessible={false}
-            style={[styles.full,{opacity:progress.interpolate({inputRange:[0,.5,1],outputRange:[1,0,0]})}]}/>
-          <Animated.Image source={standing} resizeMode="contain" accessible={false}
-            style={[styles.full,{opacity:progress.interpolate({inputRange:[0,.4,1],outputRange:[0,0,1]})}]}/></>:
-          <Image source={standing} resizeMode="contain" style={styles.full} accessible={false}/>}
+    {W===0&&start==='chair'&&!reduceMotion&&<Image source={startChairArt} resizeMode="contain" accessible={false}
+      style={{position:'absolute',left:'73%',top:'44.1%',width:'19%',height:'18.8%'}}/>}
+    {W>0&&<Animated.View testID="room-crossing-world" pointerEvents="none"
+      style={{position:'absolute',top:0,left:0,width:(1+cupboardOrigin)*W,height:H,transform:[{translateX:camera}]}}>
+      <View style={{position:'absolute',left:0,top:0,width:W,height:H}}>
+        <Image source={chairSide} style={styles.full} resizeMode="stretch" accessible={false}/>
+        <RoomAtmosphereOverlay side="chair" state={living}/>
       </View>
-      {scene==='beside'&&duel&&<RoomDuelGesture pose="cupboard" presentation={duel}/>}
+      <View style={{position:'absolute',left:W,top:0,width:W*cupboardOrigin,height:H,overflow:'hidden'}}>
+        <View style={{position:'absolute',left:(cupboardOrigin-1)*W,top:0,width:W,height:H}}>
+          <Image source={cupboardSide} style={styles.full} resizeMode="stretch" accessible={false}/>
+          <RoomAtmosphereOverlay side="cupboard" state={living}/>
+        </View>
+      </View>
+      {scene==='rising'&&!reduceMotion&&<Animated.Image testID="room-crossing-rise" source={startChairArt} resizeMode="stretch" accessible={false}
+        style={{position:'absolute',zIndex:2,left:chairLeft,top:chairTop,width:chairW,height:chairH,
+          opacity:progress.interpolate({inputRange:[0,.56,.561,1],outputRange:[1,1,0,0]}),
+          transform:[
+            {translateX:progress.interpolate({inputRange:[0,1],outputRange:[0,-chairW*.08]})},
+            {translateY:progress.interpolate({inputRange:[0,.35,1],outputRange:[0,chairH*.04,chairH*.10]})},
+            {rotate:progress.interpolate({inputRange:[0,1],outputRange:['0deg','-8deg']})},
+          ]}}/>}
+      {scene==='rising'&&!reduceMotion&&<Animated.Image testID="room-crossing-plant-feet" source={standing} resizeMode="contain" accessible={false}
+        style={{position:'absolute',zIndex:2,left:W*.825-width/2,top:H*.688-height,width,height,
+          opacity:progress.interpolate({inputRange:[0,.56,.561,1],outputRange:[0,0,1,1]}),
+          transform:[{scaleY:progress.interpolate({inputRange:[0,.56,1],outputRange:[.91,.91,1]})},
+            {translateY:progress.interpolate({inputRange:[0,.56,1],outputRange:[height*.045,height*.045,0]})}],
+        }}/>}
+      {scene!=='empty'&&scene!=='rising'&&<Animated.View testID="room-crossing-x" accessible accessibilityRole="image"
+        accessibilityLabel={status} pointerEvents="none" style={{position:'absolute',zIndex:2,width,height,left:-width/2,top:-height,
+          transform:[{translateX:stepX},{translateY:stepY}]}}>
+        {moving?<WalkingRoomSprite width={width} height={height} stride={stride} facing={direction}/>:
+          <Image source={standing} resizeMode="contain" style={styles.full} accessible={false}/>}
+        {scene==='beside'&&duel&&<RoomDuelGesture pose="cupboard" presentation={duel}/>}
+      </Animated.View>}
+      {traveling&&<>
+        <Image source={chairForeground} resizeMode="stretch" accessible={false}
+          style={[styles.crossingForeground,{left:0,width:W,height:H}]}/>
+      </>}
     </Animated.View>}
     {!duel&&<View style={styles.header}>
-      {toggle('‹ Chair',back,!second||scene==='entering')}
-      {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),
-        scene==='rising'||scene==='entering','More room actions')}
+      {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty')}
+      {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),active,'More room actions')}
     </View>}
     {second&&cupboardToolsOpen&&<View style={styles.cupboardMenu}>
       {toggle('Play with X',()=>{setCupboardToolsOpen(false);onPlay();})}
       {toggle('Letters',()=>{setCupboardToolsOpen(false);onLetters();})}
       {toggle('Furniture',()=>{setCupboardToolsOpen(false);onExplore();})}
       {scene==='beside'&&toggle('Let X go back',()=>{
-        setCupboardToolsOpen(false);setScene('leaving');
+        setCupboardToolsOpen(false);exit.current=false;setScene('leaving');
       })}
     </View>}
-    {second&&scene!=='entering'&&<>
+    {second&&scene!=='leaving'&&<>
       {!duel&&!open&&living.cupboardUnlocked&&<Pressable accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
         accessibilityHint="Inspect the clothes inside the wardrobe" style={styles.wardrobeTouch}
         onPress={()=>{setCupboardToolsOpen(false);onTouchProp('wardrobe');}}/>}
@@ -187,7 +209,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
         <Text accessibilityLiveRegion="polite" style={styles.sceneSpeechText}>{inspected||speech}</Text>
       </View>}
     </>}
-    {scene!=='beside'&&scene!=='empty'&&<View style={styles.footer} pointerEvents="box-none">
+    {active&&<View style={styles.footer} pointerEvents="box-none">
       <Text accessibilityLiveRegion="polite" style={styles.badge}>{status}</Text>
     </View>}
   </View>;
@@ -195,6 +217,7 @@ export default function ConnectedRoomPreview({ start, reduceMotion, onBack, onPl
 
 const styles=StyleSheet.create({
   root:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:20,overflow:'hidden',backgroundColor:worldPalette.dusk},
+  crossingForeground:{position:'absolute',top:0,zIndex:3},
   full:{width:'100%',height:'100%',position:'absolute',left:0,top:0},
   header:{position:'absolute',zIndex:5,top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4,flexWrap:'wrap'},
   button:{backgroundColor:worldPalette.panel,borderColor:'#a18c6f',borderWidth:1,borderRadius:9,

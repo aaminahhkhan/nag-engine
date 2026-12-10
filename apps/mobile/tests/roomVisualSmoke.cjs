@@ -220,8 +220,29 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Back to room'}).waitFor({state:'hidden'});
     await page.screenshot({path:path.join(output,prefix+'-furniture-in-real-room.png')});
 
-    // Navigate without a menu-modal changing routes behind the user's back.
+    // Sample actual intermediate frames, not just each room endpoint.
+    const outwardFrames=page.evaluate(()=>new Promise(resolve=>{
+      const samples=[]; const until=performance.now()+2600;
+      const capture=()=>{
+        const world=document.querySelector('[data-testid="room-crossing-world"]');
+        const actor=document.querySelector('[data-testid="room-crossing-x"]');
+        if(world&&actor){
+          const room=world.parentElement.getBoundingClientRect();
+          const view=world.getBoundingClientRect();
+          const figure=actor.getBoundingClientRect();
+          samples.push({pan:(room.x-view.x)/room.width,x:(figure.x+figure.width/2-view.x)/room.width});
+        }
+        if(performance.now()<until)requestAnimationFrame(capture);
+        else resolve(samples);
+      };
+      capture();
+    }));
     await page.getByRole('button',{name:'Cupboard ›'}).click();
+    const samples=await outwardFrames;
+    assert(samples.length>=15,prefix+' recorded intermediate frames');
+    assert(samples.some(f=>f.pan>.22&&f.pan<.65&&f.x>.87&&f.x<1.39),prefix+' X and camera cross together');
+    assert(samples.every((f,i)=>!i||f.pan>=samples[i-1].pan-.01),prefix+' camera never jumps back mid-crossing');
+    assert(samples.at(-1).pan>.78&&samples.at(-1).pan<.82,prefix+' shared art overlap is not shown twice');
     const doors=page.getByRole('button',{name:"Open X's cupboard doors"});
     await doors.waitFor({state:'visible',timeout:12000});
     await page.screenshot({path:path.join(output,prefix+'-cupboard-closed.png')});
@@ -232,7 +253,7 @@ async function checkRoom(browser,width,height){
     await page.screenshot({path:path.join(output,prefix+'-cupboard-open.png')});
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Let X go back'}).click();
-    await page.getByRole('img',{name:'X has gone back to his chair. You can still look inside.'}).waitFor({state:'hidden'});
+    await page.getByRole('img',{name:'X went back to the other side. You can still look inside.'}).waitFor({state:'hidden'});
     await page.getByRole('button',{name:'Inspect spare blanket'}).click();
     await page.getByText('Spare blanket. Kept for cold evenings.',{exact:true}).waitFor({state:'visible'});
     await page.getByRole('button',{name:'Close cupboard doors'}).click();
