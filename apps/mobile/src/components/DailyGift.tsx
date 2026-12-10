@@ -8,47 +8,66 @@ type Gift = NonNullable<ReturnType<typeof describeDailyGift>>;
 
 const skyline = require('../../assets/home/blue-hour-skyline.png');
 
-// Hand-drawn sprites on a shared pixel grid so the silhouette stays crisp at
-// different device scales; the open version stays put after returning to the page.
+// Both states share a pixel grid, a fixed footprint, and the same three-quarter angle.
 const colors: Record<string, string> = {
-  o: '#241b37', a: '#5e457f', b: '#8060a6', c: '#a180be',
-  r: '#e1a75f', y: '#f7cf89', h: '#fff0c7',
+  o: '#21182f',
+  s: '#3e2c54',
+  a: '#5a407b',
+  b: '#7958a0',
+  c: '#a689c6',
+  p: '#c5a8d7',
+  g: '#a86a40',
+  r: '#e1a75f',
+  y: '#f7cf89',
+  h: '#fff0c7',
+  d: '#482f60',
 };
 const wrapped = [
-  '.....................',
-  '......oor..roo.......',
-  '.....oyyroryyo.......',
-  '.....oyhyryhyo.......',
-  '......oyyyryo........',
-  '....oooorryoooooo....',
-  '...occccyhccccccbo...',
-  '...ocbbbyhbbbbbbbo...',
-  '...oooooryoooooooo...',
-  '....obbbrybbbbabo....',
-  '....obbbrybbbaaao....',
-  '....obbbrybbbaaao....',
-  '....obbbrybbbaaao....',
-  '....oaaaryaaaaaao....',
-  '.....ooooooooooo.....',
+  '.............................',
+  '.............................',
+  '.............................',
+  '............yyy...yyy........',
+  '............rrry.yrrr........',
+  '..........ooooohhhoooooooo...',
+  '........ooppppphhhyppppppao..',
+  '......oopppppyyyyppppppcaao..',
+  '....ooppppppyyyyppppppaaaao..',
+  '...oppppppyyyyppppppcaaaoo...',
+  '...occccccyrrccccccaaaaoao...',
+  '...occccccyrrcccccccaoaaao...',
+  '...oooooooyrroooooooaaaaao...',
+  '....odbbbbyrrbbbbbbaaaaaao...',
+  '....odbbbbyrrbbbbbbaaaaaao...',
+  '....odbbbbyrrbbbbbbaaaaao....',
+  '....odddddyrrddddddaaao......',
+  '....obbbbbbbbbbbbbbaao.......',
+  '....oooooooooooooooo.........',
+  '.............................',
 ];
 const opened = [
-  '...........r.........',
-  '.........ryhrr.......',
-  '.........ryhyro......',
-  '......r..ryyyro......',
-  '.....ryr..rrro.......',
-  '.....ryr........r....',
-  '.....rrr.......ryr...',
-  '...o..........oryro..',
-  '..ocoooo....ooooo....',
-  '...occcoooooocco.....',
-  '....obbbrybbbaaao....',
-  '....obbbrybbbaaao....',
-  '....obbbrybbbaaao....',
-  '....oaaaryaaaaaao....',
-  '.....ooooooooooo.....',
+  '.............................',
+  '........................oo...',
+  '.........oooooooooooooocco...',
+  '........occccccccccccccsso...',
+  '........osaaaaaaaaaaasssso...',
+  '........osssssssssssssssso...',
+  '........osoooooooooooooooo...',
+  '........oocooyhyooyhyoooco...',
+  '.......ocoosgyhyggyhygocpo...',
+  '.....oocosssgyyyggyyygppoo...',
+  '....occoooooggggggggppoaao...',
+  '....opppppppppppppppooaaao...',
+  '....oooooorrgoooooooaaaaao...',
+  '....odbbbbrrgbbbbbbaaaaaao...',
+  '....odbbbbrrgbbbbbbaaaaaao...',
+  '....odbbbbrrgbbbbbbaaaaao....',
+  '....odddddrrgddddddaaao......',
+  '....obbbbbbbbbbbbbbaao.......',
+  '....oooooooooooooooo.........',
+  '.............................',
 ];
-const px = 7;
+const spriteGrid = { width:29, height:20, pixel:5 } as const;
+const px = spriteGrid.pixel;
 
 function pixelRuns(rows: string[]) {
   return rows.flatMap((row, y) => {
@@ -69,7 +88,7 @@ function GiftSprite({ claimed }: { claimed: boolean }) {
   return <View style={styles.sprite} aria-hidden pointerEvents="none"
     importantForAccessibility="no-hide-descendants" testID={claimed ? 'gift-open-art' : 'gift-wrapped-art'}>
     {sprites[claimed ? 'claimed' : 'ready'].map(({x,y,w,color})=>
-      <View key={y*21+x} style={[styles.pixel,{left:x*px,top:y*px,width:w*px,backgroundColor:color}]}/>)}
+      <View key={y*spriteGrid.width+x} style={[styles.pixel,{left:x*px,top:y*px,width:w*px,backgroundColor:color}]}/>)}
   </View>;
 }
 
@@ -137,9 +156,9 @@ const styles=StyleSheet.create({
   badge:{color:blue.gold,backgroundColor:blue.shadow,borderColor:blue.tileBorder,borderWidth:1,borderRadius:4,
     fontSize:11,letterSpacing:1.75,fontWeight:'800',paddingHorizontal:9,paddingVertical:4},
   stage:{height:115,width:'100%',position:'relative',alignItems:'center',justifyContent:'flex-start'},
-  sprite:{width:21*px,height:15*px},
+  sprite:{width:spriteGrid.width*px,height:spriteGrid.height*px},
   pixel:{position:'absolute',height:px},
-  plinth:{position:'absolute',bottom:4,width:134,height:13,borderBottomWidth:4,borderTopWidth:3,
+  plinth:{position:'absolute',top:94,width:132,height:13,borderBottomWidth:4,borderTopWidth:3,
     borderTopColor:'#826790',borderBottomColor:'#26213c',backgroundColor:'#5a4869'},
   spark:{position:'absolute',width:5,height:5,backgroundColor:blue.gold},
   headline:{color:blue.cream,fontSize:29,lineHeight:34,fontWeight:'800',textAlign:'center'},
