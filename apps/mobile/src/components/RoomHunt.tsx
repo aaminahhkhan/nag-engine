@@ -29,6 +29,9 @@ export default function RoomHunt({side,hunt,line,error,onSearch,onCross,onClose}
   onCross:()=>void;onClose:()=>void;
 }){
   const progress=huntProgress(hunt);
+  const status=progress.complete
+    ? 'Every secret found. Room Explorer is in Keepsakes.'
+    : line || 'Touch a glimmer on the furniture to look closer.';
   return <View pointerEvents="box-none" style={s.layer} accessibilityLabel="Search for secrets in X’s room">
     <View pointerEvents="box-none" style={s.top}>
       <Text style={s.title}>{progress.found} / {progress.total} secrets</Text>
@@ -51,8 +54,7 @@ export default function RoomHunt({side,hunt,line,error,onSearch,onCross,onClose}
       </Pressable>;
     })}
     <View pointerEvents="box-none" style={s.bottom}>
-      <Text accessibilityLiveRegion="polite" style={s.line}>{error||line||
-        (progress.complete?'Every secret found. Room Explorer is in Keepsakes.':'Touch a glimmer on the furniture to look closer.')}</Text>
+      <Text accessibilityLiveRegion="polite" style={s.line}>{error || status}</Text>
       <Pressable accessibilityRole="button" onPress={onCross} style={s.button}>
         <Text style={s.buttonText}>{side==='chair'?'Search cupboard side ›':'‹ Search chair side'}</Text>
       </Pressable>
