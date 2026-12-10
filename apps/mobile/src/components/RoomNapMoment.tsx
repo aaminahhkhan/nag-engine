@@ -55,7 +55,6 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
     : reply === 'comfy' ? 'I was. Might nap here again.'
     : reply === 'nothing' ? 'Good. Then you definitely didn’t hear me snore.'
     : nudged ? 'Oh. I was only going to close my eyes for a second.'
-    : letSleep ? 'You let me sleep. Thanks.'
     : 'You were here the whole time? …Did I snore?';
 
   return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">

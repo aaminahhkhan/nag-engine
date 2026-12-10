@@ -199,9 +199,18 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Search cupboard side ›'}).click();
     await page.getByRole('button',{name:'Search the wardrobe'})
       .waitFor({state:'visible',timeout:16000});
+    assert.equal(await page.getByTestId('cupboard-room-speech').count(),0,
+      'Ambient arrival speech must leave room for the hunt status');
     await secrets(3).waitFor({state:'visible'});
-    await page.getByRole('button',{name:'Search the wardrobe'}).click();
-    await page.getByRole('button',{name:'Search the stool and blanket'}).click();
+    // Two clicks in one browser event turn must both count.
+    await page.getByRole('button',{name:'Search the wardrobe'}).evaluate(wardrobe=>{
+      const stool=document.querySelector('[data-testid="hunt-bed-hidden"]');
+      if (!(wardrobe instanceof HTMLElement) || !(stool instanceof HTMLElement)) {
+        throw new Error('Expected both cupboard-side hunt targets');
+      }
+      wardrobe.click();
+      stool.click();
+    });
     await secrets(5).waitFor({state:'visible'});
     await page.getByText(/Room Explorer is in Keepsakes/).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-hunt-cupboard.png')});
@@ -209,6 +218,8 @@ async function checkRoom(browser,width,height){
     await page.getByTestId('hunt-desk-found')
       .waitFor({state:'visible',timeout:16000});
     await secrets(5).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Search the desk'}).click();
+    await page.getByText(/Room Explorer is in Keepsakes/).waitFor({state:'visible'});
     await page.getByRole('button',{name:'✕',exact:true}).click();
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Play with X',exact:true}).click();
@@ -370,7 +381,8 @@ async function checkRoom(browser,width,height){
       await page.getByRole('button',{name:'Let him sleep'}).click();
       await page.getByText('Letting him sleep',{exact:true}).waitFor({state:'visible'});
       await page.screenshot({path:path.join(output,prefix+'-quiet-nap.png')});
-      await page.getByText('You let me sleep. Thanks.',{exact:true}).waitFor({state:'visible'});
+      await page.getByText('You were here the whole time? …Did I snore?',{exact:true})
+        .waitFor({state:'visible'});
     }
     const awake = await page.getByRole('img',{name:'X is awake and standing on the rug'}).boundingBox();
     await page.getByRole('button',{name:'Back to room',exact:true}).click();
@@ -418,6 +430,14 @@ async function checkRoom(browser,width,height){
       prefix+' a corner X and a folding X cannot appear together');
     await page.screenshot({path:path.join(output,prefix+'-room-cooldown.png')});
 
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByTestId('lifequest-room-offline-preview').waitFor({timeout:12000});
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Play with X',exact:true}).click();
+    await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
+    const roomExplorer=page.getByText('Room explorer',{exact:true});
+    await roomExplorer.waitFor();
+    assert.equal(await roomExplorer.count(),1,'Room Explorer survives reload exactly once');
     assert.deepEqual(errors,[],prefix+' browser console errors');
     process.stdout.write('PASS: '+prefix+' chair → physical airplane flight → cupboard → exit and quiet re-entry\n');
   }catch(error){
@@ -596,12 +616,98 @@ async function checkAgenda(browser,width,height){
     process.stdout.write('PASS: '+width+'x'+height+' Agenda keeps rest, study, and commitments intact\n');
   }finally{await context.close();}
 }
+async function checkRevision(browser, width, height) {
+  const context = await browser.newContext({
+    viewport: { width, height }, deviceScaleFactor: 1, hasTouch: true, isMobile: true,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  try {
+    await page.clock.install({ time: new Date('2026-12-10T09:00:00Z') });
+    const preview = new URL(url);
+    preview.searchParams.set('fixture', 'cards');
+    await page.goto(preview.href, { waitUntil: 'domcontentloaded' });
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('New card').click();
+    await page.getByRole('textbox', { name: 'Card name', exact: true }).fill('Cell biology exam');
+    await button('Save card').click();
+    await page.getByRole('heading', { name: 'Cell biology exam', exact: true }).waitFor();
+    await button('Open revision practice').click();
+    async function saveQuestion(question, answer) {
+      await page.getByRole('textbox', { name: 'Revision question', exact: true }).fill(question);
+      await page.getByRole('textbox', { name: 'Revision answer', exact: true }).fill(answer);
+      await button('Save question').click();
+      await button('Edit question: ' + question).waitFor();
+    }
+    const first = 'What is the main role of mitochondria?';
+    const second = 'What structure controls entry into a cell?';
+    await button('Add question').click();
+    await saveQuestion(first, 'Produce ATP.');
+    await button('Add question').click();
+    await saveQuestion(second, 'The cell membrane.');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open revision practice').click();
+    await button('Start revision').click();
+    await page.getByRole('heading', { name: first, exact: true }).waitFor();
+    assert.equal(await page.getByText('Produce ATP.', { exact: true }).count(), 0);
+    await button('Reveal answer').click();
+    await page.getByText('Produce ATP.', { exact: true }).waitFor();
+    await button('I remembered').click();
+    await page.getByRole('heading', { name: second, exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await button('Practise again').click();
+    await page.getByRole('heading', { name: '1 of 2 recalled', exact: true }).waitFor();
+    await button('Log revision result').click();
+    await button('Revision result saved').waitFor();
+    await page.screenshot({ path: path.join(output, width + 'x' + height + '-revision-result.png') });
+    await button('Retry missed questions').click();
+    await page.getByRole('heading', { name: second, exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await button('I remembered').click();
+    await page.getByRole('heading', { name: '1 of 1 recalled', exact: true }).waitFor();
+    await button('Back to questions').click();
+    await button('Edit question: ' + first).click();
+    await saveQuestion(first, 'Generate cellular ATP.');
+    await button('Remove question: ' + second).click();
+    await button('Confirm remove question').click();
+    await button('Edit question: ' + second).waitFor({ state: 'detached' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open revision practice').click();
+    await button('Start revision').click();
+    await page.getByText('Question 1 of 1', { exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await page.getByText('Generate cellular ATP.', { exact: true }).waitFor();
+    await page.getByText('Revision practice: 1 of 2 recalled.', { exact: true }).waitFor();
+    await button('Focus for 15 min').click();
+    await button('Pause focus').waitFor();
+    await page.clock.fastForward(5 * 60_000);
+    await button('Pause focus').click();
+    await button('Resume focus').waitFor();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Resume focus').waitFor();
+    await button('Resume focus').click();
+    await button('Pause focus').waitFor();
+    await page.clock.fastForward(10 * 60_000);
+    await button('Log focus session').click();
+    await page.getByText('Focus session: 15 min.', { exact: true }).waitFor();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Focus for 15 min').waitFor();
+    assert.equal(await page.getByText('Focus session: 15 min.', { exact: true }).count(), 1);
+    assert.deepEqual(errors, []);
+    console.log('PASS: ' + width + 'x' + height + ' revision and focus session authoring, pause, retry and reload');
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   // Use the Chromium bundle installed by Playwright CI, not a system Chrome channel.
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true, channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
   try{
     for(const [width,height] of [[360,780],[390,844],[430,900]]) {
       await checkAgenda(browser,width,height);
+      await checkRevision(browser, width, height);
       await checkRoom(browser,width,height);
       await checkPlant(browser,width,height);
       await checkNoteThenAirplane(browser,width,height);

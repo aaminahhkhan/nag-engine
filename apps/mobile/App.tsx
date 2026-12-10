@@ -1,3 +1,4 @@
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BlueHourReveal } from './src/components/BlueHourMotion';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
 import { useEffect, useState } from 'react';
@@ -21,6 +22,7 @@ import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
+import CardPreviewHarness from './src/components/CardPreviewHarness';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
 import AgendaPreviewHarness from './src/components/AgendaPreviewHarness';
 import DayCheckInHarness from './src/components/DayCheckInHarness';
@@ -89,6 +91,7 @@ function SignedInShell({
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editedTask, setEditedTask] = useState<HomeTaskItem | null>(null);
+  const [returnToStudy, setReturnToStudy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
@@ -226,12 +229,13 @@ function SignedInShell({
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
       ) : route === 'help' ? (
-        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => setSettingsOpen(true)} />
+        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route === 'cards' ? (
-        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
+        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => {setReturnToStudy(false);setRoute('home');}} onAgenda={() => setRoute('agenda')} />
       ) : route === 'agenda' ? (
         <AgendaScreen
           blueHourReview
+          initialSection={returnToStudy ? 'Study' : 'Today'}
           timeZone={data.timezone}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
@@ -241,7 +245,7 @@ function SignedInShell({
           upcomingOccurrences={data.upcomingOccurrences}
           todayDate={data.todayDate}
           projects={projects}
-          onOpenCards={() => setRoute('cards')}
+          onOpenCards={() => {setReturnToStudy(true);setRoute('cards');}}
           userState={data.userState}
           occurrences={data.occurrences}
           now={data.now}
@@ -253,7 +257,7 @@ function SignedInShell({
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
-          onBackHome={() => setRoute('home')}
+          onBackHome={() => {setReturnToStudy(false);setRoute('home');}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onDeleteTask={(taskId) => void data.deleteTask(taskId)}
           onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
@@ -293,7 +297,7 @@ function SignedInShell({
           now={data.now}
           loading={data.loading}
           busy={data.busy}
-          error={data.error}
+          error={settingsOpen ? null : data.error}
           bubbles={data.bubbles}
           lastTrustDelta={data.lastTrustDelta}
           isTaskLocked={data.isTaskLocked}
@@ -312,7 +316,7 @@ function SignedInShell({
           onOpenAchievements={() => setRoute('achievements')}
           onOpenPromises={() => setRoute('promises')}
           onOpenAddTask={() => setAddModalOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => { data.clearError(); setSettingsOpen(true); }}
           onOpenDev={() => setRoute('dev')}
           onPokeX={() => void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
@@ -360,17 +364,16 @@ function SignedInShell({
         onSubmit={data.completeOnboarding}
       />}
 
-      <ProfileSettingsModal
-        visible={!appLocked && settingsOpen}
+      {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
         error={data.error}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => { data.clearError(); setSettingsOpen(false); }}
         onSave={data.updateProfileSettings}
         onSignOut={onSignOut}
         onOpenDev={() => setRoute('dev')}
-      />
+      />}
 
       </View>
 
@@ -677,18 +680,25 @@ const styles = StyleSheet.create({
 
 /**
  * Deliberately inaccessible in real account builds: only the explicit offline
- * visual-QA build with a .invalid backend can enter this room without auth.
+ * visual-QA build with a .invalid backend can open these fixtures without auth.
  */
-export default function App(){
-  const preview = Platform.OS === 'web' &&
-    process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
-    process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
+function AppContent(){
+  const offlineTest = process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
+  if (Platform.OS === 'android' && offlineTest && process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA === '1')
+    return <AgendaPreviewHarness blueHourReview/>;
+  const preview = Platform.OS === 'web' && process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' && offlineTest;
   if (!preview) return <AuthenticatedApp/>;
   const fixture = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fixture') : null;
   if (fixture === 'agenda') return <AgendaPreviewHarness/>;
   if (fixture === 'agenda-ui-review') return <AgendaPreviewHarness blueHourReview/>;
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
+  if (fixture === 'cards') return <CardPreviewHarness/>;
   return <RoomPreviewHarness/>;
+}
+
+export default function App(){
+  if (Platform.OS === 'web') return <AppContent/>;
+  return <SafeAreaProvider initialMetrics={initialWindowMetrics}><AppContent/></SafeAreaProvider>;
 }

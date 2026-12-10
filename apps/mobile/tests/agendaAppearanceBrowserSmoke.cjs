@@ -79,6 +79,39 @@ async function check(browser,width,height) {
     if(await submit.count()) await submit.tap();
     else await page.getByText('Add task',{exact:true}).last().tap();
     await page.getByRole('checkbox',{name:/Read two pages/}).waitFor();
+    await add.tap();
+    await addDialog.getByRole('button',{name:'Meal or hydration templates',exact:true}).tap();
+    await addDialog.getByRole('button',{name:'Meal window',exact:true}).tap();
+    assert.equal(await addDialog.getByRole('textbox',{name:'Task title'}).inputValue(),'Meal break');
+    assert.equal(await addDialog.getByRole('radio',{name:'Routine',exact:true}).getAttribute('aria-checked'),'true');
+    await addDialog.getByRole('textbox',{name:'Schedule time'}).fill('24:00');
+    await submit.tap();
+    await addDialog.getByText(/Enter a valid time/).waitFor();
+    await addDialog.getByRole('textbox',{name:'Schedule time'}).fill('18:00');
+    await submit.tap();
+    await addDialog.getByText(/Enter the length of your break/).waitFor();
+    await addDialog.getByRole('textbox',{name:'Break length in minutes'}).fill('25');
+    await submit.tap();
+    const meal=review.getByRole('checkbox',{name:/Meal break/});
+    await meal.getByText('18:00',{exact:true}).waitFor();
+    await meal.getByText('25 min',{exact:true}).waitFor();
+
+    await add.tap();
+    await addDialog.getByRole('button',{name:'Meal or hydration templates',exact:true}).tap();
+    await addDialog.getByRole('button',{name:'Hydration reminder',exact:true}).tap();
+    assert.equal(await addDialog.getByRole('textbox',{name:'Task title'}).inputValue(),'Drink water');
+    assert.equal(await addDialog.getByRole('textbox',{name:'Break length in minutes'}).inputValue(),'1');
+    await addDialog.getByRole('textbox',{name:'Schedule time'}).fill('17:25');
+    await shot('hydration-template');
+    await submit.tap();
+    const water=review.getByRole('checkbox',{name:/Drink water/});
+    await water.getByText('17:25',{exact:true}).waitFor();
+    await water.getByText('1 min',{exact:true}).waitFor();
+    await control('Plan the rest of today').tap();
+    const mealRow=plan.getByText('Meal break',{exact:true}).locator('..');
+    await mealRow.getByText(/18:00.*18:25.*Already scheduled/).waitFor();
+    await control('Hide day preview').tap();
+
     await tab('Coming up').tap();
     await page.getByText('Review tomorrow’s lesson',{exact:true}).waitFor();
     assert.equal(await page.getByRole('checkbox',{name:/Read two pages/}).count(),0);
@@ -91,12 +124,12 @@ async function check(browser,width,height) {
     await control('Open Agenda').tap();
     await page.getByRole('checkbox',{name:/Read two pages/}).waitFor();
     assert.deepEqual(errors,[]);
-    console.log(prefix+' Blue Hour Agenda: fixture isolation, narrow dock, completion/undo, rest, review/save, add, cards round trip passed');
+    console.log(prefix+' Blue Hour Agenda: fixture isolation, narrow dock, completion/undo, rest, review/save, meal window, hydration template and cards round trip passed');
   } finally { await context.close(); }
 }
 (async()=>{
   fs.mkdirSync(output,{recursive:true});
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true,channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
   try {for(const [w,h] of sizes) await check(browser,w,h);}
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

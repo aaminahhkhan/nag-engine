@@ -20,6 +20,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
   blueHourReview?: boolean;
+  initialSection?: AgendaSection;
   todayDate: string;
   timeZone: string;
   restPreference:number;
@@ -58,6 +59,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
+  initialSection = 'Today',
   todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences,
   projects,
   onOpenCards,
@@ -80,7 +82,7 @@ export default function AgendaScreen({
   onPokeX,
   onDismissBubbles,
 }: AgendaScreenProps) {
-  const [section,setSection] = useState<AgendaSection>('Today');
+  const [section,setSection] = useState<AgendaSection>(initialSection);
   const [plannerOpen,setPlannerOpen] = useState(false);
   const [moveNotice,setMoveNotice] = useState('');
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);

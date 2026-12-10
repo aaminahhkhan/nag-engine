@@ -27,6 +27,7 @@ export interface UserState {
   cooldown_until?: string | Date | null;
   shutdowns_today?: number;
   gender?: 'male' | 'female' | 'unset' | null;
+  timezone?: string;
   intensity?: number; // 1 to 3
   quiet_hours?: {
     start: string; // HH:mm

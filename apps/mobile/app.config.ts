@@ -2,10 +2,14 @@ import type { ExpoConfig } from 'expo/config';
 
 // An internal APK uses a separate identity, so installing it cannot replace
 // another build or take over its session/storage.
+const offlineAgenda = process.env.LIFEQUEST_BUILD_VARIANT === 'agenda-qa' &&
+  process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA === '1' &&
+  process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
+  process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
 const internalPreview = process.env.LIFEQUEST_BUILD_VARIANT === 'internal-preview';
 
 const config: ExpoConfig = {
-  name: internalPreview ? 'LifeQuest Preview' : 'Placeholder',
+  name: offlineAgenda ? 'LifeQuest Agenda QA' : internalPreview ? 'LifeQuest Preview' : 'Placeholder',
   slug: internalPreview ? 'lifequest-preview' : 'placeholder',
   scheme: internalPreview ? 'lifequest-preview' : 'placeholder',
   version: '1.0.0',
@@ -17,7 +21,7 @@ const config: ExpoConfig = {
     supportsTablet: true,
   },
   android: {
-    package: internalPreview ? 'com.aaminahhkhan.lifequest.preview' : 'com.example.placeholder',
+    package: offlineAgenda ? 'com.aaminahhkhan.lifequest.agendaqa' : internalPreview ? 'com.aaminahhkhan.lifequest.preview' : 'com.example.placeholder',
     permissions: [
       'RECEIVE_BOOT_COMPLETED',
       'SCHEDULE_EXACT_ALARM',

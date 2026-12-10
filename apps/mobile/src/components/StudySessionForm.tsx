@@ -6,10 +6,10 @@ import { requestNotificationPermissions } from '../lib/notifications';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export function StudyAction({label, onPress, disabled = false, blueHourReview = false}: {
-  label: string; onPress: () => void; disabled?: boolean; blueHourReview?: boolean;
+export function StudyAction({label, accessibilityLabel, onPress, disabled = false, blueHourReview = false}: {
+  label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; blueHourReview?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} disabled={disabled}
     style={[styles.action, blueHourReview && review.lightLink, disabled && styles.disabled]}><Text style={[styles.link, blueHourReview && review.actionText]}>{label}</Text></Pressable>;
 }
 

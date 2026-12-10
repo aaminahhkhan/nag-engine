@@ -217,10 +217,13 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   }
   function discover(spot: HuntSpot) {
     if (!loaded) return;
-    const next = inspectHuntSpot(data.hunt, spot);
-    setData(p => ({ ...p, hunt: next.state }));
-    setDiscovery(next.discovered.length
-      ? next.state.finished ? 'Every secret found. Room Explorer is in Keepsakes.' : next.discovered.map(c => c.hint).join(' ')
+    const { discovered } = inspectHuntSpot(data.hunt, spot);
+    setData(previous => {
+      const next = inspectHuntSpot(previous.hunt, spot);
+      return next.discovered.length ? { ...previous, hunt: next.state } : previous;
+    });
+    setDiscovery(discovered.length
+      ? discovered.map(clue => clue.hint).join(' ')
       : 'You have already checked this place.');
   }
   function chooseGame(next:Game){if(next==='tea'&&onOpenTea)onOpenTea();else setGame(next);}

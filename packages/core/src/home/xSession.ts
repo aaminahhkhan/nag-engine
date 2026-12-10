@@ -764,7 +764,7 @@ export class XSessionController {
           suppressedReason = 'nags disabled';
         } else if (screen && this.config.silenced_screens.includes(screen.toLowerCase())) {
           suppressedReason = `silenced screen (${screen})`;
-        } else if (isQuietHours(now, state.quiet_hours)) {
+        } else if (isQuietHours(now, state.quiet_hours, state.timezone)) {
           suppressedReason = 'quiet hours';
         } else if (
           activeNagRuleId &&

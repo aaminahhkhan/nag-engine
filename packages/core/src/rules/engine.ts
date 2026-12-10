@@ -125,15 +125,24 @@ export function interpolateText(
   return text;
 }
 
-export function isQuietHours(now: Date, quiet_hours?: { start: string; end: string } | null): boolean {
+export function isQuietHours(now: Date, quiet_hours?: { start: string; end: string } | null, timeZone = 'UTC'): boolean {
   if (!quiet_hours || !quiet_hours.start || !quiet_hours.end) return false;
 
   const [startH, startM] = quiet_hours.start.split(':').map(Number);
   const [endH, endM] = quiet_hours.end.split(':').map(Number);
 
-  const curH = now.getUTCHours();
-  const curM = now.getUTCMinutes();
-  const currentMinutes = curH * 60 + curM;
+  let currentMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  if (timeZone !== 'UTC') {
+    try {
+      const local = new Intl.DateTimeFormat('en-GB', {
+        timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).formatToParts(now);
+      currentMinutes = Number(local.find(part => part.type === 'hour')?.value) * 60
+        + Number(local.find(part => part.type === 'minute')?.value);
+    } catch {
+      // Existing profiles with a missing or invalid zone keep the original UTC behavior.
+    }
+  }
   const startMinutes = startH * 60 + startM;
   const endMinutes = endH * 60 + endM;
 
@@ -210,7 +219,7 @@ export class RulesEngine {
     }
 
     // G8: Quiet hours
-    const inQuietHours = isQuietHours(now, state.quiet_hours);
+    const inQuietHours = isQuietHours(now, state.quiet_hours, state.timezone);
 
     // Derived tiers
     const trustTier = getTrustTier(state.trust);

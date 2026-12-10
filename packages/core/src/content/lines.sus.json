@@ -6,27 +6,39 @@
       "I felt that. What’s up?",
       "You know you can just say hi, right?",
       "If you’re bored, say that. I might be too.",
-      "Yeah, yeah. I’m right here."
+      "Yeah, yeah. I’m right here.",
+      "Hi. That was a very loud hello.",
+      "I’m awake. What’s up?",
+      "Okay, you have my attention. Now what?"
     ],
     "A1_taps_3_5": [
       "You doing this on purpose now?",
       "Okay, you got me. That’s enough.",
       "You’re awfully committed to this bit.",
       "That was funny twice.",
-      "Wait. Do you want something, or is this the whole plan?"
+      "Wait. Do you want something, or is this the whole plan?",
+      "Still me. No upgrades since the last tap.",
+      "Okay, okay. What is it?",
+      "You can say hi, you know."
     ],
     "A1_taps_6_9": [
       "Hey. Not joking now. Give me a sec.",
       "Okay, no. I need a minute without that.",
       "Let’s not make me say it again.",
-      "I’m asking you to stop, not to leave."
+      "I’m asking you to stop, not to leave.",
+      "I heard you the first several times.",
+      "Hey. Can I finish this page?",
+      "I’m going to need my elbow back."
     ],
     "A1_taps_10_up": [
       "STOP.",
       "ENOUGH.",
       "I SAID STOP POKING ME.",
       "GET BACK TO YOUR TASKS.",
-      "UNBELIEVABLE."
+      "UNBELIEVABLE.",
+      "Enough. I need a bit of space.",
+      "Okay, stop. Give me a minute.",
+      "Take your hand off the poke button. Please."
     ],
     "D1_tier_1": [
       "make up your mind.",
@@ -52,14 +64,20 @@
       "{task} is up. Open it first. We’ll figure out the rest.",
       "Right. {task}. Start anywhere that makes sense.",
       "Is now still good for {task}, or does the plan need a move?",
-      "{task}. Go make an ugly first draft if you have to."
+      "{task}. Go make an ugly first draft if you have to.",
+      "There’s your cue. Time for {task}.",
+      "Okay, {task}. Start with the part you can do.",
+      "Your spot for {task} is open. Go on."
     ],
     "B1_beat_2": [
       "So… {task}. Done, halfway, or did life happen?",
       "Still on {task}? I can wait. The checkbox can too.",
       "Quick check: did {task} happen, or are you still in it?",
       "If {task} is done, mark it. If not, don’t fake it for me.",
-      "{task} still shows as open. Is that right?"
+      "{task} still shows as open. Is that right?",
+      "How’s {task} going? Done, stuck, or still at it?",
+      "Checking in on {task}. Want more time?",
+      "Time check. Where’d you get to with {task}?"
     ],
     "B1_beat_3": [
       "if you’re done with {task}, mark it.",
@@ -73,7 +91,10 @@
       "{n} things are waiting. No, I’m not asking you to do them all right now.",
       "{task} is still there. Keep it, move it, or admit today is full.",
       "Look at {task} first. What can realistically happen now?",
-      "A few things got away from us. Which one actually matters?"
+      "A few things got away from us. Which one actually matters?",
+      "Want to pick one of those tasks and start there?",
+      "{n} still open. Just pick the next one.",
+      "The list can wait its turn. What’s first?"
     ],
     "B3": [
       "{n} tasks. not done. i counted.",
@@ -99,7 +120,10 @@
       "{n} tasks. ambitious."
     ],
     "C4": [
-      "adding. deleting. adding. decide."
+      "adding. deleting. adding. decide.",
+      "You got it done. Good. Take a breath.",
+      "Look at that. You actually made it off the list.",
+      "Nice. I’ll leave you to enjoy that for a second."
     ],
     "C5": [
       "no plan for today? that’s new.",
@@ -271,7 +295,9 @@
       "i’m tired, {title}.",
       "yes. i’m here. unfortunately.",
       "this again.",
-      "do you ever get bored of this."
+      "do you ever get bored of this.",
+      "I’m here. Just need it quiet for a bit.",
+      "Can we leave it there for now?"
     ],
     "fatigue_tired_toggle": [
       "not again.",
@@ -289,7 +315,9 @@
       "i’m done.",
       "stop.",
       "i have no energy for you.",
-      "every. single. day."
+      "every. single. day.",
+      "Not up for this right now.",
+      "I’d rather sit quietly for a bit."
     ],
     "fatigue_exhausted_toggle": [
       "no.",
@@ -411,6 +439,6 @@
     "parsedAt": "2026-11-23T05:12:36.686Z",
     "sourceFile": "docs/x-line-bank.md",
     "poolCount": 73,
-    "totalLines": 259
+    "totalLines": 287
   }
 }

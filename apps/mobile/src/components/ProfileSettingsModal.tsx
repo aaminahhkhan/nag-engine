@@ -1,9 +1,11 @@
 import { useBlueHourMotion } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useRef, useState } from 'react';
+import { blueHourHome as blue } from '../theme/blueHourHome';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -26,8 +28,7 @@ export type ProfileSettingsInput = {
 };
 
 type ProfileSettingsModalProps = {
-  visible: boolean;
-  profile: ProfileData | null;
+  profile: ProfileData;
   prayersEnabled: boolean;
   busy: boolean;
   error: string | null;
@@ -37,10 +38,11 @@ type ProfileSettingsModalProps = {
   onOpenDev: () => void;
 };
 
+const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } : {};
+
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export default function ProfileSettingsModal({
-  visible,
   profile,
   prayersEnabled,
   busy,
@@ -51,37 +53,21 @@ export default function ProfileSettingsModal({
   onOpenDev,
 }: ProfileSettingsModalProps) {
   const motion = useBlueHourMotion();
-  const [displayName, setDisplayName] = useState('');
-  const [gender, setGender] = useState<GenderOption>('unset');
-  const [prayers, setPrayers] = useState(false);
-  const [intensity, setIntensity] = useState(2);
-  const [nagsEnabled, setNagsEnabled] = useState(true);
-  const [quietStart, setQuietStart] = useState('');
-  const [quietEnd, setQuietEnd] = useState('');
-  const seeded = useRef(false);
-  const [formReady,setFormReady] = useState(false);
+  const [displayName, setDisplayName] = useState(profile.display_name ?? '');
+  const [gender, setGender] = useState<GenderOption>(profile.gender ?? 'unset');
+  const [prayers, setPrayers] = useState(prayersEnabled);
+  const [intensity, setIntensity] = useState(profile.intensity ?? 2);
+  const [nagsEnabled, setNagsEnabled] = useState(profile.nags_enabled ?? true);
+  const [quietStart, setQuietStart] = useState(profile.quiet_hours_start?.slice(0, 5) ?? '');
+  const [quietEnd, setQuietEnd] = useState(profile.quiet_hours_end?.slice(0, 5) ?? '');
   const [localError, setLocalError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!visible) {
-      seeded.current = false;
-      setFormReady(false);
-      return;
-    }
-    if (!profile || seeded.current) return;
-    seeded.current = true;
-    setFormReady(true);
-    setDisplayName(profile.display_name ?? '');
-    setGender(profile.gender ?? 'unset');
-    setPrayers(prayersEnabled);
-    setIntensity(profile.intensity ?? 2);
-    setNagsEnabled(profile.nags_enabled ?? true);
-    setQuietStart(profile.quiet_hours_start ? profile.quiet_hours_start.slice(0, 5) : '');
-    setQuietEnd(profile.quiet_hours_end ? profile.quiet_hours_end.slice(0, 5) : '');
-    setLocalError(null);
-  }, [visible, profile, prayersEnabled]);
+  const submitting = useRef(false);
+  const requestClose = () => {
+    if (!submitting.current && !busy) onClose();
+  };
 
   const handleSave = async () => {
+    if (submitting.current || busy) return;
     setLocalError(null);
     const trimmedStart = quietStart.trim();
     const trimmedEnd = quietEnd.trim();
@@ -95,43 +81,48 @@ export default function ProfileSettingsModal({
       return;
     }
 
-    const ok = await onSave({
-      displayName: displayName.trim(),
-      gender,
-      prayersEnabled: prayers,
-      intensity,
-      nagsEnabled,
-      quietHoursStart: trimmedStart,
-      quietHoursEnd: trimmedEnd,
-    });
-    if (ok) {
-      onClose();
+    submitting.current = true;
+    try {
+      const ok = await onSave({
+        displayName: displayName.trim(),
+        gender,
+        prayersEnabled: prayers,
+        intensity,
+        nagsEnabled,
+        quietHoursStart: trimmedStart,
+        quietHoursEnd: trimmedEnd,
+      });
+      if (ok) onClose();
+    } finally {
+      submitting.current = false;
     }
   };
 
   return (
-    <Modal animationType={motion ? 'slide' : 'none'} onRequestClose={onClose} transparent visible={visible}>
+    <Modal animationType={motion ? 'fade' : 'none'} onRequestClose={requestClose} transparent visible>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={styles.title}>Profile & Settings</Text>
-            <Pressable accessibilityRole="button" onPress={onClose} style={styles.closeBtn}>
+            <Text accessibilityRole="header" style={styles.title}>Profile & Settings</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close settings" disabled={busy}
+              onPress={requestClose} style={styles.closeBtn}>
               <Text style={styles.closeText}>✕</Text>
             </Pressable>
           </View>
 
           {!!(localError || error) && (
             <View style={styles.errorBox}>
-              <Text style={styles.errorText}>{localError || error}</Text>
+              <Text accessibilityLiveRegion="polite" style={styles.errorText}>{localError || error}</Text>
             </View>
           )}
 
-          {!formReady && <Text accessibilityLiveRegion="polite" style={styles.hint}>Loading your settings…</Text>}
-          {formReady && <ScrollView contentContainerStyle={styles.form} showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
             {/* Display Name */}
             <View style={styles.field}>
               <Text style={styles.label}>Display name</Text>
               <TextInput
+                accessibilityLabel="Display name"
+                editable={!busy}
                 maxLength={40}
                 onChangeText={setDisplayName}
                 placeholder="Your name"
@@ -156,8 +147,10 @@ export default function ProfileSettingsModal({
                   return (
                     <Pressable
                       key={item.value}
-                      accessibilityRole="button"
-                      accessibilityState={{selected:active}}
+                      accessibilityRole="radio"
+                      aria-checked={active}
+                      accessibilityState={{ checked: active }}
+                      disabled={busy}
                       onPress={() => setGender(item.value)}
                       style={[styles.pillBtn, active && styles.pillBtnActive]}
                     >
@@ -178,9 +171,11 @@ export default function ProfileSettingsModal({
               </View>
               <Switch
                 accessibilityLabel="Daily Prayer Tracker"
+                disabled={busy}
                 onValueChange={setPrayers}
-                thumbColor={theme.colors.surface}
-                trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+                {...webSwitchColors}
+                thumbColor={prayers ? blue.gold : blue.cream}
+                trackColor={{ false: blue.paperBorder, true: blue.violet }}
                 value={prayers}
               />
             </View>
@@ -188,34 +183,38 @@ export default function ProfileSettingsModal({
             {/* Nags Enabled */}
             <View style={styles.switchRow}>
               <View style={styles.switchInfo}>
-                <Text style={styles.label}>X Nags Enabled</Text>
-                <Text style={styles.hint}>Allow X’s automatic nudges and study alerts</Text>
+                <Text style={styles.label}>X reminders</Text>
+                <Text style={styles.hint}>Allow task and study reminders from X</Text>
               </View>
               <Switch
-                accessibilityLabel="X Nags Enabled"
+                accessibilityLabel="X reminders"
+                disabled={busy}
                 onValueChange={setNagsEnabled}
-                thumbColor={theme.colors.surface}
-                trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+                {...webSwitchColors}
+                thumbColor={nagsEnabled ? blue.gold : blue.cream}
+                trackColor={{ false: blue.paperBorder, true: blue.violet }}
                 value={nagsEnabled}
               />
             </View>
 
             {/* Intensity */}
             <View style={styles.field}>
-              <Text style={styles.label}>X Intensity</Text>
-              <Text style={styles.hint}>Choose how direct X sounds in task reminders and poke replies.</Text>
+              <Text style={styles.label}>X intensity</Text>
+              <Text style={styles.hint}>Changes the tone of task and poke replies. Reminder timing stays the same.</Text>
               <View style={styles.pillRow}>
                 {[
-                  { value: 1, label: '1 · Mild' },
-                  { value: 2, label: '2 · Normal' },
-                  { value: 3, label: '3 · Strict' },
+                  { value: 1, label: 'Gentle' },
+                  { value: 2, label: 'Regular' },
+                  { value: 3, label: 'Direct' },
                 ].map((item) => {
                   const active = intensity === item.value;
                   return (
                     <Pressable
                       key={item.value}
-                      accessibilityRole="button"
-                      accessibilityState={{selected:active}}
+                      accessibilityRole="radio"
+                      aria-checked={active}
+                      accessibilityState={{ checked: active }}
+                      disabled={busy}
                       onPress={() => setIntensity(item.value)}
                       style={[styles.pillBtn, active && styles.pillBtnActive]}
                     >
@@ -230,11 +229,13 @@ export default function ProfileSettingsModal({
 
             {/* Quiet Hours */}
             <View style={styles.field}>
-              <Text style={styles.label}>Quiet hours (24h HH:MM, optional)</Text>
+              <Text style={styles.label}>Quiet hours</Text>
+              <Text style={styles.hint}>Use 24-hour time ({profile.timezone}). Leave both fields blank to turn quiet hours off.</Text>
               <View style={styles.quietRow}>
                 <TextInput
                   maxLength={5}
                   accessibilityLabel="Quiet hours start"
+                  editable={!busy}
                   onChangeText={setQuietStart}
                   placeholder="22:00"
                   placeholderTextColor={theme.colors.textMuted}
@@ -245,6 +246,7 @@ export default function ProfileSettingsModal({
                 <TextInput
                   maxLength={5}
                   accessibilityLabel="Quiet hours end"
+                  editable={!busy}
                   onChangeText={setQuietEnd}
                   placeholder="07:00"
                   placeholderTextColor={theme.colors.textMuted}
@@ -254,42 +256,45 @@ export default function ProfileSettingsModal({
               </View>
             </View>
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() => void handleSave()}
-              style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
-            >
-              {busy ? (
-                <ActivityIndicator color={theme.colors.textInverse} size="small" />
-              ) : (
-                <Text style={styles.saveBtnText}>Save changes</Text>
-              )}
-            </Pressable>
-
             <View style={styles.footerLinks}>
               <Pressable
+                accessibilityRole="button"
+                disabled={busy}
                 onPress={() => {
                   onClose();
                   onOpenDev();
                 }}
-                accessibilityRole="button"
                 style={styles.linkBtn}
               >
                 <Text style={styles.linkText}>Developer tools</Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                disabled={busy}
                 onPress={() => {
                   onClose();
                   onSignOut();
                 }}
-                accessibilityRole="button"
                 style={[styles.linkBtn, buttonArt.danger]}
               >
                 <Text style={[styles.dangerLinkText, buttonArt.dangerLabel]}>Sign out</Text>
               </Pressable>
             </View>
-          </ScrollView>}
+          </ScrollView>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={busy ? "Saving changes" : "Save changes"}
+            disabled={busy}
+            onPress={() => void handleSave()}
+            style={({ pressed }) => [styles.saveBtn, pressed && styles.pressed]}
+          >
+            {busy ? (
+              <ActivityIndicator color={theme.colors.textInverse} size="small" />
+            ) : (
+              <Text style={styles.saveBtnText}>Save changes</Text>
+            )}
+          </Pressable>
+
         </View>
       </View>
     </Modal>
@@ -326,6 +331,7 @@ const styles = StyleSheet.create({
     color: theme.colors.textPrimary,
   },
   closeBtn: { ...buttonArt.tile,
+    minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center',
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
@@ -349,6 +355,7 @@ const styles = StyleSheet.create({
   },
   field: {
     gap: 6,
+    paddingBottom: theme.spacing.xs,
   },
   label: {
     fontSize: theme.typography.size.sm,
@@ -360,6 +367,7 @@ const styles = StyleSheet.create({
     color: theme.colors.textMuted,
   },
   input: {
+    minHeight: 44,
     backgroundColor: theme.colors.surfaceMuted,
     borderWidth: 1,
     borderColor: theme.colors.border,
@@ -375,7 +383,8 @@ const styles = StyleSheet.create({
   },
   pillBtn: { ...buttonArt.tile,
     flex: 1,
-
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 8,
     alignItems: 'center',
   },
@@ -406,8 +415,10 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
     minWidth: 0,
+    width: 0,
   },
   saveBtn: { ...buttonArt.primary,
+    minHeight: 48, justifyContent: 'center',
     paddingVertical: 12,
     alignItems: 'center',
   },
@@ -422,9 +433,7 @@ const styles = StyleSheet.create({
     paddingTop: theme.spacing.sm,
   },
   linkBtn: { ...buttonArt.tile,
-    minHeight:44,
-    justifyContent:'center',
-    paddingHorizontal:8,
+    minHeight: 44, justifyContent: 'center', paddingHorizontal: 9,
   },
   linkText: { ...buttonArt.label,
     fontSize: theme.typography.size.sm,

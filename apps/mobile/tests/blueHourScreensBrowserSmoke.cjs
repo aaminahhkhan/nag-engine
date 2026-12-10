@@ -5,7 +5,7 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8765/';
 const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-blue-hour-shots';
 fs.mkdirSync(out,{recursive:true});
 (async()=>{
- const browser=await chromium.launch({headless:true});
+ const browser=await chromium.launch({headless:true,channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
  try{
  for(const [w,h] of [[360,780],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
@@ -37,9 +37,11 @@ fs.mkdirSync(out,{recursive:true});
      if(u.pathname==='/auth/v1/user')data=user;
      if(u.pathname.endsWith('/rest/v1/profiles')){
        if(route.request().method()==='PATCH'){
+         assert.equal(u.searchParams.get('user_id'),'eq.'+user.id,'Settings write stays account-scoped');
          const update=route.request().postDataJSON(); writes.push(update);
          if(rejectProfileWrite){rejectProfileWrite=false;return route.fulfill({json:{message:'Test save failed'},headers,status:400});}
          profile={...profile,...update};
+         return route.fulfill({json:{user_id:user.id},headers,status:200});
        }
        data=profile;
      }
@@ -130,18 +132,19 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByText('Profile & Settings',{exact:true}).waitFor();
    await page.waitForFunction(()=>[...document.querySelectorAll('input')]
      .some(input=>input.placeholder==='Your name'&&input.getBoundingClientRect().top<innerHeight*.6));
-   await hasChrome(page.getByRole('button',{name:'✕',exact:true}),tile);
+   await hasChrome(page.getByRole('button',{name:'Close settings',exact:true}),tile);
    await hasChrome(page.getByRole('button',{name:'Save changes',exact:true}),primary);
-   await page.screenshot({path:out+'/'+w+'x'+h+'-settings.png'});
+   const saveTile=await page.getByRole('button',{name:'Save changes',exact:true}).boundingBox();
+   assert(saveTile && saveTile.y+saveTile.height<=h,'Save stays in the viewport');
    const start=page.getByRole('textbox',{name:'Quiet hours start'});
    const end=page.getByRole('textbox',{name:'Quiet hours end'});
    const modal=page.getByText('Profile & Settings',{exact:true});
    const save=page.getByRole('button',{name:'Save changes',exact:true});
    await page.getByPlaceholder('Your name').fill('Nora QA');
-   await page.getByRole('button',{name:'Female',exact:true}).tap();
-   await page.getByRole('button',{name:/Strict/}).tap();
+   await page.getByRole('radio',{name:'Female',exact:true}).tap();
+   await page.getByRole('radio',{name:'Direct',exact:true}).tap();
    await page.getByLabel('Daily Prayer Tracker',{exact:true}).tap();
-   await page.getByLabel('X Nags Enabled',{exact:true}).tap();
+   await page.getByLabel('X reminders',{exact:true}).tap();
    await start.fill('22:15');
    await save.tap();
    await page.getByText(/Set both quiet-hours/).waitFor();
@@ -162,8 +165,13 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await start.inputValue(),'22:15');
    assert.equal(await end.inputValue(),'07:30');
    assert.equal(await page.getByLabel('Daily Prayer Tracker',{exact:true}).isChecked(),false);
-   assert.equal(await page.getByLabel('X Nags Enabled',{exact:true}).isChecked(),true);
-   await page.getByRole('button',{name:'✕',exact:true}).tap();
+   assert.equal(await page.getByLabel('X reminders',{exact:true}).isChecked(),true);
+   const dialogBounds=await page.getByRole('dialog').boundingBox();
+   const endBounds=await end.boundingBox();
+   assert(dialogBounds && endBounds && endBounds.x+endBounds.width<=dialogBounds.x+dialogBounds.width,
+     'Quiet hours controls fit inside Settings');
+   await page.screenshot({path:out+'/'+w+'x'+h+'-settings.png',animations:'disabled'});
+   await page.getByRole('button',{name:'Close settings',exact:true}).tap();
    await page.getByText('Profile & Settings',{exact:true}).waitFor({state:'hidden'});
    await screen('chat');await page.getByRole('button',{name:'I have 25 minutes free',exact:true}).tap();
    await page.getByRole('button',{name:'Rest',exact:true}).tap();
