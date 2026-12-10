@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -264,10 +265,11 @@ const styles = StyleSheet.create({
   bead: { position:'absolute',width:2,borderRadius:2,backgroundColor:'#b9dce890' },
   stroke: { position:'absolute',height:2,borderRadius:2,backgroundColor:'#f3ecce',opacity:.92 },
   actions: { flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:6 },
-  button: { borderRadius:8,paddingHorizontal:10,paddingVertical:7,
-    minHeight:44,backgroundColor:worldPalette.panel,
-    borderColor:'#ad8d66',borderWidth:1,alignItems:'center',justifyContent:'center' },
-  buttonLabel: { color:worldPalette.cream,fontSize:12,fontWeight:'700' },
+  button: { ...buttonArt.tile, paddingHorizontal:10,paddingVertical:7,
+    minHeight:44,
+    alignItems:'center',justifyContent:'center'
+  },
+  buttonLabel: { ...buttonArt.label, fontSize:12 },
   disabled: { opacity:.45 },pressed:{ opacity:.7 },
   feedback: { color:'#f8d6ad',fontSize:12 },
 });

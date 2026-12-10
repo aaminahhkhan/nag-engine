@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useState } from 'react';
 import {
   Modal,
@@ -268,13 +269,11 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.lg,
     fontWeight: theme.typography.weight.bold,
   },
-  closeButton: {
+  closeButton: { ...buttonArt.tile,
     padding: theme.spacing.xs,
   },
-  closeText: {
-    color: theme.colors.textSecondary,
+  closeText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.semibold,
   },
   label: {
     color: theme.colors.textPrimary,
@@ -312,39 +311,28 @@ const styles = StyleSheet.create({
     borderRadius: theme.radii.sm,
     overflow: 'hidden',
   },
-  segmentBtn: {
+  segmentBtn: { ...buttonArt.tile,
     flex: 1,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.colors.surfaceMuted,
   },
-  segmentBtnSelected: {
-    backgroundColor: theme.colors.primary,
-  },
-  segmentText: {
-    color: theme.colors.primary,
+  segmentBtnSelected: { ...buttonArt.selected },
+  segmentText: { ...buttonArt.label,
     fontSize: theme.typography.size.sm,
-    fontWeight: theme.typography.weight.semibold,
   },
-  segmentTextSelected: {
-    color: theme.colors.textInverse,
-  },
+  segmentTextSelected: { ...buttonArt.selectedLabel },
   scheduleHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  quickBtn: {
+  quickBtn: { ...buttonArt.tile,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xxs,
-    borderRadius: theme.radii.pill,
-    backgroundColor: theme.colors.xpBg,
   },
-  quickBtnText: {
-    color: theme.colors.xpText,
+  quickBtnText: { ...buttonArt.label,
     fontSize: theme.typography.size.xs,
-    fontWeight: theme.typography.weight.bold,
   },
   checkRow: {
     flexDirection: 'row',
@@ -385,18 +373,15 @@ const styles = StyleSheet.create({
     color: theme.colors.errorText,
     fontSize: theme.typography.size.sm,
   },
-  submitBtn: {
+  submitBtn: { ...buttonArt.primary,
     minHeight: 48,
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radii.md,
+
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: theme.spacing.xs,
   },
-  submitText: {
-    color: theme.colors.textInverse,
+  submitText: { ...buttonArt.label,
     fontSize: theme.typography.size.base,
-    fontWeight: theme.typography.weight.bold,
   },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.85 },

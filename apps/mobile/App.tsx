@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -632,27 +633,22 @@ const styles = StyleSheet.create({
     lineHeight: theme.typography.lineHeight.normal,
     marginTop: theme.spacing.md,
   },
-  primaryButton: {
+  primaryButton: { ...buttonArt.primary,
     minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radii.sm,
+
     marginTop: theme.spacing.lg,
     paddingHorizontal: theme.spacing.md,
   },
-  primaryButtonText: {
-    color: theme.colors.textInverse,
+  primaryButtonText: { ...buttonArt.label,
     fontSize: theme.typography.size.base,
-    fontWeight: theme.typography.weight.bold,
   },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.8 },
-  modeButton: { alignSelf: 'center', padding: theme.spacing.md, marginTop: theme.spacing.xs },
-  modeButtonText: {
-    color: theme.colors.primary,
+  modeButton: { ...buttonArt.tile, alignSelf: 'center', padding: theme.spacing.md, marginTop: theme.spacing.xs },
+  modeButtonText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.semibold,
   },
   loading: {
     flex: 1,

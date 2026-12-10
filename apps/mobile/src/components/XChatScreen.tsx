@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
 import { useRef, useState, type ComponentRef } from 'react';
@@ -384,8 +385,8 @@ const styles = StyleSheet.create({
   feedContent: { padding: 14, gap: 12 },
   intro: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 21 },
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  link: { paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
-  linkText: { color: theme.colors.primary, fontWeight: '600' },
+  link: { ...buttonArt.tile, paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
+  linkText: { ...buttonArt.label },
   by: { color: theme.colors.textSecondary, fontSize: 12, fontWeight: '700' },
   copy: { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 22 },
   message: { maxWidth: '88%', padding: 12, borderRadius: 14, gap: 3 },
@@ -396,7 +397,7 @@ const styles = StyleSheet.create({
   input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
   flex: { flex: 1, minWidth: 0 },
   composer: { backgroundColor:blue.tile, flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
-  primary: { minHeight: 44, backgroundColor: theme.colors.primary, borderRadius: 9, paddingHorizontal: 12, justifyContent: 'center' },
-  primaryText: { color: '#fff', fontWeight: '700' },
+  primary: { ...buttonArt.primary, minHeight: 44,   paddingHorizontal: 12, justifyContent: 'center' },
+  primaryText: { ...buttonArt.label },
   error: { color: theme.colors.errorText },
 });

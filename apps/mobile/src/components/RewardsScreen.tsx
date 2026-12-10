@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -106,9 +107,9 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
   const button = (label: string, press: () => void, disabled = busy, key?: string, variant?: 'night' | 'primary', visibleLabel = label, selected = false) => (
     <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} accessibilityState={selected ? { selected: true } : undefined}
       disabled={disabled} onPress={press}
-      style={({pressed}) => [styles.button, variant && styles[variant], key && styles.tab, selected && styles.primary,
+      style={({pressed}) => [styles.button, variant && styles[variant], key && styles.tab, selected && buttonArt.selected,
         disabled && styles.disabled, pressed && styles.pressed]}>
-      <Text style={[styles.buttonText, key && styles.tabText, variant === 'night' && styles.onNight, (variant === 'primary' || selected) && styles.onGold]}>{visibleLabel}</Text></Pressable>
+      <Text style={[styles.buttonText, key && styles.tabText, variant === 'night' && styles.onNight, selected && buttonArt.selectedLabel]}>{visibleLabel}</Text></Pressable>
   );
 
   if (page === 'room') return <XRoomScene state={state} error={error} busy={busy}
@@ -221,16 +222,15 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
 const styles = StyleSheet.create({
   blueRoot:{backgroundColor:blue.night},
   tabs:{flexDirection:'row',flexWrap:'wrap',gap:4},
-  tab:{paddingHorizontal:6,minWidth:44},
-  tabText:{fontSize:12},
+  tab:{ ...buttonArt.tile, paddingHorizontal:6,minWidth:44 },
+  tabText:{ ...buttonArt.label, fontSize:12 },
   topRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'},
   wallet:{fontSize:14,fontWeight:'800',color:blue.gold},
   hero:{gap:3,paddingVertical:3},
   eyebrow:{fontSize:11,fontWeight:'800',letterSpacing:1.2,color:blue.gold},
   onNight:{color:blue.cream,lineHeight:20},
-  night:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:5},
-  primary:{backgroundColor:blue.gold,borderColor:'#d9ae74',borderWidth:1,borderRadius:8},
-  onGold:{color:blue.ink,fontWeight:'800'},
+  night:{ ...buttonArt.tile },
+  primary:{ ...buttonArt.primary },
   pressed:{opacity:.81},
   blueCard:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:13},
   product:{flexDirection:'row',alignItems:'flex-start',gap:11},
@@ -251,8 +251,8 @@ const styles = StyleSheet.create({
   content:{padding:14,gap:12},
   row:{flexDirection:'row',flexWrap:'wrap',gap:5},
   card:{backgroundColor:theme.colors.surfaceMuted,borderColor:theme.colors.border,borderWidth:1,borderRadius:14,padding:12,gap:7},
-  button:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:9,borderRadius:8,backgroundColor:theme.colors.xpBg},
-  buttonText:{color:theme.colors.primary,fontWeight:'700'},
+  button:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:9 },
+  buttonText:{ ...buttonArt.label },
   disabled:{opacity:0.65},
   notice:{backgroundColor:theme.colors.xpBg,padding:9,borderRadius:8,color:theme.colors.primary,lineHeight:21},
   error:{color:theme.colors.errorText},

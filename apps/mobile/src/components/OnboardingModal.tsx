@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -290,27 +291,15 @@ const styles = StyleSheet.create({
   choiceList: {
     gap: theme.spacing.xs,
   },
-  choiceBtn: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radii.md,
+  choiceBtn: { ...buttonArt.tile,
     paddingVertical: 11,
     paddingHorizontal: theme.spacing.md,
-    backgroundColor: theme.colors.surfaceMuted,
   },
-  choiceBtnSelected: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.xpBg,
-  },
-  choiceText: {
-    color: theme.colors.textPrimary,
+  choiceBtnSelected: { ...buttonArt.selected },
+  choiceText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.medium,
   },
-  choiceTextSelected: {
-    color: theme.colors.primary,
-    fontWeight: theme.typography.weight.bold,
-  },
+  choiceTextSelected: { ...buttonArt.selectedLabel },
   navRow: {
     flexDirection: 'row',
     gap: theme.spacing.sm,
@@ -318,32 +307,23 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
-  primaryBtn: {
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radii.md,
+  primaryBtn: { ...buttonArt.primary,
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnText: {
-    color: theme.colors.textInverse,
+  primaryBtnText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.bold,
   },
-  secondaryBtn: {
-    backgroundColor: theme.colors.surfaceMuted,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radii.md,
+  secondaryBtn: { ...buttonArt.tile,
+
     paddingVertical: 12,
     paddingHorizontal: theme.spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryBtnText: {
-    color: theme.colors.textSecondary,
+  secondaryBtnText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.semibold,
   },
   pressed: {
     opacity: 0.85,

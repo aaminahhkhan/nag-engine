@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -157,9 +158,9 @@ const styles = StyleSheet.create({
     minHeight: 44, color: '#fbefdc', fontSize: 15, backgroundColor: '#191b1d' },
   message: { minHeight: 130 },
   letterText: { color: '#f7e7cc', fontSize: 15, lineHeight: 23 },
-  button: { alignItems: 'center', justifyContent: 'center', minHeight: 44,
-    borderColor: '#a58a6a', borderWidth: 1, borderRadius: 8,
-    backgroundColor: worldPalette.panel, padding: 8 },
-  buttonText: { color: worldPalette.cream, fontSize: 13, fontWeight: '700' },
+  button: { ...buttonArt.tile, alignItems: 'center', justifyContent: 'center', minHeight: 44,
+     padding: 8
+  },
+  buttonText: { ...buttonArt.label, fontSize: 13 },
   disabled: { opacity: 0.5 }, pressed: { opacity: 0.7 },
 });

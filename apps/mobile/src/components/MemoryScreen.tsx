@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
 import * as Crypto from 'expo-crypto';
@@ -109,9 +110,9 @@ const styles=StyleSheet.create({
   label:{fontWeight:'700',color:theme.colors.textPrimary},
   copy:{fontSize:15,lineHeight:22,color:theme.colors.textPrimary},
   row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},
-  action:{minHeight:44,paddingHorizontal:9,borderRadius:8,alignSelf:'flex-start',justifyContent:'center'},
-  link:{color:theme.colors.primary,fontWeight:'700'},
-  selected:{backgroundColor:theme.colors.xpBg},
+  action:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:9,alignSelf:'flex-start',justifyContent:'center' },
+  link:{ ...buttonArt.label },
+  selected:{ ...buttonArt.selected },
   disabled:{opacity:0.55},
   error:{color:theme.colors.errorText},
   input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,paddingHorizontal:10,

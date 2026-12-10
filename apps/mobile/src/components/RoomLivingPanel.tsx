@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { type RoomLivingAction, type RoomLivingState } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
@@ -89,13 +90,15 @@ const styles=StyleSheet.create({
   headingRow: { flexDirection: 'row', alignItems: 'center',
     justifyContent: 'space-between', gap: 6 },
   heading: { color: worldPalette.cream, fontSize: 16, fontWeight: '800', flexShrink: 1 },
-  close: { minWidth: 44, minHeight: 44, alignItems: 'center',
-    justifyContent: 'center', borderColor: '#9d8266', borderWidth: 1, borderRadius: 8 },
-  closeText: { fontSize: 18, color: worldPalette.cream },
+  close: { ...buttonArt.tile, minWidth: 44, minHeight: 44, alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeText: { ...buttonArt.label, fontSize: 18 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  item: { minHeight: 58, width: '48%', backgroundColor: '#37434a',
-    borderWidth: 1, borderColor: '#847461', borderRadius: 7, padding: 8, gap: 3,
-    justifyContent: 'center' },
+  item: { ...buttonArt.tile, minHeight: 58, width: '48%',
+       padding: 8, gap: 3,
+    justifyContent: 'center'
+  },
   name: { fontSize: 13, fontWeight: '800', color: '#f3dfb9' },
   detail: { fontSize: 11, color: '#d2bd9e' },
   disabled: { opacity: 0.5 }, pressed: { opacity: 0.72 },

@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
@@ -290,26 +291,22 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   typeRow: { flexDirection: 'row', gap: 6 },
-  typeBtn: {
+  typeBtn: { ...buttonArt.tile,
     flex: 1,
     minHeight:44,
     justifyContent:'center',
     paddingVertical: 7,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: blue.tileBorder,
+
     alignItems: 'center',
   },
-  typeBtnActive: { backgroundColor: blue.violet, borderColor: blue.gold },
-  typeText: { color: '#e1d6e7', fontSize: 12, fontWeight: '600' },
-  typeTextActive: { color: '#ffffff' },
-  submitBtn: {
-    backgroundColor: blue.ember,
-    borderRadius: 8,
+  typeBtnActive: { ...buttonArt.selected },
+  typeText: { ...buttonArt.label, fontSize: 12 },
+  typeTextActive: { ...buttonArt.selectedLabel },
+  submitBtn: { ...buttonArt.primary,
     paddingVertical: 10,
     alignItems: 'center',
   },
-  submitText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  submitText: { ...buttonArt.label, fontSize: 14 },
   disabled: { opacity: 0.45 },
   listContent: { gap: 8, paddingBottom: 80 },
   emptyText: { color: '#e1d6e7', fontSize: 13 },
@@ -331,30 +328,26 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
-  vowKeptBtn: {
+  vowKeptBtn: { ...buttonArt.tile,
     flex: 1,
     minHeight:44,
     justifyContent:'center',
     paddingVertical: 7,
-    borderRadius: 6,
-    backgroundColor: '#1d4d3e',
-    borderWidth: 1,
-    borderColor: '#3f8f74',
+
+
     alignItems: 'center',
   },
-  vowKeptText: { color: '#d7f7ea', fontSize: 12, fontWeight: '700' },
-  vowBrokeBtn: {
+  vowKeptText: { ...buttonArt.label, fontSize: 12 },
+  vowBrokeBtn: { ...buttonArt.danger,
     flex: 1,
     minHeight:44,
     justifyContent:'center',
     paddingVertical: 7,
-    borderRadius: 6,
-    backgroundColor: '#2a1d24',
-    borderWidth: 1,
-    borderColor: '#6d414b',
+
+
     alignItems: 'center',
   },
-  vowBrokeText: { color: '#f0b8c2', fontSize: 12, fontWeight: '600' },
+  vowBrokeText: { ...buttonArt.dangerLabel, fontSize: 12 },
   vowFeedbackText: { color: '#e1d6e7', fontSize: 12 },
   vowFeedbackSuccess: { color: '#7de0b4', fontWeight: '600' },
   vowFeedbackError: { color: '#ff9fa8', fontWeight: '600' },
@@ -373,12 +366,9 @@ const styles = StyleSheet.create({
   promiseInfo: { flex: 1, gap: 2 },
   promiseText: { color: '#eef2f9', fontSize: 14, fontWeight: '600' },
   meta: { color: '#e1d6e7', fontSize: 12 },
-  endBtn: {
+  endBtn: { ...buttonArt.danger,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#5c3439',
   },
-  endBtnText: { color: '#f09ba3', fontSize: 12, fontWeight: '600' },
+  endBtnText: { ...buttonArt.dangerLabel, fontSize: 12 },
 });

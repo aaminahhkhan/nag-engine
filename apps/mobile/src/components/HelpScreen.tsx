@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -52,8 +53,8 @@ const styles=StyleSheet.create({
   heading:{fontSize:17,fontWeight:'800',color:blue.ink},
   body:{fontSize:15,lineHeight:22,color:blue.ink},
   links:{flexDirection:'row',flexWrap:'wrap',gap:6},
-  button:{alignSelf:'flex-start',minHeight:44,justifyContent:'center',paddingHorizontal:10,paddingVertical:4,
-    borderWidth:1,borderRadius:5,borderColor:blue.tileBorder,backgroundColor:blue.tile},
-  buttonLabel:{fontSize:14,lineHeight:20,fontWeight:'700',color:blue.cream},
+  button:{ ...buttonArt.tile, alignSelf:'flex-start',minHeight:44,justifyContent:'center',paddingHorizontal:10,paddingVertical:4,
+  },
+  buttonLabel:{ ...buttonArt.label, fontSize:14,lineHeight:20 },
   pressed:{opacity:.82},
 });

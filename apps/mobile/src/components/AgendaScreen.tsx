@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -508,8 +509,8 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
-  editBtn: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
-  editText: { color: theme.colors.primary, fontWeight: theme.typography.weight.semibold },
+  editBtn: { ...buttonArt.tile, minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
+  editText: { ...buttonArt.label },
   deleteBtn: {
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xs,

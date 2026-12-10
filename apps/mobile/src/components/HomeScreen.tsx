@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {
   ActivityIndicator,
   Image,
@@ -321,7 +322,7 @@ export default function HomeScreen({
               }
               style={({ pressed }) => [
                 styles.railItem,
-                item.active ? styles.railItemActive : styles.railItemDisabled,
+                !item.active && styles.railItemDisabled,
                 item.id === 'x_room' && styles.roomEntry,
                 pressed && item.active && styles.pressed,
               ]}
@@ -661,20 +662,14 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
     alignItems: 'stretch',
   },
-  railItem: {
-    borderRadius: 4,
+  railItem: { ...buttonArt.tile,
     minHeight: 43,
-    borderWidth: 1,
-    borderBottomWidth: 3,
+
     paddingVertical: theme.spacing.xs,
     paddingHorizontal: theme.spacing.xxs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-  },
-  railItemActive: {
-    backgroundColor: blue.tile,
-    borderColor: blue.tileBorder,
   },
   roomEntry: { backgroundColor: blue.ember },
   railItemDisabled: {
@@ -737,16 +732,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: theme.typography.weight.bold,
   },
-  addButton: {
+  addButton: { ...buttonArt.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     height: 46,
-    borderBottomWidth: 3,
-    borderBottomColor: blue.shadow,
+
     paddingHorizontal: theme.spacing.lg,
-    borderRadius: 6,
-    backgroundColor: blue.ember,
+
     gap: theme.spacing.xs,
   },
   addButtonPlus: {
@@ -755,10 +748,8 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
     lineHeight: 22,
   },
-  addButtonLabel: {
-    color: blue.cream,
+  addButtonLabel: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.bold,
   },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.8 },

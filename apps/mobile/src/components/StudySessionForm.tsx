@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { studyReminderDate, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
@@ -85,8 +86,8 @@ export default function StudySessionForm({session, today, deadline, saving, onSa
 const styles = StyleSheet.create({
   root:{gap:6},
   row:{flexDirection:'row',flexWrap:'wrap',columnGap:8},
-  action:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:6},
-  link:{color:theme.colors.primary,fontWeight:'700'},
+  action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:6 },
+  link:{ ...buttonArt.label },
   disabled:{opacity:0.55},
   label:{color:theme.colors.textPrimary,fontWeight:'700'},
   error:{color:theme.colors.errorText},

@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -326,10 +327,11 @@ const styles = StyleSheet.create({
   helper: { color: '#e4d4b8', fontSize: 12, lineHeight: 18 },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: { flex: 1 },
-  action: { borderRadius: 8, borderColor: '#997b58', borderWidth: 1,
-    backgroundColor: '#35434c', paddingHorizontal: 11, paddingVertical: 8,
-    justifyContent: 'center', alignItems: 'center', minHeight: 40 },
-  actionText: { color: '#ffe6ba', fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  action: { ...buttonArt.tile,
+     paddingHorizontal: 11, paddingVertical: 8,
+    justifyContent: 'center', alignItems: 'center', minHeight: 40
+  },
+  actionText: { ...buttonArt.label, fontSize: 12,  textAlign: 'center' },
   disabled: { opacity: .45 }, pressed: { opacity: .75 },
   error: { color: '#ffbdb3', fontSize: 12 },
   score:{fontSize:15,color:'#f6d79d',fontWeight:'800',textAlign:'center'},

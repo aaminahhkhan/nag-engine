@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Pressable,StyleSheet,Text,View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -165,8 +166,9 @@ const styles=StyleSheet.create({
     paddingVertical:7,paddingHorizontal:11,borderRadius:7},
   score:{color:'#f7dca2',fontSize:13,fontWeight:'800'},
   line:{color:'#f1ddbf',fontSize:13,lineHeight:18,backgroundColor:'#382820f0',padding:8,borderRadius:7},
-  button:{minHeight:44,borderRadius:7,paddingHorizontal:11,backgroundColor:'#403029',
-    borderWidth:1,borderColor:'#ae936e',justifyContent:'center',alignItems:'center'},
-  buttonText:{fontSize:12,fontWeight:'700',color:worldPalette.cream},
+  button:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:11,
+    justifyContent:'center',alignItems:'center'
+  },
+  buttonText:{ ...buttonArt.label, fontSize:12 },
   disabled:{opacity:.5},pressed:{opacity:.7},error:{color:'#ffb7ac',fontSize:12,backgroundColor:'#382820f0',padding:5},
 });

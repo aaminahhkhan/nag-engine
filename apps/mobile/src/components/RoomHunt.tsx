@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {huntProgress,ROOM_HUNT_CLUES,type HuntSpot,type HuntState} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
@@ -71,7 +72,8 @@ const s=StyleSheet.create({
   bottom:{position:'absolute',bottom:55,left:12,right:12,alignItems:'center',gap:7},
   line:{color:worldPalette.cream,backgroundColor:'#33251df5',borderRadius:7,fontSize:13,lineHeight:18,
     textAlign:'center',paddingVertical:7,paddingHorizontal:11,maxWidth:305},
-  button:{minHeight:44,minWidth:44,backgroundColor:'#403029',paddingHorizontal:11,
-    borderWidth:1,borderColor:'#ad8d64',borderRadius:7,alignItems:'center',justifyContent:'center'},
-  buttonText:{color:worldPalette.cream,fontSize:13,fontWeight:'700'},
+  button:{ ...buttonArt.tile, minHeight:44,minWidth:44,paddingHorizontal:11,
+    alignItems:'center',justifyContent:'center'
+  },
+  buttonText:{ ...buttonArt.label, fontSize:13 },
 });

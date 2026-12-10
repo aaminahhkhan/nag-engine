@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -123,7 +124,7 @@ const styles=StyleSheet.create({
   thumb:{position:'absolute',top:8,right:-1,width:3,height:4,backgroundColor:'#cc8d5e',borderBottomWidth:1,borderColor:'#8a5a41'},
   words:{position:'absolute',top:'40%',right:'24%',maxWidth:'56%',backgroundColor:'#f3e2c4',color:'#2a211e',
     fontWeight:'700',fontSize:14,padding:8,borderWidth:2,borderColor:'#382d28',borderRadius:8},
-  skip:{position:'absolute',bottom:'10%',alignSelf:'center',minHeight:44,paddingHorizontal:12,justifyContent:'center',
-    borderRadius:8,backgroundColor:'#25252bea',borderColor:'#ae8e65',borderWidth:1},
-  skipText:{color:'#fbebca',fontSize:13,fontWeight:'700'},
+  skip:{ ...buttonArt.tile, position:'absolute',bottom:'10%',alignSelf:'center',minHeight:44,paddingHorizontal:12,justifyContent:'center',
+  },
+  skipText:{ ...buttonArt.label, fontSize:13 },
 });

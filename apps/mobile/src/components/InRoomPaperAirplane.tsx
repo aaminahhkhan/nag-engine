@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS } from '@foundation/core';
@@ -255,10 +256,11 @@ const styles=StyleSheet.create({
   speech:{fontSize:13,color:'#f9e8cd',lineHeight:19,fontWeight:'600',
     backgroundColor:'#1b2735db',borderRadius:8,paddingHorizontal:9,paddingVertical:5,
     textAlign:'center',overflow:'hidden'},
-  action:{minHeight:44,borderRadius:8,borderColor:'#a48862',borderWidth:1,
-    backgroundColor:'#393029',paddingHorizontal:10,paddingVertical:7,
-    justifyContent:'center',alignItems:'center'},
-  actionText:{color:'#f9e8cd',fontSize:12,fontWeight:'800',textAlign:'center'},
+  action:{ ...buttonArt.tile, minHeight:44,
+    paddingHorizontal:10,paddingVertical:7,
+    justifyContent:'center',alignItems:'center'
+  },
+  actionText:{ ...buttonArt.label, fontSize:12,textAlign:'center' },
   pressed:{opacity:.7},
   deskPaper:{position:'absolute',left:'18%',top:'49%',width:55,height:44,
     justifyContent:'center',alignItems:'center'},

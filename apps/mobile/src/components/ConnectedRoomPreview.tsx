@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
@@ -223,18 +224,19 @@ const styles=StyleSheet.create({
   crossingForeground:{position:'absolute',top:0,zIndex:3},
   full:{width:'100%',height:'100%',position:'absolute',left:0,top:0},
   header:{position:'absolute',zIndex:5,top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4,flexWrap:'wrap'},
-  button:{backgroundColor:worldPalette.panel,borderColor:'#a18c6f',borderWidth:1,borderRadius:9,
-    paddingHorizontal:11,paddingVertical:7,minHeight:44,justifyContent:'center'},
-  label:{color:worldPalette.cream,fontSize:14,fontWeight:'700'},
+  button:{ ...buttonArt.tile,
+    paddingHorizontal:11,paddingVertical:7,minHeight:44,justifyContent:'center'
+  },
+  label:{ ...buttonArt.label, fontSize:14 },
   badge:{color:worldPalette.cream,fontSize:13,backgroundColor:'#1b272df0',padding:7,borderRadius:6,textAlign:'center'},
   cupboardMenu:{position:'absolute',zIndex:9,right:10,top:63,
     backgroundColor:'#1b272df0',borderRadius:10,borderColor:'#a18c6f',
     borderWidth:1,padding:8,gap:6,minWidth:146},
   wardrobeTouch:{position:'absolute',zIndex:5,left:'17%',top:'17%',width:'36%',height:'36%'},
-  closeWardrobe:{position:'absolute',zIndex:8,left:'47%',top:'17%',width:44,height:44,
-    alignItems:'center',justifyContent:'center',backgroundColor:'#211913dc',
-    borderRadius:5,borderWidth:1,borderColor:'#a57f52'},
-  closeWardrobeText:{color:worldPalette.cream,fontSize:24,fontWeight:'800'},
+  closeWardrobe:{ ...buttonArt.tile, position:'absolute',zIndex:8,left:'47%',top:'17%',width:44,height:44,
+    alignItems:'center',justifyContent:'center',
+  },
+  closeWardrobeText:{ ...buttonArt.label, fontSize:24 },
   lanternTouch:{position:'absolute',zIndex:3,left:'0%',top:'13%',width:'11%',height:'16%'},
   blanketTouch:{position:'absolute',zIndex:3,left:'66%',top:'46%',width:'30%',height:'12%'},
   booksTouch:{position:'absolute',zIndex:3,left:'0%',top:'79%',width:'27%',height:'21%'},

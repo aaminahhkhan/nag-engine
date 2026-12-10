@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useEffect,useRef,useState} from 'react';
 import {Animated,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {PUZZLE_BOX_HINTS,type PuzzleBoxState} from '@foundation/core';
@@ -73,8 +74,8 @@ const s=StyleSheet.create({
   stage:{...StyleSheet.absoluteFill,zIndex:52,backgroundColor:'#20162077'},
   top:{position:'absolute',left:12,right:12,top:12,zIndex:2,alignItems:'flex-end'},
   belowHeading:{top:62},
-  back:{minHeight:44,backgroundColor:'#382820',borderColor:'#ad8d64',borderWidth:1,borderRadius:7,paddingHorizontal:12,justifyContent:'center'},
-  button:{color:worldPalette.cream,fontSize:13,fontWeight:'700'},
+  back:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:12,justifyContent:'center' },
+  button:{ ...buttonArt.label, fontSize:13 },
   center:{...StyleSheet.absoluteFill,justifyContent:'center',alignItems:'center',gap:10,paddingHorizontal:12},
   box:{width:'80%',maxWidth:310,aspectRatio:384/244},
   carving:{position:'absolute',left:'15%',right:'15%',top:'13%',height:'30%',minHeight:44,alignItems:'center',justifyContent:'center'},

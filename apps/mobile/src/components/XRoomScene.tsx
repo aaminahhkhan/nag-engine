@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -578,7 +579,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             <Pressable accessibilityRole="button" accessibilityLabel="Decorate the room"
               testID="room-decor-opener" style={styles.footerAction}
               onPress={()=>{setRoomToolsOpen(false);openDetail('decor');}}>
-              <Text style={styles.hotspotText}>Decorate</Text>
+              <Text style={styles.controlText}>Decorate</Text>
             </Pressable>
             {control('Play with X',()=>{setRoomToolsOpen(false);setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);})}
             {control('Letters',()=>{setRoomToolsOpen(false);setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);})}
@@ -718,9 +719,9 @@ const styles=StyleSheet.create({
   roomName:{alignItems:'center',backgroundColor:'rgba(13,24,31,0.84)',borderRadius:12,paddingHorizontal:16,paddingVertical:8},
   kicker:{color:'#d5c490',fontSize:9,fontWeight:'700',letterSpacing:2},
   name:{color:worldPalette.cream,fontSize:20,fontWeight:'700'},
-  control:{paddingHorizontal:11,paddingVertical:5,minHeight:44,justifyContent:'center',alignSelf:'flex-start',
-    backgroundColor:worldPalette.panel,borderColor:'#61737a',borderWidth:1,borderRadius:12},
-  controlText:{color:worldPalette.cream,fontSize:13,fontWeight:'700'},
+  control:{ ...buttonArt.tile, paddingHorizontal:11,paddingVertical:5,minHeight:44,justifyContent:'center',alignSelf:'flex-start',
+  },
+  controlText:{ ...buttonArt.label, fontSize:13 },
   disabled:{opacity:0.65},
   hotspot:{position:'absolute',zIndex:2,alignItems:'center',justifyContent:'flex-end',minHeight:44,minWidth:44},
   hotspotPressed:{opacity:0.78,transform:[{scale:0.96}]},
@@ -747,8 +748,8 @@ const styles=StyleSheet.create({
   noteHeading:{color:'#3d2a23',fontWeight:'800',fontSize:15},
   noteText:{color:'#3d2a23',fontSize:14,lineHeight:19},
   noteActions:{flexDirection:'row',flexWrap:'wrap',gap:3},
-  noteAction:{minHeight:44,paddingHorizontal:6,justifyContent:'center'},
-  noteActionText:{color:'#5d3729',fontWeight:'800',textDecorationLine:'underline'},
+  noteAction:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:6,justifyContent:'center' },
+  noteActionText:{ ...buttonArt.label },
   speechAnchor:{position:'absolute',zIndex:3,alignItems:'flex-end',width:'52%',maxWidth:230},
   chairSpeech:{right:'26%',top:'45%'},
   rugSpeech:{left:'14%',bottom:'53%',alignItems:'center'},
@@ -792,7 +793,7 @@ const styles=StyleSheet.create({
     borderWidth:1,borderColor:'#4d4034'},
   footerScroller:{width:'100%',maxHeight:60,flexGrow:0},
   footer:{flexDirection:'row',alignItems:'center',justifyContent:'flex-start',gap:7,paddingHorizontal:2,paddingVertical:3},
-  footerAction:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:4},
+  footerAction:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:4 },
   dialog:{backgroundColor:'#141f2bf7',borderWidth:1,borderColor:'#69767f',borderRadius:16,padding:12,gap:8},
   dialogHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
   subtitle:{color:worldPalette.cream,fontSize:18,fontWeight:'700'},

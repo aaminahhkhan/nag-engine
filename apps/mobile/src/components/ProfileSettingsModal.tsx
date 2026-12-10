@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -260,9 +261,9 @@ export default function ProfileSettingsModal({
                   onClose();
                   onSignOut();
                 }}
-                style={styles.linkBtn}
+                style={[styles.linkBtn, buttonArt.danger]}
               >
-                <Text style={styles.dangerLinkText}>Sign out</Text>
+                <Text style={[styles.dangerLinkText, buttonArt.dangerLabel]}>Sign out</Text>
               </Pressable>
             </View>
           </ScrollView>
@@ -301,14 +302,12 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
     color: theme.colors.textPrimary,
   },
-  closeBtn: {
+  closeBtn: { ...buttonArt.tile,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  closeText: {
+  closeText: { ...buttonArt.label,
     fontSize: 16,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.typography.weight.bold,
   },
   errorBox: {
     backgroundColor: theme.colors.errorBg,
@@ -351,28 +350,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: theme.spacing.xs,
   },
-  pillBtn: {
+  pillBtn: { ...buttonArt.tile,
     flex: 1,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radii.md,
+
     paddingVertical: 8,
     alignItems: 'center',
-    backgroundColor: theme.colors.surfaceMuted,
   },
-  pillBtnActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.xpBg,
-  },
-  pillText: {
+  pillBtnActive: { ...buttonArt.selected },
+  pillText: { ...buttonArt.label,
     fontSize: theme.typography.size.sm,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.typography.weight.medium,
   },
-  pillTextActive: {
-    color: theme.colors.primary,
-    fontWeight: theme.typography.weight.bold,
-  },
+  pillTextActive: { ...buttonArt.selectedLabel },
   switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -395,16 +383,12 @@ const styles = StyleSheet.create({
   flex1: {
     flex: 1,
   },
-  saveBtn: {
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radii.md,
+  saveBtn: { ...buttonArt.primary,
     paddingVertical: 12,
     alignItems: 'center',
   },
-  saveBtnText: {
-    color: theme.colors.textInverse,
+  saveBtnText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.bold,
   },
   footerLinks: {
     flexDirection: 'row',
@@ -413,13 +397,11 @@ const styles = StyleSheet.create({
     borderTopColor: theme.colors.borderSubtle,
     paddingTop: theme.spacing.sm,
   },
-  linkBtn: {
+  linkBtn: { ...buttonArt.tile,
     paddingVertical: 4,
   },
-  linkText: {
+  linkText: { ...buttonArt.label,
     fontSize: theme.typography.size.sm,
-    color: theme.colors.textSecondary,
-    fontWeight: theme.typography.weight.semibold,
   },
   dangerLinkText: {
     fontSize: theme.typography.size.sm,

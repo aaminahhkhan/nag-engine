@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Animated,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import WalkingRoomSprite from './WalkingRoomSprite';
@@ -280,8 +281,8 @@ const styles=StyleSheet.create({
     minWidth:44,minHeight:44,zIndex:5,alignItems:'center',justifyContent:'center'},
   tableKettleArt:{width:'58%',height:'55%'},
   header:{position:'absolute',left:10,right:10,top:12,flexDirection:'row',alignItems:'center',justifyContent:'space-between',zIndex:5},
-  button:{minHeight:44,justifyContent:'center',paddingHorizontal:11,borderRadius:7,backgroundColor:'#3f2a24',borderWidth:1,borderColor:'#a67d57'},
-  buttonText:{color:'#f2dfbd',fontWeight:'700',fontSize:14},
+  button:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:11 },
+  buttonText:{ ...buttonArt.label, fontSize:14 },
   note:{position:'absolute',left:10,right:10,bottom:14,alignItems:'center',gap:7},
   row:{flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:6},
   count:{color:'#ffdfad',fontSize:13,backgroundColor:'#36261f',padding:6,borderRadius:5},
