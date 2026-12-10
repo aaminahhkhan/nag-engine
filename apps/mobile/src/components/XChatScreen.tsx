@@ -12,6 +12,7 @@ import { theme } from '../theme/theme';
 
 type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[] };
 type TaskDraft = { title: string; durationMinutes: number | null };
+const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
   tasks: HomeTaskItem[];
   restPreference:number;
@@ -43,8 +44,9 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
   const [catchUpOpen, setCatchUpOpen] = useState(false);
   const [moveChoices,setMoveChoices] = useState<ChatTaskMoveDraft[]>([]);
   const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number} | null>(null);
-  const recentCheckInSuggestions = useRef<{day:string; ids:Set<string>}>({day:today,ids:new Set()});
-  if (recentCheckInSuggestions.current.day !== today) recentCheckInSuggestions.current = {day:today,ids:new Set()};
+  const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
+    () => ({ day: today, ids: new Set() }),
+  );
   const [freeUntil, setFreeUntil] = useState<number | null>(null);
   const [restOfferUntil,setRestOfferUntil] = useState<number|null>(null);
   const [draft, setDraft] = useState<TaskDraft | null>(null);
@@ -340,12 +342,15 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
           </Pressable>
         </View>}
         {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference}
-          tasks={tasks} timeZone={timeZone} ready={projectsReady && !busy && !taskError}
-          studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at))} excluded={recentCheckInSuggestions.current.ids}
+          tasks={tasks} timeZone={timeZone} ready={projectsReady && !agendaLoading && !busy && !taskError}
+          studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at))} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
           onLeaving={() => submit('Leaving now')}
           onClose={() => {setCheckIn(null); say('Kept your plan as it is.');}}
           onResult={(text, id) => {
-            if (id) recentCheckInSuggestions.current.ids.add(id);
+            if (id) setRecentCheckInSuggestions(previous => previous.day > today ? previous : {
+              day: today,
+              ids: new Set(previous.day === today ? [...previous.ids, id] : [id]),
+            });
             setCheckIn(null); say(text);
           }} />}
         {catchUpOpen && <StudyCatchUpReview today={today} cards={projects}
