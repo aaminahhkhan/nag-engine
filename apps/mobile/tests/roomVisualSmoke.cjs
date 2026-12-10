@@ -145,19 +145,34 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'‹ Back'}).click();
 
     await page.getByRole('button',{name:'Search this side of the room'}).click();
+    const secrets=(n)=>page.getByText(n+' / 5 secrets',{exact:true});
     await page.getByRole('button',{name:'Search the desk'}).click();
+    await page.getByTestId('hunt-desk-found').waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Search the desk'}).click();
+    await secrets(1).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Search the rainy window'}).click();
+    await page.getByRole('button',{name:'Search the bookshelf'}).click();
+    await secrets(3).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-hunt-on-furniture.png')});
     await page.getByRole('button',{name:'Search cupboard side ›'}).click();
     await page.getByRole('button',{name:'Search the wardrobe'})
       .waitFor({state:'visible',timeout:16000});
+    await secrets(3).waitFor({state:'visible'});
     await page.getByRole('button',{name:'Search the wardrobe'}).click();
+    await page.getByRole('button',{name:'Search the stool and blanket'}).click();
+    await secrets(5).waitFor({state:'visible'});
+    await page.getByText(/Room Explorer is in Keepsakes/).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-hunt-cupboard.png')});
     await page.getByRole('button',{name:'‹ Search chair side'}).click();
-    await page.getByRole('button',{name:'Search the desk'})
+    await page.getByTestId('hunt-desk-found')
       .waitFor({state:'visible',timeout:16000});
+    await secrets(5).waitFor({state:'visible'});
     await page.getByRole('button',{name:'✕',exact:true}).click();
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Play with X',exact:true}).click();
+    await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
+    assert.equal(await page.getByText('Room explorer',{exact:true}).count(),1);
+    await page.getByRole('button',{name:'‹ Back to room objects'}).click();
     await page.getByRole('button',{name:'Challenge X by his chair'}).click();
     // The last completed round should survive closing and reopening the game.
     await page.getByText(/You \d+ · X \d+ · Draws \d+/).waitFor({state:'visible'});

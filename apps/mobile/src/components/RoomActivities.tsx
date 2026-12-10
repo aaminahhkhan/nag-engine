@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  ROOM_HUNT_CLUES, addKeepsake, keepsakeProgress, huntProgress,
+  addKeepsake, keepsakeProgress, huntProgress,
   initialHunt, initialPuzzleBox, inspectHuntSpot, playRps, rotatePuzzleDial,
   tallyRps, tryOpenPuzzleBox,
   type Hand, type HuntSpot, type HuntState,
@@ -15,6 +15,7 @@ import FallingStarsPanel from './FallingStarsPanel';
 import RoomHandDuel,{type DuelPresentation} from './RoomHandDuel';
 
 import RoomPuzzleCloseup,{RoomPuzzleProp} from './RoomPuzzleCloseup';
+import RoomHunt from './RoomHunt';
 
 type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'rain' | 'keepsakes' | 'tea' | 'falling-stars';
 type Side = 'chair' | 'cupboard';
@@ -55,17 +56,6 @@ const propsBySide: Record<Side, readonly Prop[]> = {
     { game: 'hunt', left: '24%', top: '72%', hint: 'Search the cupboard side' },
     { game: 'keepsakes', left: '78%', top: '22%', hint: 'Open the keepsake collection' },
     { game: 'tea', left: '73%', top: '52%', hint: 'Pause for a snack by the stool' },
-  ],
-};
-const huntTargets: Record<Side, readonly { spot: HuntSpot; left: ViewStyle['left']; top: ViewStyle['top']; label: string }[]> = {
-  chair: [
-    { spot: 'desk', left: '20%', top: '53%', label: 'Search the desk' },
-    { spot: 'bookshelf', left: '35%', top: '33%', label: 'Search the bookshelf' },
-  ],
-  cupboard: [
-    { spot: 'window', left: '11%', top: '24%', label: 'Search the window corner' },
-    { spot: 'wardrobe', left: '48%', top: '38%', label: 'Search the wardrobe' },
-    { spot: 'bed', left: '76%', top: '54%', label: 'Search the stool and blanket' },
   ],
 };
 // Small hand-drawn pixel silhouettes act as actual room objects rather than
@@ -132,17 +122,26 @@ function safeLoad(raw: string | null): Save {
   } catch { return initial; }
 }
 
+const roomSaveWrites=new Map<string,Promise<void>>();
+function updateRoomSave(key:string,update:(previous:Save)=>Save):Promise<void>{
+  const write=(roomSaveWrites.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
+    const previous=safeLoad(await AsyncStorage.getItem(key));
+    const next=update(previous);
+    if(next!==previous)await AsyncStorage.setItem(key,JSON.stringify(next));
+  });
+  roomSaveWrites.set(key,write);
+  return write.finally(()=>{if(roomSaveWrites.get(key)===write)roomSaveWrites.delete(key);});
+}
+
 /** Save the physical flight's best landing without inventing a second wallet.
  * Called only when the actual airplane has visibly finished flying in the room.
  */
 export async function recordRoomAirplaneLanding(ownerKey: string, score: number): Promise<void> {
   if (!ownerKey.trim() || !Number.isFinite(score)) throw new Error('Invalid airplane landing');
   const key = '@lifequest/room-activities/v1/' + ownerKey;
-  const raw = await AsyncStorage.getItem(key);
-  const previous = safeLoad(raw);
   const safeScore = Math.max(0, Math.min(100, Math.round(score)));
-  if (safeScore <= previous.airplaneBest) return;
-  await AsyncStorage.setItem(key, JSON.stringify({ ...previous, airplaneBest: safeScore }));
+  await updateRoomSave(key,previous=>safeScore<=previous.airplaneBest
+    ? previous : {...previous,airplaneBest:safeScore});
 }
 
 export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea, presentDuel, reduceMotion, xPresent, xPose }: {
@@ -159,6 +158,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
 }) {
   const [game, setGame] = useState<Game>(initialGame ?? 'menu');
   const [data, setData] = useState<Save>(initial);
+  const baseline=useRef<Save|null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [discovery, setDiscovery] = useState('');
@@ -173,9 +173,10 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   useEffect(() => {
     let active = true;
     setLoadedKey(null);
-    AsyncStorage.getItem(key).then(raw => {
+    (roomSaveWrites.get(key)??Promise.resolve()).catch(()=>{}).then(()=>AsyncStorage.getItem(key)).then(raw => {
       if (!active) return;
-      setData(safeLoad(raw));
+      baseline.current=safeLoad(raw);
+      setData(baseline.current);
       setLoadedKey(key);
       setError('');
     }).catch(() => {
@@ -187,8 +188,19 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     return () => { active = false; };
   }, [key]);
   useEffect(() => {
-    if (!loaded) return;
-    AsyncStorage.setItem(key, JSON.stringify(data)).catch(() => setError('Unable to save game progress.'));
+    if (!loaded || data===baseline.current) return;
+    const before=baseline.current;
+    baseline.current=data;
+    let active=true;
+    void updateRoomSave(key,previous=>{
+      const found=[...new Set([...previous.hunt.found,...data.hunt.found])];
+      const hunt={found,finished:false};
+      return {...previous,
+        puzzle:data.puzzle===before?.puzzle?previous.puzzle:data.puzzle,
+        ...((before?.rounds!==data.rounds&&data.rounds>=previous.rounds)?{rounds:data.rounds,score:data.score}:{}),
+        hunt:{...hunt,finished:huntProgress(hunt).complete}};
+    }).catch(()=>{if(active)setError('Unable to save game progress.');});
+    return ()=>{active=false;};
   }, [data, key, loaded]);
 
   function chooseHand(hand: Hand) {
@@ -207,7 +219,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     const next = inspectHuntSpot(data.hunt, spot);
     setData(p => ({ ...p, hunt: next.state }));
     setDiscovery(next.discovered.length
-      ? next.discovered.map(c => c.hint).join(' ') + (next.state.finished ? ' You found every secret.' : '')
+      ? next.state.finished ? 'Every secret found. Room Explorer is in Keepsakes.' : next.discovered.map(c => c.hint).join(' ')
       : 'You have already checked this place.');
   }
   function chooseGame(next:Game){if(next==='tea'&&onOpenTea)onOpenTea();else setGame(next);}
@@ -242,6 +254,8 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   if (game === 'puzzle' && loaded) return <RoomPuzzleCloseup box={data.puzzle} side={side}
     reduced={reduceMotion} error={error} onBack={()=>setGame('menu')} onLatch={tryPuzzle}
     onRotate={index=>setData(p=>({...p,puzzle:rotatePuzzleDial(p.puzzle,index)}))}/>;
+  if (game === 'hunt' && loaded) return <RoomHunt side={side} hunt={data.hunt} line={discovery} error={error}
+    onSearch={discover} onCross={changeSide} onClose={onClose}/>;
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} side={side} onClose={() => setGame('menu')} />;
   if (game === 'falling-stars') return <FallingStarsPanel key={ownerKey} ownerKey={ownerKey} reduceMotion={reduceMotion} onClose={() => setGame('menu')} />;
@@ -261,15 +275,6 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>
       </Pressable>)}
-    {loaded && game === 'hunt' && huntTargets[side].map(item =>
-      <Pressable key={item.spot} accessibilityRole="button" accessibilityLabel={item.label}
-        accessibilityState={{ selected: data.hunt.found.some(id => id.includes(item.spot)) }}
-        onPress={() => discover(item.spot)}
-        style={({ pressed }) => [styles.huntTarget, { left: item.left, top: item.top },
-          data.hunt.found.some(id => id.includes(item.spot)) && styles.foundTarget,
-          pressed && styles.pressed]}>
-        <PixelRoomObject game="hunt"/>
-      </Pressable>)}
     <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
       <View style={styles.header}>
         <Text accessibilityRole="header" style={styles.title}>{game === 'menu' ? 'Play in the room' : names[game]}</Text>
@@ -286,16 +291,6 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
             <Text style={[styles.helper, styles.flex]}>Touch the small objects around X’s room to play.</Text>
             {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
-          {game === 'hunt' && <>
-            <Text style={styles.score}>{progress.found} / {progress.total} secrets</Text>
-            <Text style={styles.helper}>Look for the search symbols on furniture. The other side has more hiding places.</Text>
-            {action(side === 'chair' ? 'Search cupboard side ›' : '‹ Search chair side', changeSide)}
-            <Text accessibilityLiveRegion="polite" style={styles.xLine}>{discovery ||
-              (progress.complete ? 'You found everything. X looks mildly impressed.' : 'X: “You’re overlooking something.”')}</Text>
-            {progress.found > 0 && <Text style={styles.helper}>
-              {ROOM_HUNT_CLUES.filter(clue => data.hunt.found.includes(clue.id)).map(clue => clue.id.replace(/-/g, ' ')).join(' · ')}
-            </Text>}
-          </>}
           {game === 'keepsakes' && <>
             <Text style={styles.score}>{keepsakeProgress(album).total} / 4 found</Text>
             <Text style={styles.helper}>These are memories from playing with X, not shop purchases.</Text>
@@ -319,9 +314,6 @@ const styles = StyleSheet.create({
     // A subtle shadow grounds each prop without a floating dark button card.
     shadowColor: '#150e08', shadowOpacity: .5, shadowRadius: 1, elevation: 1 },
   worldPixel: { width: 3, height: 3 },
-  huntTarget: { position: 'absolute', width: 50, height: 50,
-    backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center' },
-  foundTarget: { opacity: .42 },
   pixelRow:{flexDirection:'row'},
   dock: { position: 'absolute', bottom: 13, left: 10, right: 10, maxHeight: '45%',
     backgroundColor: '#17232df2', borderColor: '#ab8962', borderWidth: 1,
