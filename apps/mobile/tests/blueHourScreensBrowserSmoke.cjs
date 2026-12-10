@@ -14,7 +14,8 @@ fs.mkdirSync(out,{recursive:true});
    const errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    const today='2026-12-10', user={id:'00000000-0000-4000-8000-000000000001',aud:'authenticated',role:'authenticated',email:'agenda-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
-   let done=false,giftClaimed=false; let giftWrites=0; const changed=[];
+   let done=false,giftClaimed=false; let giftWrites=0,giftAttempts=0; const changed=[];
+   let failGift=w===360;
    let profile={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',
      prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
    let rejectProfileWrite=true; const writes=[];
@@ -50,9 +51,15 @@ fs.mkdirSync(out,{recursive:true});
        data={};
        if(action==='x_rewards_action'){
          const args=route.request().postDataJSON();
-         if(args.p_action==='gift'&&!giftClaimed){giftClaimed=true;giftWrites++;}
+         let outcome='view';
+         if(args.p_action==='gift'){
+           giftAttempts++;
+           if(failGift){failGift=false;return route.fulfill({json:{message:'Test gift failed'},headers,status:503});}
+           outcome=giftClaimed?'already_claimed':'gift_claimed';
+           if(!giftClaimed){giftClaimed=true;giftWrites++;}
+         }
          data={coins:giftClaimed?55:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:giftClaimed,
-           room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome:args.p_action==='gift'?'gift_claimed':'view'};
+           room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome};
        }
        if(action==='complete_occurrence'||action==='uncomplete_occurrence'){
         done=action==='complete_occurrence';changed.push(action);
@@ -186,15 +193,38 @@ fs.mkdirSync(out,{recursive:true});
    if(reduced){
      assert.equal(await page.getByTestId('lifequest-route-stage').evaluate(node=>getComputedStyle(node).transform),'none');
    }
-   await hasChrome(page.getByRole('button',{name:/Open gift/}),primary);
-   await page.getByRole('button',{name:/Open gift/}).tap();
+   const open=page.getByRole('button',{name:/Open gift/});
+   await hasChrome(open,primary);
+   await page.getByTestId('gift-wrapped-art').waitFor();
+   assert.equal(await page.getByTestId('daily-gift-trail').getByLabel(/^Gift \d: /).count(),7);
+   await page.getByLabel('Gift 2: 10 Coins, Ready',{exact:true}).waitFor();
+   const giftTap=await open.boundingBox();
+   assert(giftTap && giftTap.height>=44 && giftTap.y+giftTap.height<=h,'Claim fits on one phone viewport');
+   await page.screenshot({path:out+'/'+w+'x'+h+'-gift-ready.png'});
+   await open.tap();
+   if(w===360){
+     await page.getByText(/Rewards couldn’t load or save/).waitFor();
+     assert.equal(await open.isDisabled(),true,'Ambiguous error must be checked before retrying a claim');
+     assert.equal(await page.getByTestId('gift-open-art').count(),0,'No optimistic opening on error');
+     assert.equal(await page.getByTestId('confirmed-reward-glint').count(),0,'No celebration on error');
+     await page.getByRole('button',{name:'Try again',exact:true}).tap();
+     await page.getByText(/Rewards couldn’t load or save/).waitFor({state:'hidden'});
+     await open.tap();
+   }
    await page.getByText(/Today’s gift is collected/).waitFor();
    const glint=page.getByTestId('confirmed-reward-glint');
    await glint.waitFor();
    assert.equal(await glint.getByTestId('reward-glint-particle').count(),reduced?0:3);
    await page.screenshot({path:out+'/'+w+'x'+h+'-gift-confirmed.png'});
    assert.equal(giftWrites,1);
-   assert.equal(await page.getByRole('button',{name:/Open gift/}).count(),0);
+   assert.equal(giftAttempts,w===360?2:1);
+   assert.equal(await open.count(),0);
+   await page.getByTestId('gift-open-art').waitFor();
+   await page.getByLabel('Gift 2: 10 Coins, Collected',{exact:true}).waitFor();
+   await page.reload();
+   await page.getByTestId('gift-open-art').waitFor();
+   assert.equal(await open.count(),0,'Reload does not offer a second claim');
+   assert.equal(await page.getByTestId('confirmed-reward-glint').count(),0,'Reload does not replay celebration');
    await screen('achievements');await verify('Achievements','achievements');
    await page.getByText('First steps',{exact:true}).waitFor();
    assert.equal(await page.getByText('Today’s gift is yours.',{exact:true}).count(),0,'gift notice must not leak into Achievements');
