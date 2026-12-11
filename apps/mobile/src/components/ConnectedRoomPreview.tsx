@@ -92,6 +92,8 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
   const camera=scene==='rising'?0:(traveling||scene==='panning')&&!reduceMotion
     ?interpolate('camera',-W):-(scene==='empty'?cupboardOrigin:point.camera)*W;
 
+  // Layout changes reproject the path above using the current progress.
+  // Restarting this effect on width/height changes rewinds X and the camera.
   useEffect(()=>{
     if(!sceneReady||!active)return;
     let alive=true;
@@ -113,7 +115,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
       easing:scene==='rising'?Easing.inOut(Easing.quad):Easing.linear,useNativeDriver:true,isInteraction:false});
     move.start(({finished})=>{if(finished){steps.stop();done();}});
     return ()=>{alive=false;steps.stop();move.stop();};
-  },[scene,reduceMotion,progress,stride,sceneReady,W,H,active,traveling,start]);
+  },[scene,reduceMotion,progress,stride,sceneReady,active,traveling,start]);
 
   function back(){
     if(duel || (scene!=='beside' && scene!=='empty'))return;

@@ -70,7 +70,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     onDeleteTask={blueHourReview?id=>setRows(current=>current.filter(row=>row.task_id!==id)):noop}
     onEditTask={task=>setEditor({task})} onOpenAddTask={()=>setEditor({})}
     onPokeX={noop} onDismissBubbles={noop}/>}
-    {editor && <AddTaskModal key={editor.task?.id??'create'} visible task={editor.task} error={null} busy={false}
+    {editor && <AddTaskModal key={editor.task?.id??'create'} visible task={editor.task} timeZone="Asia/Karachi" error={null} busy={false}
       onClose={()=>setEditor(null)} onSubmit={async input=>saveRow(input)}/>}
     {move && <TaskMoveForm blueHourReview={blueHourReview} key={move.task.id} task={move.task} today={today} timezone="Asia/Karachi" busy={false}
       onClose={()=>setMove(null)}

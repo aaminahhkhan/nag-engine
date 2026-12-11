@@ -74,6 +74,8 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomFurnitureCloseupBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomKeyboardFocusBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomActivityTouchBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomIdleBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomHandDuelBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaTimeZoneBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaAppearanceBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dayCheckInBrowserSmoke.cjs
