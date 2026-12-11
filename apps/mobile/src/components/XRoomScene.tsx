@@ -1,5 +1,5 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
@@ -377,8 +377,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   };
   const decor = state?.equipped ? decorations[state.equipped as keyof typeof decorations] : undefined;
 
-  function control(label: string, onPress: () => void, disabled = false, key?: string) {
-    return <Pressable key={key} accessibilityRole="button" disabled={disabled} onPress={()=>{surprise.yieldToInteraction();onPress();}}
+  function control(label: string, onPress: () => void, disabled = false, key?: string, testID?: string) {
+    return <Pressable key={key} testID={testID} accessibilityRole="button" disabled={disabled} onPress={()=>{surprise.yieldToInteraction();onPress();}}
       style={[styles.control, disabled && styles.disabled]}><Text style={styles.controlText}>{label}</Text></Pressable>;
   }
 
@@ -454,11 +454,33 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   </View> : null;
 
   const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen;
+  const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
+  const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
+  const previousSurface = useRef({crossing, closeUp});
+  useLayoutEffect(() => {
+    const previous = previousSurface.current;
+    previousSurface.current = {crossing, closeUp};
+    if (Platform.OS !== 'web') return;
+    // Keep the chair painted while crossing art loads, but never let the
+    // retained layer receive keyboard focus through aria-hidden.
+    (chairSceneRef.current as unknown as HTMLElement | null)?.toggleAttribute('inert', crossing);
+    (chairPropsRef.current as unknown as HTMLElement | null)?.toggleAttribute('inert', hideWorldControls);
+    const chair = chairSceneRef.current as unknown as HTMLElement | null;
+    if (!chair || crossing) return;
+    const active = chair.ownerDocument.activeElement;
+    if (active && active !== chair.ownerDocument.body && !active.closest('[inert]')) return;
+    const next = previous.crossing ? '[data-testid="room-crossing-open"]'
+      : closeUp && previous.closeUp !== closeUp ? '[data-testid="room-closeup-back"]'
+      : !closeUp && previous.closeUp
+        ? (previous.closeUp === 'drawer' ? '[aria-label="Drawer"]' : '[aria-label="Keepsakes"]')
+        : null;
+    if (next) chair.querySelector<HTMLElement>(next)?.focus({preventScroll:true});
+  }, [crossing, hideWorldControls, closeUp]);
   return <View style={styles.root}>
-    <View style={StyleSheet.absoluteFill} pointerEvents={crossing?'none':'auto'}
+    <View ref={chairSceneRef} style={StyleSheet.absoluteFill} pointerEvents={crossing?'none':'auto'}
       accessibilityElementsHidden={crossing} importantForAccessibility={crossing?'no-hide-descendants':'auto'}
       aria-hidden={crossing} {...(canCross&&!crossing ? swipeAcross.panHandlers : {})}>
-    {!closeUp && <><View style={StyleSheet.absoluteFill} pointerEvents={hideWorldControls ? 'none' : 'box-none'}
+    {!closeUp && <><View ref={chairPropsRef} style={StyleSheet.absoluteFill} pointerEvents={hideWorldControls ? 'none' : 'box-none'}
       accessibilityElementsHidden={hideWorldControls} importantForAccessibility={hideWorldControls ? 'no-hide-descendants' : 'auto'}
       aria-hidden={hideWorldControls}><Image source={roomPanorama} testID="room-chair-art" resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
       <RoomAtmosphereOverlay side="chair" state={roomLiving.state} wateredToday={roomLiving.wateredToday}/>
@@ -471,7 +493,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!teaOpen && !duel && !activitiesOpen && <View style={styles.top}>
+    {!teaOpen && !duel && !activitiesOpen && !showPlane && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
@@ -606,7 +628,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           </View>
         </View>}
         <View style={styles.roomPrimaryRow}>
-          {canCross && control('Cupboard ›',goAcross)}
+          {canCross && control('Cupboard ›',goAcross,false,undefined,'room-crossing-open')}
           {control('Chat',onChat)}
           <Pressable accessibilityRole="button" accessibilityLabel={roomToolsOpen?'Hide room actions':'More room actions'}
             accessibilityState={{expanded:roomToolsOpen}}
@@ -674,7 +696,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
         onOpen={()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}/>}
       <View style={styles.zoomHeader}>
-        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);})}
+        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);},false,undefined,'room-closeup-back')}
         <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
           <Text accessibilityRole="header" style={styles.name}>{closeUp==='drawer' ? 'The drawer' : 'Keepsake shelf'}</Text>
         </View>

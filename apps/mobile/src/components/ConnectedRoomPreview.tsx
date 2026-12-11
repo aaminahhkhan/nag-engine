@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Animated, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
 import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction} from '@foundation/core';
 import CupboardDoors, {CupboardItems} from './CupboardDoors';
@@ -43,6 +43,19 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
   const markLoaded=(art:keyof typeof loaded)=>setLoaded(old=>old[art]?old:{...old,[art]:true});
   const sceneReady=size.width>0&&size.height>0&&loaded.panorama&&loaded.foreground&&loaded.standing&&
     (start!=='chair'||reduceMotion||loaded.chair);
+
+  const stageRef = useRef<ComponentRef<typeof View>>(null);
+  const arrived = sceneReady && (scene === 'beside' || scene === 'empty');
+  useLayoutEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const stage = stageRef.current as unknown as HTMLElement | null;
+    if (!stage) return;
+    stage.toggleAttribute('inert', !sceneReady);
+    if (!arrived) return;
+    const active = stage.ownerDocument.activeElement;
+    if (active && active !== stage.ownerDocument.body && !active.closest('[inert]')) return;
+    stage.querySelector<HTMLElement>('[data-testid="room-crossing-back"]')?.focus({preventScroll:true});
+  }, [arrived, sceneReady]);
 
   const exit=useRef(false);
   const stride=useRef(new Animated.Value(0)).current;
@@ -129,7 +142,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
   // the standing feet before the stride starts. Never cross-fade two bodies.
   const chairLeft=.825*W-chairW/2;
   const chairTop=.535*H-chairH/2;
-  const toggle=(label:string,fn:()=>void,disabled=false,accessibleName=label)=><Pressable
+  const toggle=(label:string,fn:()=>void,disabled=false,accessibleName=label,testID?:string)=><Pressable testID={testID}
     accessibilityRole="button" accessibilityLabel={accessibleName}
     style={styles.button} onPress={fn} disabled={disabled}>
     <Text style={styles.label}>{label}</Text>
@@ -140,7 +153,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     : scene==='empty'?'X went back to the other side. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
 
-  return <View testID="room-crossing-stage" style={[styles.root,!sceneReady&&styles.preparing]} pointerEvents={sceneReady?'auto':'none'}
+  return <View ref={stageRef} testID="room-crossing-stage" style={[styles.root,!sceneReady&&styles.preparing]} pointerEvents={sceneReady?'auto':'none'}
     accessibilityElementsHidden={!sceneReady} importantForAccessibility={sceneReady?'auto':'no-hide-descendants'}
     aria-hidden={!sceneReady} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
     <Image source={standing} style={styles.preload} accessible={false}
@@ -189,7 +202,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
       </View>
     </Animated.View>}
     {!duel&&<View style={styles.header}>
-      {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty')}
+      {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty','‹ Chair','room-crossing-back')}
       {second&&open&&!active&&toggle('Shut doors',()=>{setInspected(null);onTouchProp('wardrobe');},false,'Close cupboard doors')}
       {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),active,'More room actions')}
     </View>}

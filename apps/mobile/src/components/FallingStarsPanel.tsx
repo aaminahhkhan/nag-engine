@@ -1,3 +1,4 @@
+import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Pressable,StyleSheet,Text,View} from 'react-native';
@@ -124,6 +125,7 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
   }
   return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Catch falling stars inside X’s room"
     onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize({width,height});}}>
+    <RoomInteractionBackdrop/>
     {phase==='playing'&&slot!==null&&size.width>0&&<FallingStar key={slot} slot={slot} size={size}
       reduceMotion={reduceMotion} onCatch={catchStar}/>}
     {phase!=='playing'&&<View style={styles.header}>
