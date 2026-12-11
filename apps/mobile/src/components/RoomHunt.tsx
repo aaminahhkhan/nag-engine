@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {huntProgress,ROOM_HUNT_CLUES,type HuntSpot,type HuntState} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
@@ -29,9 +30,14 @@ export default function RoomHunt({side,hunt,line,error,onSearch,onCross,onClose}
   onCross:()=>void;onClose:()=>void;
 }){
   const progress=huntProgress(hunt);
+  const sideComplete=spots[side].every(item=>roomHuntSpotFound(hunt,item.spot));
+  const status=progress.complete
+    ? 'Every secret found. Room Explorer is in Keepsakes.'
+    : line || (sideComplete ? 'This side is clear. Keep searching on the other side.'
+      : 'Tap a LOOK marker on the furniture to inspect it.');
   return <View pointerEvents="box-none" style={s.layer} accessibilityLabel="Search for secrets in X’s room">
     <View pointerEvents="box-none" style={s.top}>
-      <Text style={s.title}>{progress.found} / {progress.total} secrets</Text>
+      <Text accessibilityRole="header" style={s.title}>ROOM SEARCH</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="✕" onPress={onClose} style={s.button}>
         <Text style={s.buttonText}>✕</Text>
       </Pressable>
@@ -48,12 +54,14 @@ export default function RoomHunt({side,hunt,line,error,onSearch,onCross,onClose}
               {backgroundColor:found?swatch[p==='x'?0:1]:'#f6d698'}]}/>)}
           </View>)}
         </View>
+        {!found&&<Text style={s.searchCue} accessible={false}>LOOK</Text>}
+        {found&&<Text style={s.foundCue} accessible={false}>✓</Text>}
       </Pressable>;
     })}
     <View pointerEvents="box-none" style={s.bottom}>
-      <Text accessibilityLiveRegion="polite" style={s.line}>{error||line||
-        (progress.complete?'Every secret found. Room Explorer is in Keepsakes.':'Touch a glimmer on the furniture to look closer.')}</Text>
-      <Pressable accessibilityRole="button" onPress={onCross} style={s.button}>
+      <Text style={s.progress}>{progress.found} / {progress.total} secrets</Text>
+      <Text accessibilityLiveRegion="polite" style={s.line}>{error || status}</Text>
+      <Pressable accessibilityRole="button" onPress={onCross} style={[s.button,sideComplete&&!progress.complete&&buttonArt.primary]}>
         <Text style={s.buttonText}>{side==='chair'?'Search cupboard side ›':'‹ Search chair side'}</Text>
       </Pressable>
     </View>
@@ -65,13 +73,18 @@ const s=StyleSheet.create({
   title:{color:'#f6ddb0',backgroundColor:'#33251ded',fontSize:14,fontWeight:'800',padding:8,borderRadius:7},
   hotspot:{position:'absolute',width:48,height:48,marginLeft:-24,marginTop:-24,alignItems:'center',justifyContent:'center'},
   art:{alignItems:'center',justifyContent:'center'},
+  searchCue:{fontSize:8,letterSpacing:.6,color:'#ffe9b6',fontWeight:'900'},
+  foundCue:{position:'absolute',right:1,top:1,fontSize:15,backgroundColor:'#202f2b',color:'#d6e9b0',borderRadius:9,paddingHorizontal:3},
+  progress:{color:'#ffd88d',fontSize:12,fontWeight:'900'},
   glow:{shadowColor:'#ffe6b1',shadowOpacity:.8,shadowRadius:6,shadowOffset:{width:0,height:0}},
   row:{flexDirection:'row'},
   pixel:{width:2.5,height:2.5},
-  bottom:{position:'absolute',bottom:55,left:12,right:12,alignItems:'center',gap:7},
-  line:{color:worldPalette.cream,backgroundColor:'#33251df5',borderRadius:7,fontSize:13,lineHeight:18,
+  bottom:{position:'absolute',bottom:13,left:12,right:12,alignItems:'center',gap:3,
+    padding:8,borderRadius:9,borderWidth:1,borderColor:'#a38262',backgroundColor:'#272538f4'},
+  line:{color:worldPalette.cream,fontSize:13,lineHeight:18,
     textAlign:'center',paddingVertical:7,paddingHorizontal:11,maxWidth:305},
-  button:{minHeight:44,minWidth:44,backgroundColor:'#403029',paddingHorizontal:11,
-    borderWidth:1,borderColor:'#ad8d64',borderRadius:7,alignItems:'center',justifyContent:'center'},
-  buttonText:{color:worldPalette.cream,fontSize:13,fontWeight:'700'},
+  button:{ ...buttonArt.tile, minHeight:44,minWidth:44,paddingHorizontal:11,
+    alignItems:'center',justifyContent:'center'
+  },
+  buttonText:{ ...buttonArt.label, fontSize:13 },
 });

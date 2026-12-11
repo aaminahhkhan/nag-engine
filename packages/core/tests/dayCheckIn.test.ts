@@ -61,4 +61,33 @@ describe('leaving-early check-in',()=>{
     expect(planDayCheckIn([task],{...base,checkedInAt:dayTime(23,40),now:dayTime(23,40)}))
       .toMatchObject({kind:'no_window'});
   });
+  it('protects timed study both during rest and at the end of a work window', () => {
+    const study = {id:'study:fictional:1',title:'Fictional exam prep',
+      starts_at:dayTime(13,20).toISOString(),ends_at:dayTime(13,50).toISOString()};
+    expect(planDayCheckIn([task], {...base, studyBlocks:[study]}))
+      .toMatchObject({kind:'proposal', endsAt:dayTime(13,20), next:study, choice:{kind:'no_fit'}});
+    const earlier = {...study,starts_at:dayTime(12,55).toISOString()};
+    expect(planDayCheckIn([task], {...base, studyBlocks:[earlier]}))
+      .toMatchObject({kind:'commitment', task:earlier});
+    expect(planDayCheckIn([task], {...base, now:dayTime(13,30),studyBlocks:[study]}))
+      .toMatchObject({kind:'commitment', task:study});
+    expect(planDayCheckIn([task], {...base, now:dayTime(13,50),studyBlocks:[study]}))
+      .toMatchObject({kind:'proposal'});
+  });
+  it('holds the window open if a timed Agenda task has no usable start', () => {
+    const missing = {...task,scheduled_at:null,schedule_time:'13:00'};
+    expect(planDayCheckIn([missing],base)).toMatchObject({kind:'unknown_time',task:missing});
+    const unknownEnd = {...fixed,scheduled_at:dayTime(12,0).toISOString(),duration_min:null};
+    expect(planDayCheckIn([task,unknownEnd],base)).toMatchObject({kind:'commitment',task:unknownEnd});
+  });
+  it('uses the account timezone for midnight, even when the device date differs', () => {
+    const late = new Date('2026-12-08T18:40:00Z');
+    const profile = {...base, checkedInAt:late, now:late, travel:0, rest:0, timeZone:'Asia/Karachi'};
+    expect(planDayCheckIn([task],profile)).toMatchObject({
+      kind:'proposal', endsAt:new Date('2026-12-08T19:00:00Z'),
+    });
+    expect(planDayCheckIn([task],{...profile,now:new Date('2026-12-08T19:00:00Z')}))
+      .toEqual({kind:'expired'});
+    expect(planDayCheckIn([task],{...profile,timeZone:'Not/A_Zone'})).toEqual({kind:'invalid'});
+  });
 });

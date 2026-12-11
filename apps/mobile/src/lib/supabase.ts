@@ -17,3 +17,6 @@ export const supabase =
         },
       })
     : null;
+if (__DEV__ && !supabase) {
+  console.warn('LifeQuest development sign-in: configure EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY in apps/mobile/.env.local.');
+}

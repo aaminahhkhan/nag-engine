@@ -447,3 +447,14 @@ After many days of teasing, X’s lines change: more tired, exhausted, angry, an
 - ...you’ve been quiet. don’t ruin it.
 - hm. better.
 - {n} days without games. noted.
+
+### Conversational variants (review build)
+
+The app selects Mild, Normal, or Strict wording for early pokes, due-task
+nudges, check-ins, overdue triage, and rare praise. Mild offers a first step;
+Normal sounds like a friend who noticed; Strict asks for a decision without
+shaming. The setting changes wording, not reminder times, rewards, or X's
+boundaries. Room pokes also distinguish reading in the chair, standing on the
+rug, and returning after X asked for space. See the runtime bank in
+`packages/core/src/content/lines.sus.json` for the exact lines. The task reminder scheduler uses the same tone bank.
+Actual Android notification delivery is a separate check.

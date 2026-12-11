@@ -3,16 +3,18 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { activeStudyBlocks, chooseFreeTimeTask, previewAgendaDay, type AgendaSuggestion, type HomeTaskItem, type ProjectCard } from '@foundation/core';
 import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
+import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export default function FreeTimeCard({ tasks, now, restPreference = 0, dayPlanner, onReviewSuggestion }: {
+export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, onReviewSuggestion }: {
+  blueHourReview?: boolean;
   tasks: HomeTaskItem[]; now: Date; restPreference?: number;
   onReviewSuggestion?: (suggestion:AgendaSuggestion)=>void;
   dayPlanner?: { timeZone: string; cards: ProjectCard[] };
 }) {
   const [dayOpen, setDayOpen] = useState(false);
   const [extraRest, setExtraRest] = useState(false);
-  const [choice, setChoice] = useState<{ until: Date; rest: boolean; skipPreference?:boolean } | null>(null);
-  const studyBlocks = dayPlanner ? activeStudyBlocks(dayPlanner.cards, now) : [];
+  const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; skipPreference?:boolean } | null>(null);
+  const studyBlocks = dayPlanner ? activeStudyBlocks(dayPlanner.cards, now, dayPlanner.timeZone) : [];
   const result = choice && choice.until.getTime() > now.getTime()
     ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:restPreference,commitments:studyBlocks})
     : null;
@@ -27,52 +29,65 @@ export default function FreeTimeCard({ tasks, now, restPreference = 0, dayPlanne
   if (result?.kind === 'missing_duration') message = 'Add an estimate to a task so X can tell whether it fits.';
   if (result?.kind === 'next_commitment') message = 'Nothing fits around your scheduled tasks. Keep the gap free.';
   if (result?.kind === 'no_fit') message = 'Nothing on today’s list fits. It’s okay to leave the time open.';
-  const pick = (minutes: number, rest = false) => setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest });
+  const pick = (minutes: number, rest = false) => setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes });
   return (
-    <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>What fits right now?</Text>
-      <Text style={styles.caption}>Ask X to find a task that fits, or use the gap to rest. Nothing on your schedule moves.</Text>
+    <View style={[styles.card, blueHourReview && review.panel]}>
+      {blueHourReview && <Text style={review.eyebrow}>A MOMENT WITH X</Text>}
+      <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>What fits right now?</Text>
+      <Text accessibilityLiveRegion="polite" style={[styles.caption, blueHourReview && review.body, !!message && styles.answer]}>
+        {message ?? 'Ask X to find a task that fits, or use the gap to rest. Nothing on your schedule moves.'}
+      </Text>
       <View style={styles.options}>
         {[15, 25, 45].map((minutes) => (
           <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Suggest work for ${minutes} minutes`}
-            onPress={() => pick(minutes)} style={styles.option}>
-            <Text style={styles.optionText}>{minutes} min</Text>
+            onPress={() => pick(minutes)} style={[styles.option, blueHourReview && review.lightButton]}>
+            <Text style={[styles.optionText, blueHourReview && review.actionText]}>{minutes} min</Text>
           </Pressable>
         ))}
-        <Pressable accessibilityRole="button" onPress={() => pick(15, true)} style={styles.option}>
-          <Text style={styles.optionText}>Rest</Text>
+        <Pressable accessibilityRole="button" onPress={() => pick(15, true)} style={[styles.option, blueHourReview && review.lightButton]}>
+          <Text style={[styles.optionText, blueHourReview && review.actionText]}>Rest</Text>
         </Pressable>
       </View>
-      {dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
-        onPress={() => { setDayOpen(!dayOpen); setExtraRest(false); }} style={styles.clear}>
-        <Text style={styles.optionText}>{dayOpen ? 'Hide day preview' : 'Plan the rest of today'}</Text>
-      </Pressable>}
-      {dayPlan && dayPlanner && <>
-        {restPreference < 25 && <Pressable accessibilityRole="button"
-          accessibilityState={{selected:extraRest}} onPress={() => setExtraRest(!extraRest)} style={styles.clear}>
-          <Text style={styles.optionText}>{extraRest ? 'Remove the extra rest from this preview' : 'Keep the next 25 min free'}</Text>
-        </Pressable>}
-        <AgendaDayPreview plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} />
-      </>}
       {!!message && (
-        <View style={styles.result} accessibilityLiveRegion="polite">
-          <Text style={styles.heading}>{message}</Text>
+        <View style={styles.result}>
           {result?.kind === 'task' && (
-            <Text style={styles.caption}>{result.task.important ? 'Marked important. ' : ''}
+            <Text style={[styles.caption, blueHourReview && review.body]}>{result.task.important ? 'Marked important. ' : ''}
               Fits with time to spare.</Text>
           )}
           {!!result?.reservedRestMinutes && <>
-            <Text style={styles.caption}>{result.reservedRestMinutes} min kept free for rest.</Text>
-            <Pressable accessibilityRole="button" style={styles.clear}
+            <Text style={[styles.caption, blueHourReview && review.body]}>{result.reservedRestMinutes} min kept free for rest.</Text>
+            <Pressable accessibilityRole="button" style={[styles.clear, blueHourReview && review.lightLink]}
               onPress={()=>setChoice(current=>current?{...current,skipPreference:true}:null)}>
-              <Text style={styles.optionText}>Skip rest this time</Text>
+              <Text style={[styles.optionText, blueHourReview && review.actionText]}>Skip rest this time</Text>
             </Pressable>
           </>}
-          <Pressable accessibilityRole="button" onPress={() => setChoice(null)} style={styles.clear}>
-            <Text style={styles.optionText}>Clear suggestion</Text>
+          {(result?.kind==='no_fit' || result?.kind==='next_commitment' || result?.kind==='missing_duration') &&
+            <View style={styles.options}>
+              <Pressable accessibilityRole="button" onPress={()=>pick(choice?.minutes??15,true)}
+                style={[styles.option,blueHourReview&&review.lightButton]}>
+                <Text style={[styles.optionText,blueHourReview&&review.actionText]}>Keep this time free</Text>
+              </Pressable>
+              {result.kind==='no_fit' && !!choice && choice.minutes<45 && <Pressable accessibilityRole="button"
+                onPress={()=>pick(choice.minutes<25?25:45)} style={[styles.option,blueHourReview&&review.lightButton]}>
+                <Text style={[styles.optionText,blueHourReview&&review.actionText]}>Try a longer window</Text>
+              </Pressable>}
+            </View>}
+          <Pressable accessibilityRole="button" onPress={() => setChoice(null)} style={[styles.clear, blueHourReview && review.lightLink]}>
+            <Text style={[styles.optionText, blueHourReview && review.actionText]}>Clear suggestion</Text>
           </Pressable>
         </View>
       )}
+      {dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
+        onPress={() => { setDayOpen(!dayOpen); setExtraRest(false); }} style={[styles.clear, blueHourReview && review.lightLink]}>
+        <Text style={[styles.optionText, blueHourReview && review.actionText]}>{dayOpen ? 'Hide day preview' : 'Plan the rest of today'}</Text>
+      </Pressable>}
+      {dayPlan && dayPlanner && <>
+        {restPreference < 25 && <Pressable accessibilityRole="button"
+          accessibilityState={{selected:extraRest}} onPress={() => setExtraRest(!extraRest)} style={[styles.clear, blueHourReview && review.lightLink]}>
+          <Text style={[styles.optionText, blueHourReview && review.actionText]}>{extraRest ? 'Remove the extra rest from this preview' : 'Keep the next 25 min free'}</Text>
+        </Pressable>}
+        <AgendaDayPreview blueHourReview={blueHourReview} plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} />
+      </>}
     </View>
   );
 }
@@ -87,6 +102,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.semibold,
   },
   caption: { color: theme.colors.textSecondary, fontSize: theme.typography.size.sm },
+  answer: { fontWeight: theme.typography.weight.semibold },
   options: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
   option: {
     borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.sm,

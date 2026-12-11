@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef, useState } from 'react';
 import type { PaperStarScene } from '@foundation/core';
@@ -80,8 +81,8 @@ const styles = StyleSheet.create({
   speech:{position:'absolute',top:'34%',right:'12%',maxWidth:'66%',backgroundColor:'#ecd8b3',color:'#322720',
     padding:8,borderRadius:8,borderColor:'#6c513d',borderWidth:2,fontSize:14},
   actions:{position:'absolute',bottom:'10%',alignSelf:'center',flexDirection:'row',flexWrap:'wrap',justifyContent:'center',gap:8},
-  button:{minHeight:44,justifyContent:'center',paddingHorizontal:10,borderRadius:8,
-    backgroundColor:'#28211de8',borderColor:'#927b5a',borderWidth:1},
+  button:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:10,
+  },
   saveError:{color:'#f0e0ba',backgroundColor:'#382d28',padding:5},
-  label:{color:'#f0e0ba',fontSize:14,fontWeight:'700'},
+  label:{ ...buttonArt.label, fontSize:14 },
 });

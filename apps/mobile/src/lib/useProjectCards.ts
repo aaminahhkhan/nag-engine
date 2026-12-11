@@ -1,8 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { restoreFileEvidence, validProjectDate, validReminderTime, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, restoreFileEvidence, validProjectDate, validReminderTime, updateStudySession, type ProjectCard, type RevisionQuestion, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
-export function useProjectCards(userId: string) {
+function restoreRevisionQuestions(input: unknown): RevisionQuestion[] | undefined {
+  if (!Array.isArray(input)) return undefined;
+  const seen = new Set<string>();
+  return input.filter((item): item is RevisionQuestion => {
+    if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id)
+      || typeof item.prompt !== 'string' || !item.prompt.trim() || item.prompt.length > 200
+      || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 600) return false;
+    seen.add(item.id);
+    return true;
+  });
+}
+
+export function useProjectCards(userId: string, timeZone: string) {
   const key = `@lifequest/project-cards/v1/${userId}`;
   const [cards, setCards] = useState<ProjectCard[]>([]);
   const [ready, setReady] = useState(false);
@@ -28,7 +40,12 @@ export function useProjectCards(userId: string) {
               (item.reminderTime != null && (typeof item.reminderTime !== 'string' || !validReminderTime(item.reminderTime)))))))) {
         throw new Error('Invalid saved cards');
       }
-      const cards = (parsed as ProjectCard[]).map(card=>({...card,fileEvidence:restoreFileEvidence(card.fileEvidence)}));
+      const cards = (parsed as ProjectCard[]).map(card=>({
+        ...card,
+        fileEvidence: restoreFileEvidence(card.fileEvidence),
+        revisionQuestions: restoreRevisionQuestions(card.revisionQuestions),
+        focusSession: isFocusSession(card.focusSession) ? card.focusSession : undefined,
+      }));
       latest.current = cards;
       setCards(cards);
       setReady(true);
@@ -60,6 +77,6 @@ export function useProjectCards(userId: string) {
   }, [key, ready]);
   const retryLoad = useCallback(() => setRetry(value => value + 1), []);
   const changeStudy = useCallback((ref: StudySessionRef, change: StudySessionChange, today: string) =>
-    write(before => updateStudySession(before, ref, change, today)), [write]);
-  return { cards, ready, saving, error, write, retryLoad, changeStudy };
+    write(before => updateStudySession(before, ref, change, today, timeZone)), [write, timeZone]);
+  return { cards, ready, timeZone, saving, error, write, retryLoad, changeStudy };
 }

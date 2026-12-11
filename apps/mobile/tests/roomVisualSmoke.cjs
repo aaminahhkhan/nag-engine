@@ -7,6 +7,32 @@ const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8765/';
 const output=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-room-shots';
 fs.mkdirSync(output,{recursive:true});
 
+async function sampleCrossing(page){
+  return page.evaluate(()=>new Promise(resolve=>{
+      const samples=[]; const until=performance.now()+2600;
+      const capture=()=>{
+        const world=document.querySelector('[data-testid="room-crossing-world"]');
+        const actor=document.querySelector('[data-testid="room-crossing-x"]');
+        if(world&&actor){
+          const room=world.parentElement.getBoundingClientRect();
+          const view=world.getBoundingClientRect();
+          const figure=actor.getBoundingClientRect();
+          samples.push({pan:(room.x-view.x)/room.width,x:(figure.x+figure.width/2-view.x)/room.width,
+            feet:(figure.bottom-view.top)/view.height});
+        }
+        if(performance.now()<until)requestAnimationFrame(capture);
+        else resolve(samples);
+      };
+      capture();
+    }));
+}
+
+function assertTableClearance(samples,prefix){
+  const behind=samples.filter(f=>f.x>=.90&&f.x<=1.055);
+  assert(behind.length>=4,prefix+' sampled feet behind the tabletop');
+  assert(behind.every(f=>f.feet<.706),prefix+' feet stay on the far floor behind the table');
+}
+
 async function checkRoom(browser,width,height){
   const context=await browser.newContext({viewport:{width,height},
     deviceScaleFactor:1,hasTouch:true,isMobile:true});
@@ -33,8 +59,9 @@ async function checkRoom(browser,width,height){
     // Props must be drawn inside the world, not emoji labels in floating cards.
     assert.ok(await page.locator('[data-testid="room-activity-pixel-prop"]').count() >= 5,
       'Expected pixel art game props in the actual room');
-    assert.equal((await page.getByRole('button',{name:'Challenge X by his chair'}).innerText()).trim(), '',
-      'The physical X room game hotspot must not be a text or emoji menu item');
+    for(const [action,caption] of [['Challenge X by his chair','Challenge X'],['Draw on the rainy window','Trace the window'],['Inspect the secret box on the shelf','Puzzle box']]){
+      await page.getByRole('button',{name:action}).getByText(caption,{exact:true}).waitFor({state:'visible'});
+    }
     await page.screenshot({path:path.join(output,prefix+'-games-in-room.png')});
     await page.getByRole('button',{name:'Challenge X by his chair'}).click();
     await page.getByRole('button',{name:'Choose rock'}).click();
@@ -62,6 +89,7 @@ async function checkRoom(browser,width,height){
     for(let n=0;n<3;n++) await page.getByTestId('puzzle-dial-3-'+n).click();
     await latch.click();
     await page.getByTestId('puzzle-lid-open').waitFor({state:'visible'});
+    await page.getByTestId('puzzle-closeup-support-shelf').waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-puzzle-open.png')});
     await page.getByRole('button',{name:'‹ Back to room objects'}).click();
     await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
@@ -71,9 +99,28 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Draw on the rainy window'}).click();
     const glass=page.getByTestId('room-rain-window-glass');
     await glass.waitFor({state:'visible'});
+    await page.getByText('Trace the mist on the glass.',{exact:true}).waitFor({state:'visible'});
+    await glass.focus();
+    await page.getByTestId('rain-keyboard-cursor').waitFor({state:'visible'});
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getByTestId('rain-saved-marks').locator('div').count(),0);
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Space');
+    await page.getByText('1 stroke kept',{exact:true}).waitFor({state:'visible'});
+    assert(await page.getByTestId('rain-saved-marks').locator('div').count()>0,prefix+' keyboard trace on glass');
+    await page.getByRole('button',{name:'Undo',exact:true}).click();
+    await page.getByText('Trace the mist on the glass.',{exact:true}).waitFor({state:'visible'});
+    await page.getByTestId('rain-keyboard-cursor').waitFor({state:'hidden'});
     const naturalWindowBounds=await glass.boundingBox();
     await page.screenshot({path:path.join(output,prefix+'-rain-on-window.png')});
     await page.getByRole('button',{name:'Zoom window'}).click();
+    await page.getByTestId('rain-illustrated-frame').waitFor({state:'visible'});
+    assert.equal(await page.getByRole('button',{name:'‹ Back',exact:true}).count(),0,prefix+' only one exit from the close-up');
+    assert.equal(await page.getByRole('button',{name:'‹ Home',exact:true}).count(),0,prefix+' room nav stays out of the drawing');
     const windowBounds=await glass.boundingBox();
     assert(windowBounds && naturalWindowBounds && windowBounds.width > naturalWindowBounds.width * 2.5,prefix+' zooms real window glass');
     await page.mouse.move(windowBounds.x+windowBounds.width*.22,windowBounds.y+windowBounds.height*.18);
@@ -103,6 +150,7 @@ async function checkRoom(browser,width,height){
     assert.equal(await table.count(),0,prefix+' table stays hidden while X first reaches');
     await page.screenshot({path:path.join(output,prefix+'-tea-desk-gap.png')});
     await page.getByRole('button',{name:'Take your cup'}).waitFor({state:'visible'});
+    await table.getByTestId('tea-serving-cue').waitFor({state:'visible'});
     const teaBounds = await table.boundingBox();
     assert(teaBounds && teaBounds.x >= width * .4 && teaBounds.x <= width * .54,
       prefix+' tea table must be on the rug, not under the desk');
@@ -157,9 +205,18 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Search cupboard side ›'}).click();
     await page.getByRole('button',{name:'Search the wardrobe'})
       .waitFor({state:'visible',timeout:16000});
+    assert.equal(await page.getByTestId('cupboard-room-speech').count(),0,
+      'Ambient arrival speech must leave room for the hunt status');
     await secrets(3).waitFor({state:'visible'});
-    await page.getByRole('button',{name:'Search the wardrobe'}).click();
-    await page.getByRole('button',{name:'Search the stool and blanket'}).click();
+    // Two clicks in one browser event turn must both count.
+    await page.getByRole('button',{name:'Search the wardrobe'}).evaluate(wardrobe=>{
+      const stool=document.querySelector('[data-testid="hunt-bed-hidden"]');
+      if (!(wardrobe instanceof HTMLElement) || !(stool instanceof HTMLElement)) {
+        throw new Error('Expected both cupboard-side hunt targets');
+      }
+      wardrobe.click();
+      stool.click();
+    });
     await secrets(5).waitFor({state:'visible'});
     await page.getByText(/Room Explorer is in Keepsakes/).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-hunt-cupboard.png')});
@@ -167,6 +224,8 @@ async function checkRoom(browser,width,height){
     await page.getByTestId('hunt-desk-found')
       .waitFor({state:'visible',timeout:16000});
     await secrets(5).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Search the desk'}).click();
+    await page.getByText(/Room Explorer is in Keepsakes/).waitFor({state:'visible'});
     await page.getByRole('button',{name:'✕',exact:true}).click();
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Play with X',exact:true}).click();
@@ -181,9 +240,14 @@ async function checkRoom(browser,width,height){
 
     // The airplane must visibly travel in the original room.
     await page.getByRole('button',{name:"Fold paper airplane on X's desk"}).click();
+    await page.getByRole('button',{name:'Fold the paper'}).waitFor({state:'visible'});
+    assert.equal(await page.getByRole('button',{name:'Tap X in the room'}).count(),0,
+      prefix+' folding has one scene actor, not the regular room X as well');
+    assert.equal(await page.getByRole('img',{name:'X is sitting in the corner facing the wall'}).count(),0);
     await page.getByRole('button',{name:'Fold the paper'}).click();
     await page.getByTestId('x-walks-to-paper').waitFor({state:'visible'});
     await page.getByRole('button',{name:/Tap to throw/}).waitFor({state:'visible'});
+    await page.getByTestId('plane-hand-cue').waitFor({state:'visible'});
     const [actor, held]=await Promise.all([
       page.getByTestId('x-holds-plane').boundingBox(),
       page.getByRole('button',{name:'Throw folded airplane into room'}).boundingBox(),
@@ -201,7 +265,27 @@ async function checkRoom(browser,width,height){
     await page.screenshot({path:path.join(output,prefix+'-airborne.png')});
     await page.getByRole('button',{name:'Pick up airplane from the floor'})
       .waitFor({state:'visible',timeout:8000});
+    await page.getByTestId('plane-landing-highlight').waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-landed.png')});
+    const onFloor=page.getByRole('button',{name:'Pick up airplane from the floor'});
+    const floorBefore=await onFloor.boundingBox();
+    assert.ok(floorBefore);
+    await onFloor.click();
+    const walkingToPlane=page.getByTestId('x-walks-to-landed-plane');
+    await walkingToPlane.waitFor({state:'visible'});
+    const initialWalk=await walkingToPlane.boundingBox();
+    assert.ok(initialWalk);
+    // Wait for an actual step rather than capturing the first render.
+    await page.waitForFunction(start=>document.querySelector('[data-testid="x-walks-to-landed-plane"]')
+      ?.getBoundingClientRect().left>start+9,initialWalk.x);
+    const floorDuring=await page.getByTestId('plane-waits-on-floor').boundingBox();
+    assert.deepEqual(floorDuring,floorBefore,'The floor plane must not slide with X');
+    assert.equal(await page.getByRole('button',{name:/Tap to throw/}).count(),0);
+    await page.screenshot({path:path.join(output,prefix+'-plane-retrieval.png')});
+    await page.getByTestId('x-carries-plane-back').waitFor({state:'visible'});
+    await page.getByTestId('plane-waits-on-floor').waitFor({state:'hidden'});
+    await page.screenshot({path:path.join(output,prefix+'-plane-carried.png')});
+    await page.getByRole('button',{name:/Tap to throw/}).waitFor({state:'visible'});
     await page.getByRole('button',{name:'‹ Back'}).click();
     // The physical throw itself, not an old menu simulation, grants the
     // local Paper Pilot keepsake. Never grant account Coins or XP here.
@@ -216,31 +300,46 @@ async function checkRoom(browser,width,height){
     // their compact sheet, not navigate to a second imitation diorama.
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Furniture',exact:true}).click();
-    await page.getByRole('button',{name:/^Candle, (Lit|Unlit)$/}).click();
+    const furnitureSheet=page.getByLabel('Room object actions');
+    await furnitureSheet.getByRole('button',{name:/^Candle, (Lit|Unlit)$/}).click();
     await page.getByRole('button',{name:'Back to room'}).waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'Wall lamp, Lit',exact:true}).click();
+    await page.getByTestId('room-wall-lamp-unlit').waitFor();
     await page.screenshot({path:path.join(output,prefix+'-furniture-in-real-room.png')});
 
     // Sample actual intermediate frames, not just each room endpoint.
-    const outwardFrames=page.evaluate(()=>new Promise(resolve=>{
-      const samples=[]; const until=performance.now()+2600;
-      const capture=()=>{
-        const world=document.querySelector('[data-testid="room-crossing-world"]');
-        const actor=document.querySelector('[data-testid="room-crossing-x"]');
-        if(world&&actor){
-          const room=world.parentElement.getBoundingClientRect();
-          const view=world.getBoundingClientRect();
-          const figure=actor.getBoundingClientRect();
-          samples.push({pan:(room.x-view.x)/room.width,x:(figure.x+figure.width/2-view.x)/room.width});
-        }
-        if(performance.now()<until)requestAnimationFrame(capture);
-        else resolve(samples);
-      };
-      capture();
-    }));
+    const outwardFrames=sampleCrossing(page);
     await page.getByRole('button',{name:'Cupboard ›'}).click();
+    await page.waitForFunction(()=>{
+      const world=document.querySelector('[data-testid="room-crossing-world"]');
+      const actor=document.querySelector('[data-testid="room-crossing-x"]');
+      const room=world?.parentElement?.getBoundingClientRect();
+      return room&&actor&&(room.x-world.getBoundingClientRect().x)/room.width>.29;
+    },{},{timeout:4000});
+    assert.equal(await page.getByTestId('room-crossing-x').count(),1);
+    const crossing=page.getByTestId('room-crossing-world');
+    const dusk=crossing.getByTestId('room-world-dusk');
+    const foregroundDusk=crossing.getByTestId('room-crossing-foreground-dusk');
+    const [worldBounds,duskBounds]=await Promise.all([crossing.boundingBox(),dusk.boundingBox()]);
+    assert(worldBounds&&duskBounds&&Math.abs(worldBounds.width-duskBounds.width)<1,
+      prefix+' one shade covers the full panorama, never only the first viewport');
+    assert.equal(await dusk.evaluate(el=>Number(getComputedStyle(el).opacity)),.23,prefix+' both lights off while crossing');
+    assert.equal(await foregroundDusk.evaluate(el=>getComputedStyle(el).opacity),
+      await dusk.evaluate(el=>getComputedStyle(el).opacity),prefix+' foreground shade matches the room');
+
+    assert.equal(await crossing.getByTestId('room-jar-art').count(),1,prefix+' jar stays on its shelf');
+    assert.equal(await crossing.getByTestId('room-side-table-kettle-art').count(),1,prefix+' kettle stays on its table');
+    const tabletopLayer=crossing.getByTestId('room-crossing-tabletop-props');
+    const foregroundLayer=crossing.getByTestId('room-crossing-foreground');
+    assert(Number(await tabletopLayer.evaluate(el=>getComputedStyle(el).zIndex))>
+      Number(await foregroundLayer.evaluate(el=>getComputedStyle(el).zIndex)),prefix+' kettle appears above its tabletop');
+    assert.equal(await page.getByRole('button',{name:'Kettle on the side table'}).count(),0,
+      prefix+' kettle cannot open tea while walking');
+    await page.screenshot({path:path.join(output,prefix+'-room-mid-crossing.png')});
     const samples=await outwardFrames;
     assert(samples.length>=15,prefix+' recorded intermediate frames');
     assert(samples.some(f=>f.pan>.22&&f.pan<.65&&f.x>.87&&f.x<1.39),prefix+' X and camera cross together');
+    assertTableClearance(samples,prefix+' chair to cupboard');
     assert(samples.every((f,i)=>!i||f.pan>=samples[i-1].pan-.01),prefix+' camera never jumps back mid-crossing');
     assert(samples.at(-1).pan>.86&&samples.at(-1).pan<.90,prefix+' shared art overlap is not shown twice');
     const layer=await page.getByTestId('room-crossing-foreground').evaluate(el=>Number(getComputedStyle(el).zIndex));
@@ -255,7 +354,9 @@ async function checkRoom(browser,width,height){
     await page.getByText(/Free starter outfit. It’s the coat X already wears/).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-cupboard-open.png')});
     await page.getByRole('button',{name:'More room actions'}).click();
+    const returnFrames=sampleCrossing(page);
     await page.getByRole('button',{name:'Let X go back'}).click();
+    assertTableClearance(await returnFrames,prefix+' cupboard to chair');
     await page.getByRole('img',{name:'X went back to the other side. You can still look inside.'}).waitFor({state:'hidden'});
     await page.getByRole('button',{name:'Inspect spare blanket'}).click();
     await page.getByText('Spare blanket. Kept for cold evenings.',{exact:true}).waitFor({state:'visible'});
@@ -279,6 +380,8 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Back to room',exact:true}).click();
 
     await page.getByRole('button',{name:'Desk',exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Replay mat nap'}).count(),0);
+    await page.getByRole('button',{name:'More moments'}).click();
     await page.getByRole('button',{name:'Replay mat nap'}).click();
     if(width===430){
       await page.getByRole('button',{name:/Wake X gently/}).click();
@@ -288,7 +391,8 @@ async function checkRoom(browser,width,height){
       await page.getByRole('button',{name:'Let him sleep'}).click();
       await page.getByText('Letting him sleep',{exact:true}).waitFor({state:'visible'});
       await page.screenshot({path:path.join(output,prefix+'-quiet-nap.png')});
-      await page.getByText('You let me sleep. Thanks.',{exact:true}).waitFor({state:'visible'});
+      await page.getByText('You were here the whole time? …Did I snore?',{exact:true})
+        .waitFor({state:'visible'});
     }
     const awake = await page.getByRole('img',{name:'X is awake and standing on the rug'}).boundingBox();
     await page.getByRole('button',{name:'Back to room',exact:true}).click();
@@ -330,8 +434,20 @@ async function checkRoom(browser,width,height){
     await page.getByRole('img',{name:'X is sitting in the corner facing the wall'})
       .waitFor({state:'visible'});
     assert.equal(await poke.count(),0,prefix+' room cooldown must disable pokes');
+    assert.equal(await page.getByRole('button',{name:"Fold paper airplane on X's desk"}).count(),0,
+      prefix+' airplane cannot be started while X is in the corner');
+    assert.equal(await page.getByRole('button',{name:'Fold the paper'}).count(),0,
+      prefix+' a corner X and a folding X cannot appear together');
     await page.screenshot({path:path.join(output,prefix+'-room-cooldown.png')});
 
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByTestId('lifequest-room-offline-preview').waitFor({timeout:12000});
+    await page.getByRole('button',{name:'More room actions'}).click();
+    await page.getByRole('button',{name:'Play with X',exact:true}).click();
+    await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();
+    const roomExplorer=page.getByText('Room explorer',{exact:true});
+    await roomExplorer.waitFor();
+    assert.equal(await roomExplorer.count(),1,'Room Explorer survives reload exactly once');
     assert.deepEqual(errors,[],prefix+' browser console errors');
     process.stdout.write('PASS: '+prefix+' chair → physical airplane flight → cupboard → exit and quiet re-entry\n');
   }catch(error){
@@ -343,6 +459,127 @@ async function checkRoom(browser,width,height){
     throw error;
   }finally{await context.close();}
 }
+async function checkNoteThenAirplane(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
+  const page=await context.newPage();
+  const prefix=width+'x'+height;
+  try{
+    await page.clock.install();
+    await page.goto(url);
+    const corner=page.getByRole('img',{name:'X is sitting in the corner facing the wall'});
+    const paper=page.getByRole('button',{name:"Fold paper airplane on X's desk"});
+    const fold=page.getByRole('button',{name:'Fold the paper'});
+    const note=page.getByRole('button',{name:'Pick up the folded note'});
+    const kettle=page.getByRole('button',{name:'Kettle on the side table'});
+    await note.waitFor({state:'visible'});
+    const noteBounds=await note.boundingBox(), kettleBounds=await kettle.boundingBox();
+    assert(noteBounds&&kettleBounds&&noteBounds.y+noteBounds.height<=kettleBounds.y,
+      prefix+' kettle cannot cover the note');
+    await page.screenshot({path:path.join(output,prefix+'-kettle-on-side-table.png')});
+    await note.tap();
+    await page.getByRole('button',{name:'Read note',exact:true}).tap();
+    await page.getByRole('button',{name:'Give it back',exact:true}).tap();
+    await corner.waitFor({state:'visible'});
+    assert.equal(await paper.count(),0,prefix+' reading the note blocks folding during the cooldown');
+    assert.equal(await fold.count(),0,prefix+' no extra seated X while the corner pose is showing');
+    await page.screenshot({path:path.join(output,prefix+'-note-corner-no-duplicate.png')});
+    await page.clock.fastForward(21000);
+    await corner.waitFor({state:'detached'});
+    await paper.tap();
+    await fold.waitFor({state:'visible'});
+    assert.equal(await corner.count(),0);
+    assert.equal(await page.getByRole('button',{name:'Tap X in the room'}).count(),0);
+    console.log(prefix+' reading the note → corner cooldown → airplane resumes with one X');
+  }finally{await context.close();}
+}
+
+async function checkLights(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
+  const page=await context.newPage();
+  const prefix=width+'x'+height;
+  const lampLit=page.getByRole('button',{name:'Wall lamp, Lit',exact:true});
+  const lampOff=page.getByRole('button',{name:'Wall lamp, Unlit',exact:true});
+  const candleLit=page.getByRole('button',{name:'Candle, Lit',exact:true});
+  const candleOff=page.getByRole('button',{name:'Candle, Unlit',exact:true});
+  try{
+    await page.goto(url);
+    await lampLit.tap();
+    await page.getByTestId('room-wall-lamp-unlit').waitFor();
+    await page.getByTestId('room-candle-lit').waitFor();
+    await candleLit.tap();
+    await page.getByTestId('room-candle-unlit').waitFor();
+    await page.getByTestId('room-wall-lamp-unlit').waitFor();
+    await page.screenshot({path:path.join(output,prefix+'-both-lights-off.png')});
+    await lampOff.tap();
+    await page.getByTestId('room-wall-lamp-lit').waitFor();
+    await page.getByTestId('room-candle-unlit').waitFor();
+    await page.reload();
+    await lampLit.waitFor();
+    await candleOff.waitFor();
+    await page.getByTestId('room-wall-lamp-lit').waitFor();
+    await page.getByTestId('room-candle-unlit').waitFor();
+    await candleOff.tap();
+    await page.getByTestId('room-candle-lit').waitFor();
+    console.log(prefix+' candle and wall lamp independently toggle and survive reload');
+  }finally{await context.close();}
+}
+
+async function checkPlant(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,
+    reducedMotion:width===430?'reduce':'no-preference',timezoneId:'Asia/Karachi'});
+  const page=await context.newPage();
+  const prefix=width+'x'+height;
+  const wet=page.getByTestId('window-plant-wet-soil');
+  const drops=page.getByTestId('window-plant-water-drops');
+  const dryPlant=page.getByRole('button',{name:'Window plant, Needs water'});
+  const wetPlant=page.getByRole('button',{name:'Window plant, Watered today'});
+  const start=new Date('2026-12-10T12:00:00+05:00');
+  try{
+    await page.clock.install({time:start});
+    await page.goto(url);
+    await dryPlant.waitFor({state:'visible'});
+    assert.equal(await wet.count(),0);
+    if(width!==430) await page.evaluate(()=>{
+      window.sawMovingWater=false;
+      function detectPour(){
+        const drops=document.querySelector('[data-testid="window-plant-water-drops"]');
+        if(drops&&Array.from(drops.children).some(node=>{
+          const style=getComputedStyle(node);
+          return Number(style.opacity)>.35 && style.transform!=='none' &&
+            style.transform!=='matrix(1, 0, 0, 1, 0, -22)';
+        }))window.sawMovingWater=true;
+        else requestAnimationFrame(detectPour);
+      }
+      requestAnimationFrame(detectPour);
+    });
+    await dryPlant.tap();
+    await wetPlant.waitFor({state:'visible'});
+    await wet.waitFor({state:'visible'});
+    if(width===430) assert.equal(await drops.count(),0,prefix+' reduced motion keeps just the soil');
+    else {
+      await drops.waitFor({state:'visible'});
+      const pot=await wet.boundingBox(),water=await drops.boundingBox();
+      assert(pot&&water&&Math.abs(pot.y-water.y)<1&&Math.abs(pot.x-water.x)<1,
+        prefix+' water ends in the actual pot');
+      await page.waitForFunction(()=>window.sawMovingWater,{},{timeout:2000});
+      await drops.waitFor({state:'hidden'});
+    }
+    await page.screenshot({path:path.join(output,prefix+'-plant-watered.png')});
+    await wetPlant.tap();
+    await page.getByText(/had enough water today/).waitFor({state:'visible'});
+    assert.equal(await drops.count(),0,prefix+' repeat watering does not replay drops');
+    await page.reload();
+    await wetPlant.waitFor({state:'visible'});
+    await wet.waitFor({state:'visible'});
+    assert.equal(await drops.count(),0,prefix+' saved state does not replay drops');
+    await page.clock.setSystemTime(new Date('2026-12-11T12:00:00+05:00'));
+    await page.reload();
+    await dryPlant.waitFor({state:'visible'});
+    assert.equal(await wet.count(),0,prefix+' next local day the plant can be watered again');
+    console.log(prefix+' Window Plant: first pour, same-day repeat, persisted look and next-day reset passed');
+  }finally{await context.close();}
+}
+
 async function checkAgenda(browser,width,height){
   const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:true,
     hasTouch:true,locale:'en-GB',timezoneId:'Asia/Karachi'});
@@ -389,13 +626,102 @@ async function checkAgenda(browser,width,height){
     process.stdout.write('PASS: '+width+'x'+height+' Agenda keeps rest, study, and commitments intact\n');
   }finally{await context.close();}
 }
+async function checkRevision(browser, width, height) {
+  const context = await browser.newContext({
+    viewport: { width, height }, deviceScaleFactor: 1, hasTouch: true, isMobile: true,
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  try {
+    await page.clock.install({ time: new Date('2026-12-10T09:00:00Z') });
+    const preview = new URL(url);
+    preview.searchParams.set('fixture', 'cards');
+    await page.goto(preview.href, { waitUntil: 'domcontentloaded' });
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('New card').click();
+    await page.getByRole('textbox', { name: 'Card name', exact: true }).fill('Cell biology exam');
+    await button('Save card').click();
+    await page.getByRole('heading', { name: 'Cell biology exam', exact: true }).waitFor();
+    await button('Open revision practice').click();
+    async function saveQuestion(question, answer) {
+      await page.getByRole('textbox', { name: 'Revision question', exact: true }).fill(question);
+      await page.getByRole('textbox', { name: 'Revision answer', exact: true }).fill(answer);
+      await button('Save question').click();
+      await button('Edit question: ' + question).waitFor();
+    }
+    const first = 'What is the main role of mitochondria?';
+    const second = 'What structure controls entry into a cell?';
+    await button('Add question').click();
+    await saveQuestion(first, 'Produce ATP.');
+    await button('Add question').click();
+    await saveQuestion(second, 'The cell membrane.');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open revision practice').click();
+    await button('Start revision').click();
+    await page.getByRole('heading', { name: first, exact: true }).waitFor();
+    assert.equal(await page.getByText('Produce ATP.', { exact: true }).count(), 0);
+    await button('Reveal answer').click();
+    await page.getByText('Produce ATP.', { exact: true }).waitFor();
+    await button('I remembered').click();
+    await page.getByRole('heading', { name: second, exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await button('Practise again').click();
+    await page.getByRole('heading', { name: '1 of 2 recalled', exact: true }).waitFor();
+    await button('Log revision result').click();
+    await button('Revision result saved').waitFor();
+    await page.screenshot({ path: path.join(output, width + 'x' + height + '-revision-result.png') });
+    await button('Retry missed questions').click();
+    await page.getByRole('heading', { name: second, exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await button('I remembered').click();
+    await page.getByRole('heading', { name: '1 of 1 recalled', exact: true }).waitFor();
+    await button('Back to questions').click();
+    await button('Edit question: ' + first).click();
+    await saveQuestion(first, 'Generate cellular ATP.');
+    await button('Remove question: ' + second).click();
+    await button('Confirm remove question').click();
+    await button('Edit question: ' + second).waitFor({ state: 'detached' });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open revision practice').click();
+    await button('Start revision').click();
+    await page.getByText('Question 1 of 1', { exact: true }).waitFor();
+    await button('Reveal answer').click();
+    await page.getByText('Generate cellular ATP.', { exact: true }).waitFor();
+    await page.getByText('Revision practice: 1 of 2 recalled.', { exact: true }).waitFor();
+    await button('Focus for 15 min').click();
+    await button('Pause focus').waitFor();
+    await page.clock.fastForward(5 * 60_000);
+    await button('Pause focus').click();
+    await button('Resume focus').waitFor();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Resume focus').waitFor();
+    await button('Resume focus').click();
+    await button('Pause focus').waitFor();
+    await page.clock.fastForward(10 * 60_000);
+    await button('Log focus session').click();
+    await page.getByText('Focus session: 15 min.', { exact: true }).waitFor();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Focus for 15 min').waitFor();
+    assert.equal(await page.getByText('Focus session: 15 min.', { exact: true }).count(), 1);
+    assert.deepEqual(errors, []);
+    console.log('PASS: ' + width + 'x' + height + ' revision and focus session authoring, pause, retry and reload');
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   // Use the Chromium bundle installed by Playwright CI, not a system Chrome channel.
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true, channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
   try{
     for(const [width,height] of [[360,780],[390,844],[430,900]]) {
       await checkAgenda(browser,width,height);
+      await checkRevision(browser, width, height);
       await checkRoom(browser,width,height);
+      await checkPlant(browser,width,height);
+      await checkNoteThenAirplane(browser,width,height);
+      await checkLights(browser,width,height);
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

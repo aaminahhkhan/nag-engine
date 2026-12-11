@@ -32,6 +32,13 @@ describe('physical paper airplane crossing the room',()=>{
       expect(state.y).toBeLessThanOrEqual(1);
     }
   });
+  it('leaves enough floor clearance from the front table at all throw powers',()=>{
+    for(const power of [.4,.8,1]) for(const wind of [-1,0,1]){
+      const end=roomAirplanePose({...launch,power,wind,elapsedMs:ROOM_AIRPLANE_DURATION_MS});
+      expect(end.x).toBeGreaterThan(.65);
+      expect(end.x).toBeLessThan(.84);
+    }
+  });
   it('scores the real visible landing position, not a separate card simulation',()=>{
     const first=roomAirplaneLandingScore({power:.8,angleDeg:40,wind:.08});
     expect(first).toBeGreaterThanOrEqual(60);

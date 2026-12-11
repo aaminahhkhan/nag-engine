@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomPoseLayout } from './roomPoseLayout';
@@ -54,7 +55,6 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
     : reply === 'comfy' ? 'I was. Might nap here again.'
     : reply === 'nothing' ? 'Good. Then you definitely didn’t hear me snore.'
     : nudged ? 'Oh. I was only going to close my eyes for a second.'
-    : letSleep ? 'You let me sleep. Thanks.'
     : 'You were here the whole time? …Did I snore?';
 
   return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">
@@ -107,9 +107,10 @@ const styles=StyleSheet.create({
   stirSpeech:{bottom:'36%',left:'44%',maxWidth:'60%'},
   speechText:{fontSize:14,lineHeight:19,color:'#2a211e',fontWeight:'600'},
   actions:{position:'absolute',bottom:'6%',left:12,right:12,flexDirection:'row',flexWrap:'wrap',gap:7,justifyContent:'center'},
-  button:{minHeight:44,justifyContent:'center',backgroundColor:'#2c251f',borderColor:'#a68762',borderWidth:1,
-    borderRadius:7,paddingHorizontal:9},
+  button:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',
+    paddingHorizontal:9
+  },
   quiet:{color:'#f5e8c7',fontSize:13,padding:8,backgroundColor:'#302921',borderRadius:6},
-  exit:{backgroundColor:'#302921'},
-  label:{color:'#f5e8c7',fontSize:13,fontWeight:'700'},
+  exit:{ ...buttonArt.primary },
+  label:{ ...buttonArt.label, fontSize:13 },
 });

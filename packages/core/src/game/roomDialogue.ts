@@ -16,9 +16,26 @@ const responses = [
   {nudge:'Can we sit here without the poking for a bit?',warning:'Listen. I’m not playing this game again.', exit:'I’m closing the door for a bit. We can start over later.'},
 ];
 
-export function roomDialogueForVisit(priorExits: number) {
+export function roomDialogueForVisit(priorExits: number, intensity = 2) {
   const index = Number.isFinite(priorExits) ? Math.max(0,Math.min(3,Math.floor(priorExits))) : 0;
+  if (intensity === 1) return { ...responses[index],
+    nudge: 'Hey. I’d rather just sit with you for a bit.',
+    warning: 'Could you stop for a minute? I need a little space.' };
+  if (intensity === 3) return { ...responses[index],
+    nudge: 'I’m not doing the poking thing. Talk to me instead.',
+    warning: 'Enough. Give me space or I’m closing the door.' };
   return responses[index];
+}
+
+const firstPokes = {
+  chair: ['Mm? I was on the good bit.', 'Hang on, let me save my page.', 'What? I wasn’t asleep. I was reading.'],
+  rug: ['Hm? What is it?', 'Did you come to tell me something, or…?', 'Yeah? I’m not going anywhere.'],
+  back: ['Oh. Back already?', 'We can actually talk this time, you know.', 'Hey. Fresh start?'],
+};
+
+export function roomFirstPoke(spot: 'chair'|'rug', priorExits: number, pick: number) {
+  const choices = firstPokes[priorExits > 0 ? 'back' : spot];
+  return choices[Math.max(0,Math.min(choices.length-1,Math.floor(pick*choices.length)))];
 }
 
 export function roomLineReadingMs(text: string): number {

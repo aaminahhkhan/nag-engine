@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -37,18 +38,22 @@ const names: Record<Exclude<Game, 'menu'>, string> = {
   rain: 'Rainy window', keepsakes: 'Keepsakes', tea: 'Tea with X',
   'falling-stars': 'Falling stars',
 };
+const worldNames: Record<Exclude<Game,'menu'>,string> = {
+  hands:'Challenge X', puzzle:'Puzzle box', hunt:'Look for clues',
+  rain:'Trace the window', keepsakes:'Keepsakes', tea:'Tea & biscuits', 'falling-stars':'Falling stars',
+};
 type Prop = { game: Exclude<Game, 'menu'>; left: ViewStyle['left']; top: ViewStyle['top']; hint: string };
 // These are room-space positions, not list-card locations. Touching an object
 // starts its activity without replacing the illustrated X Room with a menu.
 const propsBySide: Record<Side, readonly Prop[]> = {
   chair: [
     { game: 'hands', left: '71%', top: '47%', hint: 'Challenge X by his chair' },
-    { game: 'puzzle', left: '67%', top: '18%', hint: 'Inspect the secret box on the shelf' },
+    { game: 'puzzle', left: '69%', top: '17%', hint: 'Inspect the secret box on the shelf' },
     { game: 'hunt', left: '52%', top: '69%', hint: 'Search this side of the room' },
-    { game: 'rain', left: '17%', top: '23%', hint: 'Draw on the rainy window' },
-    { game: 'keepsakes', left: '83%', top: '27%', hint: 'Open the keepsake collection on the shelf' },
+    { game: 'rain', left: '15%', top: '28%', hint: 'Draw on the rainy window' },
+    { game: 'keepsakes', left: '78%', top: '29%', hint: 'Open the keepsake collection on the shelf' },
     { game: 'tea', left: '26%', top: '52%', hint: 'Share tea at X’s desk' },
-    { game: 'falling-stars', left: '23%', top: '13%', hint: 'Watch for falling stars' },
+    { game: 'falling-stars', left: '26%', top: '14%', hint: 'Watch for falling stars' },
   ],
   cupboard: [
     { game: 'hands', left: '57%', top: '70%', hint: 'Challenge X by the cupboard' },
@@ -216,10 +221,13 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   }
   function discover(spot: HuntSpot) {
     if (!loaded) return;
-    const next = inspectHuntSpot(data.hunt, spot);
-    setData(p => ({ ...p, hunt: next.state }));
-    setDiscovery(next.discovered.length
-      ? next.state.finished ? 'Every secret found. Room Explorer is in Keepsakes.' : next.discovered.map(c => c.hint).join(' ')
+    const { discovered } = inspectHuntSpot(data.hunt, spot);
+    setData(previous => {
+      const next = inspectHuntSpot(previous.hunt, spot);
+      return next.discovered.length ? { ...previous, hunt: next.state } : previous;
+    });
+    setDiscovery(discovered.length
+      ? discovered.map(clue => clue.hint).join(' ')
       : 'You have already checked this place.');
   }
   function chooseGame(next:Game){if(next==='tea'&&onOpenTea)onOpenTea();else setGame(next);}
@@ -274,6 +282,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
         onPress={() => { chooseGame(item.game); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>
+        <Text accessible={false} pointerEvents="none" style={styles.worldLabel}>{worldNames[item.game]}</Text>
       </Pressable>)}
     <View style={[styles.dock, game !== 'menu' && styles.dockExpanded]} pointerEvents="auto">
       <View style={styles.header}>
@@ -288,7 +297,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
             setGame('menu'); setDiscovery('');
           })}
           {game === 'menu' && <View style={styles.menuRow}>
-            <Text style={[styles.helper, styles.flex]}>Touch the small objects around X’s room to play.</Text>
+            <Text style={[styles.helper, styles.flex]}>Choose a labeled object in the room.</Text>
             {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
           {game === 'keepsakes' && <>
@@ -310,6 +319,9 @@ const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, zIndex: 50 },
   worldButton: { position: 'absolute', width: 50, height: 50,
     alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent' },
+  worldLabel: {position:'absolute',top:39,minWidth:65,maxWidth:95,textAlign:'center',
+    color:'#fff1cd',backgroundColor:'#263144f7',borderColor:'#b59463',borderWidth:1,borderRadius:4,
+    paddingVertical:2,paddingHorizontal:4,fontSize:10,fontWeight:'800'},
   worldObject: { alignItems: 'center', justifyContent: 'center',
     // A subtle shadow grounds each prop without a floating dark button card.
     shadowColor: '#150e08', shadowOpacity: .5, shadowRadius: 1, elevation: 1 },
@@ -326,10 +338,11 @@ const styles = StyleSheet.create({
   helper: { color: '#e4d4b8', fontSize: 12, lineHeight: 18 },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   flex: { flex: 1 },
-  action: { borderRadius: 8, borderColor: '#997b58', borderWidth: 1,
-    backgroundColor: '#35434c', paddingHorizontal: 11, paddingVertical: 8,
-    justifyContent: 'center', alignItems: 'center', minHeight: 40 },
-  actionText: { color: '#ffe6ba', fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  action: { ...buttonArt.tile,
+     paddingHorizontal: 11, paddingVertical: 8,
+    justifyContent: 'center', alignItems: 'center', minHeight: 40
+  },
+  actionText: { ...buttonArt.label, fontSize: 12,  textAlign: 'center' },
   disabled: { opacity: .45 }, pressed: { opacity: .75 },
   error: { color: '#ffbdb3', fontSize: 12 },
   score:{fontSize:15,color:'#f6d79d',fontWeight:'800',textAlign:'center'},

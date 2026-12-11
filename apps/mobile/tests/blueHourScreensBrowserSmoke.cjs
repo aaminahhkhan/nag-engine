@@ -1,0 +1,308 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const fs=require('node:fs');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8765/';
+const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-blue-hour-shots';
+fs.mkdirSync(out,{recursive:true});
+(async()=>{
+ const browser=await chromium.launch({headless:true,channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
+ try{
+ for(const [w,h] of [[360,780],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
+  try{
+   const page=await ctx.newPage();
+   const errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   const today='2026-12-10', user={id:'00000000-0000-4000-8000-000000000001',aud:'authenticated',role:'authenticated',email:'agenda-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
+   let done=false,giftClaimed=false; let giftWrites=0,giftAttempts=0; const changed=[];
+   let failGift=w===360;
+   let profile={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',
+     prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
+   let rejectProfileWrite=true; const writes=[];
+   const fixture={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+   await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
+   await page.addInitScript(session=>{
+     if(location.hostname!=='127.0.0.1') return;
+     localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));
+     localStorage.setItem('@lifequest/project-cards/v1/'+session.user.id,JSON.stringify([{
+       id:'sample-card',title:'Practice exam',kind:'exam',dueDate:'2027-01-29',nextStep:'Review arrays',
+       progress:[],studyPlan:{targetMinutes:30,sessions:[{
+         id:'timed-study',day:'2026-12-10',topic:'Arrays',minutes:20,complete:false,
+         onAgenda:true,reminderTime:'16:10',
+       }]},
+     }]));
+   },fixture);
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+     const u=new URL(route.request().url());
+     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+     if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+     let data=[];
+     if(u.pathname==='/auth/v1/user')data=user;
+     if(u.pathname.endsWith('/rest/v1/profiles')){
+       if(route.request().method()==='PATCH'){
+         assert.equal(u.searchParams.get('user_id'),'eq.'+user.id,'Settings write stays account-scoped');
+         const update=route.request().postDataJSON(); writes.push(update);
+         if(rejectProfileWrite){rejectProfileWrite=false;return route.fulfill({json:{message:'Test save failed'},headers,status:400});}
+         profile={...profile,...update};
+         return route.fulfill({json:{user_id:user.id},headers,status:200});
+       }
+       data=profile;
+     }
+     if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+     if(u.pathname.endsWith('/rest/v1/task_occurrences') && u.searchParams.get('occurrence_date')?.startsWith('eq.'))data=[{id:'fictional-occurrence',task_id:'fictional-task',occurrence_date:today,status:done?'done':'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}];
+     if(u.pathname.endsWith('/rest/v1/tasks'))data=[{id:'fictional-task',title:'Read a chapter',kind:'one_off',effort:1,important:false,schedule_time:null,duration_min:15}];
+     if(u.pathname.includes('/rpc/')){
+       const action=u.pathname.split('/').at(-1);
+       data={};
+       if(action==='x_rewards_action'){
+         const args=route.request().postDataJSON();
+         let outcome='view';
+         if(args.p_action==='gift'){
+           giftAttempts++;
+           if(failGift){failGift=false;return route.fulfill({json:{message:'Test gift failed'},headers,status:503});}
+           outcome=giftClaimed?'already_claimed':'gift_claimed';
+           if(!giftClaimed){giftClaimed=true;giftWrites++;}
+         }
+         data={coins:giftClaimed?55:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:giftClaimed,
+           room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome};
+       }
+       if(action==='complete_occurrence'||action==='uncomplete_occurrence'){
+        done=action==='complete_occurrence';changed.push(action);
+       }
+     }
+     await route.fulfill({json:data,headers,status:200});
+   });
+   const screen=route=>page.goto(route==='home'?site:site+'#/'+route);
+   const verify=async(title,key,header=true)=>{
+     await page.getByRole('heading',{name:title,exact:true}).waitFor();
+     if(header) await page.getByTestId('blue-hour-screen-header').filter({hasText:title}).waitFor();
+     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,key+' must not overflow horizontally');
+     await page.screenshot({path:out+'/'+w+'x'+h+'-'+key+'.png'});
+   };
+   const chrome=button=>button.evaluate(node=>{
+     const style=getComputedStyle(node);
+     return [style.backgroundColor,style.borderBottomWidth,style.borderBottomColor,style.borderRadius];
+   });
+   const hasChrome=async(button,expected)=>{
+     await button.waitFor();
+     assert.deepEqual(await chrome(button),expected,(await button.textContent())+' should use Home button styling');
+   };
+   await page.goto(site);
+   const tile=await chrome(page.getByRole('button',{name:'Agenda',exact:true}));
+   const primary=await chrome(page.getByRole('button',{name:'Add task',exact:true}));
+   assert.deepEqual(tile,['rgb(57, 51, 82)','3px','rgb(25, 24, 43)','4px']);
+   assert.deepEqual(primary,['rgb(129, 63, 72)','3px','rgb(25, 24, 43)','6px']);
+   await page.getByRole('button',{name:'Agenda',exact:true}).tap({timeout:15000});
+   await page.waitForURL(/#\/agenda$/);
+   const agenda=page.getByTestId('agenda-blue-hour-review');
+   await agenda.waitFor();
+   const task=agenda.getByRole('checkbox',{name:/Read a chapter/});
+   await task.waitFor();
+   await hasChrome(agenda.getByRole('tab',{name:'Study',exact:true}),tile);
+   await hasChrome(agenda.getByRole('button',{name:'Add task',exact:true}),primary);
+   const actions=agenda.getByRole('button',{name:'Actions for Read a chapter',exact:true});
+   await hasChrome(actions,tile);
+   assert.equal(await agenda.getByRole('button',{name:'Edit Read a chapter',exact:true}).count(),0);
+   await actions.tap();
+   await hasChrome(agenda.getByRole('button',{name:'Edit Read a chapter',exact:true}),tile);
+   await actions.tap();
+   const add=await agenda.getByRole('button',{name:'Add task',exact:true}).boundingBox();
+   assert(add && add.height>=44 && add.y+add.height<=h,'Add task remains visible');
+   await task.tap();
+   await page.getByText('1 of 1 done',{exact:true}).waitFor();
+   const fill=agenda.getByTestId('agenda-progress-fill');
+   await page.waitForFunction(()=>document.querySelector('[data-testid="agenda-progress-fill"]')?.style.width==='100%');
+   await task.tap();
+   await page.getByText('0 of 1 done',{exact:true}).waitFor();
+   await page.waitForFunction(()=>document.querySelector('[data-testid="agenda-progress-fill"]')?.style.width==='0%');
+   assert.equal(await fill.count(),1);
+   assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence']);
+   await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
+   await page.getByRole('heading',{name:'Nothing coming up',exact:true}).waitFor();
+   await page.getByRole('tab',{name:'Study',exact:true}).tap();
+   await page.getByRole('heading',{name:'Study sessions',exact:true}).waitFor();
+   await page.getByRole('tab',{name:'Today',exact:true}).tap();
+   await task.waitFor();
+   await page.reload();
+   await agenda.waitFor();
+   await task.waitFor();
+   await page.screenshot({path:out+'/'+w+'x'+h+'-agenda.png'});
+   await agenda.getByRole('button',{name:/Home/}).tap();
+   await page.getByRole('button',{name:'Agenda',exact:true}).waitFor();
+   assert.equal(await agenda.count(),0,'Home did not adopt Agenda appearance');
+   const homeLinks=['Achievements','Cards','Help','Add task'];
+   for(const label of homeLinks){
+     const link=await page.getByRole('button',{name:label,exact:true}).boundingBox();
+     assert(link&&link.y>=0&&link.height>=44&&link.y+link.height<=h,label+' stays within the viewport');
+   }
+   await page.screenshot({path:out+'/'+w+'x'+h+'-home.png'});
+   await page.getByRole('button',{name:'Settings',exact:true}).tap();
+   await page.getByText('Profile & Settings',{exact:true}).waitFor();
+   await page.waitForFunction(()=>[...document.querySelectorAll('input')]
+     .some(input=>input.placeholder==='Your name'&&input.getBoundingClientRect().top<innerHeight*.6));
+   await hasChrome(page.getByRole('button',{name:'Close settings',exact:true}),tile);
+   await hasChrome(page.getByRole('button',{name:'Save changes',exact:true}),primary);
+   const saveTile=await page.getByRole('button',{name:'Save changes',exact:true}).boundingBox();
+   assert(saveTile && saveTile.y+saveTile.height<=h,'Save stays in the viewport');
+   const start=page.getByRole('textbox',{name:'Quiet hours start'});
+   const end=page.getByRole('textbox',{name:'Quiet hours end'});
+   const modal=page.getByText('Profile & Settings',{exact:true});
+   const save=page.getByRole('button',{name:'Save changes',exact:true});
+   await page.getByPlaceholder('Your name').fill('Nora QA');
+   await page.getByRole('radio',{name:'Female',exact:true}).tap();
+   await page.getByRole('radio',{name:'Direct',exact:true}).tap();
+   await page.getByLabel('Daily Prayer Tracker',{exact:true}).tap();
+   await page.getByLabel('X reminders',{exact:true}).tap();
+   await start.fill('22:15');
+   await save.tap();
+   await page.getByText(/Set both quiet-hours/).waitFor();
+   assert.equal(writes.length,0,'Partial quiet hours must not save');
+   await end.fill('07:30');
+   await save.tap();
+   await page.getByRole('dialog').getByText('Test save failed',{exact:true}).waitFor();
+   assert.equal(await start.inputValue(),'22:15','Failed save keeps edits');
+   await save.tap();
+   await modal.waitFor({state:'hidden'});
+   assert.deepEqual(writes.at(-1),{display_name:'Nora QA',gender:'female',prayer_location:{enabled:false,method:1,school:1},
+     intensity:3,nags_enabled:true,quiet_hours_start:'22:15:00',quiet_hours_end:'07:30:00'});
+   await page.getByText('Nora QA',{exact:true}).waitFor();
+   assert.equal(await page.getByText('PRAYERS',{exact:true}).count(),0,'Prayer strip hides on Home after saving');
+   await page.reload();
+   await page.getByRole('button',{name:'Settings',exact:true}).tap();
+   await start.waitFor();
+   assert.equal(await start.inputValue(),'22:15');
+   assert.equal(await end.inputValue(),'07:30');
+   assert.equal(await page.getByLabel('Daily Prayer Tracker',{exact:true}).isChecked(),false);
+   assert.equal(await page.getByLabel('X reminders',{exact:true}).isChecked(),true);
+   const dialogBounds=await page.getByRole('dialog').boundingBox();
+   const endBounds=await end.boundingBox();
+   assert(dialogBounds && endBounds && endBounds.x+endBounds.width<=dialogBounds.x+dialogBounds.width,
+     'Quiet hours controls fit inside Settings');
+   await page.screenshot({path:out+'/'+w+'x'+h+'-settings.png',animations:'disabled'});
+   await page.getByRole('button',{name:'Close settings',exact:true}).tap();
+   await page.getByText('Profile & Settings',{exact:true}).waitFor({state:'hidden'});
+   await screen('chat');await page.getByRole('button',{name:'I have 25 minutes free',exact:true}).tap();
+   await page.getByRole('button',{name:'Suggest a task',exact:true}).tap();
+   await page.getByText('Nothing fits around your scheduled tasks and timed study sessions. You can leave that time free.',{exact:true}).waitFor();
+   assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'An advisory chat suggestion must not change tasks');
+   const composerInput=page.getByRole('textbox',{name:'Message X',exact:true});
+   await composerInput.fill('I have 25 minutes free');
+   await page.getByRole('button',{name:'Send message',exact:true}).tap();
+   await page.getByRole('button',{name:'Rest',exact:true}).tap();
+   await page.getByText(/rest/i).first().waitFor();
+   await verify('Chat with X','chat');
+   const send=page.getByRole('button',{name:'Send message',exact:true});
+   await hasChrome(send,primary);
+   const composer=await send.boundingBox();
+   assert(composer&&composer.height>=44&&composer.y+composer.height<=h,'Chat composer stays on screen');
+   await page.getByRole('button',{name:'X’s memory',exact:true}).tap();
+   await verify('X’s memory','memory');
+   await hasChrome(page.getByRole('button',{name:'Add memory',exact:true}),tile);
+   const memoryAction=name=>page.getByRole('button',{name,exact:true});
+   const enterChat=async text=>{
+     await composerInput.fill(text);
+     await memoryAction('Send message').tap();
+   };
+   const note='I prefer a quiet start before study.';
+   const switchConsent=page.getByRole('switch',{name:'Let X use this in chat',exact:true});
+   const sharedText=page.getByText('From your saved notes: '+note,{exact:true});
+   await memoryAction('Home').tap();
+   await enterChat('Remember for rest: '+note);
+   await page.getByRole('heading',{name:'X’s memory',exact:true}).waitFor();
+   assert.equal(await page.getByRole('textbox',{name:'Memory note',exact:true}).inputValue(),note);
+   assert.equal(await switchConsent.isChecked(),false);
+   await memoryAction('Save memory').tap();
+   await page.getByText('Not used in chat',{exact:true}).waitFor();
+   await memoryAction('Home').tap();
+   await enterChat('What do you remember about my rest?');
+   await page.getByText('No current notes are enabled for chat in that selection.',{exact:true}).waitFor();
+   assert.equal(await sharedText.count(),0,'Private note must stay out of chat');
+   await memoryAction('X’s memory').tap();
+   await memoryAction('Edit memory').tap();
+   await switchConsent.tap();
+   await memoryAction('Save memory').tap();
+   await page.getByText('Can be used in chat',{exact:true}).waitFor();
+   await memoryAction('Home').tap();
+   await enterChat('What do you remember about my rest?');
+   await sharedText.waitFor();
+   await memoryAction('X’s memory').tap();
+   await memoryAction('Forget memory').tap();
+   await memoryAction('Confirm forget').tap();
+   await page.getByText('No saved memories yet.',{exact:true}).waitFor();
+   await memoryAction('Home').tap();
+   await page.getByText('This reply used a note that is no longer available to chat.',{exact:true}).waitFor();
+   assert.equal(await sharedText.count(),0,'Forgetting must remove previously recalled text from chat');
+   await screen('cards');await page.getByText('Practice exam',{exact:true}).waitFor();await verify('Project cards','cards');
+   await hasChrome(page.getByRole('button',{name:'Open Agenda',exact:true}),tile);
+   await screen('promises');await verify('Promises','promises');
+   await screen('help');await verify('Help','help');
+   await screen('shop');await verify('Shop','shop');
+   await page.getByText('Equipped',{exact:true}).waitFor();
+   const plant=page.getByRole('button',{name:'Preview Desk plant',exact:true});
+   await hasChrome(plant,primary);
+   await plant.tap();
+   await hasChrome(page.getByRole('button',{name:'Confirm purchase',exact:true}),primary);
+   await page.getByRole('button',{name:'Cancel purchase',exact:true}).tap();
+   const reduced=w===360;
+   await page.emulateMedia({reducedMotion:reduced?'reduce':'no-preference'});
+   await screen('gift');await verify('Daily gift','gifts');
+   if(reduced){
+     assert.equal(await page.getByTestId('lifequest-route-stage').evaluate(node=>getComputedStyle(node).transform),'none');
+   }
+   const open=page.getByRole('button',{name:/Open gift/});
+   await hasChrome(open,primary);
+   await page.getByTestId('gift-letter-sealed').waitFor();
+   await page.getByText('For Nora QA',{exact:true}).waitFor();
+   assert.equal(await page.getByTestId('daily-gift-trail').getByLabel(/^Gift \d: /).count(),7);
+   await page.getByLabel('Gift 2: 10 Coins, Ready',{exact:true}).waitFor();
+   const giftTap=await open.boundingBox();
+   assert(giftTap && giftTap.height>=44 && giftTap.y+giftTap.height<=h,'Claim fits on one phone viewport');
+   await page.screenshot({path:out+'/'+w+'x'+h+'-gift-ready.png'});
+   await page.evaluate(()=>{
+     window.giftFrames=[];
+     const capture=()=>{
+       const frame=document.querySelector('[data-testid="gift-letter-lift"],[data-testid="gift-letter-open"]')?.dataset.testid;
+       if(frame && window.giftFrames.at(-1)!==frame) window.giftFrames.push(frame);
+     };
+     new MutationObserver(capture).observe(document.body,{attributes:true,childList:true,subtree:true,attributeFilter:['data-testid']});
+   });
+   await open.tap();
+   if(w===360){
+     await page.getByText(/Rewards couldn’t load or save/).waitFor();
+     assert.equal(await open.isDisabled(),true,'Ambiguous error must be checked before retrying a claim');
+     assert.equal(await page.getByTestId('gift-letter-open').count(),0,'No optimistic opening on error');
+     assert.equal(await page.getByTestId('confirmed-reward-glint').count(),0,'No celebration on error');
+     await page.getByRole('button',{name:'Try again',exact:true}).tap();
+     await page.getByText(/Rewards couldn’t load or save/).waitFor({state:'hidden'});
+     await open.tap();
+   }
+   await page.getByText(/Today’s gift is collected/).waitFor();
+   const glint=page.getByTestId('confirmed-reward-glint');
+   await glint.waitFor();
+   assert.equal(await glint.getByTestId('reward-glint-particle').count(),reduced?0:3);
+   await page.getByTestId('gift-letter-open').waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.giftFrames),reduced?['gift-letter-open']:['gift-letter-lift','gift-letter-open']);
+   await page.getByTestId('gift-letter-open').getByText('+10 Coins',{exact:true}).waitFor();
+   await page.getByText('55 Coins · Lv. 6',{exact:true}).waitFor();
+   await page.screenshot({path:out+'/'+w+'x'+h+'-gift-confirmed.png'});
+   assert.equal(giftWrites,1);
+   assert.equal(giftAttempts,w===360?2:1);
+   assert.equal(await open.count(),0);
+   await page.getByTestId('gift-letter-open').waitFor();
+   await page.getByLabel('Gift 2: 10 Coins, Collected',{exact:true}).waitFor();
+   await page.reload();
+   await page.getByTestId('gift-letter-open').waitFor();
+   assert.equal(await open.count(),0,'Reload does not offer a second claim');
+   assert.equal(await page.getByTestId('confirmed-reward-glint').count(),0,'Reload does not replay celebration');
+   await screen('achievements');await verify('Achievements','achievements');
+   await page.getByText('First steps',{exact:true}).waitFor();
+   assert.equal(await page.getByText('Today’s gift is yours.',{exact:true}).count(),0,'gift notice must not leak into Achievements');
+   await screen('room');await verify('X’s room','room',false);
+   await hasChrome(page.getByRole('button',{name:'Cupboard ›',exact:true}),tile);
+   await hasChrome(page.getByRole('button',{name:'More room actions',exact:true}),tile);
+   assert.deepEqual(errors,[]);
+   console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings, timed study protection, memory consent/forget, gift and reduced motion passed');
+  } finally {await ctx.close();}
+ }
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

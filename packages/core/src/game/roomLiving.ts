@@ -5,6 +5,7 @@
 export type LivingRoomSide = 'chair' | 'cupboard';
 export type RoomLivingState = Readonly<{
   lampOn: boolean;
+  candleOn: boolean;
   curtainsOpen: boolean;
   wateredOn: string | null;
   bookPage: number;
@@ -16,7 +17,7 @@ export type RoomLivingState = Readonly<{
   visits: number;
 }>;
 export type RoomLivingAction =
-  | 'lamp' | 'curtains' | 'water-plant' | 'read-book' | 'make-bed'
+  | 'lamp' | 'candle' | 'curtains' | 'water-plant' | 'read-book' | 'make-bed'
   | 'tidy-desk' | 'mirror' | 'wardrobe' | 'arrive-cupboard' | 'visit';
 export type RoomLivingResult = Readonly<{
   state: RoomLivingState;
@@ -24,7 +25,8 @@ export type RoomLivingResult = Readonly<{
   changed: boolean;
 }>;
 export const ROOM_LIVING_DEFAULT: RoomLivingState = Object.freeze({
-  lampOn: false,
+  lampOn: true,
+  candleOn: true,
   curtainsOpen: true,
   wateredOn: null,
   bookPage: 0,
@@ -56,7 +58,10 @@ export function roomLivingFromUnknown(value: unknown): RoomLivingState {
   const cupboardUnlocked=typeof v.cupboardUnlocked==='boolean'
     ? v.cupboardUnlocked : typeof v.wardrobeOpened==='boolean';
   return {
-    lampOn: typeof v.lampOn === 'boolean' ? v.lampOn : false,
+    // Older previews used lampOn for the candle. The wall lamp was
+    // always lit in that art, so preserve the legacy candle choice.
+    lampOn: typeof v.candleOn === 'boolean' && typeof v.lampOn === 'boolean' ? v.lampOn : true,
+    candleOn: typeof v.candleOn === 'boolean' ? v.candleOn : typeof v.lampOn === 'boolean' ? v.lampOn : true,
     curtainsOpen: typeof v.curtainsOpen === 'boolean' ? v.curtainsOpen : true,
     wateredOn: typeof v.wateredOn === 'string' && validDay(v.wateredOn) ? v.wateredOn : null,
     bookPage: int('bookPage', 999999),
@@ -83,8 +88,14 @@ export function interactWithRoom(
     case 'lamp': {
       const lampOn = !state.lampOn;
       return {state:{...state,lampOn},line:lampOn
-        ? 'X: “That little candle makes the room warmer.”'
-        : 'X: “A little darkness is fine, too.”',changed:true};
+        ? 'X: “That’s better. I can see the page again.”'
+        : 'X: “Let’s leave the big light off for a bit.”',changed:true};
+    }
+    case 'candle': {
+      const candleOn = !state.candleOn;
+      return {state:{...state,candleOn},line:candleOn
+        ? 'X: “The candle’s enough for me.”'
+        : 'X: “I’ll light it again when it gets darker.”',changed:true};
     }
     case 'curtains': {
       const curtainsOpen = !state.curtainsOpen;
@@ -94,7 +105,7 @@ export function interactWithRoom(
     }
     case 'water-plant': {
       if (state.wateredOn === localDay) return {state,line:'X: “It has had enough water today.”',changed:false};
-      return {state:{...state,wateredOn:localDay},line:'X: “Good. You remembered the little things.”',changed:true};
+      return {state:{...state,wateredOn:localDay},line:'X: “There. It was looking a little thirsty.”',changed:true};
     }
     case 'read-book': {
       const bookPage = state.bookPage + 1;

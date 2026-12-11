@@ -28,11 +28,40 @@ describe('Notification Scheduler', () => {
 
     const schedule = computeTaskNotificationSchedule(task, baseState, now);
     expect(schedule.map((item) => [item.id, item.triggerTime.toISOString(), item.body])).toEqual([
-      ['task_task-workout_beat1', '2026-11-23T11:00:00.000Z', 'Time to start Workout.'],
-      ['task_task-workout_beat2', '2026-11-23T11:35:00.000Z', 'Still working on Workout, or is it done?'],
+      ['task_task-workout_beat1', '2026-11-23T11:00:00.000Z', 'Hey, Workout was for now. Where are we starting?'],
+      ['task_task-workout_beat2', '2026-11-23T11:35:00.000Z', 'So… Workout. Done, halfway, or did life happen?'],
     ]);
     expect(computeTaskNotificationSchedule(task, baseState, new Date('2026-11-23T11:06:00Z')))
       .toEqual([schedule[1]]);
+    const variants = [1,3].map(intensity => computeTaskNotificationSchedule(task,{...baseState,intensity},now));
+    expect(new Set([schedule,...variants].map(items=>items[0].body)).size).toBe(3);
+    for (const items of variants) {
+      expect(items.map(({id,triggerTime})=>[id,triggerTime])).toEqual(schedule.map(({id,triggerTime})=>[id,triggerTime]));
+    }
+  });
+
+  it('changes tone across all three intensities without moving or adding reminders', () => {
+    const task = { id: 'tone', title: 'Pack a bag', scheduled_at: '2026-11-23T11:00:00Z', duration_min: 20 };
+    const [gentle, regular, direct] = [1, 2, 3].map(intensity =>
+      computeTaskNotificationSchedule(task, { ...baseState, intensity }, now));
+    const times = (items: typeof gentle) => items.map(item => [item.id, item.triggerTime]);
+    expect(times(gentle)).toEqual(times(regular));
+    expect(times(direct)).toEqual(times(regular));
+    expect(new Set([gentle[0].body, regular[0].body, direct[0].body]).size).toBe(3);
+    expect(new Set([gentle[1].body, regular[1].body, direct[1].body]).size).toBe(3);
+    expect([...gentle, ...regular, ...direct].every(item => item.body.includes('Pack a bag'))).toBe(true);
+  });
+
+  it('uses the saved timezone for overnight quiet hours', () => {
+    const task = { id: 'quiet', title: 'Read', scheduled_at: '2026-11-23T16:45:00Z', duration_min: 30 };
+    const quiet = { start: '22:00', end: '07:00' };
+    const schedule = computeTaskNotificationSchedule(task, {
+      ...baseState, timezone: 'Asia/Karachi', quiet_hours: quiet,
+    }, now);
+    expect(schedule.map(item => item.beatNumber)).toEqual([1]);
+    expect(computeTaskNotificationSchedule({ ...task, scheduled_at: '2026-11-24T02:00:00Z' }, {
+      ...baseState, timezone: 'Asia/Karachi', quiet_hours: quiet,
+    }, now).map(item => item.beatNumber)).toEqual([1, 2]);
   });
 
   it('gives a start reminder only if there is no work duration', () => {

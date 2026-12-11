@@ -1,4 +1,5 @@
 import { worldPalette } from './worldPalette';
+import {blueHourHome as blue} from './blueHourHome';
 
 export type TimeOfDayBand = 'dawn' | 'morning' | 'afternoon' | 'evening' | 'night';
 
@@ -25,31 +26,31 @@ export const theme = {
     } as Record<TimeOfDayBand, string>,
 
     // Surfaces
-    surface: worldPalette.cream,
-    surfaceMuted: worldPalette.paper,
-    surfaceDisabled: '#eaeeea',
+    surface: '#fff7e8',
+    surfaceMuted: blue.paper,
+    surfaceDisabled: '#ece1d5',
 
     // Borders
-    border: worldPalette.edge,
-    borderSubtle: '#dfe6e0',
-    borderAccent: worldPalette.teal,
+    border: blue.paperBorder,
+    borderSubtle: '#cfbfbc',
+    borderAccent: blue.violet,
 
     // Text
-    textPrimary: worldPalette.ink,
-    textSecondary: worldPalette.secondaryInk,
-    textMuted: worldPalette.mutedInk,
+    textPrimary: blue.ink,
+    textSecondary: blue.secondary,
+    textMuted: '#655676',
     textInverse: '#ffffff',
 
     // Brand & Accents
-    primary: worldPalette.teal,
-    primaryPressed: worldPalette.tealPressed,
+    primary: blue.violet,
+    primaryPressed: blue.night,
     accent: '#b04e34',
     urgentBg: '#fdf0ec',
     urgentText: '#9c3622',
     coinText: worldPalette.amberInk,
     coinBg: '#fbf4e4',
-    xpText: worldPalette.teal,
-    xpBg: worldPalette.softTeal,
+    xpText: blue.violet,
+    xpBg: '#efe4ce',
     doneBg: '#edf3ef',
     doneText: '#5c7167',
     lockedBg: '#f6e7e5',

@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {
   ActivityIndicator,
   Image,
@@ -251,7 +252,7 @@ export default function HomeScreen({
                         styles.taskRow,
                         isDone && styles.taskRowDone,
                         locked && styles.taskRowLocked,
-                        pressed && styles.pressed,
+                        pressed && buttonArt.pressed,
                       ]}
                     >
                       <View style={[styles.checkCircle, isDone && styles.checkCircleDone]}>
@@ -289,7 +290,7 @@ export default function HomeScreen({
             <Pressable
               accessibilityRole="button"
               onPress={onOpenAgenda}
-              style={({ pressed }) => [styles.agendaLink, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.agendaLink, pressed && buttonArt.pressed]}
             >
               <Text style={styles.agendaLinkText}>
                 See all in Agenda ({totalCount}) →
@@ -321,9 +322,9 @@ export default function HomeScreen({
               }
               style={({ pressed }) => [
                 styles.railItem,
-                item.active ? styles.railItemActive : styles.railItemDisabled,
+                !item.active && styles.railItemDisabled,
                 item.id === 'x_room' && styles.roomEntry,
-                pressed && item.active && styles.pressed,
+                pressed && item.active && buttonArt.pressed,
               ]}
             >
               <Text style={[styles.railIcon, !item.active && styles.railTextMuted]}>
@@ -369,7 +370,7 @@ export default function HomeScreen({
           style={({ pressed }) => [
             styles.addButton,
             busy && styles.disabled,
-            pressed && styles.pressed,
+            pressed && buttonArt.pressed,
           ]}
         >
           <Text style={styles.addButtonPlus}>+</Text>
@@ -661,20 +662,14 @@ const styles = StyleSheet.create({
     gap: theme.spacing.xs,
     alignItems: 'stretch',
   },
-  railItem: {
-    borderRadius: 4,
+  railItem: { ...buttonArt.tile,
     minHeight: 43,
-    borderWidth: 1,
-    borderBottomWidth: 3,
+
     paddingVertical: theme.spacing.xs,
     paddingHorizontal: theme.spacing.xxs,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-  },
-  railItemActive: {
-    backgroundColor: blue.tile,
-    borderColor: blue.tileBorder,
   },
   roomEntry: { backgroundColor: blue.ember },
   railItemDisabled: {
@@ -714,11 +709,13 @@ const styles = StyleSheet.create({
   },
   bottomLinks: {
     flex: 1,
+    minWidth:0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
   },
   bottomItem: {
+    flex:1,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 44,
@@ -731,19 +728,18 @@ const styles = StyleSheet.create({
   },
   bottomLabel: {
     color: blue.ink,
-    fontSize: theme.typography.size.xs,
-    fontWeight: theme.typography.weight.semibold,
+    textAlign:'center',
+    fontSize: 12,
+    fontWeight: theme.typography.weight.bold,
   },
-  addButton: {
+  addButton: { ...buttonArt.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     height: 46,
-    borderBottomWidth: 3,
-    borderBottomColor: blue.shadow,
+
     paddingHorizontal: theme.spacing.lg,
-    borderRadius: 6,
-    backgroundColor: blue.ember,
+
     gap: theme.spacing.xs,
   },
   addButtonPlus: {
@@ -752,11 +748,8 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
     lineHeight: 22,
   },
-  addButtonLabel: {
-    color: blue.cream,
+  addButtonLabel: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.bold,
   },
   disabled: { opacity: 0.45 },
-  pressed: { opacity: 0.8 },
 });

@@ -1,6 +1,9 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import BlueHourHeader from './BlueHourHeader';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
@@ -9,6 +12,7 @@ import { theme } from '../theme/theme';
 
 type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[] };
 type TaskDraft = { title: string; durationMinutes: number | null };
+const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
   tasks: HomeTaskItem[];
   restPreference:number;
@@ -20,7 +24,9 @@ type ChatProps = {
   onDraftMemory: (draft:MemoryDraft) => void;
   memoryReady: boolean;
   projectsReady: boolean;
+  agendaLoading: boolean;
   today: string;
+  timeZone: string;
   now: Date;
   busy: boolean;
   taskError: string | null;
@@ -32,14 +38,15 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
 };
 
-export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, today, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [catchUpOpen, setCatchUpOpen] = useState(false);
   const [moveChoices,setMoveChoices] = useState<ChatTaskMoveDraft[]>([]);
   const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number} | null>(null);
-  const recentCheckInSuggestions = useRef<{day:string; ids:Set<string>}>({day:today,ids:new Set()});
-  if (recentCheckInSuggestions.current.day !== today) recentCheckInSuggestions.current = {day:today,ids:new Set()};
+  const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
+    () => ({ day: today, ids: new Set() }),
+  );
   const [freeUntil, setFreeUntil] = useState<number | null>(null);
   const [restOfferUntil,setRestOfferUntil] = useState<number|null>(null);
   const [draft, setDraft] = useState<TaskDraft | null>(null);
@@ -63,13 +70,22 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
       say('That window has passed. How much time do you have now?');
       return;
     }
-    const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + Math.ceil((until - current.getTime()) / 60_000) * 60_000),
-      {reserveFirstMinutes:skipPreference?0:restPreference});
+    // A timed study session can be just as fixed as an Agenda entry.
+    // Don't offer work when either source is unavailable or mid-save.
+    if (!projectsReady || agendaLoading || busy || taskError) {
+      say('I can’t check both your Agenda and study plans yet. Try again after they load. Nothing moved.');
+      return;
+    }
+    const remaining = until - current.getTime();
+    const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + remaining), {
+      reserveFirstMinutes: skipPreference ? 0 : restPreference,
+      commitments: activeStudyBlocks(projects, now, timeZone),
+    });
     if(choice.reservedRestMinutes) setRestOfferUntil(until);
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
     else if (choice.kind === 'task') say((choice.reservedRestMinutes?`After ${choice.reservedRestMinutes} minutes for rest, `:'')+`“${choice.task.title}” fits. About ${choice.task.duration_min} minutes. I haven’t moved anything.`);
     else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
-    else if (choice.kind === 'next_commitment') say('Nothing fits around your scheduled tasks. You can leave that time free.');
+    else if (choice.kind === 'next_commitment') say('Nothing fits around your scheduled tasks and timed study sessions. You can leave that time free.');
     else say('Nothing on today’s list fits. No need to fill the gap.');
   };
 
@@ -274,28 +290,27 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable accessibilityRole="button" style={styles.link} onPress={onHome}><Text style={styles.linkText}>Home</Text></Pressable>
-        <Text accessibilityRole="header" style={styles.heading}>Chat with X</Text>
-        <Pressable accessibilityRole="button" style={styles.link} onPress={onAgenda}><Text style={styles.linkText}>Agenda</Text></Pressable>
+      <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
+      <View style={styles.memoryRail}>
+        <Text style={styles.chatKicker}>A MOMENT WITH X</Text>
+        <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
+          <Text style={styles.linkText}>X’s memory</Text>
+        </Pressable>
       </View>
       <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
         keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
-        <Pressable accessibilityRole="button" style={styles.link} onPress={onMemory}>
-          <Text style={styles.linkText}>X’s memory</Text>
-        </Pressable>
         {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
         {!messages.length && <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('I have 25 minutes free')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('I have 25 minutes free')}>
             <Text style={styles.linkText}>I have 25 minutes free</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('Leaving uni now')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Leaving uni now')}>
             <Text style={styles.linkText}>Leaving uni now</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => submit('Help me catch up on study')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Help me catch up on study')}>
             <Text style={styles.linkText}>Catch up on study</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => setInput('Add: ')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
             <Text style={styles.linkText}>Draft a task</Text>
           </Pressable>
         </View>}
@@ -309,29 +324,33 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
           </View>
         ))}
         {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
-          <Pressable key={move.task.id} accessibilityRole="button" style={styles.link} onPress={()=>openMove(move)}>
+          <Pressable key={move.task.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>
             <Text style={styles.linkText}>{move.task.title} · {formatProjectDate(move.task.occurrence_date)} · {move.task.schedule_time?.slice(0,5) || 'No time set'}</Text>
           </Pressable>
         ))}</View>}
         {restOfferUntil!==null && !!restPreference && <Pressable accessibilityRole="button" style={styles.link}
           onPress={()=>suggestWork(restOfferUntil,true)}><Text style={styles.linkText}>Skip rest this time</Text></Pressable>}
         {freeUntil !== null && <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('rest')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('rest')}>
             <Text style={styles.linkText}>Rest</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('work')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('work')}>
             <Text style={styles.linkText}>Suggest a task</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={styles.link} onPress={() => resolveWindow('leave')}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('leave')}>
             <Text style={styles.linkText}>Leave it open</Text>
           </Pressable>
         </View>}
         {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference}
-          tasks={tasks} excluded={recentCheckInSuggestions.current.ids}
+          tasks={tasks} timeZone={timeZone} ready={projectsReady && !agendaLoading && !busy && !taskError}
+          studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at),timeZone)} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
           onLeaving={() => submit('Leaving now')}
           onClose={() => {setCheckIn(null); say('Kept your plan as it is.');}}
           onResult={(text, id) => {
-            if (id) recentCheckInSuggestions.current.ids.add(id);
+            if (id) setRecentCheckInSuggestions(previous => previous.day > today ? previous : {
+              day: today,
+              ids: new Set(previous.day === today ? [...previous.ids, id] : [id]),
+            });
             setCheckIn(null); say(text);
           }} />}
         {catchUpOpen && <StudyCatchUpReview today={today} cards={projects}
@@ -344,18 +363,18 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
         {workload && <WorkloadReview rows={workload} saving={saving} error={workloadError || (!projectsReady?'Opening your cards…':'')}
           onChange={(id,update)=>setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null)}
           onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);say('Discarded the review. Nothing was saved.');}}/>}
-        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={styles.link} onPress={onCards}>
+        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onCards}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>
           <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
             editable={!saving} onChangeText={(title) => setDraft({ ...draft, title })} style={styles.input} />
-          <Text style={styles.intro}>Today · {draft.durationMinutes ? `${draft.durationMinutes} min · ` : ''}No reminder</Text>
+          <Text style={styles.draftInfo}>Today · {draft.durationMinutes ? `${draft.durationMinutes} min · ` : ''}No reminder</Text>
           {showError && <Text accessibilityLiveRegion="polite" style={styles.error}>{taskError || 'Could not save. Your draft is still here.'}</Text>}
           <View style={styles.examples}>
             <Pressable accessibilityRole="button" disabled={saving || busy || !draft.title.trim()}
-              style={styles.primary} onPress={() => void saveDraft()}>
+              style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => void saveDraft()}>
               <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Add to Agenda'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={saving} style={styles.link}
@@ -371,33 +390,36 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
           value={input} onChangeText={setInput} maxLength={1500} returnKeyType="send"
           onSubmitEditing={() => submit(input)} />
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving}
-          style={styles.primary} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
+          style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, minHeight: 0, backgroundColor: theme.colors.surface },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 8 },
+  root: { flex: 1, minHeight: 0, backgroundColor: blue.night },
+  memoryRail:{minHeight:54,flexDirection:'row',alignItems:'center',justifyContent:'space-between',
+    flexWrap:'wrap',gap:8,paddingVertical:5,paddingHorizontal:14,borderBottomWidth:1,borderBottomColor:blue.tileBorder},
+  chatKicker:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},
   heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
   feed: { flex: 1 },
-  feedContent: { padding: 14, gap: 12 },
-  intro: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 21 },
+  feedContent: { padding: 14, gap: 10 },
+  intro: { color: blue.paper, fontSize: 14, lineHeight: 21 },
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  link: { paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
-  linkText: { color: theme.colors.primary, fontWeight: '600' },
+  link: { ...buttonArt.tile, paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
+  linkText: { ...buttonArt.label },
   by: { color: theme.colors.textSecondary, fontSize: 12, fontWeight: '700' },
   copy: { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 22 },
-  message: { maxWidth: '88%', padding: 12, borderRadius: 14, gap: 3 },
-  you: { alignSelf: 'flex-end', backgroundColor: theme.colors.surfaceMuted, borderWidth: 1, borderColor: theme.colors.border },
-  xText: { color: theme.colors.xBubbleText },
-  x: { alignSelf: 'flex-start', backgroundColor: theme.colors.xBubbleBg, borderWidth: 1, borderColor: theme.colors.xBubbleBorder },
+  message: { maxWidth: '89%', padding: 12, borderRadius: 10, gap: 3 },
+  you: { alignSelf: 'flex-end', backgroundColor: blue.paper, borderWidth: 1, borderColor: blue.paperBorder, borderBottomRightRadius: 3 },
+  xText: { color: blue.cream },
+  x: { alignSelf: 'flex-start', backgroundColor: blue.tile, borderWidth: 1, borderColor: blue.tileBorder, borderBottomLeftRadius: 3 },
   draft: { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
   flex: { flex: 1, minWidth: 0 },
-  composer: { flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
-  primary: { minHeight: 44, backgroundColor: theme.colors.primary, borderRadius: 9, paddingHorizontal: 12, justifyContent: 'center' },
-  primaryText: { color: '#fff', fontWeight: '700' },
+  composer: { backgroundColor:blue.tile, flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
+  primary: { ...buttonArt.primary, minHeight: 44,   paddingHorizontal: 12, justifyContent: 'center' },
+  primaryText: { ...buttonArt.label },
+  draftInfo:{color:blue.secondary,fontSize:14,lineHeight:21},
   error: { color: theme.colors.errorText },
 });

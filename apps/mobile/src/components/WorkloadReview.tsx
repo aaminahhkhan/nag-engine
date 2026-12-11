@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { ReviewedCardInput } from '@foundation/core';
 import { theme } from '../theme/theme';
@@ -49,7 +50,7 @@ const styles = StyleSheet.create({
   input:{minHeight:44,paddingHorizontal:9,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,backgroundColor:theme.colors.surface,color:theme.colors.textPrimary},
   actions:{flexDirection:'row',flexWrap:'wrap',gap:8},
   link:{minHeight:44,paddingHorizontal:5,justifyContent:'center',alignSelf:'flex-start'},
-  save:{minHeight:44,paddingHorizontal:9,justifyContent:'center',backgroundColor:theme.colors.primary,borderRadius:8},
-  saveText:{color:'#fff',fontWeight:'700'},
+  save:{ ...buttonArt.primary, minHeight:44,paddingHorizontal:9,justifyContent:'center' },
+  saveText:{ ...buttonArt.label },
   error:{color:theme.colors.errorText},
 });

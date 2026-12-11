@@ -1,0 +1,93 @@
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import type { describeDailyGift } from '@foundation/core';
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import { blueHourHome as blue } from '../theme/blueHourHome';
+import { RewardGlint } from './BlueHourMotion';
+import GiftPost, { CoinMark } from './GiftPost';
+
+type Gift = NonNullable<ReturnType<typeof describeDailyGift>>;
+
+const skyline = require('../../assets/home/blue-hour-skyline.png');
+
+export default function DailyGift({ gift, busy, unavailable, confirmed, notice, recipient, onOpen }: {
+  gift: Gift | null; busy: boolean; unavailable: boolean; confirmed: boolean; notice: string | null;
+  recipient: string; onOpen: () => void;
+}) {
+  if (!gift) return <View style={styles.empty}>
+    {busy && <ActivityIndicator color={blue.gold}/>}
+    <Text accessibilityLiveRegion="polite" style={styles.support}>
+      {busy ? 'Checking today’s gift…' : 'Today’s gift isn’t available to check right now.'}
+    </Text>
+  </View>;
+
+  const claimed = gift.claimed;
+  const stepStatus = { collected:'Collected', ready:'Ready', upcoming:'Upcoming' };
+  return <View testID="daily-gift-view" style={styles.section}>
+    <View style={styles.hero}>
+      <Image source={skyline} resizeMode="cover" style={styles.sky} accessible={false} />
+      <View style={styles.postHeader}>
+        <Text accessibilityRole="header" style={styles.headline}>Today’s post</Text>
+        <Text style={styles.badge}>{gift.step} / {gift.slots.length}</Text>
+      </View>
+      <GiftPost key={gift.step} claimed={claimed} confirmed={confirmed} name={recipient} coins={gift.coins} step={gift.step}/>
+      {!claimed ? <Pressable accessibilityRole="button" accessibilityLabel={`Open gift · ${gift.coins} Coins`}
+        accessibilityState={{disabled:busy||unavailable,busy}} disabled={busy||unavailable} onPress={onOpen}
+        style={({pressed})=>[styles.open, (busy||unavailable)&&styles.disabled, pressed&&buttonArt.pressed]}>
+        {busy && <ActivityIndicator color={blue.cream} size="small"/>}
+        {!busy && <CoinMark/>}
+        <Text style={styles.openText}>{busy ? 'Checking gift…' : `Open gift  ·  ${gift.coins} Coins`}</Text>
+      </Pressable> : <Text accessibilityLiveRegion="polite" style={styles.claimed}>Today’s gift is collected.</Text>}
+    </View>
+
+    {confirmed && notice ? <RewardGlint label={notice}/> : !!notice && <Text accessibilityLiveRegion="polite" style={styles.support}>{notice}</Text>}
+
+    <View style={styles.trail}>
+      <View style={styles.trailHead}>
+        <Text accessibilityRole="header" style={styles.trailTitle}>Gift log</Text>
+        <Text style={styles.trailCount}>{gift.slots.filter(slot=>slot.status==='collected').length} of {gift.slots.length} opened</Text>
+      </View>
+      <View style={styles.steps} testID="daily-gift-trail">
+        {gift.slots.map(slot=><View key={slot.step} accessible
+          accessibilityLabel={`Gift ${slot.step}: ${slot.coins} Coins, ${stepStatus[slot.status]}`} style={styles.step}>
+          <View style={[styles.stamp,slot.status==='collected'&&styles.stampDone,slot.status==='ready'&&styles.stampReady]}>
+            <Text style={[styles.stampText,slot.status==='ready'&&styles.stampCurrent]}>{slot.status==='collected'?'✓':slot.step}</Text>
+          </View>
+          <Text style={styles.stampCoins}>{slot.coins}c</Text>
+        </View>)}
+      </View>
+      <Text style={styles.trailTip}>{claimed ? `Up next: gift ${gift.nextStep}. One gift per day.` : 'Miss a day? Your place is saved.'}</Text>
+    </View>
+  </View>;
+}
+
+const styles=StyleSheet.create({
+  section:{gap:11},
+  hero:{position:'relative',overflow:'hidden',alignItems:'center',gap:11,paddingHorizontal:14,paddingTop:13,paddingBottom:16,
+    backgroundColor:'#302744',borderWidth:1,borderColor:blue.tileBorder,borderRadius:12},
+  sky:{position:'absolute',width:'100%',height:145,left:0,top:16,opacity:.38},
+  badge:{color:blue.gold,backgroundColor:blue.shadow,borderColor:blue.tileBorder,borderWidth:1,borderRadius:4,
+    fontSize:11,letterSpacing:1.75,fontWeight:'800',paddingHorizontal:9,paddingVertical:4},
+  postHeader:{alignSelf:'stretch',flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},
+  headline:{color:blue.cream,fontSize:22,lineHeight:28,fontWeight:'800',flexShrink:1},
+  open:{...buttonArt.primary,minHeight:48,gap:7,alignSelf:'stretch',flexDirection:'row',alignItems:'center',
+    justifyContent:'center',paddingHorizontal:10,paddingVertical:7,marginTop:3},
+  openText:{...buttonArt.label,fontSize:15,textAlign:'center',flexShrink:1},
+  disabled:{opacity:.58},
+  claimed:{color:blue.cream,fontSize:13,lineHeight:19,textAlign:'center'},
+  support:{color:blue.cream,lineHeight:21},
+  empty:{minHeight:123,gap:10,alignItems:'center',justifyContent:'center',padding:16},
+  trail:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10,gap:8},
+  trailHead:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',alignItems:'center',gap:4},
+  trailTitle:{color:blue.ink,fontSize:17,fontWeight:'800'},
+  trailCount:{color:blue.secondary,fontSize:12,fontWeight:'700'},
+  steps:{flexDirection:'row',justifyContent:'space-between',gap:3},
+  step:{flex:1,minWidth:0,gap:4,alignItems:'center'},
+  stamp:{width:'100%',maxWidth:37,minHeight:28,borderWidth:1,borderBottomWidth:2,borderColor:blue.paperBorder,borderRadius:4,
+    alignItems:'center',justifyContent:'center',backgroundColor:'#efe2c9'},
+  stampDone:{backgroundColor:'#dfd5e8',borderColor:'#a993b2'},
+  stampReady:{backgroundColor:blue.tile,borderColor:blue.violet,borderBottomColor:blue.shadow},
+  stampText:{color:blue.ink,fontSize:13,fontWeight:'800'},
+  stampCurrent:{color:blue.gold},
+  stampCoins:{color:blue.secondary,fontSize:11,fontWeight:'700'},
+  trailTip:{color:blue.secondary,lineHeight:18,fontSize:12},
+});

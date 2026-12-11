@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useEffect,useRef,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View,type ViewStyle} from 'react-native';
 import type {Hand,RpsRound,RpsScore} from '@foundation/core';
@@ -107,9 +108,9 @@ const styles=StyleSheet.create({
   nav:{flexDirection:'row',gap:6},
   title:{color:worldPalette.cream,fontWeight:'800',fontSize:15,backgroundColor:'#382820eb',borderRadius:7,padding:8,flexShrink:1},
   bottom:{position:'absolute',left:12,right:12,bottom:12,alignItems:'center',gap:6},
-  button:{backgroundColor:'#403029',borderColor:'#ad8d64',borderWidth:1,borderRadius:7,minHeight:44,paddingHorizontal:10,justifyContent:'center',alignItems:'center'},
+  button:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:10,justifyContent:'center',alignItems:'center' },
   choice:{flexDirection:'row',gap:4,flex:1,minWidth:64,paddingHorizontal:4},
-  buttonText:{color:worldPalette.cream,fontWeight:'700',fontSize:13},
+  buttonText:{ ...buttonArt.label, fontSize:13 },
   icon:{width:19,height:18},
   row:{flexDirection:'row',gap:6,width:'100%',maxWidth:345},
   score:{color:worldPalette.cream,backgroundColor:'#382820ee',paddingHorizontal:8,paddingVertical:4,borderRadius:6,fontWeight:'700',fontSize:12},

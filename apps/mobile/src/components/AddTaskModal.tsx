@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useState } from 'react';
 import {
   Modal,
@@ -8,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import type { HomeTaskItem } from '@foundation/core';
+import { validReminderTime, type HomeTaskItem } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
@@ -20,6 +21,12 @@ type AddTaskModalProps = {
   onClose: () => void;
   onSubmit: (input: CreateTaskInput) => Promise<boolean>;
 };
+
+const routineTemplates = [
+  { id: 'meal', label: 'Meal window', title: 'Meal break' },
+  { id: 'water', label: 'Hydration reminder', title: 'Drink water' },
+] as const;
+type RoutineTemplate = (typeof routineTemplates)[number];
 
 function formatHHMM(date: Date): string {
   const h = String(date.getHours()).padStart(2, '0');
@@ -41,6 +48,8 @@ export default function AddTaskModal({
   const [scheduleTime, setScheduleTime] = useState(task?.schedule_time?.slice(0, 5) ?? '');
   const [duration, setDuration] = useState(task?.duration_min ? String(task.duration_min) : '');
   const [important, setImportant] = useState(task?.important ?? false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [template, setTemplate] = useState<RoutineTemplate | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
 
   function resetForm() {
@@ -50,6 +59,8 @@ export default function AddTaskModal({
     setScheduleTime('');
     setDuration('');
     setImportant(false);
+    setTemplatesOpen(false);
+    setTemplate(null);
     setLocalError(null);
   }
 
@@ -57,6 +68,17 @@ export default function AddTaskModal({
     if (busy) return;
     resetForm();
     onClose();
+  }
+
+  function applyTemplate(next: RoutineTemplate) {
+    setTitle(value => !value.trim() || value === template?.title ? next.title : value);
+    setKind('routine');
+    setEffort('1');
+    setDuration(value => next.id === 'water' && !value ? '1'
+      : template?.id === 'water' && next.id === 'meal' && value === '1' ? '' : value);
+    setTemplate(next);
+    setLocalError(null);
+    setTemplatesOpen(false);
   }
 
   function setTwoMinutesFromNow() {
@@ -75,12 +97,17 @@ export default function AddTaskModal({
       setLocalError('Effort must be a number from 1 to 5.');
       return;
     }
-    if (scheduleTime.trim() && !/^\d{2}:\d{2}$/.test(scheduleTime.trim())) {
-      setLocalError('Schedule time must be HH:MM (e.g. 14:30).');
+    const time = scheduleTime.trim();
+    if ((template || time) && !validReminderTime(time)) {
+      setLocalError('Enter a valid time in 24-hour format (e.g. 14:30).');
       return;
     }
 
     const durationText = duration.trim();
+    if (template && !durationText) {
+      setLocalError('Enter the length of your break in minutes.');
+      return;
+    }
     const durationMinutes = durationText ? Number(durationText) : null;
     if (durationMinutes !== null && (!/^\d+$/.test(durationText)
       || !Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1440)) {
@@ -94,7 +121,7 @@ export default function AddTaskModal({
       kind,
       effort: parsedEffort,
       important,
-      scheduleTime: scheduleTime.trim(),
+      scheduleTime: time,
       durationMinutes,
     });
     if (ok) {
@@ -116,6 +143,32 @@ export default function AddTaskModal({
             </Pressable>
           </View>
 
+          {!task && <View style={styles.templateSection}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: templatesOpen }}
+              aria-expanded={templatesOpen} disabled={busy} onPress={() => setTemplatesOpen(open => !open)}
+              style={styles.templateButton}>
+              <Text style={buttonArt.label}>{template ? `Template: ${template.label}` : 'Meal or hydration templates'}</Text>
+            </Pressable>
+            {templatesOpen && <View style={styles.templateOptions}>
+              {routineTemplates.map(option => (
+                <Pressable key={option.id} accessibilityRole="button" disabled={busy}
+                  onPress={() => applyTemplate(option)} style={styles.templateButton}>
+                  <Text style={buttonArt.label}>{option.label}</Text>
+                </Pressable>
+              ))}
+              {template && <Pressable accessibilityRole="button" disabled={busy}
+                onPress={() => { setTemplate(null); setTemplatesOpen(false); setLocalError(null); }}
+                style={styles.templateButton}>
+                <Text style={buttonArt.label}>Use standard task fields</Text>
+              </Pressable>}
+            </View>}
+            {template && <Text style={styles.hint}>
+              {template.id === 'meal'
+                ? 'Choose a time and how long to keep free. Routine repeats daily, or choose One-off.'
+                : 'Choose a time for a short water break. Routine repeats daily, or choose One-off.'}
+            </Text>}
+          </View>}
+
           <Text style={styles.label}>Title</Text>
           <TextInput
             accessibilityLabel="Task title"
@@ -132,7 +185,8 @@ export default function AddTaskModal({
               <View style={styles.segment}>
                 <Pressable
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: kind === 'one_off' }}
+                  aria-checked={kind === 'one_off'}
+                  accessibilityState={{ checked: kind === 'one_off' }}
                   onPress={() => setKind('one_off')}
                   style={[styles.segmentBtn, kind === 'one_off' && styles.segmentBtnSelected]}
                 >
@@ -142,7 +196,8 @@ export default function AddTaskModal({
                 </Pressable>
                 <Pressable
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: kind === 'routine' }}
+                  aria-checked={kind === 'routine'}
+                  accessibilityState={{ checked: kind === 'routine' }}
                   onPress={() => setKind('routine')}
                   style={[styles.segmentBtn, kind === 'routine' && styles.segmentBtnSelected]}
                 >
@@ -168,10 +223,10 @@ export default function AddTaskModal({
 
           {!task && <>
           <View style={styles.scheduleHeader}>
-            <Text style={styles.label}>Time (HH:MM, optional)</Text>
-            <Pressable accessibilityRole="button" onPress={setTwoMinutesFromNow} style={styles.quickBtn}>
+            <Text style={styles.label}>{template ? 'Time in your LifeQuest time zone (HH:MM)' : 'Time (HH:MM, optional)'}</Text>
+            {!template && <Pressable accessibilityRole="button" onPress={setTwoMinutesFromNow} style={styles.quickBtn}>
               <Text style={styles.quickBtnText}>+2 min</Text>
-            </Pressable>
+            </Pressable>}
           </View>
           <TextInput
             accessibilityLabel="Schedule time"
@@ -184,9 +239,9 @@ export default function AddTaskModal({
           </>}
 
           <View>
-              <Text style={styles.label}>Work time in minutes (optional)</Text>
+              <Text style={styles.label}>{template ? 'Break length in minutes' : 'Work time in minutes (optional)'}</Text>
               <TextInput
-                accessibilityLabel="Work time in minutes"
+                accessibilityLabel={template ? 'Break length in minutes' : 'Work time in minutes'}
                 keyboardType="number-pad"
                 maxLength={4}
                 onChangeText={setDuration}
@@ -195,7 +250,7 @@ export default function AddTaskModal({
                 style={styles.input}
                 value={duration}
               />
-              <Text style={styles.hint}>{scheduleTime ? 'Leave blank for a start reminder only.' : 'Helps X suggest work that fits your free time.'}</Text>
+              <Text style={styles.hint}>{template ? 'This time is reserved in your day plan.' : scheduleTime ? 'Leave blank for a start reminder only.' : 'Helps X suggest work that fits your free time.'}</Text>
           </View>
 
           <Pressable
@@ -268,13 +323,11 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.lg,
     fontWeight: theme.typography.weight.bold,
   },
-  closeButton: {
+  closeButton: { ...buttonArt.tile,
     padding: theme.spacing.xs,
   },
-  closeText: {
-    color: theme.colors.textSecondary,
+  closeText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.semibold,
   },
   label: {
     color: theme.colors.textPrimary,
@@ -312,39 +365,31 @@ const styles = StyleSheet.create({
     borderRadius: theme.radii.sm,
     overflow: 'hidden',
   },
-  segmentBtn: {
+  segmentBtn: { ...buttonArt.tile,
     flex: 1,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.colors.surfaceMuted,
   },
-  segmentBtnSelected: {
-    backgroundColor: theme.colors.primary,
-  },
-  segmentText: {
-    color: theme.colors.primary,
+  segmentBtnSelected: { ...buttonArt.selected },
+  segmentText: { ...buttonArt.label,
     fontSize: theme.typography.size.sm,
-    fontWeight: theme.typography.weight.semibold,
   },
-  segmentTextSelected: {
-    color: theme.colors.textInverse,
-  },
+  segmentTextSelected: { ...buttonArt.selectedLabel },
+  templateSection: { gap: theme.spacing.xxs },
+  templateOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
+  templateButton: { ...buttonArt.tile, minHeight: 44, justifyContent: 'center', paddingHorizontal: theme.spacing.sm },
   scheduleHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  quickBtn: {
+  quickBtn: { ...buttonArt.tile,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xxs,
-    borderRadius: theme.radii.pill,
-    backgroundColor: theme.colors.xpBg,
   },
-  quickBtnText: {
-    color: theme.colors.xpText,
+  quickBtnText: { ...buttonArt.label,
     fontSize: theme.typography.size.xs,
-    fontWeight: theme.typography.weight.bold,
   },
   checkRow: {
     flexDirection: 'row',
@@ -385,18 +430,15 @@ const styles = StyleSheet.create({
     color: theme.colors.errorText,
     fontSize: theme.typography.size.sm,
   },
-  submitBtn: {
+  submitBtn: { ...buttonArt.primary,
     minHeight: 48,
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radii.md,
+
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: theme.spacing.xs,
   },
-  submitText: {
-    color: theme.colors.textInverse,
+  submitText: { ...buttonArt.label,
     fontSize: theme.typography.size.base,
-    fontWeight: theme.typography.weight.bold,
   },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.85 },

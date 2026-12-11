@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {loadTeaMemory,saveTeaMoment,type TeaMemory} from '../lib/teaMemory';
@@ -283,9 +284,10 @@ const styles = StyleSheet.create({
     fontSize: 11, fontStyle: 'italic' },
   error: { color: '#ffb7ac', fontSize: 13 },
   row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-start' },
-  action: { minHeight: 44, backgroundColor: worldPalette.panel, borderColor: '#ab8d6b',
-    borderWidth: 1, borderRadius: 9, justifyContent: 'center',
-    paddingHorizontal: 10, paddingVertical: 7 },
-  actionText: { color: worldPalette.cream, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  action: { ...buttonArt.tile, minHeight: 44,
+      justifyContent: 'center',
+    paddingHorizontal: 10, paddingVertical: 7
+  },
+  actionText: { ...buttonArt.label, fontSize: 12,  textAlign: 'center' },
   disabled: { opacity: 0.45 }, pressed: { opacity: 0.7 },
 });

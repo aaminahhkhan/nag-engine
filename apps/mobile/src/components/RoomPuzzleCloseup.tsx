@@ -1,8 +1,11 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useEffect,useRef,useState} from 'react';
 import {Animated,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {PUZZLE_BOX_HINTS,type PuzzleBoxState} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
 
+const shelf=require('../../assets/x-room-attic.webp');
+const cupboard=require('../../assets/x-room-cupboard.webp');
 const shut=require('../../assets/room-props/puzzle-box-shut.png');
 const open=require('../../assets/room-props/puzzle-box-open.png');
 const dials=[
@@ -37,11 +40,18 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLat
         onPress={onBack} style={s.back}><Text style={s.button}>‹ Room</Text></Pressable>
     </View>
     <View style={s.center} pointerEvents="box-none">
-      <Animated.View style={[s.box,{transform:[
-        {translateX:approach.interpolate({inputRange:[0,1],outputRange:[side==='chair'?85:0,0]})},
+      <Animated.View style={[s.shelfScene,{transform:[
+        {translateX:approach.interpolate({inputRange:[0,1],outputRange:[side==='chair'?84:4,0]})},
         {translateY:approach.interpolate({inputRange:[0,1],outputRange:[side==='chair'?-135:-44,0]})},
         {scale:approach.interpolate({inputRange:[0,1],outputRange:[.16,1]})},
       ]}]}>
+      <View pointerEvents="none" style={s.shelfArt} testID="puzzle-closeup-support-shelf">
+        <Image source={side==='chair'?shelf:cupboard} accessible={false} resizeMode="stretch"
+          style={side==='chair'?s.shelfCrop:s.cupboardCrop}/>
+      </View>
+      <View pointerEvents="none" style={s.shelfTop} />
+      <View pointerEvents="none" style={s.shelfLip} />
+      <View style={s.box}>
         <Image testID={box.opened?'puzzle-lid-open':'puzzle-lid-shut'} source={box.opened?open:shut}
           accessible={false} resizeMode="stretch" style={[StyleSheet.absoluteFill,{width:"100%",height:"100%"}]}/>
         {!box.opened&&<>
@@ -60,6 +70,7 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLat
           <Pressable accessibilityRole="button" accessibilityLabel="Lift the brass latch"
             onPress={()=>{setClue(null);onLatch();}} style={s.latch}/>
         </>}
+      </View>
       </Animated.View>
       <Text accessibilityLiveRegion="polite" style={s.note}>{error||(box.opened
         ? 'A brass star. Saved in Keepsakes.'
@@ -73,10 +84,19 @@ const s=StyleSheet.create({
   stage:{...StyleSheet.absoluteFill,zIndex:52,backgroundColor:'#20162077'},
   top:{position:'absolute',left:12,right:12,top:12,zIndex:2,alignItems:'flex-end'},
   belowHeading:{top:62},
-  back:{minHeight:44,backgroundColor:'#382820',borderColor:'#ad8d64',borderWidth:1,borderRadius:7,paddingHorizontal:12,justifyContent:'center'},
-  button:{color:worldPalette.cream,fontSize:13,fontWeight:'700'},
+  back:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:12,justifyContent:'center' },
+  button:{ ...buttonArt.label, fontSize:13 },
   center:{...StyleSheet.absoluteFill,justifyContent:'center',alignItems:'center',gap:10,paddingHorizontal:12},
-  box:{width:'80%',maxWidth:310,aspectRatio:384/244},
+  shelfScene:{width:'92%',maxWidth:360,aspectRatio:1.52,justifyContent:'flex-end',alignItems:'center'},
+  shelfArt:{...StyleSheet.absoluteFill,overflow:'hidden',borderRadius:7,
+    borderWidth:2,borderColor:'#725338',backgroundColor:'#302118'},
+  shelfCrop:{position:'absolute',width:'291%',height:'560%',left:'-191%',top:'-87%'},
+  cupboardCrop:{position:'absolute',width:'250%',height:'350%',left:'-52%',top:'-84%'},
+  shelfTop:{position:'absolute',bottom:12,left:2,right:2,height:'18%',backgroundColor:'#76503a',
+    borderTopColor:'#ae7950',borderTopWidth:2},
+  shelfLip:{position:'absolute',bottom:1,left:2,right:2,height:13,backgroundColor:'#422a20',
+    borderTopColor:'#ba875c',borderTopWidth:3},
+  box:{width:'77%',maxWidth:280,bottom:10,aspectRatio:384/244},
   carving:{position:'absolute',left:'15%',right:'15%',top:'13%',height:'30%',minHeight:44,alignItems:'center',justifyContent:'center'},
   marks:{color:'#f9d28a',fontWeight:'900',fontSize:25,textShadowColor:'#55351c',textShadowOffset:{width:0,height:1},textShadowRadius:1},
   dials:{position:'absolute',left:'14%',right:'14%',top:'46%',height:'32%',flexDirection:'row',justifyContent:'space-between',alignItems:'center'},

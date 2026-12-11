@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
 import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction} from '@foundation/core';
-import CupboardDoors from './CupboardDoors';
+import CupboardDoors, {CupboardItems} from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
-import RoomAtmosphereOverlay from './RoomAtmosphereOverlay';
+import RoomAtmosphereOverlay, {RoomDusk,roomDuskColor,roomDuskOpacity} from './RoomAtmosphereOverlay';
+import {TravelingKettle} from './RoomTea';
 import WalkingRoomSprite from './WalkingRoomSprite';
-import {crossingArtWidth,cupboardOrigin,roomCrossingRoute} from './roomCrossing';
+import {cupboardOrigin,foregroundArtCrop,roomCrossingRoute} from './roomCrossing';
 
 const panorama = require('../../assets/room-props/x-room-crossing-panorama.webp');
 const foreground = require('../../assets/room-props/x-room-crossing-furniture.webp');
@@ -20,21 +22,28 @@ const chairAspect=73/116;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, living, livingReady, speech, requestReturn, onArrive, duel, onPresence }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, requestReturn, onArrive, duel, onPresence, onArtFailure }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
-  onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; livingReady:boolean;
-  speech?:string|null; requestReturn?:boolean; onArrive?:()=>void;
-  duel:DuelPresentation;onPresence:(present:boolean)=>void;
+  onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; wateredToday:boolean; livingReady:boolean;
+  chairSideProps:ReactNode;
+  speech?:string|null; activitiesOpen:boolean; requestReturn?:boolean; onArrive?:()=>void;
+  duel:DuelPresentation;onPresence:(present:boolean)=>void;onArtFailure:()=>void;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   // Derive the cupboard door from shared room state, so the furniture panel
   // and the actual physical wardrobe cannot disagree or silently reset.
   const open=living.wardrobeOpened;
+  const [doorsOpened,setDoorsOpened]=useState(false);
   const starter=starterWardrobeOutfit(living);
   const [inspected,setInspected]=useState<string|null>(null);
   const [cupboardToolsOpen,setCupboardToolsOpen]=useState(false);
   const [size,setSize]=useState({width:0,height:0});
+  const [loaded,setLoaded]=useState({panorama:false,foreground:false,chair:false,standing:false});
+  const markLoaded=(art:keyof typeof loaded)=>setLoaded(old=>old[art]?old:{...old,[art]:true});
+  const sceneReady=size.width>0&&size.height>0&&loaded.panorama&&loaded.foreground&&loaded.standing&&
+    (start!=='chair'||reduceMotion||loaded.chair);
+
   const exit=useRef(false);
   const stride=useRef(new Animated.Value(0)).current;
   useEffect(()=>{
@@ -71,7 +80,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     ?interpolate('camera',-W):-(scene==='empty'?cupboardOrigin:point.camera)*W;
 
   useEffect(()=>{
-    if(!W||!H||!active)return;
+    if(!sceneReady||!active)return;
     let alive=true;
     const done=()=>{
       if(!alive)return;
@@ -91,7 +100,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
       easing:scene==='rising'?Easing.inOut(Easing.quad):Easing.linear,useNativeDriver:true,isInteraction:false});
     move.start(({finished})=>{if(finished){steps.stop();done();}});
     return ()=>{alive=false;steps.stop();move.stop();};
-  },[scene,reduceMotion,progress,stride,W,H,active,traveling,start]);
+  },[scene,reduceMotion,progress,stride,sceneReady,W,H,active,traveling,start]);
 
   function back(){
     if(duel || (scene!=='beside' && scene!=='empty'))return;
@@ -125,21 +134,30 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     style={styles.button} onPress={fn} disabled={disabled}>
     <Text style={styles.label}>{label}</Text>
   </Pressable>;
+  const foregroundPosition={left:foregroundArtCrop.x*W/390,top:foregroundArtCrop.y*H/520,
+    width:foregroundArtCrop.width*W/390,height:foregroundArtCrop.height*H/520};
   const status=scene==='beside'?'X is standing beside the cupboard.'
     : scene==='empty'?'X went back to the other side. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
 
-  return <View style={styles.root} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
-    {W===0&&<Image source={panorama} style={[styles.full,{width:crossingArtWidth}]} resizeMode="stretch" accessible={false}/>}
-    {W===0&&start==='chair'&&!reduceMotion&&<Image source={startChairArt} resizeMode="contain" accessible={false}
-      style={{position:'absolute',left:'73%',top:'44.1%',width:'19%',height:'18.8%'}}/>}
+  return <View testID="room-crossing-stage" style={[styles.root,!sceneReady&&styles.preparing]} pointerEvents={sceneReady?'auto':'none'}
+    accessibilityElementsHidden={!sceneReady} importantForAccessibility={sceneReady?'auto':'no-hide-descendants'}
+    aria-hidden={!sceneReady} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
+    <Image source={standing} style={styles.preload} accessible={false}
+      onLoad={()=>markLoaded('standing')} onError={onArtFailure}/>
     {W>0&&<Animated.View testID="room-crossing-world" pointerEvents="none"
       style={{position:'absolute',top:0,left:0,width:(1+cupboardOrigin)*W,height:H,transform:[{translateX:camera}]}}>
-      <Image source={panorama} style={styles.full} resizeMode="stretch" accessible={false}/>
+      <Image source={panorama} testID="room-crossing-panorama" style={styles.full} resizeMode="stretch" accessible={false}
+        onLoad={()=>markLoaded('panorama')} onError={onArtFailure}/>
+      <CupboardDoors width={W} height={H} left={cupboardOrigin*W} open={open} reduceMotion={reduceMotion}
+        onOpened={setDoorsOpened}/>
+      <RoomDusk state={living}/>
       <View style={{position:'absolute',left:0,top:0,width:W,height:H}}>
-        <RoomAtmosphereOverlay side="chair" state={living}/>
+        <RoomAtmosphereOverlay side="chair" state={living} wateredToday={wateredToday} includeDusk={false}/>
+        {chairSideProps}
       </View>
       {scene==='rising'&&!reduceMotion&&<Animated.Image testID="room-crossing-rise" source={startChairArt} resizeMode="stretch" accessible={false}
+        onLoad={()=>markLoaded('chair')} onError={onArtFailure}
         style={{position:'absolute',zIndex:2,left:chairLeft,top:chairTop,width:chairW,height:chairH,
           opacity:progress.interpolate({inputRange:[0,.56,.561,1],outputRange:[1,1,0,0]}),
           transform:[
@@ -161,10 +179,18 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
         {scene==='beside'&&duel&&<RoomDuelGesture pose="cupboard" presentation={duel}/>}
       </Animated.View>}
       <Image source={foreground} testID="room-crossing-foreground" resizeMode="stretch" accessible={false}
-        style={[styles.crossingForeground,{left:306*W/390,top:302*H/520,width:154*W/390,height:218*H/520}]}/>
+        style={[styles.crossingForeground,foregroundPosition]}
+        onLoad={()=>markLoaded('foreground')} onError={onArtFailure}/>
+      <Image source={foreground} testID="room-crossing-foreground-dusk" resizeMode="stretch" accessible={false}
+        style={[styles.crossingForeground,foregroundPosition,{tintColor:roomDuskColor,opacity:roomDuskOpacity(living)}]}/>
+      <View testID="room-crossing-tabletop-props" pointerEvents="none"
+        style={{position:'absolute',left:0,top:0,width:W,height:H,zIndex:4}}>
+        <TravelingKettle/>
+      </View>
     </Animated.View>}
     {!duel&&<View style={styles.header}>
       {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty')}
+      {second&&open&&!active&&toggle('Shut doors',()=>{setInspected(null);onTouchProp('wardrobe');},false,'Close cupboard doors')}
       {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),active,'More room actions')}
     </View>}
     {second&&cupboardToolsOpen&&<View style={styles.cupboardMenu}>
@@ -185,18 +211,14 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
         style={styles.blanketTouch} onPress={()=>onTouchProp('make-bed')}/>
       <Pressable accessibilityRole="button" accessibilityLabel="Read a book by the rug"
         style={styles.booksTouch} onPress={()=>onTouchProp('read-book')}/>
-      <Pressable accessibilityRole="button" accessibilityLabel="Look at X's hanging scarf"
-        style={styles.scarfTouch} onPress={()=>setInspected('X: “That old scarf is still my favourite.”')}/></>}
-      <CupboardDoors width={size.width} height={size.height} open={open} reduceMotion={reduceMotion}
-        canInspect={!duel&&open} starterName={starter?.name}
+      {!open&&<Pressable accessibilityRole="button" accessibilityLabel="Look at X's hanging scarf"
+        style={styles.scarfTouch} onPress={()=>setInspected('X: “That old scarf is still my favourite.”')}/>}</>}
+      {!duel&&open&&doorsOpened&&<CupboardItems starterName={starter?.name}
         onInspect={item=>setInspected(item==='coat'&&starter
           ? starter.name+' · Free starter outfit. It’s the coat X already wears.'
-          : item==='coat'?'':mementos[item])}/>
+          : item==='coat'?'':mementos[item])}/>}
       {!duel&&!livingReady&&<Text style={styles.lockedBadge}>Opening room memories…</Text>}
-      {!duel&&open&&<Pressable accessibilityRole="button" accessibilityLabel="Close cupboard doors"
-        onPress={()=>{setInspected(null);onTouchProp('wardrobe');}}
-        style={styles.closeWardrobe}><Text style={styles.closeWardrobeText}>×</Text></Pressable>}
-      {!duel&&!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none">
+      {!duel&&!activitiesOpen&&!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none" testID="cupboard-room-speech">
         <Text accessibilityLiveRegion="polite" style={styles.sceneSpeechText}>{inspected||speech}</Text>
       </View>}
     </>}
@@ -208,21 +230,20 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
 
 const styles=StyleSheet.create({
   root:{position:'absolute',top:0,bottom:0,left:0,right:0,zIndex:20,overflow:'hidden',backgroundColor:worldPalette.dusk},
+  preparing:{opacity:0},
+  preload:{position:'absolute',width:1,height:1,opacity:0},
   crossingForeground:{position:'absolute',top:0,zIndex:3},
   full:{width:'100%',height:'100%',position:'absolute',left:0,top:0},
   header:{position:'absolute',zIndex:5,top:10,left:10,right:10,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4,flexWrap:'wrap'},
-  button:{backgroundColor:worldPalette.panel,borderColor:'#a18c6f',borderWidth:1,borderRadius:9,
-    paddingHorizontal:11,paddingVertical:7,minHeight:44,justifyContent:'center'},
-  label:{color:worldPalette.cream,fontSize:14,fontWeight:'700'},
+  button:{ ...buttonArt.tile,
+    paddingHorizontal:11,paddingVertical:7,minHeight:44,justifyContent:'center'
+  },
+  label:{ ...buttonArt.label, fontSize:14 },
   badge:{color:worldPalette.cream,fontSize:13,backgroundColor:'#1b272df0',padding:7,borderRadius:6,textAlign:'center'},
   cupboardMenu:{position:'absolute',zIndex:9,right:10,top:63,
     backgroundColor:'#1b272df0',borderRadius:10,borderColor:'#a18c6f',
     borderWidth:1,padding:8,gap:6,minWidth:146},
   wardrobeTouch:{position:'absolute',zIndex:5,left:'17%',top:'17%',width:'36%',height:'36%'},
-  closeWardrobe:{position:'absolute',zIndex:8,left:'47%',top:'17%',width:44,height:44,
-    alignItems:'center',justifyContent:'center',backgroundColor:'#211913dc',
-    borderRadius:5,borderWidth:1,borderColor:'#a57f52'},
-  closeWardrobeText:{color:worldPalette.cream,fontSize:24,fontWeight:'800'},
   lanternTouch:{position:'absolute',zIndex:3,left:'0%',top:'13%',width:'11%',height:'16%'},
   blanketTouch:{position:'absolute',zIndex:3,left:'66%',top:'46%',width:'30%',height:'12%'},
   booksTouch:{position:'absolute',zIndex:3,left:'0%',top:'79%',width:'27%',height:'21%'},

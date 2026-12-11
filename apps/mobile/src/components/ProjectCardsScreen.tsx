@@ -1,10 +1,14 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
+import CardFocusTimer from './CardFocusTimer';
+import RevisionPractice from './RevisionPractice';
 import ProjectEvidence from './ProjectEvidence';
 import StudySessionForm from './StudySessionForm';
 
@@ -27,6 +31,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
   const [validation, setValidation] = useState('');
   const [review, setReview] = useState<{ cardId:string; sessionId:string } | null>(null);
+  const activeFocusCard = cards.find(card => card.focusSession)?.id;
   const editCard = cards.find(card => card.id === editing?.id);
   const conflicts = studySessionsAfterDeadline(editCard, editing?.form.dueDate.trim() ?? '');
   const updateForm = (field: Partial<ProjectInput>) => {
@@ -62,11 +67,8 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
   }
 
   return <View style={styles.root}>
-    <View style={styles.header}>
-      <Action label="Home" onPress={onHome} disabled={saving} />
-      <Text style={styles.heading} accessibilityRole="header">Project cards</Text>
-      <Action label="New card" onPress={() => { setEditing({ id: null, form: { ...blank } }); setProgress(null); setValidation(''); }} disabled={!ready || saving} />
-    </View>
+    <BlueHourHeader title="Project cards" back={{label:'Home',onPress:onHome,disabled:saving}}
+      action={{label:'New card',onPress:()=>{ setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving}} />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.muted}>Keep your deadlines, next steps, and progress in one place. Cards are saved on this device for this account. Study reminders are optional.</Text>
       <Action label="Open Agenda" onPress={onAgenda} disabled={saving} />
@@ -102,7 +104,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
               review?.cardId === editCard.id && review.sessionId === session.id
                 ? <>
                   <Text style={styles.muted}>Saving here updates this session only. Save the card separately to change the exam date.</Text>
-                  <StudySessionForm session={session} today={today} deadline={editing.form.dueDate.trim()} saving={saving}
+                  <StudySessionForm session={session} today={today} deadline={editing.form.dueDate.trim()} timeZone={projects.timeZone} saving={saving}
                     onCancel={() => setReview(null)}
                     onSave={async fields => {
                       const ok = await changeStudy({cardId:editCard.id,sessionId:session.id},{kind:'edit',fields},today);
@@ -134,6 +136,10 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
           }} />
           <Action label="Log progress" disabled={saving} onPress={() => { setProgress({ id: card.id, note: '' }); setEditing(null); }} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving} onPress={() => {
+            if (!card.completed && card.focusSession) {
+              setValidation('Log or discard the focus session before closing this card.');
+              return;
+            }
             if (!card.completed && card.studyPlan?.sessions.some(session => !session.complete && session.onAgenda)) {
               setValidation('Finish or remove the linked study sessions before closing this card.');
               return;
@@ -152,10 +158,21 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
           </View>
         </View>}
         {card.kind === 'exam' && !card.completed && <WeeklyStudyPlan plan={card.studyPlan}
-          deadline={card.dueDate} today={today} saving={saving}
+          deadline={card.dueDate} today={today} timeZone={projects.timeZone} saving={saving}
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
+        {(!card.completed || card.focusSession) && <CardFocusTimer session={card.focusSession} disabled={saving}
+          anotherCardActive={!!activeFocusCard && activeFocusCard !== card.id}
+          onAction={action => { void write(existing => updateCardFocus(existing, card.id, action, today, Date.now())); }} />}
+        <RevisionPractice questions={card.revisionQuestions ?? []} saving={saving}
+          onLogResult={(recalled, total) => {
+            const entry = { id: Crypto.randomUUID(), date: today, note: `Revision practice: ${recalled} of ${total} recalled.` };
+            return write(existing => existing.map(item => item.id === card.id
+              ? { ...item, progress: [entry, ...item.progress] } : item));
+          }}
+          onChange={update => write(existing => existing.map(item => item.id === card.id
+            ? { ...item, revisionQuestions: update(item.revisionQuestions ?? []) } : item))} />
         <ProjectEvidence saved={card.fileEvidence} title={card.title} disabled={saving}
           onChange={fileEvidence => write(existing => existing.map(item => item.id === card.id ? { ...item, fileEvidence } : item))} />
         {card.progress.length > 0 && <Text style={styles.label}>Progress history</Text>}
@@ -170,7 +187,6 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
 
 const styles = StyleSheet.create({
   root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
-  header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:10,paddingTop:8},
   content:{padding:14,gap:12},
   card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
     borderRadius:14,padding:14,gap:7},
@@ -183,10 +199,10 @@ const styles = StyleSheet.create({
   multiline:{minHeight:74,paddingTop:8},
   row:{flexDirection:'row',flexWrap:'wrap',gap:5},
   field:{gap:6},
-  action:{minHeight:44,justifyContent:'center',paddingHorizontal:9,borderRadius:8},
-  actionText:{color:theme.colors.primary,fontWeight:'700'},
-  primary:{backgroundColor:theme.colors.primary},
-  primaryText:{color:'#fff',fontWeight:'700'},
+  action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:9 },
+  actionText:{ ...buttonArt.label },
+  primary:{ ...buttonArt.primary },
+  primaryText:{ ...buttonArt.label },
   disabled:{opacity:0.55},
   error:{color:theme.colors.errorText},
   entry:{borderLeftWidth:2,borderLeftColor:theme.colors.border,paddingLeft:8},

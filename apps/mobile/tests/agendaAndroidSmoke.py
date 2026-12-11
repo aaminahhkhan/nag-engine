@@ -1,0 +1,225 @@
+"""Exercise the isolated Agenda fixture through the Android accessibility tree."""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+PACKAGE = "com.aaminahhkhan.lifequest.agendaqa"
+OUTPUT = Path("/tmp/lifequest-agenda-android")
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], timeout=45)
+
+
+def ui_tree():
+    adb("shell", "uiautomator", "dump", "/sdcard/lifequest-agenda.xml")
+    return ET.fromstring(adb("shell", "cat", "/sdcard/lifequest-agenda.xml"))
+
+
+def visible_bounds(node):
+    values = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    if len(values) != 4:
+        return None
+    left, top, right, bottom = values
+    if left >= right or top >= bottom:
+        return None
+    return left, top, right, bottom
+
+
+def matching_node(tree, label, *, exact, checkable):
+    for node in tree.iter("node"):
+        values = [node.get("text", ""), node.get("content-desc", "")]
+        matches = label in values if exact else any(label in value for value in values)
+        if matches and (not checkable or node.get("checkable") == "true") and visible_bounds(node):
+            return node
+    return None
+
+
+def find(label, *, exact=True, checkable=False, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            node = matching_node(ui_tree(), label, exact=exact, checkable=checkable)
+        except (subprocess.CalledProcessError, ET.ParseError):
+            continue
+        if node is not None:
+            return node
+    raise AssertionError(f"Android Agenda did not show {label!r}")
+
+
+def swipe_agenda_list(tree, *, down):
+    for node in tree.iter("node"):
+        if node.get("class") != "android.widget.ScrollView" or node.get("scrollable") != "true":
+            continue
+        bounds = visible_bounds(node)
+        if bounds is None:
+            continue
+        left, top, right, bottom = bounds
+        x = (left + right) // 2
+        first, last = top + (bottom-top)//5, bottom - (bottom-top)//5
+        begin, end = (last, first) if down else (first, last)
+        adb("shell", "input", "swipe", str(x), str(begin), str(x), str(end), "450")
+        return True
+    return False
+
+
+def touch(node):
+    left, top, right, bottom = visible_bounds(node)
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
+def tap(label, *, exact=True, checkable=False):
+    touch(find(label, exact=exact, checkable=checkable))
+
+
+def undo_completed_task(label):
+    # Completing a task intentionally re-sorts it below pending work. On a
+    # short screen its row is no longer in the accessibility tree until scrolled.
+    for _ in range(5):
+        tree = ui_tree()
+        node = matching_node(tree, label, exact=False, checkable=True)
+        if node is not None:
+            assert node.get("checked") == "true", "Undo must target the completed occurrence"
+            touch(node)
+            break
+        if not swipe_agenda_list(tree, down=True):
+            raise AssertionError("Agenda list could not scroll to the completed task")
+    else:
+        raise AssertionError(f"Completed task {label!r} remained missing after scrolling")
+    for _ in range(5):
+        tree = ui_tree()
+        if matching_node(tree, "0 of 5 done", exact=True, checkable=False) is not None:
+            return
+        if not swipe_agenda_list(tree, down=False):
+            break
+    find("0 of 5 done")
+
+
+def capture(name):
+    (OUTPUT / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+
+
+def active_notification_records():
+    dump = adb("shell", "dumpsys", "notification", "--noredact", "--package", PACKAGE).decode(
+        "utf-8", errors="replace"
+    )
+    return extract_active_records(dump)
+
+
+def extract_active_records(dump):
+    # Only current OS records count. Archive, queued entries, and suggested/logged
+    # notifications cannot prove that a notification actually reached the tray.
+    start = re.search(r"(?m)^[ \t]*Notification List:[ \t]*$", dump)
+    if not start:
+        return ""
+    return re.split(r"(?m)^[ \t]*$", dump[start.end():].lstrip("\n"), maxsplit=1)[0]
+
+
+def wait_for_sleep_reminders(timeout=150, interval=0.5):
+    expected = ("QA moved reminder", "Time for your study session.")
+    seen = {}
+    wakefulness = None
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        records = active_notification_records()
+        assert "QA original reminder" not in records, "The replaced reminder posted"
+        new = [label for label in expected if label in records and label not in seen]
+        if new:
+            power = adb("shell", "dumpsys", "power").decode("utf-8", errors="replace")
+            asleep = re.search(r"mWakefulness=(Asleep|Dozing)", power)
+            assert asleep, "Notification posted without verification of screen sleep"
+            wakefulness = asleep.group(0)
+            for label in new:
+                seen[label] = wakefulness + "\n" + records
+            # Save evidence even if only one reminder arrives before the timeout.
+            (OUTPUT / "reminders-posted.txt").write_text(
+                "\n\n".join(label + "\n" + snapshot for label, snapshot in seen.items()),
+                encoding="utf-8",
+            )
+            if len(seen) == len(expected):
+                return
+        time.sleep(interval)
+    missing = ", ".join(label for label in expected if label not in seen)
+    raise AssertionError(f"Did not observe these Android notifications while asleep: {missing}")
+
+
+def reminder_smoke():
+    permission = "android.permission.POST_NOTIFICATIONS"
+    adb("shell", "pm", "revoke", PACKAGE, permission)
+    adb("shell", "pm", "set-permission-flags", PACKAGE, permission, "user-set", "user-fixed")
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    find("Agenda")
+    tap("Home", exact=False)
+    find("Android reminder QA")
+    tap("Schedule original reminder")
+    find("Notifications blocked · 0 queued")
+    capture("notifications-denied")
+    assert "QA original reminder" not in active_notification_records()
+
+    adb("shell", "pm", "clear-permission-flags", PACKAGE, permission, "user-fixed")
+    adb("shell", "pm", "grant", PACKAGE, permission)
+    adb("shell", "cmd", "appops", "set", PACKAGE, "SCHEDULE_EXACT_ALARM", "allow")
+    tap("Schedule original reminder")
+    find("Original scheduled · 1 queued")
+    tap("Move reminder and add study control")
+    find("Replacement scheduled · 2 queued")
+    capture("notifications-replacement")
+
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    try:
+        # An OEM or notification listener may clear one before the other posts.
+        # Require independent OS evidence for both, not coexistence in the tray.
+        wait_for_sleep_reminders()
+        print("PASS: Android API 36 blocked permission, restored it, replaced a task reminder, "
+              "and posted task and study reminders with the screen asleep")
+    finally:
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+
+
+def smoke():
+    adb("install", "-r", sys.argv[1])
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    find("Agenda")
+    find("0 of 5 done")
+    capture("today")
+    tap("Draft the Grade 10 test", exact=False, checkable=True)
+    find("1 of 5 done")
+    undo_completed_task("Draft the Grade 10 test")
+
+    tap("Plan or rest", exact=False)
+    tap("Rest")
+    find("Take a break. Your tasks will still be here.")
+    capture("rest")
+    tap("Coming up", exact=False)
+    find("Review tomorrow’s lesson")
+    tap("Move upcoming Review tomorrow’s lesson")
+    find("Move task")
+    adb("shell", "input", "keyevent", "4")
+    tap("Study", exact=False)
+    find("Study sessions")
+    capture("study")
+    tap("Add task")
+    find("New task")
+    capture("add-task")
+
+
+if __name__ == "__main__":
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    try:
+        smoke()
+        print("PASS: native Android Agenda progress, undo, rest, tabs, move entry and Add task")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        reminder_smoke()
+    except Exception:
+        capture("failure")
+        (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "500"))
+        try:
+            adb("shell", "uiautomator", "dump", "/sdcard/lifequest-agenda.xml")
+            (OUTPUT / "failure-ui.xml").write_bytes(adb("shell", "cat", "/sdcard/lifequest-agenda.xml"))
+        except subprocess.SubprocessError:
+            pass
+        raise

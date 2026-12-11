@@ -1,3 +1,4 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { DESK_SESSION_MINUTES } from '@foundation/core';
@@ -63,10 +64,10 @@ const styles=StyleSheet.create({
   title:{color:theme.colors.textPrimary,fontSize:17,fontWeight:'800'},
   copy:{color:theme.colors.textSecondary,fontSize:14,lineHeight:19},
   clock:{color:theme.colors.textPrimary,fontSize:27,fontWeight:'700',fontVariant:['tabular-nums']},
-  action:{minHeight:44,justifyContent:'center',paddingHorizontal:9,borderColor:'#907152',borderRadius:8,borderWidth:1,backgroundColor:'#f1e3c4'},
-  actionText:{color:'#65412c',fontWeight:'800',fontSize:13},
-  primary:{backgroundColor:'#4f3d31',borderColor:'#4f3d31'},
-  primaryText:{color:'#f4e8d2'},
+  action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:9 },
+  actionText:{ ...buttonArt.label, fontSize:13 },
+  primary:{ ...buttonArt.primary },
+  primaryText:{ ...buttonArt.label },
   disabled:{opacity:.5},
   error:{color:theme.colors.errorText,fontWeight:'700'},
 });

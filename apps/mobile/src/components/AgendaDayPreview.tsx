@@ -1,8 +1,10 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { reviewAgendaSlot, type AgendaSuggestion, type HomeTaskItem, type previewAgendaDay } from '@foundation/core';
 import { theme } from '../theme/theme';
+import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export default function AgendaDayPreview({ plan, timeZone, tasks, onReview }: {
+export default function AgendaDayPreview({ blueHourReview = false, plan, timeZone, tasks, onReview }: {
+  blueHourReview?: boolean;
   plan: ReturnType<typeof previewAgendaDay>;
   timeZone: string;
   tasks: HomeTaskItem[];
@@ -12,40 +14,40 @@ export default function AgendaDayPreview({ plan, timeZone, tasks, onReview }: {
   const time = (iso: string) => clock.format(new Date(iso));
   const hasDetails = plan.slots.length || plan.overlaps.length || plan.unscheduled.length || plan.needsDetails.length;
   return (
-    <View testID="agenda-day-preview" style={styles.preview} accessibilityLiveRegion="polite">
-      <Text accessibilityRole="header" style={styles.heading}>Rest of today</Text>
-      <Text style={styles.body}>Based on your Agenda and timed study sessions. Nothing moves until you confirm a suggestion.</Text>
-      {!!plan.restMinutes && <Text style={styles.body}>First {plan.restMinutes} min kept free of new suggestions.</Text>}
-      {!hasDetails && <Text style={styles.body}>Nothing to plan right now. You can leave the time open.</Text>}
+    <View testID="agenda-day-preview" style={[styles.preview, blueHourReview && review.proposal]} accessibilityLiveRegion="polite">
+      <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Rest of today</Text>
+      <Text style={[styles.body, blueHourReview && review.body]}>Based on your Agenda and timed study sessions. Nothing moves until you confirm a suggestion.</Text>
+      {!!plan.restMinutes && <Text style={[styles.body, blueHourReview && review.body]}>First {plan.restMinutes} min kept free of new suggestions.</Text>}
+      {!hasDetails && <Text style={[styles.body, blueHourReview && review.body]}>Nothing to plan right now. You can leave the time open.</Text>}
       {!!plan.overlaps.length && <View style={styles.group}>
-        <Text accessibilityRole="header" style={styles.heading}>Times overlap</Text>
+        <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Times overlap</Text>
         {plan.overlaps.map(({ ids, titles }) => (
-          <Text key={JSON.stringify(ids)} style={styles.body}>{titles.join(' and ')}</Text>
+          <Text key={JSON.stringify(ids)} style={[styles.body, blueHourReview && review.body]}>{titles.join(' and ')}</Text>
         ))}
       </View>}
       {!!plan.slots.length && <View style={styles.group}>
         {plan.slots.map(slot => {
           const suggestion=onReview?reviewAgendaSlot(slot,tasks,timeZone):null;
           return (
-          <View key={slot.id} style={styles.row}>
-            <Text style={styles.heading}>{slot.title}</Text>
-            <Text style={styles.body}>{time(slot.startAt)} – {time(slot.endAt)} · {slot.fixed ? 'Already scheduled' : 'Suggestion'}</Text>
+          <View key={slot.id} style={[styles.row, blueHourReview && review.planRow]}>
+            <Text style={[styles.heading, blueHourReview && review.heading]}>{slot.title}</Text>
+            <Text style={[styles.body, blueHourReview && (slot.fixed ? review.fixed : review.suggested)]}>{time(slot.startAt)} – {time(slot.endAt)} · {slot.fixed ? 'Already scheduled' : 'Suggestion'}</Text>
             {suggestion && onReview && <Pressable accessibilityRole="button"
-              accessibilityLabel={`Review time for ${slot.title}`} onPress={()=>onReview(suggestion)} style={styles.review}>
-              <Text style={styles.reviewText}>Review time</Text>
+              accessibilityLabel={`Review time for ${slot.title}`} onPress={()=>onReview(suggestion)} style={[styles.review, blueHourReview && review.lightLink]}>
+              <Text style={[styles.reviewText, blueHourReview && review.actionText]}>Review time</Text>
             </Pressable>}
           </View>
         );})}
       </View>}
       {!!plan.unscheduled.length && <View style={styles.group}>
-        <Text accessibilityRole="header" style={styles.heading}>Doesn’t fit today</Text>
-        {plan.unscheduled.map(task => <Text key={task.id} style={styles.body}>{task.title}</Text>)}
+        <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Doesn’t fit today</Text>
+        {plan.unscheduled.map(task => <Text key={task.id} style={[styles.body, blueHourReview && review.body]}>{task.title}</Text>)}
       </View>}
       {!!plan.needsDetails.length && <View style={styles.group}>
-        <Text accessibilityRole="header" style={styles.heading}>Needs an estimate</Text>
-        {plan.needsDetails.map(task => <Text key={task.id} style={styles.body}>{task.title}</Text>)}
+        <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Needs an estimate</Text>
+        {plan.needsDetails.map(task => <Text key={task.id} style={[styles.body, blueHourReview && review.body]}>{task.title}</Text>)}
         {plan.needsDetails.some(task => task.scheduled) &&
-          <Text style={styles.body}>X won’t suggest work after a scheduled task until it knows when that task ends.</Text>}
+          <Text style={[styles.body, blueHourReview && review.body]}>X won’t suggest work after a scheduled task until it knows when that task ends.</Text>}
       </View>}
     </View>
   );

@@ -35,7 +35,7 @@ export default function RoomPreviewHarness(){
         onChat={()=>setMessage('Offline QA: Chat is disabled without a test account.')}
         onPoke={()=>{}} onDismiss={()=>{}} onRefresh={()=>{}}
         onEquip={id=>setState(current=>({...current,equipped:id??null}))}
-        sulkEndsAt={sulkEndsAt} onExit={exitRoom} onQuiet={()=>{}}
+        sulkEndsAt={sulkEndsAt} onExit={exitRoom} onQuiet={()=>setSulkEndsAt(Date.now()+ROOM_SULK_MS)}
         noteKey="offline-room-preview/2026-12-09"
         noteRecipient="Visitor" exitMemory={exitMemory} trust={null}/>
         : <View style={styles.fixtureHome}>

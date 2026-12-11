@@ -1,3 +1,6 @@
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
+import { BlueHourReveal } from './src/components/BlueHourMotion';
+import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -19,8 +22,10 @@ import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
+import CardPreviewHarness from './src/components/CardPreviewHarness';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
 import AgendaPreviewHarness from './src/components/AgendaPreviewHarness';
+import DayCheckInHarness from './src/components/DayCheckInHarness';
 import { useStudyReminders } from './src/lib/useStudyReminders';
 import { useProjectCards } from './src/lib/useProjectCards';
 import ProjectCardsScreen from './src/components/ProjectCardsScreen';
@@ -35,10 +40,12 @@ import TaskMoveForm from './src/components/TaskMoveForm';
 import PromisesScreen from './src/components/PromisesScreen';
 import AddTaskModal from './src/components/AddTaskModal';
 import OnboardingModal from './src/components/OnboardingModal';
+import OnboardingPreviewHarness from './src/components/OnboardingPreviewHarness';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
 import CooldownLockoutOverlay from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
+import {blueHourHome as blue} from './src/theme/blueHourHome';
 
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
@@ -84,13 +91,14 @@ function SignedInShell({
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editedTask, setEditedTask] = useState<HomeTaskItem | null>(null);
+  const [returnToStudy, setReturnToStudy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
 
   const data = useLifeQuestData(session, route);
   const appLocked = data.cooldownRemainingMs > 0;
-  const savedProjects = useProjectCards(session.user.id);
+  const savedProjects = useProjectCards(session.user.id, data.timezone);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id);
@@ -187,10 +195,11 @@ function SignedInShell({
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
+      <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
         <XChatScreen tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
-          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} today={data.todayDate} now={data.now} busy={data.busy} taskError={data.error}
+          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
           onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} onCreate={data.createTask}
           onCards={() => setRoute('cards')} onSaveCatchUp={async (availability,moves,horizon) => {
             let applied = false;
@@ -214,17 +223,19 @@ function SignedInShell({
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
-        <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomNoteKey={session.user.id + '/' + data.todayDate}
+        <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
           roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute('home')} onPage={setRoute}
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
       ) : route === 'help' ? (
-        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => setSettingsOpen(true)} />
+        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route === 'cards' ? (
-        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} />
+        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => {setReturnToStudy(false);setRoute('home');}} onAgenda={() => setRoute('agenda')} />
       ) : route === 'agenda' ? (
         <AgendaScreen
+          blueHourReview
+          initialSection={returnToStudy ? 'Study' : 'Today'}
           timeZone={data.timezone}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
@@ -234,7 +245,7 @@ function SignedInShell({
           upcomingOccurrences={data.upcomingOccurrences}
           todayDate={data.todayDate}
           projects={projects}
-          onOpenCards={() => setRoute('cards')}
+          onOpenCards={() => {setReturnToStudy(true);setRoute('cards');}}
           userState={data.userState}
           occurrences={data.occurrences}
           now={data.now}
@@ -246,7 +257,7 @@ function SignedInShell({
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
-          onBackHome={() => setRoute('home')}
+          onBackHome={() => {setReturnToStudy(false);setRoute('home');}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onDeleteTask={(taskId) => void data.deleteTask(taskId)}
           onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
@@ -286,7 +297,7 @@ function SignedInShell({
           now={data.now}
           loading={data.loading}
           busy={data.busy}
-          error={data.error}
+          error={settingsOpen ? null : data.error}
           bubbles={data.bubbles}
           lastTrustDelta={data.lastTrustDelta}
           isTaskLocked={data.isTaskLocked}
@@ -305,21 +316,23 @@ function SignedInShell({
           onOpenAchievements={() => setRoute('achievements')}
           onOpenPromises={() => setRoute('promises')}
           onOpenAddTask={() => setAddModalOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={() => { data.clearError(); setSettingsOpen(true); }}
           onOpenDev={() => setRoute('dev')}
           onPokeX={() => void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
         />
       )}
 
-      {!appLocked && moving && <TaskMoveForm key={moving.draft.task.id} task={moving.draft.task}
+      </BlueHourReveal>
+
+      {!appLocked && moving && <TaskMoveForm blueHourReview={route === 'agenda'} key={moving.draft.task.id} task={moving.draft.task}
         today={data.todayDate} timezone={data.timezone} busy={data.busy}
         reviewOnly={!!moving.draft.suggestion} initialDay={moving.draft.initialDay} initialTime={moving.draft.initialTime}
         onClose={()=>{setMoving(null);moving.reply(null);}}
         onSave={async (day,time)=>{
           if (!projects.ready) return 'Study plans haven’t loaded. Try again after they open.';
           const now=new Date();
-          const study=activeStudyBlocks(projects.cards,now);
+          const study=activeStudyBlocks(projects.cards,now,data.timezone);
           if(moving.draft.suggestion){
             const stale=checkAgendaSuggestion(moving.draft.suggestion,data.occurrences,now,data.timezone,study);
             if(stale) return stale;
@@ -341,25 +354,26 @@ function SignedInShell({
         onSubmit={editedTask ? (input) => data.editTask(editedTask.task_id, input) : data.createTask}
       />
 
-      <OnboardingModal
-        visible={!appLocked && data.needsOnboarding}
+      {data.needsOnboarding && <OnboardingModal
+        key={session.user.id}
+        visible={!appLocked}
         initialName={data.profile?.display_name ?? ''}
+        initialGender={data.profile?.gender ?? 'unset'}
         busy={data.busy}
         error={data.error}
         onSubmit={data.completeOnboarding}
-      />
+      />}
 
-      <ProfileSettingsModal
-        visible={!appLocked && settingsOpen}
+      {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
         error={data.error}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => { data.clearError(); setSettingsOpen(false); }}
         onSave={data.updateProfileSettings}
         onSignOut={onSignOut}
         onOpenDev={() => setRoute('dev')}
-      />
+      />}
 
       </View>
 
@@ -482,78 +496,78 @@ function AuthenticatedApp() {
         <View style={styles.content}>
           <View style={styles.panel}>
             <Text style={styles.eyebrow}>LIFEQUEST</Text>
-            <Text style={styles.title}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Text>
-            <Text style={styles.body}>Use your email and password to continue.</Text>
+            {!supabase ? <>
+              <Text accessibilityRole="header" style={styles.title}>Sign-in is unavailable</Text>
+              <Text accessibilityLiveRegion="polite" style={styles.body}>LifeQuest can’t connect to sign-in in this build. If you’re using a preview, go back to the latest shared LifeQuest link.</Text>
+            </> : <>
+              <Text accessibilityRole="header" style={styles.title}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Text>
+              <Text style={styles.body}>Use your email and password to continue.</Text>
 
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              accessibilityLabel="Email"
-              autoCapitalize="none"
-              autoComplete="email"
-              autoCorrect={false}
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              placeholder="you@example.com"
-              placeholderTextColor={theme.colors.textMuted}
-              style={styles.input}
-              textContentType="emailAddress"
-              value={email}
-            />
+              <Text style={styles.label}>Email</Text>
+              <TextInput
+                accessibilityLabel="Email"
+                autoCapitalize="none"
+                autoComplete="email"
+                autoCorrect={false}
+                keyboardType="email-address"
+                onChangeText={setEmail}
+                placeholder="you@example.com"
+                placeholderTextColor={theme.colors.textMuted}
+                style={styles.input}
+                textContentType="emailAddress"
+                value={email}
+              />
 
-            <Text style={styles.label}>Password</Text>
-            <TextInput
-              accessibilityLabel="Password"
-              autoCapitalize="none"
-              autoComplete={mode === 'sign-up' ? 'new-password' : 'password'}
-              onChangeText={setPassword}
-              onSubmitEditing={submitAuth}
-              placeholder="At least 6 characters"
-              placeholderTextColor={theme.colors.textMuted}
-              secureTextEntry
-              style={styles.input}
-              textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
-              value={password}
-            />
+              <Text style={styles.label}>Password</Text>
+              <TextInput
+                accessibilityLabel="Password"
+                autoCapitalize="none"
+                autoComplete={mode === 'sign-up' ? 'new-password' : 'password'}
+                onChangeText={setPassword}
+                onSubmitEditing={submitAuth}
+                placeholder="At least 6 characters"
+                placeholderTextColor={theme.colors.textMuted}
+                secureTextEntry
+                style={styles.input}
+                textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
+                value={password}
+              />
 
-            {!supabase && (
-              <Text style={styles.configurationMessage}>
-                Add the Supabase URL and public key to apps/mobile/.env.local.
-              </Text>
-            )}
-            {!!message && (
-              <Text accessibilityLiveRegion="polite" style={styles.message}>
-                {message}
-              </Text>
-            )}
+              {!!message && (
+                <Text accessibilityLiveRegion="polite" style={styles.message}>
+                  {message}
+                </Text>
+              )}
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy || !supabase || !email.trim() || password.length < 6}
-              onPress={submitAuth}
-              style={({ pressed }) => [
-                styles.primaryButton,
-                (busy || !supabase || !email.trim() || password.length < 6) && styles.disabled,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.primaryButtonText}>
-                {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
-              </Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || !email.trim() || password.length < 6}
+                onPress={submitAuth}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  (busy || !email.trim() || password.length < 6) && styles.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.primaryButtonText}>
+                  {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
+                </Text>
+              </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() => {
-                setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
-                setMessage('');
-              }}
-              style={styles.modeButton}
-            >
-              <Text style={styles.modeButtonText}>
-                {mode === 'sign-in' ? 'Create an account' : 'Already registered? Sign in'}
-              </Text>
-            </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={() => {
+                  setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
+                  setMessage('');
+                }}
+                style={styles.modeButton}
+              >
+                <Text style={styles.modeButtonText}>
+                  {mode === 'sign-in' ? 'Create an account' : 'Already registered? Sign in'}
+                </Text>
+              </Pressable>
+            </>}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -562,14 +576,15 @@ function AuthenticatedApp() {
 }
 
 const styles = StyleSheet.create({
+  routeStage:{flex:1,minHeight:0},
   signedInContent: { flex: 1, minHeight: 0 },
   lockedContent: { display: 'none' },
   devWrapper: {
     flex: 1,
     backgroundColor: theme.colors.sceneByTime.morning,
   },
-  screen: { flex: 1 },
-  topRule: { height: 8, backgroundColor: theme.colors.primary },
+  screen: { flex: 1, backgroundColor:blue.night },
+  topRule: { height: 5, backgroundColor: blue.gold },
   content: {
     flex: 1,
     width: '100%',
@@ -577,7 +592,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing.xl,
     paddingVertical: theme.spacing.xl,
   },
-  panel: { width: '100%' },
+  panel: { width: '100%', backgroundColor:blue.paper, borderColor:blue.paperBorder, borderWidth:1, borderRadius:16, padding:16 },
   eyebrow: {
     color: theme.colors.accent,
     fontSize: theme.typography.size.sm,
@@ -614,39 +629,28 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.base,
     paddingHorizontal: theme.spacing.md,
   },
-  configurationMessage: {
-    color: theme.colors.errorText,
-    fontSize: theme.typography.size.md,
-    lineHeight: theme.typography.lineHeight.normal,
-    marginTop: theme.spacing.md,
-  },
   message: {
     color: theme.colors.errorText,
     fontSize: theme.typography.size.md,
     lineHeight: theme.typography.lineHeight.normal,
     marginTop: theme.spacing.md,
   },
-  primaryButton: {
+  primaryButton: { ...buttonArt.primary,
     minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.colors.primary,
-    borderRadius: theme.radii.sm,
+
     marginTop: theme.spacing.lg,
     paddingHorizontal: theme.spacing.md,
   },
-  primaryButtonText: {
-    color: theme.colors.textInverse,
+  primaryButtonText: { ...buttonArt.label,
     fontSize: theme.typography.size.base,
-    fontWeight: theme.typography.weight.bold,
   },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.8 },
-  modeButton: { alignSelf: 'center', padding: theme.spacing.md, marginTop: theme.spacing.xs },
-  modeButtonText: {
-    color: theme.colors.primary,
+  modeButton: { ...buttonArt.tile, alignSelf: 'center', padding: theme.spacing.md, marginTop: theme.spacing.xs },
+  modeButtonText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
-    fontWeight: theme.typography.weight.semibold,
   },
   loading: {
     flex: 1,
@@ -670,14 +674,25 @@ const styles = StyleSheet.create({
 
 /**
  * Deliberately inaccessible in real account builds: only the explicit offline
- * visual-QA build with a .invalid backend can enter this room without auth.
+ * visual-QA build with a .invalid backend can open these fixtures without auth.
  */
-export default function App(){
-  const preview = Platform.OS === 'web' &&
-    process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
-    process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
+function AppContent(){
+  const offlineTest = process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
+  if (Platform.OS === 'android' && offlineTest && process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA === '1')
+    return <AgendaPreviewHarness blueHourReview androidReminderQA/>;
+  const preview = Platform.OS === 'web' && process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' && offlineTest;
   if (!preview) return <AuthenticatedApp/>;
-  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fixture') === 'agenda'
-    ? <AgendaPreviewHarness/> : <RoomPreviewHarness/>;
+  const fixture = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('fixture') : null;
+  if (fixture === 'agenda') return <AgendaPreviewHarness/>;
+  if (fixture === 'agenda-ui-review') return <AgendaPreviewHarness blueHourReview/>;
+  if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
+  if (fixture === 'day-check-in') return <DayCheckInHarness/>;
+  if (fixture === 'cards') return <CardPreviewHarness/>;
+  return <RoomPreviewHarness/>;
+}
+
+export default function App(){
+  if (Platform.OS === 'web') return <AppContent/>;
+  return <SafeAreaProvider initialMetrics={initialWindowMetrics}><AppContent/></SafeAreaProvider>;
 }

@@ -10,14 +10,14 @@ export function useStudyReminders(
 ) {
   const [status, setStatus] = useState('');
   const enabled = profile?.nags_enabled !== false;
-  const loaded = !!profile;
+  const timeZone = profile?.timezone;
   const quietStart = profile?.quiet_hours_start?.slice(0, 5);
   const quietEnd = profile?.quiet_hours_end?.slice(0, 5);
   useEffect(() => {
-    if (Platform.OS === 'web' || !ready || !loaded) return;
+    if (Platform.OS === 'web' || !ready || !timeZone) return;
     let current = true;
     const refresh = () => {
-      const plan = computeStudyReminderPlan(cards, userId, new Date(), {enabled, quietStart, quietEnd});
+      const plan = computeStudyReminderPlan(cards, userId, new Date(), {enabled, timeZone, quietStart, quietEnd});
       void syncStudyReminders(plan.items, () => current).then(result => {
         if (!current) return;
         setStatus(
@@ -31,6 +31,6 @@ export function useStudyReminders(
     refresh();
     const sub = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
     return () => {current = false; sub.remove();};
-  }, [cards, ready, loaded, enabled, quietStart, quietEnd, userId]);
+  }, [cards, ready, timeZone, enabled, quietStart, quietEnd, userId]);
   return status;
 }

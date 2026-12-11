@@ -1,18 +1,20 @@
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { studyReminderDate, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
 import { requestNotificationPermissions } from '../lib/notifications';
 import { theme } from '../theme/theme';
+import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export function StudyAction({label, onPress, disabled = false}: {
-  label: string; onPress: () => void; disabled?: boolean;
+export function StudyAction({label, accessibilityLabel, onPress, disabled = false, blueHourReview = false}: {
+  label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; blueHourReview?: boolean;
 }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
-    style={[styles.action, disabled && styles.disabled]}><Text style={styles.link}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} disabled={disabled}
+    style={[styles.action, blueHourReview && review.lightLink, disabled && styles.disabled]}><Text style={[styles.link, blueHourReview && review.actionText]}>{label}</Text></Pressable>;
 }
 
-export default function StudySessionForm({session, today, deadline, saving, onSave, onCancel}: {
-  session?: StudySession; today: string; deadline: string; saving: boolean;
+export default function StudySessionForm({session, today, deadline, timeZone, saving, onSave, onCancel}: {
+  session?: StudySession; today: string; deadline: string; timeZone: string; saving: boolean;
   onSave: (fields: StudySessionFields) => Promise<boolean>; onCancel?: () => void;
 }) {
   const [day, setDay] = useState(session?.day ?? today);
@@ -32,8 +34,8 @@ export default function StudySessionForm({session, today, deadline, saving, onSa
     if ('error' in result) { setError(result.error); return; }
     const reminderTime = reminderOn ? time.trim() : null;
     if (reminderOn) {
-      const at = studyReminderDate(cleanDay, reminderTime ?? '');
-      if (!at) { setError('Enter a valid reminder time in 24-hour format, e.g. 18:30.'); return; }
+      const at = studyReminderDate(cleanDay, reminderTime ?? '', timeZone);
+      if (!at) { setError('Enter a valid 24-hour time (e.g. 18:30) that exists on this date in your profile time zone.'); return; }
       if (at <= new Date()) { setError('Choose a reminder time in the future, or turn it off.'); return; }
     }
     pending.current = true;
@@ -66,7 +68,7 @@ export default function StudySessionForm({session, today, deadline, saving, onSa
       <Text style={styles.link}>{reminderOn ? '✓' : '□'} Set a reminder</Text>
     </Pressable>
     {reminderOn && <>
-      <Text style={styles.label}>Reminder time (24-hour, device time)</Text>
+      <Text style={styles.label}>Reminder time (24-hour, {timeZone})</Text>
       <TextInput accessibilityLabel="Study reminder time" value={time} placeholder="18:30" maxLength={5}
         editable={!saving} onChangeText={setTime} style={styles.input} />
       {Platform.OS === 'web' && <Text style={styles.note}>Browser preview saves the time but does not send phone alerts.</Text>}
@@ -84,8 +86,8 @@ export default function StudySessionForm({session, today, deadline, saving, onSa
 const styles = StyleSheet.create({
   root:{gap:6},
   row:{flexDirection:'row',flexWrap:'wrap',columnGap:8},
-  action:{minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:6},
-  link:{color:theme.colors.primary,fontWeight:'700'},
+  action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:6 },
+  link:{ ...buttonArt.label },
   disabled:{opacity:0.55},
   label:{color:theme.colors.textPrimary,fontWeight:'700'},
   error:{color:theme.colors.errorText},

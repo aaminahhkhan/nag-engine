@@ -273,19 +273,8 @@ export default function DeveloperHome({
         if (loc.school !== undefined && loc.school !== null) setPrayerSchool(String(loc.school));
       }
 
-      let activeTimezone = profile.timezone || 'UTC';
-      if (activeTimezone === 'UTC') {
-        const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-        if (deviceTimezone !== 'UTC') {
-          const { error } = await supabase
-            .from('profiles')
-            .update({ timezone: deviceTimezone })
-            .eq('user_id', session.user.id)
-            .eq('timezone', 'UTC');
-          if (error) setMessage(error.message);
-          else activeTimezone = deviceTimezone;
-        }
-      }
+      // A saved UTC profile is intentional. Only onboarding selects the device default.
+      const activeTimezone = profile.timezone || 'UTC';
       setTimezone(activeTimezone);
 
       const occurrenceDate = localDateForTimezone(activeTimezone);

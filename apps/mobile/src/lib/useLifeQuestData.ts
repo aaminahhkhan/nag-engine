@@ -145,6 +145,7 @@ function toEngineState(profile: ProfileData | null, userState: UserStateData | n
     last_active_date: userState?.last_active_date ?? null,
     gender: profile?.gender ?? 'unset',
     intensity: profile?.intensity ?? 2,
+    timezone: profile?.timezone,
     quiet_hours: quietHours,
     nags_enabled: profile?.nags_enabled ?? true,
   };
@@ -193,11 +194,11 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const activeRuleIdRef = useRef<string | null>(null);
   const refreshDataRef = useRef<((options?: { silent?: boolean }) => Promise<void>) | null>(null);
   const initialOpenLoggedRef = useRef(false);
-  const reminderRefreshVersion = useRef(0);
-  const reminderOwnerMounted = useRef(false);
+  const refreshVersion = useRef(0);
+  const refreshOwnerMounted = useRef(false);
   useEffect(() => {
-    reminderOwnerMounted.current = true;
-    return () => { reminderOwnerMounted.current = false; };
+    refreshOwnerMounted.current = true;
+    return () => { refreshOwnerMounted.current = false; };
   }, []);
   const closedDaysCheckedDateRef = useRef<string | null>(null);
   const latestRef = useRef({
@@ -323,7 +324,9 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
   const refreshData = useCallback(
     async (options?: { silent?: boolean }) => {
-      const reminderVersion = ++reminderRefreshVersion.current;
+      const version = ++refreshVersion.current;
+      // Resume, manual refresh and task mutations can fetch at the same time.
+      const isCurrent = () => refreshOwnerMounted.current && version === refreshVersion.current;
       if (!supabase) {
         setError('Supabase client is not configured.');
         setLoading(false);
@@ -342,25 +345,14 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           .eq('user_id', session.user.id)
           .single();
 
+        if (!isCurrent()) return;
         if (profileError) {
           setError(profileError.message);
           return;
         }
 
-        let activeTimezone = profileRow.timezone || 'UTC';
-        if (activeTimezone === 'UTC') {
-          const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-          if (deviceTimezone !== 'UTC') {
-            const { error: tzError } = await supabase
-              .from('profiles')
-              .update({ timezone: deviceTimezone })
-              .eq('user_id', session.user.id)
-              .eq('timezone', 'UTC');
-            if (!tzError) {
-              activeTimezone = deviceTimezone;
-            }
-          }
-        }
+        // A saved UTC profile is intentional. Only onboarding selects the device default.
+        const activeTimezone = profileRow.timezone || 'UTC';
         setTimezone(activeTimezone);
 
         const nextProfile: ProfileData = {
@@ -390,6 +382,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             rawOffset = Number(row.value) || 0;
           }
         }
+        if (!isCurrent()) return;
         const effectiveOffset = devToolsEnabled ? rawOffset : 0;
         devClockRef.current.setOffsetMinutes(effectiveOffset);
         setDevClockOffsetMinutes(effectiveOffset);
@@ -400,6 +393,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         const { error: ensureError } = await supabase.rpc('ensure_occurrences', {
           p_date: occurrenceDate,
         });
+        if (!isCurrent()) return;
         if (ensureError) {
           setError(ensureError.message);
           return;
@@ -424,6 +418,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             .order('occurrence_date',{ascending:true}).order('scheduled_at',{ascending:true,nullsFirst:false})),
           nextRoutineDay,
         ]);
+        if (!isCurrent()) return;
         if (todayRows.error) {setError(todayRows.error.message);return;}
         if (futureRows.error) setError('Upcoming tasks couldn’t load. Refresh Agenda to try again.');
         const occurrenceRows = [...(todayRows.data ?? []), ...(futureRows.data ?? [])] as OccurrenceRow[];
@@ -437,6 +432,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             .in('id', taskIds)
             .is('archived_at', null);
 
+          if (!isCurrent()) return;
           if (taskError) {
             setError(taskError.message);
             return;
@@ -593,6 +589,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           .eq('user_id', session.user.id)
           .single();
 
+        if (!isCurrent()) return;
         let nextState: UserStateData | null = null;
         if (stateError) {
           setError(stateError.message);
@@ -626,6 +623,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             .eq('result_date', occurrenceDate),
         ]);
 
+        if (!isCurrent()) return;
         const resultsByPromise = new Map<string, 'kept' | 'broken'>();
         for (const r of (promiseResultsRes.data ?? []) as Array<{ promise_id: string; result: 'kept' | 'broken' }>) {
           resultsByPromise.set(r.promise_id, r.result);
@@ -684,31 +682,30 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         // Sync native reminders (no-op on web)
         try {
           if (!futureRows.error) {
-            const current = () => reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current;
             const reminderResult = await syncAllTaskReminders(
               toTaskContexts(mergedRows),
               toEngineState(nextProfile, nextState),
               new Date(),
-              current,
+              isCurrent,
             );
-            if (reminderResult === 'permission' && current()) {
+            if (reminderResult === 'permission' && isCurrent()) {
               setError('Tasks are saved. To get phone reminders, allow LifeQuest notifications in your phone settings.');
-            } else if (failedRoutinePrep && current()) {
+            } else if (failedRoutinePrep && isCurrent()) {
               setError('Tomorrow’s routine reminders could not be prepared. Refresh Agenda to try again.');
             }
           }
         } catch (reminderError) {
-          if (reminderOwnerMounted.current && reminderVersion === reminderRefreshVersion.current) {
+          if (isCurrent()) {
             setError('Tasks are saved, but phone reminders could not be updated. Refresh to try again.');
           }
         }
 
         // Run task_due check after load/task change
-        runDueTaskCheck(mergedOccurrences, nextProfile, nextState);
+        if (isCurrent()) runDueTaskCheck(mergedOccurrences, nextProfile, nextState);
       } catch (err) {
-        setError(formatError(err, 'Failed to load your tasks.'));
+        if (isCurrent()) setError(formatError(err, 'Failed to load your tasks.'));
       } finally {
-        setLoading(false);
+        if (isCurrent()) setLoading(false);
       }
     },
     [session.user.id, runDueTaskCheck]
@@ -1127,7 +1124,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             display_name: input.displayName || null,
             gender: input.gender,
             timezone: deviceTimezone,
-            prayer_location: { enabled: input.prayersEnabled, method: 1, school: 1 },
+            prayer_location: { method: 1, school: 1, ...latestRef.current.profile?.prayer_location, enabled: input.prayersEnabled },
             onboarded_at: new Date().toISOString(),
           })
           .eq('user_id', session.user.id);
@@ -1168,7 +1165,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       setError(null);
       try {
         const existingPrayerLocation = latestRef.current.profile?.prayer_location ?? {};
-        const { error: updateErr } = await supabase
+        const { data: updated, error: updateErr } = await supabase
           .from('profiles')
           .update({
             display_name: input.displayName || null,
@@ -1184,10 +1181,17 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             quiet_hours_start: input.quietHoursStart ? `${input.quietHoursStart}:00` : null,
             quiet_hours_end: input.quietHoursEnd ? `${input.quietHoursEnd}:00` : null,
           })
-          .eq('user_id', session.user.id);
+          .eq('user_id', session.user.id)
+          .select('user_id')
+          .single();
 
         if (updateErr) {
           setError(updateErr.message);
+          return false;
+        }
+
+        if (updated?.user_id !== session.user.id) {
+          setError('Settings couldn’t be saved. Try again.');
           return false;
         }
 

@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react';
-import { Modal, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { catchUpDays, formatProjectDate, validReminderTime, type HomeTaskItem } from '@foundation/core';
 import { theme } from '../theme/theme';
+import { agendaReview as review } from '../theme/blueHourAgendaReview';
+import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import { StudyAction } from './StudySessionForm';
 
-export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,initialDay,initialTime,reviewOnly=false}:{
-  task: HomeTaskItem; today:string; timezone:string; busy:boolean; initialDay?:string; initialTime?:string; reviewOnly?:boolean; onClose:()=>void;
+export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,initialDay,initialTime,reviewOnly=false,blueHourReview=false}:{
+  blueHourReview?: boolean; task: HomeTaskItem; today:string; timezone:string; busy:boolean; initialDay?:string; initialTime?:string; reviewOnly?:boolean; onClose:()=>void;
   onSave:(day:string,time:string)=>Promise<string|null>;
 }) {
   const [time,setTime] = useState(initialTime ?? '');
@@ -15,6 +18,8 @@ export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,in
   const locked = useRef(false);
   const canMove = Number.isInteger(task.duration_min) && (task.duration_min ?? 0)>0;
   const close = () => { if (!locked.current && !busy) onClose(); };
+  const panel = usePanelKeyboard('task-move', close);
+  const title = reviewOnly?'Review suggested time':'Move task';
   const save = async () => {
     if (!canMove || busy || locked.current) return;
     const next=time.trim();
@@ -26,22 +31,27 @@ export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,in
   };
   return <Modal visible transparent animationType="fade" onRequestClose={close}>
     <View style={styles.backdrop}>
-      <View style={styles.panel} accessibilityViewIsModal>
-        <Text accessibilityRole="header" style={styles.title}>{reviewOnly?'Review suggested time':'Move task'}</Text>
-        <Text style={styles.copy}>{task.title}{task.schedule_time ? ' · currently '+task.schedule_time.slice(0,5) : ' · no time set'}</Text>
-        <Text style={styles.copy}>{canMove ? reviewOnly
+      <View ref={panel} style={[styles.panel,blueHourReview&&review.panel]} accessibilityViewIsModal
+        role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
+        accessibilityLabel={title}>
+        <Text accessibilityRole="header" style={[styles.title,blueHourReview&&review.heading]}>{title}</Text>
+        <Text style={[styles.copy,blueHourReview&&review.body]}>{task.title}{task.schedule_time ? ' · currently '+task.schedule_time.slice(0,5) : ' · no time set'}</Text>
+        <Text style={[styles.copy,blueHourReview&&review.body]}>{canMove ? reviewOnly
           ? `Schedule this task for ${day===today?'today':formatProjectDate(day)} at ${time} (${timezone}). Only this task changes.`
           : 'Pick a day and time in '+timezone+'. Your other plans won’t move.' : 'Add an estimated duration in Edit first so LifeQuest can check what fits.'}</Text>
         {canMove && !reviewOnly && <View style={styles.actions}>{days.map(value=>(
-          <StudyAction key={value} label={(value===day?'✓ ':'')+(value===today?'Today':formatProjectDate(value))}
+          <StudyAction blueHourReview={blueHourReview} key={value} label={(value===day?'✓ ':'')+(value===today?'Today':formatProjectDate(value))}
             onPress={()=>{setDay(value);setError('');}} disabled={busy}/>
         ))}</View>}
         {canMove && !reviewOnly && <TextInput accessibilityLabel="New task time" placeholder="18:30" maxLength={5} autoCorrect={false}
           value={time} onChangeText={value=>{setTime(value);setError('');}} editable={!busy} style={styles.field}/>}
         {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
         <View style={styles.actions}>
-          {canMove && <StudyAction label={busy?'Saving…':reviewOnly?'Save suggested time':'Save new time'} onPress={()=>void save()} disabled={busy}/>}
-          <StudyAction label={reviewOnly?'Cancel review':'Cancel move'} onPress={close} disabled={busy}/>
+          <StudyAction blueHourReview={blueHourReview} label={reviewOnly?'Cancel review':'Cancel move'} onPress={close} disabled={busy}/>
+          {canMove && <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void save()}
+            style={({pressed})=>[styles.save,buttonArt.primary,busy&&styles.disabled,pressed&&buttonArt.pressed]}>
+            <Text style={buttonArt.label}>{busy?'Saving…':reviewOnly?'Save suggested time':'Save new time'}</Text>
+          </Pressable>}
         </View>
       </View>
     </View>
@@ -54,5 +64,7 @@ const styles=StyleSheet.create({
   copy:{fontSize:14,lineHeight:20,color:theme.colors.textSecondary},
   field:{minHeight:44,paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:theme.colors.border,color:theme.colors.textPrimary},
   actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  save:{minHeight:44,paddingHorizontal:12,justifyContent:'center'},
+  disabled:{opacity:.55},
   error:{color:theme.colors.errorText,lineHeight:20},
 });

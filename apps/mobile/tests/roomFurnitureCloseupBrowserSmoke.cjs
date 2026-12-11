@@ -1,0 +1,88 @@
+// Verify the painted props themselves are the targets at compact phone widths.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {chromium} = require('playwright');
+
+const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
+const screenshots=process.env.LIFEQUEST_QA_SHOTS;
+if(screenshots)fs.mkdirSync(screenshots,{recursive:true});
+
+async function tapArtCenter(page, target) {
+  const box = await target.boundingBox();
+  assert.ok(box && box.width >= 44 && box.height >= 44, 'Touch target should be at least 44×44');
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+async function checkFurniture(browser, width, height) {
+  const context = await browser.newContext({ viewport: {width,height}, hasTouch:true, isMobile:true,
+    reducedMotion:width===430 ? 'reduce' : 'no-preference' });
+  const page = await context.newPage();
+  const button = name => page.getByRole('button', {name,exact:true});
+  const note = button('Inspect note in the drawer: When the room gets quiet');
+  const drawerArt = page.getByTestId('room-drawer-open-art');
+  const loadedArt = testId => page.waitForFunction(id => {
+    const image=document.querySelector(`[data-testid="${id}"] img`);
+    return image?.complete && image.naturalWidth>0;
+  },testId);
+  const artSource = async () => {
+    await loadedArt('room-drawer-open-art');
+    return drawerArt.locator('img').getAttribute('src');
+  };
+  const speech = page.getByTestId('cupboard-room-speech');
+  try {
+    await page.goto(url);
+    await button('Drawer').tap();
+    await page.getByRole('heading',{name:'The drawer'}).waitFor();
+    await drawerArt.waitFor();
+    const emptyGeometry = await artSource();
+    assert.equal(await note.count(),0);
+    await button('Back to room').tap();
+    await button('Pick up the folded note').tap();
+    await button('Return unread').tap();
+    await button('Drawer').tap();
+    assert.equal(await artSource(),emptyGeometry,'Empty and filled drawers use identical open geometry');
+    const noteArt=page.getByTestId('room-drawer-note-art');
+    await loadedArt('room-drawer-note-art');
+    const canvas=await noteArt.boundingBox();
+    assert.ok(canvas);
+    const envelope={x:canvas.x+canvas.width*((63+102)/2)/195,y:canvas.y+canvas.height*((166+183)/2)/400};
+    const target=await note.boundingBox();
+    assert.ok(target && target.height>=44 && target.width>=44 && envelope.x>=target.x && envelope.x<=target.x+target.width &&
+      envelope.y>=target.y && envelope.y<=target.y+target.height, 'The painted envelope center must be inside its touch target');
+    if(screenshots)await page.screenshot({path:path.join(screenshots,`${width}-drawer-geometry.png`)});
+    await page.touchscreen.tap(envelope.x,envelope.y);
+    await button('Open folded note').tap();
+    await page.getByText(/I pretend not to notice when you come back/).waitFor();
+    await button('Back to drawer').tap();
+    await button('Back to room').tap();
+
+    await button('Cupboard ›').tap();
+    await button("Open X's cupboard doors").tap();
+    await page.getByTestId('room-cupboard-open-art').waitFor();
+    assert.equal(await page.getByText('Starter coat · Free',{exact:true}).count(),0,'No shop price printed into the scene');
+    for(const [name, response] of [
+      ['Old olive coat, free starter outfit',/Free starter outfit/],
+      ['Inspect folded scarf',/scarf/i],
+      ['Inspect spare blanket',/Spare blanket/],
+    ]){
+      const before = await speech.textContent();
+      await tapArtCenter(page,button(name));
+      await page.waitForFunction(previous=>document.querySelector('[data-testid="cupboard-room-speech"]')?.textContent!==previous,before);
+      assert.match(await speech.textContent(),response);
+    }
+    const close = await button('Close cupboard doors').boundingBox();
+    assert.ok(close && close.y+close.height<height*.2,'Close action belongs in the room header');
+    await button('Close cupboard doors').tap();
+    await button("Open X's cupboard doors").waitFor();
+    console.log(`PASS: ${width}×${height} opened drawer, paper note, and three cupboard object centers`);
+  }finally{
+    await context.close();
+  }
+}
+(async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+    for(const [width,height] of [[320,640],[390,844],[430,900]]) await checkFurniture(browser,width,height);
+  }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});
