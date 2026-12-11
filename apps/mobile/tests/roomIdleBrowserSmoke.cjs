@@ -36,6 +36,15 @@ async function check(browser, width, height) {
     await page.clock.fastForward(20_000);
     await expectChair('X did not start a fresh quiet period after returning');
 
+    await page.evaluate(() => {
+      for (const value of ['hidden', 'visible']) {
+        Object.defineProperty(document, 'visibilityState', {configurable:true,value});
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    });
+    await page.clock.fastForward(20_000);
+    await expectChair('A quick hide/show must cancel the previous quiet interval too');
+
     await button('More room actions').tap();
     await button('Play with X').tap();
     await button('Draw on the rainy window').tap();

@@ -85,24 +85,35 @@ function PaperStarJarArt({kept,position}:{kept:readonly string[];position?:ViewS
   </View>;
 }
 
-function useRoomForeground(): boolean {
-  const readForeground = () => Platform.OS === 'web' && typeof document !== 'undefined'
+function readRoomForeground() {
+  return Platform.OS === 'web' && typeof document !== 'undefined'
     ? document.visibilityState !== 'hidden'
     : AppState.currentState == null || AppState.currentState === 'active';
-  const [foreground, setForeground] = useState(readForeground);
+}
+
+function useRoomForeground() {
+  const [visibility, setVisibility] = useState(() => ({ foreground: readRoomForeground() }));
+  const latestVisibility = useRef(visibility);
   useEffect(() => {
+    const sync = (foreground: boolean) => {
+      if (latestVisibility.current.foreground === foreground) return;
+      const next = { foreground };
+      // Invalidate scheduled work immediately, before React commits. A
+      // hide/show pair may be batched into one render with the same boolean.
+      latestVisibility.current = next;
+      setVisibility(next);
+    };
     if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const sync = () => setForeground(document.visibilityState !== 'hidden');
-      document.addEventListener('visibilitychange', sync);
-      sync();
-      return () => document.removeEventListener('visibilitychange', sync);
+      const onVisibilityChange = () => sync(readRoomForeground());
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      onVisibilityChange();
+      return () => document.removeEventListener('visibilitychange', onVisibilityChange);
     }
-    const sub = AppState.addEventListener('change', next => setForeground(next === 'active'));
-    const current = AppState.currentState;
-    setForeground(current == null || current === 'active');
+    const sub = AppState.addEventListener('change', next => sync(next === 'active'));
+    sync(readRoomForeground());
     return () => sub.remove();
   }, []);
-  return foreground;
+  return { visibility, latestVisibility };
 }
 
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust, intensity }: Props) {
@@ -114,7 +125,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [sideEye, setSideEye] = useState(false);
   // Stable callback prevents restarting the airplane's phase effects on every render.
   const [spot, setSpot] = useState<RestingSpot>('chair');
-  const foreground = useRoomForeground();
+  const { visibility, latestVisibility } = useRoomForeground();
+  const foreground = visibility.foreground;
   const [interaction, setInteraction] = useState(0);
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [returnFromGame,setReturnFromGame]=useState(false);
@@ -327,9 +339,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     if (!canIdle) return;
     // Start a fresh quiet interval after every interaction, overlay or return
     // to the app; never catch up on poses while the user wasn't watching.
-    const timer = setTimeout(() => setSpot(before => before === 'chair' ? 'rug' : 'chair'), spot === 'chair' ? 38_000 : 29_000);
+    const timer = setTimeout(() => {
+      if (latestVisibility.current !== visibility || !readRoomForeground()) return;
+      setSpot(before => before === 'chair' ? 'rug' : 'chair');
+    }, spot === 'chair' ? 38_000 : 29_000);
     return () => clearTimeout(timer);
-  }, [canIdle, spot, interaction]);
+  }, [canIdle, spot, interaction, visibility, latestVisibility]);
   useEffect(() => {
     if (!sideEye) return;
     const timer = setTimeout(() => setSideEye(false), 1650);
