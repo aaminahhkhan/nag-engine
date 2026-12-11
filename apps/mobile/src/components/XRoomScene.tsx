@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
-import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
@@ -85,6 +85,26 @@ function PaperStarJarArt({kept,position}:{kept:readonly string[];position?:ViewS
   </View>;
 }
 
+function useRoomForeground(): boolean {
+  const readForeground = () => Platform.OS === 'web' && typeof document !== 'undefined'
+    ? document.visibilityState !== 'hidden'
+    : AppState.currentState == null || AppState.currentState === 'active';
+  const [foreground, setForeground] = useState(readForeground);
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const sync = () => setForeground(document.visibilityState !== 'hidden');
+      document.addEventListener('visibilitychange', sync);
+      sync();
+      return () => document.removeEventListener('visibilitychange', sync);
+    }
+    const sub = AppState.addEventListener('change', next => setForeground(next === 'active'));
+    const current = AppState.currentState;
+    setForeground(current == null || current === 'active');
+    return () => sub.remove();
+  }, []);
+  return foreground;
+}
+
 export default function XRoomScene({ state, error, busy, onHome, onShop, onChat, onRefresh, onEquip, onPoke, onDismiss, sulkEndsAt, onExit, onQuiet, noteKey, noteRecipient, exitMemory, trust, intensity }: Props) {
   const [detail, setDetail] = useState<Detail>(null);
   const panelKind = detail === 'desk' || detail === 'decor' ? detail : null;
@@ -94,6 +114,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [sideEye, setSideEye] = useState(false);
   // Stable callback prevents restarting the airplane's phase effects on every render.
   const [spot, setSpot] = useState<RestingSpot>('chair');
+  const foreground = useRoomForeground();
+  const [interaction, setInteraction] = useState(0);
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [returnFromGame,setReturnFromGame]=useState(false);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
@@ -118,7 +140,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return ()=>clearTimeout(timer);
   },[plantPour]);
   function touchFurniture(action:RoomLivingAction) {
-    surprise.yieldToInteraction();
+    noteRoomInteraction();
     const feedback=roomLiving.interact(action);
     if(!feedback?.line)return;
     if(action==='water-plant'&&feedback.changed)setPlantPour(furnitureSpeechId.current+1);
@@ -189,7 +211,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     return () => clearTimeout(timer);
   }, [aside]);
   function handleNote(action: RoomNoteAction) {
-    surprise.yieldToInteraction();
+    noteRoomInteraction();
     const next = advanceRoomNote(noteRef.current, action);
     if (!next.response || !currentPage) return;
     noteRef.current = next.stage;
@@ -243,8 +265,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const jarSupported=state?.star_jar_available===true;
   const ownsJar=jarSupported && state?.owned.includes(paperStarJarItem.id)===true;
   const jar=usePaperStarJar(noteKey.split('/')[0]);
-  const surprise = useRoomSurprise(open && !crossFrom && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
+  const surprise = useRoomSurprise(foreground && open && !crossFrom && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
     noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust:trust ?? undefined});
+  function noteRoomInteraction() {
+    surprise.yieldToInteraction();
+    setInteraction(value => value + 1);
+  }
   const [invitedStar,setInvitedStar]=useState<PaperStarOrigin|null>(null);
   const starOrigin=invitedStar ?? surprise.origin ?? {kind:'replay'} as const;
   const activeMoment=invitedStar?'star':surprise.playing;
@@ -294,12 +320,16 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     mist.start();
     return () => mist.stop();
   }, [open, rain, reduceMotion]);
+  const canIdle = foreground && open && !cornerOwnsX && !crossFrom && !detail &&
+    !shown && !hasNote && !aside && !activeMoment && !focusPresent && !planeActive &&
+    !teaOpen && !duel && !activitiesOpen && !livingOpen && !lettersOpen && !roomToolsOpen;
   useEffect(() => {
-    if (!open || sulking || leaving || detail || shown || hasNote || aside || momentPlaying || focusPresent || planeActive || teaOpen || duel) return;
-    // X moves on his own during a quiet visit, never while someone is tapping.
+    if (!canIdle) return;
+    // Start a fresh quiet interval after every interaction, overlay or return
+    // to the app; never catch up on poses while the user wasn't watching.
     const timer = setTimeout(() => setSpot(before => before === 'chair' ? 'rug' : 'chair'), spot === 'chair' ? 38_000 : 29_000);
     return () => clearTimeout(timer);
-  }, [open, sulking, leaving, detail, shown, spot, hasNote, aside, momentPlaying, focusPresent, planeActive, teaOpen, duel]);
+  }, [canIdle, spot, interaction]);
   useEffect(() => {
     if (!sideEye) return;
     const timer = setTimeout(() => setSideEye(false), 1650);
@@ -315,7 +345,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   function tapX() {
     if (sulking || closing.current || momentPlaying || focusPresent) return;
     if (hasNote) return; // The note’s own followups have their own reading time.
-    surprise.yieldToInteraction();
+    noteRoomInteraction();
     if (aside) setAside('');
     if (detail) setDetail(null);
     const now = Date.now();
@@ -354,7 +384,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
 
   function openDetail(item: NonNullable<Detail>) {
     if(item==='desk')setDeskReplaysOpen(false);
-    surprise.yieldToInteraction();
+    noteRoomInteraction();
     setDetail(item);
     setDrawerPage(null);
     setKeepsakeId(null);
@@ -378,7 +408,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const decor = state?.equipped ? decorations[state.equipped as keyof typeof decorations] : undefined;
 
   function control(label: string, onPress: () => void, disabled = false, key?: string, testID?: string) {
-    return <Pressable key={key} testID={testID} accessibilityRole="button" disabled={disabled} onPress={()=>{surprise.yieldToInteraction();onPress();}}
+    return <Pressable key={key} testID={testID} accessibilityRole="button" disabled={disabled} onPress={()=>{noteRoomInteraction();onPress();}}
       style={[styles.control, disabled && styles.disabled]}><Text style={styles.controlText}>{label}</Text></Pressable>;
   }
 
@@ -387,7 +417,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }
 
   function point(label: string, location: ViewStyle, onPress: () => void, detail?:string) {
-    return <Pressable accessibilityLabel={detail?label+', '+detail:label} accessibilityRole="button" onPress={()=>{surprise.yieldToInteraction();onPress();}}
+    return <Pressable accessibilityLabel={detail?label+', '+detail:label} accessibilityRole="button" onPress={()=>{noteRoomInteraction();onPress();}}
       style={({pressed})=>[styles.hotspot,location,pressed&&styles.hotspotPressed]}>
       {showRoomHints ? <Text style={styles.hotspotText}>{detail?label+' · '+detail:label}</Text>
         : <View style={styles.hotspotMarker} />}
@@ -526,14 +556,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
           onPress={()=>{
             if(!canFoldPlane||closing.current)return;
-            surprise.yieldToInteraction();clear();setAside('');setSideEye(false);
+            noteRoomInteraction();clear();setAside('');setSideEye(false);
             setPlaneActive(true);setSpot('chair');
           }}
           style={styles.planePaperHotspot}>
           {showRoomHints && <Text numberOfLines={1} style={styles.planePaperLabel}>Fold paper</Text>}
         </Pressable>}
       {!hasNote && !detail && !momentPlaying && !leaving && !sulking && !focusPresent && !planeActive && !teaOpen &&
-        <TeaTableProp onPress={()=>{surprise.yieldToInteraction();clear();setTeaOpen(true);}}/>}
+        <TeaTableProp onPress={()=>{noteRoomInteraction();clear();setTeaOpen(true);}}/>}
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
@@ -632,7 +662,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {control('Chat',onChat)}
           <Pressable accessibilityRole="button" accessibilityLabel={roomToolsOpen?'Hide room actions':'More room actions'}
             accessibilityState={{expanded:roomToolsOpen}}
-            onPress={()=>{surprise.yieldToInteraction();setRoomToolsOpen(open=>!open);}} style={styles.control}
+            onPress={()=>{noteRoomInteraction();setRoomToolsOpen(open=>!open);}} style={styles.control}
             testID="room-actions-toggle">
             <Text style={styles.controlText}>{roomToolsOpen?'✕':'⋯'}</Text>
           </Pressable>
@@ -670,7 +700,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </View>}</>}
     {open && !crossing && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={!sulking&&!leaving&&!focusPresent&&!hasNote} xPose={spot}
-      onOpenTea={()=>{surprise.yieldToInteraction();clear();setActivitiesOpen(false);setTeaOpen(true);}}
+      onOpenTea={()=>{noteRoomInteraction();clear();setActivitiesOpen(false);setTeaOpen(true);}}
       initialGame={resumeActivity??undefined}
       onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
