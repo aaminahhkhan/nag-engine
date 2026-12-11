@@ -34,3 +34,22 @@ describe('whole-life daily proposal',()=>{
    expect(()=>proposeLifeDay([item('a','work',20),item('a','work',20)],date(8),date(10))).toThrow();
  });
 });
+
+describe('integration acceptance cases', () => {
+ it('does not use free time beyond the requested window before an outside commitment', () => {
+   const plan = proposeLifeDay([
+     {...item('later','work',60), flexibility:'fixed', startAt:date(18)},
+     item('study','study',90)
+   ], date(9), date(10));
+   expect(plan.unscheduled).toEqual(['study']);
+   expect(plan.slots.find(slot => slot.id === 'study')).toBeUndefined();
+ });
+ it('detects overlapping commitments nested inside a longer class', () => {
+   const plan = proposeLifeDay([
+     {...item('class','study',180), flexibility:'fixed', startAt:date(9)},
+     {...item('breakfast','food',10), flexibility:'fixed', startAt:date(9,30)},
+     {...item('work','work',20), flexibility:'fixed', startAt:date(10)}
+   ], date(8), date(13));
+   expect(plan.conflicts).toHaveLength(2);
+ });
+});
