@@ -9,13 +9,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { validReminderTime, type HomeTaskItem } from '@foundation/core';
+import { quickTaskTime, validReminderTime, type HomeTaskItem } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
 type AddTaskModalProps = {
   visible: boolean;
   task?: HomeTaskItem | null;
+  timeZone: string;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -28,15 +29,10 @@ const routineTemplates = [
 ] as const;
 type RoutineTemplate = (typeof routineTemplates)[number];
 
-function formatHHMM(date: Date): string {
-  const h = String(date.getHours()).padStart(2, '0');
-  const m = String(date.getMinutes()).padStart(2, '0');
-  return `${h}:${m}`;
-}
-
 export default function AddTaskModal({
   visible,
   task,
+  timeZone,
   busy,
   error,
   onClose,
@@ -46,6 +42,7 @@ export default function AddTaskModal({
   const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? 'one_off');
   const [effort, setEffort] = useState(String(task?.effort ?? 2));
   const [scheduleTime, setScheduleTime] = useState(task?.schedule_time?.slice(0, 5) ?? '');
+  const [quickSelection, setQuickSelection] = useState<{ at: number; timeZone: string } | null>(null);
   const [duration, setDuration] = useState(task?.duration_min ? String(task.duration_min) : '');
   const [important, setImportant] = useState(task?.important ?? false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -57,6 +54,7 @@ export default function AddTaskModal({
     setKind('one_off');
     setEffort('2');
     setScheduleTime('');
+    setQuickSelection(null);
     setDuration('');
     setImportant(false);
     setTemplatesOpen(false);
@@ -82,8 +80,18 @@ export default function AddTaskModal({
   }
 
   function setTwoMinutesFromNow() {
-    const target = new Date(Date.now() + 2 * 60_000);
-    setScheduleTime(formatHHMM(target));
+    const target = quickTaskTime(new Date(), timeZone);
+    if ('error' in target) {
+      setLocalError(target.error === 'tomorrow'
+        ? 'The shortcut would fall tomorrow in your LifeQuest time zone.'
+        : target.error === 'ambiguous'
+          ? 'Clocks are changing in your LifeQuest time zone. Choose another time.'
+          : 'Check your LifeQuest time zone before using this shortcut.');
+      return;
+    }
+    setScheduleTime(target.time);
+    setQuickSelection({ at: target.at, timeZone });
+    setLocalError(null);
   }
 
   async function handleSave() {
@@ -95,6 +103,10 @@ export default function AddTaskModal({
     }
     if (!Number.isInteger(parsedEffort) || parsedEffort < 1 || parsedEffort > 5) {
       setLocalError('Effort must be a number from 1 to 5.');
+      return;
+    }
+    if (quickSelection && (quickSelection.timeZone !== timeZone || quickSelection.at <= Date.now())) {
+      setLocalError('That quick reminder time has passed. Choose a fresh time.');
       return;
     }
     const time = scheduleTime.trim();
@@ -230,7 +242,7 @@ export default function AddTaskModal({
           </View>
           <TextInput
             accessibilityLabel="Schedule time"
-            onChangeText={setScheduleTime}
+            onChangeText={value => { setScheduleTime(value); setQuickSelection(null); setLocalError(null); }}
             placeholder="14:30"
             placeholderTextColor={theme.colors.textMuted}
             style={styles.input}
