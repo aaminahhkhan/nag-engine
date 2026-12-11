@@ -1,8 +1,9 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View,type ViewStyle} from 'react-native';
 import type {Hand,RpsRound,RpsScore} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
+import {observeRoomForeground,readRoomForeground} from './roomForeground';
 
 const hands=['rock','paper','scissors'] as const;
 const art={
@@ -49,22 +50,40 @@ export default function RoomHandDuel({score,available,reduceMotion,error,present
   const busy=useRef(false);
   const timers=useRef<ReturnType<typeof setTimeout>[]>([]);
   const play=useRef(onPlay);play.current=onPlay;
+  const eligible=useRef(false);
+  eligible.current=available&&!error;
+  const clearCountdown=useCallback(()=>{
+    timers.current.forEach(clearTimeout);
+    timers.current=[];
+    busy.current=false;
+  },[]);
+  const cancelPending=useCallback(()=>{
+    if(!busy.current)return;
+    clearCountdown();
+    setCount(null);
+    present({hand:null});
+  },[clearCountdown,present]);
   useEffect(()=>{
     present({hand:null});
-    return ()=>{timers.current.forEach(clearTimeout);present(null);};
-  },[present]);
+    const stopObserving=observeRoomForeground(foreground=>{if(!foreground)cancelPending();});
+    return ()=>{stopObserving();clearCountdown();present(null);};
+  },[cancelPending,clearCountdown,present]);
   useEffect(()=>{
     if(available)return;
-    timers.current.forEach(clearTimeout);timers.current=[];busy.current=false;
-    setCount(null);setRound(null);present({hand:null});
-  },[available,present]);
+    cancelPending();
+    setRound(null);
+    present({hand:null});
+  },[available,cancelPending,present]);
 
   function pick(choice:Hand){
-    if(busy.current||round||!available||error)return;
+    if(busy.current||round||!eligible.current||!readRoomForeground())return;
     busy.current=true;
     const reveal=()=>{
+      if(!busy.current)return;
+      if(!eligible.current||!readRoomForeground()){cancelPending();return;}
+      clearCountdown();
       const result=play.current(choice);
-      present({hand:result.x});setCount(null);setRound(result);busy.current=false;timers.current=[];
+      present({hand:result.x});setCount(null);setRound(result);
     };
     if(reduceMotion){reveal();return;}
     const step=(n:number)=>{setCount(n);present({hand:'rock',count:n});};
@@ -78,12 +97,12 @@ export default function RoomHandDuel({score,available,reduceMotion,error,present
     return <Pressable accessibilityRole="button" key={label} accessibilityLabel={label} onPress={action}
       disabled={disabled} style={[styles.button,extra,disabled&&styles.disabled]}>{contents??<Text style={styles.buttonText}>{label}</Text>}</Pressable>;
   }
-  return <View style={styles.layer} accessibilityViewIsModal onAccessibilityEscape={onBack}
+  return <View style={styles.layer} accessibilityViewIsModal onAccessibilityEscape={()=>{cancelPending();onBack();}}
     role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined} accessibilityLabel="Rock, paper, scissors">
     <View style={styles.top}><Text accessibilityRole="header" style={styles.title}>Rock, paper, scissors</Text>
       <View style={styles.nav}>
-        {button('‹ Back to room objects',onBack,<Text style={styles.buttonText}>‹ Back</Text>)}
-        {button('✕',onClose)}
+        {button('‹ Back to room objects',()=>{cancelPending();onBack();},<Text style={styles.buttonText}>‹ Back</Text>)}
+        {button('✕',()=>{cancelPending();onClose();})}
       </View></View>
     <View style={styles.bottom}>
       {!!error&&<Text accessibilityLiveRegion="polite" style={styles.score}>{error}</Text>}

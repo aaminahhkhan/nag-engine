@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
-import { AccessibilityInfo, Animated, AppState, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
@@ -8,6 +8,7 @@ import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
+import { observeRoomForeground, readRoomForeground } from './roomForeground';
 import {RoomTea,TeaTableProp} from './RoomTea';
 import RoomActivities, { recordRoomAirplaneLanding } from './RoomActivities';
 import InRoomPaperAirplane from './InRoomPaperAirplane';
@@ -85,12 +86,6 @@ function PaperStarJarArt({kept,position}:{kept:readonly string[];position?:ViewS
   </View>;
 }
 
-function readRoomForeground() {
-  return Platform.OS === 'web' && typeof document !== 'undefined'
-    ? document.visibilityState !== 'hidden'
-    : AppState.currentState == null || AppState.currentState === 'active';
-}
-
 function useRoomForeground() {
   const [visibility, setVisibility] = useState(() => ({ foreground: readRoomForeground() }));
   const latestVisibility = useRef(visibility);
@@ -103,15 +98,7 @@ function useRoomForeground() {
       latestVisibility.current = next;
       setVisibility(next);
     };
-    if (Platform.OS === 'web' && typeof document !== 'undefined') {
-      const onVisibilityChange = () => sync(readRoomForeground());
-      document.addEventListener('visibilitychange', onVisibilityChange);
-      onVisibilityChange();
-      return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-    }
-    const sub = AppState.addEventListener('change', next => sync(next === 'active'));
-    sync(readRoomForeground());
-    return () => sub.remove();
+    return observeRoomForeground(sync);
   }, []);
   return { visibility, latestVisibility };
 }
