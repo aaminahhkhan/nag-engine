@@ -1,3 +1,4 @@
+import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
@@ -202,7 +203,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
   }
   const savedMarks=useMemo(()=>marks(kept,'kept-'),[kept,size]);
   return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Draw on X's rainy window">
-    {zoomed&&<View style={styles.scrim}/>}
+    <RoomInteractionBackdrop style={zoomed&&styles.scrim}/>
     <View testID={zoomed?"rain-illustrated-frame":undefined} style={[styles.windowFrame,zoomed?styles.windowZoomed:styles.windowNatural]}>
       {zoomed && <Image source={roomArt} resizeMode="stretch" pointerEvents="none"
         accessible={false} style={styles.zoomRoomArt}/>}

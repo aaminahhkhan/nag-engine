@@ -1,3 +1,4 @@
+import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -181,6 +182,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
       const {width,height}=e.nativeEvent.layout;
       setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});
     }}>
+    <RoomInteractionBackdrop/>
     {size.width>0&&size.height>0&&<>
       {phase==='paper' && <Image pointerEvents="none" source={startingPose==='chair'?chairArt:idleArt} accessible={false}
         resizeMode="contain" style={[styles.actor,startingPose==='chair'?roomPoseLayout.chair:roomPoseLayout.rug]}/>}
@@ -249,7 +251,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
 const styles=StyleSheet.create({
   actor:{position:'absolute'},
   overlay:{...StyleSheet.absoluteFill,zIndex:9},
-  topRow:{position:'absolute',top:78,left:8,right:8,flexDirection:'row',
+  topRow:{position:'absolute',top:12,left:8,right:8,flexDirection:'row',
     alignItems:'center',justifyContent:'space-between',gap:8},
   title:{fontSize:11,letterSpacing:2,fontWeight:'900',color:'#f9e5b8',
     paddingHorizontal:6,paddingVertical:6,backgroundColor:'#25212ad9',borderRadius:4},
