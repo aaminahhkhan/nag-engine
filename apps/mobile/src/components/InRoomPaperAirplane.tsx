@@ -1,7 +1,7 @@
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Image, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS } from '@foundation/core';
 
 import WalkingRoomSprite from './WalkingRoomSprite';
@@ -119,12 +119,20 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
     return ()=>{mounted=false;animation.stop();};
   },[phase,foldProgress,reduceMotion]);
   const inputRange=samples;
+  // On the web, percentages let the browser resize the scene and plane
+  // together, even before React Native Web sends the next layout event.
+  const web = Platform.OS === 'web';
   const x=progress.interpolate({inputRange,outputRange:path.map(p=>p.x*size.width-planeWidth/2),extrapolate:'clamp'});
   const y=progress.interpolate({inputRange,outputRange:path.map(p=>p.y*size.height-planeHeight/2),extrapolate:'clamp'});
+  const left=progress.interpolate({inputRange,outputRange:path.map(p=>p.x*100+'%'),extrapolate:'clamp'});
+  const top=progress.interpolate({inputRange,outputRange:path.map(p=>p.y*100+'%'),extrapolate:'clamp'});
   const rotation=progress.interpolate({inputRange,
     outputRange:path.map(p=>p.rotation+'deg'),extrapolate:'clamp'});
+  const worldMeasured = size.width > 0 && size.height > 0;
   useEffect(()=>{
-    if(phase!=='flying'||!size.width||!size.height)return;
+    if(phase!=='flying'||!worldMeasured)return;
+    // Progress belongs to the throw, not the viewport. Layout changes
+    // reproject the path above without restarting the animation or score.
     let active=true;
     progress.stopAnimation();
     progress.setValue(0);
@@ -136,7 +144,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
       return;
     }
     const movement=Animated.timing(progress,{toValue:1,duration:ROOM_AIRPLANE_DURATION_MS,
-      easing:Easing.linear,useNativeDriver:true,isInteraction:false});
+      easing:Easing.linear,useNativeDriver:!web,isInteraction:false});
     movement.start(({finished})=>{
       if(!active||!finished)return;
       setPhase('landed');
@@ -144,7 +152,7 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
       landedRef.current?.(roomAirplaneLandingScore({power,angleDeg:angle,wind:.08}));
     });
     return ()=>{active=false;movement.stop();};
-  },[phase,progress,reduceMotion,size.height,size.width]);
+  },[phase,progress,reduceMotion,worldMeasured,power,angle,web]);
   useEffect(()=>()=>{progress.stopAnimation();foldProgress.stopAnimation();},[progress,foldProgress]);
   const retry=()=>{
     if(phase!=='landed')return;
@@ -220,7 +228,9 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
       {phase==='release'&&<View pointerEvents="none" style={[styles.animatedPlane,{left:release.x*size.width-planeWidth/2,top:release.y*size.height-planeHeight/2}]}><PaperPlane/></View>}
       {phase==='flying' && <Animated.View accessible accessibilityRole="image"
         accessibilityLabel="Paper airplane flying across X's room" pointerEvents="none"
-        style={[styles.animatedPlane,{transform:[{translateX:x},{translateY:y},{rotate:rotation}]}]}>
+        style={[styles.animatedPlane,web
+          ? {left,top,marginLeft:-planeWidth/2,marginTop:-planeHeight/2,transform:[{rotate:rotation}]}
+          : {transform:[{translateX:x},{translateY:y},{rotate:rotation}]}]}>
         <PaperPlane/>
       </Animated.View>}
       {(phase==='landed'||phase==='retrieve') && <Pressable

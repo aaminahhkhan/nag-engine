@@ -13,30 +13,58 @@ function formattedWallMs(at: number, formatter: Intl.DateTimeFormat): number {
     'T' + (parts.hour === '24' ? '00' : parts.hour) + ':' + parts.minute + ':' + parts.second + 'Z');
 }
 
+function wallFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = zoneFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    });
+    zoneFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function wallInstants(wall: number, formatter: Intl.DateTimeFormat): number[] {
+  const offsets = new Set([wall - DAY_MS, wall, wall + DAY_MS]
+    .map(at => formattedWallMs(at, formatter) - at));
+  return [...offsets].map(offset => wall - offset)
+    .filter(at => Number.isFinite(at) && formattedWallMs(at, formatter) === wall)
+    .sort((a, b) => a - b);
+}
+
 /** Saved dates and times are wall time in the profile zone, not the device zone. */
 export function studyReminderDate(day: string, time: string, timeZone: string): Date | null {
   if (!validProjectDate(day) || !validReminderTime(time) || !timeZone) return null;
-  const wall = Date.parse(day + 'T' + time + ':00Z');
   try {
-    let formatter = zoneFormatters.get(timeZone);
-    if (!formatter) {
-      formatter = new Intl.DateTimeFormat('en-GB', {
-        timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-      });
-      zoneFormatters.set(timeZone, formatter);
-    }
-    // Check offsets on both sides of a transition, then round-trip candidates.
     // Reject skipped wall times; prefer the earlier instant in a repeated hour.
-    const offsets = new Set([wall - DAY_MS, wall, wall + DAY_MS]
-      .map(at => formattedWallMs(at, formatter!) - at));
-    const instants = [...offsets].map(offset => wall - offset)
-      .filter(at => Number.isFinite(at) && formattedWallMs(at, formatter!) === wall)
-      .sort((a, b) => a - b);
+    const instants = wallInstants(Date.parse(day + 'T' + time + ':00Z'), wallFormatter(timeZone));
     return instants.length ? new Date(instants[0]) : null;
   } catch {
     // Never silently schedule an alarm in the device zone.
     return null;
+  }
+}
+
+export type QuickTaskTime =
+  | { time: string; at: number; day: string }
+  | { error: 'tomorrow' | 'ambiguous' | 'invalid' };
+
+/** Quick Add saves today's wall minute only. Never silently pick yesterday or a repeated hour. */
+export function quickTaskTime(now: Date, timeZone: string): QuickTaskTime {
+  if (!timeZone || !Number.isFinite(now.getTime())) return { error: 'invalid' };
+  try {
+    const formatter = wallFormatter(timeZone);
+    const at = Math.floor((now.getTime() + 120_000) / 60_000) * 60_000;
+    const today = new Date(formattedWallMs(now.getTime(), formatter)).toISOString().slice(0, 10);
+    const wall = formattedWallMs(at, formatter);
+    const label = new Date(wall).toISOString();
+    if (label.slice(0, 10) !== today) return { error: 'tomorrow' };
+    const instants = wallInstants(wall, formatter);
+    if (instants.length !== 1 || instants[0] !== at) return { error: 'ambiguous' };
+    return { time: label.slice(11, 16), at, day: today };
+  } catch {
+    return { error: 'invalid' };
   }
 }
 

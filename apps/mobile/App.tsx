@@ -347,6 +347,7 @@ function SignedInShell({
       <AddTaskModal
         key={editedTask?.id ?? 'new'}
         task={editedTask}
+        timeZone={data.timezone}
         visible={!appLocked && (addModalOpen || !!editedTask)}
         busy={data.busy}
         error={data.error}

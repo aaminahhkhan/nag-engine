@@ -2,9 +2,62 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
 
+async function checkPlaneResize(browser, from, to) {
+  const page = await browser.newPage({
+    viewport: { width: from[0], height: from[1] }, isMobile: true, hasTouch: true,
+    reducedMotion: 'no-preference',
+  });
+  page.setDefaultTimeout(8000);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const flight = () => {
+    const plane = document.querySelector('[aria-label^="Paper airplane flying across"]');
+    if (!plane) return null;
+    const world = plane.parentElement.getBoundingClientRect();
+    const rect = plane.getBoundingClientRect();
+    return { width: world.width, fraction: (rect.left + rect.width / 2 - world.left) / world.width };
+  };
+  try {
+    await page.goto(url);
+    await button("Fold paper airplane on X's desk").tap();
+    await button('Fold the paper').tap();
+    await button('Throw folded airplane into room').tap();
+    await page.waitForFunction('(' + flight + ')()?.fraction > 0.67');
+    const before = await page.evaluate(flight);
+    await page.setViewportSize({ width: to[0], height: to[1] });
+    await page.waitForFunction('Math.abs(((' + flight + ')()?.width ?? ' + before.width + ') - ' + before.width + ') > 12');
+    // Track several frames: React Native Web may deliver the measured layout
+    // later than the browser changes the overlay's bounding box.
+    const after = await page.evaluate(`new Promise(resolve => {
+      const measure = ${flight};
+      const until = performance.now() + 450;
+      let minimum = Infinity;
+      const sample = () => {
+        const current = measure();
+        if (current) minimum = Math.min(minimum, current.fraction);
+        if (performance.now() >= until || !current) resolve(minimum);
+        else requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    })`);
+    assert(Number.isFinite(after) && after >= before.fraction - .035,
+      'The airplane must not jump back toward X during a resize: ' + JSON.stringify({ before, after }));
+    const landed = button('Pick up airplane from the floor');
+    await landed.waitFor();
+    assert.equal(await landed.count(), 1, 'Flight should end with one retrievable plane');
+    await landed.tap();
+    await page.getByTestId('x-walks-to-landed-plane').waitFor();
+    await button('Throw folded airplane into room').waitFor();
+    console.log(from[0] + ' to ' + to[0] + ' px: one uninterrupted flight, landing and pickup');
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
+    await checkPlaneResize(browser, [360, 780], [430, 900]);
+    await checkPlaneResize(browser, [430, 900], [360, 780]);
     for (const [width, height] of [[320, 640], [390, 844], [430, 900]]) {
       const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });
       page.setDefaultTimeout(8000);

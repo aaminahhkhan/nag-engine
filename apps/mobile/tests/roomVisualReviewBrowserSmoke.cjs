@@ -74,9 +74,57 @@ async function checkRoom(browser, width, height) {
     await context.close();
   }
 }
+// Resizing while the camera is moving (for example when rotating a
+// phone) must reproject the current frame, not replay the crossing.
+async function checkResize(browser) {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true,
+    reducedMotion: 'no-preference',
+  });
+  const page = await context.newPage();
+  const frame = () => {
+    const world = document.querySelector('[data-testid="room-crossing-world"]');
+    if (!world) return null;
+    const stage = world.parentElement.getBoundingClientRect();
+    return { width: stage.width, pan: (stage.left - world.getBoundingClientRect().left) / stage.width };
+  };
+  const afterLayout = async () => {
+    // Let React Native Web deliver its measured layout and update the
+    // interpolated transforms before comparing normalized world positions.
+    await page.evaluate(() => new Promise(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    return page.evaluate(frame);
+  };
+  try {
+    await page.goto(url);
+    await named(page, 'Cupboard ›').tap();
+    await page.waitForFunction('(' + frame + ')()?.pan > 0.29');
+    const departure = await page.evaluate(frame);
+    await page.setViewportSize({ width: 430, height: 900 });
+    await page.waitForFunction('(' + frame + ')()?.width > ' + (departure.width + 12));
+    const outbound = await afterLayout();
+    assert(outbound.pan >= departure.pan - 0.035, 'resize must not rewind the outbound walk');
+
+    const chair = named(page, '‹ Chair');
+    await chair.tap();
+    await page.waitForFunction('(' + frame + ')()?.pan < 0.6');
+    const returning = await page.evaluate(frame);
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.waitForFunction('(' + frame + ')()?.width < ' + (returning.width - 12));
+    const inbound = await afterLayout();
+    assert(inbound.pan <= returning.pan + 0.035, 'resize must not rewind the return walk');
+    await named(page, 'Cupboard ›').waitFor({ state: 'visible' });
+    assert.equal(await page.getByTestId('room-crossing-stage').count(), 0);
+    console.log('Room crossing stays continuous through viewport changes in both directions');
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
+    await checkResize(browser);
     for (const [width, height] of [[320, 640], [390, 844]]) await checkRoom(browser, width, height);
   } finally {
     await browser.close();
