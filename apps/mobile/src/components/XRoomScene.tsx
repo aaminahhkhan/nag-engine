@@ -548,11 +548,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {!leaving && !hasNote && !momentPlaying && point('Keepsakes',ownsJar?{left:'57%',top:'32%',width:'15%',height:'8%'}:{left:'65%',top:'28%',width:'25%',height:'9%'},()=>openDetail('shelf'))}
       {open && roomLiving.ready && !detail && !planeActive && !leaving && !sulking && !momentPlaying && !hasNote &&
         <>
-          {point('Candle',{left:'2%',top:'46%',width:'12%',height:'10%'},()=>touchFurniture('candle'),roomLiving.state.candleOn?'Lit':'Unlit')}
+          {/* Keep candle, book and paper hitboxes separate, including the 44px mobile minimum. */}
+          {point('Candle',{left:'0%',top:'46%',width:'13%',height:'10%'},()=>touchFurniture('candle'),roomLiving.state.candleOn?'Lit':'Unlit')}
           {point('Wall lamp',{left:'75%',top:'13%',width:'15%',height:'11%'},()=>touchFurniture('lamp'),roomLiving.state.lampOn?'Lit':'Unlit')}
           {point('Window plant',{left:'10%',top:'33%',width:'15%',height:'10%'},()=>touchFurniture('water-plant'),roomLiving.wateredToday?'Watered today':'Needs water')}
           {point('Window curtains',{left:'15%',top:'15%',width:'18%',height:'17%'},()=>touchFurniture('curtains'))}
-          {point('Read book',{left:'12%',top:'50.5%',width:'13.5%',height:'7%'},()=>touchFurniture('read-book'))}
+          {point('Read book',{left:'14.6%',top:'50.5%',width:'13.5%',height:'7%'},()=>touchFurniture('read-book'))}
         </>}
       {canFoldPlane && !momentPlaying && !planeActive &&
         <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
@@ -834,7 +835,7 @@ const styles=StyleSheet.create({
   // The corner sprite has transparent margins. Match its visible head width
   // to the chair frame, then align the bottom of his boots to the floorboard.
   sulkX:{position:'absolute',zIndex:2,...roomPoseLayout.corner},
-  planePaperHotspot:{position:'absolute',zIndex:5,left:'27%',top:'50.5%',width:'14%',height:'7%',minWidth:44,minHeight:44,
+  planePaperHotspot:{position:'absolute',zIndex:5,left:'29.2%',top:'47.8%',width:'11.8%',height:'7.2%',minWidth:44,minHeight:44,
     alignItems:'center',justifyContent:'flex-start'},
   paperPosition:{position:'absolute',left:'31%',top:'53.5%',zIndex:1},
   deskPaperSprite:{width:23,height:15,backgroundColor:'#f4e3c2',borderColor:'#978365',
