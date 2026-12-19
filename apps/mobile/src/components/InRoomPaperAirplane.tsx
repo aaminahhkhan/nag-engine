@@ -1,3 +1,4 @@
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -36,6 +37,7 @@ function PaperPlane() {
 export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}:{
   reduceMotion:boolean;onClose:()=>void;pose:'chair'|'rug';onLanded?:(score:number)=>void;
 }) {
+  const panel = usePanelKeyboard('paper-airplane', onClose);
   const [phase,setPhase]=useState<Phase>('paper');
   const [size,setSize]=useState({width:0,height:0});
   const [power,setPower]=useState(.8);
@@ -185,7 +187,10 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
       style={({pressed})=>[styles.action,pressed&&styles.pressed]}>
       <Text style={styles.actionText}>{label}</Text>
     </Pressable>;
-  return <View style={styles.overlay} pointerEvents="box-none"
+  return <View ref={panel} style={styles.overlay} pointerEvents="box-none"
+    testID="room-plane-dialog" accessibilityLabel="Paper airplane"
+    accessibilityViewIsModal onAccessibilityEscape={onClose}
+    aria-modal={web ? true : undefined} role={web ? 'dialog' : undefined} tabIndex={web ? -1 : undefined}
     onLayout={e=>{
       const {width,height}=e.nativeEvent.layout;
       setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});

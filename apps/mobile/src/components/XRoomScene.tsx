@@ -485,7 +485,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
-  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen;
+  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || showPlane;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
   const previousSurface = useRef({crossing, closeUp});
@@ -556,7 +556,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {point('Read book',{left:'14.6%',top:'50.5%',width:'13.5%',height:'7%'},()=>touchFurniture('read-book'))}
         </>}
       {canFoldPlane && !momentPlaying && !planeActive &&
-        <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk"
+        <Pressable accessibilityRole="button" accessibilityLabel="Fold paper airplane on X's desk" testID="room-plane-opener"
           onPress={()=>{
             if(!canFoldPlane||closing.current)return;
             noteRoomInteraction();clear();setAside('');setSideEye(false);
@@ -595,9 +595,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           {!duel && spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
       </Pressable>}
-      {showPlane && <InRoomPaperAirplane reduceMotion={reduceMotion}
-        pose={spot} onLanded={onFlightLanding}
-        onClose={()=>setPlaneActive(false)}/>}
       {!detail && !sulking && !leaving && !momentPlaying && !focusPresent && spot === 'chair' && note === 'available' && <Pressable
         accessibilityRole="button" accessibilityLabel="Pick up the folded note" onPress={() => handleNote('take')}
         style={({pressed}) => [styles.noteHotspot, pressed && styles.hotspotPressed]}>
@@ -633,7 +630,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </>}
     </View>
 
-    {!teaOpen && !duel && !activitiesOpen && <View style={styles.bottom}>
+      {showPlane && <InRoomPaperAirplane reduceMotion={reduceMotion}
+        pose={spot} onLanded={onFlightLanding}
+        onClose={()=>setPlaneActive(false)}/>}
+
+    {!teaOpen && !duel && !activitiesOpen && !showPlane && <View style={styles.bottom}>
       {!!error && <View style={styles.dialog}>
         <Text style={styles.subtitle}>Couldn’t load the room.</Text>{control('Try again',onRefresh,busy)}
       </View>}

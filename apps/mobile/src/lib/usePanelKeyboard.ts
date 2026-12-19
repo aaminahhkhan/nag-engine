@@ -3,7 +3,7 @@ import { Platform, View } from 'react-native';
 
 const tabbable = 'button, [href], input, select, textarea, [tabindex]';
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | null, dismiss: () => void) {
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | null, dismiss: () => void) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
@@ -47,7 +47,8 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | null, di
         if (doc.activeElement !== doc.body && !node.contains(doc.activeElement)) return;
         const target = opener?.isConnected ? opener : kind === 'decor'
           ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]')
-          : kind === 'task-move' ? doc.querySelector<HTMLElement>('[data-testid="agenda-planner-toggle"]') : null;
+          : kind === 'task-move' ? doc.querySelector<HTMLElement>('[data-testid="agenda-planner-toggle"]') : kind === 'paper-airplane'
+            ? doc.querySelector<HTMLElement>('[data-testid="room-plane-opener"]') : null;
         target?.focus({ preventScroll:true });
       });
     };

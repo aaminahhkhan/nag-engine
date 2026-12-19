@@ -32,7 +32,24 @@ async function verify(browser, width, height) {
     await page.keyboard.press('Enter');
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Keepsakes');
 
-    console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer and shelf return focus`);
+    const plane = button("Fold paper airplane on X's desk");
+    await plane.focus();
+    await page.keyboard.press('Enter');
+    await button('Fold the paper').waitFor();
+    const focusInPlane = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="room-plane-dialog"]'));
+    assert.equal(await focusInPlane(), true, 'Opening the plane must focus its controls');
+    assert.equal(await button('Drawer').count(), 0, 'Room props must be hidden from assistive tech during the plane activity');
+    for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      assert.equal(await focusInPlane(), true, 'Keyboard focus escaped the plane activity');
+    }
+    await page.keyboard.press('Escape');
+    await focusId('room-plane-opener');
+    await page.keyboard.press('Enter');
+    await button('‹ Back').click();
+    await focusId('room-plane-opener');
+
+    console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf and paper airplane return focus`);
   } finally {
     await context.close();
   }
@@ -81,7 +98,7 @@ async function retryMissingRoomArt(browser) {
 (async()=>{
   const browser = await chromium.launch({headless:true});
   try {
-    for(const [width,height] of [[320,640],[390,844],[430,900]]) await verify(browser,width,height);
+    for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]) await verify(browser,width,height);
     await retryMissingRoomArt(browser);
   } finally {
     await browser.close();
