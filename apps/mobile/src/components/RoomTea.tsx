@@ -1,6 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Animated,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import WalkingRoomSprite from './WalkingRoomSprite';
 import {loadTeaMemory,saveTeaMoment,type TeaMemory as Memory} from '../lib/teaMemory';
 
@@ -9,8 +10,9 @@ function WorldButton({title,press,disabled}:{title:string;press:()=>void;disable
   return <Pressable accessibilityRole="button" disabled={disabled} style={[styles.button,disabled&&{opacity:.55}]} onPress={press}>
     <Text style={styles.buttonText}>{title}</Text></Pressable>;
 }
-function WorldScene({children,title,onClose}:{children:ReactNode;title:string;onClose:()=>void}) {
-  return <View style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={onClose}
+function WorldScene({children,title,onClose,phase}:{children:ReactNode;title:string;onClose:()=>void;phase:string}) {
+  const panel = usePanelKeyboard('tea', onClose, phase);
+  return <View ref={panel} tabIndex={Platform.OS==='web'?-1:undefined} style={StyleSheet.absoluteFill} accessibilityViewIsModal onAccessibilityEscape={onClose}
     accessibilityLabel={title} role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}>
     {children}
     <View style={styles.header}><Text accessibilityRole="header" style={styles.buttonText}>{title}</Text>
@@ -210,7 +212,7 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
   const servingRevealed=served||(moving&&(beat==='serve'||beat==='return'));
   const servingArt=choice==='tea'?cup:snacks;
   const visitorArt=tasted?(choice==='tea'?emptyCup:sharedBiscuits):servingArt;
-  return <View style={styles.layer} onLayout={e=>setRoomSize(old=>{const next=e.nativeEvent.layout;return old.width===next.width&&old.height===next.height?old:next;})} pointerEvents="box-none"><WorldScene title="Tea with X" {...world}>
+  return <View style={styles.layer} onLayout={e=>setRoomSize(old=>{const next=e.nativeEvent.layout;return old.width===next.width&&old.height===next.height?old:next;})} pointerEvents="box-none"><WorldScene title="Tea with X" phase={phase} {...world}>
     {!moving && <Image source={phase==='choose'&&pose==='rug'?standingX:chairX} accessible accessibilityLabel="X"
       resizeMode="stretch" style={[styles.teaActor,phase==='choose'&&pose==='rug'?first:seated]}/>}
     {moving && seating && <Image source={chairX} accessible accessibilityLabel="X starts from his chair" resizeMode="stretch" style={[styles.teaActor,seated]}/>}

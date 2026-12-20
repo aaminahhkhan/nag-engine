@@ -3,7 +3,15 @@ import { Platform, View } from 'react-native';
 
 const tabbable = 'button, [href], input, select, textarea, [tabindex]';
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | null, dismiss: () => void) {
+function panelOptions(node: HTMLElement) {
+  return [...node.querySelectorAll<HTMLElement>(tabbable)].filter(element =>
+    element.tabIndex >= 0 && !element.matches(':disabled, [aria-disabled="true"]') &&
+    !element.closest('[hidden], [aria-hidden="true"]') && element.getClientRects().length > 0,
+  );
+}
+
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | null,
+  dismiss: () => void, contentPhase?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
   dismissRef.current = dismiss;
@@ -15,10 +23,7 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
 
     const doc = node.ownerDocument;
     const opener = doc.activeElement instanceof HTMLElement && doc.activeElement !== doc.body ? doc.activeElement : null;
-    const candidates = () => [...node.querySelectorAll<HTMLElement>(tabbable)].filter(element =>
-      element.tabIndex >= 0 && !element.matches(':disabled, [aria-disabled="true"]') &&
-      !element.closest('[hidden], [aria-hidden="true"]') && element.getClientRects().length > 0,
-    );
+    const candidates = () => panelOptions(node);
     const focusStart = () => (candidates()[0] ?? node).focus({ preventScroll:true });
     const onFocus = (event: FocusEvent) => {
       if (event.target instanceof Node && !node.contains(event.target)) focusStart();
@@ -48,11 +53,23 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
         const target = opener?.isConnected ? opener : kind === 'decor'
           ? doc.querySelector<HTMLElement>('[data-testid="room-decor-opener"]')
           : kind === 'task-move' ? doc.querySelector<HTMLElement>('[data-testid="agenda-planner-toggle"]') : kind === 'paper-airplane'
-            ? doc.querySelector<HTMLElement>('[data-testid="room-plane-opener"]') : null;
+            ? doc.querySelector<HTMLElement>('[data-testid="room-plane-opener"]') : kind === 'tea'
+              ? doc.querySelector<HTMLElement>('[data-testid="side-table-kettle"]') ??
+                doc.querySelector<HTMLElement>('[data-testid="room-actions-toggle"]') : null;
         target?.focus({ preventScroll:true });
       });
     };
   }, [kind]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !kind || !contentPhase) return;
+    const node = panel.current as unknown as HTMLElement | null;
+    // A phase can remove the focused button without dispatching focusin.
+    // Re-enter the scene rather than leaving the next keyboard action on body.
+    if (node?.ownerDocument.activeElement === node?.ownerDocument.body && node) {
+      (panelOptions(node)[0] ?? node).focus({preventScroll:true});
+    }
+  }, [kind, contentPhase]);
 
   return panel;
 }

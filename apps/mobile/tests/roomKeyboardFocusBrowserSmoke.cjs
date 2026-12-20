@@ -49,7 +49,49 @@ async function verify(browser, width, height) {
     await button('‹ Back').click();
     await focusId('room-plane-opener');
 
-    console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf and paper airplane return focus`);
+    const kettle = button('Kettle on the side table');
+    await kettle.focus();
+    await page.keyboard.press('Enter');
+    const tea = page.getByRole('dialog', {name:'Tea with X'});
+    await tea.waitFor();
+    const focusInTea = () => tea.evaluate(node => node.contains(document.activeElement));
+    assert.equal(await focusInTea(), true, 'Opening the kettle must focus the tea controls');
+    assert.equal(await button('Drawer').count(), 0, 'Room props must stay hidden behind tea');
+    for (const key of ['Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      assert.equal(await focusInTea(), true, 'Keyboard focus escaped the tea scene');
+    }
+    const pour = tea.getByRole('button',{name:'Pour tea',exact:true});
+    await page.waitForFunction(node => node.getAttribute('aria-disabled') !== 'true', await pour.elementHandle());
+    await pour.focus();
+    await page.keyboard.press('Enter');
+    await pour.waitFor({state:'detached'});
+    await page.waitForFunction(() => !!document.activeElement?.closest('[aria-label="Tea with X"]'));
+    await page.keyboard.press('Escape');
+    await focusId('side-table-kettle');
+    await page.keyboard.press('Enter');
+    await tea.getByRole('button',{name:'Back to room',exact:true}).click();
+    await focusId('side-table-kettle');
+
+    if (width === 390) {
+      await page.keyboard.press('Enter');
+      const biscuits = tea.getByRole('button',{name:'Share biscuits',exact:true});
+      await page.waitForFunction(node => node.getAttribute('aria-disabled') !== 'true', await biscuits.elementHandle());
+      await biscuits.focus();
+      await page.keyboard.press('Enter');
+      const sit = tea.getByRole('button',{name:'Sit with X',exact:true});
+      await sit.focus();
+      await page.keyboard.press('Enter');
+      await tea.getByRole('button',{name:'Finish the moment',exact:true}).focus();
+      await page.keyboard.press('Enter');
+      await tea.getByText('Moments shared: 1',{exact:true}).waitFor();
+      await page.waitForFunction(() => document.activeElement?.textContent === 'Back to room');
+      await page.keyboard.press('Enter');
+      await focusId('side-table-kettle');
+      console.log('PASS 390px: keyboard-only biscuits flow saves one moment and returns to the kettle');
+    }
+
+    console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane and tea return focus`);
   } finally {
     await context.close();
   }
