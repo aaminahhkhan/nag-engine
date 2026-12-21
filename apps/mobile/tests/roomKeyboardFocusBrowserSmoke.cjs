@@ -91,7 +91,33 @@ async function verify(browser, width, height) {
       console.log('PASS 390px: keyboard-only biscuits flow saves one moment and returns to the kettle');
     }
 
-    console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane and tea return focus`);
+    await button('More room actions').focus();
+    await page.keyboard.press('Enter');
+    await button('Play with X').focus();
+    await page.keyboard.press('Enter');
+    const challenge = button('Challenge X by his chair');
+    await challenge.focus();
+    await page.keyboard.press('Enter');
+    const duel = page.getByRole('dialog', {name:'Rock, paper, scissors'});
+    await duel.waitFor();
+    const focusInDuel = () => duel.evaluate(node => node.contains(document.activeElement));
+    assert.equal(await focusInDuel(), true, 'Opening a hand duel must focus its controls');
+    for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab']) {
+      await page.keyboard.press(key);
+      assert.equal(await focusInDuel(), true, 'Keyboard focus escaped the hand duel');
+    }
+    await button('Choose rock').focus();
+    await page.keyboard.press('Enter');
+    await button('Play another round').waitFor();
+    assert.equal(await focusInDuel(), true, 'Focus must survive the round reveal');
+    await page.keyboard.press('Escape');
+    await focusId('room-duel-opener');
+    await page.keyboard.press('Enter');
+    await button('Close hand duel').focus();
+    await page.keyboard.press('Enter');
+    await focusId('room-actions-toggle');
+
+    console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);
   } finally {
     await context.close();
   }

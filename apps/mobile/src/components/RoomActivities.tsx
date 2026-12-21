@@ -278,7 +278,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   return <View style={styles.overlay} pointerEvents="box-none" accessibilityLabel="Activities inside X’s room">
     {loaded && game === 'menu' && propsBySide[side].map(item=>item.game==='hands'&&side==='chair'&&xPose==='rug'
       ? {...item,left:'37%' as const,top:'67%' as const,hint:'Challenge X on the rug'} : item).map(item =>
-      <Pressable key={item.game} accessibilityRole="button" accessibilityLabel={item.hint}
+      <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':undefined} accessibilityRole="button" accessibilityLabel={item.hint}
         onPress={() => { chooseGame(item.game); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>

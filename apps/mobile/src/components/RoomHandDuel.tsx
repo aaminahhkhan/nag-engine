@@ -2,6 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Image,Platform,Pressable,StyleSheet,Text,View,type ViewStyle} from 'react-native';
 import type {Hand,RpsRound,RpsScore} from '@foundation/core';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import {worldPalette} from '../theme/worldPalette';
 import {observeRoomForeground,readRoomForeground} from './roomForeground';
 
@@ -63,6 +64,8 @@ export default function RoomHandDuel({score,available,reduceMotion,error,present
     setCount(null);
     present({hand:null});
   },[clearCountdown,present]);
+  const returnToObjects = () => {cancelPending();onBack();};
+  const focusPanel = usePanelKeyboard('hand-duel', returnToObjects, round ? 'result' : count === null ? 'choose' : 'counting');
   useEffect(()=>{
     present({hand:null});
     const stopObserving=observeRoomForeground(foreground=>{if(!foreground)cancelPending();});
@@ -97,12 +100,12 @@ export default function RoomHandDuel({score,available,reduceMotion,error,present
     return <Pressable accessibilityRole="button" key={label} accessibilityLabel={label} onPress={action}
       disabled={disabled} style={[styles.button,extra,disabled&&styles.disabled]}>{contents??<Text style={styles.buttonText}>{label}</Text>}</Pressable>;
   }
-  return <View style={styles.layer} accessibilityViewIsModal onAccessibilityEscape={()=>{cancelPending();onBack();}}
+  return <View ref={focusPanel} tabIndex={Platform.OS==='web'?-1:undefined} style={styles.layer} accessibilityViewIsModal onAccessibilityEscape={returnToObjects}
     role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined} accessibilityLabel="Rock, paper, scissors">
     <View style={styles.top}><Text accessibilityRole="header" style={styles.title}>Rock, paper, scissors</Text>
       <View style={styles.nav}>
-        {button('‹ Back to room objects',()=>{cancelPending();onBack();},<Text style={styles.buttonText}>‹ Back</Text>)}
-        {button('✕',()=>{cancelPending();onClose();})}
+        {button('‹ Back to room objects',returnToObjects,<Text style={styles.buttonText}>‹ Back</Text>)}
+        {button('Close hand duel',()=>{cancelPending();onClose();},<Text style={styles.buttonText}>✕</Text>)}
       </View></View>
     <View style={styles.bottom}>
       {!!error&&<Text accessibilityLiveRegion="polite" style={styles.score}>{error}</Text>}

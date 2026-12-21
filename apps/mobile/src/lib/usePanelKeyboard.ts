@@ -10,7 +10,7 @@ function panelOptions(node: HTMLElement) {
   );
 }
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | null,
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | null,
   dismiss: () => void, contentPhase?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
@@ -55,7 +55,11 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
           : kind === 'task-move' ? doc.querySelector<HTMLElement>('[data-testid="agenda-planner-toggle"]') : kind === 'paper-airplane'
             ? doc.querySelector<HTMLElement>('[data-testid="room-plane-opener"]') : kind === 'tea'
               ? doc.querySelector<HTMLElement>('[data-testid="side-table-kettle"]') ??
-                doc.querySelector<HTMLElement>('[data-testid="room-actions-toggle"]') : null;
+                doc.querySelector<HTMLElement>('[data-testid="room-actions-toggle"]') : kind === 'hand-duel'
+                ? [...doc.querySelectorAll<HTMLElement>('[data-testid="room-duel-opener"], [aria-label="More room actions"]')]
+                  .filter(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
+                  .sort((a, b) => Number(b.dataset.testid === 'room-duel-opener') - Number(a.dataset.testid === 'room-duel-opener'))[0]
+                : null;
         target?.focus({ preventScroll:true });
       });
     };

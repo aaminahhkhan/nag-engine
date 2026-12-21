@@ -477,7 +477,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
       initialGame={resumeActivity??undefined}
-      onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
+      onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={resume=>{setActivitiesOpen(false);setResumeActivity(resume??null);setReturnFromGame(true);}} />}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready} wateredToday={roomLiving.wateredToday}
@@ -706,7 +706,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={!sulking&&!leaving&&!focusPresent&&!hasNote} xPose={spot}
       onOpenTea={()=>{noteRoomInteraction();clear();setActivitiesOpen(false);setTeaOpen(true);}}
       initialGame={resumeActivity??undefined}
-      onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
+      onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
     {open && !crossing && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       pose={spot} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
