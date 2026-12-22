@@ -770,7 +770,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             {control('Back to shelf',()=>setKeepsakeId(null))}
           </View> : <>
             {ownsJar && <View style={styles.objectCard}>
-              {shelfJar()}
               <Text style={styles.objectTitle}>Paper star jar</Text>
               <Text style={styles.objectPaperText}>{!jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
                 ? 'Empty for now. Fold one with X and keep it here.'
