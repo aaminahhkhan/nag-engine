@@ -86,3 +86,5 @@ export * from './planner/agendaTimeline';
 export * from './game/roomActivityAlbum';
 export * from './game/roomHideSeek';
 export * from './game/roomPhotos';
+
+export * from './planner/medication';

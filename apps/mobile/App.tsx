@@ -32,8 +32,10 @@ import ProjectCardsScreen from './src/components/ProjectCardsScreen';
 import RewardsScreen, { type RewardsPage } from './src/components/RewardsScreen';
 import MemoryScreen from './src/components/MemoryScreen';
 import { usePlannerMemory } from './src/lib/usePlannerMemory';
+import { useMedicationLog } from './src/lib/useMedicationLog';
 import XChatScreen from './src/components/XChatScreen';
 import HomeScreen from './src/components/HomeScreen';
+import MedicationScreen from './src/components/MedicationScreen';
 import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
 import TaskMoveForm from './src/components/TaskMoveForm';
@@ -50,7 +52,7 @@ import {blueHourHome as blue} from './src/theme/blueHourHome';
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'help' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'help' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -59,6 +61,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return 'dev';
   for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
   if (hash === '#/memory') return 'memory';
+  if (hash === '#/medications') return 'medications';
   if (hash === '#/help') return 'help';
   if (hash === '#/cards' || path === '/cards') return 'cards';
   if (hash === '#/chat' || path === '/chat') return 'chat';
@@ -105,6 +108,7 @@ function SignedInShell({
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id);
+  const medications = useMedicationLog(session.user.id);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
@@ -231,6 +235,8 @@ function SignedInShell({
       {route === 'chat' ? null : route === 'memory' ? (
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
+      ) : route === 'medications' ? (
+        <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} onHome={()=>setRoute('home')}/>
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
         <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
@@ -323,6 +329,7 @@ function SignedInShell({
           onOpenChat={() => setRoute('chat')}
           onOpenCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onOpenHelp={() => setRoute('help')}
+          onOpenMedication={() => setRoute('medications')}
           onOpenGift={() => setRoute('gift')}
           onOpenShop={() => setRoute('shop')}
           onOpenRoom={() => setRoute('room')}
