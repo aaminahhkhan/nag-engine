@@ -83,3 +83,7 @@ Status: **I** = implementation located in the app/source, not necessarily final 
 - Browser QA fixtures use synthetic data, not production or personal data. A real Ollama instance, real cross-device storage, physical Android notification receipt, and full owner visual acceptance remain separate gates.
 
 - Timeline now opens only the selected linked study session or deadline card by its canonical IDs, with explicit access to all sessions/cards and return to Timeline. Adds a future study and unrelated project fixture to verify the correct target and no accidental completion; hosted browser verification pending.
+
+- Visual inspection of the first successful photo-flow screenshots revealed that screenshots could capture blank artwork before image loading and the small panel could clip the return action. Follow-up makes image loading/retry explicit, sizes the print to the phone viewport, and asserts both actual painted image layers and the title/return control. Do not treat photo visual acceptance as complete until new screenshots are inspected.
+
+- Cupboard-side checkpoint `e852d38` also passed [isolated Android QA 51019126414](https://github.com/aaminahhkhan/nag-engine/actions/runs/51019126414). The temporary earlier build-tool failure did not recur on this later head. This emulator workflow verifies Agenda and notification behaviors, not all cupboard interactions on native.

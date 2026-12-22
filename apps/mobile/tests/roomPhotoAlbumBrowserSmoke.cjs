@@ -37,6 +37,24 @@ const ids=['nap','mic','caught'];
         for(const [i,name] of names.entries()){
           await button('Inspect photo: '+name).tap();await album.getByTestId('room-photo-art-'+ids[i]).waitFor();
           await album.getByText('X: “why did you see them?!”',{exact:true}).waitFor();
+          await album.getByTestId('room-photo-loaded-'+ids[i]).waitFor();
+          // Assert both actual art images were decoded and have a painted
+          // nonzero image layer; a labeled empty rectangle is not a photo.
+          for(const part of ['background','figure']){
+            const art=album.getByTestId('photo-'+part+'-'+ids[i]);
+            await art.waitFor();
+            await page.waitForFunction(testID=>{
+              const root=document.querySelector('[data-testid="'+testID+'"]');
+              return !!root&&[root,...root.querySelectorAll('div,img')].some(node=>{
+                const box=node.getBoundingClientRect(),style=getComputedStyle(node);
+                return box.width>0&&box.height>0&&style.display!=='none'&&style.visibility!=='hidden'&&
+                  (style.backgroundImage.startsWith('url(')||(node.tagName==='IMG'&&node.complete&&node.naturalWidth>0&&style.opacity!=='0'));
+              });
+            },'photo-'+part+'-'+ids[i]);
+          }
+          const title=await album.getByRole('heading',{name,exact:true}).boundingBox();
+          const back=await button('Return photo to album').boundingBox();
+          assert(title&&back&&back.height>=44&&title.y>=0&&back.y+back.height<=height,'Photo title and return control fit the phone viewport');
           await page.screenshot({path:path.join(output,width+'-earned-photo-'+ids[i]+'.png')});
           await button('Return photo to album').tap();
         }
