@@ -199,7 +199,15 @@ def smoke():
     tap("Move upcoming Review tomorrow’s lesson")
     find("Move task")
     adb("shell", "input", "keyevent", "4")
-    tap("Study", exact=False)
+    tap("Timeline")
+    find("Open Tuition class", exact=False)
+    find("Open Arrays", exact=False)
+    capture("timeline")
+    tap("Open Tuition class", exact=False)
+    find("Edit task")
+    adb("shell", "input", "keyevent", "4")
+    find("Open Arrays", exact=False)
+    tap("Open Arrays", exact=False)
     find("Study sessions")
     capture("study")
     tap("Add task")
@@ -211,7 +219,7 @@ if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
         smoke()
-        print("PASS: native Android Agenda progress, undo, rest, tabs, move entry and Add task")
+        print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study routes, and Add task")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         reminder_smoke()
     except Exception:
@@ -223,3 +231,4 @@ if __name__ == "__main__":
         except subprocess.SubprocessError:
             pass
         raise
+

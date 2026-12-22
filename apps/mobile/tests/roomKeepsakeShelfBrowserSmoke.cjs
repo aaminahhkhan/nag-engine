@@ -45,6 +45,22 @@ const items=[['brass-star','The brass star'],['first-win','First victory'],['roo
         assert.deepEqual(JSON.parse(await page.evaluate(key=>localStorage.getItem(key),key)),earned,'Inspecting never changes ownership or progress');
         await page.reload();await shelf.tap();
         await page.getByTestId('room-shelf-item-paper-plane').waitFor();
+        if(width===390){
+          // A damaged existing save must not look like a brand-new collection
+          // or be overwritten by a subsequent attempt to start a room game.
+          const broken='{"puzzle":null,"unrecoverable":true}';
+          await page.evaluate(({key,broken})=>localStorage.setItem(key,broken),{key,broken});
+          await page.reload();await shelf.tap();
+          await page.getByText('Could not read saved room keepsakes.',{exact:true}).waitFor();
+          await page.getByRole('button',{name:'Retry collection',exact:true}).tap();
+          await page.getByRole('button',{name:'Back to room',exact:true}).tap();
+          await page.getByRole('button',{name:'More room actions',exact:true}).tap();
+          await page.getByRole('button',{name:'Play with X',exact:true}).tap();
+          const retry=page.getByRole('button',{name:'Retry saved memories',exact:true});
+          await retry.waitFor();await retry.tap();await retry.waitFor();
+          assert.equal(await page.evaluate(key=>localStorage.getItem(key),key),broken,'Existing damaged bytes remain untouched');
+          console.log('390px: damaged progress is surfaced and preserved across retry');
+        }
         assert.deepEqual(errors,[]);
         console.log(width+'×'+height+': physical shelf opens all four earned props, preserves ownership after reload');
       }finally{await context.close();}

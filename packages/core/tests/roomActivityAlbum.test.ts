@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {roomActivityAlbum} from '../src/game/roomActivityAlbum';
+import {roomActivityAlbum,decodeRoomActivitySave,initialRoomActivitySave} from '../src/game/roomActivityAlbum';
 import {initialPuzzleBox} from '../src/game/puzzleBox';
 import {initialHunt, ROOM_HUNT_CLUES} from '../src/game/roomScavengerHunt';
 
@@ -23,5 +23,15 @@ describe('shared room activity album and physical shelf',()=>{
   it('ignores a forged finished flag and subthreshold landing',()=>{
     const album=roomActivityAlbum({...initial,hunt:{found:['ink-mark'],finished:true},airplaneBest:59});
     expect(album.items).toEqual([]);
+  });
+  it('distinguishes an absent save from a corrupted save',()=>{
+    expect(decodeRoomActivitySave(null)).toEqual(initialRoomActivitySave());
+    for(const raw of ['', '{broken', 'null', '{}', JSON.stringify({...initialRoomActivitySave(),rounds:-1})])
+      expect(()=>decodeRoomActivitySave(raw)).toThrow('No memories were reset');
+  });
+  it('preserves a well-formed existing v1 save, including earned items',()=>{
+    const saved={...initialRoomActivitySave(),rounds:1,score:{wins:1,losses:0,draws:0},airplaneBest:80};
+    expect(decodeRoomActivitySave(JSON.stringify(saved))).toEqual(saved);
+    expect(roomActivityAlbum(decodeRoomActivitySave(JSON.stringify(saved))).items.map(i=>i.id)).toEqual(['first-win','paper-plane']);
   });
 });

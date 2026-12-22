@@ -3,11 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  roomActivityAlbum, keepsakeProgress, huntProgress,
-  initialHunt, initialPuzzleBox, inspectHuntSpot, playRps, rotatePuzzleDial,
+  roomActivityAlbum, keepsakeProgress, huntProgress, decodeRoomActivitySave, initialRoomActivitySave,
+  inspectHuntSpot, playRps, rotatePuzzleDial,
   tallyRps, tryOpenPuzzleBox,
-  type Hand, type HuntSpot, type HuntState,
-  type PuzzleBoxState, type RpsScore, type KeepsakeAlbum,
+  type Hand, type HuntSpot, type RoomActivitySave, type KeepsakeAlbum,
 } from '@foundation/core';
 import { worldPalette } from '../theme/worldPalette';
 import RainWindowCanvas from './RainWindowCanvas';
@@ -20,19 +19,8 @@ import RoomHunt from './RoomHunt';
 
 type Game = 'menu' | 'hands' | 'puzzle' | 'hunt' | 'rain' | 'keepsakes' | 'tea' | 'falling-stars';
 type Side = 'chair' | 'cupboard';
-type Save = {
-  puzzle: PuzzleBoxState;
-  hunt: HuntState;
-  score: RpsScore;
-  rounds: number;
-  // Kept for backwards compatibility with existing saved plane achievements.
-  // Paper airplanes are now launched in the real room by InRoomPaperAirplane.
-  airplaneBest: number;
-};
-const initial: Save = {
-  puzzle: initialPuzzleBox(), hunt: initialHunt(),
-  score: { wins: 0, losses: 0, draws: 0 }, rounds: 0, airplaneBest: 0,
-};
+type Save=RoomActivitySave;
+const initial=initialRoomActivitySave();
 const names: Record<Exclude<Game, 'menu'>, string> = {
   hands: 'Rock, paper, scissors', puzzle: 'Secret puzzle box', hunt: 'Hidden things',
   rain: 'Rainy window', keepsakes: 'Keepsakes', tea: 'Tea with X',
@@ -111,26 +99,10 @@ function PixelRoomObject({game}:{game:Exclude<Game, 'menu'>}) {
   </View>;
 }
 
-function safeLoad(raw: string | null): Save {
-  if (!raw) return initial;
-  try {
-    const d = JSON.parse(raw) as Partial<Save>;
-    const p = d.puzzle, h = d.hunt, score = d.score;
-    if (!p || !Array.isArray(p.dials) || p.dials.length !== 3 ||
-      p.dials.some(n => !Number.isInteger(n) || n < 0 || n > 3) ||
-      typeof p.opened !== 'boolean' || !Number.isSafeInteger(p.attempts) || p.attempts < 0 ||
-      !h || !Array.isArray(h.found) || h.found.some(id => typeof id !== 'string') ||
-      !score || ![score.wins, score.losses, score.draws].every(n => Number.isSafeInteger(n) && n >= 0) ||
-      !Number.isSafeInteger(d.rounds) || (d.rounds ?? -1) < 0 ||
-      !Number.isFinite(d.airplaneBest) || (d.airplaneBest ?? -1) < 0) return initial;
-    return d as Save;
-  } catch { return initial; }
-}
-
 const roomSaveWrites=new Map<string,Promise<void>>();
 function updateRoomSave(key:string,update:(previous:Save)=>Save):Promise<void>{
   const write=(roomSaveWrites.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
-    const previous=safeLoad(await AsyncStorage.getItem(key));
+    const previous=decodeRoomActivitySave(await AsyncStorage.getItem(key));
     const next=update(previous);
     if(next!==previous)await AsyncStorage.setItem(key,JSON.stringify(next));
   });
@@ -142,7 +114,7 @@ function updateRoomSave(key:string,update:(previous:Save)=>Save):Promise<void>{
 export async function readRoomActivityKeepsakes(ownerKey:string):Promise<KeepsakeAlbum>{
   const key='@lifequest/room-activities/v1/'+ownerKey;
   await (roomSaveWrites.get(key)??Promise.resolve());
-  return roomActivityAlbum(safeLoad(await AsyncStorage.getItem(key)));
+  return roomActivityAlbum(decodeRoomActivitySave(await AsyncStorage.getItem(key)));
 }
 
 /** Save the physical flight's best landing without inventing a second wallet.
@@ -173,6 +145,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   const baseline=useRef<Save|null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [loadingRetry,setLoadingRetry]=useState(0);
   const [discovery, setDiscovery] = useState('');
   const key = '@lifequest/room-activities/v1/' + ownerKey;
   const loaded = loadedKey === key;
@@ -187,18 +160,19 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     setLoadedKey(null);
     (roomSaveWrites.get(key)??Promise.resolve()).catch(()=>{}).then(()=>AsyncStorage.getItem(key)).then(raw => {
       if (!active) return;
-      baseline.current=safeLoad(raw);
+      baseline.current=decodeRoomActivitySave(raw);
       setData(baseline.current);
       setLoadedKey(key);
       setError('');
     }).catch(() => {
       if (!active) return;
+      baseline.current=null;
       setData(initial);
       setLoadedKey(null);
-      setError('Could not load offline progress. Check device storage.');
+      setError('Could not load offline progress. Your existing memories have not been reset.');
     });
     return () => { active = false; };
-  }, [key]);
+  }, [key,loadingRetry]);
   useEffect(() => {
     if (!loaded || data===baseline.current) return;
     const before=baseline.current;
@@ -277,7 +251,10 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
         <Text accessibilityRole="header" style={styles.title}>{game === 'menu' ? 'Play in the room' : names[game]}</Text>
         {action('✕', onClose)}
       </View>
-      {!loaded ? <Text style={styles.helper}>{error || 'Opening your saved room memories…'}</Text>
+      {!loaded ? <View style={styles.content}>
+        <Text accessibilityLiveRegion="polite" style={styles.helper}>{error || 'Opening your saved room memories…'}</Text>
+        {!!error&&action('Retry saved memories',()=>{setError('');setLoadingRetry(n=>n+1);})}
+      </View>
         : <ScrollView keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
