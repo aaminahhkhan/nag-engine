@@ -21,6 +21,8 @@ export type MedicationRecord = {
   id:string;
   reminderId:string;
   scheduledDate:string;
+  /** null only for records migrated from the first review build. */
+  scheduledTime:string|null;
   outcome:MedicationOutcome;
   recordedAt:string;
   correctionOf:string|null;
@@ -68,25 +70,28 @@ export function createMedicationReminder(input:MedicationInput,id:string,created
 
 const outcomes:MedicationOutcome[]=['taken','skipped','snoozed','not_sure'];
 export function recordMedicationOutcome(store:MedicationStore,input:{
-  id:string;reminderId:string;scheduledDate:string;outcome:MedicationOutcome;recordedAt:string;correctionOf?:string|null;
+  id:string;reminderId:string;scheduledDate:string;scheduledTime:string;outcome:MedicationOutcome;recordedAt:string;correctionOf?:string|null;
 }):MedicationStore{
   const reminder=store.reminders.find(item=>item.id===input.reminderId);
   if(!reminder)throw new Error('Medication reminder not found.');
-  if(!isDate(input.scheduledDate)||!outcomes.includes(input.outcome)||!input.id.trim()||
+  if(!isDate(input.scheduledDate)||!timePattern.test(input.scheduledTime)||
+    !reminder.times.includes(input.scheduledTime)||!outcomes.includes(input.outcome)||!input.id.trim()||
     !Number.isFinite(Date.parse(input.recordedAt)))throw new Error('Invalid medication record.');
   const correction=input.correctionOf
     ? store.records.find(item=>item.id===input.correctionOf):undefined;
   if(input.correctionOf&&(!correction||correction.reminderId!==input.reminderId||
-    correction.scheduledDate!==input.scheduledDate))throw new Error('Invalid medication correction.');
+    correction.scheduledDate!==input.scheduledDate||correction.scheduledTime!==input.scheduledTime))
+    throw new Error('Invalid medication correction.');
   if(store.records.some(item=>item.id===input.id))throw new Error('Medication record already exists.');
   return {...store,records:[...store.records,{
     id:input.id.trim(),reminderId:input.reminderId,scheduledDate:input.scheduledDate,
-    outcome:input.outcome,recordedAt:input.recordedAt,correctionOf:correction?.id??null,
+    scheduledTime:input.scheduledTime,outcome:input.outcome,recordedAt:input.recordedAt,correctionOf:correction?.id??null,
   }]};
 }
 
-export function latestMedicationOutcome(store:MedicationStore,reminderId:string,date:string){
-  return [...store.records].reverse().find(item=>item.reminderId===reminderId&&item.scheduledDate===date)??null;
+export function latestMedicationOutcome(store:MedicationStore,reminderId:string,date:string,time?:string){
+  return [...store.records].reverse().find(item=>item.reminderId===reminderId&&item.scheduledDate===date&&
+    (time===undefined||item.scheduledTime===time))??null;
 }
 
 export function activeMedicationReminders(store:MedicationStore,date:string){
@@ -114,15 +119,21 @@ export function decodeMedicationStore(raw:string|null):MedicationStore{
     if(!item||typeof item!=='object')throw new Error('Invalid medication record.');
     const record=item as MedicationRecord;
     if(typeof record.id!=='string'||!record.id||recordIds.has(record.id)||!reminderIds.has(record.reminderId)||
-      !isDate(record.scheduledDate)||!outcomes.includes(record.outcome)||
+      !isDate(record.scheduledDate)||
+      !(record.scheduledTime===null||record.scheduledTime===undefined||
+        typeof record.scheduledTime==='string'&&timePattern.test(record.scheduledTime))||
+      typeof record.scheduledTime==='string'&&!value.reminders.find(reminder=>reminder.id===record.reminderId)?.times.includes(record.scheduledTime)||
+      !outcomes.includes(record.outcome)||
       typeof record.recordedAt!=='string'||!Number.isFinite(Date.parse(record.recordedAt))||
       !(record.correctionOf===null||typeof record.correctionOf==='string'))throw new Error('Invalid medication record.');
     recordIds.add(record.id);
   }
-  for(const [index,record] of value.records.entries()){
-    if(record.correctionOf&&!value.records.slice(0,index).some(previous=>previous.id===record.correctionOf&&
-      previous.reminderId===record.reminderId&&previous.scheduledDate===record.scheduledDate))
+  const migratedRecords=value.records.map(record=>({...record,scheduledTime:record.scheduledTime??null}));
+  for(const [index,record] of migratedRecords.entries()){
+    if(record.correctionOf&&!migratedRecords.slice(0,index).some(previous=>previous.id===record.correctionOf&&
+      previous.reminderId===record.reminderId&&previous.scheduledDate===record.scheduledDate&&
+      previous.scheduledTime===record.scheduledTime))
       throw new Error('Invalid medication correction.');
   }
-  return value as MedicationStore;
+  return {...value,records:migratedRecords} as MedicationStore;
 }

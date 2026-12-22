@@ -41,10 +41,10 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
       setEditing(false);setForm(blank(today));setValidation('');
     }
   };
-  const record=async(reminderId:string,outcome:MedicationOutcome)=>{
-    const previous=latestMedicationOutcome(log.store,reminderId,today);
+  const record=async(reminderId:string,scheduledTime:string,outcome:MedicationOutcome)=>{
+    const previous=latestMedicationOutcome(log.store,reminderId,today,scheduledTime);
     await log.write(store=>recordMedicationOutcome(store,{id:Crypto.randomUUID(),reminderId,scheduledDate:today,
-      outcome,recordedAt:new Date().toISOString(),correctionOf:previous?.id??null}));
+      scheduledTime,outcome,recordedAt:new Date().toISOString(),correctionOf:previous?.id??null}));
   };
   return <View style={styles.root}>
     <BlueHourHeader title="Medication & supplements" back={{label:'Home',onPress:onHome,disabled:log.saving}}
@@ -72,9 +72,11 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
         <Text style={styles.label}>Instructions (optional)</Text>
         <TextInput accessibilityLabel="Saved instructions" value={form.instructions} onChangeText={instructions=>update({instructions})}
           style={[styles.input,styles.multiline]} multiline/>
-        <Text style={styles.label}>Reminder time in your LifeQuest timezone</Text>
-        <TextInput accessibilityLabel="Medication reminder time" value={form.times[0]??''} onChangeText={time=>update({times:[time]})}
-          placeholder="HH:MM" style={styles.input}/>
+        <Text style={styles.label}>Reminder times in your LifeQuest timezone</Text>
+        <TextInput accessibilityLabel="Medication reminder time" value={form.times.join(', ')}
+          onChangeText={value=>update({times:value.split(',').map(time=>time.trim())})}
+          placeholder="09:00, 21:00" style={styles.input}/>
+        <Text style={styles.cardMeta}>Separate multiple times with commas. Each time keeps its own status.</Text>
         <View style={styles.row}>
           <View style={styles.field}><Text style={styles.label}>Start date</Text>
             <TextInput accessibilityLabel="Medication start date" value={form.startDate} onChangeText={startDate=>update({startDate})}
@@ -92,29 +94,32 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
       </View>}
       {log.ready&&!active.length&&!editing&&<View style={styles.card}><Text style={styles.heading}>No active reminders</Text>
         <Text style={styles.copy}>Add only instructions you already have. LifeQuest will not infer them.</Text></View>}
-      {active.map(reminder=>{
-        const latest=latestMedicationOutcome(log.store,reminder.id,today);
-        return <View key={reminder.id} style={styles.card}>
-          <Text accessibilityRole="header" style={styles.heading}>{reminder.name}</Text>
-          <Text style={styles.copy}>{reminder.dose} {reminder.unit} · {reminder.times.join(', ')}</Text>
-          {!!reminder.instructions&&<Text style={styles.copy}>{reminder.instructions}</Text>}
-          <Text style={styles.cardMeta}>Source: {reminder.source}</Text>
-          <Text accessibilityLiveRegion="polite" style={styles.today}>{latest
-            ? 'Today: '+outcomeLabel(latest.outcome)+(latest.correctionOf?' · corrected':''):'Today: no entry'}</Text>
-          <View style={styles.actions}>{outcomes.map(item=><Action key={item.value} label={item.label+': '+reminder.name}
-            disabled={log.saving} onPress={()=>void record(reminder.id,item.value)}/>)}</View>
-          <Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void log.write(store=>({
-            ...store,reminders:store.reminders.map(item=>item.id===reminder.id?{...item,active:false}:item),
-          }))}/>
-        </View>;
-      })}
+      {active.map(reminder=><View key={reminder.id} style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>{reminder.name}</Text>
+        <Text style={styles.copy}>{reminder.dose} {reminder.unit}</Text>
+        {!!reminder.instructions&&<Text style={styles.copy}>{reminder.instructions}</Text>}
+        <Text style={styles.cardMeta}>Source: {reminder.source}</Text>
+        {reminder.times.map(time=>{
+          const latest=latestMedicationOutcome(log.store,reminder.id,today,time);
+          return <View key={time} style={styles.slot}>
+            <Text accessibilityLiveRegion="polite" style={styles.today}>{time+' · '+(latest
+              ? outcomeLabel(latest.outcome)+(latest.correctionOf?' · corrected':''):'no entry')}</Text>
+            <View style={styles.actions}>{outcomes.map(item=><Action key={item.value}
+              label={item.label+': '+reminder.name+' at '+time} disabled={log.saving}
+              onPress={()=>void record(reminder.id,time,item.value)}/>)}</View>
+          </View>;
+        })}
+        <Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void log.write(store=>({
+          ...store,reminders:store.reminders.map(item=>item.id===reminder.id?{...item,active:false}:item),
+        }))}/>
+      </View>)}
       {!!log.store.records.length&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Correction history</Text>
         {[...log.store.records].reverse().slice(0,20).map(record=>{
           const reminder=log.store.reminders.find(item=>item.id===record.reminderId);
           return <View key={record.id} style={styles.history}>
             <Text style={styles.copy}>{reminder?.name??'Saved item'} · {outcomeLabel(record.outcome)}{record.correctionOf?' · correction':''}</Text>
-            <Text style={styles.cardMeta}>{record.scheduledDate} · {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone}).format(new Date(record.recordedAt))}</Text>
+            <Text style={styles.cardMeta}>{record.scheduledDate}{record.scheduledTime?' · '+record.scheduledTime:' · legacy entry'} · {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone}).format(new Date(record.recordedAt))}</Text>
           </View>;
         })}
       </View>}
@@ -131,5 +136,5 @@ const styles=StyleSheet.create({
   multiline:{minHeight:72,paddingTop:8},row:{flexDirection:'row',gap:7},field:{flex:1,minWidth:0,gap:4},
   actions:{flexDirection:'row',flexWrap:'wrap',gap:6},action:{...buttons.tile,minHeight:44,justifyContent:'center',paddingHorizontal:8},
   primary:{...buttons.primary},actionText:{...buttons.label,fontSize:12},disabled:{opacity:.5},error:{color:'#8e2f36',fontSize:13},
-  today:{fontSize:14,fontWeight:'800',color:blue.ember},history:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:6,gap:2},
+  today:{fontSize:14,fontWeight:'800',color:blue.ember},slot:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:7,gap:6},history:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:6,gap:2},
 });
