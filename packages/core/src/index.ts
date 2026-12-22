@@ -79,3 +79,6 @@ export * from './game/roomLiving';
 export * from './game/roomAirplaneFlight';
 
 export * from './planner/agendaDayPreview';
+
+
+export * from './planner/agendaTimeline';

@@ -72,6 +72,20 @@ fs.mkdirSync(out,{recursive:true});
      }
      await route.fulfill({json:data,headers,status:200});
    });
+   let aiCalls=0, failAI=false;
+   await ctx.route('http://127.0.0.1:11434/api/chat',async route=>{
+     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS','access-control-allow-private-network':'true'};
+     if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+     aiCalls++;
+     const body=route.request().postDataJSON();
+     assert.equal(body.model,'fixture-local-model');
+     assert.equal(body.messages.length,2,'Do not include saved memories or chat history');
+     assert.equal(body.messages[1].content,'Today please help me prepare the slides for 20 minutes');
+     if(failAI)return route.fulfill({status:503,json:{error:'offline'},headers});
+     return route.fulfill({status:200,headers,json:{message:{content:JSON.stringify({
+       kind:'draft',title:'Prepare the slides',durationMinutes:20,
+     })}}});
+   });
    const screen=route=>page.goto(route==='home'?site:site+'#/'+route);
    const verify=async(title,key,header=true)=>{
      await page.getByRole('heading',{name:title,exact:true}).waitFor();
@@ -190,6 +204,34 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('button',{name:'Send message',exact:true}).tap();
    await page.getByRole('button',{name:'Rest',exact:true}).tap();
    await page.getByText(/rest/i).first().waitFor();
+   assert.equal(aiCalls,0,'Rule-based chat never invokes local AI');
+   const localAIAvailable=await page.getByText('Rules · Local AI optional',{exact:true}).count();
+   if(process.env.LIFEQUEST_EXPECT_LOCAL_AI==='1')assert.equal(localAIAvailable,1,'Configured AI option must be visible');
+   if(localAIAvailable){
+     const requestAI=async()=>{
+       await composerInput.fill('Today please help me prepare the slides for 20 minutes');
+       await page.getByRole('button',{name:'Send message',exact:true}).tap();
+       await page.getByRole('button',{name:'Ask local AI',exact:true}).waitFor();
+     };
+     await requestAI();
+     assert.equal(aiCalls,0,'Unrecognised message is not sent automatically');
+     await page.getByRole('button',{name:'Stay rule-based',exact:true}).tap();
+     assert.equal(aiCalls,0);
+     await requestAI();
+     await page.getByRole('button',{name:'Ask local AI',exact:true}).tap();
+     const draft=page.getByRole('textbox',{name:'Draft task title',exact:true});
+     await draft.waitFor();
+     assert.equal(await draft.inputValue(),'Prepare the slides');
+     await page.getByRole('button',{name:'Discard draft',exact:true}).tap();
+     assert.equal(aiCalls,1);
+     failAI=true;
+     await requestAI();
+     await page.getByRole('button',{name:'Ask local AI',exact:true}).tap();
+     await page.getByText(/The local AI could not respond/).waitFor();
+     assert.equal(aiCalls,2);
+     assert.equal(await draft.count(),0);
+     assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'AI and discard cannot alter tasks');
+   }
    await verify('Chat with X','chat');
    const send=page.getByRole('button',{name:'Send message',exact:true});
    await hasChrome(send,primary);
@@ -306,3 +348,4 @@ fs.mkdirSync(out,{recursive:true});
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

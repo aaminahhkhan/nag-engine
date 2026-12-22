@@ -1,0 +1,19 @@
+# Agenda timeline and optional local AI — review slice (2026-12-22)
+
+This is a code increment against the 18 December main checkpoint, **not the complete promised app**. The full scope remains in FULL_VISION_INTEGRATION.md and LIFEQUEST_CHAT_REQUIREMENTS.md.
+
+## Implemented in this change
+
+- Agenda's Timeline uses the same task occurrences, linked study sessions, current prayer occurrences and dated project/exam cards. It groups dates and sorts by profile-local time. It never creates another task, reward, reminder or completion store. Tap to go to the relevant existing editor or screen; fixed future occurrences are not silently moved.
+- Upcoming one-off pending tasks have the same Blue Hour action button as Today; other future entries no longer offer an unsupported Move operation.
+- Chat defaults to its deterministic planner. If an unresolved message is submitted with a configured private Ollama endpoint, the user can explicitly ask local AI or stay rule-based. Only the current message is sent. The response is limited to an editable, reviewable single unscheduled task for today (or a request to clarify). No model tool calls, auto-saving, paid API, memory upload, or fabricated scheduled time. Unavailable/invalid responses return to the existing offline workflow.
+- Cancel and navigating away cancel the outstanding AI request; a stale result cannot write or open a draft. Model output is never executed.
+
+## Local provider setup (optional; no live provider assumed)
+
+Configure the existing Expo app's local build environment:
+`EXPO_PUBLIC_OLLAMA_URL=http://127.0.0.1:11434` (or your own private-network Ollama address) and `EXPO_PUBLIC_OLLAMA_MODEL` (installed model tag). Neither is a secret. Leave both empty for rules alone. On a phone, localhost means the phone; a separate computer must provide a reachable private service. Web browsers may block mixed-content, private-network or cross-origin requests; configure your own trusted local endpoint and browser origin deliberately. Do not expose Ollama to the public internet. This integration does not ship a model or claim that a live model is installed.
+
+## Evidence
+
+Local Node tests: `node --test apps/mobile/tests/localPlannerAndTimeline.test.mjs` (5 pass in Node 24). Browser test scripts checked for JavaScript syntax. Existing UI smoke now exercises timeline at 320/360/390/430px, and signed-in browser QA checks consent, discard, and failure with synthetic AI responses. Existing CI is set to build Expo and run these plus previous browser/Android emulator checks. Those results must be inspected; no physical device, real Ollama response, or production connection tested in this workspace.

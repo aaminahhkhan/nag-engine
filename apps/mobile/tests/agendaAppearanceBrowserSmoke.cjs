@@ -162,6 +162,16 @@ async function check(browser,width,height) {
     await page.getByText('Review tomorrow’s lesson',{exact:true}).waitFor();
     assert.equal(await page.getByRole('checkbox',{name:/Read two pages/}).count(),0);
     await shot('coming-up');
+    await tab('Timeline').tap();
+    const timeline=page.getByTestId('agenda-timeline');
+    await timeline.getByText('Drink water',{exact:true}).waitFor();
+    await timeline.getByText('Arrays',{exact:true}).waitFor();
+    await timeline.getByText('Review tomorrow’s lesson',{exact:true}).waitFor();
+    const timelineLabels=await timeline.getByRole('button').allTextContents();
+    assert(timelineLabels.findIndex(label=>label.includes('Arrays')) < timelineLabels.findIndex(label=>label.includes('Drink water')),
+      'Timed study and tasks appear in chronological order');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await shot('timeline');
     await tab('Study').tap();
     await page.getByRole('heading',{name:'Study sessions'}).waitFor();
     await shot('study');
@@ -179,3 +189,4 @@ async function check(browser,width,height) {
   try {for(const [w,h] of sizes) await check(browser,w,h);}
   finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
+

@@ -197,7 +197,7 @@ function SignedInShell({
       )}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
-        <XChatScreen tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
+        <XChatScreen active={route==='chat' && !appLocked} tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
           onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} onCreate={data.createTask}
@@ -243,6 +243,7 @@ function SignedInShell({
             task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,
           },reply)}
           upcomingOccurrences={data.upcomingOccurrences}
+          prayers={data.prayerOccurrences}
           todayDate={data.todayDate}
           projects={projects}
           onOpenCards={() => {setReturnToStudy(true);setRoute('cards');}}
@@ -697,3 +698,4 @@ export default function App(){
   if (Platform.OS === 'web') return <AppContent/>;
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}><AppContent/></SafeAreaProvider>;
 }
+

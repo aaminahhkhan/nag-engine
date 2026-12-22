@@ -9,13 +9,14 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem, type PrayerOccurrenceItem } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import XCompanion from './XCompanion';
 import FreeTimeCard from './FreeTimeCard';
 import AgendaStudySection from './AgendaStudySection';
+import AgendaTimeline from './AgendaTimeline';
 import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
@@ -25,6 +26,7 @@ type AgendaScreenProps = {
   timeZone: string;
   restPreference:number;
   upcomingOccurrences: HomeTaskItem[];
+  prayers?: PrayerOccurrenceItem[];
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
@@ -49,7 +51,7 @@ type AgendaScreenProps = {
   onDismissBubbles: () => void;
 };
 
-const agendaSections = ['Today', 'Coming up', 'Study'] as const;
+const agendaSections = ['Today', 'Coming up', 'Study', 'Timeline'] as const;
 type AgendaSection = typeof agendaSections[number];
 
 function formatScheduleLabel(scheduleTime?: string | null): string | null {
@@ -60,7 +62,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today',
-  todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences,
+  todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, prayers = [],
   projects,
   onOpenCards,
   userState,
@@ -195,11 +197,11 @@ export default function AgendaScreen({
                     <Text style={[styles.taskTitle, blueHourReview && review.ink]}>{task.title}</Text>
                     <Text style={[styles.metaText, blueHourReview && review.body]}>{formatProjectDate(task.occurrence_date)} · {formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
                   </View>
-                  <Pressable accessibilityLabel={`Move upcoming ${task.title}`} accessibilityRole="button"
-                    disabled={busy||isTaskLocked(task.task_id)} style={styles.editBtn}
+                  {task.kind==='one_off' && task.status==='pending' && <Pressable accessibilityLabel={`Move upcoming ${task.title}`} accessibilityRole="button"
+                    disabled={busy||isTaskLocked(task.task_id)} style={({pressed})=>[styles.editBtn,blueHourReview&&review.lightButton,pressed&&buttonArt.pressed]}
                     onPress={()=>{setTaskActionsId(null);setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}>
                     <Text style={[styles.editText, blueHourReview && review.actionText]}>Move</Text>
-                  </Pressable>
+                  </Pressable>}
                 </View>
               ))}
             </View>
@@ -207,8 +209,22 @@ export default function AgendaScreen({
           {blueHourReview && section === 'Coming up' && !loading && upcomingOccurrences.length===0 &&
             <View style={review.panel}><Text accessibilityRole="header" style={review.heading}>Nothing coming up</Text>
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
+          {blueHourReview && section==='Timeline' && <AgendaTimeline
+            tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
+            today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready}
+            onOpen={entry=>{
+              setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);
+              if(entry.source==='study')setSection('Study');
+              else if(entry.source==='deadline')onOpenCards();
+              else if(entry.source==='prayer')onBackHome();
+              else {
+                const item=[...sortedTasks,...upcomingOccurrences].find(row=>row.id===entry.taskId);
+                if(item?.occurrence_date===todayDate && !busy)onEditTask(item);
+                else setSection('Coming up');
+              }
+            }} />}
           {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={onOpenCards} />}
-          {loading && (!blueHourReview || section!=='Study') ? <View style={styles.stateBox}>
+          {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />
             <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Loading today’s tasks…</Text>
           </View> : showToday && !showingPlan && !loading && <>
@@ -593,3 +609,4 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.45 },
 });
+
