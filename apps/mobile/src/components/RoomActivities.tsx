@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-  addKeepsake, keepsakeProgress, huntProgress,
+  roomActivityAlbum, keepsakeProgress, huntProgress,
   initialHunt, initialPuzzleBox, inspectHuntSpot, playRps, rotatePuzzleDial,
   tallyRps, tryOpenPuzzleBox,
   type Hand, type HuntSpot, type HuntState,
@@ -138,6 +138,13 @@ function updateRoomSave(key:string,update:(previous:Save)=>Save):Promise<void>{
   return write.finally(()=>{if(roomSaveWrites.get(key)===write)roomSaveWrites.delete(key);});
 }
 
+/** Read the same stored progress used by room games after any queued write finishes. */
+export async function readRoomActivityKeepsakes(ownerKey:string):Promise<KeepsakeAlbum>{
+  const key='@lifequest/room-activities/v1/'+ownerKey;
+  await (roomSaveWrites.get(key)??Promise.resolve());
+  return roomActivityAlbum(safeLoad(await AsyncStorage.getItem(key)));
+}
+
 /** Save the physical flight's best landing without inventing a second wallet.
  * Called only when the actual airplane has visibly finished flying in the room.
  */
@@ -233,26 +240,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   function chooseGame(next:Game){if(next==='tea'&&onOpenTea)onOpenTea();else setGame(next);}
   const changeSide = () => onChangeSide(game === 'hunt' ? 'hunt' : undefined);
   const progress = huntProgress(data.hunt);
-  const album = useMemo(() => {
-    let book: KeepsakeAlbum = { items: [] };
-    if (data.score.wins > 0) book = addKeepsake(book, {
-      id: 'first-win', kind: 'milestone', title: 'First victory',
-      note: 'X: “I let you win. Obviously.”', earnedAt: 0,
-    });
-    if (data.puzzle.opened) book = addKeepsake(book, {
-      id: 'brass-star', kind: 'discovery', title: 'The brass star',
-      note: 'Found inside X’s three-dial puzzle box.', earnedAt: 0,
-    });
-    if (progress.complete) book = addKeepsake(book, {
-      id: 'room-explorer', kind: 'discovery', title: 'Room explorer',
-      note: 'Five small secrets, all found.', earnedAt: 0,
-    });
-    if (data.airplaneBest >= 60) book = addKeepsake(book, {
-      id: 'paper-plane', kind: 'paper-star', title: 'Paper pilot',
-      note: 'A pretty decent landing. X almost looked impressed.', earnedAt: 0,
-    });
-    return book;
-  }, [data, progress.complete]);
+  const album = useMemo(()=>roomActivityAlbum(data),[data]);
 
   // Existing detailed experiences are retained until their art is integrated
   // into the physical room. They now launch from in-world affordances rather
@@ -352,3 +340,4 @@ const styles = StyleSheet.create({
   albumStar: { color: '#f8d08a', fontSize: 20 },
   albumTitle: { color: '#fce8bf', fontSize: 14, fontWeight: '800' },
 });
+

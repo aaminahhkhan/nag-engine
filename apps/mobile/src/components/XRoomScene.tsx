@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -10,7 +10,8 @@ import ConnectedRoomPreview from './ConnectedRoomPreview';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import { observeRoomForeground, readRoomForeground } from './roomForeground';
 import {RoomTea,TeaTableProp} from './RoomTea';
-import RoomActivities, { recordRoomAirplaneLanding } from './RoomActivities';
+import RoomActivities, { recordRoomAirplaneLanding, readRoomActivityKeepsakes } from './RoomActivities';
+import RoomShelfKeepsakes, {RoomKeepsakeArt} from './RoomShelfKeepsakes';
 import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
@@ -122,6 +123,25 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [lettersOpen,setLettersOpen] = useState(false);
   const [livingOpen,setLivingOpen] = useState(false);
   const [planeActive,setPlaneActive] = useState(false);
+  const activityOwner=noteKey.split('/')[0];
+  const [activityShelf,setActivityShelf]=useState<{owner:string;items:readonly Keepsake[];error:boolean}|null>(null);
+  const [activityShelfRetry,setActivityShelfRetry]=useState(0);
+  const activityKeepsakes=activityShelf?.owner===activityOwner?activityShelf.items:[];
+  const shelfReady=activityShelf?.owner===activityOwner;
+  const shelfError=shelfReady&&activityShelf?.error;
+  // Refresh after room activities or a plane landing, and on close-up open.
+  // The shared storage reader waits for queued game writes; no new inventory.
+  useEffect(()=>{
+    let live=true;
+    if(!activityOwner || activitiesOpen || planeActive)return;
+    void readRoomActivityKeepsakes(activityOwner).then(album=>{
+      if(live)setActivityShelf({owner:activityOwner,items:album.items,error:false});
+    }).catch(()=>{
+      if(live)setActivityShelf(before=>({owner:activityOwner,
+        items:before?.owner===activityOwner?before.items:[],error:true}));
+    });
+    return()=>{live=false;};
+  },[activityOwner,activitiesOpen,planeActive,detail,activityShelfRetry]);
   // Keep the scene free of permanent labels. Existing actions remain available
   // in a compact, accessible menu; labels can be revealed on demand.
   const [duel,setDuel]=useState<DuelPresentation>(null);
@@ -402,6 +422,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const shelfColors = ['#dca964','#a7beac','#d59d8d'];
   const keepsakes = achievementDefs.filter(item => state?.claimed.includes(item.id));
   const keepsake = keepsakes.find(item => item.id === keepsakeId);
+  const activityKeepsake=activityKeepsakes.find(item=>item.id===keepsakeId);
   const keepsakeLine: Record<string,string> = {
     first_steps: 'The first three count. That’s when it stopped being just a list.',
     showed_up: 'Five days. I’m keeping this even if you take tomorrow off.',
@@ -439,6 +460,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={styles.trophyStand} />
         </View> : null)}
       {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
+      <RoomShelfKeepsakes items={activityKeepsakes}/>
   </>;
 
   const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen && !planeActive && !teaOpen;
@@ -725,6 +747,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]}/><View style={styles.trophyStand}/>
         </View> : null)}
       {closeUp==='shelf' && ownsJar && shelfJar({position:'absolute',left:'42%',top:'39%',width:'15.6%',height:'13%'})}
+      {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
         onOpen={()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}/>}
       <View style={styles.zoomHeader}>
@@ -739,6 +762,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
             <Text style={styles.objectPaperText}>“{keepsakeLine[keepsake.id]}” — X</Text>
+            {control('Back to shelf',()=>setKeepsakeId(null))}
+          </View> : activityKeepsake ? <View style={styles.objectCard}>
+            <View style={styles.keepsakeArt}><RoomKeepsakeArt id={activityKeepsake.id}/></View>
+            <Text style={styles.objectTitle}>{activityKeepsake.title}</Text>
+            <Text style={styles.objectPaperText}>{activityKeepsake.note}</Text>
             {control('Back to shelf',()=>setKeepsakeId(null))}
           </View> : <>
             {ownsJar && <View style={styles.objectCard}>
@@ -755,7 +783,17 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
               <Text style={styles.objectTitle}>{item.name}</Text>
               <Text style={styles.objectPaperText}>Look closer</Text>
             </Pressable>)}
-            {!ownsJar && !keepsakes.length && <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
+            {activityKeepsakes.map(item=><Pressable key={item.id} accessibilityRole="button"
+              accessibilityLabel={'View '+item.title} onPress={()=>setKeepsakeId(item.id)} style={[styles.objectCard,styles.keepsakeRow]}>
+              <View style={styles.keepsakeArt}><RoomKeepsakeArt id={item.id}/></View>
+              <View style={{flex:1}}><Text style={styles.objectTitle}>{item.title}</Text>
+                <Text style={styles.objectPaperText}>Look closer</Text></View>
+            </Pressable>)}
+            {!shelfReady && <Text style={styles.objectText}>Opening your collection…</Text>}
+            {shelfError && <><Text style={styles.objectText}>Could not read saved room keepsakes.</Text>
+              {control('Retry collection',()=>setActivityShelfRetry(n=>n+1))}</>}
+            {!ownsJar && !keepsakes.length && shelfReady && !shelfError && !activityKeepsakes.length &&
+              <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
           </>
         ) : !notebook.pages.length ? <Text style={styles.objectText}>Empty for now. Notes X puts away will stay here.</Text>
           : drawerEntry ? <View style={styles.objectCard}>
@@ -876,6 +914,8 @@ const styles=StyleSheet.create({
   zoomDetails:{position:'absolute',bottom:0,left:0,right:0,maxHeight:'45%',backgroundColor:'#211b19ed',
     borderTopWidth:1,borderColor:'#91775a'},
   zoomContent:{padding:12,gap:8},
+  keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},
+  keepsakeArt:{width:33,height:33},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},
   starJar:{width:65,height:72,alignSelf:'center',alignItems:'center',justifyContent:'center'},
   jarHotspot:{position:'absolute',left:'72.5%',top:'26.5%',width:'11%',height:'9%',minWidth:44,minHeight:44,zIndex:6},
@@ -887,3 +927,4 @@ const styles=StyleSheet.create({
   objectPaperText:{color:'#3d2a23',fontSize:14,lineHeight:20},
   collectionContent:{flexDirection:'row',flexWrap:'wrap',gap:5},
 });
+

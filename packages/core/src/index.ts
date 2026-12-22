@@ -82,3 +82,5 @@ export * from './planner/agendaDayPreview';
 
 
 export * from './planner/agendaTimeline';
+
+export * from './game/roomActivityAlbum';
