@@ -92,6 +92,8 @@ function SignedInShell({
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editedTask, setEditedTask] = useState<HomeTaskItem | null>(null);
   const [returnToStudy, setReturnToStudy] = useState(false);
+  const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
+  const [returnToTimeline,setReturnToTimeline] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
@@ -116,7 +118,11 @@ function SignedInShell({
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onHashOrPop = () => {
-      setRoute(readInitialWebRoute());
+      const next=readInitialWebRoute();
+      if(next!==route){
+        setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);
+        setRoute(next);
+      }
     };
     window.addEventListener('hashchange', onHashOrPop);
     window.addEventListener('popstate', onHashOrPop);
@@ -124,7 +130,7 @@ function SignedInShell({
       window.removeEventListener('hashchange', onHashOrPop);
       window.removeEventListener('popstate', onHashOrPop);
     };
-  }, []);
+  }, [route]);
 
   if (route === 'dev' && !appLocked) {
     return (
@@ -177,7 +183,7 @@ function SignedInShell({
           onRecordPromiseResult={data.recordPromiseResult}
           onEndPromise={data.endPromise}
           onOpenPromises={() => setRoute('promises')}
-          onOpenAgenda={() => setRoute('agenda')}
+          onOpenAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
           onBackHome={() => {
             setRoute('home');
             void data.refreshData({ silent: true });
@@ -200,8 +206,8 @@ function SignedInShell({
         <XChatScreen active={route==='chat' && !appLocked} tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
-          onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} onCreate={data.createTask}
-          onCards={() => setRoute('cards')} onSaveCatchUp={async (availability,moves,horizon) => {
+          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onCreate={data.createTask}
+          onCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             let applied = false;
             const ok = await projects.write(before => {
               const next = applyStudyCatchUp(before,data.todayDate,availability,moves,horizon);
@@ -229,13 +235,13 @@ function SignedInShell({
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
       ) : route === 'help' ? (
-        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
+        <HelpScreen onHome={() => setRoute('home')} onOpen={page=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute(page);}} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route === 'cards' ? (
-        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => {setReturnToStudy(false);setRoute('home');}} onAgenda={() => setRoute('agenda')} />
+        <ProjectCardsScreen projects={projects} today={data.todayDate} selectedCardId={timelineCardId} returnToTimeline={returnToTimeline} onHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}} onAgenda={() => {setTimelineCardId(undefined);setRoute('agenda');}} />
       ) : route === 'agenda' ? (
         <AgendaScreen
           blueHourReview
-          initialSection={returnToStudy ? 'Study' : 'Today'}
+          initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'}
           timeZone={data.timezone}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
@@ -246,7 +252,7 @@ function SignedInShell({
           prayers={data.prayerOccurrences}
           todayDate={data.todayDate}
           projects={projects}
-          onOpenCards={() => {setReturnToStudy(true);setRoute('cards');}}
+          onOpenCards={cardId => {setReturnToStudy(!cardId);setReturnToTimeline(!!cardId);setTimelineCardId(cardId);setRoute('cards');}}
           userState={data.userState}
           occurrences={data.occurrences}
           now={data.now}
@@ -258,7 +264,7 @@ function SignedInShell({
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
-          onBackHome={() => {setReturnToStudy(false);setRoute('home');}}
+          onBackHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onDeleteTask={(taskId) => void data.deleteTask(taskId)}
           onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
@@ -307,9 +313,9 @@ function SignedInShell({
           onRefresh={() => void data.refreshData()}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onTogglePrayer={(item) => void data.togglePrayer(item)}
-          onOpenAgenda={() => setRoute('agenda')}
+          onOpenAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
           onOpenChat={() => setRoute('chat')}
-          onOpenCards={() => setRoute('cards')}
+          onOpenCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onOpenHelp={() => setRoute('help')}
           onOpenGift={() => setRoute('gift')}
           onOpenShop={() => setRoute('shop')}

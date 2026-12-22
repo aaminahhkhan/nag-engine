@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem, type PrayerOccurrenceItem } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -30,7 +30,7 @@ type AgendaScreenProps = {
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
-  onOpenCards: () => void;
+  onOpenCards: (cardId?: string) => void;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
   now: Date;
@@ -85,6 +85,7 @@ export default function AgendaScreen({
   onDismissBubbles,
 }: AgendaScreenProps) {
   const [section,setSection] = useState<AgendaSection>(initialSection);
+  const [selectedStudy,setSelectedStudy] = useState<StudySessionRef|null>(null);
   const [plannerOpen,setPlannerOpen] = useState(false);
   const [moveNotice,setMoveNotice] = useState('');
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -147,7 +148,7 @@ export default function AgendaScreen({
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);}}
+          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
@@ -227,8 +228,8 @@ export default function AgendaScreen({
             }}
             onOpen={entry=>{
               setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);
-              if(entry.source==='study')setSection('Study');
-              else if(entry.source==='deadline')onOpenCards();
+              if(entry.source==='study'&&entry.studyRef){setSelectedStudy(entry.studyRef);setSection('Study');}
+              else if(entry.source==='deadline'&&entry.cardId)onOpenCards(entry.cardId);
               else if(entry.source==='prayer')onBackHome();
               else {
                 const item=[...sortedTasks,...upcomingOccurrences].find(row=>row.id===entry.taskId);
@@ -238,7 +239,7 @@ export default function AgendaScreen({
                 else setSection('Coming up');
               }
             }} />}
-          {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={onOpenCards} />}
+          {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />}
           {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />
             <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Loading today’s tasks…</Text>

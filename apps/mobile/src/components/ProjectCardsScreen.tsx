@@ -23,10 +23,12 @@ function Action({ label, onPress, primary, disabled }: {
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void;
+export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;
 }) {
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
+  const [focusCard,setFocusCard] = useState(selectedCardId);
+  const shownCards=focusCard?cards.filter(card=>card.id===focusCard):cards;
   const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(null);
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
   const [validation, setValidation] = useState('');
@@ -68,10 +70,12 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
 
   return <View style={styles.root}>
     <BlueHourHeader title="Project cards" back={{label:'Home',onPress:onHome,disabled:saving}}
-      action={{label:'New card',onPress:()=>{ setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving}} />
+      action={{label:'New card',onPress:()=>{ setFocusCard(undefined);setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving}} />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.muted}>Keep your deadlines, next steps, and progress in one place. Cards are saved on this device for this account. Study reminders are optional.</Text>
-      <Action label="Open Agenda" onPress={onAgenda} disabled={saving} />
+      <Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} onPress={onAgenda} disabled={saving} />
+      {!!focusCard && <Action label="Show all cards" onPress={()=>{setFocusCard(undefined);setEditing(null);setProgress(null);setValidation('');setReview(null);}} disabled={saving} />}
+      {ready && !!focusCard && !shownCards.length && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!ready && <Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
@@ -124,7 +128,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda }
       </View>}
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
       {ready && !cards.length && !editing && <Text style={styles.muted}>No cards yet. Add an exam or ongoing project when you’re ready.</Text>}
-      {sortProjectCards(cards).map((card: ProjectCard) => <View key={card.id} style={styles.card}>
+      {sortProjectCards(shownCards).map((card: ProjectCard) => <View key={card.id} style={styles.card}>
         <Text style={styles.label}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
         <Text style={styles.heading} accessibilityRole="header">{card.title}</Text>
         <Text style={styles.copy}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
@@ -207,3 +211,4 @@ const styles = StyleSheet.create({
   error:{color:theme.colors.errorText},
   entry:{borderLeftWidth:2,borderLeftColor:theme.colors.border,paddingLeft:8},
 });
+
