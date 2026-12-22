@@ -18,10 +18,10 @@ const outcomes:{value:MedicationOutcome;label:string}[]=[
 ];
 const outcomeLabel=(value:MedicationOutcome)=>outcomes.find(item=>item.value===value)?.label??value;
 
-function Action({label,onPress,disabled=false,primary=false}:{label:string;onPress:()=>void;disabled?:boolean;primary?:boolean}){
+function Action({label,displayLabel,onPress,disabled=false,primary=false}:{label:string;displayLabel?:string;onPress:()=>void;disabled?:boolean;primary?:boolean}){
   return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
     style={({pressed})=>[styles.action,primary&&styles.primary,disabled&&styles.disabled,pressed&&buttons.pressed]}>
-    <Text style={styles.actionText}>{label}</Text>
+    <Text style={styles.actionText}>{displayLabel??label}</Text>
   </Pressable>;
 }
 
@@ -105,7 +105,7 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
             <Text accessibilityLiveRegion="polite" style={styles.today}>{time+' · '+(latest
               ? outcomeLabel(latest.outcome)+(latest.correctionOf?' · corrected':''):'no entry')}</Text>
             <View style={styles.actions}>{outcomes.map(item=><Action key={item.value}
-              label={item.label+': '+reminder.name+' at '+time} disabled={log.saving}
+              label={item.label+': '+reminder.name+' at '+time} displayLabel={item.label} disabled={log.saving}
               onPress={()=>void record(reminder.id,time,item.value)}/>)}</View>
           </View>;
         })}
