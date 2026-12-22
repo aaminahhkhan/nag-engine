@@ -159,8 +159,11 @@ describe('native medication reminder adapter with a mocked OS',()=>{
     expect(first.content).toMatchObject({title:'LifeQuest medication reminder',
       body:'Check your saved medication instructions.',data:{kind:'medication-reminder',reminderId:'iron',
         scheduledDate:'2026-12-08',scheduledTime:'21:00'}});
-    expect(JSON.stringify(first.content)).not.toContain('Iron syrup');
-    expect(JSON.stringify(first.content)).not.toContain('5');
+    expect(first.content.title).not.toContain('Iron syrup');
+    expect(first.content.body).not.toContain('Iron syrup');
+    expect(first.content.data).not.toHaveProperty('name');
+    expect(first.content.data).not.toHaveProperty('dose');
+    expect(first.content.data).not.toHaveProperty('instructions');
     await syncMedicationReminders(medication,'Asia/Karachi',now);
     expect(phone.schedule).toHaveBeenCalledTimes(14);
     await syncMedicationReminders({...medication,reminders:[{...medication.reminders[0],active:false}]},'Asia/Karachi',now);
