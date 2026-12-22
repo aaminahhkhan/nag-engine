@@ -1,0 +1,80 @@
+import {useRef,useState} from 'react';
+import {Image,Pressable,StyleSheet,Text,View} from 'react-native';
+import {roomPhotoDefs,type RoomPhotoId} from '@foundation/core';
+import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
+import type {useRoomPhotos} from '../lib/useRoomPhotos';
+
+const roomArt=require('../../assets/x-room-attic.webp');
+const angry=require('../../assets/room-props/x-attic-chair-angry.png');
+// Use the project's original X artwork to make actual in-world snapshots,
+// not unrelated stock characters or externally generated personal photos.
+const art:Record<RoomPhotoId,number>={
+  nap:require('../../assets/room-moments/nap-back.webp'),
+  mic:require('../../assets/room-props/x-attic-mic.png'),
+  caught:require('../../assets/room-props/x-attic-mic-caught.png'),
+};
+function Photo({id}:{id:RoomPhotoId}){
+  return <View testID={'room-photo-art-'+id} style={s.print} accessible accessibilityRole="image"
+    accessibilityLabel={roomPhotoDefs.find(photo=>photo.id===id)?.title}>
+    <View style={s.picture}>
+      <Image accessible={false} source={roomArt} resizeMode="cover" style={s.background}/>
+      <Image accessible={false} source={art[id]} resizeMode="contain" style={[s.figure,id==='nap'&&s.napping]}/>
+    </View>
+  </View>;
+}
+export default function RoomPhotoAlbum({photos,onBack}:{photos:ReturnType<typeof useRoomPhotos>;onBack:()=>void}){
+  const [selected,setSelected]=useState<RoomPhotoId|null>(null);
+  const [first,setFirst]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const pending=useRef(false);
+  const open=async(id:RoomPhotoId)=>{
+    if(pending.current)return;
+    pending.current=true;setBusy(true);setError('');
+    try{const newView=await photos.view(id);setFirst(newView);setSelected(id);}
+    catch{setError('Could not open this saved photo. Try again.');}
+    finally{pending.current=false;setBusy(false);}
+  };
+  const control=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label}
+    onPress={onPress} disabled={disabled} style={[s.button,disabled&&s.disabled]}><Text style={s.buttonText}>{label}</Text></Pressable>;
+  const photo=roomPhotoDefs.find(item=>item.id===selected);
+  return <View testID="room-photo-album" style={s.album}>
+    {photo&&photos.album.earned.includes(photo.id)?<>
+      <Text accessibilityRole="header" style={s.heading}>{photo.title}</Text>
+      <Photo id={photo.id}/>
+      <View style={s.reaction}>
+        <Image accessible={false} source={angry} resizeMode="contain" style={s.portrait}/>
+        <Text accessibilityLiveRegion="polite" style={s.line}>{first?'X: “why did you see them?!”':'X: “again? really?”'}</Text>
+      </View>
+      {control('Return photo to album',()=>setSelected(null))}
+    </>:<>
+      <Text accessibilityRole="header" style={s.heading}>X’s photo album</Text>
+      {!photos.ready?<><Text style={s.meta} accessibilityLiveRegion="polite">{photos.error||'Opening saved photos…'}</Text>
+        {!!photos.error&&control('Retry saved photos',photos.retry)}</>:<>
+        <Text style={s.meta}>{photos.album.earned.length} of {roomPhotoDefs.length} photos earned</Text>
+        {roomPhotoDefs.map(item=>photos.album.earned.includes(item.id)?<Pressable key={item.id} accessibilityRole="button"
+          accessibilityLabel={'Inspect photo: '+item.title} disabled={busy} onPress={()=>{void open(item.id);}} style={[s.row,s.unlocked]}>
+          <View style={s.thumbnail}>{photos.album.viewed.includes(item.id)?<Photo id={item.id}/>:<View style={s.lockedPrint}><Text style={s.lockedText}>✧</Text></View>}</View><View style={s.details}><Text style={s.name}>{item.title}</Text>
+            <Text style={s.meta}>{photos.album.viewed.includes(item.id)?'Look again':'Not seen yet'}</Text></View>
+        </Pressable>:<View key={item.id} style={s.row} testID={'locked-room-photo-'+item.id}>
+          <View style={s.lockedPrint}><Text style={s.lockedText}>?</Text></View><View style={s.details}><Text style={s.name}>Hidden photo</Text>
+            <Text style={s.meta}>Level {item.level} · Trust {item.trust}</Text></View>
+        </View>)}
+      </>}
+      {!!error&&<Text accessibilityLiveRegion="polite" style={s.error}>{error}</Text>}
+      {control('Back to drawer',onBack,busy)}
+    </>}
+  </View>;
+}
+const s=StyleSheet.create({
+  album:{padding:10,gap:8,backgroundColor:'#e9d8b3',borderRadius:10,borderWidth:1,borderColor:'#90704d'},
+  heading:{fontSize:17,fontWeight:'800',color:'#3d2a20'},meta:{fontSize:12,color:'#5b433b',lineHeight:17},
+  row:{minHeight:62,flexDirection:'row',alignItems:'center',gap:10,padding:6,borderRadius:6,backgroundColor:'#e4cda6'},unlocked:{backgroundColor:'#f8ebcf'},
+  details:{flex:1,minWidth:0,gap:3},name:{color:'#382a27',fontSize:14,fontWeight:'800'},
+  print:{width:'100%',aspectRatio:4/3,backgroundColor:'#fff4db',padding:4,paddingBottom:11,borderWidth:1,borderColor:'#a88d6e'},
+  picture:{flex:1,overflow:'hidden',backgroundColor:'#503928',justifyContent:'flex-end',alignItems:'center'},background:{...StyleSheet.absoluteFill,width:'100%',height:'100%'},
+  figure:{width:'60%',height:'95%'},napping:{width:'88%',height:'64%'},thumbnail:{width:58},
+  lockedPrint:{width:58,height:44,backgroundColor:'#a68b71',borderColor:'#bba386',borderWidth:3,justifyContent:'center',alignItems:'center'},lockedText:{color:'#f4e2be',fontWeight:'800',fontSize:18},
+  reaction:{flexDirection:'row',alignItems:'center',gap:7},portrait:{width:44,height:48},line:{flex:1,fontWeight:'700',fontSize:14,color:'#4e3229'},
+  button:{...buttonArt.tile,minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',paddingHorizontal:8},buttonText:{...buttonArt.label,fontSize:13},disabled:{opacity:.5},error:{color:'#822d2f',fontSize:13},
+});

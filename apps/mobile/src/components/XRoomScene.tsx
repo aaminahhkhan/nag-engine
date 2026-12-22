@@ -30,6 +30,8 @@ import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
 import RoomDrawerScene from './RoomDrawerScene';
+import RoomPhotoAlbum from './RoomPhotoAlbum';
+import {useRoomPhotos} from '../lib/useRoomPhotos';
 import { worldPalette } from '../theme/worldPalette';
 
 type Detail = 'desk' | 'shelf' | 'decor' | 'drawer' | null;
@@ -126,6 +128,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [livingOpen,setLivingOpen] = useState(false);
   const [planeActive,setPlaneActive] = useState(false);
   const activityOwner=noteKey.split('/')[0];
+  const photos=useRoomPhotos(activityOwner,state?.level??null,trust);
+  const [photoAlbumOpen,setPhotoAlbumOpen]=useState(false);
   const [activityShelf,setActivityShelf]=useState<{owner:string;items:readonly Keepsake[];error:boolean}|null>(null);
   const [activityShelfRetry,setActivityShelfRetry]=useState(0);
   const activityKeepsakes=activityShelf?.owner===activityOwner?activityShelf.items:[];
@@ -419,6 +423,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     noteRoomInteraction();
     setDetail(item);
     setDrawerPage(null);
+    setPhotoAlbumOpen(false);
     setKeepsakeId(null);
     clear();
     setAside('');
@@ -766,14 +771,15 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {closeUp==='shelf' && ownsJar && shelfJar({position:'absolute',left:'42%',top:'39%',width:'15.6%',height:'13%'})}
       {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
-        onOpen={()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}/>}
+        onOpen={()=>{setPhotoAlbumOpen(false);if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
+        hasPhotos={photos.album.earned.length>0} onPhotos={()=>{setDrawerPage(null);setPhotoAlbumOpen(true);}}/>}
       <View style={styles.zoomHeader}>
-        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);},false,undefined,'room-closeup-back')}
+        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);setPhotoAlbumOpen(false);},false,undefined,'room-closeup-back')}
         <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
           <Text accessibilityRole="header" style={styles.name}>{closeUp==='drawer' ? 'The drawer' : 'Keepsake shelf'}</Text>
         </View>
       </View>
-      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry) &&
+      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !photos.album.earned.length) &&
       <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
@@ -811,7 +817,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             {!ownsJar && !keepsakes.length && shelfReady && !shelfError && !activityKeepsakes.length &&
               <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
           </>
-        ) : !notebook.pages.length ? <Text style={styles.objectText}>Empty for now. Notes X puts away will stay here.</Text>
+        ) : photoAlbumOpen ? <RoomPhotoAlbum photos={photos} onBack={()=>setPhotoAlbumOpen(false)}/>
           : drawerEntry ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{drawerEntry.title}</Text>
             {notebook.pages.find(page => page.id === drawerEntry.id)?.read
@@ -826,7 +832,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
               return other ? control(`Look at ${other.title}`,()=>setDrawerPage(other.id),false,saved.id) : null;
             })}
             {control('Back to drawer',()=>setDrawerPage(null))}
-          </View> : null}
+          </View> : <>
+            {!notebook.pages.length&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
+            {!photos.album.earned.length&&<View style={styles.objectCard}>
+              <Text style={styles.objectTitle}>X’s photo album</Text>
+              <Text style={styles.objectPaperText}>Photos are earned through level and trust, never bought.</Text>
+              {control('View photo unlocks',()=>setPhotoAlbumOpen(true))}
+            </View>}
+          </>}
       </ScrollView>}
     </View>}
     </View>

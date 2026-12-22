@@ -14,8 +14,8 @@ const initialRoom: RewardsState = {
   room_open:true,owned:['star_jar'],claimed:[],equipped:null,outcome:'',
   star_jar_available:true,
 };
-export default function RoomPreviewHarness(){
-  const [state,setState]=useState<RewardsState>(initialRoom);
+export default function RoomPreviewHarness({photoReview}:{photoReview?:'earned'|'locked'|'other'}={}){
+  const [state,setState]=useState<RewardsState>(()=>photoReview==='earned'?{...initialRoom,level:20}:initialRoom);
   const [message,setMessage]=useState('');
   const [inRoom,setInRoom]=useState(true);
   const [sulkEndsAt,setSulkEndsAt]=useState(0);
@@ -36,8 +36,8 @@ export default function RoomPreviewHarness(){
         onPoke={()=>{}} onDismiss={()=>{}} onRefresh={()=>{}}
         onEquip={id=>setState(current=>({...current,equipped:id??null}))}
         sulkEndsAt={sulkEndsAt} onExit={exitRoom} onQuiet={()=>setSulkEndsAt(Date.now()+ROOM_SULK_MS)}
-        noteKey="offline-room-preview/2026-12-09"
-        noteRecipient="Visitor" exitMemory={exitMemory} trust={null}/>
+        noteKey={photoReview==='other'?'offline-room-photo-other/2026-12-09':photoReview?'offline-room-photo-review/2026-12-09':'offline-room-preview/2026-12-09'}
+        noteRecipient="Visitor" exitMemory={exitMemory} trust={photoReview==='earned'?75:photoReview?0:null}/>
         : <View style={styles.fixtureHome}>
           <Text style={styles.noticeText}>Back outside X’s room.</Text>
           <Pressable accessibilityRole="button" onPress={()=>setInRoom(true)} style={styles.noticeButton}>
@@ -56,3 +56,4 @@ const styles=StyleSheet.create({
   noticeButton:{padding:10,borderRadius:6,backgroundColor:'#dfbf90'},
   noticeText:{fontSize:12,color:'#2a2118',fontWeight:'700',textAlign:'center'},
 });
+

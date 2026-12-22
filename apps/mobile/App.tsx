@@ -691,6 +691,9 @@ function AppContent(){
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
   if (fixture === 'cards') return <CardPreviewHarness/>;
+  if (fixture === 'room-photos-earned') return <RoomPreviewHarness photoReview="earned"/>;
+  if (fixture === 'room-photos-locked') return <RoomPreviewHarness photoReview="locked"/>;
+  if (fixture === 'room-photos-other') return <RoomPreviewHarness photoReview="other"/>;
   return <RoomPreviewHarness/>;
 }
 
