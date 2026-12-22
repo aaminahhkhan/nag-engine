@@ -120,7 +120,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [returnFromGame,setReturnFromGame]=useState(false);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
-  const [hideSeekOpen,setHideSeekOpen]=useState(false);
+  const [hideSeekOpen,setHideSeekOpen]=useState<'chair'|'cupboard'|null>(null);
   const [resumeActivity,setResumeActivity]=useState<'hunt'|null>(null);
   const [lettersOpen,setLettersOpen] = useState(false);
   const [livingOpen,setLivingOpen] = useState(false);
@@ -305,13 +305,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
   // An active scene owns X's only sprite. A cooldown takes precedence.
   const cornerOwnsX = sulking || leaving || !!exitLine;
-  const canHideSeek=open&&!cornerOwnsX&&!focusPresent&&!hasNote&&!detail&&!teaOpen&&!duel&&!livingOpen&&!lettersOpen&&!planeActive&&!crossFrom;
-  const playingHideSeek=hideSeekOpen&&canHideSeek;
-  useEffect(()=>{if(hideSeekOpen&&!canHideSeek)setHideSeekOpen(false);},[hideSeekOpen,canHideSeek]);
-  useEffect(()=>{setHideSeekOpen(false);},[activityOwner]);
-  function startHideSeek(){
-    if(!canHideSeek||closing.current)return;
-    noteRoomInteraction();surprise.stop();clear();setAside('');setSideEye(false);setActivitiesOpen(false);setResumeActivity(null);setHideSeekOpen(true);
+  const canHideSeek=open&&!cornerOwnsX&&!focusPresent&&!hasNote&&!detail&&!teaOpen&&!duel&&!livingOpen&&!lettersOpen&&!planeActive&&(!crossFrom||cupboardXPresent);
+  const playingHideSeek=!!hideSeekOpen&&canHideSeek&&((hideSeekOpen==='cupboard')===!!crossFrom);
+  useEffect(()=>{if(hideSeekOpen&&!playingHideSeek)setHideSeekOpen(null);},[hideSeekOpen,playingHideSeek]);
+  useEffect(()=>{setHideSeekOpen(null);},[activityOwner]);
+  function startHideSeek(side:'chair'|'cupboard'){
+    if(!canHideSeek||closing.current||((side==='cupboard')!==!!crossFrom))return;
+    noteRoomInteraction();surprise.stop();clear();setAside('');setSideEye(false);setActivitiesOpen(false);setResumeActivity(null);setHideSeekOpen(side);
   }
   const canFoldPlane = open && !cornerOwnsX && !focusPresent && !hasNote && !detail &&
     !teaOpen && !duel && !activitiesOpen && !hideSeekOpen && !livingOpen && !lettersOpen;
@@ -496,6 +496,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const crossingScene= crossing && crossFrom ? <View style={styles.crossingScene}>
 
     <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} reduceMotion={reduceMotion}
+      hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('rug');setCrossFrom(null);}}
       onArrive={()=>{touchFurniture('arrive-cupboard');if(resumeActivity==='hunt')setActivitiesOpen(true);}}
       requestReturn={returnFromGame} duel={duel} onPresence={setCupboardXPresent}
@@ -508,9 +509,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       living={roomLiving.state} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
+      onStartHideSeek={()=>startHideSeek('cupboard')}
       initialGame={resumeActivity??undefined}
       onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={resume=>{setActivitiesOpen(false);setResumeActivity(resume??null);setReturnFromGame(true);}} />}
+    {playingHideSeek&&hideSeekOpen==='cupboard'&&<RoomHideAndSeek pose="cupboard" reduceMotion={reduceMotion}
+      onClose={()=>{setHideSeekOpen(null);noteRoomInteraction();}}/>}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready} wateredToday={roomLiving.wateredToday}
       error={roomLiving.error} line={roomLiving.line} onAction={touchFurniture}
@@ -734,13 +738,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </View>}</>}
     {open && !crossing && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={!sulking&&!leaving&&!focusPresent&&!hasNote} xPose={spot}
-      onStartHideSeek={startHideSeek}
+      onStartHideSeek={()=>startHideSeek('chair')}
       onOpenTea={()=>{noteRoomInteraction();clear();setActivitiesOpen(false);setTeaOpen(true);}}
       initialGame={resumeActivity??undefined}
       onClose={()=>{setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
-    {playingHideSeek&&<RoomHideAndSeek pose={spot} reduceMotion={reduceMotion}
-      onClose={()=>{setHideSeekOpen(false);setSpot('rug');noteRoomInteraction();}}/>}
+    {playingHideSeek&&hideSeekOpen==='chair'&&<RoomHideAndSeek pose={spot} reduceMotion={reduceMotion}
+      onClose={()=>{setHideSeekOpen(null);setSpot('rug');noteRoomInteraction();}}/>}
     {open && !crossing && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       pose={spot} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
     {open && !crossing && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}

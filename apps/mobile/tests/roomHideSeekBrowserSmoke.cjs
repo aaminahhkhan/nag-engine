@@ -65,8 +65,39 @@ const labels=['Look behind the desk','Look behind the armchair','Look behind the
         await page.getByTestId('x-rug').waitFor({state:'visible'});
         assert.equal(await page.getByTestId('hide-seek-actor').count(),0,'X returns to a single normal rug pose');
         assert.equal(await page.getByRole('heading',{name:'The drawer',exact:true}).count(),0);
+        // Enter the connected cupboard exactly as a real player would. Its
+        // painted props and single walking X must stay in the same room.
+        await button('Cupboard ›').tap();
+        await page.getByRole('img',{name:'X is standing beside the cupboard.',exact:true}).waitFor({timeout:12000});
+        await button('More room actions').tap();await button('Play with X').tap();await button('Hide and seek with X').tap();
+        await game.waitFor();await actor.waitFor();
+        assert.equal(await page.getByTestId('room-crossing-x').count(),0,'No ordinary cupboard actor during the game');
+        await button('Hide, X').tap();
+        const cupboardSpots=['wardrobe','blanket-stool','book-stack'];
+        await game.getByTestId('hide-seek-search-wardrobe').waitFor();
+        assert.equal(await game.getByTestId('hide-seek-search-desk').count(),0,'Only furniture on this room side is searchable');
+        const hidingAt=await actor.boundingBox();
+        let revealed=false;
+        for(const id of cupboardSpots){
+          const target=game.getByTestId('hide-seek-search-'+id),box=await target.boundingBox();
+          assert(box&&box.width>=44&&box.height>=44,'Cupboard furniture touch is usable: '+id);
+          await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);
+          await page.waitForFunction(id=>{
+            const node=document.querySelector('[data-testid="hide-seek-search-'+id+'"]');
+            return !node||node.getAttribute('aria-disabled')==='true';
+          },id);
+          if(await target.count()===0){revealed=true;await button('Play again').waitFor();break;}
+        }
+        assert(revealed,'X is found behind a physical cupboard-side object');
+        const revealAt=await actor.boundingBox();
+        assert(hidingAt&&revealAt&&Math.hypot(revealAt.x-hidingAt.x,revealAt.y-hidingAt.y)>12);
+        assert.equal(await actor.count(),1);await page.screenshot({path:path.join(output,width+'-hide-seek-cupboard.png')});
+        await button('End game').tap();await game.waitFor({state:'hidden'});
+        await page.getByRole('img',{name:'X is standing beside the cupboard.',exact:true}).waitFor();
+        assert.equal(await page.getByTestId('room-crossing-x').count(),1,'X returns to his cupboard-side position');
+        await button('‹ Chair').tap();await page.getByTestId('x-rug').waitFor({state:'visible'});
         assert.deepEqual(errors,[]);
-        console.log(width+'×'+height+': actual furniture search, unique guesses, different hiding spots, one reveal, and quiet return');
+        console.log(width+'×'+height+': actual furniture search on both sides, unique guesses, different hiding spots, one reveal, and quiet return');
       }finally{await context.close();}
     }
   }finally{await browser.close();}

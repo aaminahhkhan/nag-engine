@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Image,Pressable,StyleSheet,Text,View} from 'react-native';
-import {beginHideSeekRound,searchHideSeekSpot,type HideSeekRound,type HideSeekSpot} from '@foundation/core';
+import {beginHideSeekRound,searchHideSeekSpot,hidingSpots,type HideSeekRound,type HideSeekSpot} from '@foundation/core';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {roomPoseLayout} from './roomPoseLayout';
 import WalkingRoomSprite from './WalkingRoomSprite';
@@ -15,25 +15,31 @@ type Phase='ready'|'hiding'|'searching'|'revealing'|'found'|'returning';
 type Place={label:string;touch:Position;hidden:Position;emerge:Position;peek:'left'|'right';hint:string};
 const rug:Position={x:.5375,y:.76};
 const chairFloor:Position={x:.825,y:.688};
+const cupboardFloor:Position={x:.61,y:.77};
 // Same painted room coordinates as the regular props and poses. The search
 // points sit directly on the desk, armchair and foreground table plant.
 const places:Record<HideSeekSpot,Place>={
   desk:{label:'Look behind the desk',touch:{x:.24,y:.62},hidden:{x:.27,y:.66},emerge:{x:.42,y:.73},peek:'right',hint:'I thought I heard the desk creak.'},
   chair:{label:'Look behind the armchair',touch:{x:.82,y:.54},hidden:{x:.82,y:.65},emerge:{x:.68,y:.73},peek:'left',hint:'Something moved near the armchair.'},
   'table-plant':{label:'Look behind the table plant',touch:{x:.87,y:.76},hidden:{x:.87,y:.82},emerge:{x:.73,y:.8},peek:'left',hint:'A leaf near the little table moved.'},
+  wardrobe:{label:'Look behind the wardrobe',touch:{x:.43,y:.50},hidden:{x:.49,y:.67},emerge:{x:.59,y:.74},peek:'right',hint:'I thought I heard the wardrobe creak.'},
+  'blanket-stool':{label:'Look behind the blanket stool',touch:{x:.80,y:.62},hidden:{x:.80,y:.72},emerge:{x:.86,y:.8},peek:'left',hint:'The blanket on the stool shifted.'},
+  'book-stack':{label:'Look behind the book stack',touch:{x:.16,y:.81},hidden:{x:.22,y:.88},emerge:{x:.35,y:.80},peek:'right',hint:'Something moved near the books.'},
 };
 
 /** This takes ownership of the room's single X sprite. No separate background
  * or guessing dialog: actual furniture is the search surface, and X returns
  * from his chosen world position before the everyday room resumes. */
-export default function RoomHideAndSeek({pose,reduceMotion,onClose}:{pose:'chair'|'rug';reduceMotion:boolean;onClose:()=>void}){
+export default function RoomHideAndSeek({pose,reduceMotion,onClose}:{pose:'chair'|'rug'|'cupboard';reduceMotion:boolean;onClose:()=>void}){
   const [phase,setPhase]=useState<Phase>('ready');
   const [round,setRound]=useState<HideSeekRound|null>(null);
   const phaseRef=useRef<Phase>('ready');
   const roundRef=useRef<HideSeekRound|null>(null);
   const enter=useCallback((next:Phase)=>{phaseRef.current=next;setPhase(next);},[]);
   const [size,setSize]=useState({width:0,height:0});
-  const origin=pose==='chair'?chairFloor:rug;
+  const side=pose==='cupboard'?'cupboard':'chair';
+  const returnSpot=pose==='cupboard'?cupboardFloor:rug;
+  const origin=pose==='chair'?chairFloor:returnSpot;
   const [path,setPath]=useState({from:origin,to:origin});
   const [count,setCount]=useState(0);
   const progress=useRef(new Animated.Value(0)).current;
@@ -67,7 +73,7 @@ export default function RoomHideAndSeek({pose,reduceMotion,onClose}:{pose:'chair
 
   function start(){
     if(phaseRef.current!=='ready'&&phaseRef.current!=='found')return;
-    const next=beginHideSeekRound(Math.random(),roundRef.current?.target);
+    const next=beginHideSeekRound(Math.random(),roundRef.current?.target,side);
     roundRef.current=next;progress.setValue(0);setPath({from:path.to,to:places[next.target].hidden});setRound(next);enter('hiding');
   }
   function search(spot:HideSeekSpot){
@@ -81,12 +87,12 @@ export default function RoomHideAndSeek({pose,reduceMotion,onClose}:{pose:'chair
   }
   function stop(){
     if(['hiding','revealing','returning'].includes(phaseRef.current))return;
-    if(phaseRef.current==='ready'&&pose==='rug'){closeRef.current();return;}
-    progress.setValue(0);setPath({from:path.to,to:rug});enter('returning');
+    if(phaseRef.current==='ready'&&pose!=='chair'){closeRef.current();return;}
+    progress.setValue(0);setPath({from:path.to,to:returnSpot});enter('returning');
   }
   const line=phase==='ready'?'X: “Close your eyes. Try to find me.”':phase==='hiding'?'X is finding his hiding place…':
     phase==='searching'?(round?.checked.length?place?.hint:'Look at the furniture. Where did X go?'):
-    phase==='revealing'?'There he is!':phase==='found'?`X: “You found me. ${round?.checked.length===1?'How did you know?':'Not bad.'}”`:'X is heading back to the rug.';
+    phase==='revealing'?'There he is!':phase==='found'?`X: “You found me. ${round?.checked.length===1?'How did you know?':'Not bad.'}”`:`X is heading back ${side==='chair'?'to the rug':'beside the cupboard'}.`;
   const button=(label:string,press:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label}
     disabled={disabled} accessibilityState={{disabled}} style={[s.button,disabled&&s.disabled]} onPress={press}><Text style={s.buttonText}>{label}</Text></Pressable>;
   return <View testID="room-hide-seek" style={s.root} onLayout={e=>{const {width,height}=e.nativeEvent.layout;
@@ -107,7 +113,7 @@ export default function RoomHideAndSeek({pose,reduceMotion,onClose}:{pose:'chair
     </Animated.View>)}
     {phase==='hiding'&&<View pointerEvents="none" style={s.eyes}><Text style={s.eyesText}>No peeking…</Text></View>}
     <View style={s.top}><Text accessibilityRole="header" style={s.title}>Hide and seek</Text>{button('End game',stop,active)}</View>
-    {phase==='searching'&&(Object.keys(places) as HideSeekSpot[]).map(spot=>{
+    {phase==='searching'&&hidingSpots(side).map(spot=>{
       const p=places[spot],checked=round?.checked.includes(spot)===true;
       return <Pressable key={spot} testID={'hide-seek-search-'+spot} accessibilityRole="button" accessibilityLabel={p.label}
         accessibilityState={{disabled:checked}} disabled={checked} onPress={()=>search(spot)}

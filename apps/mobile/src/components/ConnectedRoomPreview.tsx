@@ -22,13 +22,14 @@ const chairAspect=73/116;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, requestReturn, onArrive, duel, onPresence, onArtFailure }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; wateredToday:boolean; livingReady:boolean;
   chairSideProps:ReactNode;
   speech?:string|null; activitiesOpen:boolean; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;onArtFailure:()=>void;
+  hideSeekActive?:boolean;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   // Derive the cupboard door from shared room state, so the furniture panel
@@ -50,12 +51,12 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     if (Platform.OS !== 'web') return;
     const stage = stageRef.current as unknown as HTMLElement | null;
     if (!stage) return;
-    stage.toggleAttribute('inert', !sceneReady);
-    if (!arrived) return;
+    stage.toggleAttribute('inert', !sceneReady||hideSeekActive);
+    if (!arrived||hideSeekActive) return;
     const active = stage.ownerDocument.activeElement;
     if (active && active !== stage.ownerDocument.body && !active.closest('[inert]')) return;
     stage.querySelector<HTMLElement>('[data-testid="room-crossing-back"]')?.focus({preventScroll:true});
-  }, [arrived, sceneReady]);
+  }, [arrived, sceneReady,hideSeekActive]);
 
   const exit=useRef(false);
   const stride=useRef(new Animated.Value(0)).current;
@@ -118,7 +119,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
   },[scene,reduceMotion,progress,stride,sceneReady,active,traveling,start]);
 
   function back(){
-    if(duel || (scene!=='beside' && scene!=='empty'))return;
+    if(duel || hideSeekActive || (scene!=='beside' && scene!=='empty'))return;
     setCupboardToolsOpen(false);
     if(open)onTouchProp('wardrobe');
     exit.current=true;
@@ -155,9 +156,9 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     : scene==='empty'?'X went back to the other side. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
 
-  return <View ref={stageRef} testID="room-crossing-stage" style={[styles.root,!sceneReady&&styles.preparing]} pointerEvents={sceneReady?'auto':'none'}
-    accessibilityElementsHidden={!sceneReady} importantForAccessibility={sceneReady?'auto':'no-hide-descendants'}
-    aria-hidden={!sceneReady} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...swipe.panHandlers}>
+  return <View ref={stageRef} testID="room-crossing-stage" style={[styles.root,!sceneReady&&styles.preparing]} pointerEvents={sceneReady&&!hideSeekActive?'auto':'none'}
+    accessibilityElementsHidden={!sceneReady||hideSeekActive} importantForAccessibility={sceneReady&&!hideSeekActive?'auto':'no-hide-descendants'}
+    aria-hidden={!sceneReady||hideSeekActive} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...(!hideSeekActive?swipe.panHandlers:{})}>
     <Image source={standing} style={styles.preload} accessible={false}
       onLoad={()=>markLoaded('standing')} onError={onArtFailure}/>
     {W>0&&<Animated.View testID="room-crossing-world" pointerEvents="none"
@@ -186,7 +187,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
           transform:[{scaleY:progress.interpolate({inputRange:[0,.56,1],outputRange:[.91,.91,1]})},
             {translateY:progress.interpolate({inputRange:[0,.56,1],outputRange:[height*.045,height*.045,0]})}],
         }}/>}
-      {scene!=='empty'&&scene!=='rising'&&<Animated.View testID="room-crossing-x" accessible accessibilityRole="image"
+      {scene!=='empty'&&scene!=='rising'&&!hideSeekActive&&<Animated.View testID="room-crossing-x" accessible accessibilityRole="image"
         accessibilityLabel={status} pointerEvents="none" style={{position:'absolute',zIndex:2,width,height,left:-width/2,top:-height,
           transform:[{translateX:stepX},{translateY:stepY}]}}>
         {moving?<WalkingRoomSprite width={width} height={height} stride={stride} facing={direction}/>:
@@ -203,7 +204,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
         <TravelingKettle/>
       </View>
     </Animated.View>}
-    {!duel&&<View style={styles.header}>
+    {!duel&&!hideSeekActive&&<View style={styles.header}>
       {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty','‹ Chair','room-crossing-back')}
       {second&&open&&!active&&toggle('Shut doors',()=>{setInspected(null);onTouchProp('wardrobe');},false,'Close cupboard doors')}
       {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),active,'More room actions')}
@@ -233,7 +234,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
           ? starter.name+' · Free starter outfit. It’s the coat X already wears.'
           : item==='coat'?'':mementos[item])}/>}
       {!duel&&!livingReady&&<Text style={styles.lockedBadge}>Opening room memories…</Text>}
-      {!duel&&!activitiesOpen&&!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none" testID="cupboard-room-speech">
+      {!duel&&!activitiesOpen&&!hideSeekActive&&!!(inspected||speech)&&<View style={styles.sceneSpeech} pointerEvents="none" testID="cupboard-room-speech">
         <Text accessibilityLiveRegion="polite" style={styles.sceneSpeechText}>{inspected||speech}</Text>
       </View>}
     </>}
@@ -277,3 +278,4 @@ const styles=StyleSheet.create({
   item:{padding:7,borderRadius:5,backgroundColor:'#241a14'},
   note:{color:'#e4c7a2',fontSize:14},
 });
+

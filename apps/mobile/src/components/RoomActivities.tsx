@@ -266,7 +266,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
             <Text style={[styles.helper, styles.flex]}>Choose a labeled object in the room.</Text>
             {action(side === 'chair' ? 'Other side ›' : '‹ Chair side', changeSide)}
           </View>}
-          {game==='menu'&&side==='chair'&&onStartHideSeek&&action('Hide and seek with X',onStartHideSeek,!xPresent)}
+          {game==='menu'&&onStartHideSeek&&action('Hide and seek with X',onStartHideSeek,!xPresent)}
           {game === 'keepsakes' && <>
             <Text style={styles.score}>{keepsakeProgress(album).total} / 4 found</Text>
             <Text style={styles.helper}>These are memories from playing with X, not shop purchases.</Text>
