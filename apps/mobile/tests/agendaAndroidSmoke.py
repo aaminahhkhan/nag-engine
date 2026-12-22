@@ -202,6 +202,14 @@ def smoke():
     tap("Timeline")
     find("Open Tuition class", exact=False)
     find("Open Arrays", exact=False)
+    tap("Complete task: Tuition class", checkable=True)
+    find("Undo task: Tuition class", checkable=True)
+    tap("Undo task: Tuition class", checkable=True)
+    find("Complete task: Tuition class", checkable=True)
+    tap("Complete study: Arrays", checkable=True)
+    find("Undo study: Arrays", checkable=True)
+    tap("Undo study: Arrays", checkable=True)
+    find("Complete study: Arrays", checkable=True)
     capture("timeline")
     tap("Open Tuition class", exact=False)
     find("Edit task")
@@ -219,7 +227,7 @@ if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
         smoke()
-        print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study routes, and Add task")
+        print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study completion/undo and routes, and Add task")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         reminder_smoke()
     except Exception:

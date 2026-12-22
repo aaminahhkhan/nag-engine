@@ -171,6 +171,26 @@ async function check(browser,width,height) {
     assert(timelineLabels.findIndex(label=>label.includes('Arrays')) < timelineLabels.findIndex(label=>label.includes('Drink water')),
       'Timed study and tasks appear in chronological order');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    // These are the same canonical controls as Today and Study, not a
+    // separate timeline checklist. Future tasks must never be marked here.
+    assert.equal(await timeline.getByRole('checkbox',{name:'Complete task: Review tomorrow’s lesson',exact:true}).count(),0);
+    await timeline.getByRole('checkbox',{name:'Complete task: Tuition class',exact:true}).tap();
+    await timeline.getByRole('checkbox',{name:'Undo task: Tuition class',exact:true}).waitFor();
+    await tab('Today').tap();
+    assert.equal(await page.getByRole('checkbox',{name:/Tuition class/}).getAttribute('aria-checked'),'true');
+    await tab('Timeline').tap();
+    await timeline.getByRole('checkbox',{name:'Undo task: Tuition class',exact:true}).tap();
+    await timeline.getByRole('checkbox',{name:'Complete task: Tuition class',exact:true}).waitFor();
+    await timeline.getByRole('checkbox',{name:'Complete study: Arrays',exact:true}).tap();
+    await timeline.getByRole('checkbox',{name:'Undo study: Arrays',exact:true}).waitFor();
+    await tab('Study').tap();
+    assert.equal(await page.getByRole('checkbox',{name:'Studied: Arrays',exact:true}).getAttribute('aria-checked'),'true');
+    await tab('Timeline').tap();
+    await timeline.getByRole('checkbox',{name:'Undo study: Arrays',exact:true}).tap();
+    await timeline.getByRole('checkbox',{name:'Complete study: Arrays',exact:true}).waitFor();
+    await timeline.getByRole('button',{name:/Open Review tomorrow’s lesson/}).tap();
+    await page.getByRole('dialog').waitFor();
+    await page.getByRole('button',{name:'Cancel move',exact:true}).tap();
     await shot('timeline');
     await tab('Study').tap();
     await page.getByRole('heading',{name:'Study sessions'}).waitFor();

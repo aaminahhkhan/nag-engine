@@ -1,6 +1,7 @@
 import type { HomeTaskItem } from '../home/taskOrdering';
 import type { ProjectCard } from './projects';
 import type { PrayerOccurrenceItem } from '../prayers/prayerSchedule';
+import type { StudySessionRef } from './studyWeek';
 
 export type TimelineEntry = {
   key: string;
@@ -13,6 +14,8 @@ export type TimelineEntry = {
   duration?: number | null;
   status: 'pending' | 'done' | 'skipped';
   taskId?: string;
+  studyRef?: StudySessionRef;
+  cardId?: string;
 };
 
 const clock = (value: string | null | undefined): string | null =>
@@ -48,7 +51,7 @@ export function agendaTimeline(
     if (card.dueDate && card.dueDate >= today) rows.set('deadline:'+card.id, {
       key:'deadline:'+card.id, source:'deadline', title:card.title,
       detail:card.kind==='exam' ? 'Exam deadline' : 'Project deadline',
-      day:card.dueDate, time:null, status:'pending',
+      day:card.dueDate, time:null, status:'pending',cardId:card.id,
     });
     for (const session of card.studyPlan?.sessions ?? []) {
       if (!session.onAgenda || session.day < today) continue;
@@ -56,7 +59,7 @@ export function agendaTimeline(
       rows.set(key,{
         key, source:'study', title:session.topic || card.title, detail:'Study · '+card.title,
         day:session.day, time:clock(session.reminderTime), duration:session.minutes,
-        status:session.complete ? 'done' : 'pending',
+        status:session.complete ? 'done' : 'pending',studyRef:{cardId:card.id,sessionId:session.id},
       });
     }
   }

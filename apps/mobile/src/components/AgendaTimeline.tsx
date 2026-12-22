@@ -6,9 +6,11 @@ import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttons } from '../theme/blueHourButtons';
 
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen}:{
+export type TimelineToggle={disabled:boolean;onPress:()=>void};
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
+  getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
 }) {
   const entries=agendaTimeline(tasks,cards,prayers,today,timeZone);
   return <View testID="agenda-timeline" style={styles.root}>
@@ -17,11 +19,12 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <Text accessibilityRole="header" style={review.heading}>No scheduled items</Text>
       <Text style={review.body}>Add a task or link a study session from Cards.</Text>
     </View>}
-    {entries.map((entry,index)=><View key={entry.key}>
+    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';return <View key={entry.key}>
       {(index===0 || entries[index-1].day!==entry.day) &&
         <Text accessibilityRole="header" style={styles.date}>{entry.day===today?'Today':formatProjectDate(entry.day)}</Text>}
+      <View style={[review.panel,styles.entry,done&&review.completed]}>
       <Pressable accessibilityRole="button" accessibilityLabel={'Open '+entry.title+' · '+entry.detail}
-        onPress={()=>onOpen(entry)} style={({pressed})=>[review.panel,styles.entry,entry.status==='done'&&review.completed,pressed&&buttons.pressed]}>
+        onPress={()=>onOpen(entry)} style={({pressed})=>[styles.open,pressed&&buttons.pressed]}>
         <View style={styles.clock}>
           <Text style={styles.time}>{entry.time??'Any time'}</Text>
           {!!entry.endTime && <Text style={review.body}>– {entry.endTime}</Text>}
@@ -32,15 +35,25 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
         </View>
         <Text style={styles.arrow}>›</Text>
       </Pressable>
-    </View>)}
+      {toggle&&<Pressable accessibilityRole="checkbox" aria-checked={done} accessibilityLabel={(done?'Undo ':'Complete ')+(entry.source==='study'?'study: ':'task: ')+entry.title}
+        accessibilityState={{checked:done,disabled:toggle.disabled}} disabled={toggle.disabled} onPress={toggle.onPress}
+        style={({pressed})=>[styles.toggleTarget,toggle.disabled&&styles.disabled,pressed&&buttons.pressed]}>
+        <View style={[styles.check,review.check,done&&review.checked]}>{done&&<Text style={review.checkMark}>✓</Text>}</View>
+      </Pressable>}
+      </View>
+    </View>;})}
   </View>;
 }
 const styles=StyleSheet.create({
   root:{gap:8},
   date:{color:blue.gold,fontSize:14,fontWeight:'800',paddingVertical:6},
-  entry:{flexDirection:'row',alignItems:'center',minHeight:58,gap:10},
-  clock:{width:66},
+  entry:{flexDirection:'row',alignItems:'center',minHeight:58,gap:5,padding:8},
+  open:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:7,minHeight:44},
+  clock:{width:55},
   time:{fontSize:15,fontWeight:'800',color:blue.ink},
   detail:{flex:1,minWidth:0,gap:2},
   arrow:{color:blue.secondary,fontSize:23},
+  toggleTarget:{width:44,height:44,alignItems:'center',justifyContent:'center'},
+  check:{width:25,height:25,borderRadius:13,borderWidth:2,alignItems:'center',justifyContent:'center'},
+  disabled:{opacity:.5},
 });

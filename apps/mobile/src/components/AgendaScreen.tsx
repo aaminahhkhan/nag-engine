@@ -212,6 +212,19 @@ export default function AgendaScreen({
           {blueHourReview && section==='Timeline' && <AgendaTimeline
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready}
+            getToggle={entry=>{
+              if(entry.day!==todayDate||entry.status==='skipped')return null;
+              if(entry.source==='task'){
+                const item=sortedTasks.find(row=>row.id===entry.taskId);
+                if(!item)return null;
+                return {disabled:loading||busy||!!error||isTaskLocked(item.task_id),onPress:()=>onToggleTask(item)};
+              }
+              if(entry.source==='study'&&entry.studyRef){
+                const ref=entry.studyRef;
+                return {disabled:!projects.ready||projects.saving||!!projects.error,onPress:()=>{void projects.changeStudy(ref,{kind:'complete',complete:entry.status!=='done'},todayDate);}};
+              }
+              return null;
+            }}
             onOpen={entry=>{
               setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);
               if(entry.source==='study')setSection('Study');
@@ -220,6 +233,8 @@ export default function AgendaScreen({
               else {
                 const item=[...sortedTasks,...upcomingOccurrences].find(row=>row.id===entry.taskId);
                 if(item?.occurrence_date===todayDate && !busy)onEditTask(item);
+                else if(item?.kind==='one_off'&&item.status==='pending'&&!busy&&!isTaskLocked(item.task_id))
+                  onPreviewMove(item,notice=>{if(notice)setMoveNotice(notice);});
                 else setSection('Coming up');
               }
             }} />}

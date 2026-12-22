@@ -14,6 +14,8 @@ test('timeline uses profile timezone, multiple source namespaces, date order and
     ['Class','13:00','pending'],['Arrays','14:00','pending'],['Asr','15:00','pending'],
     ['Flexible',null,'done'],['Exam',null,'pending']]);
   assert.equal(rows[2].endTime,'17:00');
+  assert.deepEqual(rows[1].studyRef,{cardId:'1',sessionId:'1'});
+  assert.equal(rows[4].cardId,'1');
   assert.equal(new Set(rows.map(r=>r.key)).size,rows.length);
   assert.equal(task.status,'pending');
 });
@@ -22,6 +24,8 @@ test('timeline omits past and unlinked data; status changes appear from the sour
     [{...study,studyPlan:{...study.studyPlan,sessions:[{...study.studyPlan.sessions[0],onAgenda:false}]}}],[],day,tz);
   assert.deepEqual(rows.map(r=>r.source),['deadline']);
   assert.equal(agendaTimeline([{...task,status:'done'}],[],[],day,tz)[0].status,'done');
+  const completedStudy={...study,studyPlan:{...study.studyPlan,sessions:[{...study.studyPlan.sessions[0],complete:true}]}};
+  assert.equal(agendaTimeline([], [completedStudy], [], day,tz).find(row=>row.source==='study').status,'done');
 });
 const config=localAIConfig('http://127.0.0.1:11434','qwen2.5:3b');
 const message='Today please help me prepare the slides for 20 minutes';
