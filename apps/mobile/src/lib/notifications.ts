@@ -11,7 +11,7 @@ import {
   UserState
 } from '@foundation/core';
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 const CHANNEL_ID = 'task-reminders';
 const MEDICATION_CHANNEL_ID = 'medication-reminders';
@@ -311,9 +311,11 @@ export function listenForMedicationNotificationOpens(onOpen:(target:MedicationNo
     handledMedicationResponses.add(key);onOpen(target);
     void Notifications.clearLastNotificationResponseAsync().catch(()=>{});
   };
+  const readLast=()=>{void Notifications.getLastNotificationResponseAsync().then(deliver).catch(()=>{});};
   const subscription=Notifications.addNotificationResponseReceivedListener(deliver);
-  void Notifications.getLastNotificationResponseAsync().then(deliver).catch(()=>{});
-  return()=>{active=false;subscription.remove();};
+  const appState=AppState.addEventListener('change',state=>{if(state==='active')readLast();});
+  readLast();
+  return()=>{active=false;subscription.remove();appState.remove();};
 }
 
 const medicationSnoozeId=(reminderId:string)=>'lq-med-snooze:'+encodeURIComponent(reminderId);
