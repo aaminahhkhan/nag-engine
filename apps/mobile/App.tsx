@@ -19,7 +19,8 @@ import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
-import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
+import { clearTaskReminders, listenForMedicationNotificationOpens, prepareTaskNotificationAccess, setAppForeground,
+  syncStudyReminders, type MedicationNotificationTarget } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
 import CardPreviewHarness from './src/components/CardPreviewHarness';
@@ -98,6 +99,7 @@ function SignedInShell({
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline] = useState(false);
   const [selectedPrayerId,setSelectedPrayerId] = useState<string|undefined>();
+  const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
@@ -114,6 +116,12 @@ function SignedInShell({
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
     setMoving({draft,reply});
   };
+
+  useEffect(()=>listenForMedicationNotificationOpens(target=>{
+    setMedicationTarget(target);setRoute('medications');
+  }),[]);
+
+  useEffect(()=>{if(route!=='medications')setMedicationTarget(undefined);},[route]);
 
   useEffect(()=>{if(route!=='home')setSelectedPrayerId(undefined);},[route]);
 
@@ -236,7 +244,8 @@ function SignedInShell({
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'medications' ? (
-        <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} onHome={()=>setRoute('home')}/>
+        <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget}
+          onHome={()=>{setMedicationTarget(undefined);setRoute('home');}}/>
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
         <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}

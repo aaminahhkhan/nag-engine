@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../lib/notifications';
+import { listenForMedicationNotificationOpens, prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../lib/notifications';
 import { blueHourButtons as button } from '../theme/blueHourButtons';
 import { theme } from '../theme/theme';
 
@@ -13,6 +13,7 @@ const fixtureState = { trust: 20, level: 1, nags_enabled: true };
 export default function AndroidReminderPreview({ onBack,onOpenRoom }: { onBack: () => void;onOpenRoom?:()=>void }) {
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
+  const [openedMedication,setOpenedMedication]=useState('');
   const lock = useRef(false);
 
   useEffect(() => {
@@ -22,6 +23,10 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom }: { onBack: 
     });
     return () => subscription.remove();
   }, []);
+
+  useEffect(()=>listenForMedicationNotificationOpens(target=>{
+    setOpenedMedication(`Opened medication reminder · ${target.scheduledTime} · ${target.scheduledDate}`);
+  }),[]);
 
   async function run(moved: boolean) {
     if (lock.current) return;
@@ -74,6 +79,7 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom }: { onBack: 
       <Text style={button.label}>Move reminder and add study control</Text>
     </Pressable>
     <Text accessibilityLiveRegion="polite" style={styles.body}>{result}</Text>
+    {!!openedMedication&&<Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{openedMedication}</Text>}
     {!!onOpenRoom&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenRoom} style={styles.action}>
       <Text style={button.label}>Open X Room QA</Text>
     </Pressable>}

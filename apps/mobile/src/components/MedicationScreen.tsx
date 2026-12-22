@@ -6,7 +6,7 @@ import {
   validateMedicationInput,type MedicationInput,type MedicationOutcome,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
-import {cancelMedicationSnooze,scheduleMedicationSnooze} from '../lib/notifications';
+import {cancelMedicationSnooze,scheduleMedicationSnooze,type MedicationNotificationTarget} from '../lib/notifications';
 import BlueHourHeader from './BlueHourHeader';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -26,8 +26,8 @@ function Action({label,displayLabel,onPress,disabled=false,primary=false}:{label
   </Pressable>;
 }
 
-export default function MedicationScreen({log,today,timeZone,onHome}:{
-  log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;onHome:()=>void;
+export default function MedicationScreen({log,today,timeZone,target,onHome}:{
+  log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;
 }){
   const [editing,setEditing]=useState(false);
   const [form,setForm]=useState<MedicationInput>(()=>blank(today));
@@ -51,7 +51,7 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
     setActionNotice('');
     if(outcome==='snoozed'){
       if(Platform.OS==='web'){setActionNotice('Snooze saved. Device rescheduling is available in the installed app.');return;}
-      const status=await scheduleMedicationSnooze(reminderId);
+      const status=await scheduleMedicationSnooze(reminderId,new Date(),10,{scheduledDate:today,scheduledTime});
       setActionNotice(status==='ok'?'Reminder snoozed for 10 minutes.':status==='permission'
         ?'Snooze saved, but device notifications are blocked.':'Snooze saved, but the device reminder could not be scheduled.');
     }else if(outcome==='taken'||outcome==='skipped')await cancelMedicationSnooze(reminderId);
@@ -71,6 +71,9 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
         <Text accessibilityLiveRegion="polite" style={styles.copy}>{alertCopy}</Text>
       </View>
       <Text style={styles.meta}>Times below use {timeZone}. Medication actions give no XP, Coins or trust.</Text>
+      {target&&<View accessibilityLabel={'Opened medication reminder for '+target.scheduledTime+' on '+target.scheduledDate}
+        style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>
+        <Text style={styles.copy}>{target.scheduledTime} · {target.scheduledDate}</Text></View>}
       {!!actionNotice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{actionNotice}</Text>}
       {!!log.error&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.error}>{log.error}</Text>
         {!log.ready&&<Action label="Retry records" onPress={log.retry}/>}</View>}
@@ -117,7 +120,9 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
         <Text style={styles.cardMeta}>Source: {reminder.source}</Text>
         {reminder.times.map(time=>{
           const latest=latestMedicationOutcome(log.store,reminder.id,today,time);
-          return <View key={time} style={styles.slot}>
+          const opened=target?.reminderId===reminder.id&&target.scheduledDate===today&&target.scheduledTime===time;
+          return <View key={time} accessibilityLabel={opened?'Opened medication slot '+time:undefined}
+            style={[styles.slot,opened&&styles.openedSlot]}>
             <Text accessibilityLiveRegion="polite" style={styles.today}>{time+' · '+(latest
               ? outcomeLabel(latest.outcome)+(latest.correctionOf?' · corrected':''):'no entry')}</Text>
             <View style={styles.actions}>{outcomes.map(item=><Action key={item.value}
@@ -152,5 +157,7 @@ const styles=StyleSheet.create({
   multiline:{minHeight:72,paddingTop:8},row:{flexDirection:'row',gap:7},field:{flex:1,minWidth:0,gap:4},
   actions:{flexDirection:'row',flexWrap:'wrap',gap:6},action:{...buttons.tile,minHeight:44,justifyContent:'center',paddingHorizontal:8},
   primary:{...buttons.primary},actionText:{...buttons.label,fontSize:12},disabled:{opacity:.5},error:{color:'#8e2f36',fontSize:13},notice:{color:'#f5dfb8',fontSize:13,fontWeight:'700'},
+  opened:{backgroundColor:'#f4d79e',borderColor:blue.gold,borderWidth:2,borderRadius:9,padding:10,gap:2},
+  openedTitle:{fontSize:14,fontWeight:'900',color:blue.ember},openedSlot:{borderWidth:2,borderColor:blue.gold,borderRadius:8,padding:7},
   today:{fontSize:14,fontWeight:'800',color:blue.ember},slot:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:7,gap:6},history:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:6,gap:2},
 });

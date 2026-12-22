@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserState } from '@foundation/core';
 import { cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../src/lib/notifications';
+  medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../src/lib/notifications';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
@@ -171,9 +171,10 @@ describe('native medication reminder adapter with a mocked OS',()=>{
   });
 
   it('replaces one ten-minute snooze, clears it after acknowledgement, and respects revoked permission',async()=>{
-    await expect(scheduleMedicationSnooze('iron',now)).resolves.toBe('ok');
+    await expect(scheduleMedicationSnooze('iron',now,10,{scheduledDate:'2026-12-08',scheduledTime:'21:00'})).resolves.toBe('ok');
     const id='lq-med-snooze:iron';
-    expect(phone.records.get(id)?.content.data.kind).toBe('medication-snooze');
+    expect(phone.records.get(id)?.content.data).toMatchObject({kind:'medication-snooze',scheduledDate:'2026-12-08',scheduledTime:'21:00'});
+    expect(medicationNotificationTarget(phone.records.get(id)?.content.data)).toEqual({reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'});
     expect(phone.schedule.mock.calls.at(-1)?.[0].trigger).toMatchObject({date:new Date('2026-12-08T12:10:00Z'),
       channelId:'medication-reminders'});
     await scheduleMedicationSnooze('iron',new Date('2026-12-08T12:05:00Z'));
@@ -183,6 +184,12 @@ describe('native medication reminder adapter with a mocked OS',()=>{
     phone.permissions.mockResolvedValue({granted:false});
     await expect(scheduleMedicationSnooze('iron',now)).resolves.toBe('permission');
     expect(phone.records.size).toBe(0);
+  });
+
+  it('rejects unrelated or malformed notification routing data',()=>{
+    expect(medicationNotificationTarget({kind:'task-reminder',reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'})).toBeNull();
+    expect(medicationNotificationTarget({kind:'medication-reminder',reminderId:'iron',scheduledDate:'2026-02-31',scheduledTime:'21:00'})).toBeNull();
+    expect(medicationNotificationTarget({kind:'medication-reminder',reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'25:00'})).toBeNull();
   });
 
   it('clears medication schedules and snoozes without touching task or study alerts',async()=>{

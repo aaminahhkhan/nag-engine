@@ -281,13 +281,49 @@ export function clearMedicationReminders(){
   });
 }
 
+export type MedicationNotificationTarget={reminderId:string;scheduledDate:string;scheduledTime:string};
+
+const isNotificationDate=(value:string)=>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const [year,month,day]=value.split('-').map(Number),date=new Date(Date.UTC(year,month-1,day));
+  return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day;
+};
+
+export function medicationNotificationTarget(data:unknown):MedicationNotificationTarget|null{
+  if(!data||typeof data!=='object')return null;
+  const value=data as Record<string,unknown>;
+  if(value.kind!=='medication-reminder'&&value.kind!=='medication-snooze')return null;
+  if(typeof value.reminderId!=='string'||!value.reminderId||
+    typeof value.scheduledDate!=='string'||!isNotificationDate(value.scheduledDate)||
+    typeof value.scheduledTime!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(value.scheduledTime))return null;
+  return {reminderId:value.reminderId,scheduledDate:value.scheduledDate,scheduledTime:value.scheduledTime};
+}
+
+const handledMedicationResponses=new Set<string>();
+export function listenForMedicationNotificationOpens(onOpen:(target:MedicationNotificationTarget)=>void){
+  if(Platform.OS==='web')return ()=>{};
+  let active=true;
+  const deliver=(response:Notifications.NotificationResponse|null|undefined)=>{
+    if(!active||!response)return;
+    const key=response.notification.request.identifier+':'+response.notification.date+':'+response.actionIdentifier;
+    const target=medicationNotificationTarget(response.notification.request.content.data);
+    if(!target||handledMedicationResponses.has(key))return;
+    handledMedicationResponses.add(key);onOpen(target);
+    void Notifications.clearLastNotificationResponseAsync().catch(()=>{});
+  };
+  const subscription=Notifications.addNotificationResponseReceivedListener(deliver);
+  void Notifications.getLastNotificationResponseAsync().then(deliver).catch(()=>{});
+  return()=>{active=false;subscription.remove();};
+}
+
 const medicationSnoozeId=(reminderId:string)=>'lq-med-snooze:'+encodeURIComponent(reminderId);
 export function cancelMedicationSnooze(reminderId:string){
   if(Platform.OS==='web')return Promise.resolve();
   return queueMedicationSync(()=>Notifications.cancelScheduledNotificationAsync(medicationSnoozeId(reminderId)));
 }
 
-export function scheduleMedicationSnooze(reminderId:string,now:Date=new Date(),minutes=10):
+export function scheduleMedicationSnooze(reminderId:string,now:Date=new Date(),minutes=10,
+  target?:{scheduledDate:string;scheduledTime:string}):
   Promise<'ok'|'permission'|'error'>{
   if(Platform.OS==='web')return Promise.resolve('ok');
   return queueMedicationSync(async()=>{
@@ -299,7 +335,8 @@ export function scheduleMedicationSnooze(reminderId:string,now:Date=new Date(),m
     await scheduleLocalDateNotification(id,date,{
       title:'LifeQuest medication reminder',
       body:'Check your saved medication instructions.',
-      data:{kind:'medication-snooze',reminderId,lifeQuestAtMs:date.getTime()},
+      data:{kind:'medication-snooze',reminderId,scheduledDate:target?.scheduledDate,
+        scheduledTime:target?.scheduledTime,lifeQuestAtMs:date.getTime()},
     },MEDICATION_CHANNEL_ID);
     return 'ok' as const;
   }).catch(()=>'error' as const);

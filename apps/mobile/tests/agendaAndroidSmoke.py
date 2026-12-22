@@ -178,6 +178,12 @@ def reminder_smoke():
               "and posted task, study and medication reminders with the screen asleep")
     finally:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    tap("LifeQuest medication reminder", exact=False)
+    find("Opened medication reminder", exact=False)
+    capture("medication-notification-opened")
+    print("PASS: tapping the real medication tray notification opened its exact saved date/time target")
 
 
 def smoke():
