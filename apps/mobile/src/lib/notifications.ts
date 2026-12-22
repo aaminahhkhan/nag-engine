@@ -311,11 +311,24 @@ export function listenForMedicationNotificationOpens(onOpen:(target:MedicationNo
     handledMedicationResponses.add(key);onOpen(target);
     void Notifications.clearLastNotificationResponseAsync().catch(()=>{});
   };
+  const retryTimers=new Set<ReturnType<typeof setTimeout>>();
   const readLast=()=>{void Notifications.getLastNotificationResponseAsync().then(deliver).catch(()=>{});};
+  const retryRead=(delay:number)=>{
+    const timer=setTimeout(()=>{retryTimers.delete(timer);readLast();},delay);
+    retryTimers.add(timer);
+  };
   const subscription=Notifications.addNotificationResponseReceivedListener(deliver);
-  const appState=AppState.addEventListener('change',state=>{if(state==='active')readLast();});
+  // Android can mark the activity active just before Expo persists the tapped response.
+  // Re-read briefly after resume so a cold/background notification tap is not lost.
+  const appState=AppState.addEventListener('change',state=>{
+    if(state==='active'){readLast();retryRead(250);retryRead(1000);}
+  });
   readLast();
-  return()=>{active=false;subscription.remove();appState.remove();};
+  return()=>{
+    active=false;
+    for(const timer of retryTimers)clearTimeout(timer);
+    retryTimers.clear();subscription.remove();appState.remove();
+  };
 }
 
 const medicationSnoozeId=(reminderId:string)=>'lq-med-snooze:'+encodeURIComponent(reminderId);
