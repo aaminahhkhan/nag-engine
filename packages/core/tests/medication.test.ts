@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {
-  activeMedicationReminders,createMedicationReminder,decodeMedicationStore,emptyMedicationStore,
-  latestMedicationOutcome,recordMedicationOutcome,validateMedicationInput,
+  activeMedicationReminders,computeMedicationNotificationSchedules,createMedicationReminder,decodeMedicationStore,
+  diffMedicationNotificationSchedules,emptyMedicationStore,latestMedicationOutcome,recordMedicationOutcome,validateMedicationInput,
 } from '../src/planner/medication';
 
 const input={name:'Iron syrup',dose:'5',unit:'mL',instructions:'Use the saved label instructions.',
@@ -41,6 +41,31 @@ describe('private medication records',()=>{
     const legacy={...emptyMedicationStore(),reminders:[reminder],records:[{id:'old',reminderId:'r1',scheduledDate:'2026-12-22',
       outcome:'not_sure',recordedAt:'2026-12-22T09:05:00Z',correctionOf:null}]};
     expect(decodeMedicationStore(JSON.stringify(legacy)).records[0].scheduledTime).toBeNull();
+  });
+  it('schedules each active wall-clock time in the profile timezone without exposing dose content',()=>{
+    const reminder=createMedicationReminder({...input,times:['09:00','21:00'],endDate:'2026-12-23'},'r1','2026-12-22T02:00:00Z');
+    const store={...emptyMedicationStore(),reminders:[reminder]};
+    const items=computeMedicationNotificationSchedules(store,'Asia/Karachi',new Date('2026-12-22T03:30:00Z'),2);
+    expect(items.map(item=>[item.scheduledDate,item.scheduledTime,item.triggerTime.toISOString()])).toEqual([
+      ['2026-12-22','09:00','2026-12-22T04:00:00.000Z'],
+      ['2026-12-22','21:00','2026-12-22T16:00:00.000Z'],
+      ['2026-12-23','09:00','2026-12-23T04:00:00.000Z'],
+      ['2026-12-23','21:00','2026-12-23T16:00:00.000Z'],
+    ]);
+    expect(computeMedicationNotificationSchedules({...store,reminders:[{...reminder,active:false}]},'Asia/Karachi',
+      new Date('2026-12-22T03:30:00Z'),2)).toEqual([]);
+    expect(computeMedicationNotificationSchedules(store,'Not/A-TimeZone',new Date('2026-12-22T03:30:00Z'),2)).toEqual([]);
+  });
+  it('diffs moved, paused and unchanged OS medication alerts by stable slot id',()=>{
+    const reminder=createMedicationReminder({...input,times:['09:00','21:00']},'r1','2026-12-22T02:00:00Z');
+    const desired=computeMedicationNotificationSchedules({...emptyMedicationStore(),reminders:[reminder]},'Asia/Karachi',
+      new Date('2026-12-22T03:30:00Z'),1);
+    const diff=diffMedicationNotificationSchedules([
+      {id:desired[0].id,triggerMs:desired[0].triggerTime.getTime()},
+      {id:'lq-med:stale:2026-12-22:1200',triggerMs:Date.parse('2026-12-22T07:00:00Z')},
+    ],desired);
+    expect(diff.toCancel).toEqual(['lq-med:stale:2026-12-22:1200']);
+    expect(diff.toSchedule.map(item=>item.scheduledTime)).toEqual(['21:00']);
   });
   it('filters active dates and rejects damaged or cross-reminder corrections',()=>{
     const reminder=createMedicationReminder({...input,endDate:'2026-12-23'},'r1','2026-12-22T08:00:00Z');

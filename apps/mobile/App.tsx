@@ -108,7 +108,7 @@ function SignedInShell({
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id);
-  const medications = useMedicationLog(session.user.id);
+  const medications = useMedicationLog(session.user.id, data.timezone);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}

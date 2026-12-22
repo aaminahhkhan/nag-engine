@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncStudyReminders } from '../lib/notifications';
+import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../lib/notifications';
 import { blueHourButtons as button } from '../theme/blueHourButtons';
 import { theme } from '../theme/theme';
 
@@ -40,9 +40,19 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom }: { onBack: 
         const time = new Date(now.getTime() + 40_000);
         const study = await syncStudyReminders([{ id: studyPrefix + time.getTime(), at: time }]);
         if (study !== 'ok') throw new Error('Could not schedule the study control');
+        const medicationAt=new Date(now.getTime()+70_000);
+        medicationAt.setUTCSeconds(0,0);
+        if(medicationAt.getTime()-now.getTime()<35_000)medicationAt.setUTCMinutes(medicationAt.getUTCMinutes()+1);
+        const date=medicationAt.toISOString().slice(0,10),clock=medicationAt.toISOString().slice(11,16);
+        const medication=await syncMedicationReminders({version:1,records:[],reminders:[{
+          id:'android-qa-medication',name:'Fictional QA item',dose:'test',unit:'unit',instructions:'Fictional QA only.',
+          times:[clock],startDate:date,endDate:date,source:'Isolated Android QA fixture',active:true,createdAt:now.toISOString(),
+        }]},'UTC',now);
+        if(medication!=='ok')throw new Error('Could not schedule the medication control');
       }
       const queued = (await Notifications.getAllScheduledNotificationsAsync()).filter(request =>
-        request.content.data?.taskId === task.id || request.identifier.startsWith(studyPrefix));
+        request.content.data?.taskId === task.id || request.identifier.startsWith(studyPrefix) ||
+        request.content.data?.kind === 'medication-reminder');
       setResult(result === 'permission'
         ? `Notifications blocked · ${queued.length} queued`
         : `${moved ? 'Replacement' : 'Original'} scheduled · ${queued.length} queued`);

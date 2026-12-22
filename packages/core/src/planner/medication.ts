@@ -98,6 +98,89 @@ export function activeMedicationReminders(store:MedicationStore,date:string){
   return store.reminders.filter(item=>item.active&&item.startDate<=date&&(!item.endDate||item.endDate>=date));
 }
 
+
+export type MedicationNotificationItem = {
+  id:string;
+  reminderId:string;
+  scheduledDate:string;
+  scheduledTime:string;
+  triggerTime:Date;
+};
+
+export type ExistingMedicationNotification = {id:string;triggerMs:number|null};
+
+const zoneParts=(date:Date,timeZone:string)=>{
+  try{
+    const parts=new Intl.DateTimeFormat('en-US-u-ca-iso8601',{timeZone,year:'numeric',month:'2-digit',
+      day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date);
+    const read=(type:Intl.DateTimeFormatPartTypes)=>Number(parts.find(part=>part.type===type)?.value);
+    const value={year:read('year'),month:read('month'),day:read('day'),hour:read('hour'),minute:read('minute'),second:read('second')};
+    return Object.values(value).every(Number.isFinite)?value:null;
+  }catch{return null;}
+};
+
+const addMedicationDays=(date:string,days:number)=>{
+  const [year,month,day]=date.split('-').map(Number);
+  const next=new Date(Date.UTC(year,month-1,day+days));
+  return next.toISOString().slice(0,10);
+};
+
+const dateInZone=(date:Date,timeZone:string)=>{
+  const parts=zoneParts(date,timeZone);
+  return parts?`${parts.year.toString().padStart(4,'0')}-${parts.month.toString().padStart(2,'0')}-${parts.day.toString().padStart(2,'0')}`:null;
+};
+
+const medicationWallTime=(date:string,time:string,timeZone:string)=>{
+  const [year,month,day]=date.split('-').map(Number),[hour,minute]=time.split(':').map(Number);
+  const desired=Date.UTC(year,month-1,day,hour,minute,0);
+  let guess=desired;
+  for(let attempt=0;attempt<4;attempt++){
+    const parts=zoneParts(new Date(guess),timeZone);
+    if(!parts)return null;
+    const observed=Date.UTC(parts.year,parts.month-1,parts.day,parts.hour,parts.minute,parts.second);
+    const delta=desired-observed;
+    if(delta===0)return new Date(guess);
+    guess+=delta;
+  }
+  const parts=zoneParts(new Date(guess),timeZone);
+  return parts&&Date.UTC(parts.year,parts.month-1,parts.day,parts.hour,parts.minute,0)===desired?new Date(guess):null;
+};
+
+/** Builds a bounded rolling window so iOS/Android queues are refreshed without unbounded alerts. */
+export function computeMedicationNotificationSchedules(store:MedicationStore,timeZone:string,now:Date=new Date(),
+  horizonDays=14,maxItems=50):MedicationNotificationItem[]{
+  if(!Number.isFinite(now.getTime())||horizonDays<1||maxItems<1)return [];
+  const first=dateInZone(now,timeZone);
+  if(!first)return [];
+  const result:MedicationNotificationItem[]=[];
+  for(let offset=0;offset<horizonDays;offset++){
+    const date=addMedicationDays(first,offset);
+    for(const reminder of activeMedicationReminders(store,date)){
+      for(const time of reminder.times){
+        const triggerTime=medicationWallTime(date,time,timeZone);
+        if(!triggerTime||triggerTime<=now)continue;
+        result.push({id:`lq-med:${encodeURIComponent(reminder.id)}:${date}:${time.replace(':','')}`,
+          reminderId:reminder.id,scheduledDate:date,scheduledTime:time,triggerTime});
+      }
+    }
+  }
+  return result.sort((left,right)=>left.triggerTime.getTime()-right.triggerTime.getTime()||left.id.localeCompare(right.id)).slice(0,maxItems);
+}
+
+export function diffMedicationNotificationSchedules(existing:ExistingMedicationNotification[],
+  desiredItems:MedicationNotificationItem[]){
+  const desired=new Map(desiredItems.map(item=>[item.id,item]));
+  const current=new Map(existing.map(item=>[item.id,item]));
+  const toCancel:string[]=[],toSchedule:MedicationNotificationItem[]=[];
+  for(const [id,item] of current){
+    const next=desired.get(id);
+    if(!next||item.triggerMs!==next.triggerTime.getTime())toCancel.push(id);
+    else desired.delete(id);
+  }
+  toSchedule.push(...desired.values());
+  return {toCancel,toSchedule};
+}
+
 export function decodeMedicationStore(raw:string|null):MedicationStore{
   if(raw===null)return emptyMedicationStore();
   const parsed:unknown=JSON.parse(raw);

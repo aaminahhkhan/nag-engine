@@ -119,7 +119,7 @@ def extract_active_records(dump):
 
 
 def wait_for_sleep_reminders(timeout=150, interval=0.5):
-    expected = ("QA moved reminder", "Time for your study session.")
+    expected = ("QA moved reminder", "Time for your study session.", "LifeQuest medication reminder")
     seen = {}
     wakefulness = None
     deadline = time.monotonic() + timeout
@@ -165,7 +165,7 @@ def reminder_smoke():
     tap("Schedule original reminder")
     find("Original scheduled · 1 queued")
     tap("Move reminder and add study control")
-    find("Replacement scheduled · 2 queued")
+    find("Replacement scheduled · 3 queued")
     capture("notifications-replacement")
 
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -175,7 +175,7 @@ def reminder_smoke():
         # Require independent OS evidence for both, not coexistence in the tray.
         wait_for_sleep_reminders()
         print("PASS: Android API 36 blocked permission, restored it, replaced a task reminder, "
-              "and posted task and study reminders with the screen asleep")
+              "and posted task, study and medication reminders with the screen asleep")
     finally:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
 

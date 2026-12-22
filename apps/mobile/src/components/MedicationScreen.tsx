@@ -1,11 +1,12 @@
 import {useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
   activeMedicationReminders,createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,
   validateMedicationInput,type MedicationInput,type MedicationOutcome,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
+import {cancelMedicationSnooze,scheduleMedicationSnooze} from '../lib/notifications';
 import BlueHourHeader from './BlueHourHeader';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -31,6 +32,7 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
   const [editing,setEditing]=useState(false);
   const [form,setForm]=useState<MedicationInput>(()=>blank(today));
   const [validation,setValidation]=useState('');
+  const [actionNotice,setActionNotice]=useState('');
   const active=activeMedicationReminders(log.store,today);
   const update=(change:Partial<MedicationInput>)=>{setValidation('');setForm(value=>({...value,...change}));};
   const save=async()=>{
@@ -43,9 +45,22 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
   };
   const record=async(reminderId:string,scheduledTime:string,outcome:MedicationOutcome)=>{
     const previous=latestMedicationOutcome(log.store,reminderId,today,scheduledTime);
-    await log.write(store=>recordMedicationOutcome(store,{id:Crypto.randomUUID(),reminderId,scheduledDate:today,
+    const saved=await log.write(store=>recordMedicationOutcome(store,{id:Crypto.randomUUID(),reminderId,scheduledDate:today,
       scheduledTime,outcome,recordedAt:new Date().toISOString(),correctionOf:previous?.id??null}));
+    if(!saved)return;
+    setActionNotice('');
+    if(outcome==='snoozed'){
+      if(Platform.OS==='web'){setActionNotice('Snooze saved. Device rescheduling is available in the installed app.');return;}
+      const status=await scheduleMedicationSnooze(reminderId);
+      setActionNotice(status==='ok'?'Reminder snoozed for 10 minutes.':status==='permission'
+        ?'Snooze saved, but device notifications are blocked.':'Snooze saved, but the device reminder could not be scheduled.');
+    }else if(outcome==='taken'||outcome==='skipped')await cancelMedicationSnooze(reminderId);
   };
+  const alertCopy=Platform.OS==='web'?'Device alerts are available in the installed Android or iOS app.'
+    :log.notificationStatus==='permission'?'Device alerts are blocked. Enable LifeQuest notifications in system settings.'
+    :log.notificationStatus==='error'?'Device alerts could not be refreshed. Your saved records are unchanged.'
+    :log.notificationStatus==='ok'?'Device alerts are scheduled in a rolling 14-day window and refresh when LifeQuest opens.'
+    :'Checking device reminders…';
   return <View style={styles.root}>
     <BlueHourHeader title="Medication & supplements" back={{label:'Home',onPress:onHome,disabled:log.saving}}
       action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(today));setValidation('');},disabled:!log.ready||log.saving}}/>
@@ -53,9 +68,10 @@ export default function MedicationScreen({log,today,timeZone,onHome}:{
       <View style={styles.safety}>
         <Text style={styles.safetyTitle}>Your instructions only</Text>
         <Text style={styles.copy}>LifeQuest records exactly what you enter. It does not choose a dose, change timing, or suggest taking a second dose. If you are unsure, check the saved source or ask your clinician or pharmacist.</Text>
-        <Text style={styles.copy}>Device medication alerts are not scheduled yet. Keep using your existing reminder.</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.copy}>{alertCopy}</Text>
       </View>
       <Text style={styles.meta}>Times below use {timeZone}. Medication actions give no XP, Coins or trust.</Text>
+      {!!actionNotice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{actionNotice}</Text>}
       {!!log.error&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.error}>{log.error}</Text>
         {!log.ready&&<Action label="Retry records" onPress={log.retry}/>}</View>}
       {!log.ready&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.meta}>Opening private records…</Text>}
@@ -135,6 +151,6 @@ const styles=StyleSheet.create({
   input:{minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:7,paddingHorizontal:9,color:blue.ink,backgroundColor:'#fffaf0'},
   multiline:{minHeight:72,paddingTop:8},row:{flexDirection:'row',gap:7},field:{flex:1,minWidth:0,gap:4},
   actions:{flexDirection:'row',flexWrap:'wrap',gap:6},action:{...buttons.tile,minHeight:44,justifyContent:'center',paddingHorizontal:8},
-  primary:{...buttons.primary},actionText:{...buttons.label,fontSize:12},disabled:{opacity:.5},error:{color:'#8e2f36',fontSize:13},
+  primary:{...buttons.primary},actionText:{...buttons.label,fontSize:12},disabled:{opacity:.5},error:{color:'#8e2f36',fontSize:13},notice:{color:'#f5dfb8',fontSize:13,fontWeight:'700'},
   today:{fontSize:14,fontWeight:'800',color:blue.ember},slot:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:7,gap:6},history:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:6,gap:2},
 });

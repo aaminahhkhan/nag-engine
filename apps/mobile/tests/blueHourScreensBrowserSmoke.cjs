@@ -330,7 +330,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByText('This reply used a note that is no longer available to chat.',{exact:true}).waitFor();
    assert.equal(await sharedText.count(),0,'Forgetting must remove previously recalled text from chat');
    await screen('medications');await verify('Medication & supplements','medications');
-   await page.getByText('Device medication alerts are not scheduled yet. Keep using your existing reminder.',{exact:true}).waitFor();
+   await page.getByText('Device alerts are available in the installed Android or iOS app.',{exact:true}).waitFor();
    const medKey='@lifequest/medications/v1/'+user.id;
    await page.getByRole('button',{name:'Add reminder',exact:true}).tap();
    await page.getByRole('textbox',{name:'Medication name',exact:true}).fill('Iron syrup');
