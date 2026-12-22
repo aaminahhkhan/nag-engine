@@ -8,7 +8,7 @@ fs.mkdirSync(out,{recursive:true});
  const browser=await chromium.launch({headless:true,channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
  try{
  for(const [w,h] of [[360,780],[390,844],[430,900]]){
-  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
+  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
   try{
    const page=await ctx.newPage();
    const errors=[];
@@ -153,6 +153,32 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('heading',{name:'Study sessions',exact:true}).waitFor();
    await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
    const timeline=page.getByTestId('agenda-timeline');
+   const studyCheck=timeline.getByRole('checkbox',{name:'Complete study: Arrays',exact:true});
+   await studyCheck.waitFor();
+   // A realistic local write error must not change the visible record or
+   // silently strand the control. Simulate a single device-storage failure.
+   await page.evaluate(()=>{
+     const original=Storage.prototype.setItem;
+     Storage.prototype.setItem=function(key,value){
+       if(key.startsWith('@lifequest/project-cards/v1/')){
+         Storage.prototype.setItem=original;
+         throw new DOMException('QA write failure','QuotaExceededError');
+       }
+       return original.call(this,key,value);
+     };
+   });
+   await studyCheck.tap();
+   await timeline.getByText(/Could not save/).waitFor();
+   assert.equal(await studyCheck.getAttribute('aria-checked'),'false');
+   const reloadPlans=timeline.getByRole('button',{name:'Reload study plans',exact:true});
+   await reloadPlans.tap();
+   await timeline.getByText(/Could not save/).waitFor({state:'hidden'});
+   await studyCheck.tap();
+   const undoStudy=timeline.getByRole('checkbox',{name:'Undo study: Arrays',exact:true});
+   await undoStudy.waitFor();
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/00000000-0000-4000-8000-000000000001'))[0].studyPlan.sessions[0].complete),true);
+   await undoStudy.tap();await studyCheck.waitFor();
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/00000000-0000-4000-8000-000000000001'))[0].studyPlan.sessions[0].complete),false);
    await timeline.getByRole('button',{name:/Open Arrays/}).tap();
    await page.getByRole('button',{name:'All study sessions',exact:true}).waitFor();
    await page.getByRole('checkbox',{name:'Studied: Arrays',exact:true}).waitFor();
@@ -374,8 +400,7 @@ fs.mkdirSync(out,{recursive:true});
    // A deliberately different device timezone must not change the times
    // saved for the account. Timeline navigation is read-only; the actual
    // Home prayer control goes through the same existing mark/unmark RPCs.
-   const cdp=await ctx.newCDPSession(page);
-   await cdp.send('Emulation.setTimezoneOverride',{timezoneId:'UTC'});
+   if(w===430)assert.equal(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone),'UTC');
    prayerScenario=true;
    profile={...profile,prayer_location:{enabled:true,lat:0,lng:0,method:1,school:1}};
    await screen('agenda');await page.reload();
@@ -397,7 +422,6 @@ fs.mkdirSync(out,{recursive:true});
    assert.deepEqual(prayerWrites,['mark_prayer','unmark_prayer']);
    await page.getByRole('button',{name:'Agenda',exact:true}).tap();
    await prayerTimeline.getByRole('button',{name:/Open Asr/}).waitFor();
-   await cdp.detach();
    assert.deepEqual(errors,[]);
    console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings, timed study protection, memory consent/forget, gift and reduced motion passed');
   } finally {await ctx.close();}

@@ -214,7 +214,8 @@ export default function AgendaScreen({
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
-            today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready}
+            today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error}
+            projectError={projects.error} onRetryProjects={projects.retryLoad}
             getToggle={entry=>{
               if(entry.day!==todayDate||entry.status==='skipped')return null;
               if(entry.source==='task'){

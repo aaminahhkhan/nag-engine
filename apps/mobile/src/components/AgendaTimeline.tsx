@@ -7,13 +7,19 @@ import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttons } from '../theme/blueHourButtons';
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
+  projectError?:string; onRetryProjects?:()=>void;
 }) {
   const entries=agendaTimeline(tasks,cards,prayers,today,timeZone);
   return <View testID="agenda-timeline" style={styles.root}>
+    {!!projectError&&<View style={review.panel}>
+      <Text accessibilityLiveRegion="polite" style={review.body}>{projectError}</Text>
+      {!!onRetryProjects&&<Pressable accessibilityRole="button" onPress={onRetryProjects} style={({pressed})=>[review.lightButton,styles.retry,pressed&&buttons.pressed]}>
+        <Text style={review.actionText}>Reload study plans</Text></Pressable>}
+    </View>}
     {!ready && <Text accessibilityLiveRegion="polite" style={review.streamMeta}>Some plans are still loading or unavailable. This is not the complete timeline yet.</Text>}
     {ready && !entries.length && <View style={review.panel}>
       <Text accessibilityRole="header" style={review.heading}>No scheduled items</Text>
@@ -56,4 +62,5 @@ const styles=StyleSheet.create({
   toggleTarget:{width:44,height:44,alignItems:'center',justifyContent:'center'},
   check:{width:25,height:25,borderRadius:13,borderWidth:2,alignItems:'center',justifyContent:'center'},
   disabled:{opacity:.5},
+  retry:{minHeight:44,alignSelf:'flex-start',justifyContent:'center'},
 });

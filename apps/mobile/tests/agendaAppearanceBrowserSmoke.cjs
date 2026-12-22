@@ -171,6 +171,7 @@ async function check(browser,width,height) {
     assert(timelineLabels.findIndex(label=>label.includes('Arrays')) < timelineLabels.findIndex(label=>label.includes('Drink water')),
       'Timed study and tasks appear in chronological order');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await shot('timeline-overview');
     // These are the same canonical controls as Today and Study, not a
     // separate timeline checklist. Future tasks must never be marked here.
     assert.equal(await timeline.getByRole('checkbox',{name:'Complete task: Review tomorrow’s lesson',exact:true}).count(),0);
