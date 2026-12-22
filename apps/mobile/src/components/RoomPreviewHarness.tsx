@@ -14,7 +14,7 @@ const initialRoom: RewardsState = {
   room_open:true,owned:['star_jar'],claimed:[],equipped:null,outcome:'',
   star_jar_available:true,
 };
-export default function RoomPreviewHarness({photoReview}:{photoReview?:'earned'|'locked'|'other'}={}){
+export default function RoomPreviewHarness({photoReview,onQAHome}:{photoReview?:'earned'|'locked'|'other';onQAHome?:()=>void}={}){
   const [state,setState]=useState<RewardsState>(()=>photoReview==='earned'?{...initialRoom,level:20}:initialRoom);
   const [message,setMessage]=useState('');
   const [inRoom,setInRoom]=useState(true);
@@ -30,7 +30,7 @@ export default function RoomPreviewHarness({photoReview}:{photoReview?:'earned'|
   return <PhoneFrame>
     <View style={styles.root} testID="lifequest-room-offline-preview">
       {inRoom ? <XRoomScene state={state} busy={false} error=""
-        onHome={()=>setMessage('Offline QA: Home navigation is disabled.')}
+        onHome={onQAHome??(()=>setMessage('Offline QA: Home navigation is disabled.'))}
         onShop={()=>setMessage('Offline QA: Shop does not use the backend.')}
         onChat={()=>setMessage('Offline QA: Chat is disabled without a test account.')}
         onPoke={()=>{}} onDismiss={()=>{}} onRefresh={()=>{}}

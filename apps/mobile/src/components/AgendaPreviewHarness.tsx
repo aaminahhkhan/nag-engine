@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react';
 import {activeStudyBlocks,checkAgendaSuggestion,updateStudySession,type AgendaSuggestion,type HomeTaskItem,type ProjectCard} from '@foundation/core';
 import AndroidReminderPreview from './AndroidReminderPreview';
+import RoomPreviewHarness from './RoomPreviewHarness';
 import AgendaScreen from './AgendaScreen';
 import TaskMoveForm from './TaskMoveForm';
 import PhoneFrame from './PhoneFrame';
@@ -37,7 +38,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [fixtureCards,setFixtureCards]=useState(cards);
   const [cardId,setCardId]=useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline]=useState(false);
-  const [view,setView]=useState<'agenda'|'cards'|'reminders'>('agenda');
+  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'>('agenda');
   const [editor,setEditor]=useState<{task?: HomeTaskItem}|null>(null);
   const [move,setMove]=useState<{task:HomeTaskItem;reply:(notice:string|null)=>void}|null>(null);
   const counter=useRef(0);
@@ -56,8 +57,9 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     return true;
   };
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
+  if (androidReminderQA && view === 'room') return <RoomPreviewHarness photoReview="earned" onQAHome={()=>setView('reminders')}/>;
   if (androidReminderQA && view === 'reminders') {
-    return <PhoneFrame><AndroidReminderPreview onBack={() => setView('agenda')} /></PhoneFrame>;
+    return <PhoneFrame><AndroidReminderPreview onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} /></PhoneFrame>;
   }
   return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
       onHome={()=>{setReturnToTimeline(false);setView('agenda');}} onAgenda={()=>setView('agenda')} /> :

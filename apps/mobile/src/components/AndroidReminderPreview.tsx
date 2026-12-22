@@ -10,7 +10,7 @@ const studyPrefix = 'lq-study:android-qa:';
 const fixtureState = { trust: 20, level: 1, nags_enabled: true };
 
 /** Mounted only by the isolated Android QA build. All reminders use fictional data. */
-export default function AndroidReminderPreview({ onBack }: { onBack: () => void }) {
+export default function AndroidReminderPreview({ onBack,onOpenRoom }: { onBack: () => void;onOpenRoom?:()=>void }) {
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -64,6 +64,9 @@ export default function AndroidReminderPreview({ onBack }: { onBack: () => void 
       <Text style={button.label}>Move reminder and add study control</Text>
     </Pressable>
     <Text accessibilityLiveRegion="polite" style={styles.body}>{result}</Text>
+    {!!onOpenRoom&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenRoom} style={styles.action}>
+      <Text style={button.label}>Open X Room QA</Text>
+    </Pressable>}
     <Pressable accessibilityRole="button" disabled={busy} onPress={onBack} style={styles.action}>
       <Text style={button.label}>Back to Agenda QA</Text>
     </Pressable>

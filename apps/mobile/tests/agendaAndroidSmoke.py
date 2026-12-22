@@ -223,6 +223,93 @@ def smoke():
     capture("add-task")
 
 
+def wait_either(labels, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            tree = ui_tree()
+        except (subprocess.CalledProcessError, ET.ParseError):
+            continue
+        for label in labels:
+            if matching_node(tree, label, exact=True, checkable=False) is not None:
+                return label
+    raise AssertionError(f"Android room did not reach one of {labels!r}")
+
+
+def tap_room_panel(label):
+    for _ in range(5):
+        tree = ui_tree()
+        node = matching_node(tree, label, exact=True, checkable=False)
+        if node is not None:
+            touch(node)
+            return
+        if not swipe_agenda_list(tree, down=True):
+            break
+    raise AssertionError(f"Room panel did not expose {label!r}")
+
+
+def hide_seek_round(labels, screenshot):
+    tap("More room actions")
+    tap("Play with X")
+    tap("Hide and seek with X")
+    find("Hide and seek")
+    tap("Hide, X")
+    for i, label in enumerate(labels):
+        tap(label)
+        result = wait_either(["Play again", f"{i+1} / 3 places checked"])
+        if result == "Play again":
+            find("1 round found")
+            capture(screenshot)
+            break
+    else:
+        raise AssertionError("Every hiding place was checked without revealing X")
+    tap("End game")
+
+
+def room_smoke():
+    # The only route into this fixture is the hard-coded .invalid Android QA
+    # build. No personal account or real reward ledger is accessed.
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
+        tap("Home", exact=False)
+    tap("Open X Room QA")
+    find("X’s room")
+    tap("Pick up the folded note")
+    tap("Return unread")
+    tap("Drawer")
+    find("The drawer")
+    tap("Inspect X’s photo packet")
+    find("3 of 3 photos earned")
+    tap("Inspect photo: Caught napping")
+    # This label appears only after both native image load callbacks succeed.
+    find("Photo of X: Caught napping")
+    find("Return photo to album")
+    capture("room-earned-photo")
+    tap("Return photo to album")
+    tap_room_panel("Back to drawer")
+    tap("Back to room")
+    hide_seek_round(["Look behind the desk", "Look behind the armchair",
+                     "Look behind the table plant"], "room-hide-seek-chair")
+    tap("Cupboard ›")
+    find("X is standing beside the cupboard.")
+    hide_seek_round(["Look behind the wardrobe", "Look behind the blanket stool",
+                     "Look behind the book stack"], "room-hide-seek-cupboard")
+    find("X is standing beside the cupboard.")
+    tap("‹ Chair")
+    find("X’s room")
+    tap("‹ Home")
+    find("Android reminder QA")
+    tap("Open X Room QA")
+    tap("Drawer")
+    tap("Inspect X’s photo packet")
+    tap("Inspect photo: Caught napping")
+    find("Photo of X: Caught napping")
+    find("X: “again? really?”")
+    capture("room-earned-photo-restored")
+    print("PASS: native isolated X Room loaded and restored earned photo, and physical hide-and-seek on both room sides")
+
+
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
@@ -230,6 +317,7 @@ if __name__ == "__main__":
         print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study completion/undo and routes, and Add task")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         reminder_smoke()
+        room_smoke()
     except Exception:
         capture("failure")
         (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "500"))

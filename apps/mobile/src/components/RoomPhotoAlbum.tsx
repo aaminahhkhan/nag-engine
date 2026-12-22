@@ -23,7 +23,7 @@ function Photo({id,thumbnail=false}:{id:RoomPhotoId;thumbnail?:boolean}){
   const ready=backgroundReady&&figureReady&&!failed;
   const retry=()=>{setBackgroundReady(false);setFigureReady(false);setFailed(false);setAttempt(value=>value+1);};
   return <View testID={'room-photo-art-'+id} style={[s.print,{width,height:Math.round(width*0.75)}]} accessible={ready} accessibilityRole={ready?'image':undefined}
-    accessibilityLabel={roomPhotoDefs.find(photo=>photo.id===id)?.title}>
+    accessibilityLabel={ready?'Photo of X: '+roomPhotoDefs.find(photo=>photo.id===id)?.title:undefined}>
     <View style={s.picture}>
       <Image key={'background-'+attempt} testID={'photo-background-'+id} accessible={false} source={roomArt} resizeMode="cover" style={s.background}
         onLoad={()=>setBackgroundReady(true)} onError={()=>setFailed(true)}/>
