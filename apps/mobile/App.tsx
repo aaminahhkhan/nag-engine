@@ -94,6 +94,7 @@ function SignedInShell({
   const [returnToStudy, setReturnToStudy] = useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline] = useState(false);
+  const [selectedPrayerId,setSelectedPrayerId] = useState<string|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
@@ -109,6 +110,8 @@ function SignedInShell({
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
     setMoving({draft,reply});
   };
+
+  useEffect(()=>{if(route!=='home')setSelectedPrayerId(undefined);},[route]);
 
   useEffect(() => {
     void logEvent('screen_viewed', { screen: route }, route);
@@ -250,6 +253,7 @@ function SignedInShell({
           },reply)}
           upcomingOccurrences={data.upcomingOccurrences}
           prayers={data.prayerOccurrences}
+          onOpenPrayer={id=>{setSelectedPrayerId(id);setRoute('home');}}
           todayDate={data.todayDate}
           projects={projects}
           onOpenCards={cardId => {setReturnToStudy(!cardId);setReturnToTimeline(!!cardId);setTimelineCardId(cardId);setRoute('cards');}}
@@ -297,6 +301,8 @@ function SignedInShell({
           userState={data.userState}
           occurrences={data.occurrences}
           prayerOccurrences={data.prayerOccurrences}
+          prayerTimeZone={data.timezone}
+          selectedPrayerId={selectedPrayerId}
           prayerDayLocked={data.prayerDayLocked}
           prayerEarlyAttempts={data.prayerEarlyAttempts}
           hasPrayerLocation={data.hasPrayerLocation}
@@ -313,7 +319,7 @@ function SignedInShell({
           onRefresh={() => void data.refreshData()}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onTogglePrayer={(item) => void data.togglePrayer(item)}
-          onOpenAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
+          onOpenAgenda={() => {setReturnToTimeline(!!selectedPrayerId);setReturnToStudy(false);setSelectedPrayerId(undefined);setRoute('agenda');}}
           onOpenChat={() => setRoute('chat')}
           onOpenCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onOpenHelp={() => setRoute('help')}

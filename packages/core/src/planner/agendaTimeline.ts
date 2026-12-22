@@ -14,6 +14,7 @@ export type TimelineEntry = {
   duration?: number | null;
   status: 'pending' | 'done' | 'skipped';
   taskId?: string;
+  prayerId?:string;
   studyRef?: StudySessionRef;
   cardId?: string;
 };
@@ -68,7 +69,7 @@ export function agendaTimeline(
     rows.set('prayer:'+prayer.id,{
       key:'prayer:'+prayer.id, source:'prayer', title:prayer.prayer[0].toUpperCase()+prayer.prayer.slice(1),
       detail:'Prayer window', day:prayer.occurrence_date,
-      time:at(prayer.window_start), endTime:at(prayer.window_end), status:prayer.status,
+      time:at(prayer.window_start), endTime:at(prayer.window_end), status:prayer.status,prayerId:prayer.id,
     });
   }
   return [...rows.values()].sort((a,b)=>a.day.localeCompare(b.day)

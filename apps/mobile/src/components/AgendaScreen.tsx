@@ -43,6 +43,7 @@ type AgendaScreenProps = {
   onClearError: () => void;
   onRefresh: () => void;
   onBackHome: () => void;
+  onOpenPrayer?:(id:string)=>void;
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
   onEditTask: (task: HomeTaskItem) => void;
@@ -77,6 +78,7 @@ export default function AgendaScreen({
   onClearError,
   onRefresh,
   onBackHome,
+  onOpenPrayer,
   onToggleTask,
   onDeleteTask,
   onEditTask,
@@ -230,7 +232,7 @@ export default function AgendaScreen({
               setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);
               if(entry.source==='study'&&entry.studyRef){setSelectedStudy(entry.studyRef);setSection('Study');}
               else if(entry.source==='deadline'&&entry.cardId)onOpenCards(entry.cardId);
-              else if(entry.source==='prayer')onBackHome();
+              else if(entry.source==='prayer'){if(entry.prayerId&&onOpenPrayer)onOpenPrayer(entry.prayerId);else onBackHome();}
               else {
                 const item=[...sortedTasks,...upcomingOccurrences].find(row=>row.id===entry.taskId);
                 if(item?.occurrence_date===todayDate && !busy)onEditTask(item);

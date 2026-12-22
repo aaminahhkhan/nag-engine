@@ -14,6 +14,7 @@ test('timeline uses profile timezone, multiple source namespaces, date order and
     ['Class','13:00','pending'],['Arrays','14:00','pending'],['Asr','15:00','pending'],
     ['Flexible',null,'done'],['Exam',null,'pending']]);
   assert.equal(rows[2].endTime,'17:00');
+  assert.equal(rows[2].prayerId,prayer.id);
   assert.deepEqual(rows[1].studyRef,{cardId:'1',sessionId:'1'});
   assert.equal(rows[4].cardId,'1');
   assert.equal(new Set(rows.map(r=>r.key)).size,rows.length);

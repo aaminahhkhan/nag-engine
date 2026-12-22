@@ -25,6 +25,8 @@ type HomeScreenProps = {
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
   prayerOccurrences: PrayerOccurrenceItem[];
+  prayerTimeZone:string;
+  selectedPrayerId?:string;
   prayerDayLocked: boolean;
   prayerEarlyAttempts: number;
   hasPrayerLocation: boolean;
@@ -92,6 +94,8 @@ export default function HomeScreen({
   userState,
   occurrences,
   prayerOccurrences,
+  prayerTimeZone,
+  selectedPrayerId,
   prayerDayLocked,
   prayerEarlyAttempts,
   hasPrayerLocation,
@@ -206,6 +210,8 @@ export default function HomeScreen({
               onOpenDev={SHOW_DEV_TOOLS ? onOpenDev : undefined}
               onTogglePrayer={onTogglePrayer}
               prayers={prayerOccurrences}
+              timeZone={prayerTimeZone}
+              selectedPrayerId={selectedPrayerId}
             />
           )}
           <View style={styles.taskCard}>
@@ -753,3 +759,4 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.45 },
 });
+

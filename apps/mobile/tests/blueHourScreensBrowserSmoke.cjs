@@ -16,6 +16,12 @@ fs.mkdirSync(out,{recursive:true});
    const today='2026-12-10', user={id:'00000000-0000-4000-8000-000000000001',aud:'authenticated',role:'authenticated',email:'agenda-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
    let done=false,giftClaimed=false; let giftWrites=0,giftAttempts=0; const changed=[];
    let failGift=w===360;
+   let prayerScenario=false,prayerDone=false;
+   const prayerWrites=[];
+   const testPrayers=[
+     ['fajr','00:00','01:30'],['dhuhr','07:30','10:30'],['asr','10:45','13:00'],
+     ['maghrib','13:15','14:30'],['isha','14:45','18:59'],
+   ];
    let profile={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',
      prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
    let rejectProfileWrite=true; const writes=[];
@@ -50,6 +56,11 @@ fs.mkdirSync(out,{recursive:true});
      }
      if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
      if(u.pathname.endsWith('/rest/v1/task_occurrences') && u.searchParams.get('occurrence_date')?.startsWith('eq.'))data=[{id:'fictional-occurrence',task_id:'fictional-task',occurrence_date:today,status:done?'done':'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}];
+     if(prayerScenario&&u.pathname.endsWith('/rest/v1/prayer_occurrences'))data=testPrayers.map(([prayer,start,end])=>({
+       id:'fictional-'+prayer,prayer,occurrence_date:today,window_start:today+'T'+start+':00Z',window_end:today+'T'+end+':00Z',
+       status:prayer==='asr'&&prayerDone?'done':'pending',marked_at:null,within_window:null,xp_awarded:0,coins_awarded:0,
+     }));
+     if(prayerScenario&&u.pathname.endsWith('/rest/v1/prayer_daily_locks'))data={locked:false,early_attempts:0,locked_until:null};
      if(u.pathname.endsWith('/rest/v1/tasks'))data=[{id:'fictional-task',title:'Read a chapter',kind:'one_off',effort:1,important:false,schedule_time:null,duration_min:15}];
      if(u.pathname.includes('/rpc/')){
        const action=u.pathname.split('/').at(-1);
@@ -65,6 +76,11 @@ fs.mkdirSync(out,{recursive:true});
          }
          data={coins:giftClaimed?55:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:giftClaimed,
            room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome};
+       }
+       if(action==='mark_prayer'||action==='unmark_prayer'){
+         const args=route.request().postDataJSON();
+         assert.equal(args.p_prayer,'asr');assert.equal(args.p_date,today);
+         prayerWrites.push(action);prayerDone=action==='mark_prayer';data={ok:true,within_window:true};
        }
        if(action==='complete_occurrence'||action==='uncomplete_occurrence'){
         done=action==='complete_occurrence';changed.push(action);
@@ -355,6 +371,33 @@ fs.mkdirSync(out,{recursive:true});
    await screen('room');await verify('X’s room','room',false);
    await hasChrome(page.getByRole('button',{name:'Cupboard ›',exact:true}),tile);
    await hasChrome(page.getByRole('button',{name:'More room actions',exact:true}),tile);
+   // A deliberately different device timezone must not change the times
+   // saved for the account. Timeline navigation is read-only; the actual
+   // Home prayer control goes through the same existing mark/unmark RPCs.
+   const cdp=await ctx.newCDPSession(page);
+   await cdp.send('Emulation.setTimezoneOverride',{timezoneId:'UTC'});
+   prayerScenario=true;
+   profile={...profile,prayer_location:{enabled:true,lat:0,lng:0,method:1,school:1}};
+   await screen('agenda');await page.reload();
+   await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
+   const prayerTimeline=page.getByTestId('agenda-timeline');
+   const asr=prayerTimeline.getByRole('button',{name:/Open Asr/});
+   await asr.getByText('15:45',{exact:true}).waitFor();
+   assert.equal(await prayerTimeline.getByRole('checkbox',{name:/Asr/}).count(),0);
+   await asr.tap();
+   await page.getByTestId('selected-prayer-window').waitFor();
+   assert.equal(await page.getByTestId('selected-prayer-window').textContent(),'Asr · 15:45–18:00');
+   const selected=page.getByTestId('selected-prayer-chip');
+   await selected.getByText('15:45',{exact:true}).waitFor();
+   assert.deepEqual(prayerWrites,[]);
+   await selected.tap();
+   await selected.getByText('✓',{exact:true}).waitFor();
+   await selected.tap();
+   await selected.getByText('Due',{exact:true}).waitFor();
+   assert.deepEqual(prayerWrites,['mark_prayer','unmark_prayer']);
+   await page.getByRole('button',{name:'Agenda',exact:true}).tap();
+   await prayerTimeline.getByRole('button',{name:/Open Asr/}).waitFor();
+   await cdp.detach();
    assert.deepEqual(errors,[]);
    console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings, timed study protection, memory consent/forget, gift and reduced motion passed');
   } finally {await ctx.close();}

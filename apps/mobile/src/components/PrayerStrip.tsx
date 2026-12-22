@@ -5,9 +5,12 @@ import {
   type PrayerOccurrenceItem,
 } from '@foundation/core';
 import { theme } from '../theme/theme';
+import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type PrayerStripProps = {
   prayers: PrayerOccurrenceItem[];
+  timeZone:string;
+  selectedPrayerId?:string;
   now: Date;
   busy: boolean;
   dayLocked: boolean;
@@ -17,16 +20,10 @@ type PrayerStripProps = {
   onOpenDev?: () => void;
 };
 
-function formatClock(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const hh = String(date.getHours()).padStart(2, '0');
-  const mm = String(date.getMinutes()).padStart(2, '0');
-  return `${hh}:${mm}`;
-}
-
 export default function PrayerStrip({
   prayers,
+  timeZone,
+  selectedPrayerId,
   now,
   busy,
   dayLocked,
@@ -55,6 +52,9 @@ export default function PrayerStrip({
 
   if (prayers.length === 0) return null;
 
+  const clock=new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const formatClock=(iso:string)=>{const date=new Date(iso);return Number.isNaN(date.getTime())?'':clock.format(date);};
+  const selected=prayers.find(item=>item.id===selectedPrayerId);
   const doneCount = prayers.filter((p) => p.status === 'done').length;
 
   return (
@@ -73,6 +73,9 @@ export default function PrayerStrip({
         </View>
       </View>
 
+      {!!selected&&<Text testID="selected-prayer-window" accessibilityLiveRegion="polite" style={styles.selectedWindow}>
+        {PRAYER_LABELS[selected.prayer]} · {formatClock(selected.window_start)}–{formatClock(selected.window_end)}
+      </Text>}
       <View style={styles.row}>
         {prayers.map((item) => {
           const timing = getPrayerTimingState(item, now, dayLocked);
@@ -95,6 +98,7 @@ export default function PrayerStrip({
           return (
             <Pressable
               key={item.id}
+              testID={item.id===selectedPrayerId?'selected-prayer-chip':undefined}
               accessibilityLabel={`${PRAYER_LABELS[item.prayer]} ${statusTag || formatClock(item.window_start)}`}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: isDone, disabled: busy }}
@@ -107,6 +111,7 @@ export default function PrayerStrip({
                 isUpcoming && styles.chipUpcoming,
                 isPassed && styles.chipPassed,
                 isLocked && styles.chipLocked,
+                item.id===selectedPrayerId&&styles.selectedChip,
                 pressed && styles.pressed,
               ]}
             >
@@ -209,8 +214,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 4,
   },
+  selectedWindow:{color:blue.ink,fontSize:12,fontWeight:'700'},
+  selectedChip:{borderColor:blue.violet,borderWidth:2},
   chip: {
-    flex: 1,
+    flex: 1,minHeight:44,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 5,
@@ -287,3 +294,4 @@ const styles = StyleSheet.create({
     opacity: 0.75,
   },
 });
+
