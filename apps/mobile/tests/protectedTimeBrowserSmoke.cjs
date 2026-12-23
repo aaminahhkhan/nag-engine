@@ -136,7 +136,7 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await send('Protect time for water tomorrow at 15:00 for 10 min');
    await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
    assert.equal(await reminder.getAttribute('aria-checked'),'false');
-   await page.screenshot({path:out+'/protected-chat-'+w+'.png'});
+   await page.clock.runFor(300);await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('[data-testid="lifequest-route-stage"]')).opacity)>=.99);await btn('Save window').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/protected-chat-'+w+'.png'});
    await btn('Save window').tap();await page.getByText('15:00 – 15:10 · 10 min',{exact:true}).waitFor();
    const saved=await savedRows();assert.equal(saved.length,1);assert.equal(saved[0].kind,'hydration');assert.equal(saved[0].day,'2026-12-24');assert.equal(saved[0].reminderEnabled,undefined);
    await btn('Remove Water break').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();

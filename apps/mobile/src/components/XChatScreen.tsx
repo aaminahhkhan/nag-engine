@@ -21,7 +21,7 @@ import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
-import { askLocalPlannerAI, localAIConfig, canDraftToday, type LocalAIConfig } from '../lib/localPlannerAI';
+import { askLocalPlannerAI,askLocalStudyAI,localStudyRequest,type LocalStudyQuiz, localAIConfig, canDraftToday, type LocalAIConfig } from '../lib/localPlannerAI';
 import {useChatVoiceHistory} from '../lib/useChatVoiceHistory';
 const defaultAIConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
 
@@ -70,6 +70,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
+  const [localQuiz,setLocalQuiz]=useState<LocalStudyQuiz|null>(null),[quizChoice,setQuizChoice]=useState<number|null>(null),[quizChecked,setQuizChecked]=useState(false);
   const [aiPending,setAIPending]=useState(false);
   const aiRequest=useRef<AbortController|null>(null);
   const [catchUpOpen, setCatchUpOpen] = useState(false);
@@ -130,26 +131,32 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
     setStatusCheck(null);
   },[statusCheck,saving,busy,agendaLoading,tasks]);
   const cancelAI=()=>{
-    aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);
+    aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
   };
   useEffect(()=>{
-    aiRequest.current?.abort();aiRequest.current=null;setAIPending(false);setAIOffer(null);
+    aiRequest.current?.abort();aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active,aiIdentity]);
   const useAI=async()=>{
-    if(!active||!aiConfig || !aiOffer || !canDraftToday(aiOffer)|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || catchUpOpen || syllabus.review || syllabus.saving || saving)return;
+    if(!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
     const identity=aiIdentity,message=aiOffer;setAIOffer(null);
-    const result=await askLocalPlannerAI(aiConfig,message,controller.signal);
+    const studyRequest=localStudyRequest(message);
+    const result=studyRequest?await askLocalStudyAI(aiConfig,message,controller.signal):await askLocalPlannerAI(aiConfig,message,controller.signal);
     if(aiRequest.current!==controller || controller.signal.aborted||latestAIIdentity.current!==identity)return;
     aiRequest.current=null;setAIPending(false);
     if(result.kind==='draft'){
       setDraft({title:result.title,durationMinutes:result.durationMinutes});setShowError(false);
       say('Local AI suggested a task for today. Check the title and duration before saving. Nothing was added.');
+    }else if(result.kind==='explanation'){
+      say('Local AI explanation (unverified; check against your course notes):\n'+result.explanation);
+    }else if(result.kind==='quiz'){
+      setLocalQuiz(result);setQuizChoice(null);setQuizChecked(false);say('Your local model drafted a practice question. Its answer is not verified against your course notes. Nothing is saved or scored in your account.');
     }else if(result.kind==='unavailable'){
       say('The local AI could not respond. You can still use every rule-based planner action without it. Nothing was saved.');
-    }else say('Local AI could not identify one unscheduled task for today. Try “Add: task name” or use Agenda. Nothing was saved.');
+    }else if(studyRequest)say('The local model did not return a valid explanation or practice question. Try again with a specific topic. Nothing was saved.');
+    else say('Local AI could not identify one unscheduled task for today. Try “Add: task name” or use Agenda. Nothing was saved.');
   };
   const openMove = (move: ChatTaskMoveDraft) => {
     setMoveChoices([]);
@@ -207,6 +214,15 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    const studyRequest=localStudyRequest(trimmed);
+    if(studyRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. Nothing was sent.');return;
+      }
+      if(!aiConfig){say('Local AI is off or not configured. You can still practise your own saved questions in Cards.');setShowCardsLink(true);return;}
+      setAIOffer(trimmed);say('If you approve, I’ll send only that topic and this study request to your chosen local model. No saved notes, account data or tasks.');return;
     }
     const learning=learningChatIntent(trimmed);
     if(learning){
@@ -683,6 +699,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
         <Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text>
+        {!!aiConfig&&<Text style={styles.draftInfo}>Try “Explain with local AI: recursion” or “Quiz me with local AI: databases”.</Text>}
         <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
           <Text style={styles.linkText}>X’s memory</Text>
         </Pressable>
@@ -741,6 +758,17 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
               <Text style={styles.linkText}>{aiPending?'Cancel AI request':'Stay rule-based'}</Text>
             </Pressable>
           </View>
+        </View>}
+        {!!localQuiz&&<View style={styles.aiPanel} testID="local-ai-practice-question">
+          <Text accessibilityRole="header" style={styles.draftInfo}>Local AI practice · unverified</Text>
+          <Text style={styles.draftInfo}>{localQuiz.question}</Text>
+          {localQuiz.choices.map((choice,index)=><Pressable key={index} accessibilityRole="radio" accessibilityLabel={'Option '+(index+1)+': '+choice}
+            aria-checked={quizChoice===index} accessibilityState={{checked:quizChoice===index,disabled:quizChecked}} disabled={quizChecked} style={quizChoice===index?styles.primary:styles.link} onPress={()=>setQuizChoice(index)}>
+            <Text style={quizChoice===index?styles.primaryText:styles.linkText}>{quizChoice===index?'✓ ':''}{choice}</Text></Pressable>)}
+          {!quizChecked?<Pressable accessibilityRole="button" disabled={quizChoice===null} accessibilityState={{disabled:quizChoice===null}} style={[styles.primary,quizChoice===null&&{opacity:.5}]} onPress={()=>setQuizChecked(true)}><Text style={styles.primaryText}>Check local AI answer</Text></Pressable>:
+            <View><Text accessibilityLiveRegion="polite" style={styles.draftInfo}>{quizChoice===localQuiz.correctChoice?'Matched the model’s answer.':'The model expected a different answer.'}</Text>
+              <Text style={styles.draftInfo}>Model answer: {localQuiz.choices[localQuiz.correctChoice]}</Text><Text style={styles.draftInfo}>{localQuiz.explanation}</Text><Text style={styles.draftInfo}>Check against your course notes. Not saved to your study history.</Text></View>}
+          <Pressable accessibilityRole="button" onPress={()=>{setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);}} style={styles.link}><Text style={styles.linkText}>Close practice question</Text></Pressable>
         </View>}
         {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
           <Pressable key={move.task.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>

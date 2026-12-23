@@ -36,7 +36,7 @@ fs.mkdirSync(out,{recursive:true});
  assert.equal((await savedCard()).studyPlan.sessions.filter(s=>s.complete).length,0);
  await b('Cancel focus review').tap();await b('Log focus session').tap();await review.waitFor();
  await review.getByRole('radio',{name:'Record study for Testing: Regression',exact:true}).tap();
- await page.screenshot({path:out+'/focus-log-review-'+w+'.png'});
+ await b('Confirm focus log').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/focus-log-review-'+w+'.png'});
  await b('Confirm focus log').tap();await t('Focus session: 15 min.').waitFor();
  let saved=await savedCard();assert.equal(saved.focusSession,undefined);assert.equal(saved.studyPlan.sessions.length,2);
  assert.equal(saved.studyPlan.sessions.filter(s=>s.complete).length,1);

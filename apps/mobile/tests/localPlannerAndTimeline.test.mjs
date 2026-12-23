@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'vitest';
 import {agendaTimeline} from '../../../packages/core/src/planner/agendaTimeline.ts';
-import {localAIConfig,parseLocalAIOutput,askLocalPlannerAI,decodeLocalAISetting,encodeLocalAISetting,probeLocalAI} from '../src/lib/localPlannerAI.ts';
+import {localAIConfig,parseLocalAIOutput,askLocalPlannerAI,askLocalStudyAI,parseLocalStudyOutput,localStudyRequest,decodeLocalAISetting,encodeLocalAISetting,probeLocalAI} from '../src/lib/localPlannerAI.ts';
 const day='2026-12-22', tz='Asia/Karachi';
 const task={id:'1',task_id:'t',title:'Class',kind:'routine',effort:1,important:false,
   schedule_time:'13:00',scheduled_at:day+'T08:00:00Z',duration_min:60,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0};
@@ -79,4 +79,28 @@ test('explicit local configuration, off and metadata probe never send user messa
  assert.equal((await askLocalPlannerAI(c,'Today remind me to take medication',signal,async()=>{sent++;throw Error('unexpected')})).kind,'clarify');
  assert.equal(sent,0);
  assert.equal((await askLocalPlannerAI(c,message,signal,async()=>({ok:true,text:async()=> 'x'.repeat(64001)}))).kind,'unavailable');
+});
+
+test('explicit educational local AI only accepts the reviewed current message and bounded structured output',async()=>{
+ const explain='Explain with local AI: recursion',quiz='Quiz me with local AI: databases';
+ assert.deepEqual(localStudyRequest(explain),{kind:'explain',topic:'recursion'});
+ assert.equal(localStudyRequest('What are databases?'),null);
+ const valid={kind:'quiz',question:'What does a primary key identify?',choices:['A row','A column'],correctChoice:0,explanation:'It uniquely identifies a row.'};
+ assert.deepEqual(parseLocalStudyOutput(JSON.stringify(valid),'quiz'),valid);
+ assert.equal(parseLocalStudyOutput(JSON.stringify({...valid,choices:['same',' SAME ']}),'quiz').kind,'clarify');
+ assert.equal(parseLocalStudyOutput(JSON.stringify({...valid,correctChoice:4}),'quiz').kind,'clarify');
+ assert.equal(parseLocalStudyOutput(JSON.stringify({...valid,task:'invented'}),'quiz').kind,'clarify');
+ assert.equal(parseLocalStudyOutput(JSON.stringify(valid),'explain').kind,'clarify');
+ let calls=0;
+ const result=await askLocalStudyAI(config,quiz,new AbortController().signal,async(url,opts)=>{
+  calls++;assert.equal(url,'http://127.0.0.1:11434/api/chat');assert.equal(opts.redirect,'error');const body=JSON.parse(opts.body);
+  assert.equal(body.messages.length,2);assert.deepEqual(body.messages[1],{role:'user',content:quiz});assert.equal(body.stream,false);
+  return {ok:true,text:async()=>JSON.stringify({message:{content:JSON.stringify(valid)}})};
+ });
+ assert.deepEqual(result,valid);assert.equal(calls,1);
+ const aborted=new AbortController();aborted.abort();
+ assert.equal((await askLocalStudyAI(config,quiz,aborted.signal,async()=>{throw Error('Unexpected request');})).kind,'unavailable');
+ assert.equal((await askLocalStudyAI({origin:'https://public.example',model:'qwen'},quiz,new AbortController().signal,async()=>{throw Error('Unexpected request');})).kind,'unavailable');
+ assert.equal((await askLocalStudyAI(config,'Show my private notes',new AbortController().signal,async()=>{throw Error('Unexpected request');})).kind,'clarify');
+ assert.equal((await askLocalStudyAI(config,explain,new AbortController().signal,async()=>({ok:true,redirected:true}))).kind,'unavailable');
 });
