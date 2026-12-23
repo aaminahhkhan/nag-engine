@@ -9,6 +9,7 @@ import RoomAtmosphereOverlay, {RoomDusk,roomDuskColor,roomDuskOpacity} from './R
 import {TravelingKettle} from './RoomTea';
 import WalkingRoomSprite from './WalkingRoomSprite';
 import {cupboardOrigin,foregroundArtCrop,roomCrossingRoute} from './roomCrossing';
+import {observeRoomForeground,readRoomForeground} from './roomForeground';
 
 const panorama = require('../../assets/room-props/x-room-crossing-panorama.webp');
 const foreground = require('../../assets/room-props/x-room-crossing-furniture.webp');
@@ -19,15 +20,17 @@ const spriteAspect = spriteSize && typeof spriteSize.width === 'number' && typeo
 
 type Scene = 'rising' | 'out' | 'beside' | 'leaving' | 'empty' | 'panning';
 const chairAspect=73/116;
+// Match the existing quiet chair-side idle interval.
+const cupboardIdleMs=38_000;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, requestReturn, onArrive, duel, onPresence, onArtFailure }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; wateredToday:boolean; livingReady:boolean;
   chairSideProps:ReactNode;
-  speech?:string|null; activitiesOpen:boolean; requestReturn?:boolean; onArrive?:()=>void;
+  speech?:string|null; activitiesOpen:boolean; interactionPaused:boolean; interactionRevision:number; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;onArtFailure:()=>void;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
@@ -64,6 +67,27 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     const timer=setTimeout(()=>setInspected(null),3200);
     return ()=>clearTimeout(timer);
   },[inspected]);
+  // X can leave independently, but never abandons the player during a game,
+  // a furniture/letter panel, or a visible inspection. A backgrounded visit
+  // has no accumulated idle time. Use the same movement as the explicit
+  // 'Let X go back' action, without moving the camera or shutting the doors.
+  useLayoutEffect(()=>{
+    if(scene!=='beside'||!sceneReady||!livingReady||interactionPaused||activitiesOpen||
+      cupboardToolsOpen||inspected||speech||duel||requestReturn)return;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const clear=()=>{if(timer!==undefined)clearTimeout(timer);timer=undefined;};
+    const sync=(foreground:boolean)=>{
+      clear();
+      if(!foreground)return;
+      timer=setTimeout(()=>{
+        if(!readRoomForeground())return;
+        exit.current=false;
+        setScene('leaving');
+      },cupboardIdleMs);
+    };
+    const stop=observeRoomForeground(sync);
+    return ()=>{clear();stop();};
+  },[scene,sceneReady,livingReady,interactionPaused,activitiesOpen,cupboardToolsOpen,inspected,speech,duel,requestReturn,interactionRevision]);
   const progress=useMemo(()=>new Animated.Value(0),[scene]);
   const backRef=useRef(onBack);
   backRef.current=onBack;
@@ -72,6 +96,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
   useEffect(()=>{if(scene==='beside'&&livingReady)arriveRef.current?.();},[scene,livingReady]);
   useEffect(()=>{onPresence(scene==='beside');},[onPresence,scene]);
   const second=scene==='beside'||scene==='leaving'||scene==='empty';
+  const independentDeparture=scene==='leaving'&&!exit.current;
   const traveling=scene==='out'||scene==='leaving';
   const moving=traveling && !reduceMotion;
   const direction=scene==='leaving'||scene==='panning'?-1:1;
@@ -205,7 +230,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     </Animated.View>}
     {!duel&&<View style={styles.header}>
       {toggle('‹ Chair',back,scene!=='beside'&&scene!=='empty','‹ Chair','room-crossing-back')}
-      {second&&open&&!active&&toggle('Shut doors',()=>{setInspected(null);onTouchProp('wardrobe');},false,'Close cupboard doors')}
+      {second&&open&&(!active||independentDeparture)&&toggle('Shut doors',()=>{setInspected(null);onTouchProp('wardrobe');},false,'Close cupboard doors')}
       {toggle(cupboardToolsOpen?'✕':'⋯',()=>setCupboardToolsOpen(v=>!v),active,'More room actions')}
     </View>}
     {second&&cupboardToolsOpen&&<View style={styles.cupboardMenu}>
@@ -216,7 +241,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
         setCupboardToolsOpen(false);exit.current=false;setScene('leaving');
       })}
     </View>}
-    {second&&scene!=='leaving'&&<>
+    {second&&(scene!=='leaving'||independentDeparture)&&<>
       {!duel&&!open&&living.cupboardUnlocked&&<Pressable accessibilityRole="button" accessibilityLabel="Open X's cupboard doors"
         accessibilityHint="Inspect the clothes inside the wardrobe" style={styles.wardrobeTouch}
         onPress={()=>{setCupboardToolsOpen(false);onTouchProp('wardrobe');}}/>}

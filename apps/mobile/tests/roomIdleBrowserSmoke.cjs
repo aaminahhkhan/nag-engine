@@ -67,10 +67,83 @@ async function check(browser, width, height) {
   }
 }
 
+async function checkCupboard(browser,width,height,reducedMotion='reduce') {
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion});
+  page.setDefaultTimeout(8000);
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const x=page.getByTestId('room-crossing-x');
+  const coat=button('Old olive coat, free starter outfit');
+  const visible=state=>page.evaluate(value=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },state);
+  try {
+    await page.clock.install();
+    await page.goto(url);
+    await button('Cupboard ›').tap();
+    await button("Open X's cupboard doors").tap();
+    await coat.waitFor();
+    await coat.tap();
+    await page.clock.fastForward(5_000);
+    await x.waitFor();
+    await visible('hidden');
+    await page.clock.fastForward(80_000);
+    await visible('visible');
+    assert.equal(await x.count(),1,'X must stay while the app is hidden');
+    await page.clock.fastForward(20_000);
+    assert.equal(await x.count(),1,'Returning starts a fresh idle interval');
+    await button('More room actions').tap();
+    await button('Play with X').tap();
+    await button('Challenge X by the cupboard').tap();
+    await page.getByRole('dialog',{name:'Rock, paper, scissors'}).waitFor();
+    await page.clock.fastForward(80_000);
+    assert.equal(await x.count(),1,'X must stay for an active game');
+    await button('Close hand duel').tap();
+    await button('More room actions').tap();
+    await button('Furniture').tap();
+    await button('Back to room').waitFor();
+    await page.clock.fastForward(80_000);
+    assert.equal(await x.count(),1,'An open room interaction must prevent an idle departure');
+    await button('Back to room').tap();
+    await page.clock.fastForward(20_000);
+    assert.equal(await x.count(),1,'Closing the interaction restarts the idle interval');
+    const world=page.getByTestId('room-crossing-world');
+    const camera=(await world.boundingBox()).x;
+    await page.clock.fastForward(21_000);
+    if(reducedMotion==='no-preference'){
+      await page.clock.runFor(250);
+      await x.waitFor();
+      const first=await x.boundingBox();
+      await page.clock.runFor(350);
+      const next=await x.boundingBox();
+      assert.ok(first.x-next.x>1,'X should actually walk away from the cupboard');
+      assert.ok(Math.abs((await world.boundingBox()).x-camera)<1,'The camera must stay in the cupboard while X leaves');
+      await coat.waitFor();
+      await page.clock.runFor(1800);
+    }
+    await x.waitFor({state:'detached'});
+    await coat.waitFor();
+    await button('Inspect folded scarf').tap();
+    await page.getByText(/Folded scarf. Patched near the end/).waitFor();
+    assert.equal(await x.count(),0,'Inspecting the cupboard must not spawn a second X');
+    if(width===390 && process.env.LIFEQUEST_QA_SHOTS) {
+      await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/cupboard-x-away.png'});
+    }
+    await button('‹ Chair').tap();
+    await page.getByTestId('x-rug').waitFor();
+    assert.equal(await page.getByTestId('x-chair').count(),0,'X should be on the other side after he walks back');
+    console.log(width+' px ('+reducedMotion+'): X waits through overlays/background, returns on a quiet visit, and the cupboard stays usable');
+  } finally {await page.close();}
+}
+
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
-    for (const [width,height] of [[360,780],[390,844],[430,900]]) await check(browser,width,height);
+    for (const [width,height] of [[360,780],[390,844],[430,900]]) {
+      await check(browser,width,height);
+      await checkCupboard(browser,width,height);
+    }
+    await checkCupboard(browser,390,844,'no-preference');
   } finally {
     await browser.close();
   }

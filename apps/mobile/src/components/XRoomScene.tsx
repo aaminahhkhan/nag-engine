@@ -471,6 +471,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
       onTouchProp={touchFurniture} speech={shown?.text} activitiesOpen={activitiesOpen}
+      interactionPaused={lettersOpen||livingOpen} interactionRevision={interaction}
       chairSideProps={<>{chairSideProps}{looseDeskPaper}</>}
       onArtFailure={()=>{setReturnFromGame(false);setResumeActivity(null);setCrossFrom(null);setAside('The other side didn’t load. Try again.');}}
       living={roomLiving.state} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
