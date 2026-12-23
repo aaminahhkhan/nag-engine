@@ -1,15 +1,21 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   computeAllNotificationSchedules,
+  computeMedicationNotificationSchedules,
+  diffMedicationNotificationSchedules,
   diffStudyReminders,
   diffNotificationSchedules,
+  type MedicationNotificationItem,
+  type MedicationStore,
   ScheduledNotificationItem,
   TaskContext,
   UserState
 } from '@foundation/core';
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 const CHANNEL_ID = 'task-reminders';
+const MEDICATION_CHANNEL_ID = 'medication-reminders';
 
 let isForeground = true;
 
@@ -31,7 +37,8 @@ export async function initNotifications() {
 
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
-      const visible = !isForeground || notification.request.content.data?.kind === 'study-reminder';
+      const kind=notification.request.content.data?.kind;
+      const visible = !isForeground || kind === 'study-reminder' || kind === 'medication-reminder' || kind === 'medication-snooze';
       return {shouldShowAlert: visible, shouldPlaySound: visible, shouldSetBadge: false,
         shouldShowBanner: visible, shouldShowList: visible};
     },
@@ -43,6 +50,14 @@ export async function initNotifications() {
       importance: Notifications.AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
       lightColor: '#FF231F7C',
+      enableVibrate: true,
+      sound: 'default',
+    });
+    await Notifications.setNotificationChannelAsync(MEDICATION_CHANNEL_ID, {
+      name: 'Medication reminders',
+      importance: Notifications.AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#D69A61',
       enableVibrate: true,
       sound: 'default',
     });
@@ -117,10 +132,11 @@ export function syncStudyReminders(
   return run;
 }
 
-function scheduleLocalDateNotification(id: string, date: Date, content: Notifications.NotificationContentInput) {
+function scheduleLocalDateNotification(id: string, date: Date, content: Notifications.NotificationContentInput,
+  channelId=CHANNEL_ID) {
   return Notifications.scheduleNotificationAsync({
     identifier: id, content, trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId: CHANNEL_ID,
+      type: Notifications.SchedulableTriggerInputTypes.DATE, date, channelId,
     },
   });
 }
@@ -202,4 +218,190 @@ function reconcileTaskReminders(items: ScheduledNotificationItem[], isCurrent: (
     }
     return enabled ? 'ok' : 'permission';
   });
+}
+
+
+const isMedicationSchedule=(request:{identifier:string;content:{data?:Record<string,unknown>}})=>
+  request.identifier.startsWith('lq-med:')&&request.content.data?.kind==='medication-reminder';
+let medicationSync:Promise<void>=Promise.resolve();
+
+function queueMedicationSync<T>(work:()=>Promise<T>){
+  const result=medicationSync.then(work);
+  medicationSync=result.then(()=>{},()=>{});
+  return result;
+}
+
+export function syncMedicationReminders(store:MedicationStore,timeZone:string,now:Date=new Date(),
+  isCurrent:()=>boolean=()=>true):Promise<'ok'|'permission'|'error'>{
+  if(Platform.OS==='web')return Promise.resolve('ok');
+  return queueMedicationSync(async()=>{
+    if(!isCurrent())return 'ok' as const;
+    const desired=computeMedicationNotificationSchedules(store,timeZone,now);
+    const scheduled=await Notifications.getAllScheduledNotificationsAsync();
+    if(desired.length)await notificationStartup;
+    const permitted=!desired.length||hasNotificationPermission(await Notifications.getPermissionsAsync());
+    if(!isCurrent())return 'ok' as const;
+    const current=scheduled.filter(isMedicationSchedule).map(request=>({
+      id:request.identifier,
+      triggerMs:typeof request.content.data?.lifeQuestAtMs==='number'?request.content.data.lifeQuestAtMs:null,
+    }));
+    const diff=diffMedicationNotificationSchedules(current,permitted?desired:[]);
+    for(const id of diff.toCancel){
+      if(!isCurrent())return 'ok' as const;
+      await Notifications.cancelScheduledNotificationAsync(id);
+    }
+    for(const item of diff.toSchedule){
+      if(!isCurrent())return 'ok' as const;
+      await scheduleMedicationSlot(item);
+      if(!isCurrent()){
+        await Notifications.cancelScheduledNotificationAsync(item.id);
+        return 'ok' as const;
+      }
+    }
+    return permitted?'ok' as const:'permission' as const;
+  }).catch(()=>'error' as const);
+}
+
+function scheduleMedicationSlot(item:MedicationNotificationItem){
+  return scheduleLocalDateNotification(item.id,item.triggerTime,{
+    title:'LifeQuest medication reminder',
+    body:'Check your saved medication instructions.',
+    data:{kind:'medication-reminder',reminderId:item.reminderId,scheduledDate:item.scheduledDate,
+      scheduledTime:item.scheduledTime,lifeQuestAtMs:item.triggerTime.getTime()},
+  },MEDICATION_CHANNEL_ID);
+}
+
+export function clearMedicationReminders(){
+  if(Platform.OS==='web')return Promise.resolve();
+  return queueMedicationSync(async()=>{
+    const scheduled=await Notifications.getAllScheduledNotificationsAsync();
+    for(const request of scheduled){
+      if(isMedicationSchedule(request)||request.content.data?.kind==='medication-snooze')
+        await Notifications.cancelScheduledNotificationAsync(request.identifier);
+    }
+  });
+}
+
+export type MedicationNotificationTarget={reminderId:string;scheduledDate:string;scheduledTime:string};
+
+const isNotificationDate=(value:string)=>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+  const [year,month,day]=value.split('-').map(Number),date=new Date(Date.UTC(year,month-1,day));
+  return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day;
+};
+
+export function medicationNotificationTarget(data:unknown):MedicationNotificationTarget|null{
+  if(!data||typeof data!=='object')return null;
+  const value=data as Record<string,unknown>;
+  if(value.kind!=='medication-reminder'&&value.kind!=='medication-snooze')return null;
+  if(typeof value.reminderId!=='string'||!value.reminderId||
+    typeof value.scheduledDate!=='string'||!isNotificationDate(value.scheduledDate)||
+    typeof value.scheduledTime!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(value.scheduledTime))return null;
+  return {reminderId:value.reminderId,scheduledDate:value.scheduledDate,scheduledTime:value.scheduledTime};
+}
+
+export const MEDICATION_NOTIFICATION_OPEN_KEY='@lifequest/medication-notification-open/v1';
+
+export function medicationNotificationResponseData(data:unknown):
+  {target:MedicationNotificationTarget;key:string}|null{
+  if(!data||typeof data!=='object')return null;
+  const response=data as Record<string,unknown>;
+  if(typeof response.actionIdentifier!=='string'||!response.notification||
+    typeof response.notification!=='object')return null;
+  const notification=response.notification as Record<string,unknown>;
+  if(!notification.request||typeof notification.request!=='object')return null;
+  const request=notification.request as Record<string,unknown>;
+  if(!request.content||typeof request.content!=='object')return null;
+  const content=request.content as Record<string,unknown>;
+  let routeData=content.data;
+  // Expo's foreground mapper exposes `data`; Android background tasks receive
+  // the same local notification payload as the native `dataString` bundle field.
+  if((!routeData||typeof routeData!=='object')&&typeof content.dataString==='string'){
+    try{routeData=JSON.parse(content.dataString);}catch{return null;}
+  }
+  const target=medicationNotificationTarget(routeData);
+  if(!target||typeof request.identifier!=='string')return null;
+  const date=typeof notification.date==='number'||typeof notification.date==='string'?notification.date:'unknown';
+  return {target,key:`${request.identifier}:${date}:${response.actionIdentifier}`};
+}
+
+async function consumeBackgroundMedicationOpen(){
+  const raw=await AsyncStorage.getItem(MEDICATION_NOTIFICATION_OPEN_KEY);
+  if(!raw)return null;
+  await AsyncStorage.removeItem(MEDICATION_NOTIFICATION_OPEN_KEY);
+  try{
+    const value=JSON.parse(raw) as Record<string,unknown>;
+    if(typeof value.key!=='string'||typeof value.openedAt!=='number'||
+      value.openedAt>Date.now()+60_000||Date.now()-value.openedAt>10*60_000)return null;
+    const target=value.target&&typeof value.target==='object'
+      ?medicationNotificationTarget({...value.target as Record<string,unknown>,kind:'medication-reminder'}):null;
+    return target?{target,key:value.key}:null;
+  }catch{return null;}
+}
+
+const handledMedicationResponses=new Set<string>();
+export function listenForMedicationNotificationOpens(onOpen:(target:MedicationNotificationTarget)=>void){
+  if(Platform.OS==='web')return ()=>{};
+  let active=true;
+  const retryTimers=new Set<ReturnType<typeof setTimeout>>();
+  const emit=(target:MedicationNotificationTarget,key:string)=>{
+    if(!active||handledMedicationResponses.has(key))return;
+    handledMedicationResponses.add(key);onOpen(target);
+  };
+  const deliver=(response:Notifications.NotificationResponse|null|undefined)=>{
+    if(!active||!response)return;
+    const parsed=medicationNotificationResponseData(response);
+    if(!parsed)return;
+    emit(parsed.target,parsed.key);
+    void Notifications.clearLastNotificationResponseAsync().catch(()=>{});
+  };
+  const readLast=()=>{void Notifications.getLastNotificationResponseAsync().then(deliver).catch(()=>{});};
+  const readBackground=()=>{void consumeBackgroundMedicationOpen().then(parsed=>{
+    if(parsed)emit(parsed.target,parsed.key);
+  }).catch(()=>{});};
+  const retryRead=(delay:number)=>{
+    const timer=setTimeout(()=>{retryTimers.delete(timer);readLast();readBackground();},delay);
+    retryTimers.add(timer);
+  };
+  const subscription=Notifications.addNotificationResponseReceivedListener(deliver);
+  // On Android the supported background action task preserves a tap even when
+  // the release activity resumes before Expo's foreground response is ready.
+  const appState=AppState.addEventListener('change',state=>{
+    if(state==='active'){
+      readLast();readBackground();
+      retryRead(250);retryRead(1000);retryRead(3000);retryRead(5000);retryRead(10000);
+    }
+  });
+  readLast();readBackground();
+  return()=>{
+    active=false;
+    for(const timer of retryTimers)clearTimeout(timer);
+    retryTimers.clear();subscription.remove();appState.remove();
+  };
+}
+
+const medicationSnoozeId=(reminderId:string)=>'lq-med-snooze:'+encodeURIComponent(reminderId);
+export function cancelMedicationSnooze(reminderId:string){
+  if(Platform.OS==='web')return Promise.resolve();
+  return queueMedicationSync(()=>Notifications.cancelScheduledNotificationAsync(medicationSnoozeId(reminderId)));
+}
+
+export function scheduleMedicationSnooze(reminderId:string,now:Date=new Date(),minutes=10,
+  target?:{scheduledDate:string;scheduledTime:string}):
+  Promise<'ok'|'permission'|'error'>{
+  if(Platform.OS==='web')return Promise.resolve('ok');
+  return queueMedicationSync(async()=>{
+    await notificationStartup;
+    if(!hasNotificationPermission(await Notifications.getPermissionsAsync()))return 'permission' as const;
+    const id=medicationSnoozeId(reminderId);
+    await Notifications.cancelScheduledNotificationAsync(id);
+    const date=new Date(now.getTime()+minutes*60_000);
+    await scheduleLocalDateNotification(id,date,{
+      title:'LifeQuest medication reminder',
+      body:'Check your saved medication instructions.',
+      data:{kind:'medication-snooze',reminderId,scheduledDate:target?.scheduledDate,
+        scheduledTime:target?.scheduledTime,lifeQuestAtMs:date.getTime()},
+    },MEDICATION_CHANNEL_ID);
+    return 'ok' as const;
+  }).catch(()=>'error' as const);
 }

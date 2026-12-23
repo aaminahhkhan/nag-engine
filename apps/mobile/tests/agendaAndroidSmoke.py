@@ -75,6 +75,21 @@ def tap(label, *, exact=True, checkable=False):
     touch(find(label, exact=exact, checkable=checkable))
 
 
+def tap_clickable_ancestor(label):
+    tree = ui_tree()
+    node = matching_node(tree, label, exact=False, checkable=False)
+    if node is None:
+        raise AssertionError(f"Android notification shade did not show {label!r}")
+    parents = {child: parent for parent in tree.iter() for child in parent}
+    current = node
+    while current is not None:
+        if current.get("clickable") == "true" and visible_bounds(current):
+            touch(current)
+            return
+        current = parents.get(current)
+    raise AssertionError(f"Android notification {label!r} had no clickable row")
+
+
 def undo_completed_task(label):
     # Completing a task intentionally re-sorts it below pending work. On a
     # short screen its row is no longer in the accessibility tree until scrolled.
@@ -119,7 +134,7 @@ def extract_active_records(dump):
 
 
 def wait_for_sleep_reminders(timeout=150, interval=0.5):
-    expected = ("QA moved reminder", "Time for your study session.")
+    expected = ("QA moved reminder", "Time for your study session.", "LifeQuest medication reminder")
     seen = {}
     wakefulness = None
     deadline = time.monotonic() + timeout
@@ -154,6 +169,7 @@ def reminder_smoke():
     find("Agenda")
     tap("Home", exact=False)
     find("Android reminder QA")
+    find("Background task: registered", exact=False)
     tap("Schedule original reminder")
     find("Notifications blocked · 0 queued")
     capture("notifications-denied")
@@ -165,7 +181,7 @@ def reminder_smoke():
     tap("Schedule original reminder")
     find("Original scheduled · 1 queued")
     tap("Move reminder and add study control")
-    find("Replacement scheduled · 2 queued")
+    find("Replacement scheduled · 3 queued")
     capture("notifications-replacement")
 
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -175,9 +191,15 @@ def reminder_smoke():
         # Require independent OS evidence for both, not coexistence in the tray.
         wait_for_sleep_reminders()
         print("PASS: Android API 36 blocked permission, restored it, replaced a task reminder, "
-              "and posted task and study reminders with the screen asleep")
+              "and posted task, study and medication reminders with the screen asleep")
     finally:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    tap_clickable_ancestor("LifeQuest medication reminder")
+    find("Opened medication reminder", exact=False)
+    capture("medication-notification-opened")
+    print("PASS: tapping the real medication tray notification opened its exact saved date/time target")
 
 
 def smoke():
@@ -199,7 +221,23 @@ def smoke():
     tap("Move upcoming Review tomorrow’s lesson")
     find("Move task")
     adb("shell", "input", "keyevent", "4")
-    tap("Study", exact=False)
+    tap("Timeline")
+    find("Open Tuition class", exact=False)
+    find("Open Arrays", exact=False)
+    tap("Complete task: Tuition class", checkable=True)
+    find("Undo task: Tuition class", checkable=True)
+    tap("Undo task: Tuition class", checkable=True)
+    find("Complete task: Tuition class", checkable=True)
+    tap("Complete study: Arrays", checkable=True)
+    find("Undo study: Arrays", checkable=True)
+    tap("Undo study: Arrays", checkable=True)
+    find("Complete study: Arrays", checkable=True)
+    capture("timeline")
+    tap("Open Tuition class", exact=False)
+    find("Edit task")
+    adb("shell", "input", "keyevent", "4")
+    find("Open Arrays", exact=False)
+    tap("Open Arrays", exact=False)
     find("Study sessions")
     capture("study")
     tap("Add task")
@@ -207,13 +245,101 @@ def smoke():
     capture("add-task")
 
 
+def wait_either(labels, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            tree = ui_tree()
+        except (subprocess.CalledProcessError, ET.ParseError):
+            continue
+        for label in labels:
+            if matching_node(tree, label, exact=True, checkable=False) is not None:
+                return label
+    raise AssertionError(f"Android room did not reach one of {labels!r}")
+
+
+def tap_room_panel(label):
+    for _ in range(5):
+        tree = ui_tree()
+        node = matching_node(tree, label, exact=True, checkable=False)
+        if node is not None:
+            touch(node)
+            return
+        if not swipe_agenda_list(tree, down=True):
+            break
+    raise AssertionError(f"Room panel did not expose {label!r}")
+
+
+def hide_seek_round(labels, screenshot):
+    tap("More room actions")
+    tap("Play with X")
+    tap("Hide and seek with X")
+    find("Hide and seek")
+    tap("Hide, X")
+    for i, label in enumerate(labels):
+        tap(label)
+        result = wait_either(["Play again", f"{i+1} / 3 places checked"])
+        if result == "Play again":
+            find("1 round found")
+            capture(screenshot)
+            break
+    else:
+        raise AssertionError("Every hiding place was checked without revealing X")
+    tap("End game")
+
+
+def room_smoke():
+    # The only route into this fixture is the hard-coded .invalid Android QA
+    # build. No personal account or real reward ledger is accessed.
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
+        tap("Home", exact=False)
+    tap("Open X Room QA")
+    find("X’s room")
+    tap("Pick up the folded note")
+    tap("Return unread")
+    tap("Drawer")
+    find("The drawer")
+    tap("Inspect X’s photo packet")
+    find("3 of 3 photos earned")
+    tap("Inspect photo: Caught napping")
+    # This label appears only after both native image load callbacks succeed.
+    find("Photo of X: Caught napping")
+    find("Return photo to album")
+    capture("room-earned-photo")
+    tap("Return photo to album")
+    tap_room_panel("Back to drawer")
+    tap("Back to room")
+    hide_seek_round(["Look behind the desk", "Look behind the armchair",
+                     "Look behind the table plant"], "room-hide-seek-chair")
+    tap("Cupboard ›")
+    find("X is standing beside the cupboard.")
+    hide_seek_round(["Look behind the wardrobe", "Look behind the blanket stool",
+                     "Look behind the book stack"], "room-hide-seek-cupboard")
+    find("X is standing beside the cupboard.")
+    tap("‹ Chair")
+    find("X’s room")
+    tap("‹ Home")
+    find("Android reminder QA")
+    tap("Open X Room QA")
+    tap("Drawer")
+    tap("Inspect X’s photo packet")
+    tap("Inspect photo: Caught napping")
+    find("Photo of X: Caught napping")
+    find("X: “again? really?”")
+    capture("room-earned-photo-restored")
+    print("PASS: native isolated X Room loaded and restored earned photo, and physical hide-and-seek on both room sides")
+
+
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
         smoke()
-        print("PASS: native Android Agenda progress, undo, rest, tabs, move entry and Add task")
+        print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study completion/undo and routes, and Add task")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
         reminder_smoke()
+        room_smoke()
     except Exception:
         capture("failure")
         (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "500"))
@@ -223,3 +349,4 @@ if __name__ == "__main__":
         except subprocess.SubprocessError:
             pass
         raise
+

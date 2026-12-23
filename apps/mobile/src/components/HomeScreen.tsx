@@ -25,6 +25,8 @@ type HomeScreenProps = {
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
   prayerOccurrences: PrayerOccurrenceItem[];
+  prayerTimeZone:string;
+  selectedPrayerId?:string;
   prayerDayLocked: boolean;
   prayerEarlyAttempts: number;
   hasPrayerLocation: boolean;
@@ -45,6 +47,7 @@ type HomeScreenProps = {
   onOpenChat: () => void;
   onOpenCards: () => void;
   onOpenHelp: () => void;
+  onOpenMedication: () => void;
   onOpenGift: () => void;
   onOpenShop: () => void;
   onOpenRoom: () => void;
@@ -64,6 +67,7 @@ const RIGHT_MENU_ITEMS = [
   { id: 'daily_gift', label: 'Daily gift', icon: '✦', active: true },
   { id: 'shop', label: 'Shop', icon: '◇', active: true },
   { id: 'x_room', label: "X's room", icon: '▣', active: true },
+  { id: 'medications', label: 'Health log', icon: '+', active: true },
 ] as const;
 
 const BOTTOM_LINKS = [
@@ -92,6 +96,8 @@ export default function HomeScreen({
   userState,
   occurrences,
   prayerOccurrences,
+  prayerTimeZone,
+  selectedPrayerId,
   prayerDayLocked,
   prayerEarlyAttempts,
   hasPrayerLocation,
@@ -112,6 +118,7 @@ export default function HomeScreen({
   onOpenChat,
   onOpenCards,
   onOpenHelp,
+  onOpenMedication,
   onOpenGift,
   onOpenShop,
   onOpenRoom,
@@ -206,6 +213,8 @@ export default function HomeScreen({
               onOpenDev={SHOW_DEV_TOOLS ? onOpenDev : undefined}
               onTogglePrayer={onTogglePrayer}
               prayers={prayerOccurrences}
+              timeZone={prayerTimeZone}
+              selectedPrayerId={selectedPrayerId}
             />
           )}
           <View style={styles.taskCard}>
@@ -318,7 +327,8 @@ export default function HomeScreen({
                     ? onOpenPromises
                     : item.id === 'chat' ? onOpenChat
                       : item.id === 'daily_gift' ? onOpenGift
-                      : item.id === 'shop' ? onOpenShop : onOpenRoom
+                      : item.id === 'shop' ? onOpenShop
+                      : item.id === 'medications' ? onOpenMedication : onOpenRoom
               }
               style={({ pressed }) => [
                 styles.railItem,
@@ -753,3 +763,4 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.45 },
 });
+

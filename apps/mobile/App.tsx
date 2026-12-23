@@ -19,7 +19,8 @@ import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
-import { clearTaskReminders, prepareTaskNotificationAccess, setAppForeground, syncStudyReminders } from './src/lib/notifications';
+import { clearTaskReminders, listenForMedicationNotificationOpens, prepareTaskNotificationAccess, setAppForeground,
+  syncStudyReminders, type MedicationNotificationTarget } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
 import CardPreviewHarness from './src/components/CardPreviewHarness';
@@ -32,8 +33,10 @@ import ProjectCardsScreen from './src/components/ProjectCardsScreen';
 import RewardsScreen, { type RewardsPage } from './src/components/RewardsScreen';
 import MemoryScreen from './src/components/MemoryScreen';
 import { usePlannerMemory } from './src/lib/usePlannerMemory';
+import { useMedicationLog } from './src/lib/useMedicationLog';
 import XChatScreen from './src/components/XChatScreen';
 import HomeScreen from './src/components/HomeScreen';
+import MedicationScreen from './src/components/MedicationScreen';
 import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
 import TaskMoveForm from './src/components/TaskMoveForm';
@@ -50,7 +53,7 @@ import {blueHourHome as blue} from './src/theme/blueHourHome';
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'help' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'help' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -59,6 +62,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return 'dev';
   for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
   if (hash === '#/memory') return 'memory';
+  if (hash === '#/medications') return 'medications';
   if (hash === '#/help') return 'help';
   if (hash === '#/cards' || path === '/cards') return 'cards';
   if (hash === '#/chat' || path === '/chat') return 'chat';
@@ -92,6 +96,10 @@ function SignedInShell({
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editedTask, setEditedTask] = useState<HomeTaskItem | null>(null);
   const [returnToStudy, setReturnToStudy] = useState(false);
+  const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
+  const [returnToTimeline,setReturnToTimeline] = useState(false);
+  const [selectedPrayerId,setSelectedPrayerId] = useState<string|undefined>();
+  const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
@@ -102,11 +110,20 @@ function SignedInShell({
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id);
+  const medications = useMedicationLog(session.user.id, data.timezone);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
     setMoving({draft,reply});
   };
+
+  useEffect(()=>listenForMedicationNotificationOpens(target=>{
+    setMedicationTarget(target);setRoute('medications');
+  }),[]);
+
+  useEffect(()=>{if(route!=='medications')setMedicationTarget(undefined);},[route]);
+
+  useEffect(()=>{if(route!=='home')setSelectedPrayerId(undefined);},[route]);
 
   useEffect(() => {
     void logEvent('screen_viewed', { screen: route }, route);
@@ -116,7 +133,11 @@ function SignedInShell({
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onHashOrPop = () => {
-      setRoute(readInitialWebRoute());
+      const next=readInitialWebRoute();
+      if(next!==route){
+        setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);
+        setRoute(next);
+      }
     };
     window.addEventListener('hashchange', onHashOrPop);
     window.addEventListener('popstate', onHashOrPop);
@@ -124,7 +145,7 @@ function SignedInShell({
       window.removeEventListener('hashchange', onHashOrPop);
       window.removeEventListener('popstate', onHashOrPop);
     };
-  }, []);
+  }, [route]);
 
   if (route === 'dev' && !appLocked) {
     return (
@@ -177,7 +198,7 @@ function SignedInShell({
           onRecordPromiseResult={data.recordPromiseResult}
           onEndPromise={data.endPromise}
           onOpenPromises={() => setRoute('promises')}
-          onOpenAgenda={() => setRoute('agenda')}
+          onOpenAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
           onBackHome={() => {
             setRoute('home');
             void data.refreshData({ silent: true });
@@ -197,11 +218,11 @@ function SignedInShell({
       )}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
-        <XChatScreen tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
+        <XChatScreen active={route==='chat' && !appLocked} tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
-          onHome={() => setRoute('home')} onAgenda={() => setRoute('agenda')} onCreate={data.createTask}
-          onCards={() => setRoute('cards')} onSaveCatchUp={async (availability,moves,horizon) => {
+          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onCreate={data.createTask}
+          onCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             let applied = false;
             const ok = await projects.write(before => {
               const next = applyStudyCatchUp(before,data.todayDate,availability,moves,horizon);
@@ -222,6 +243,9 @@ function SignedInShell({
       {route === 'chat' ? null : route === 'memory' ? (
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
+      ) : route === 'medications' ? (
+        <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget}
+          onHome={()=>{setMedicationTarget(undefined);setRoute('home');}}/>
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
         <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
@@ -229,13 +253,13 @@ function SignedInShell({
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
       ) : route === 'help' ? (
-        <HelpScreen onHome={() => setRoute('home')} onOpen={setRoute} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
+        <HelpScreen onHome={() => setRoute('home')} onOpen={page=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute(page);}} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route === 'cards' ? (
-        <ProjectCardsScreen projects={projects} today={data.todayDate} onHome={() => {setReturnToStudy(false);setRoute('home');}} onAgenda={() => setRoute('agenda')} />
+        <ProjectCardsScreen projects={projects} today={data.todayDate} selectedCardId={timelineCardId} returnToTimeline={returnToTimeline} onHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}} onAgenda={() => {setTimelineCardId(undefined);setRoute('agenda');}} />
       ) : route === 'agenda' ? (
         <AgendaScreen
           blueHourReview
-          initialSection={returnToStudy ? 'Study' : 'Today'}
+          initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'}
           timeZone={data.timezone}
           restPreference={restPreference}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
@@ -243,9 +267,11 @@ function SignedInShell({
             task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,
           },reply)}
           upcomingOccurrences={data.upcomingOccurrences}
+          prayers={data.prayerOccurrences}
+          onOpenPrayer={id=>{setSelectedPrayerId(id);setRoute('home');}}
           todayDate={data.todayDate}
           projects={projects}
-          onOpenCards={() => {setReturnToStudy(true);setRoute('cards');}}
+          onOpenCards={cardId => {setReturnToStudy(!cardId);setReturnToTimeline(!!cardId);setTimelineCardId(cardId);setRoute('cards');}}
           userState={data.userState}
           occurrences={data.occurrences}
           now={data.now}
@@ -257,7 +283,7 @@ function SignedInShell({
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}
           onRefresh={() => void data.refreshData()}
-          onBackHome={() => {setReturnToStudy(false);setRoute('home');}}
+          onBackHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onDeleteTask={(taskId) => void data.deleteTask(taskId)}
           onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
@@ -290,6 +316,8 @@ function SignedInShell({
           userState={data.userState}
           occurrences={data.occurrences}
           prayerOccurrences={data.prayerOccurrences}
+          prayerTimeZone={data.timezone}
+          selectedPrayerId={selectedPrayerId}
           prayerDayLocked={data.prayerDayLocked}
           prayerEarlyAttempts={data.prayerEarlyAttempts}
           hasPrayerLocation={data.hasPrayerLocation}
@@ -306,10 +334,11 @@ function SignedInShell({
           onRefresh={() => void data.refreshData()}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
           onTogglePrayer={(item) => void data.togglePrayer(item)}
-          onOpenAgenda={() => setRoute('agenda')}
+          onOpenAgenda={() => {setReturnToTimeline(!!selectedPrayerId);setReturnToStudy(false);setSelectedPrayerId(undefined);setRoute('agenda');}}
           onOpenChat={() => setRoute('chat')}
-          onOpenCards={() => setRoute('cards')}
+          onOpenCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onOpenHelp={() => setRoute('help')}
+          onOpenMedication={() => setRoute('medications')}
           onOpenGift={() => setRoute('gift')}
           onOpenShop={() => setRoute('shop')}
           onOpenRoom={() => setRoute('room')}
@@ -690,6 +719,9 @@ function AppContent(){
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
   if (fixture === 'cards') return <CardPreviewHarness/>;
+  if (fixture === 'room-photos-earned') return <RoomPreviewHarness photoReview="earned"/>;
+  if (fixture === 'room-photos-locked') return <RoomPreviewHarness photoReview="locked"/>;
+  if (fixture === 'room-photos-other') return <RoomPreviewHarness photoReview="other"/>;
   return <RoomPreviewHarness/>;
 }
 
@@ -697,3 +729,4 @@ export default function App(){
   if (Platform.OS === 'web') return <AppContent/>;
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}><AppContent/></SafeAreaProvider>;
 }
+

@@ -8,7 +8,7 @@ fs.mkdirSync(out,{recursive:true});
  const browser=await chromium.launch({headless:true,channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL || undefined});
  try{
  for(const [w,h] of [[360,780],[390,844],[430,900]]){
-  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
+  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
   try{
    const page=await ctx.newPage();
    const errors=[];
@@ -16,6 +16,12 @@ fs.mkdirSync(out,{recursive:true});
    const today='2026-12-10', user={id:'00000000-0000-4000-8000-000000000001',aud:'authenticated',role:'authenticated',email:'agenda-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
    let done=false,giftClaimed=false; let giftWrites=0,giftAttempts=0; const changed=[];
    let failGift=w===360;
+   let prayerScenario=false,prayerDone=false;
+   const prayerWrites=[];
+   const testPrayers=[
+     ['fajr','00:00','01:30'],['dhuhr','07:30','10:30'],['asr','10:45','13:00'],
+     ['maghrib','13:15','14:30'],['isha','14:45','18:59'],
+   ];
    let profile={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',
      prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
    let rejectProfileWrite=true; const writes=[];
@@ -50,6 +56,11 @@ fs.mkdirSync(out,{recursive:true});
      }
      if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
      if(u.pathname.endsWith('/rest/v1/task_occurrences') && u.searchParams.get('occurrence_date')?.startsWith('eq.'))data=[{id:'fictional-occurrence',task_id:'fictional-task',occurrence_date:today,status:done?'done':'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}];
+     if(prayerScenario&&u.pathname.endsWith('/rest/v1/prayer_occurrences'))data=testPrayers.map(([prayer,start,end])=>({
+       id:'fictional-'+prayer,prayer,occurrence_date:today,window_start:today+'T'+start+':00Z',window_end:today+'T'+end+':00Z',
+       status:prayer==='asr'&&prayerDone?'done':'pending',marked_at:null,within_window:null,xp_awarded:0,coins_awarded:0,
+     }));
+     if(prayerScenario&&u.pathname.endsWith('/rest/v1/prayer_daily_locks'))data={locked:false,early_attempts:0,locked_until:null};
      if(u.pathname.endsWith('/rest/v1/tasks'))data=[{id:'fictional-task',title:'Read a chapter',kind:'one_off',effort:1,important:false,schedule_time:null,duration_min:15}];
      if(u.pathname.includes('/rpc/')){
        const action=u.pathname.split('/').at(-1);
@@ -66,11 +77,30 @@ fs.mkdirSync(out,{recursive:true});
          data={coins:giftClaimed?55:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:giftClaimed,
            room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome};
        }
+       if(action==='mark_prayer'||action==='unmark_prayer'){
+         const args=route.request().postDataJSON();
+         assert.equal(args.p_prayer,'asr');assert.equal(args.p_date,today);
+         prayerWrites.push(action);prayerDone=action==='mark_prayer';data={ok:true,within_window:true};
+       }
        if(action==='complete_occurrence'||action==='uncomplete_occurrence'){
         done=action==='complete_occurrence';changed.push(action);
        }
      }
      await route.fulfill({json:data,headers,status:200});
+   });
+   let aiCalls=0, failAI=false;
+   await ctx.route('http://127.0.0.1:11434/api/chat',async route=>{
+     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS','access-control-allow-private-network':'true'};
+     if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+     aiCalls++;
+     const body=route.request().postDataJSON();
+     assert.equal(body.model,'fixture-local-model');
+     assert.equal(body.messages.length,2,'Do not include saved memories or chat history');
+     assert.equal(body.messages[1].content,'Today please help me prepare the slides for 20 minutes');
+     if(failAI)return route.fulfill({status:503,json:{error:'offline'},headers});
+     return route.fulfill({status:200,headers,json:{message:{content:JSON.stringify({
+       kind:'draft',title:'Prepare the slides',durationMinutes:20,
+     })}}});
    });
    const screen=route=>page.goto(route==='home'?site:site+'#/'+route);
    const verify=async(title,key,header=true)=>{
@@ -121,6 +151,45 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('heading',{name:'Nothing coming up',exact:true}).waitFor();
    await page.getByRole('tab',{name:'Study',exact:true}).tap();
    await page.getByRole('heading',{name:'Study sessions',exact:true}).waitFor();
+   await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
+   const timeline=page.getByTestId('agenda-timeline');
+   const studyCheck=timeline.getByRole('checkbox',{name:'Complete study: Arrays',exact:true});
+   await studyCheck.waitFor();
+   // A realistic local write error must not change the visible record or
+   // silently strand the control. Simulate a single device-storage failure.
+   await page.evaluate(()=>{
+     const original=Storage.prototype.setItem;
+     Storage.prototype.setItem=function(key,value){
+       if(key.startsWith('@lifequest/project-cards/v1/')){
+         Storage.prototype.setItem=original;
+         throw new DOMException('QA write failure','QuotaExceededError');
+       }
+       return original.call(this,key,value);
+     };
+   });
+   await studyCheck.tap();
+   await timeline.getByText(/Could not save/).waitFor();
+   assert.equal(await studyCheck.getAttribute('aria-checked'),'false');
+   const reloadPlans=timeline.getByRole('button',{name:'Reload study plans',exact:true});
+   await reloadPlans.tap();
+   await timeline.getByText(/Could not save/).waitFor({state:'hidden'});
+   await studyCheck.tap();
+   const undoStudy=timeline.getByRole('checkbox',{name:'Undo study: Arrays',exact:true});
+   await undoStudy.waitFor();
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/00000000-0000-4000-8000-000000000001'))[0].studyPlan.sessions[0].complete),true);
+   await undoStudy.tap();await studyCheck.waitFor();
+   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/00000000-0000-4000-8000-000000000001'))[0].studyPlan.sessions[0].complete),false);
+   await timeline.getByRole('button',{name:/Open Arrays/}).tap();
+   await page.getByRole('button',{name:'All study sessions',exact:true}).waitFor();
+   await page.getByRole('checkbox',{name:'Studied: Arrays',exact:true}).waitFor();
+   await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
+   await timeline.getByRole('button',{name:/Open Practice exam/}).tap();
+   await page.waitForURL(/#\/cards$/);
+   await page.getByRole('heading',{name:'Practice exam',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Show all cards',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Back to Timeline',exact:true}).tap();
+   await page.waitForURL(/#\/agenda$/);
+   await timeline.waitFor();
    await page.getByRole('tab',{name:'Today',exact:true}).tap();
    await task.waitFor();
    await page.reload();
@@ -190,6 +259,34 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('button',{name:'Send message',exact:true}).tap();
    await page.getByRole('button',{name:'Rest',exact:true}).tap();
    await page.getByText(/rest/i).first().waitFor();
+   assert.equal(aiCalls,0,'Rule-based chat never invokes local AI');
+   const localAIAvailable=await page.getByText('Rules · Local AI optional',{exact:true}).count();
+   if(process.env.LIFEQUEST_EXPECT_LOCAL_AI==='1')assert.equal(localAIAvailable,1,'Configured AI option must be visible');
+   if(localAIAvailable){
+     const requestAI=async()=>{
+       await composerInput.fill('Today please help me prepare the slides for 20 minutes');
+       await page.getByRole('button',{name:'Send message',exact:true}).tap();
+       await page.getByRole('button',{name:'Ask local AI',exact:true}).waitFor();
+     };
+     await requestAI();
+     assert.equal(aiCalls,0,'Unrecognised message is not sent automatically');
+     await page.getByRole('button',{name:'Stay rule-based',exact:true}).tap();
+     assert.equal(aiCalls,0);
+     await requestAI();
+     await page.getByRole('button',{name:'Ask local AI',exact:true}).tap();
+     const draft=page.getByRole('textbox',{name:'Draft task title',exact:true});
+     await draft.waitFor();
+     assert.equal(await draft.inputValue(),'Prepare the slides');
+     await page.getByRole('button',{name:'Discard draft',exact:true}).tap();
+     assert.equal(aiCalls,1);
+     failAI=true;
+     await requestAI();
+     await page.getByRole('button',{name:'Ask local AI',exact:true}).tap();
+     await page.getByText(/The local AI could not respond/).waitFor();
+     assert.equal(aiCalls,2);
+     assert.equal(await draft.count(),0);
+     assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'AI and discard cannot alter tasks');
+   }
    await verify('Chat with X','chat');
    const send=page.getByRole('button',{name:'Send message',exact:true});
    await hasChrome(send,primary);
@@ -232,6 +329,43 @@ fs.mkdirSync(out,{recursive:true});
    await memoryAction('Home').tap();
    await page.getByText('This reply used a note that is no longer available to chat.',{exact:true}).waitFor();
    assert.equal(await sharedText.count(),0,'Forgetting must remove previously recalled text from chat');
+   await screen('medications');await verify('Medication & supplements','medications');
+   await page.getByText('Device alerts are available in the installed Android or iOS app.',{exact:true}).waitFor();
+   const medKey='@lifequest/medications/v1/'+user.id;
+   await page.getByRole('button',{name:'Add reminder',exact:true}).tap();
+   await page.getByRole('textbox',{name:'Medication name',exact:true}).fill('Iron syrup');
+   await page.getByRole('textbox',{name:'Dose as written',exact:true}).fill('5');
+   await page.getByRole('textbox',{name:'Dose unit',exact:true}).fill('mL');
+   await page.getByRole('textbox',{name:'Saved instructions',exact:true}).fill('Use the saved label instructions.');
+   await page.getByRole('textbox',{name:'Medication reminder time',exact:true}).fill('09:00, 21:00');
+   await page.getByRole('textbox',{name:'Medication instruction source',exact:true}).fill('Prescription label');
+   await page.getByRole('button',{name:'Save reminder',exact:true}).tap();
+   await page.getByRole('heading',{name:'Iron syrup',exact:true}).waitFor();
+   await page.getByText('09:00 · no entry',{exact:true}).waitFor();
+   await page.getByText('21:00 · no entry',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Not sure: Iron syrup at 09:00',exact:true}).tap();
+   await page.getByText('09:00 · Not sure',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Taken: Iron syrup at 09:00',exact:true}).tap();
+   await page.getByText('09:00 · Taken · corrected',{exact:true}).waitFor();
+   await page.getByText('Iron syrup · Taken · correction',{exact:true}).waitFor();
+   const savedMedication=await page.evaluate(key=>localStorage.getItem(key),medKey);
+   assert(savedMedication&&JSON.parse(savedMedication).records.length===2,'Not-sure and correction history persist');
+   assert.equal(JSON.parse(savedMedication).records[0].scheduledTime,'09:00','Each medication outcome keeps its exact scheduled time');
+   await page.getByText('21:00 · no entry',{exact:true}).waitFor();
+   const otherMedicationKey=medKey.replace(user.id,'another-account');
+   assert.equal(await page.evaluate(key=>localStorage.getItem(key),otherMedicationKey),null,'Medication storage is account-scoped');
+   await page.reload();
+   await page.getByRole('heading',{name:'Iron syrup',exact:true}).waitFor();
+   await page.getByText('09:00 · Taken · corrected',{exact:true}).waitFor();
+   await page.evaluate(key=>localStorage.setItem(key,'{broken'),medKey);
+   await page.reload();
+   await page.getByText('Could not open saved medication records. Nothing was overwritten.',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(key=>localStorage.getItem(key),medKey),'{broken','Unreadable private bytes are preserved');
+   await page.evaluate(([key,value])=>localStorage.setItem(key,value),[medKey,savedMedication]);
+   await page.getByRole('button',{name:'Retry records',exact:true}).tap();
+   await page.getByRole('heading',{name:'Iron syrup',exact:true}).waitFor();
+   await page.screenshot({path:out+'/'+w+'x'+h+'-medications.png'});
+   assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'Medication records must not mutate tasks or rewards');
    await screen('cards');await page.getByText('Practice exam',{exact:true}).waitFor();await verify('Project cards','cards');
    await hasChrome(page.getByRole('button',{name:'Open Agenda',exact:true}),tile);
    await screen('promises');await verify('Promises','promises');
@@ -300,9 +434,35 @@ fs.mkdirSync(out,{recursive:true});
    await screen('room');await verify('X’s room','room',false);
    await hasChrome(page.getByRole('button',{name:'Cupboard ›',exact:true}),tile);
    await hasChrome(page.getByRole('button',{name:'More room actions',exact:true}),tile);
+   // A deliberately different device timezone must not change the times
+   // saved for the account. Timeline navigation is read-only; the actual
+   // Home prayer control goes through the same existing mark/unmark RPCs.
+   if(w===430)assert.equal(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone),'UTC');
+   prayerScenario=true;
+   profile={...profile,prayer_location:{enabled:true,lat:0,lng:0,method:1,school:1}};
+   await screen('agenda');await page.reload();
+   await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
+   const prayerTimeline=page.getByTestId('agenda-timeline');
+   const asr=prayerTimeline.getByRole('button',{name:/Open Asr/});
+   await asr.getByText('15:45',{exact:true}).waitFor();
+   assert.equal(await prayerTimeline.getByRole('checkbox',{name:/Asr/}).count(),0);
+   await asr.tap();
+   await page.getByTestId('selected-prayer-window').waitFor();
+   assert.equal(await page.getByTestId('selected-prayer-window').textContent(),'Asr · 15:45–18:00');
+   const selected=page.getByTestId('selected-prayer-chip');
+   await selected.getByText('15:45',{exact:true}).waitFor();
+   assert.deepEqual(prayerWrites,[]);
+   await selected.tap();
+   await selected.getByText('✓',{exact:true}).waitFor();
+   await selected.tap();
+   await selected.getByText('Due',{exact:true}).waitFor();
+   assert.deepEqual(prayerWrites,['mark_prayer','unmark_prayer']);
+   await page.getByRole('button',{name:'Agenda',exact:true}).tap();
+   await prayerTimeline.getByRole('button',{name:/Open Asr/}).waitFor();
    assert.deepEqual(errors,[]);
    console.log(w+'x'+h+' signed-in Blue Hour routes, Agenda toggle/undo/reload, Settings, timed study protection, memory consent/forget, gift and reduced motion passed');
   } finally {await ctx.close();}
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

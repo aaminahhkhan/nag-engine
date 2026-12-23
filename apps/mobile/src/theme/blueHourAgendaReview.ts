@@ -28,7 +28,7 @@ export const agendaReview = StyleSheet.create({
   fixed: {color: '#45394c', fontSize: 13, fontWeight:'700'},
   suggested: {color: '#67471b', fontSize: 13, fontWeight:'700'},
   tabs: {flexDirection:'row',flexWrap:'wrap',gap:5,marginHorizontal:14,marginBottom:7},
-  tab: { ...buttonArt.tile, flex:1,minWidth:86,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:5,
+  tab: { ...buttonArt.tile, flex:1,minWidth:60,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:5,
   },
   selectedTab: { ...buttonArt.selected },
   tabText: { ...buttonArt.label, fontSize:14,textAlign:'center' },
@@ -56,3 +56,4 @@ export const agendaReview = StyleSheet.create({
   add: { ...buttonArt.primary, minHeight: 44, paddingHorizontal:15 },
   addText: { ...buttonArt.label, fontSize:14 },
 });
+

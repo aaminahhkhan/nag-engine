@@ -40,6 +40,8 @@ jobs:
         run: npm exec --workspace mobile -- vitest run tests/teaMemory.test.ts tests/rainWindowGeometry.test.ts tests/fallingStarsRound.test.ts
       - name: Task and study notification adapter tests
         run: npm run test:notifications --workspace mobile
+      - name: Test combined timeline and optional local AI adapter
+        run: node --experimental-strip-types --test apps/mobile/tests/localPlannerAndTimeline.test.mjs
       - name: Bundle Expo web without deployment
         env:
           EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
@@ -72,6 +74,9 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomVisualReviewBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomFurnitureCloseupBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomKeepsakeShelfBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomHideSeekBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomPhotoAlbumBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomKeyboardFocusBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomActivityTouchBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/roomIdleBrowserSmoke.cjs
@@ -86,13 +91,15 @@ jobs:
           EXPO_PUBLIC_SUPABASE_ANON_KEY: local-ci-test-only
           EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW: '1'
           EXPO_PUBLIC_LIFEQUEST_TEST_MODE: '0'
+          EXPO_PUBLIC_OLLAMA_URL: http://127.0.0.1:11434
+          EXPO_PUBLIC_OLLAMA_MODEL: fixture-local-model
           LIFEQUEST_BUILD_VARIANT: internal-preview
         run: |
           npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-signed-in-qa
           python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-qa >/tmp/lifequest-signed-in-server.log 2>&1 &
           server_pid=$!
           trap 'kill $server_pid' EXIT
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/blueHourScreensBrowserSmoke.cjs
+          LIFEQUEST_EXPECT_LOCAL_AI=1 LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/blueHourScreensBrowserSmoke.cjs
       - name: Upload room QA screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -103,3 +110,4 @@ jobs:
             /tmp/lifequest-blue-hour-shots/
           if-no-files-found: ignore
           retention-days: 7
+

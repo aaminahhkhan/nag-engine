@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react';
 import {activeStudyBlocks,checkAgendaSuggestion,updateStudySession,type AgendaSuggestion,type HomeTaskItem,type ProjectCard} from '@foundation/core';
 import AndroidReminderPreview from './AndroidReminderPreview';
+import RoomPreviewHarness from './RoomPreviewHarness';
 import AgendaScreen from './AgendaScreen';
 import TaskMoveForm from './TaskMoveForm';
 import PhoneFrame from './PhoneFrame';
@@ -25,8 +26,9 @@ const tasks=[
 ];
 const cards:ProjectCard[]=[{
   id:'fixture-exam',title:'NCST sample exam',kind:'exam',dueDate:'2027-01-29',nextStep:'',progress:[],
-  studyPlan:{targetMinutes:30,sessions:[{id:'fixture-study',day:today,minutes:30,topic:'Arrays',
-    complete:false,onAgenda:true,reminderTime:'16:46'}]},
+  studyPlan:{targetMinutes:55,sessions:[{id:'fixture-study',day:today,minutes:30,topic:'Arrays',
+    complete:false,onAgenda:true,reminderTime:'16:46'}, {id:'fixture-study-next',day:'2026-12-12',minutes:25,topic:'Recursion',complete:false,onAgenda:true}]},
+},{id:'fixture-project',title:'Term project',kind:'project',dueDate:'2027-02-01',nextStep:'',progress:[],
 }];
 const noop=()=>{};
 /** Exact Agenda screen, using fictional data only. Selected by the offline build guard in App. */
@@ -34,7 +36,9 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const projects=useProjectCards('offline-agenda-fixture', 'Asia/Karachi');
   const [rows,setRows]=useState(tasks);
   const [fixtureCards,setFixtureCards]=useState(cards);
-  const [view,setView]=useState<'agenda'|'cards'|'reminders'>('agenda');
+  const [cardId,setCardId]=useState<string|undefined>();
+  const [returnToTimeline,setReturnToTimeline]=useState(false);
+  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'>('agenda');
   const [editor,setEditor]=useState<{task?: HomeTaskItem}|null>(null);
   const [move,setMove]=useState<{task:HomeTaskItem;reply:(notice:string|null)=>void}|null>(null);
   const counter=useRef(0);
@@ -53,17 +57,18 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     return true;
   };
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
+  if (androidReminderQA && view === 'room') return <RoomPreviewHarness photoReview="earned" onQAHome={()=>setView('reminders')}/>;
   if (androidReminderQA && view === 'reminders') {
-    return <PhoneFrame><AndroidReminderPreview onBack={() => setView('agenda')} /></PhoneFrame>;
+    return <PhoneFrame><AndroidReminderPreview onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} /></PhoneFrame>;
   }
-  return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today}
-      onHome={()=>setView('agenda')} onAgenda={()=>setView('agenda')} /> :
-    <AgendaScreen blueHourReview={blueHourReview} timeZone="Asia/Karachi" restPreference={0}
+  return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
+      onHome={()=>{setReturnToTimeline(false);setView('agenda');}} onAgenda={()=>setView('agenda')} /> :
+    <AgendaScreen initialSection={returnToTimeline?'Timeline':'Today'} blueHourReview={blueHourReview} timeZone="Asia/Karachi" restPreference={0}
     projects={blueHourReview?sampleProjects:{...projects,ready:true,cards}} todayDate={today} now={now} occurrences={rows}
     upcomingOccurrences={blueHourReview?[{...task('future-review','Review tomorrow’s lesson',15,'17:00'),
       occurrence_date:'2026-12-11',scheduled_at:'2026-12-11T12:00:00.000Z'}]:[]}
     userState={null} loading={false} busy={false} error={null} bubbles={[]}
-    onOpenCards={blueHourReview?()=>setView('cards'):noop} onPreviewMove={blueHourReview?(task,reply)=>setMove({task,reply}):noop} onReviewSuggestion={(slot,reply)=>setDraft({slot,reply})} isTaskLocked={()=>false} getTaskLockRemainingMs={()=>0}
+    onOpenCards={blueHourReview?id=>{setCardId(id);setReturnToTimeline(!!id);setView('cards');}:noop} onPreviewMove={blueHourReview?(task,reply)=>setMove({task,reply}):noop} onReviewSuggestion={(slot,reply)=>setDraft({slot,reply})} isTaskLocked={()=>false} getTaskLockRemainingMs={()=>0}
     onClearError={noop} onRefresh={noop} onBackHome={androidReminderQA ? () => setView('reminders') : noop}
     onToggleTask={blueHourReview?task=>setRows(current=>current.map(row=>row.id===task.id
       ? {...row,status:row.status==='done'?'pending':'done'}:row)):noop}
@@ -98,3 +103,4 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
       }}/>}
   </PhoneFrame>;
 }
+
