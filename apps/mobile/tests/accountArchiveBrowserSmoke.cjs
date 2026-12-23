@@ -1,0 +1,114 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
+const A='00000000-0000-4000-8000-000000000071', B='00000000-0000-4000-8000-000000000072';
+const today='2026-12-23',authKey='sb-lifequest-demo-auth-token';
+const session=id=>({access_token:'offline-qa-test-only-'+id,refresh_token:'fixture-only-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:{id,aud:'authenticated',role:'authenticated',email:'archive-'+id.slice(-2)+'@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'}});
+const key=(part,id)=>'@lifequest/'+part+'/v1/'+id;
+const exportRows=(owner)=>Array.from({length:205},(_,i)=>({user_id:owner,id:String(i).padStart(5,'0'),title:(owner===A?'A':'B')+' fictional task '+i}));
+const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null});
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:'Asia/Karachi',acceptDownloads:true});
+  try{
+   const page=await ctx.newPage(),errors=[],exportReads=[],unexpectedWrites=[];
+   let owner=A,failCloud=false,wrongOwner=false;
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.clock.install({time:new Date(today+'T08:00:00Z')});
+   await page.addInitScript(({authKey,first,A,B})=>{
+     if(localStorage.getItem('archive-fixture-seeded'))return;
+     localStorage.setItem('archive-fixture-seeded','yes');
+     localStorage.setItem(authKey,JSON.stringify(first));
+     const k=(part,id)=>'@lifequest/'+part+'/v1/'+id;
+     localStorage.setItem(k('project-cards',A),'[]');
+     localStorage.setItem(k('planner-memory',A),'{A-damaged-private-note');
+     localStorage.setItem(k('planner-memory',B),'{B-damaged-private-note');
+     localStorage.setItem(k('medications',A),'{"version":1,"reminders":[],"records":[]}');
+     localStorage.setItem(k('achievement-proof',A)+'/proof-1','{"photo":"A-proof-photo"}');
+     localStorage.setItem(k('achievement-proof',B)+'/proof-2','{"photo":"B-proof-photo"}');
+     localStorage.setItem('@lifequest/event_queue','legacy-private-unowned');
+     localStorage.setItem('unrelated-secret-key','never-export-secret');
+   },{authKey,first:session(A),A,B});
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+    const u=new URL(route.request().url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    const reply=(json,status=200)=>route.fulfill({json,status,headers});
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+    if(u.pathname==='/auth/v1/logout')return route.fulfill({status:204,headers});
+    if(u.pathname==='/auth/v1/token'){
+      const email=route.request().postDataJSON().email;owner=[A,B].find(id=>session(id).user.email===email);
+      assert(owner);return reply(session(owner));
+    }
+    if(u.pathname==='/auth/v1/user')return reply(session(owner).user);
+    if(u.pathname.includes('/rest/v1/')&&!u.pathname.includes('/rpc/')&&u.searchParams.get('select')==='*'&&u.searchParams.has('limit')){
+      const table=u.pathname.split('/').at(-1);
+      assert.equal(route.request().method(),'GET');assert.equal(u.searchParams.get('user_id'),'eq.'+owner);
+      exportReads.push({table,owner,cursor:u.searchParams.get('id')});
+      if(failCloud)return reply({message:'simulated outage'},503);
+      if(wrongOwner&&table==='tasks')return reply([{user_id:owner===A?B:A,id:'00000',title:'wrong account row'}]);
+      const rows=table==='profiles'?[profile(owner)]:table==='tasks'?exportRows(owner):[];
+      const gt=u.searchParams.get('id');return reply(rows.filter(r=>!gt||r.id>gt.slice(3)).slice(0,200));
+    }
+    let data=[];
+    if(u.pathname.endsWith('/rest/v1/profiles'))data=profile(owner);
+    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+    if(u.pathname.includes('/rpc/')){
+      data={};
+      const action=u.pathname.split('/').at(-1),req=route.request().postDataJSON();
+      if(action==='log_owned_event')data={client_event_id:req.p_client_event_id,logged:true};
+      else if(!['ensure_occurrences','prepare_routine_week','close_day','evaluate_promises','lifequest_memory_sync_read','ensure_prayer_occurrences'].includes(action)){
+        if(action.includes('delete')||action.includes('complete')||action.includes('create')||action.includes('update'))unexpectedWrites.push(action);
+      }
+    }
+    return reply(data);
+   });
+   const btn=name=>page.getByRole('button',{name,exact:true});
+   const box=name=>page.getByRole('checkbox',{name,exact:true});
+   const open=async()=>{
+     await btn('Settings').tap();await btn('Your data & privacy').tap();
+     await page.getByTestId('account-privacy-screen').waitFor();
+   };
+   const select=async(name)=>{await box(name).tap()};
+   const prepare=async(count)=>{await btn('Prepare export').tap();await page.getByTestId('account-archive-review').waitFor();if(count)await page.getByText(count,{exact:true}).waitFor();};
+   const download=async()=>{
+     const pending=page.waitForEvent('download');
+     await btn('Save export file').tap();const file=await pending;
+     assert.match(file.suggestedFilename(),/^lifequest-data-.*\.json$/);
+     const result=JSON.parse(await fs.readFile(await file.path(),'utf8'));
+     return result;
+   };
+   await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();await open();
+   assert.equal(await btn('Prepare export').isEnabled(),false);
+   await select('Plans and notes on this device');await select('Achievement proof photos and notes');
+   await prepare('Achievement proof photos and notes: 1 saved section');
+   const local=await download(),raw=JSON.stringify(local);
+   assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');
+   assert(raw.includes('A-damaged-private-note'));assert(raw.includes('A-proof-photo'));
+   assert(!raw.includes('B-damaged-private-note')&&!raw.includes('B-proof-photo')&&!raw.includes('legacy-private-unowned')&&!raw.includes('never-export-secret')&&!raw.includes('fixture-only-refresh'));
+   assert(!local.sections.some(x=>x.id==='device-health'));
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key('planner-memory',A)),'{A-damaged-private-note');
+   await btn('Discard prepared copy').tap();await select('Cloud profile, tasks and commitments');
+   failCloud=true;await btn('Prepare export').tap();
+   await page.getByRole('alert').getByText(/Cloud records could not be read/).waitFor();
+   assert.equal(await btn('Save export file').count(),0);
+   failCloud=false;wrongOwner=true;
+   await btn('Prepare export').tap();await page.getByRole('alert').getByText(/Cloud account or record order changed/).waitFor();
+   assert.equal(await btn('Save export file').count(),0);
+   wrongOwner=false;await prepare('Cloud profile, tasks and commitments: 206 records');
+   const cloud=await download();const cloudPart=cloud.sections.find(s=>s.id==='cloud-plans').cloud;
+   assert.equal(cloudPart.tasks.length,205);assert(cloudPart.tasks.every(r=>r.user_id===A));assert(exportReads.some(r=>r.table==='tasks'&&r.cursor==='gt.00199'));
+   await btn('Settings').tap();await btn('Sign out').tap();
+   await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
+   await page.getByRole('textbox',{name:'Email',exact:true}).fill(session(B).user.email);
+   await page.getByLabel('Password',{exact:true}).fill('fictional-test-only');await btn('Sign in').tap();
+   await page.getByText('Lina',{exact:true}).waitFor();await open();
+   assert.equal(await btn('Save export file').count(),0,'prior prepared copy must not remain after account switch');
+   await select('Plans and notes on this device');await select('Achievement proof photos and notes');
+   await prepare();const b=JSON.stringify(await download());assert(b.includes('B-damaged-private-note'));assert(b.includes('B-proof-photo'));assert(!b.includes('A-damaged-private-note')&&!b.includes('A-proof-photo'));
+   assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(errors,[]);
+   await page.screenshot({path:'/tmp/lifequest-privacy-'+w+'.png'});
+   console.log(w+'px account export: real file download, opt-in categories, corrupt bytes preserved, cloud pagination/refusal, account switching and no mutation PASS');
+  }finally{await ctx.close()}
+ }}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

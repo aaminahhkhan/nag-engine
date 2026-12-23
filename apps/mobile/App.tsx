@@ -51,6 +51,7 @@ import OnboardingPreviewHarness from './src/components/OnboardingPreviewHarness'
 import GuestPlannerScreen from './src/components/GuestPlannerScreen';
 import GuestImportModal from './src/components/GuestImportModal';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
+import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import CooldownLockoutOverlay, {CooldownNotice} from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
@@ -59,7 +60,7 @@ import {blueHourHome as blue} from './src/theme/blueHourHome';
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'help' | 'starter' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'privacy' | 'help' | 'starter' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -69,6 +70,7 @@ function readInitialWebRoute(): AppRoute {
   for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
   if (hash === '#/memory') return 'memory';
   if (hash === '#/medications') return 'medications';
+  if (hash === '#/privacy') return 'privacy';
   if (hash === '#/help') return 'help';
   if (hash === '#/starter') return 'starter';
   if (hash === '#/cards' || path === '/cards') return 'cards';
@@ -115,7 +117,7 @@ function SignedInShell({
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='starter'||settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
+  const suspendNags=route==='starter'||route==='privacy'||settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
@@ -267,6 +269,8 @@ function SignedInShell({
       {route === 'chat' || appLocked ? null : route === 'memory' ? (
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
+      ) : route === 'privacy' ? (
+        <AccountPrivacyScreen key={session.user.id} owner={session.user.id} onBack={()=>{setRoute('home');setSettingsOpen(true);}}/>
       ) : route === 'medications' ? (
         <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget} profileReady={!!data.profile} onShowToday={()=>setMedicationTarget(undefined)}
           onHome={()=>{setMedicationTarget(undefined);setRoute('home');}}/>
@@ -442,6 +446,7 @@ function SignedInShell({
         onClose={() => { data.clearError(); setSettingsOpen(false); }}
         onSave={data.updateProfileSettings}
         onSignOut={onSignOut}
+        onOpenPrivacy={()=>{setSettingsOpen(false);setRoute('privacy');}}
         onOpenDev={() => setRoute('dev')}
       />}
 

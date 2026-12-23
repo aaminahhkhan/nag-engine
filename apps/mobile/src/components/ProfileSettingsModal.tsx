@@ -37,6 +37,7 @@ type ProfileSettingsModalProps = {
   onSave: (input: ProfileSettingsInput) => Promise<boolean>;
   onSignOut: () => void;
   onOpenDev: () => void;
+  onOpenPrivacy: () => void;
 };
 
 const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } : {};
@@ -51,7 +52,7 @@ export default function ProfileSettingsModal({
   onClose,
   onSave,
   onSignOut,
-  onOpenDev,
+  onOpenDev,onOpenPrivacy,
 }: ProfileSettingsModalProps) {
   const motion = useBlueHourMotion();
   const [displayName, setDisplayName] = useState(profile.display_name ?? '');
@@ -268,6 +269,9 @@ export default function ProfileSettingsModal({
             </View>
 
             <View style={styles.footerLinks}>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenPrivacy} style={styles.linkBtn}>
+                <Text style={styles.linkText}>Your data &amp; privacy</Text>
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}

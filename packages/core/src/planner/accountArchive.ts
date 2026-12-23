@@ -1,0 +1,81 @@
+/** An explicit, lossless export of selected, account-owned app records.
+ * Never enumerate arbitrary installation keys or infer ownership by suffix.
+ * The scope is a portable snapshot, not an import or account deletion. */
+export const archiveGroups = [
+  {id:'device-plans',label:'Plans and notes on this device',detail:'Project cards, memory, daily reviews, first-plan and task review drafts, and focus progress.',source:'device'},
+  {id:'device-room',label:'X Room memories on this device',detail:'Room settings, notes, activities, paper stars, future letters, photos and drawings.',source:'device'},
+  {id:'device-health',label:'Medication and supplement records',detail:'Private saved instructions and correction history. Only include if you want them in the file.',source:'device'},
+  {id:'device-photos',label:'Achievement proof photos and notes',detail:'Includes your saved images and descriptions. These can be large or sensitive.',source:'device'},
+  {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence history, prayers, promises and results.',source:'cloud'},
+  {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, earned unlocks and daily closures.',source:'cloud'},
+  {id:'cloud-activity',label:'Cloud X interaction history',detail:'Activity events and delivered nag history; may contain personal task titles.',source:'cloud'},
+] as const;
+export type ArchiveGroup=(typeof archiveGroups)[number]['id'];
+type DeviceGroup=Extract<ArchiveGroup,`device-${string}`>;
+type CloudGroup=Extract<ArchiveGroup,`cloud-${string}`>;
+
+const devicePrefixes:Record<Exclude<DeviceGroup,'device-photos'>,readonly string[]>={
+ 'device-plans':['project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','desk-focus','onboarding-draft'],
+ 'device-room':['room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing','falling-stars','paper-star-jar'],
+ 'device-health':['medications'],
+};
+const root='@lifequest/';
+export function archiveDeviceKeys(owner:string,group:DeviceGroup,available:readonly string[]):string[]{
+ if(!owner||owner.includes('/'))throw Error('Invalid account identity.');
+ if(group==='device-photos'){
+  const prefix=root+'achievement-proof/v1/'+encodeURIComponent(owner)+'/';
+  return [...new Set(available.filter(key=>key.startsWith(prefix)&&/^[a-zA-Z0-9-]+$/.test(key.slice(prefix.length))))].sort();
+ }
+ const permitted=new Set(devicePrefixes[group].map(part=>root+part+'/v1/'+(part==='paper-star-jar'?encodeURIComponent(owner):owner)));
+ return [...new Set(available.filter(key=>permitted.has(key)))].sort();
+}
+
+/** All cloud tables have explicit RLS own-account SELECT and user_id columns.
+ * Keyset pagination is scoped by the unique key within that owner. */
+export const archiveCloudTables={
+ 'cloud-plans':[
+  {table:'profiles',key:'user_id'},{table:'tasks',key:'id'},{table:'task_occurrences',key:'id'},
+  {table:'prayer_occurrences',key:'id'},{table:'promises',key:'id'},{table:'promise_results',key:'id'},
+ ],
+ 'cloud-progress':[
+  {table:'user_state',key:'user_id'},{table:'xp_ledger',key:'id'},{table:'coin_ledger',key:'id'},
+  {table:'trust_ledger',key:'id'},{table:'user_unlocks',key:'unlock_id'},{table:'day_closures',key:'date'},
+ ],
+ 'cloud-activity':[{table:'events',key:'id'},{table:'nag_log',key:'id'}],
+} as const satisfies Record<CloudGroup,readonly {table:string;key:string}[]>;
+export type ArchiveCloudTable=(typeof archiveCloudTables)[CloudGroup][number];
+export type ArchiveRow=Readonly<Record<string,unknown>>;
+export type ArchiveDeviceEntry={key:string;encoding:'raw-utf8';value:string};
+export type ArchiveSection={id:ArchiveGroup;device?:ArchiveDeviceEntry[];cloud?:Record<string,ArchiveRow[]>};
+export type AccountArchive={format:'lifequest-account-snapshot';version:1;createdAt:string;sections:ArchiveSection[];limitations:string[]};
+
+export const ARCHIVE_LIMITATIONS=[
+ 'Only selected categories and records on this device or readable from the signed-in cloud account are included.',
+ 'This is a portable personal record, not a restorable app backup or a transactionally consistent database dump.',
+ 'Sign-in credentials, tokens, guest plans, technical recovery queues, server-only receipts, cloud-only synced memory and the server-only shop ownership record are excluded.',
+ 'The file is not encrypted. Keep it private, especially if you include health records, photos, personal notes or activity.',
+];
+/** 24 MiB conservative UTF-8 upper bound. Avoid unbounded allocation on a phone.
+ * Never silently truncate a chosen section. Narrow the selection instead. */
+const MAX_ARCHIVE_BYTES=24*1024*1024;
+export function checkArchiveSize(serialized:string){
+ if(serialized.length*3>MAX_ARCHIVE_BYTES)throw Error('The selected export is too large for one file. Choose fewer categories and try again.');
+}
+export function validateArchivePage(rows:unknown,owner:string,key:string,previous:string|null):ArchiveRow[]{
+ if(!Array.isArray(rows))throw Error('Cloud returned unreadable account records.');
+ let cursor=previous;
+ for(const row of rows){
+  if(!row||typeof row!=='object'||row.user_id!==owner||typeof row[key]!=='string'||!row[key]||
+   cursor!==null&&row[key]<=cursor)throw Error('Cloud account or record order changed. Nothing was prepared.');
+  cursor=row[key];
+ }
+ return rows as ArchiveRow[];
+}
+export function makeAccountArchive(sections:ArchiveSection[],createdAt:Date):{archive:AccountArchive;serialized:string}{
+ if(!sections.length||!Number.isFinite(createdAt.getTime())||new Set(sections.map(s=>s.id)).size!==sections.length)
+  throw Error('Select at least one export category.');
+ const archive:AccountArchive={format:'lifequest-account-snapshot',version:1,createdAt:createdAt.toISOString(),sections,limitations:[...ARCHIVE_LIMITATIONS]};
+ const serialized=JSON.stringify(archive,null,2);
+ checkArchiveSize(serialized);
+ return {archive,serialized};
+}

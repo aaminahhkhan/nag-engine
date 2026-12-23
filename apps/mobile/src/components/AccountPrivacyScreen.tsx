@@ -1,0 +1,107 @@
+import {useEffect,useRef,useState,type ComponentRef} from 'react';
+import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {archiveGroups,type ArchiveGroup} from '@foundation/core';
+import {prepareAccountArchive,verifyArchiveOwner,type PreparedArchive} from '../lib/accountArchive';
+import {canSaveArchive,saveArchiveFile} from '../lib/archiveFile';
+import BlueHourHeader from './BlueHourHeader';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+
+export default function AccountPrivacyScreen({owner,onBack}:{owner:string;onBack:()=>void}){
+ const scrollRef=useRef<ComponentRef<typeof ScrollView>>(null);
+ const [selection,setSelection]=useState<ArchiveGroup[]>([]);
+ const [prepared,setPrepared]=useState<PreparedArchive|null>(null);
+ const [busy,setBusy]=useState<'prepare'|'save'|null>(null);
+ const [notice,setNotice]=useState('');
+ const [problem,setProblem]=useState('');
+ const current=useRef({owner,active:true}),inFlight=useRef(false);
+ useEffect(()=>{const token={owner,active:true};current.current=token;return()=>{token.active=false;}},[owner]);
+ useEffect(()=>{if(prepared||notice||problem){const t=setTimeout(()=>scrollRef.current?.scrollToEnd({animated:false}),100);return()=>clearTimeout(t);}},[prepared,notice,problem]);
+ const sameOwner=()=>current.current.active&&current.current.owner===owner;
+ const toggle=(id:ArchiveGroup)=>{
+   if(inFlight.current)return;
+   setPrepared(null);setNotice('');setProblem('');
+   setSelection(previous=>previous.includes(id)?previous.filter(v=>v!==id):[...previous,id]);
+ };
+ const prepare=async()=>{
+   if(inFlight.current||!selection.length)return;
+   inFlight.current=true;setBusy('prepare');setPrepared(null);setProblem('');setNotice('');
+   try{
+     const result=await prepareAccountArchive(owner,selection,sameOwner);
+     if(sameOwner())setPrepared(result);
+   }catch(error){if(sameOwner())setProblem(error instanceof Error?error.message:'Could not read your selected data. Try again.');}
+   finally{inFlight.current=false;if(sameOwner())setBusy(null);}
+ };
+ const save=async()=>{
+   if(inFlight.current||!prepared)return;
+   inFlight.current=true;setBusy('save');setProblem('');setNotice('');
+   try{
+     const outcome=await saveArchiveFile(prepared.serialized,()=>verifyArchiveOwner(owner,sameOwner));
+     if(sameOwner())setNotice(outcome==='saved'?'Export saved in your chosen folder. Keep it somewhere private.':outcome==='download-started'?'Download started. Check your Downloads and keep the file private.':'Folder selection cancelled. Your records are unchanged.');
+   }catch(error){if(sameOwner())setProblem(error instanceof Error?error.message:'Could not save the file. Try again.');}
+   finally{inFlight.current=false;if(sameOwner())setBusy(null);}
+ };
+ const formatBytes=(text:string)=>{const size=Math.round(text.length*3/1024);return size<1?'Under 1 KB':size<1024?'Up to '+size+' KB':'Up to '+(size/1024).toFixed(1)+' MB';};
+ return <View style={styles.page} testID="account-privacy-screen">
+   <BlueHourHeader title="Your data" back={{label:'Settings',onPress:onBack,disabled:!!busy}}/>
+   <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll}>
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>Take a copy</Text>
+      <Text style={styles.copy}>Choose what to include in a readable JSON file. Preparing a copy does not change your records, upload your device data, or share anything.</Text>
+      <Text style={styles.warning}>The file is not encrypted. Health records, photos, notes and activity may contain sensitive information.</Text>
+    </View>
+    {(['device','cloud'] as const).map(source=><View style={styles.card} key={source}>
+      <Text accessibilityRole="header" style={styles.heading}>{source==='device'?'Only on this device':'Saved in your account'}</Text>
+      {source==='cloud'&&<Text style={styles.copy}>Cloud categories need a connection. The archive reads only your signed-in account.</Text>}
+      {archiveGroups.filter(g=>g.source===source).map(group=><Pressable key={group.id}
+        accessibilityRole="checkbox" accessibilityLabel={group.label} accessibilityState={{checked:selection.includes(group.id),disabled:!!busy}} disabled={!!busy}
+        onPress={()=>toggle(group.id)} style={({pressed})=>[styles.option,selection.includes(group.id)&&styles.selected,pressed&&buttons.pressed]}>
+        <View style={[styles.check,selection.includes(group.id)&&styles.checked]}><Text style={styles.checkText}>{selection.includes(group.id)?'✓':''}</Text></View>
+        <View style={styles.optionText}><Text style={styles.title}>{group.label}</Text><Text style={styles.caption}>{group.detail}</Text></View>
+      </Pressable>)}
+    </View>)}
+    <View style={styles.card}>
+      <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues, server-only receipts and the server-only shop ownership record are not included. Cloud-only synced notes are not included. This is a personal export, not a restorable app backup.</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={busy==='prepare'?'Preparing export':'Prepare export'} accessibilityState={{disabled:!!busy||!selection.length}}
+       disabled={!!busy||!selection.length} onPress={()=>void prepare()} style={[styles.primary,(!!busy||!selection.length)&&styles.disabled]}>
+        {busy==='prepare'?<ActivityIndicator color={blue.paper}/>:<Text style={styles.primaryLabel}>Prepare export · {selection.length} selected</Text>}
+      </Pressable>
+      {prepared&&<View style={styles.review} testID="account-archive-review">
+        <Text accessibilityRole="header" style={styles.heading}>Ready to save</Text>
+        {prepared.archive.sections.map(section=><Text key={section.id} style={styles.copy}>
+          {archiveGroups.find(g=>g.id===section.id)?.label}: {section.device?section.device.length+' saved section'+(section.device.length===1?'':'s'):Object.values(section.cloud??{}).reduce((n,rows)=>n+rows.length,0)+' records'}
+        </Text>)}
+        <Text style={styles.caption}>{formatBytes(prepared.serialized)} · JSON · read-only copy</Text>
+        <Text style={styles.warning}>Save only to a location you trust. This file may include the private categories you selected.</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Save export file" disabled={!!busy||!canSaveArchive} accessibilityState={{disabled:!!busy||!canSaveArchive}}
+          onPress={()=>void save()} style={[styles.primary,(!!busy||!canSaveArchive)&&styles.disabled]}><Text style={styles.primaryLabel}>{busy==='save'?'Saving…':'Save export file'}</Text></Pressable>
+        {!canSaveArchive&&<Text style={styles.caption}>File saving is supported on Android and web in this build.</Text>}
+        <Pressable accessibilityRole="button" disabled={!!busy} onPress={()=>{setPrepared(null);setNotice('');setProblem('');}} style={styles.secondary}><Text style={styles.secondaryLabel}>Discard prepared copy</Text></Pressable>
+      </View>}
+      {!!problem&&<Text accessibilityRole="alert" style={styles.warning}>{problem}</Text>}
+      {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
+    </View>
+   </ScrollView>
+ </View>;
+}
+const styles=StyleSheet.create({
+ page:{flex:1,backgroundColor:blue.night},
+ scroll:{padding:12,gap:12,paddingBottom:24},
+ card:{backgroundColor:blue.paper,padding:12,borderRadius:12,borderWidth:1,borderColor:blue.paperBorder,gap:9},
+ heading:{fontSize:18,fontWeight:'800',color:blue.ink},
+ copy:{fontSize:14,lineHeight:20,color:blue.ink},
+ warning:{fontSize:14,lineHeight:20,color:blue.ember,fontWeight:'700'},
+ option:{flexDirection:'row',alignItems:'flex-start',gap:9,minHeight:44,padding:10,borderRadius:7,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},
+ selected:{borderColor:blue.violet,borderWidth:2,padding:9,backgroundColor:'#eeddf6'},
+ check:{width:22,height:22,borderWidth:1,borderColor:blue.violet,borderRadius:4,alignItems:'center',justifyContent:'center'},
+ checked:{backgroundColor:blue.violet},
+ checkText:{color:blue.paper,fontWeight:'900',fontSize:14},
+ optionText:{flex:1,minWidth:0,gap:3},title:{color:blue.ink,fontSize:14,fontWeight:'800'},
+ caption:{color:blue.ink,fontSize:12,lineHeight:17,opacity:.85},
+ primary:{...buttons.primary,minHeight:46,justifyContent:'center',padding:10},
+ primaryLabel:{...buttons.label,textAlign:'center'},
+ secondary:{...buttons.tile,minHeight:44,justifyContent:'center',padding:8},
+ secondaryLabel:{...buttons.label,textAlign:'center'},
+ disabled:{opacity:.5},
+ review:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:12,gap:8},
+});

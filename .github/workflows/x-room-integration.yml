@@ -43,7 +43,9 @@ jobs:
       - name: Room memory and mini-game tests
         run: npm exec --workspace mobile -- vitest run tests/teaMemory.test.ts tests/rainWindowGeometry.test.ts tests/fallingStarsRound.test.ts
       - name: Task and study notification adapter tests
-        run: npm run test:notifications --workspace mobile
+        run: |
+          npm run test:notifications --workspace mobile
+          npm exec --workspace mobile -- vitest run tests/archiveFile.test.ts
       - name: Test private memory and weekly routines in an isolated PostgreSQL runtime
         run: |
           npm install --prefix /tmp/lifequest-db-qa --no-save --no-package-lock @electric-sql/pglite@0.6.4
@@ -123,6 +125,7 @@ jobs:
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/shopBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/chatTaskBatchBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/accountEventQueueBrowserSmoke.cjs
+          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/accountArchiveBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dailyReviewBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/chatTaskStatusBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/nagCorrectnessBrowserSmoke.cjs
