@@ -3,7 +3,7 @@ export const walletHistoryLimit=30;
 const labels:Record<string,string>={
  task_completed:'Task completed',task_uncompleted:'Task completion undone',
  prayer_marked:'Prayer recorded',prayer_marked_all_five_bonus:'Prayer recorded · daily bonus',prayer_unmarked:'Prayer record undone',
- x_daily_gift:'Daily gift',x_room_purchase:'Room shop purchase',x_achievement:'Achievement reward',
+ x_daily_gift:'Daily gift',x_room_purchase:'Room shop purchase',player_look_purchase:'Player look purchase',x_achievement:'Achievement reward',
  focus_session_claimed:'Focus session reward',
 };
 export type WalletReceipt={id:string;delta:number;label:string;createdAt:string};

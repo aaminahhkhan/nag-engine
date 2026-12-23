@@ -142,7 +142,7 @@ export default function HomeScreen({
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const totalCount = occurrences.length;
   const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);
-  const character=equippedPlayerCharacter(userState?.equipped_character,userState?.title_level_reached);
+  const character=equippedPlayerCharacter(userState?.equipped_character,userState?.title_level_reached,userState?.player_look_owned);
   const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
 
   return (

@@ -76,6 +76,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/evening-review-preference-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-titles-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-companions-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/player-look-purchase-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/x-name-encounter-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/room-ownership-archive-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/memory-archive-smoke.mjs
@@ -200,6 +201,7 @@ jobs:
             eveningReviewBrowserSmoke.cjs \
             playerTitlesBrowserSmoke.cjs \
             playerCompanionsBrowserSmoke.cjs \
+            playerLookShopBrowserSmoke.cjs \
             xNameEncounterBrowserSmoke.cjs \
             trustMeterBrowserSmoke.cjs \
             xVoiceBrowserSmoke.cjs \

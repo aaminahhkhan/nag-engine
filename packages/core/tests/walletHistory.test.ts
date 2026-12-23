@@ -2,6 +2,7 @@ import {describe,it,expect} from 'vitest';
 import {parseWalletHistory} from '../src';
 const receipt=(i:number)=>({user_id:'A',id:'row-'+i,delta:i===0?-30:i===1?10:0,reason:i===0?'x_room_purchase':i===1?'x_daily_gift':'__proto__',created_at:'2026-12-23T00:00:00Z'});
 describe('read-only wallet history',()=>{
+ it('labels player-look coin debits in the same canonical history',()=>{expect(parseWalletHistory([{...receipt(0),delta:-45,reason:'player_look_purchase'}],'A')?.rows[0]).toMatchObject({delta:-45,label:'Player look purchase'});});
  it('bounds receipts and preserves signed deltas, generic unknown labels and zero entries',()=>{
   const result=parseWalletHistory(Array.from({length:31},(_,i)=>receipt(i)),'A');
   expect(result?.hasMore).toBe(true);expect(result?.rows.length).toBe(30);

@@ -2,6 +2,7 @@ import DailyGift from './DailyGift';
 import PlayerTitleShelf from './PlayerTitleShelf';
 import PlayerCharacterShelf from './PlayerCharacterShelf';
 import PlayerCompanionShelf from './PlayerCompanionShelf';
+import PlayerLookShop from './PlayerLookShop';
 import type {UserStateData} from '../lib/useLifeQuestData';
 import AchievementProofShelf from './AchievementProofShelf';
 import { RewardGlint } from './BlueHourMotion';
@@ -212,6 +213,7 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
             })}
           </View>
           <Text style={styles.onNight}>Furniture, XP, level and trust are never replaced or sold when an outfit changes.</Text>
+          <PlayerLookShop key={owner+'-looks'} owner={owner} playerState={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCharacters={()=>onPage('achievements')}/>
         </>}
         {page === 'achievements' && <>
           <Text accessibilityRole="header" style={[styles.onNight,{fontSize:19,fontWeight:'800'}]}>Earned milestones</Text>

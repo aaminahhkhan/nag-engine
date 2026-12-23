@@ -316,3 +316,39 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from tasks where user_id=%s",(GUEST_OWNER,)).fetchone()[0]==0
     assert control.execute("select count(*) from lifequest_private.guest_import_review_receipts where user_id=%s",(GUEST_OWNER,)).fetchone()[0]==1
 print("PASS: real competing exact guest imports produce one canonical task and durable receipt after deletion; no XP awarded.")
+
+# The new optional player look must use the same locked wallet as room goods.
+# Two identical reviewed purchases produce one debit; a concurrent room
+# purchase makes an outdated balance review fail closed rather than overspend.
+LOOK_OWNER, COMPETING = uuid4(), uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'look@example.invalid'),(%s,'wallet-race@example.invalid')",(LOOK_OWNER,COMPETING))
+    for owner,balance in [(LOOK_OWNER,90),(COMPETING,60)]:
+        control.execute("update user_state set level=5,coins=%s where user_id=%s",(balance,owner))
+        control.execute("insert into coin_ledger(user_id,delta,reason) values(%s,%s,'fixture')",(owner,balance))
+    def buy_look(conn,owner,balance):
+        return actor(conn,owner,"select buy_lifequest_player_look('raincoat_traveler',%s,45,%s)",(balance,owner))[0]
+    def wait_wallet(conn,future):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            if control.execute("select cardinality(pg_blocking_pids(%s))",(conn.info.backend_pid,)).fetchone()[0]:return
+            assert not future.done(),"Player look bypassed canonical wallet lock"
+            time.sleep(.025)
+        raise AssertionError("Player look did not wait for wallet lock")
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select user_id from user_state where user_id=%s for update",(LOOK_OWNER,))
+            f1=pool.submit(buy_look,a,LOOK_OWNER,90);wait_wallet(a,f1)
+            f2=pool.submit(buy_look,b,LOOK_OWNER,90);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert sorted([one['outcome'],two['outcome']])==['already_owned','purchased'],(one,two)
+            assert control.execute("select coins,player_look_owned,equipped_character from user_state where user_id=%s",(LOOK_OWNER,)).fetchone()==(45,['raincoat_traveler'],None)
+            assert control.execute("select count(*),sum(delta) from coin_ledger where user_id=%s and reason='player_look_purchase'",(LOOK_OWNER,)).fetchone()==(1,-45)
+            gate.execute("set local role authenticated");gate.execute("select set_config('test.uid',%s,true)",(str(COMPETING),))
+            room=gate.execute("select x_rewards_action('buy','lamp',%s)",(COMPETING,)).fetchone()[0];assert room['outcome']=='purchased'
+            f=pool.submit(buy_look,a,COMPETING,60);wait_wallet(a,f);gate.commit()
+            stale=f.result(timeout=10);assert stale['outcome']=='wallet_changed' and stale['coins']==40,stale
+            assert buy_look(control,COMPETING,40)['outcome']=='not_enough_coins'
+            assert control.execute("select count(*) from coin_ledger where user_id=%s and reason='player_look_purchase'",(COMPETING,)).fetchone()[0]==0
+        finally:gate.rollback()
+print("PASS: real concurrent look purchases debit once; competing room purchase invalidates old wallet review.")
