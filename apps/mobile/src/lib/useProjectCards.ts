@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
-import { isFocusSession, restoreFileEvidence, validProjectDate, validReminderTime, updateStudySession, type ProjectCard, type RevisionQuestion, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
-function restoreRevisionQuestions(input: unknown): RevisionQuestion[] | undefined {
-  if (!Array.isArray(input)) return undefined;
-  const seen = new Set<string>();
-  return input.filter((item): item is RevisionQuestion => {
-    if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id)
-      || typeof item.prompt !== 'string' || !item.prompt.trim() || item.prompt.length > 200
-      || typeof item.answer !== 'string' || !item.answer.trim() || item.answer.length > 600) return false;
-    seen.add(item.id);
-    return true;
-  });
+function checkStudyDetails(card: ProjectCard) {
+  const unique=(items:readonly {id:string}[])=>new Set(items.map(i=>i.id)).size===items.length;
+  if(card.chapters!==undefined && (!Array.isArray(card.chapters)||!card.chapters.every(validExamChapter)||!unique(card.chapters)))return false;
+  const chapters=new Set((card.chapters??[]).map(c=>c.id));
+  if(card.revisionQuestions!==undefined && (!Array.isArray(card.revisionQuestions)||!card.revisionQuestions.every(validRevisionQuestion)||
+    !unique(card.revisionQuestions)||card.revisionQuestions.some(q=>q.chapterId!==undefined&&!chapters.has(q.chapterId))))return false;
+  if(card.studyPlan && (!Number.isInteger(card.studyPlan.targetMinutes)||card.studyPlan.targetMinutes<0||card.studyPlan.targetMinutes>2400||
+    !unique(card.studyPlan.sessions)||card.studyPlan.sessions.some(s=>typeof s.id!=='string'||!s.id||typeof s.topic!=='string'||s.topic.length>100||
+      typeof s.complete!=='boolean'||s.minutes<1||s.minutes>240||
+      (s.completedOn!==undefined&&(typeof s.completedOn!=='string'||!validProjectDate(s.completedOn)))||
+      (s.chapterId!==undefined&&!chapters.has(s.chapterId)))))return false;
+  return card.progress.every(p=>p && typeof p.id==='string' && !!p.id && typeof p.date==='string' && validProjectDate(p.date) &&
+    typeof p.note==='string' && (p.revisionRound===undefined||validRevisionRound(p.revisionRound)&&p.id===p.revisionRound.id&&p.date===p.revisionRound.day)) && unique(card.progress);
 }
-
 export function useProjectCards(userId: string, timeZone: string) {
   const key = `@lifequest/project-cards/v1/${userId}`;
   const [cards, setCards] = useState<ProjectCard[]>([]);
@@ -40,10 +42,10 @@ export function useProjectCards(userId: string, timeZone: string) {
               (item.reminderTime != null && (typeof item.reminderTime !== 'string' || !validReminderTime(item.reminderTime)))))))) {
         throw new Error('Invalid saved cards');
       }
+      if (!(parsed as ProjectCard[]).every(checkStudyDetails)) throw new Error('Invalid saved study details');
       const cards = (parsed as ProjectCard[]).map(card=>({
         ...card,
         fileEvidence: restoreFileEvidence(card.fileEvidence),
-        revisionQuestions: restoreRevisionQuestions(card.revisionQuestions),
         focusSession: isFocusSession(card.focusSession) ? card.focusSession : undefined,
       }));
       latest.current = cards;
@@ -76,7 +78,15 @@ export function useProjectCards(userId: string, timeZone: string) {
     }
   }, [key, ready]);
   const retryLoad = useCallback(() => setRetry(value => value + 1), []);
-  const changeStudy = useCallback((ref: StudySessionRef, change: StudySessionChange, today: string) =>
-    write(before => updateStudySession(before, ref, change, today, timeZone)), [write, timeZone]);
+  const changeStudy = useCallback(async (ref: StudySessionRef, change: StudySessionChange, today: string) => {
+    let changed=false;
+    const ok=await write(before=>{
+      const next=updateStudySession(before,ref,change,today,timeZone);
+      changed=next!==before;
+      return next;
+    });
+    if(ok&&!changed)setError('The study session is no longer editable as requested. Reopen its current plan.');
+    return ok&&changed;
+  }, [write, timeZone]);
   return { cards, ready, timeZone, saving, error, write, retryLoad, changeStudy };
 }

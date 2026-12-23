@@ -1,0 +1,200 @@
+import { validProjectDate, type ProjectCard, type RevisionQuestion } from './projects';
+import { studyMinutes, validateStudySession, type StudySession } from './studyWeek';
+
+export type ChapterDifficulty = 'easy' | 'medium' | 'hard';
+export type ChapterStatus = 'not-started' | 'learning' | 'reviewed';
+export type ExamChapter = {
+  id: string; subject: string; title: string; estimatedMinutes: number;
+  difficulty: ChapterDifficulty; status: ChapterStatus;
+};
+export type RevisionSchedule = { stage: number; dueOn: string; lastReviewedOn: string };
+export type RevisionAnswer = { question: RevisionQuestion; recalled: boolean };
+export type RevisionRound = {
+  id: string; day: string; timeZone: string; answers: RevisionAnswer[];
+};
+const intervals = [1, 3, 7, 14, 30];
+const difficulties = ['easy', 'medium', 'hard'];
+const statuses = ['not-started', 'learning', 'reviewed'];
+
+export function validateExamChapter(input: {id:string;subject:string;title:string;minutes:string;difficulty:ChapterDifficulty;status:ChapterStatus}): {value:ExamChapter}|{error:string} {
+  const subject=input.subject.trim(), title=input.title.trim();
+  if (!input.id || !subject || subject.length>60 || !title || title.length>100)
+    return {error:'Enter a subject and chapter name.'};
+  const estimatedMinutes=studyMinutes(input.minutes, 1440);
+  if(estimatedMinutes===null)return {error:'Estimate between 1 and 1440 minutes.'};
+  if(!difficulties.includes(input.difficulty)||!statuses.includes(input.status))return {error:'Choose a difficulty and progress state.'};
+  return {value:{id:input.id,subject,title,estimatedMinutes,difficulty:input.difficulty,status:input.status}};
+}
+
+export function validExamChapter(value: unknown): value is ExamChapter {
+  const c=value as ExamChapter;
+  return !!c && typeof c.id==='string' && !!c.id && typeof c.subject==='string' && typeof c.title==='string' &&
+    typeof c.estimatedMinutes==='number' && Number.isInteger(c.estimatedMinutes) &&
+    'value' in validateExamChapter({...c,minutes:String(c.estimatedMinutes)});
+}
+export function validRevisionSchedule(value:unknown):value is RevisionSchedule {
+  const s=value as RevisionSchedule;
+  return !!s && Number.isInteger(s.stage) && s.stage>=0 && s.stage<=intervals.length &&
+    typeof s.dueOn==='string' && validProjectDate(s.dueOn) && typeof s.lastReviewedOn==='string' &&
+    validProjectDate(s.lastReviewedOn) && s.dueOn>s.lastReviewedOn;
+}
+export function validRevisionQuestion(value:unknown):value is RevisionQuestion {
+  const q=value as RevisionQuestion;
+  return !!q && typeof q.id==='string' && !!q.id && typeof q.prompt==='string' && !!q.prompt.trim() &&
+    q.prompt.length<=200 && typeof q.answer==='string' && !!q.answer.trim() && q.answer.length<=600 &&
+    (q.chapterId===undefined || typeof q.chapterId==='string' && !!q.chapterId) &&
+    (q.schedule===undefined || validRevisionSchedule(q.schedule));
+}
+export function validRevisionRound(value:unknown):value is RevisionRound {
+  const r=value as RevisionRound;
+  return !!r && typeof r.id==='string' && !!r.id && typeof r.day==='string' && validProjectDate(r.day) &&
+    typeof r.timeZone==='string' && !!r.timeZone && Array.isArray(r.answers) && r.answers.length>0 && r.answers.length<=500 &&
+    r.answers.every(a=>!!a && typeof a.recalled==='boolean' && validRevisionQuestion(a.question)) &&
+    new Set(r.answers.map(a=>a.question.id)).size===r.answers.length;
+}
+export function revisionDue(question:RevisionQuestion, day:string):boolean {
+  return validProjectDate(day) && (!question.schedule || question.schedule.dueOn<=day);
+}
+function daysAfter(day:string, days:number):string {
+  const date=new Date(day+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+days);
+  return date.toISOString().slice(0,10);
+}
+export function nextRevisionSchedule(question:RevisionQuestion, recalled:boolean, day:string):RevisionSchedule|undefined {
+  // Early rehearsal and repeated same-day practice never advance the schedule.
+  // An early miss is useful evidence, but cannot erase or postpone a due date.
+  if(!revisionDue(question, day)||question.schedule?.lastReviewedOn===day)return question.schedule;
+  const previous=question.schedule?.stage ?? 0;
+  const stage=recalled?Math.min(intervals.length,previous+1):0;
+  return {stage,lastReviewedOn:day,dueOn:daysAfter(day,recalled?intervals[stage-1]:1)};
+}
+export function sameRevisionQuestion(a:RevisionQuestion,b:RevisionQuestion):boolean {
+  return a.id===b.id && a.prompt===b.prompt && a.answer===b.answer && a.chapterId===b.chapterId &&
+    a.schedule?.stage===b.schedule?.stage && a.schedule?.dueOn===b.schedule?.dueOn &&
+    a.schedule?.lastReviewedOn===b.schedule?.lastReviewedOn;
+}
+export function applyRevisionRound(card:ProjectCard, round:RevisionRound, today:string, zone:string):{card:ProjectCard}|{error:string} {
+  if(!round.id || !validProjectDate(round.day) || round.day!==today || round.timeZone!==zone)
+    return {error:'The LifeQuest calendar changed. Start a new round to log it on the right day.'};
+  if(!validRevisionRound(round))return {error:'Finish a valid set of distinct questions first.'};
+  const existing=card.progress.find(p=>p.id===round.id);
+  const recalled=round.answers.filter(a=>a.recalled).length;
+  const note=`Revision practice: ${recalled} of ${round.answers.length} recalled.`;
+  if(existing)return existing.revisionRound && JSON.stringify(existing.revisionRound)===JSON.stringify(round)?{card}:{error:'This round ID is already used for another result.'};
+  const questions=card.revisionQuestions??[];
+  const byId=new Map(questions.map(q=>[q.id,q]));
+  if(round.answers.some(a=>typeof a.recalled!=='boolean'||!byId.has(a.question.id)||!sameRevisionQuestion(byId.get(a.question.id)!,a.question)))
+    return {error:'A question changed during the round. Start again; no review dates were changed.'};
+  const grades=new Map(round.answers.map(a=>[a.question.id,a.recalled]));
+  return {card:{...card,revisionQuestions:questions.map(q=>grades.has(q.id)?{...q,schedule:nextRevisionSchedule(q,grades.get(q.id)!,round.day)}:q),
+    progress:[{id:round.id,date:round.day,note,revisionRound:round},...card.progress]}};
+}
+
+export function chapterStudySummary(card:ProjectCard,chapter:ExamChapter,today:string) {
+  const sessions=(card.studyPlan?.sessions??[]).filter(s=>s.chapterId===chapter.id);
+  const studied=sessions.filter(s=>s.complete).reduce((n,s)=>n+s.minutes,0);
+  const planned=sessions.filter(s=>!s.complete&&s.day>=today).reduce((n,s)=>n+s.minutes,0);
+  const missed=sessions.filter(s=>!s.complete&&s.day<today).reduce((n,s)=>n+s.minutes,0);
+  const questions=(card.revisionQuestions??[]).filter(q=>q.chapterId===chapter.id);
+  return {studied,planned,missed,remaining:Math.max(0,chapter.estimatedMinutes-studied-planned),
+    due:questions.filter(q=>revisionDue(q,today)).length,questions:questions.length};
+}
+export function addChapterSession(card:ProjectCard, chapterId:string, id:string, day:string, minutes:string, today:string):{card:ProjectCard}|{error:string} {
+  if(card.kind!=='exam'||card.completed)return {error:'Reopen the exam before planning study.'};
+  const chapter=card.chapters?.find(c=>c.id===chapterId);
+  if(!chapter)return {error:'This chapter no longer exists.'};
+  const checked=validateStudySession(day,minutes,today,card.dueDate);
+  if('error' in checked)return checked;
+  const plan=card.studyPlan??{targetMinutes:0,sessions:[]};
+  const existing=plan.sessions.find(s=>s.id===id);
+  if(existing)return existing.chapterId===chapterId&&existing.day===day&&existing.minutes===checked.minutes?{card}:{error:'This session ID is already used.'};
+  if(!id)return {error:'Missing session ID.'};
+  const session:StudySession={id,chapterId,day,minutes:checked.minutes,topic:`${chapter.subject}: ${chapter.title}`.slice(0,100),
+    complete:false,onAgenda:true,reminderTime:null};
+  return {card:{...card,studyPlan:{...plan,sessions:[...plan.sessions,session]}}};
+}
+
+export function canRemoveChapter(card:ProjectCard,id:string):boolean {
+  return !card.studyPlan?.sessions.some(s=>s.chapterId===id)&&!card.revisionQuestions?.some(q=>q.chapterId===id);
+}
+
+export type SyllabusAvailability={weekdays:number[];minutes:number;horizon:7|14|28;excludedDays:string[]};
+export type SyllabusDraftRow={chapterId:string;subject:string;title:string;day:string;minutes:number};
+export type SyllabusDraft={rows:SyllabusDraftRow[];unplannedMinutes:number};
+export type SyllabusReview={day:string;zone:string;deadline:string;availability:SyllabusAvailability;draft:SyllabusDraft;ids:string[]};
+const priority:Record<ChapterDifficulty,number>={hard:0,medium:1,easy:2};
+
+/** User-declared free minutes after non-study commitments. Existing study is
+ * deducted across all active cards; date-only suggestions never guess a slot. */
+export function proposeSyllabusPlan(cards:readonly ProjectCard[],cardId:string,today:string,availability:SyllabusAvailability):SyllabusDraft {
+  const card=cards.find(c=>c.id===cardId);
+  const empty={rows:[],unplannedMinutes:0};
+  if(!card||card.kind!=='exam'||card.completed||!validProjectDate(today))return empty;
+  const queue=(card.chapters??[]).filter(c=>c.status!=='reviewed').map(chapter=>({chapter,left:chapterStudySummary(card,chapter,today).remaining}))
+    .filter(c=>c.left>0).sort((a,b)=>priority[a.chapter.difficulty]-priority[b.chapter.difficulty]||
+      a.chapter.subject.localeCompare(b.chapter.subject)||a.chapter.title.localeCompare(b.chapter.title)||a.chapter.id.localeCompare(b.chapter.id));
+  const remaining=()=>queue.reduce((sum,c)=>sum+c.left,0);
+  if(![7,14,28].includes(availability.horizon)||!Number.isInteger(availability.minutes)||availability.minutes<1||availability.minutes>240||
+     !availability.weekdays.length||availability.weekdays.some(d=>!Number.isInteger(d)||d<1||d>7)||
+     !validProjectDate(card.dueDate)||card.dueDate<=today)return {rows:[],unplannedMinutes:remaining()};
+  const existingByDay=new Map<string,{minutes:number;count:number}>();
+  for(const c of cards.filter(c=>!c.completed&&c.kind==='exam'))for(const s of c.studyPlan?.sessions??[]){
+    if(s.complete||s.day<today)continue;
+    const entry=existingByDay.get(s.day)??{minutes:0,count:0};
+    entry.minutes+=s.minutes;entry.count++;existingByDay.set(s.day,entry);
+  }
+  const rows:SyllabusDraftRow[]=[];let cursor=0;
+  for(let i=0;i<availability.horizon&&remaining()>0;i++){
+    const day=daysAfter(today,i);
+    if(day>=card.dueDate)break; // leave the exam day free
+    const weekday=(new Date(day+'T00:00:00Z').getUTCDay()+6)%7+1;
+    if(!availability.weekdays.includes(weekday)||availability.excludedDays.includes(day))continue;
+    const existing=existingByDay.get(day)??{minutes:0,count:0};
+    let budget=availability.minutes-existing.minutes-5*existing.count;
+    for(let count=existing.count;count<3&&budget>5&&remaining()>0;count++){
+      let picked=-1;
+      for(let offset=0;offset<queue.length;offset++){
+        const pos=(cursor+offset)%queue.length;if(queue[pos].left>0){picked=pos;break;}
+      }
+      if(picked<0)break;
+      const candidate=queue[picked],minutes=Math.min(45,budget-5,candidate.left);
+      if(minutes<1 || (minutes<10 && candidate.left>minutes))break;
+      rows.push({chapterId:candidate.chapter.id,subject:candidate.chapter.subject,title:candidate.chapter.title,day,minutes});
+      candidate.left-=minutes;budget-=minutes+5;cursor=(picked+1)%queue.length;
+    }
+  }
+  return {rows,unplannedMinutes:remaining()};
+}
+
+export function applySyllabusReview(cards:ProjectCard[],cardId:string,review:SyllabusReview,today:string,zone:string):{cards:ProjectCard[]}|{error:string} {
+  const card=cards.find(c=>c.id===cardId);
+  if(!card||card.completed||card.kind!=='exam')return {error:'This exam is no longer active.'};
+  if(review.day!==today||review.zone!==zone||review.deadline!==card.dueDate)return {error:'The calendar or exam date changed. Review the plan again.'};
+  if(!review.draft.rows.length||review.ids.length!==review.draft.rows.length||new Set(review.ids).size!==review.ids.length||review.ids.some(id=>!id))
+    return {error:'The review is incomplete.'};
+  // Retry only the exact fully applied local plan. Partial IDs or changed rows
+  // never become a second set of sessions.
+  const matching=review.ids.map(id=>card.studyPlan?.sessions.find(s=>s.id===id));
+  if(matching.some(Boolean)){
+    if(matching.every((s,i)=>s&&s.chapterId===review.draft.rows[i].chapterId&&s.day===review.draft.rows[i].day&&s.minutes===review.draft.rows[i].minutes))
+      return {cards};
+    return {error:'A saved session changed. Reopen the current plan before trying again.'};
+  }
+  const fresh=proposeSyllabusPlan(cards,cardId,today,review.availability);
+  if(JSON.stringify(fresh)!==JSON.stringify(review.draft))return {error:'Study needs or availability changed. Review the new plan first.'};
+  let next=card;
+  for(let i=0;i<review.draft.rows.length;i++){
+    const r=review.draft.rows[i];
+    const result=addChapterSession(next,r.chapterId,review.ids[i],r.day,String(r.minutes),today);
+    if('error'in result)return result;
+    next=result.card;
+  }
+  return {cards:cards.map(c=>c.id===cardId?next:c)};
+}
+
+/** Only user-saved, active cards; never invent a syllabus or a next review. */
+export function dueRevisionCards(cards:readonly ProjectCard[],today:string) {
+  return cards.filter(c=>!c.completed)
+    .map(c=>({id:c.id,title:c.title,deadline:c.dueDate,due:(c.revisionQuestions??[]).filter(q=>revisionDue(q,today)).length}))
+    .filter(c=>c.due>0)
+    .sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||b.due-a.due||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+}

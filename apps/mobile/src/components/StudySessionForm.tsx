@@ -56,8 +56,9 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
       maxLength={10} editable={!saving} style={styles.input} />
     <TextInput accessibilityLabel="Study minutes" value={minutes} onChangeText={value => { setMinutes(value); setAdded(false); }}
       keyboardType="number-pad" maxLength={3} editable={!saving} style={styles.input} />
+    {session?.chapterId&&<Text style={styles.note}>This session is linked to a syllabus chapter. Edit its date or duration; its topic stays linked.</Text>}
     <TextInput accessibilityLabel="Study topic" value={topic} onChangeText={value => { setTopic(value); setAdded(false); }} placeholder="Topic (optional)"
-      maxLength={100} editable={!saving} style={styles.input} />
+      maxLength={100} editable={!saving&&!session?.chapterId} style={styles.input} />
     <Pressable accessibilityLabel="Show in Agenda" accessibilityRole="checkbox" aria-checked={onAgenda} accessibilityState={{checked:onAgenda}}
       disabled={saving} onPress={() => { setOnAgenda(value => !value); setAdded(false); }} style={styles.action}>
       <Text style={styles.link}>{onAgenda ? '✓' : '□'} Show in Agenda</Text>

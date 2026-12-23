@@ -7,6 +7,7 @@ export interface StudySession {
   day: string;
   minutes: number;
   topic: string;
+  chapterId?: string;
   complete: boolean;
   onAgenda?: boolean;
   completedOn?: string;
@@ -84,6 +85,7 @@ export function updateStudySession(
   } else {
     if (item.complete) return cards;
     const fields = change.fields;
+    if (item.chapterId && fields.topic !== item.topic) return cards;
     if ('error' in validateStudySession(fields.day, String(fields.minutes), today, card.dueDate)) return cards;
     if (fields.reminderTime && !studyReminderDate(fields.day, fields.reminderTime, timeZone)) return cards;
     sessions = plan.sessions.map(session => session.id === ref.sessionId ? { ...session, ...fields } : session);

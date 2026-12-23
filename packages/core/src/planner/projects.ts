@@ -1,11 +1,12 @@
 import type { FocusSession } from './focusSession';
 import type { ProjectFileEvidence } from './fileEvidence';
+import type { ExamChapter, RevisionSchedule, RevisionRound } from './revisionPlan';
 import type { StudyPlan, StudySession } from './studyWeek';
 
 export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string };
-export type ProjectProgress = { id: string; date: string; note: string };
-export type RevisionQuestion = { id: string; prompt: string; answer: string };
-export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; revisionQuestions?: RevisionQuestion[]; focusSession?: FocusSession };
+export type ProjectProgress = { id: string; date: string; note: string; revisionRound?: RevisionRound };
+export type RevisionQuestion = { id: string; prompt: string; answer: string; chapterId?: string; schedule?: RevisionSchedule };
+export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; revisionQuestions?: RevisionQuestion[]; chapters?: ExamChapter[]; focusSession?: FocusSession };
 
 export function validProjectDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -50,7 +51,7 @@ export function studySessionsAfterDeadline(card: ProjectCard | undefined, deadli
 }
 
 export function checkProjectEdit(card: ProjectCard, input: ProjectInput): string | null {
-  if (input.kind !== 'exam' && card.studyPlan?.sessions.length) {
+  if (input.kind !== 'exam' && (card.studyPlan?.sessions.length || card.chapters?.length)) {
     return 'This card has study history. Keep it as an exam card to keep that history visible.';
   }
   if (studySessionsAfterDeadline(card, input.dueDate).length) {

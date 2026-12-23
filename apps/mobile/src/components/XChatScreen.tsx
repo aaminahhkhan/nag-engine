@@ -11,7 +11,7 @@ import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} fr
 import {dailyReviewIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
@@ -50,7 +50,7 @@ type ChatProps = {
   onAgenda: () => void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
   onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
-  onCards: () => void;
+  onCards: (cardId?:string) => void;
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
@@ -100,6 +100,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
   const [workload, setWorkload] = useState<WorkloadRow[] | null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
+  const [revisionTarget,setRevisionTarget]=useState<{id:string;day:string}|null>(null);
   const [showError, setShowError] = useState(false);
   const sendLock = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -183,6 +184,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
     const trimmed = message.trim();
     if (!trimmed || saving) return;
     cancelAI();
+    setRevisionTarget(null);
     setInput('');
     const support = detectChatSupport(trimmed);
     if (support) {
@@ -249,6 +251,25 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       setDailyReview({mode:daily,day:today});
       say(daily==='morning'?'Let’s check the real plan before we choose anything. How much energy do you have?':daily==='evening'?'Let’s see what actually got done today. We don’t have to finish everything.':'Here are your private saved check-ins.');
+      return;
+    }
+    if (interpretPlannerMessage(trimmed).kind === 'revision_due') {
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if (!projectsReady) say('I can’t open your saved revision cards right now.');
+      else {
+        const due=dueRevisionCards(projects,today);
+        if(!due.length) say(projects.some(c=>!c.completed&&c.revisionQuestions?.length)
+          ? 'Nothing is due on your saved recall cards today. You can practise early if you feel like it.'
+          : 'No recall cards are saved on active cards yet. Add your own questions inside an exam or project.');
+        else {
+          const total=due.reduce((n,c)=>n+c.due,0);
+          say(`You have ${total} recall card${total===1?'':'s'} due today. `+
+            due.slice(0,3).map(c=>`${c.title}: ${c.due}`).join(' · ')+
+            (due.length>3?` · and ${due.length-3} more plans.`:'.')+
+            ' Pick a few when you have time; no need to rush.');
+          setRevisionTarget({id:due[0].id,day:today});
+        }
+      }
       return;
     }
     const conversational=conversationIntent(trimmed);
@@ -641,7 +662,13 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
         {workload && <WorkloadReview rows={workload} saving={saving} error={workloadError || (!projectsReady?'Opening your cards…':'')}
           onChange={(id,update)=>setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null)}
           onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);say('Discarded the review. Nothing was saved.');}}/>}
-        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onCards}>
+        {revisionTarget && revisionTarget.day===today && projectsReady && !workload && !draft && !batchRows && !checkIn && !dailyReview && !statusReview && !catchUpOpen &&
+          dueRevisionCards(projects,today).some(c=>c.id===revisionTarget.id) &&
+          <Pressable accessibilityRole="button" accessibilityLabel="Open due revision card"
+            style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>{onCards(revisionTarget.id);setRevisionTarget(null)}}>
+            <Text style={styles.linkText}>Review {projects.find(c=>c.id===revisionTarget.id)?.title}</Text>
+          </Pressable>}
+        {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
         {!batchRows && !batchReady && !!batchError && <Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text>}

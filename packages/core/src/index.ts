@@ -127,3 +127,5 @@ export * from './planner/dailyCare';
 export * from './promises/appUsageSession';
 export * from './promises/appUsageObservation';
 export * from './planner/profileTimezoneReview';
+
+export * from './planner/revisionPlan';

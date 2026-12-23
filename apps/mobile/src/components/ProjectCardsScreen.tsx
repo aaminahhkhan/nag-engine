@@ -3,12 +3,14 @@ import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applySyllabusReview, canRemoveChapter, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
 import CardFocusTimer from './CardFocusTimer';
 import RevisionPractice from './RevisionPractice';
+import ExamSyllabus from './ExamSyllabus';
+import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
 import StudySessionForm from './StudySessionForm';
 
@@ -32,6 +34,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(null);
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
   const [validation, setValidation] = useState('');
+  const [recallDetails,setRecallDetails]=useState<string|null>(null);
   const [review, setReview] = useState<{ cardId:string; sessionId:string } | null>(null);
   const activeFocusCard = cards.find(card => card.focusSession)?.id;
   const editCard = cards.find(card => card.id === editing?.id);
@@ -161,6 +164,48 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             <Action label="Cancel note" disabled={saving} onPress={() => setProgress(null)} />
           </View>
         </View>}
+        {card.kind==='exam'&&<ExamSyllabus card={card} today={today} timeZone={projects.timeZone} saving={saving}
+          onSave={async chapter=>{
+            let blocker='';
+            const ok=await write(existing=>existing.map(item=>{
+              if(item.id!==card.id)return item;
+              if(item.completed||item.kind!=='exam'){blocker='Reopen the exam before editing its syllabus.';return item;}
+              const chapters=item.chapters??[];
+              const updated=chapters.some(c=>c.id===chapter.id)?chapters.map(c=>c.id===chapter.id?chapter:c):[...chapters,chapter];
+              const studyPlan=item.studyPlan?{...item.studyPlan,sessions:item.studyPlan.sessions.map(s=>
+                s.chapterId===chapter.id&&!s.complete&&s.day>=today?{...s,topic:(chapter.subject+': '+chapter.title).slice(0,100)}:s)}:undefined;
+              return {...item,chapters:updated,studyPlan};
+            }));
+            return {ok:ok&&!blocker,error:blocker||undefined};
+          }}
+          onRemove={async id=>{
+            let blocker='';
+            const ok=await write(existing=>existing.map(item=>{
+              if(item.id!==card.id)return item;
+              if(!canRemoveChapter(item,id)){blocker='Keep chapters that have study sessions or revision cards.';return item;}
+              return {...item,chapters:(item.chapters??[]).filter(c=>c.id!==id)};
+            }));
+            return {ok:ok&&!blocker,error:blocker||undefined};
+          }}
+          onPlan={async(chapterId,sessionId,day,minutes,reviewDay,zone)=>{
+            if(reviewDay!==today||zone!==projects.timeZone||profileDayKey(new Date(),zone)!==reviewDay)return {ok:false,error:'The LifeQuest calendar changed. Open a new study block review.'};
+            let blocker='';
+            const ok=await write(existing=>existing.map(item=>{
+              if(item.id!==card.id)return item;
+              const result=addChapterSession(item,chapterId,sessionId,day,minutes,today);
+              if('error'in result){blocker=result.error;return item;}return result.card;
+            }));
+            return {ok:ok&&!blocker,error:blocker||undefined};
+          }}/>}
+        {card.kind==='exam'&&!card.completed&&!!card.chapters?.length&&<SyllabusStudyReview cards={cards} card={card} today={today} zone={projects.timeZone} saving={saving}
+          onSave={async review=>{
+            let blocker='';
+            const ok=await write(existing=>{
+              const result=applySyllabusReview(existing,card.id,review,profileDayKey(new Date(),projects.timeZone)??today,projects.timeZone);
+              if('error'in result){blocker=result.error;return existing;}return result.cards;
+            });
+            return {ok:ok&&!blocker,error:blocker||undefined};
+          }}/>}
         {card.kind === 'exam' && !card.completed && <WeeklyStudyPlan plan={card.studyPlan}
           deadline={card.dueDate} today={today} timeZone={projects.timeZone} saving={saving}
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
@@ -169,11 +214,15 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         {(!card.completed || card.focusSession) && <CardFocusTimer session={card.focusSession} disabled={saving}
           anotherCardActive={!!activeFocusCard && activeFocusCard !== card.id}
           onAction={action => { void write(existing => updateCardFocus(existing, card.id, action, today, Date.now())); }} />}
-        <RevisionPractice questions={card.revisionQuestions ?? []} saving={saving}
-          onLogResult={(recalled, total) => {
-            const entry = { id: Crypto.randomUUID(), date: today, note: `Revision practice: ${recalled} of ${total} recalled.` };
-            return write(existing => existing.map(item => item.id === card.id
-              ? { ...item, progress: [entry, ...item.progress] } : item));
+        <RevisionPractice questions={card.revisionQuestions ?? []} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
+          onLogResult={async round => {
+            let blocker='';
+            const ok=await write(existing=>existing.map(item=>{
+              if(item.id!==card.id)return item;
+              const result=applyRevisionRound(item,round,profileDayKey(new Date(),projects.timeZone)??today,projects.timeZone);
+              if('error'in result){blocker=result.error;return item;}return result.card;
+            }));
+            return {ok:ok&&!blocker,error:blocker||undefined};
           }}
           onChange={update => write(existing => existing.map(item => item.id === card.id
             ? { ...item, revisionQuestions: update(item.revisionQuestions ?? []) } : item))} />
@@ -183,6 +232,13 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         {card.progress.map(entry => <View key={entry.id} style={styles.entry}>
           <Text style={styles.muted}>{formatProjectDate(entry.date)}</Text>
           <Text style={styles.copy}>{entry.note}</Text>
+          {entry.revisionRound&&<>
+            <Action label={recallDetails===entry.id?'Hide recall details':'View recall details'} disabled={saving} onPress={()=>setRecallDetails(previous=>previous===entry.id?null:entry.id)}/>
+            {recallDetails===entry.id&&entry.revisionRound.answers.map(a=><View key={a.question.id} style={styles.entry}>
+              <Text style={styles.copy}>{a.question.prompt}</Text>
+              <Text style={styles.muted}>{a.recalled?'Remembered':'Needs another look'}</Text>
+            </View>)}
+          </>}
         </View>)}
       </View>)}
     </ScrollView>

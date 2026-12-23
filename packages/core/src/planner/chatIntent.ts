@@ -11,6 +11,7 @@ export type PlannerChatIntent =
   | { kind: 'next_deadline'; examOnly: boolean }
   | { kind: 'study_progress' }
   | { kind: 'study_next' }
+  | { kind: 'revision_due' }
   | { kind: 'study_catch_up' }
   | { kind: 'move_task'; request: ChatTaskMoveRequest }
   | { kind: 'day_check_in'; stage: CheckInStage }
@@ -53,6 +54,9 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (recall) return { kind: 'recall_memory', scope: recall[1].toLowerCase() as MemoryScope };
   if (/^(?:study progress|(?:show|tell) me (?:about )?my study progress|how much (?:did i study|have i studied)(?: this week)?)[.?!]?$/i.test(message)) {
     return { kind: 'study_progress' };
+  }
+  if (/^(?:what (?:should|can|do) i (?:need to )?revise(?: today| next)?|(?:show|tell) me (?:my )?(?:due revision|due flashcards|revision cards)|(?:do i have|any) (?:any )?(?:revision|flashcards|cards) due(?: today)?|revision due|due flashcards|what(?: is|'s|’s) due for revision)[.?!]?$/i.test(message)) {
+    return {kind:'revision_due'};
   }
   if (/^(?:what (?:should|can) i study next|what(?: is|'s|’s) my next study session|next study session)[.?!]?$/i.test(message)) {
     return { kind: 'study_next' };
