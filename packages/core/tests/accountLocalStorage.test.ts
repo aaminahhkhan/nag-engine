@@ -96,3 +96,5 @@ it('removes only exact reviewed local proof bytes',async()=>{
  expect(await storage.compareAndRemoveItem(k,'newer')).toBe(true);
  expect(values.has(k)).toBe(false);
 });
+
+it('recognizes and retires only the owning device local-AI setting',()=>{expect(accountOwnerForStorageKey(key('local-ai',A))).toBe(A);expect(accountKeysForDeletion(A,[key('local-ai',A),key('local-ai',B)])).toEqual([key('local-ai',A)]);});

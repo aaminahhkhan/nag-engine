@@ -17,6 +17,8 @@ import {
 import {requestNotificationPermissions} from '../lib/notifications';
 import type { GenderOption, ProfileData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
+import LocalAISettings from './LocalAISettings';
+import type {useLocalAISettings} from '../lib/useLocalAISettings';
 
 export type ProfileSettingsInput = {
   displayName: string;
@@ -33,6 +35,7 @@ export type ProfileSettingsInput = {
 
 type ProfileSettingsModalProps = {
   profile: ProfileData;
+  localAI?:ReturnType<typeof useLocalAISettings>;
   prayersEnabled: boolean;
   busy: boolean;
   error: string | null;
@@ -51,7 +54,7 @@ const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } 
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export default function ProfileSettingsModal({
-  profile,
+  profile,localAI,
   prayersEnabled,
   busy,
   error,
@@ -306,6 +309,7 @@ export default function ProfileSettingsModal({
               {!!eveningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off evening review" disabled={busy} onPress={()=>setEveningTime('')} style={styles.pillBtn}><Text style={styles.pillText}>Turn off evening review</Text></Pressable>}
             </View>
 
+            {localAI&&<LocalAISettings state={localAI}/>}
             <View style={styles.footerLinks}>
               <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenPrivacy} style={styles.linkBtn}>
                 <Text style={styles.linkText}>Your data &amp; privacy</Text>

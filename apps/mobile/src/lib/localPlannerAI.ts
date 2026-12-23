@@ -52,6 +52,7 @@ const instruction='You extract only one unscheduled one-off task explicitly requ
 export async function askLocalPlannerAI(config:LocalAIConfig, message:string, signal:AbortSignal,
     request:typeof fetch=fetch):Promise<LocalAIResult> {
   if (!message.trim() || message.length>1500 || signal.aborted)return unavailable;
+  if(!canDraftToday(message))return clarify;
   const safe=localAIConfig(config.origin,config.model);
   if (!safe)return unavailable;
   const controller=new AbortController();
@@ -66,11 +67,50 @@ export async function askLocalPlannerAI(config:LocalAIConfig, message:string, si
         options:{temperature:0,num_predict:160}}),
       signal:controller.signal,
     });
-    if (!response.ok || controller.signal.aborted)return unavailable;
-    const data:unknown=await response.json();
+    if (!response.ok || controller.signal.aborted || response.redirected||Number(response.headers?.get('content-length')??0)>64000)return unavailable;
+    const responseText=await response.text();
+    if(responseText.length>64000||controller.signal.aborted)return unavailable;
+    const data:unknown=JSON.parse(responseText);
     if (controller.signal.aborted || !data || typeof data!=='object' || !('message' in data))return unavailable;
     const reply=data.message;
     return parseLocalAIOutput(reply && typeof reply==='object' && 'content' in reply ? reply.content : null,message);
   }catch{return unavailable;}
   finally{clearTimeout(timeout);signal.removeEventListener('abort',abort);}
+}
+
+export type LocalAISetting={version:1;enabled:false}|{version:1;enabled:true;origin:string;model:string};
+/** Null is a new account's absence of a setting (build defaults may apply).
+ * Explicit off must survive reload and override a build's optional config. */
+export function decodeLocalAISetting(raw:string|null):LocalAISetting|null{
+ if(raw===null)return null;
+ if(raw.length>1000)throw Error('Unreadable local AI setting.');
+ const s:unknown=JSON.parse(raw);
+ if(!s||typeof s!=='object')throw Error('Unreadable local AI setting.');
+ const v=s as Record<string,unknown>;
+ if(v.version!==1||typeof v.enabled!=='boolean')throw Error('Unreadable local AI setting.');
+ if(v.enabled===false)return {version:1,enabled:false};
+ const config=typeof v.origin==='string'&&typeof v.model==='string'?localAIConfig(v.origin,v.model):null;
+ if(!config)throw Error('Unreadable local AI setting.');
+ return {version:1,enabled:true,...config};
+}
+export function encodeLocalAISetting(config:LocalAIConfig|null):string{
+ const checked=config&&localAIConfig(config.origin,config.model);
+ if(config&&!checked)throw Error('Choose a valid local server and model.');
+ return JSON.stringify(checked?{version:1,enabled:true,...checked}:{version:1,enabled:false});
+}
+/** Explicit metadata-only check. Never sends the user's dialogue or requests
+ * generation. A registered model is not proof it can actually run. */
+export async function probeLocalAI(config:LocalAIConfig,signal:AbortSignal,request:typeof fetch=fetch):Promise<'available'|'model_missing'|'unavailable'>{
+ const safe=localAIConfig(config.origin,config.model);if(!safe||signal.aborted)return 'unavailable';
+ const controller=new AbortController(),abort=()=>controller.abort(),timer=setTimeout(abort,8000);
+ signal.addEventListener('abort',abort,{once:true});
+ try{
+  const res=await request(safe.origin+'/api/tags',{method:'GET',redirect:'error',signal:controller.signal});
+  if(!res.ok||controller.signal.aborted||res.redirected||Number(res.headers?.get('content-length')??0)>128000)return 'unavailable';
+  const text=await res.text();if(controller.signal.aborted||text.length>128000)return 'unavailable';
+  const data:unknown=JSON.parse(text);
+  if(!data||typeof data!=='object'||!('models'in data)||!Array.isArray(data.models)||data.models.length>1000)return 'unavailable';
+  return data.models.some(m=>m&&typeof m==='object'&&(m.name===safe.model||m.model===safe.model))?'available':'model_missing';
+ }catch{return 'unavailable';}
+ finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
 }

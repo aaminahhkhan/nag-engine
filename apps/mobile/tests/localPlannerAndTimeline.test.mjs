@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'vitest';
 import {agendaTimeline} from '../../../packages/core/src/planner/agendaTimeline.ts';
-import {localAIConfig,parseLocalAIOutput,askLocalPlannerAI} from '../src/lib/localPlannerAI.ts';
+import {localAIConfig,parseLocalAIOutput,askLocalPlannerAI,decodeLocalAISetting,encodeLocalAISetting,probeLocalAI} from '../src/lib/localPlannerAI.ts';
 const day='2026-12-22', tz='Asia/Karachi';
 const task={id:'1',task_id:'t',title:'Class',kind:'routine',effort:1,important:false,
   schedule_time:'13:00',scheduled_at:day+'T08:00:00Z',duration_min:60,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0};
@@ -55,10 +55,28 @@ test('adapter sends only one message, does not write, and falls back on provider
     assert.equal(body.messages.length,2);
     assert.equal(body.messages[1].content,message);
     assert.equal(body.stream,false);
-    return {ok:true,json:async()=>({message:{content:output}})};
+    return {ok:true,text:async()=>JSON.stringify({message:{content:output}})};
   };
   assert.equal((await askLocalPlannerAI(config,message,new AbortController().signal,request)).kind,'draft');
   assert.equal((await askLocalPlannerAI(config,message,new AbortController().signal,async()=>({ok:false}))).kind,'unavailable');
   const cancelled=new AbortController();cancelled.abort();
   assert.equal((await askLocalPlannerAI(config,message,cancelled.signal,async()=>{throw new Error('must not call');})).kind,'unavailable');
+});
+
+test('explicit local configuration, off and metadata probe never send user messages',async()=>{
+ const c={origin:'http://127.0.0.1:11500',model:'qwen2.5:3b'};
+ assert.deepEqual(decodeLocalAISetting(encodeLocalAISetting(c)),{version:1,enabled:true,...c});
+ assert.deepEqual(decodeLocalAISetting(encodeLocalAISetting(null)),{version:1,enabled:false});
+ assert.equal(decodeLocalAISetting(null),null);
+ assert.throws(()=>encodeLocalAISetting({origin:'https://public.example',model:'x'}));
+ assert.throws(()=>decodeLocalAISetting('{"version":1,"enabled":true,"origin":"http://8.8.8.8","model":"qwen"}'));
+ const response=(models)=>({ok:true,headers:{get:()=>null},text:async()=>JSON.stringify({models})});
+ const signal=new AbortController().signal;
+ assert.equal(await probeLocalAI(c,signal,async(url,opts)=>{assert.equal(url,c.origin+'/api/tags');assert.equal(opts.method,'GET');assert.equal(opts.body,undefined);assert.equal(opts.redirect,'error');return response([{name:c.model}]);}),'available');
+ assert.equal(await probeLocalAI(c,signal,async()=>response([{name:'other'}])),'model_missing');
+ assert.equal(await probeLocalAI(c,signal,async()=>({ok:true,redirected:true})),'unavailable');
+ let sent=0;
+ assert.equal((await askLocalPlannerAI(c,'Today remind me to take medication',signal,async()=>{sent++;throw Error('unexpected')})).kind,'clarify');
+ assert.equal(sent,0);
+ assert.equal((await askLocalPlannerAI(c,message,signal,async()=>({ok:true,text:async()=> 'x'.repeat(64001)}))).kind,'unavailable');
 });

@@ -39,6 +39,7 @@ import MemoryScreen from './src/components/MemoryScreen';
 import { usePlannerMemory } from './src/lib/usePlannerMemory';
 import { useMedicationLog } from './src/lib/useMedicationLog';
 import XChatScreen from './src/components/XChatScreen';
+import {useLocalAISettings} from './src/lib/useLocalAISettings';
 import XNagStrip from './src/components/XNagStrip';
 import HomeScreen from './src/components/HomeScreen';
 import MedicationScreen from './src/components/MedicationScreen';
@@ -154,6 +155,7 @@ function SignedInShell({
   // agenda, medication records, settings, prayers or other core tools.
   const appLocked = cooldownActive && (route==='room'||route==='chat');
   const savedProjects = useProjectCards(session.user.id, data.timezone);
+  const localAI=useLocalAISettings(session.user.id);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.calendarChanging?null:data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id,data.todayDate);
@@ -278,7 +280,7 @@ function SignedInShell({
       {!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
-        <XChatScreen active={route==='chat' && !appLocked} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
+        <XChatScreen localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
           onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
@@ -521,6 +523,7 @@ function SignedInShell({
 
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
+        localAI={localAI}
         visible={!prayerLocationOpen}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}

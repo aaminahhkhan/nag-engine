@@ -4,7 +4,7 @@
 const ownerPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const root='@lifequest/';
 const kinds=new Set([
- 'project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','chat-syllabus-review','desk-focus','onboarding-draft','protected-time',
+ 'project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','chat-syllabus-review','desk-focus','onboarding-draft','protected-time','local-ai',
  'room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing',
  'falling-stars','paper-star-jar','medications','daily-care','chat-voice-history','account-event-queue','shutdown-recovery','toggle-lock-recovery',
 ]);

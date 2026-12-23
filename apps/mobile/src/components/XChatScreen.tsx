@@ -20,15 +20,16 @@ import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
-import { askLocalPlannerAI, localAIConfig } from '../lib/localPlannerAI';
+import { askLocalPlannerAI, localAIConfig, canDraftToday, type LocalAIConfig } from '../lib/localPlannerAI';
 import {useChatVoiceHistory} from '../lib/useChatVoiceHistory';
-const aiConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
+const defaultAIConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
 
 type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[] };
 type TaskDraft = { title: string; durationMinutes: number | null };
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
   active?: boolean;
+  localAI?:LocalAIConfig|null;
   ownerId: string;
   voice?:{trust:number;intensity:number};
   onCreateBatch: (batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;
@@ -61,7 +62,9 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+  const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
+  const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -128,16 +131,16 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
     aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);
   };
   useEffect(()=>{
-    if(!active){aiRequest.current?.abort();aiRequest.current=null;setAIPending(false);setAIOffer(null);}
+    aiRequest.current?.abort();aiRequest.current=null;setAIPending(false);setAIOffer(null);
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
-  },[active]);
+  },[active,aiIdentity]);
   const useAI=async()=>{
-    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || catchUpOpen || syllabus.review || syllabus.saving || saving)return;
+    if(!active||!aiConfig || !aiOffer || !canDraftToday(aiOffer)|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || catchUpOpen || syllabus.review || syllabus.saving || saving)return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
-    const message=aiOffer;setAIOffer(null);
+    const identity=aiIdentity,message=aiOffer;setAIOffer(null);
     const result=await askLocalPlannerAI(aiConfig,message,controller.signal);
-    if(aiRequest.current!==controller || controller.signal.aborted)return;
+    if(aiRequest.current!==controller || controller.signal.aborted||latestAIIdentity.current!==identity)return;
     aiRequest.current=null;setAIPending(false);
     if(result.kind==='draft'){
       setDraft({title:result.title,durationMinutes:result.durationMinutes});setShowError(false);
@@ -520,7 +523,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
       const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
       say([...options].sort((a,b)=>replies.lastIndexOf(a)-replies.lastIndexOf(b))[0]);
-      if(aiConfig && !draft && !workload && !batchRows && !dailyReview && !statusReview && !catchUpOpen)setAIOffer(trimmed);
+      if(aiConfig && canDraftToday(trimmed) && !draft && !workload && !batchRows && !dailyReview && !statusReview && !catchUpOpen)setAIOffer(trimmed);
     }
   };
 
@@ -697,7 +700,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
           </View>
         ))}
         {(aiOffer || aiPending) && <View style={styles.aiPanel} accessibilityLiveRegion="polite">
-          <Text style={styles.draftInfo}>{aiPending?'Waiting for local AI…':'Send only your last message to the configured local Ollama model? Saved memory and account data stay here.'}</Text>
+          <Text style={styles.draftInfo}>{aiPending?'Waiting for local AI…':'Send only your last message to '+(aiConfig?.model??'the selected model')+' at '+(aiConfig?.origin??'the local server')+'? Saved memory and account data stay here.'}</Text>
           <View style={styles.examples}>
             {!aiPending && <Pressable accessibilityRole="button" onPress={()=>void useAI()} style={styles.primary}>
               <Text style={styles.primaryText}>Ask local AI</Text>
