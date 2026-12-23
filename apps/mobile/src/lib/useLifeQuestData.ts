@@ -6,7 +6,7 @@ import {
   buildBeatSchedule,
   canShowInAppNag,
   nagTargetStillRelevant,
-  PRAYER_ORDER,
+  PRAYER_ORDER,prayerVisibleOnDay,
   checkedPrayerTimings,
   type PrayerLocationChoice,
   type PrayerLocationReview,
@@ -520,8 +520,21 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           .select('id, prayer, occurrence_date, window_start, window_end, status, marked_at, within_window, xp_awarded, coins_awarded')
           .eq('user_id',session.user.id).eq('occurrence_date',occurrenceDate);
         const completeDay=(rows:PrayerOccurrenceItem[])=>rows.length===5&&PRAYER_ORDER.every(prayer=>rows.some(row=>row.prayer===prayer&&row.occurrence_date===occurrenceDate&&Date.parse(row.window_start)<Date.parse(row.window_end)));
+        let carry:PrayerOccurrenceItem|undefined;
+        let todayReady=false;
         if(loc?.enabled!==false&&hasCoords){
-          let result=await readPrayerRows();
+          const previous=new Date(Date.parse(occurrenceDate+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+          const [initial,prior]=await Promise.all([readPrayerRows(),supabase.from('prayer_occurrences')
+            .select('id, prayer, occurrence_date, window_start, window_end, status, marked_at, within_window, xp_awarded, coins_awarded')
+            .eq('user_id',session.user.id).eq('occurrence_date',previous).eq('prayer','isha')]);
+          if(!isCurrent())return;
+          if(!prior.error&&Array.isArray(prior.data))carry=(prior.data as PrayerOccurrenceItem[]).find(row=>row.prayer==='isha'&&row.occurrence_date===previous&&prayerVisibleOnDay(row,occurrenceDate,activeTimezone));
+          // The previous, already stored Isha can be used even while today's
+          // provider request is stalled. Do not expose stale current-day rows.
+          if(initial.error||!Array.isArray(initial.data)||!completeDay(initial.data as PrayerOccurrenceItem[])){
+            prayerDataReadyRef.current=!!carry;setPrayerOccurrences(carry?[carry]:[]);
+          }
+          let result=initial;
           if(!isCurrent())return;
           if(!result.error&&Array.isArray(result.data)&&result.data.length===0&&(!loc.effective_date||loc.effective_date<=occurrenceDate)){
             const {error:fnErr}=await supabase.functions.invoke('prayer-times',{body:{date:occurrenceDate}});
@@ -547,15 +560,18 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
               const stillLocked=Boolean(lock.data?.locked??false)&&(!until||new Date(until).getTime()>getNow().getTime());
               setPrayerEarlyAttempts(stillLocked?Number(lock.data?.early_attempts??0):0);
               setPrayerDayLocked(stillLocked);setPrayerLockedUntil(stillLocked?until:null);
-              prayerDataReadyRef.current=true;
+              todayReady=true;
             }
           }else if(Array.isArray(result.data)&&result.data.length>0)setError('Today’s prayer records are incomplete. No times were replaced.');
-        }else prayerDataReadyRef.current=true;
+        }else todayReady=true;
         if(!isCurrent())return;
-        setPrayerOccurrences(prayerDataReadyRef.current?currentPrayerRows:[]);
-        if(!currentPrayerRows.length||!prayerDataReadyRef.current){
+        if(!todayReady)currentPrayerRows=[];
+        if(!currentPrayerRows.length){
           setPrayerEarlyAttempts(0);setPrayerDayLocked(false);setPrayerLockedUntil(null);
         }
+        if(carry)currentPrayerRows=[carry,...currentPrayerRows];
+        prayerDataReadyRef.current=todayReady||!!carry;
+        setPrayerOccurrences(currentPrayerRows);
 
         // Auto-verify active checkable promises (tasks, prayers, streak) on the server
         const { data: evalData } = await supabase.rpc('evaluate_promises', {
@@ -1350,7 +1366,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
   const togglePrayer = useCallback(
     async (item: PrayerOccurrenceItem) => {
-      if(!prayerDataReadyRef.current||item.occurrence_date!==localDateForTimezone(latestRef.current.profile?.timezone??'UTC',getNow())){setError('Prayer day changed or its schedule is unavailable. Refresh before marking.');return;}
+      const currentProfile=latestRef.current.profile,zone=currentProfile?.timezone??'UTC',today=localDateForTimezone(zone,getNow());
+      const current=latestRef.current.prayerOccurrences.find(row=>row.id===item.id&&row.occurrence_date===item.occurrence_date&&row.prayer===item.prayer&&row.status===item.status);
+      if(!prayerDataReadyRef.current||currentProfile?.prayer_location?.enabled===false||!current||!prayerVisibleOnDay(current,today,zone)){
+        setError('Prayer day changed or its schedule is unavailable. Refresh before marking.');return;
+      }
       if (!supabase) {
         setError('Supabase client is not configured.');
         return;
@@ -1373,6 +1393,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
         // Too-early refusal -> E1 / E2 / Day-Lock bubble
         if (rpcName === 'mark_prayer' && rpcData && rpcData.ok === false && rpcData.error === 'too_early') {
+          if(item.occurrence_date!==today){await refreshData({silent:true});return;}
           const attempt = Number(rpcData.attempt ?? 1);
           const locked = Boolean(rpcData.locked);
           setPrayerEarlyAttempts(attempt);
@@ -1395,7 +1416,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         // Valid mark -> feed into rules engine for E5 (5 late marks within 1 min)
         if (rpcName === 'mark_prayer' && rpcData && rpcData.ok === true) {
           const nag = controllerRef.current.recordPrayerMarked({
-            prayer: item.prayer,
+            prayer: item.prayer,prayerDate:item.occurrence_date,
             withinWindow: Boolean(rpcData.within_window),
             now: getNow(),
             screen: latestRef.current.screen,

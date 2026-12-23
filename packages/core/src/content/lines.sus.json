@@ -287,6 +287,49 @@
       "A quiet check on {prayer}.",
       "If you prayed {prayer}, you can update the mark."
     ],
+    "E_previous_isha_unmarked": [
+      "Did you get to Isha last night? The record is still open.",
+      "Just checking on last night’s Isha. Mark it only if you prayed.",
+      "Last night’s Isha is still unmarked. You can update it if you prayed."
+    ],
+    "E_previous_isha_unmarked_mild": [
+      "Last night’s Isha is still unmarked. No need to rush the checkbox.",
+      "Did you get a chance to pray Isha last night?"
+    ],
+    "E_previous_isha_unmarked_strict": [
+      "Check last night’s Isha. Keep the record honest.",
+      "Mark last night’s Isha only if you prayed."
+    ],
+    "E_previous_isha_unmarked_wary": [
+      "Last night’s Isha is still open in the tracker.",
+      "Did you pray Isha last night?"
+    ],
+    "E_previous_isha_unmarked_grudging": [
+      "Hey, last night’s Isha is still unmarked.",
+      "What about Isha last night?"
+    ],
+    "E_previous_isha_unmarked_reluctant": [
+      "A quiet check on last night’s Isha.",
+      "You can update last night’s Isha if you prayed."
+    ],
+    "E_previous_isha_unmarked_wary_mild": [
+      "A gentle check on last night’s Isha."
+    ],
+    "E_previous_isha_unmarked_wary_strict": [
+      "Check the record for last night’s Isha before marking it."
+    ],
+    "E_previous_isha_unmarked_grudging_mild": [
+      "Did you get to last night’s Isha?"
+    ],
+    "E_previous_isha_unmarked_grudging_strict": [
+      "Last night’s Isha: only mark what you actually prayed."
+    ],
+    "E_previous_isha_unmarked_reluctant_mild": [
+      "Last night’s Isha is still unmarked. You can leave it as is."
+    ],
+    "E_previous_isha_unmarked_reluctant_strict": [
+      "Keep last night’s Isha record accurate."
+    ],
     "E_all_five_marked_together_at_night": [
       "Catching up on earlier prayer marks?",
       "If you prayed earlier, record those prayers honestly."

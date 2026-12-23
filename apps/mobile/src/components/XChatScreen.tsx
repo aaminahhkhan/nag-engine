@@ -62,7 +62,8 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
   const aiRequest=useRef<AbortController|null>(null);
   const [catchUpOpen, setCatchUpOpen] = useState(false);
   const [moveChoices,setMoveChoices] = useState<ChatTaskMoveDraft[]>([]);
-  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;values:CheckInValues;previewNonce:number} | null>(null);
+  const checkInSerial=useRef(0);
+  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;instance:number;values:CheckInValues;previewNonce:number} | null>(null);
   const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
     () => ({ day: today, ids: new Set() }),
   );
@@ -350,7 +351,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
         say('Let’s move only what fits. How much time can you spare over the next few days? I’ll show you the moves before saving anything.');
       }
     } else if (intent.kind === 'day_check_in') {
-      setCheckIn({stage:intent.stage, at:Date.now(),values:{travel:intent.stage==='home'?'0':'',rest:restPreference?String(restPreference):'',window:''},previewNonce:0});
+      setCheckIn({stage:intent.stage, at:Date.now(),instance:++checkInSerial.current,values:{travel:intent.stage==='home'?'0':'',rest:restPreference?String(restPreference):'',window:''},previewNonce:0});
       say(intent.stage === 'tentative' ? 'Let’s keep your plan until you know.' :
         intent.stage === 'home' ? 'You’re home. Want to leave room to rest first?' : 'How long to get home, and how much time do you want to rest?');
     } else if (intent.kind === 'draft') {
@@ -617,7 +618,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
             <Text style={styles.linkText}>Leave it open</Text>
           </Pressable>
         </View>}
-        {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
+        {checkIn && <DayCheckIn key={checkIn.instance} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
           onValues={patch=>setCheckIn(current=>current?{...current,values:{...current.values,...patch}}:null)}
           tasks={tasks} timeZone={timeZone} ready={projectsReady && protectedReady && !agendaLoading && !busy && !taskError}
           studyBlocks={[...activeStudyBlocks(projects,new Date(checkIn.at),timeZone),...protectedBlocks]} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
@@ -676,7 +677,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
         <TextInput accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
           value={input} onChangeText={setInput} maxLength={1500} returnKeyType="send"
-          onSubmitEditing={() => submit(input)} />
+          onSubmitEditing={event => submit(event.nativeEvent.text)} />
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving}
           style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
       </View>

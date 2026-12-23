@@ -513,6 +513,7 @@ export class XSessionController {
 
   public recordPrayerMarked(params: {
     prayer: string;
+    prayerDate?:string;
     withinWindow: boolean;
     now: Date;
     screen: string;
@@ -520,10 +521,10 @@ export class XSessionController {
     tasks: TaskContext[];
     prayers?: PrayerContext[];
   }): Nag | null {
-    const { prayer, withinWindow, now, screen, state, tasks, prayers } = params;
+    const { prayer, prayerDate,withinWindow, now, screen, state, tasks, prayers } = params;
     this.events.push({
       type: 'prayer_marked',
-      payload: { prayer, early: false, within_window: withinWindow },
+      payload: { prayer, ...(prayerDate?{occurrence_date:prayerDate}:{}),early: false, within_window: withinWindow },
       screen,
       occurred_at: now.toISOString(),
     });

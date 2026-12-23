@@ -4,6 +4,7 @@ import type {Nag,PrayerContext,TaskContext,UserState} from '../rules/types';
 import {taskReminderKey} from '../rules/detectors/taskDueDetector';
 import {getTaskReminderTimes} from '../notifications/taskTiming';
 import {profileDayKey} from '../clock/profileDay';
+import {prayerVisibleOnDay} from '../prayers/prayerSchedule';
 
 /** Shared start/continuation gate: no firing into a hidden modal, a background
  * app, a disabled/off-hours profile, or a protected screen. Direct pokes may
@@ -30,7 +31,7 @@ export function nagTargetStillRelevant(nag:Nag,tasks:TaskContext[],prayers:Praye
  }
  if(nag.rule_id==='E3_prayer_window_passed'){
    return !!nag.prayer&&prayers.some(p=>p.prayer===nag.prayer&&p.occurrence_date===nag.prayer_date&&
-     p.occurrence_date===profileDayKey(now,timezone)&&p.status==='pending'&&now.getTime()-new Date(p.window_end).getTime()>=15*60000);
+     prayerVisibleOnDay(p,profileDayKey(now,timezone)??'',timezone)&&p.status==='pending'&&now.getTime()-new Date(p.window_end).getTime()>=15*60000);
  }
  return true;
 }

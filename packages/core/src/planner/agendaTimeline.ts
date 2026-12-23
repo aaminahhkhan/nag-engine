@@ -1,6 +1,6 @@
 import type { HomeTaskItem } from '../home/taskOrdering';
 import type { ProjectCard } from './projects';
-import type { PrayerOccurrenceItem } from '../prayers/prayerSchedule';
+import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSchedule';
 import {profileDayKey} from '../clock/profileDay';
 import {protectedLabels,protectedTimelineOccurrences,type ProtectedTime} from './protectedTime';
 import type { StudySessionRef } from './studyWeek';
@@ -69,11 +69,12 @@ export function agendaTimeline(
     }
   }
   for (const prayer of prayers) {
-    if (prayer.occurrence_date < today) continue;
+    const previous=prayer.occurrence_date<today;
+    if(previous&&!prayerVisibleOnDay(prayer,today,timeZone))continue;
     rows.set('prayer:'+prayer.id,{
-      key:'prayer:'+prayer.id, source:'prayer', title:prayer.prayer[0].toUpperCase()+prayer.prayer.slice(1),
-      detail:'Prayer window', day:prayer.occurrence_date,
-      time:at(prayer.window_start), endTime:at(prayer.window_end), status:prayer.status,prayerId:prayer.id,
+      key:'prayer:'+prayer.id, source:'prayer', title:previous?'Last night’s Isha':prayer.prayer[0].toUpperCase()+prayer.prayer.slice(1),
+      detail:previous?'Previous prayer day · '+prayer.occurrence_date:'Prayer window', day:previous?today:prayer.occurrence_date,
+      time:previous?'00:00':at(prayer.window_start), endTime:at(prayer.window_end), status:prayer.status,prayerId:prayer.id,
     });
   }
   for(const {entry,date,startsAt,endsAt} of protectedTimelineOccurrences(protectedTimes,today,timeZone)){
