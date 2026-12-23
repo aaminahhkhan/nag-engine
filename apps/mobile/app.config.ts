@@ -25,7 +25,8 @@ const config: ExpoConfig = {
     permissions: [
       'RECEIVE_BOOT_COMPLETED',
       'SCHEDULE_EXACT_ALARM',
-      'POST_NOTIFICATIONS'
+      'POST_NOTIFICATIONS',
+      ...(offlineAgenda ? ['PACKAGE_USAGE_STATS'] : [])
     ]
   },
   plugins: [

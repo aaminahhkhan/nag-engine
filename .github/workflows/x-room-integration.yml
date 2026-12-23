@@ -108,6 +108,7 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaTimeZoneBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/agendaAppearanceBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dayCheckInBrowserSmoke.cjs
+          NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/selectedUsageBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingBrowserSmoke.cjs
       - name: Verify signed-in Blue Hour routes with synthetic responses
         env:

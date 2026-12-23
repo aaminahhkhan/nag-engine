@@ -7,58 +7,130 @@ import android.app.usage.UsageEventsQuery
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.functions.Queues
 
 /**
  * Explicit one-package, on-demand reader. No background service or usage
  * polling starts here. Android API 35's package-filtered query avoids
  * retrieving other packages' activity records altogether.
  *
- * No manifest usage permission by default: enabling a reviewed UI and
- * declaring the special permission are a separate, tested integration step.
+ * The special permission is declared only in the isolated Android QA build
+ * until the permission/revoke flow is verified. No background monitor.
  */
 class SelectedUsageModule : Module() {
   private val packagePattern = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
-  private val ownerPattern = Regex("^[a-fA-F0-9-]{36}$")
+  private val ownerPattern = Regex("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")
   private val lock = Any()
+  private var activeOwner: String? = null
+  private var watchedOps:AppOpsManager?=null
+  private var modeWatcher:AppOpsManager.OnOpChangedListener?=null
   private val maxWindow = 24L * 60L * 60L * 1000L
 
   private fun context(): Context? = appContext.reactContext
   private fun prefs(context: Context) = context.getSharedPreferences("lifequest_selected_usage_v1", Context.MODE_PRIVATE)
   private fun supported(): Boolean = Build.VERSION.SDK_INT >= 35
+  @Suppress("DEPRECATION")
+  private fun configured(context: Context): Boolean =
+    try {
+      context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        .requestedPermissions?.contains("android.permission.PACKAGE_USAGE_STATS") == true
+    } catch (_: Exception) { false }
   private fun permitted(context: Context): Boolean {
-    if (!supported()) return false
+    if (!supported() || !configured(context)) return false
     val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
     return ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
   }
   private fun validSelection(context:Context, owner:String, name:String):Boolean =
     ownerPattern.matches(owner) && name.length <= 200 && packagePattern.matches(name) && name != context.packageName
 
+  // Observe only LifeQuest's own Usage Access mode. This is not an activity
+  // monitor. Any mode transition retires the current consent epoch rather
+  // than stitching a possible revoked gap after permission is restored.
+  private fun watchOwnPermission(ctx:Context):Boolean{
+    if(!supported()||!configured(ctx))return true
+    if(modeWatcher!=null)return true
+    val ops=ctx.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager?:return false
+    val listener=AppOpsManager.OnOpChangedListener{op,name->
+      if(op==AppOpsManager.OPSTR_GET_USAGE_STATS&&name==ctx.packageName)synchronized(lock){
+        if(!prefs(ctx).edit().clear().commit())activeOwner=null
+      }
+    }
+    return try{
+      ops.startWatchingMode(AppOpsManager.OPSTR_GET_USAGE_STATS,ctx.packageName,listener)
+      watchedOps=ops;modeWatcher=listener;true
+    }catch(_:Exception){false}
+  }
+  private fun stopPermissionWatch(){
+    val watcher=modeWatcher
+    if(watcher!=null)try{watchedOps?.stopWatchingMode(watcher)}catch(_:Exception){}
+    modeWatcher=null;watchedOps=null
+  }
+
   override fun definition() = ModuleDefinition {
     Name("LifeQuestSelectedUsage")
+    OnDestroy { synchronized(lock){activeOwner=null;stopPermissionWatch()} }
+    // Bind the native reader to the authenticated app owner before any
+    // consent/read. No usage events are queried by binding or loading status.
+    Function("bindOwner") { owner: String? ->
+      synchronized(lock) {
+        val previousOwner=activeOwner
+        activeOwner=null
+        if(owner!=null&&!ownerPattern.matches(owner))return@synchronized false
+        val ctx=context()?:return@synchronized false
+        val p=prefs(ctx)
+        // A native process restart creates an unobserved permission gap.
+        // Do not revive a saved consent after a fresh native module instance.
+        if(previousOwner!=owner||p.getString("owner",null)!=owner||owner==null){
+          if(!p.edit().clear().commit())return@synchronized false
+        }
+        if(owner==null){stopPermissionWatch();return@synchronized true}
+        if(!watchOwnPermission(ctx))return@synchronized false
+        activeOwner=owner
+        true
+      }
+    }
     Function("status") {
       val ctx = context()
-      mapOf("supported" to supported(), "permissionGranted" to (ctx != null && permitted(ctx)))
+      mapOf("supported" to supported(), "configured" to (ctx!=null&&configured(ctx)),
+        "permissionGranted" to (ctx != null && permitted(ctx)))
     }
-    AsyncFunction("openUsageAccessSettings") {
+    AsyncFunction("getConsent") { owner: String ->
+      synchronized(lock) {
+        if(activeOwner!=owner)return@synchronized null
+        val ctx=context()?:return@synchronized null
+        val p=prefs(ctx)
+        if(p.getString("owner",null)!=owner)return@synchronized null
+        if(!permitted(ctx)){
+          if(!p.edit().clear().commit()){activeOwner=null;throw IllegalStateException("Could not clear revoked selection")}
+          return@synchronized null
+        }
+        val name=p.getString("package",null)?:return@synchronized null
+        val epoch=p.getLong("epoch",-1L)
+        if(epoch<0L||!validSelection(ctx,owner,name))return@synchronized null
+        mapOf("packageId" to name,"enabledAtMs" to epoch)
+      }
+    }
+    AsyncFunction("openUsageAccessSettings") { owner: String ->
       val ctx = context()
-      if (ctx == null || !supported()) false else try {
+      if (ctx == null || !supported() || !configured(ctx) || synchronized(lock){activeOwner!=owner}) false else try {
         ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
       } catch (_: Exception) { false }
-    }
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("startConsent") { owner: String, name: String ->
       synchronized(lock) {
         val ctx=context()
         val activity=appContext.currentActivity
-        if (ctx==null || !supported() || !validSelection(ctx,owner,name))
+        if (ctx==null || !supported() || !validSelection(ctx,owner,name) || activeOwner!=owner)
           return@synchronized mapOf("ok" to false,"reason" to "unsupported")
-        if (!permitted(ctx)) return@synchronized mapOf("ok" to false,"reason" to "permission")
+        if (!permitted(ctx)||modeWatcher==null) return@synchronized mapOf("ok" to false,"reason" to "permission")
         // Establish a known initial boundary only with LifeQuest's focused
         // full-window activity on an unlocked interactive device.
         val power=ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -67,16 +139,21 @@ class SelectedUsageModule : Module() {
           activity.isInPictureInPictureMode || power?.isInteractive != true || keyguard?.isKeyguardLocked != false)
           return@synchronized mapOf("ok" to false,"reason" to "boundary")
         val now=System.currentTimeMillis()
-        val saved=prefs(ctx).edit().clear().putString("owner",owner).putString("package",name)
+        val p=prefs(ctx)
+        if(p.getString("owner",null)==owner&&p.contains("epoch"))
+          return@synchronized mapOf("ok" to false,"reason" to "already-active")
+        val saved=p.edit().clear().putString("owner",owner).putString("package",name)
           .putLong("epoch",now).putLong("elapsed",SystemClock.elapsedRealtime()).commit()
         mapOf("ok" to saved,"enabledAtMs" to if(saved) now else null)
       }
-    }
-    AsyncFunction("revokeConsent") { owner: String ->
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("revokeConsent") { owner: String, epoch: Double ->
       synchronized(lock) {
         val ctx=context()?:return@synchronized false
         val p=prefs(ctx)
+        if(activeOwner!=owner)return@synchronized false
         if(p.getString("owner",null)!=owner)return@synchronized p.getString("owner",null)==null
+        if(!epoch.isFinite()||epoch.toLong()!=p.getLong("epoch",-1L))return@synchronized false
         p.edit().clear().commit()
       }
     }
@@ -88,7 +165,7 @@ class SelectedUsageModule : Module() {
   private data class Mark(val at:Long,val kind:String)
   private fun readWindow(owner:String,name:String):Map<String,Any?>? {
     val ctx=context()?:return null
-    if(!supported()||!validSelection(ctx,owner,name))return null
+    if(!supported()||!validSelection(ctx,owner,name)||activeOwner!=owner)return null
     val saved=prefs(ctx)
     if(saved.getString("owner",null)!=owner||saved.getString("package",null)!=name)return null
     val from=saved.getLong("epoch",-1L)
@@ -110,7 +187,7 @@ class SelectedUsageModule : Module() {
       val events=manager.queryEvents(targetQuery)?:return unknown()
       val state=UsageEvents.Event()
       var activeClass:String?=null
-      var pausedClass:String?=null
+      val pausedClasses=mutableSetOf<String>()
       var count=0
       while(events.hasNextEvent()){
         if(!events.getNextEvent(state))return unknown()
@@ -120,15 +197,15 @@ class SelectedUsageModule : Module() {
           UsageEvents.Event.ACTIVITY_RESUMED -> {
             // Concurrent activities/multiple resumed instances are ambiguous.
             if(activeClass!=null)return unknown()
-            activeClass=cls;pausedClass=null;marks.add(Mark(state.timeStamp,"entered"))
+            activeClass=cls;pausedClasses.remove(cls);marks.add(Mark(state.timeStamp,"entered"))
           }
           UsageEvents.Event.ACTIVITY_PAUSED -> {
             if(activeClass!=cls)return unknown()
-            activeClass=null;pausedClass=cls;marks.add(Mark(state.timeStamp,"left"))
+            activeClass=null;pausedClasses.add(cls);marks.add(Mark(state.timeStamp,"left"))
           }
           UsageEvents.Event.ACTIVITY_STOPPED -> {
-            if(activeClass==cls){activeClass=null;pausedClass=cls;marks.add(Mark(state.timeStamp,"left"))}
-            else if(pausedClass!=cls)return unknown() // unexpected or overlapping lifecycle
+            if(activeClass==cls){activeClass=null;marks.add(Mark(state.timeStamp,"left"))}
+            else if(!pausedClasses.remove(cls))return unknown() // unexpected or overlapping lifecycle
           }
         }
       }

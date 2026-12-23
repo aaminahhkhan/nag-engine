@@ -1,5 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
-import {AppState} from 'react-native';
+import {AppState,Pressable,Text,View} from 'react-native';
+import SelectedUsageScreen from './SelectedUsageScreen';
+import {bindSelectedUsageOwner} from '../../modules/selected-usage';
+import {blueHourButtons} from '../theme/blueHourButtons';
 import CooldownLockoutOverlay from './CooldownLockoutOverlay';
 import MedicationScreen from './MedicationScreen';
 import {useMedicationLog} from '../lib/useMedicationLog';
@@ -43,7 +46,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [fixtureCards,setFixtureCards]=useState(cards);
   const [cardId,setCardId]=useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline]=useState(false);
-  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'>('agenda');
+  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'|'usage'>('agenda');
   const [medicationOpen,setMedicationOpen]=useState<MedicationNotificationTarget|null>(null);
   const [responseDebug,setResponseDebug]=useState('No response yet');
   // Match the authenticated app's root-level listener. A real tray tap may
@@ -76,12 +79,13 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     return true;
   };
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
+  if(androidReminderQA&&view==='usage')return <PhoneFrame><AndroidSelectedUsageQA onBack={()=>setView('reminders')}/></PhoneFrame>;
   if(androidReminderQA&&view==='cooldown')return <PhoneFrame><CooldownLockoutOverlay remainingMs={1800000} shutdownsToday={4}
       onHome={()=>setView('reminders')} onAgenda={()=>setView('agenda')} onHealth={()=>setView('medications')}/></PhoneFrame>;
   if(androidReminderQA&&view==='medications')return <PhoneFrame><AndroidMedicationQA target={medicationOpen??undefined} onShowToday={()=>setMedicationOpen(null)} onHome={()=>setView('reminders')}/></PhoneFrame>;
   if (androidReminderQA && view === 'room') return <RoomPreviewHarness photoReview="earned" onQAHome={()=>setView('reminders')}/>;
   if (androidReminderQA && view === 'reminders') {
-    return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} /></PhoneFrame>;
+    return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} onOpenUsage={()=>setView('usage')}/></PhoneFrame>;
   }
   return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
       onHome={()=>{setReturnToTimeline(false);setView('agenda');}} onAgenda={()=>setView('agenda')} /> :
@@ -130,4 +134,22 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
 function AndroidMedicationQA({target,onHome,onShowToday}:{target?:MedicationNotificationTarget;onHome:()=>void;onShowToday:()=>void}){
  const log=useMedicationLog('offline-android-medication-fixture','UTC');
  return <MedicationScreen log={log} today={new Date().toISOString().slice(0,10)} timeZone="UTC" target={target} onHome={onHome} onShowToday={onShowToday}/>;
+}
+
+// Isolated QA only: real native bridge, fictional owner IDs. Switching owner
+// uses the same binding function as auth; no fake usage events are injected.
+const usageOwners=['00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000012'] as const;
+function AndroidSelectedUsageQA({onBack}:{onBack:()=>void}){
+  const [index,setIndex]=useState(0);
+  const [bound,setBound]=useState(false);
+  useEffect(()=>{setBound(bindSelectedUsageOwner(usageOwners[index]));},[index]);
+  return <View style={{flex:1,minHeight:0}}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Switch fictional usage owner" onPress={()=>{
+      setBound(false);setIndex(value=>1-value);
+    }} style={{...blueHourButtons.tile,minHeight:44,justifyContent:'center',alignItems:'center'}}>
+      <Text style={blueHourButtons.label}>Switch fictional usage owner ({index===0?'A':'B'})</Text>
+    </Pressable>
+    {bound?<SelectedUsageScreen key={usageOwners[index]} owner={usageOwners[index]} onBack={()=>{bindSelectedUsageOwner(null);onBack();}}/>:
+      <Text>Binding private QA owner…</Text>}
+  </View>;
 }

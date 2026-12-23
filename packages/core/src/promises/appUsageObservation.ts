@@ -1,4 +1,4 @@
-import type {UsageObservation,UsageSpan} from './appUsageSession';
+import {APP_USAGE_POLICY,type UsageObservation,type UsageSpan} from './appUsageSession';
 
 /**
  * Normalized transitions from a native selected-package event reader. Other
@@ -40,4 +40,37 @@ export function buildSelectedUsageObservation(window:SelectedUsageWindow):UsageO
   }
   if(foreground&&start!==null)spans.push({startMs:start,endMs:null});
   return {...base,continuous:true,boundaryKnown:true,spans};
+}
+
+export type SelectedUsageReview =
+  | {kind:'unavailable';reason:'permission'|'incomplete'|'invalid'}
+  | {kind:'no-events';checkedAtMs:number}
+  | {kind:'observed';totalMs:number;longestEpisodeMs:number;episodes:number;checkedAtMs:number};
+
+/** An explicit on-return review, not a live reminder or a proof of attention.
+ * Report only closed, known selected-app intervals since this exact consent.
+ * Empty events are never interpreted as a successfully kept promise. */
+export function reviewSelectedAppUsage(
+  consent:{packageId:string;enabledAtMs:number},
+  window:SelectedUsageWindow,
+  nowMs:number,
+):SelectedUsageReview{
+  if(!window.permissionGranted)return {kind:'unavailable',reason:'permission'};
+  if(window.packageId!==consent.packageId||window.fromMs!==consent.enabledAtMs||
+    !validMs(nowMs)||!validMs(consent.enabledAtMs)||window.toMs>nowMs||
+    nowMs-window.toMs>APP_USAGE_POLICY.maxObservationAgeMs||window.toMs-window.fromMs>APP_USAGE_POLICY.maxObservationWindowMs)
+    return {kind:'unavailable',reason:'invalid'};
+  const observation=buildSelectedUsageObservation(window);
+  if(!observation.continuous||!observation.boundaryKnown||window.initialForeground!==false||
+    observation.spans.some(span=>span.endMs===null))
+    return {kind:'unavailable',reason:'incomplete'};
+  let totalMs=0,longestEpisodeMs=0,episodes=0,lastEnd:number|null=null,currentMs=0;
+  for(const span of observation.spans){
+    const end=span.endMs!;
+    if(lastEnd===null||span.startMs-lastEnd>=APP_USAGE_POLICY.resumeGraceMs){episodes++;currentMs=0;}
+    const elapsed=end-span.startMs;
+    currentMs+=elapsed;totalMs+=elapsed;longestEpisodeMs=Math.max(longestEpisodeMs,currentMs);lastEnd=end;
+  }
+  return totalMs===0?{kind:'no-events',checkedAtMs:window.toMs}:
+    {kind:'observed',totalMs,longestEpisodeMs,episodes,checkedAtMs:window.toMs};
 }

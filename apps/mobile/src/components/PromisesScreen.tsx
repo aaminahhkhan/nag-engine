@@ -36,6 +36,7 @@ type PromisesScreenProps = {
   onBackHome: () => void;
   onCreatePromise: (text: string, checkType: PromiseCheckType) => Promise<boolean>;
   onEditingChange?: (editing:boolean)=>void;
+  onOpenSelectedUsage?:()=>void;
   onVowCheckin: (
     promiseId: string,
     kept: boolean
@@ -65,6 +66,7 @@ export default function PromisesScreen({
   onBackHome,
   onCreatePromise,
   onEditingChange,
+  onOpenSelectedUsage,
   onVowCheckin,
   onEndPromise,
   onPokeX,
@@ -145,6 +147,13 @@ export default function PromisesScreen({
       </View>
 
       <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+        {!!onOpenSelectedUsage&&<View style={styles.promiseCard}>
+          <Text style={styles.sectionTitle}>App-use promise</Text>
+          <Text style={styles.meta}>Optional private Android activity review. No automatic Trust changes.</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" onPress={onOpenSelectedUsage} style={styles.submitBtn}>
+            <Text style={styles.submitText}>Review a selected app</Text>
+          </Pressable>
+        </View>}
         {loading ? (
           <ActivityIndicator color={theme.colors.primary} />
         ) : (

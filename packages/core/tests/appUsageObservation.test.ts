@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {buildSelectedUsageObservation,type SelectedUsageWindow} from '../src/promises/appUsageObservation';
+import {buildSelectedUsageObservation,reviewSelectedAppUsage,type SelectedUsageWindow} from '../src/promises/appUsageObservation';
 import {evaluateAppUsage} from '../src/promises/appUsageSession';
 const minute=60_000,from=1_800_000_000_000;
 const base:SelectedUsageWindow={packageId:'com.example.selected',fromMs:from,toMs:from+21*minute,permissionGranted:true,initialForeground:false,marks:[]};
@@ -32,5 +32,28 @@ describe('normalized selected-package Android usage observations',()=>{
     expect(snapshot.spans).toEqual([{startMs:from+minute,endMs:null}]);
     expect(evaluateAppUsage({enabled:true,enabledAtMs:from,packageId:base.packageId},snapshot,base.toMs,[]))
       .toMatchObject({kind:'unavailable',reason:'incomplete'});
+  });
+});
+
+describe('private selected-app on-return review',()=>{
+  const consent={packageId:base.packageId,enabledAtMs:from};
+  it('totals only closed activity intervals and separates sustained exits',()=>{
+    const r=reviewSelectedAppUsage(consent,{...base,marks:[
+      {atMs:from,kind:'entered'},{atMs:from+2*minute,kind:'left'},
+      {atMs:from+2*minute+10_000,kind:'entered'},{atMs:from+5*minute,kind:'left'},
+      {atMs:from+6*minute,kind:'entered'},{atMs:from+9*minute,kind:'left'},
+    ]},base.toMs);
+    expect(r).toEqual({kind:'observed',totalMs:8*minute-10_000,longestEpisodeMs:5*minute-10_000,episodes:2,checkedAtMs:base.toMs});
+  });
+  it('distinguishes no returned events from a successful promise',()=>{
+    expect(reviewSelectedAppUsage(consent,base,base.toMs)).toEqual({kind:'no-events',checkedAtMs:base.toMs});
+  });
+  it('rejects permission loss, incomplete open activity, stale, wrong epoch and unknown boundaries',()=>{
+    const cases=[
+      {...base,permissionGranted:false},{...base,initialForeground:null},
+      {...base,marks:[{atMs:from+minute,kind:'entered' as const}]},
+      {...base,fromMs:from+1},{...base,packageId:'com.other.app'},{...base,toMs:base.toMs-5_001},
+    ];
+    for(const item of cases)expect(reviewSelectedAppUsage(consent,item,base.toMs).kind).toBe('unavailable');
   });
 });

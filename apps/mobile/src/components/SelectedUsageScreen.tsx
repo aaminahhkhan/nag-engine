@@ -1,0 +1,210 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {reviewSelectedAppUsage,type SelectedUsageReview} from '@foundation/core';
+import {selectedUsageNative,type SelectedUsageNative,type UsageConsent,type UsageStatus} from '../../modules/selected-usage';
+import BlueHourHeader from './BlueHourHeader';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+
+const choices=[
+  {label:'Instagram',packageId:'com.instagram.android'},
+  {label:'YouTube',packageId:'com.google.android.youtube'},
+  {label:'TikTok',packageId:'com.zhiliaoapp.musically'},
+  {label:'Reddit',packageId:'com.reddit.frontpage'},
+] as const;
+const packagePattern=/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
+const labelFor=(id:string)=>choices.find(choice=>choice.packageId===id)?.label??id;
+const duration=(ms:number)=>{
+  const seconds=Math.floor(ms/1000);
+  return seconds<60?seconds+' sec':Math.floor(seconds/60)+' min '+seconds%60+' sec';
+};
+const Action=({label,onPress,disabled=false,primary=false,danger=false}:{label:string;onPress:()=>void;disabled?:boolean;primary?:boolean;danger?:boolean})=>
+  <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
+    style={({pressed})=>[styles.action,primary&&buttons.primary,danger&&buttons.danger,disabled&&styles.disabled,pressed&&buttons.pressed]}>
+    <Text style={danger?buttons.dangerLabel:buttons.label}>{label}</Text>
+  </Pressable>;
+
+export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNative,isAndroid=Platform.OS==='android'}:{
+  owner:string;onBack:()=>void;bridge?:SelectedUsageNative|null;isAndroid?:boolean;
+}){
+  const [status,setStatus]=useState<UsageStatus|null>(null);
+  const [consent,setConsent]=useState<UsageConsent|null>(null);
+  const [selected,setSelected]=useState('');
+  const [custom,setCustom]=useState('');
+  const [review,setReview]=useState<SelectedUsageReview|null>(null);
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  const pending=useRef<symbol|null>(null),liveness=useRef(0);
+  const refreshOnIdle=useRef(false),refreshRef=useRef<()=>void>(()=>{});
+  const packageId=selected==='custom'?custom.trim():selected;
+  const isValid=packageId.length<=200&&packagePattern.test(packageId);
+
+  const run=useCallback(async(action:(isCurrent:()=>boolean)=>Promise<void>)=>{
+    if(pending.current||!bridge)return;
+    const token=Symbol();pending.current=token;setBusy(true);
+    const epoch=liveness.current;
+    const current=()=>liveness.current===epoch;
+    try{await action(current);}
+    catch{if(current()){setReview(null);setNotice('Could not verify this device session. Try again; no promise result was recorded.');}}
+    finally{
+      if(pending.current===token){
+        pending.current=null;
+        if(current()){
+          setBusy(false);
+          if(refreshOnIdle.current){refreshOnIdle.current=false;refreshRef.current();}
+        }
+      }
+    }
+  },[bridge]);
+  const refresh=useCallback(()=>run(async current=>{
+    if(!bridge)return;
+    const next=bridge.status();
+    const saved=next.permissionGranted?await bridge.getConsent(owner):null;
+    // Even on revoked permission native getConsent is invoked to remove the
+    // owner-scoped stale selection. Never read any events on resume.
+    if(!next.permissionGranted)await bridge.getConsent(owner);
+    if(!current())return;
+    setStatus(next);setConsent(saved);setReview(null);
+    if(!next.permissionGranted)setNotice('Usage access is off. No app activity is being checked.');
+    else setNotice('');
+  }),[bridge,owner,run]);
+  refreshRef.current=()=>void refresh();
+  useEffect(()=>{
+    liveness.current++;pending.current=null;refreshOnIdle.current=false;
+    void refresh();
+    const subscription=AppState.addEventListener('change',state=>{if(state==='active'){if(pending.current)refreshOnIdle.current=true;else void refresh();}});
+    return()=>{liveness.current++;pending.current=null;refreshOnIdle.current=false;subscription.remove();};
+  },[refresh]);
+
+  const openSettings=()=>void run(async current=>{
+    if(!bridge)return;
+    if(!await bridge.openUsageAccessSettings(owner)&&current())setNotice('Usage Access settings could not open. You can use Android Settings manually.');
+  });
+  const start=()=>void run(async current=>{
+    if(!bridge||!isValid||!status?.permissionGranted||consent)return;
+    const result=await bridge.startConsent(owner,packageId);
+    if(!current())return;
+    if(!result.ok||!Number.isSafeInteger(result.enabledAtMs)){
+      setNotice(result.reason==='boundary'?'Return to full-screen LifeQuest on an unlocked phone, then try again.':'Could not start a verified session. Nothing was recorded.');
+      return;
+    }
+    const saved=await bridge.getConsent(owner);
+    if(!current())return;
+    if(saved?.packageId!==packageId||saved.enabledAtMs!==result.enabledAtMs){setNotice('Could not verify the saved selection. Check access and try again.');return;}
+    setConsent(saved);setReview(null);setNotice('Private session started. Return here to check after using the selected app.');
+  });
+  const check=()=>void run(async current=>{
+    if(!bridge||!consent)return;
+    setReview(null);
+    const next=bridge.status();const saved=await bridge.getConsent(owner);
+    if(!current())return;
+    setStatus(next);
+    if(!next.permissionGranted||!saved||saved.enabledAtMs!==consent.enabledAtMs||saved.packageId!==consent.packageId){
+      setConsent(saved);setNotice('Session or permission changed. No activity result was displayed.');return;
+    }
+    const window=await bridge.readSelectedWindow(owner,consent.packageId);
+    if(!current())return;
+    const latestStatus=bridge.status();const latest=await bridge.getConsent(owner);
+    if(!current())return;
+    setStatus(latestStatus);setConsent(latest);
+    if(!latestStatus.permissionGranted||latest?.enabledAtMs!==consent.enabledAtMs||latest?.packageId!==consent.packageId){
+      setNotice('Session or permission changed. No activity result was displayed.');return;
+    }
+    setReview(window?reviewSelectedAppUsage(consent,window,Date.now()):{kind:'unavailable',reason:'incomplete'});
+    setNotice('');
+  });
+  const stop=()=>void run(async current=>{
+    if(!bridge)return;
+    if(!consent)return;
+    const ok=await bridge.revokeConsent(owner,consent.enabledAtMs);
+    if(!current())return;
+    setReview(null);
+    if(!ok){setNotice('Could not confirm the selection was removed. Turn off Android Usage Access or try again.');return;}
+    setConsent(null);setSelected('');setCustom('');setNotice('Private session stopped. The saved selection is removed.');
+  });
+
+  const unsupported=!isAndroid||!bridge||status?.supported===false;
+  const configured=!!status?.configured;
+  const supported=!!bridge&&isAndroid&&status?.supported&&configured;
+
+  return <View style={styles.root}>
+    <BlueHourHeader title="App-use promise" back={{label:'Promises',onPress:onBack}}/>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.hero}>
+        <Text style={styles.kicker}>OPTIONAL · PRIVATE DEVICE REVIEW</Text>
+        <Text accessibilityRole="header" style={styles.title}>A little space from scrolling</Text>
+        <Text style={styles.body}>Choose one app you want to step away from. Review its observed activity when you return to LifeQuest.</Text>
+        <View style={styles.pillRow}><Text style={styles.pill}>No Coins or Trust changes</Text><Text style={styles.pill}>No live warnings yet</Text></View>
+      </View>
+      {unsupported?<View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Android 15 or newer required</Text>
+        <Text style={styles.body}>{!isAndroid&&Platform.OS==='web'?'A web browser cannot read Android usage activity.':'This device cannot use the selected-package reader.'} Regular promises still work.</Text>
+      </View>:!status?<View style={styles.card}><Text style={styles.body}>Checking device support…</Text></View>:!configured?<View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Not enabled in this build</Text>
+        <Text style={styles.body}>This review feature is still being tested on Android. No device usage is read.</Text>
+      </View>:null}
+      {supported&&<View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>{consent?'Your private session':'Choose one app'}</Text>
+        {consent?<>
+          <Text style={styles.appName}>{labelFor(consent.packageId)}</Text>
+          <Text style={styles.body}>Started {new Date(consent.enabledAtMs).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}. Session expires after 24 hours. A lock, app restart, missing or conflicting events can make the review unavailable.</Text>
+          <Action label="Check selected app activity" primary onPress={check} disabled={busy}/>
+          {review?.kind==='observed'&&<View style={styles.result} accessibilityLiveRegion="polite">
+            <Text style={styles.kicker}>OBSERVED ACTIVITY</Text>
+            <Text accessibilityLabel={'Observed duration '+duration(review.totalMs)} style={styles.measure}>{duration(review.totalMs)}</Text>
+            <Text style={styles.body}>Longest related session: {duration(review.longestEpisodeMs)} · {review.episodes} {review.episodes===1?'session':'sessions'}</Text>
+            <Text style={styles.small}>Only closed activity intervals returned by Android. This is not proof of exclusive attention or a kept/broken promise.</Text>
+          </View>}
+          {review?.kind==='no-events'&&<View style={styles.result}><Text accessibilityLiveRegion="polite" style={styles.body}>Android returned no closed activity events for this session. That does not prove there was no use.</Text></View>}
+          {review?.kind==='unavailable'&&<View style={styles.result}><Text accessibilityLiveRegion="polite" style={styles.body}>Activity could not be verified. No estimate or penalty was created. Stop and start a new session if you want to try again.</Text></View>}
+          <Action label="Stop and remove selection" danger onPress={stop} disabled={busy}/>
+        </>:<>
+          <Text style={styles.body}>Select a package directly. LifeQuest does not scan your installed apps.</Text>
+          <View style={styles.options}>
+            {choices.map(c=><Pressable key={c.packageId} accessibilityRole="button" accessibilityLabel={c.label} accessibilityState={{selected:selected===c.packageId,disabled:busy}}
+              disabled={busy} onPress={()=>{setSelected(c.packageId);setReview(null);}} style={[styles.option,selected===c.packageId&&buttons.selected]}>
+              <Text style={buttons.label}>{c.label}</Text>
+            </Pressable>)}
+            <Pressable accessibilityRole="button" accessibilityLabel="Other app package" accessibilityState={{selected:selected==='custom',disabled:busy}}
+              disabled={busy} onPress={()=>setSelected('custom')} style={[styles.option,selected==='custom'&&buttons.selected]}>
+              <Text style={buttons.label}>Other package</Text>
+            </Pressable>
+          </View>
+          {selected==='custom'&&<TextInput accessibilityLabel="App package ID" placeholder="com.example.app" placeholderTextColor="#d3c8dd" autoCapitalize="none" autoCorrect={false} value={custom} editable={!busy}
+            onChangeText={setCustom} style={styles.input}/>}
+          <Text style={styles.small}>Android Usage Access grants access at the system level. LifeQuest only asks Android for the one selected package's activity records, plus device lock/restart states needed to detect missing evidence. No screen content or other-app history is read.</Text>
+          {!status?.permissionGranted?<Action label="Open Android Usage Access" primary onPress={openSettings} disabled={busy||!isValid}/>:<Action label="Start private session" primary onPress={start} disabled={busy||!isValid}/>}
+          <Action label="Check permission again" onPress={()=>void refresh()} disabled={busy}/>
+        </>}
+      </View>}
+      {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
+      <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>You stay in control</Text>
+        <Text style={styles.body}>No automatic reads, background service, full-device survey, app blocking or cloud upload. Sign-out, account changes or removing the selection stop this local session. You can revoke Usage Access in Android Settings anytime.</Text>
+        {supported&&status?.permissionGranted&&<Action label="Manage Android Usage Access" onPress={openSettings} disabled={busy}/>}
+      </View>
+    </ScrollView>
+  </View>;
+}
+const styles=StyleSheet.create({
+  root:{flex:1,minHeight:0,backgroundColor:blue.night},
+  content:{padding:12,gap:10,paddingBottom:28},
+  hero:{backgroundColor:blue.violet,borderColor:blue.gold,borderWidth:1,borderRadius:10,padding:14,gap:8},
+  card:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:10,padding:13,gap:9},
+  kicker:{fontSize:11,fontWeight:'800',color:blue.gold,letterSpacing:.6},
+  title:{color:blue.paper,fontSize:22,lineHeight:28,fontWeight:'900'},
+  heading:{color:blue.paper,fontSize:18,fontWeight:'800'},
+  appName:{color:blue.gold,fontSize:18,fontWeight:'800'},
+  body:{color:blue.cream,fontSize:14,lineHeight:20},
+  small:{color:'#d3c8dd',fontSize:12,lineHeight:18},
+  pillRow:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  pill:{backgroundColor:blue.shadow,color:blue.paper,borderRadius:8,padding:7,fontSize:12,fontWeight:'700'},
+  options:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  option:{...buttons.tile,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:10},
+  action:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:10,paddingVertical:7},
+  disabled:{opacity:.5},
+  input:{backgroundColor:blue.shadow,color:blue.paper,minHeight:44,borderRadius:7,borderColor:blue.tileBorder,borderWidth:1,paddingHorizontal:10},
+  result:{backgroundColor:blue.shadow,borderColor:blue.gold,borderWidth:1,borderRadius:8,padding:10,gap:5},
+  measure:{fontSize:24,fontWeight:'900',color:blue.paper},
+  notice:{fontSize:13,lineHeight:18,color:'#efd7a7',backgroundColor:blue.shadow,padding:10,borderRadius:8},
+});

@@ -2,16 +2,24 @@ import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Platform} from 'react-native';
 import type {SelectedUsageWindow} from '@foundation/core';
 
-type UsageStatus={supported:boolean;permissionGranted:boolean};
+export type UsageStatus={supported:boolean;configured:boolean;permissionGranted:boolean};
+export type UsageConsent={packageId:string;enabledAtMs:number};
 type ConsentResult={ok:boolean;reason?:string;enabledAtMs?:number};
-type SelectedUsageNative={
+export type SelectedUsageNative={
+  bindOwner(owner:string|null):boolean;
   status():UsageStatus;
-  openUsageAccessSettings():Promise<boolean>;
+  getConsent(owner:string):Promise<UsageConsent|null>;
+  openUsageAccessSettings(owner:string):Promise<boolean>;
   startConsent(owner:string,packageId:string):Promise<ConsentResult>;
-  revokeConsent(owner:string):Promise<boolean>;
+  revokeConsent(owner:string,enabledAtMs:number):Promise<boolean>;
   readSelectedWindow(owner:string,packageId:string):Promise<SelectedUsageWindow|null>;
 };
-/** No automatic permission prompt, startup read or service. A future reviewed
- * Android-only UI must explicitly call the native consent and revoke methods. */
 export const selectedUsageNative=Platform.OS==='android'
   ?requireOptionalNativeModule<SelectedUsageNative>('LifeQuestSelectedUsage'):null;
+
+/** Bind on every auth transition; unsupported builds are a no-op.
+ * The native module refuses all reads until an owner is bound. */
+export function bindSelectedUsageOwner(owner:string|null):boolean{
+  if(!selectedUsageNative)return true;
+  try{return selectedUsageNative.bindOwner(owner);}catch{return false;}
+}

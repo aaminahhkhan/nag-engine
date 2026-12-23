@@ -406,6 +406,102 @@ def hide_seek_round(labels, screenshot):
     tap("End game")
 
 
+def scroll_tap(label):
+    for _ in range(7):
+        tree = ui_tree()
+        node = matching_node(tree, label, exact=True, checkable=False)
+        if node is not None:
+            touch(node)
+            return
+        if not swipe_agenda_list(tree, down=True):
+            break
+    raise AssertionError(f"Selected app QA did not find {label}")
+
+
+def selected_usage_smoke():
+    # Actual Android Usage Access, actual Settings lifecycle events. Only the
+    # isolated emulator and fictional QA owner are used; no historical replay.
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "ignore")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    find("Agenda")
+    tap("Home", exact=False)
+    scroll_tap("Open selected app QA")
+    find("App-use promise")
+    scroll_tap("Other app package")
+    tap("App package ID")
+    adb("shell", "input", "text", "com.android.settings")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    scroll_tap("Open Android Usage Access")
+    # Ensure the actual Settings activity opened before granting the test
+    # app-op. ADB grants only to this isolated emulator APK.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if any(n.get("package") == "com.android.settings" for n in ui_tree().iter("node")):
+            break
+        time.sleep(.3)
+    else:
+        raise AssertionError("Android Usage Access settings did not open")
+    capture("selected-usage-os-permission")
+    adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "allow")
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    scroll_tap("Check permission again")
+    scroll_tap("Start private session")
+    find("Your private session")
+    find("com.android.settings")
+    capture("selected-usage-consent")
+
+    adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
+    time.sleep(7)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    time.sleep(2)
+    # Require positive observed duration from the real device. A temporarily
+    # delayed lifecycle event can be queried again; no invented fixture.
+    observed = None
+    for _ in range(3):
+        scroll_tap("Check selected app activity")
+        try:
+            observed = find("Observed duration", exact=False, timeout=10)
+            break
+        except AssertionError:
+            time.sleep(2)
+    assert observed is not None, "Real Android selected-package activity did not produce a closed interval"
+    value = observed.get("content-desc", "") or observed.get("text", "")
+    assert re.search(r"Observed duration (?:[1-9]\d* min|[1-9]\d* sec)", value), value
+    capture("selected-usage-observed")
+
+    # Revocation invalidates consent and removes any visible old evidence.
+    adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "ignore")
+    scroll_tap("Check selected app activity")
+    find("Session or permission changed.", exact=False)
+    assert not matching_node(ui_tree(), "Observed duration", exact=False, checkable=False)
+    capture("selected-usage-revoked")
+    adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "allow")
+    scroll_tap("Check permission again")
+    find("Choose one app")
+    assert not matching_node(ui_tree(), "Your private session", exact=True, checkable=False)
+
+    # Owner switch clears the native saved selection even if permission stays.
+    scroll_tap("YouTube")
+    scroll_tap("Start private session")
+    find("Your private session")
+    tap("Switch fictional usage owner")
+    find("Choose one app")
+    tap("Switch fictional usage owner")
+    find("Choose one app")
+    scroll_tap("Reddit")
+    scroll_tap("Start private session")
+    find("Your private session")
+    scroll_tap("Stop and remove selection")
+    find("Private session stopped.", exact=False)
+    capture("selected-usage-cleared")
+    adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "ignore")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    print("PASS: selected-app native consent, real closed Settings activity, permission revocation, owner isolation and stop")
+
+
 def room_smoke():
     # The only route into this fixture is the hard-coded .invalid Android QA
     # build. No personal account or real reward ledger is accessed.
@@ -456,6 +552,7 @@ if __name__ == "__main__":
         smoke()
         print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study completion/undo and routes, and Add task")
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        selected_usage_smoke()
         reminder_smoke()
         room_smoke()
     except Exception:

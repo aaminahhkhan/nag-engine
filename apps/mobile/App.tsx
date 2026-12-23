@@ -45,6 +45,9 @@ import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
 import TaskMoveForm from './src/components/TaskMoveForm';
 import PromisesScreen from './src/components/PromisesScreen';
+import SelectedUsageScreen from './src/components/SelectedUsageScreen';
+import SelectedUsagePreviewHarness from './src/components/SelectedUsagePreviewHarness';
+import {bindSelectedUsageOwner} from './modules/selected-usage';
 import AddTaskModal from './src/components/AddTaskModal';
 import OnboardingModal from './src/components/OnboardingModal';
 import OnboardingPreviewHarness from './src/components/OnboardingPreviewHarness';
@@ -67,7 +70,7 @@ import {blueHourHome as blue} from './src/theme/blueHourHome';
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'help' | 'starter' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda' | 'promises' | 'usage' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'help' | 'starter' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -86,6 +89,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/chat' || path === '/chat') return 'chat';
   if (hash === '#/agenda' || path === '/agenda') return 'agenda';
   if (hash === '#/promises' || path === '/promises') return 'promises';
+  if (hash === '#/usage') return 'usage';
   return 'home';
 }
 
@@ -129,7 +133,7 @@ function SignedInShell({
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='starter'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
+  const suspendNags=route==='starter'||route==='usage'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
@@ -357,6 +361,8 @@ function SignedInShell({
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
         />
+      ) : route === 'usage' ? (
+        <SelectedUsageScreen key={session.user.id} owner={session.user.id} onBack={()=>setRoute('promises')} />
       ) : route === 'promises' ? (
         <PromisesScreen
           userState={data.userState}
@@ -371,6 +377,7 @@ function SignedInShell({
           onClearError={data.clearError}
           onBackHome={() => setRoute('home')}
           onCreatePromise={data.createPromise}
+          onOpenSelectedUsage={()=>setRoute('usage')}
           onEditingChange={editing=>setPromiseEditingSince(old=>editing?old??Date.now():null)}
           onVowCheckin={data.checkInVow}
           onEndPromise={(id) => void data.endPromise(id)}
@@ -538,7 +545,7 @@ function AuthenticatedApp() {
       if(!active)return;
       if(nextSession&&accountIsDeleted(nextSession.user.id)){
         const retired=nextSession.user.id;
-        ownerRef.current=null;syncWebHash('home');setSession(null);setBusy(true);
+        ownerRef.current=null;bindSelectedUsageOwner(null);syncWebHash('home');setSession(null);setBusy(true);
         setMessage('This account was deleted. Sign in to a different account or create a new one.');
         // Hold the normal sign-in controls until the old token is removed.
         // Do not launch an unguarded sign-out after a new account is accepted.
@@ -548,12 +555,13 @@ function AuthenticatedApp() {
         return;
       }
       if(nextSession&&accountStorageUnavailable(nextSession.user.id)){
-        ownerRef.current=null;setSession(null);
+        ownerRef.current=null;bindSelectedUsageOwner(null);setSession(null);
         setMessage('Could not verify local privacy cleanup. Reopen LifeQuest to retry before using this account.');
         return;
       }
       const previous=ownerRef.current;
       ownerRef.current=nextSession?.user.id??null;
+      if(!bindSelectedUsageOwner(ownerRef.current))setMessage('Private app-use session could not be bound. Usage checks remain disabled.');
       setSession(nextSession);
       if(nextSession&&previous!==nextSession.user.id){
         // Queue auth calls must happen outside the auth callback.
@@ -629,6 +637,7 @@ function AuthenticatedApp() {
       // This synchronous retirement blocks even writes already queued by X.
       const localCleanup=confirmLocalAccountDeletion(owner);
       const wasCurrent=ownerRef.current===owner;
+      const usageCleanup=wasCurrent?bindSelectedUsageOwner(null):true;
       if(wasCurrent){ownerRef.current=null;syncWebHash('home');setSession(null);}
       const result=await localCleanup;
       if(wasCurrent&&ownerRef.current===null){
@@ -642,7 +651,7 @@ function AuthenticatedApp() {
             const {error}=await supabase.auth.signOut({scope:'local'});signOutFailed=!!error;
           }
         }catch{signOutFailed=true;}
-        const incomplete=result.failed||!cleanup||signOutFailed;
+        const incomplete=result.failed||!cleanup||signOutFailed||!usageCleanup;
         if(ownerRef.current===null)setMessage(incomplete
           ?'Account deletion confirmed. Some device cleanup could not finish. Reopen LifeQuest to retry; if needed, clear the app’s local data.'
           :'Account deleted. Its saved data on this device was removed. Exported files and copies on other devices are not automatically removed.');
@@ -868,6 +877,7 @@ function AppContent(){
   if (fixture === 'agenda-ui-review') return <AgendaPreviewHarness blueHourReview/>;
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
+  if (fixture === 'usage-review') return <SelectedUsagePreviewHarness/>;
   if (fixture === 'cards') return <CardPreviewHarness/>;
   if (fixture === 'room-photos-earned') return <RoomPreviewHarness photoReview="earned"/>;
   if (fixture === 'room-photos-locked') return <RoomPreviewHarness photoReview="locked"/>;
