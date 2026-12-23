@@ -139,3 +139,5 @@ export * from './planner/studySlots';
 export * from './planner/folderEvidenceReview';
 
 export * from './game/achievementBackup';
+
+export * from './promises/promiseHistory';

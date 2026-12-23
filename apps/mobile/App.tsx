@@ -399,11 +399,12 @@ function SignedInShell({
         <SelectedUsageScreen key={session.user.id} owner={session.user.id} onBack={()=>setRoute('promises')} />
       ) : route === 'promises' ? (
         <PromisesScreen
+          ownerId={session.user.id} today={data.todayDate}
           userState={data.userState}
           promises={data.promises}
           tasksDoneToday={data.occurrences.filter((o) => o.status === 'done').length}
           tasksTotalToday={data.occurrences.length}
-          prayersDoneToday={data.prayerOccurrences.filter((p) => p.status === 'done').length}
+          prayersDoneToday={data.prayerOccurrences.filter((p) => p.status === 'done'&&p.occurrence_date===data.todayDate).length}
           loading={data.loading}
           busy={data.busy}
           error={data.error}

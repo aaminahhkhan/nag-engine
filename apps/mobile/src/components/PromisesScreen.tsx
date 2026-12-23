@@ -1,7 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
-import { useState } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import {
-  formatVowCheckinFeedback,
+  formatVowCheckinFeedback, PROMISE_CHECK_TYPE_LABELS,
   type PromiseCheckType,
   type PromiseItem,
   type VowCheckinRpcResult,
@@ -21,8 +21,10 @@ import {
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import XCompanion from './XCompanion';
+import PromiseHistoryPanel from './PromiseHistoryPanel';
 
 type PromisesScreenProps = {
+  ownerId:string; today:string;
   userState: UserStateData | null;
   promises: PromiseItem[];
   tasksDoneToday: number;
@@ -53,7 +55,7 @@ const CHECK_TYPES: Array<{ value: PromiseCheckType; label: string }> = [
 ];
 
 export default function PromisesScreen({
-  userState,
+  ownerId,today,userState,
   promises,
   tasksDoneToday,
   tasksTotalToday,
@@ -75,9 +77,15 @@ export default function PromisesScreen({
   const [text, setText] = useState('');
   const [checkType, setCheckType] = useState<PromiseCheckType>('task_linked');
   const [vowFeedback, setVowFeedback] = useState<Record<string, VowCheckinUiFeedback>>({});
+  const currentDay=useRef(today);currentDay.current=today;
+  const [ending,setEnding]=useState<{id:string;text:string}|null>(null);
+  useEffect(()=>{setVowFeedback({});setEnding(null);onEditingChange?.(false);},[ownerId,today]);
+  useEffect(()=>{if(ending&&!promises.some(p=>p.id===ending.id&&p.status==='active'&&p.text===ending.text)){setEnding(null);onEditingChange?.(false);}},[promises,ending]);
 
   async function handleVowCheckin(promiseId: string, kept: boolean) {
+    const reviewedDay=today;
     const res = await onVowCheckin(promiseId, kept);
+    if(currentDay.current!==reviewedDay)return;
     const feedback = formatVowCheckinFeedback(res.data, res.error);
     setVowFeedback((prev) => ({ ...prev, [promiseId]: feedback }));
   }
@@ -127,6 +135,7 @@ export default function PromisesScreen({
           {CHECK_TYPES.map((opt) => (
             <Pressable
               key={opt.value}
+              accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}}
               onPress={() => setCheckType(opt.value)}
               style={[styles.typeBtn, checkType === opt.value && styles.typeBtnActive]}
             >
@@ -136,6 +145,7 @@ export default function PromisesScreen({
             </Pressable>
           ))}
         </View>
+        <Text style={styles.meta}>{checkType==='task_linked'?'Checks your saved tasks for the day.':checkType==='prayer_linked'?'Checks saved prayer results after the prayer windows end.':'You decide whether you kept this personal vow and record it yourself.'}</Text>
         <Pressable
           accessibilityRole="button"
           disabled={busy || !text.trim()}
@@ -146,7 +156,7 @@ export default function PromisesScreen({
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+      <ScrollView testID="promises-scroll" style={styles.historyScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
         {!!onOpenSelectedUsage&&<View style={styles.promiseCard}>
           <Text style={styles.sectionTitle}>App-use promise</Text>
           <Text style={styles.meta}>Optional private Android activity review. No automatic Trust changes.</Text>
@@ -165,50 +175,60 @@ export default function PromisesScreen({
               activePromises.map((p) => {
                 const feedback = vowFeedback[p.id];
                 const isVow = p.check_type === 'vow';
+                const checkedToday=!!p.today_result||feedback?.checkedInToday===true;
                 return (
                   <View key={p.id} style={styles.promiseCard}>
                     <View style={styles.promiseRowInner}>
                       <View style={styles.promiseInfo}>
                         <Text style={styles.promiseText}>{p.text}</Text>
                         <Text style={styles.meta}>
-                          {p.check_type} · weight {p.weight}
+                          {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · Weight {p.weight}
                         </Text>
                       </View>
                       <Pressable
                         accessibilityRole="button"
                         disabled={busy}
-                        onPress={() => onEndPromise(p.id)}
+                        accessibilityLabel={'Review end promise: '+p.text}
+                        onPress={() => {setEnding({id:p.id,text:p.text});onEditingChange?.(true);}}
                         style={styles.endBtn}
                       >
                         <Text style={styles.endBtnText}>End</Text>
                       </Pressable>
                     </View>
+                    {ending?.id===p.id&&<View style={styles.reviewBox}>
+                      <Text style={styles.meta}>End this promise? Future checks stop; past results and trust changes stay recorded.</Text>
+                      <Pressable accessibilityRole="button" accessibilityLabel="Confirm end promise" disabled={busy} onPress={()=>onEndPromise(p.id)} style={styles.endBtn}><Text style={styles.endBtnText}>Confirm end</Text></Pressable>
+                      <Pressable accessibilityRole="button" accessibilityLabel="Keep promise active" disabled={busy} onPress={()=>{setEnding(null);onEditingChange?.(false);}} style={styles.typeBtn}><Text style={styles.typeText}>Keep active</Text></Pressable>
+                    </View>}
+                    {!!p.today_result&&<Text style={styles.meta}>Saved result today: {p.today_result==='kept'?'Kept':'Broken'}</Text>}
+                    {p.today_result===undefined&&<Text style={styles.meta}>Today's result couldn't be checked.</Text>}
                     {isVow && (
                       <View style={styles.vowActionsRow}>
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy || feedback?.checkedInToday}
+                          disabled={busy || checkedToday || p.today_result===undefined}
                           onPress={() => void handleVowCheckin(p.id, true)}
                           style={[
                             styles.vowKeptBtn,
-                            (busy || feedback?.checkedInToday) && styles.disabled,
+                            (busy || checkedToday || p.today_result===undefined) && styles.disabled,
                           ]}
                         >
                           <Text style={styles.vowKeptText}>Kept today</Text>
                         </Pressable>
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy || feedback?.checkedInToday}
+                          disabled={busy || checkedToday || p.today_result===undefined}
                           onPress={() => void handleVowCheckin(p.id, false)}
                           style={[
                             styles.vowBrokeBtn,
-                            (busy || feedback?.checkedInToday) && styles.disabled,
+                            (busy || checkedToday || p.today_result===undefined) && styles.disabled,
                           ]}
                         >
                           <Text style={styles.vowBrokeText}>Broke it</Text>
                         </Pressable>
                       </View>
                     )}
+                    <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today}/>
                     {!!feedback && (
                       <Text
                         style={[
@@ -235,8 +255,9 @@ export default function PromisesScreen({
                     <View style={styles.promiseInfo}>
                       <Text style={styles.promiseText}>{p.text}</Text>
                       <Text style={styles.meta}>
-                        {p.check_type} · {p.status}
+                        {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · {p.status}
                       </Text>
+                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today}/>
                     </View>
                   </View>
                 ))}
@@ -246,12 +267,13 @@ export default function PromisesScreen({
         )}
       </ScrollView>
 
-      <XCompanion bubbles={bubbles} onDismissBubbles={onDismissBubbles} onPoke={onPokeX} />
+      <XCompanion placement="inline" bubbles={bubbles} onDismissBubbles={onDismissBubbles} onPoke={onPokeX} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  reviewBox:{gap:8,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:8},
   root: {
     flex: 1,
     backgroundColor: blue.night,
@@ -314,13 +336,14 @@ const styles = StyleSheet.create({
   typeBtnActive: { ...buttonArt.selected },
   typeText: { ...buttonArt.label, fontSize: 12 },
   typeTextActive: { ...buttonArt.selectedLabel },
-  submitBtn: { ...buttonArt.primary,
+  submitBtn: { ...buttonArt.primary,minHeight:44,justifyContent:'center',
     paddingVertical: 10,
     alignItems: 'center',
   },
   submitText: { ...buttonArt.label, fontSize: 14 },
   disabled: { opacity: 0.45 },
-  listContent: { gap: 8, paddingBottom: 80 },
+  historyScroll:{flex:1,minHeight:0},
+  listContent: { gap: 8, paddingBottom: 10 },
   emptyText: { color: '#e1d6e7', fontSize: 13 },
   promiseCard: {
     gap: 8,
@@ -374,11 +397,11 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     padding: 12,
   },
-  pastRow: { opacity: 0.65 },
+  pastRow: { borderColor: blue.tileBorder },
   promiseInfo: { flex: 1, gap: 2 },
   promiseText: { color: '#eef2f9', fontSize: 14, fontWeight: '600' },
   meta: { color: '#e1d6e7', fontSize: 12 },
-  endBtn: { ...buttonArt.danger,
+  endBtn: { ...buttonArt.danger,minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',
     paddingHorizontal: 10,
     paddingVertical: 6,
   },

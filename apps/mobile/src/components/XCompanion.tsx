@@ -10,7 +10,7 @@ type XCompanionProps = {
   /** Optional image source so final X art can be swapped in later without changing callers. */
   avatarSource?: ImageSourcePropType;
   homeBlueHour?: boolean;
-  placement?: 'overlay' | 'footer';
+  placement?: 'overlay' | 'footer' | 'inline';
 };
 
 const portrait = require('../../assets/room-props/x-attic-idle.png');
@@ -28,8 +28,9 @@ export default function XCompanion({
   placement = 'overlay',
 }: XCompanionProps) {
   const inFooter = placement === 'footer';
+  const inline = placement === 'inline';
   return (
-    <View pointerEvents="box-none" style={inFooter ? styles.footerAnchor : styles.anchor}>
+    <View pointerEvents="box-none" style={inline?styles.inlineAnchor:inFooter ? styles.footerAnchor : styles.anchor}>
       {bubbles.length > 0 && (
         <Pressable
           accessibilityLabel="Dismiss X messages"
@@ -82,6 +83,7 @@ const styles = StyleSheet.create({
     maxWidth: 270,
     zIndex: 20,
   },
+  inlineAnchor:{position:'relative',flexShrink:0,alignItems:'flex-start',maxWidth:270,zIndex:20},
   footerAnchor: {
     position: 'relative',
     flexShrink: 0,

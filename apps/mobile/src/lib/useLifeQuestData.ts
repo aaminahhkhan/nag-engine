@@ -745,10 +745,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         for (const r of (promiseResultsRes.data ?? []) as Array<{ promise_id: string; result: 'kept' | 'broken' }>) {
           resultsByPromise.set(r.promise_id, r.result);
         }
-        setPromises(
+        if(promisesRes.error)setError('Could not load saved promises. Refresh before making changes.');
+        else setPromises(
           ((promisesRes.data ?? []) as Omit<PromiseItem, 'today_result'>[]).map((p) => ({
             ...p,
-            today_result: resultsByPromise.get(p.id) ?? null,
+            today_result: promiseResultsRes.error?undefined:resultsByPromise.get(p.id) ?? null,
           }))
         );
 
@@ -1806,13 +1807,14 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       setBusy(true);
       setError(null);
       try {
-        const { error: rpcError } = await supabase.rpc('end_promise', {
+        const { data, error: rpcError } = await supabase.rpc('end_promise', {
           p_promise_id: promiseId,
         });
         if (rpcError) {
           setError(rpcError.message);
           return;
         }
+        if(!data||data.ok!==true||data.promise_id!==promiseId){setError('Could not confirm the promise ended. Refresh before retrying.');return;}
         await refreshData({ silent: true });
       } catch (err) {
         setError(formatError(err, 'Failed to end promise.'));
