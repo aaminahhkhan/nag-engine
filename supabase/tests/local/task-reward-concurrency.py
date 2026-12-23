@@ -592,3 +592,32 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from streak_grace_tokens where user_id=%s and used_day is not null",(GRACE_OWNER,)).fetchone()[0]==1
     assert control.execute("select xp_total,coins,trust,streak_current,streak_best from user_state where user_id=%s",(GRACE_OWNER,)).fetchone()==before
 print("PASS: competing grace purchases debit once and competing uses preserve canonical streak and Trust.")
+
+# Concurrent out-of-order day closure is chronological, including a missed
+# important day, even if the newer request reaches the calendar lock first.
+CLOSURE_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'closure-race@example.invalid')",(CLOSURE_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(CLOSURE_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    for offset,status,important in [(3,'done',False),(2,'pending',True),(1,'done',False)]:
+        ident=control.execute("insert into tasks(user_id,title,kind,important) values(%s,'Closure fixture','one_off',%s) returning id",(CLOSURE_OWNER,important)).fetchone()[0]
+        control.execute("insert into task_occurrences(user_id,task_id,occurrence_date,status,completed_at) values(%s,%s,%s::date-%s,%s,case when %s='done' then now() else null end)",(CLOSURE_OWNER,ident,today,offset,status,status))
+    start_trust=control.execute("select trust from user_state where user_id=%s",(CLOSURE_OWNER,)).fetchone()[0]
+    def settle(conn,offset,legacy):
+        if legacy:
+            return actor(conn,CLOSURE_OWNER,"select close_day(%s::date-%s)",(today,offset))[0]
+        return actor(conn,CLOSURE_OWNER,"select close_day(%s::date-%s,%s,'UTC',%s)",(today,offset,CLOSURE_OWNER,today))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(CLOSURE_OWNER),))
+            f1=pool.submit(settle,a,1,True);wait_wallet(a,f1)
+            f2=pool.submit(settle,b,2,False);wait_wallet(b,f2)
+            gate.commit()
+            assert f1.result(timeout=10)['streak_current']==1
+            assert f2.result(timeout=10)['already_closed'] is True
+        finally:gate.rollback()
+    assert control.execute("select streak_current,streak_best,trust from user_state where user_id=%s",(CLOSURE_OWNER,)).fetchone()==(1,1,start_trust+1)
+    assert control.execute("select count(*) from day_closures where user_id=%s",(CLOSURE_OWNER,)).fetchone()[0]==7
+    assert control.execute("select count(*),sum(delta) from trust_ledger where user_id=%s and ref_type='day_closure'",(CLOSURE_OWNER,)).fetchone()==(3,1)
+print("PASS: competing newest-first day closures settle actual missed days in order and cannot double-credit progression.")

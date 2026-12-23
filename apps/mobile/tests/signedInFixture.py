@@ -37,7 +37,7 @@ def account(email, name=None):
                   "trust": 0, "streak_current": 0, "streak_best": 0, "shutdowns_today": 0,
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
-        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(),
+        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(),
     }
 
 
@@ -178,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
                 if endpoint == "task_occurrences":
                     return self.respond(get_filtered(list(a["occurrences"].values()), q))
                 if endpoint == "day_closures":
-                    return self.respond([{"date": (now().date()-timedelta(days=i)).isoformat()} for i in range(1, 8)])
+                    return self.respond([{"date": d} for d in sorted(a["closures"])])
                 if endpoint in READ_TABLES:
                     return self.respond([])
             if self.command == "PATCH" and endpoint == "profiles":
@@ -191,8 +191,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
-        if action in {"ensure_occurrences", "prepare_routine_week", "evaluate_promises"}:
+        if action in {"ensure_occurrences", "prepare_routine_week"}:
             return self.respond({})
+        if action in {"close_day", "evaluate_promises"}:
+            today = now().date().isoformat()
+            dates = [(now().date()-timedelta(days=i)).isoformat() for i in range(7, 0, -1)]
+            if (b.get("expected_owner") != a["user"]["id"] or b.get("expected_today") != today
+                    or b.get("expected_zone") != "UTC"):
+                return self.reject("Fixture calendar changed", 403)
+            if action == "evaluate_promises":
+                if b.get("p_date") != today or not set(dates).issubset(a["closures"]):
+                    return self.reject("Close previous days before evaluating promises", 409)
+                return self.respond({})
+            date = b.get("p_date")
+            if date not in dates:
+                return self.reject("Fixture closure date outside window")
+            existed = date in a["closures"]
+            pending = [d for d in dates if d not in a["closures"]]
+            if not existed and date != pending[0]:
+                return self.reject("Previous days must close in order", 409)
+            a["closures"].add(date)
+            return self.respond({"date": date, "already_closed": existed, "tasks_total": 0,
+                                 "good_day": False, "streak_before": 0, "streak_current": 0})
         if action == "log_owned_event":
             if not b.get("p_client_event_id"):
                 return self.reject("Missing event receipt")

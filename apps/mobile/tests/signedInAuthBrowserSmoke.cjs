@@ -8,7 +8,8 @@ fs.mkdirSync(out,{recursive:true});
  const browser=await chromium.launch({headless:true});
  try{
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,timezoneId:'UTC'});
-  const page=await context.newPage(),errors=[],external=[];
+  const page=await context.newPage(),errors=[],external=[],calendar=[];
+  page.on('response',r=>{if(/\/rpc\/(close_day|evaluate_promises)$/.test(r.url()))calendar.push({method:r.url().split('/').at(-1),data:r.request().postDataJSON(),status:r.status()});});
   page.on('pageerror',e=>errors.push(e.message));
   await context.route('**/*',route=>{
    const u=new URL(route.request().url());
@@ -16,6 +17,13 @@ fs.mkdirSync(out,{recursive:true});
    external.push(u.origin);return route.abort();
   });
   const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
+  const assertCalendar=async count=>{
+   for(let attempt=0;attempt<100&&new Set(calendar.filter(e=>e.method==='evaluate_promises'&&e.status===200).map(e=>e.data.expected_owner)).size<count;attempt++)await new Promise(r=>setTimeout(r,100));
+   const owners=[...new Set(calendar.filter(e=>e.method==='evaluate_promises'&&e.status===200).map(e=>e.data.expected_owner))];
+   assert.equal(owners.length,count);
+   for(const owner of owners){const first=calendar.findIndex(e=>e.method==='evaluate_promises'&&e.data.expected_owner===owner&&e.status===200);const days=calendar.slice(0,first).filter(e=>e.method==='close_day'&&e.data.expected_owner===owner&&e.status===200).map(e=>e.data.p_date);assert.equal(days.length,7);assert.deepEqual(days,[...days].sort());}
+   assert(!calendar.some(e=>e.status>=400),'No failed owner/calendar recovery requests');
+  };
   const email=()=>page.getByRole('textbox',{name:'Email',exact:true});
   const password=()=>page.getByLabel('Password',{exact:true});
   const credentials=async (address,pass)=>{await email().fill(address);await password().fill(pass)};
@@ -24,14 +32,14 @@ fs.mkdirSync(out,{recursive:true});
   await page.goto(site);
   await credentials('returning@example.invalid','incorrect123');await b('Sign in').tap();
   await t('Invalid login credentials').waitFor();await credentials('returning@example.invalid','fixturepass123');await b('Sign in').tap();
-  await t('Returning River').waitFor();await t('River private task').waitFor();
+  await t('Returning River').waitFor();await t('River private task').waitFor();await assertCalendar(1);
   await page.reload();await t('Returning River').waitFor();await t('River private task').waitFor();
   await signOut();await b('Create an account').tap();await credentials('fresh@example.invalid','fixturepass123');await b('Create account').tap();
   await page.getByRole('textbox',{name:'What X should call you'}).fill('Fresh Cedar');
   await b('Next').tap();await b('Next').tap();await page.getByRole('radio',{name:/Tasks only for now/}).tap();await b('Next').tap();
   await page.getByRole('textbox',{name:'LifeQuest time zone'}).fill('UTC');
   assert.equal(await page.getByRole('radio',{name:'Keep reminders off'}).getAttribute('aria-checked'),'true');
-  await b('Start').tap();await t('Fresh Cedar').waitFor();await t('PRAYERS').waitFor({state:'hidden'});
+  await b('Start').tap();await t('Fresh Cedar').waitFor();await t('PRAYERS').waitFor({state:'hidden'});await assertCalendar(2);
   await b('Not now').tap();await t('River private task').waitFor({state:'hidden'});
   await b('Add task').tap();await page.getByLabel('Task title',{exact:true}).fill('Cedar private task');
   // There are two Add task labels while the modal is open; only the submit

@@ -649,26 +649,6 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         prayerDataReadyRef.current=todayReady||!!carry;
         setPrayerOccurrences(currentPrayerRows);
 
-        // Auto-verify active checkable promises (tasks, prayers, streak) on the server
-        const { data: evalData } = await supabase.rpc('evaluate_promises', {
-          p_date: occurrenceDate,...calendarGuard,
-        });
-        if (!isCurrent()) return;
-        if (evalData && Number(evalData.trust_delta ?? 0) !== 0) {
-          setLastTrustDelta({ delta: Number(evalData.trust_delta), nonce: Date.now() });
-          if (Number(evalData.broken_count ?? 0) > 0) {
-            const nag = controllerRef.current.recordPromiseEvent({
-              type: 'promise_broken',
-              text: 'your promise',
-              now: getNow(),
-              screen: latestRef.current.screen,
-              state: toEngineState(nextProfile, latestRef.current.userState),
-              tasks: toTaskContexts(mergedOccurrences),
-            });
-            presentNag(nag, latestRef.current.screen);
-          }
-        }
-
         // M8a: Close each unclosed past local day (up to 7 days back) in chronological order on app open
         let latestDayCloseEvent: {
           date: string;
@@ -677,7 +657,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           streak_current: number;
         } | null = null;
 
-        const closureCalendar=activeTimezone+'/'+occurrenceDate;
+        const closureCalendar=session.user.id+'/'+activeTimezone+'/'+occurrenceDate;
         if (closedDaysCheckedDateRef.current !== closureCalendar) {
           const [y, m, d] = occurrenceDate.split('-').map(Number);
           const todayUtcMs = Date.UTC(y, m - 1, d);
@@ -702,7 +682,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
               });
               if(!isCurrent())return;
               if(closeError||closeRes?.date!==pastDate||typeof closeRes?.already_closed!=='boolean'){closureComplete=false;break;}
-              if (closeRes && closeRes.already_closed === false && Number(closeRes.tasks_total ?? 0) > 0) {
+              if (closeRes && closeRes.already_closed === false && closeRes.historical_only !== true && Number(closeRes.tasks_total ?? 0) > 0) {
                 latestDayCloseEvent = {
                   date: pastDate,
                   good_day: Boolean(closeRes.good_day),
@@ -713,6 +693,27 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             }
           }
           if(closureComplete)closedDaysCheckedDateRef.current=closureCalendar;
+        }
+
+        // Settle the actual previous days before evaluating streak promises.
+        // A failed closure read must not stop other screens from loading.
+        const { data: evalData } = await supabase.rpc('evaluate_promises', {
+          p_date: occurrenceDate,...calendarGuard,
+        });
+        if (!isCurrent()) return;
+        if (evalData && Number(evalData.trust_delta ?? 0) !== 0) {
+          setLastTrustDelta({ delta: Number(evalData.trust_delta), nonce: Date.now() });
+          if (Number(evalData.broken_count ?? 0) > 0) {
+            const nag = controllerRef.current.recordPromiseEvent({
+              type: 'promise_broken',
+              text: 'your promise',
+              now: getNow(),
+              screen: latestRef.current.screen,
+              state: toEngineState(nextProfile, latestRef.current.userState),
+              tasks: toTaskContexts(mergedOccurrences),
+            });
+            presentNag(nag, latestRef.current.screen);
+          }
         }
 
         const { data: stateRow, error: stateError } = await supabase
