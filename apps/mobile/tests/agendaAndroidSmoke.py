@@ -616,6 +616,115 @@ def room_smoke():
     print("PASS: native isolated X Room loaded and restored earned photo, and physical hide-and-seek on both room sides")
 
 
+def study_find(label, exact=True):
+    # Project cards contain several real collapsible sections. Scroll the
+    # actual form, not absolute test coordinates or synthetic task results.
+    for down in [True, False]:
+        for _ in range(12):
+            tree = ui_tree()
+            node = matching_node(tree, label, exact=exact, checkable=False)
+            if node is not None:
+                return node
+            if not swipe_agenda_list(tree, down=down):
+                break
+    raise AssertionError(f"Study QA did not find {label!r}")
+
+
+def study_tap(label, exact=True):
+    touch(study_find(label, exact=exact))
+
+
+def study_input(label, value):
+    study_tap(label)
+    adb("shell", "input", "text", value.replace(" ", "%s"))
+    # On some system keyboards, the next field is offscreen while IME is
+    # active. Do not send a Back key to the activity if input never opened.
+    ime = adb("shell", "dumpsys", "input_method").decode(errors="replace")
+    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+
+def open_native_study():
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
+        tap("Home", exact=False)
+    scroll_tap("Open study cards QA")
+    find("Project cards")
+
+
+def study_card_smoke():
+    # This *real* ProjectCardsScreen uses the actual account-scoped native
+    # AsyncStorage adapter, not the in-memory Agenda fixture's sample projects.
+    open_native_study()
+    find("Switch fictional study owner")
+    find("No cards yet. Add an exam or ongoing project when you’re ready.")
+    tap("New card")
+    study_tap("Exam")
+    study_input("Card name", "Native QA exam")
+    study_tap("Save card")
+    study_find("Native QA exam")
+    study_tap("Open syllabus")
+    study_tap("Add chapter")
+    study_input("Chapter subject", "Testing")
+    study_input("Chapter title", "Regression")
+    study_tap("Save chapter")
+    study_find("Chapter saved.")
+    study_find("Regression")
+    study_tap("Plan study: Regression")
+    study_tap("Save chapter study block")
+    study_find("Study block added to Agenda.")
+    study_find("0 studied · 30 planned · 0 min unplanned")
+    capture("native-study-chapter-linked")
+    study_tap("Hide syllabus")
+    study_tap("Open revision practice")
+    study_tap("Add question")
+    study_input("Revision question", "Regression QA question")
+    study_tap("Multiple choice type")
+    for letter, option in [("A", "WrongQA"), ("B", "CorrectQA"), ("C", "OtherQA"), ("D", "LastQA")]:
+        study_input("Option " + letter, option)
+    study_tap("Correct option B")
+    study_tap("Link question to Regression")
+    study_tap("Save question")
+    study_find("1 due · 1 total")
+    study_tap("Review due cards")
+    study_tap("WrongQA", exact=False)
+    study_tap("Check answer")
+    study_find("Not quite.")
+    study_find("Answer: CorrectQA")
+    capture("native-study-quiz-graded")
+    study_tap("Next question")
+    study_find("0 of 1 correct")
+    study_tap("Log revision result")
+    study_find("Revision result saved")
+    study_tap("Back to questions")
+    study_find("0 due · 1 total")
+    study_find("Next review:", exact=False)
+    capture("native-study-quiz-saved")
+
+    # Kill and relaunch the activity: the actual chapter, date-only study and
+    # saved graded history must survive, without needing a test seed.
+    open_native_study()
+    study_find("Native QA exam")
+    study_tap("Open syllabus")
+    study_find("Regression")
+    study_find("0 studied · 30 planned · 0 min unplanned")
+    study_tap("Hide syllabus")
+    study_tap("Open revision practice")
+    study_find("0 due · 1 total")
+    study_tap("Close revision practice")
+    study_find("Revision practice: 0 of 1 correct.")
+    study_tap("View recall details")
+    study_find("Chose: WrongQA · Correct: CorrectQA")
+    capture("native-study-reload-history")
+    tap("Switch fictional study owner")
+    study_find("No cards yet. Add an exam or ongoing project when you’re ready.")
+    assert matching_node(ui_tree(), "Native QA exam", exact=True, checkable=False) is None
+    tap("Switch fictional study owner")
+    study_find("Native QA exam")
+    print("PASS: native actual exam/chapter, date-only study, authored graded quiz, exact persisted result/reload and local account isolation")
+
+
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
@@ -625,6 +734,7 @@ if __name__ == "__main__":
         selected_usage_smoke()
         reminder_smoke()
         room_smoke()
+        study_card_smoke()
     except Exception:
         capture("failure")
         (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "5000"))

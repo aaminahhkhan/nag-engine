@@ -27,6 +27,7 @@ import StarterPlanScreen,{StarterInvite} from './src/components/StarterPlanScree
 import { useGuestPlanner, type GuestPlannerState } from './src/lib/useGuestPlanner';
 import PhoneFrame from './src/components/PhoneFrame';
 import CardPreviewHarness from './src/components/CardPreviewHarness';
+import StudyCardsQAHarness from './src/components/StudyCardsQAHarness';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
 import AgendaPreviewHarness from './src/components/AgendaPreviewHarness';
 import DayCheckInHarness from './src/components/DayCheckInHarness';
@@ -907,6 +908,7 @@ function AppContent(){
   if (fixture === 'onboarding') return <OnboardingPreviewHarness/>;
   if (fixture === 'day-check-in') return <DayCheckInHarness/>;
   if (fixture === 'usage-review') return <SelectedUsagePreviewHarness/>;
+  if (fixture === 'study-cards-qa') return <StudyCardsQAHarness onBack={()=>{window.location.search='?fixture=agenda-ui-review';}}/>;
   if (fixture === 'cards') return <CardPreviewHarness/>;
   if (fixture === 'room-photos-earned') return <RoomPreviewHarness photoReview="earned"/>;
   if (fixture === 'room-photos-locked') return <RoomPreviewHarness photoReview="locked"/>;

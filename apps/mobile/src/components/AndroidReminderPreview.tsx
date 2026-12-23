@@ -13,7 +13,7 @@ const studyPrefix = 'lq-study:android-qa:';
 const fixtureState = { trust: 20, level: 1, nags_enabled: true };
 
 /** Mounted only by the isolated Android QA build. All reminders use fictional data. */
-export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldown,onOpenUsage,openedMedication,responseDebug }: { onBack: () => void;onOpenRoom?:()=>void;onStartCooldown?:()=>void;onOpenUsage?:()=>void;openedMedication:MedicationNotificationTarget|null;responseDebug:string }) {
+export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldown,onOpenUsage,onOpenStudy,openedMedication,responseDebug }: { onBack: () => void;onOpenRoom?:()=>void;onStartCooldown?:()=>void;onOpenUsage?:()=>void;onOpenStudy?:()=>void;openedMedication:MedicationNotificationTarget|null;responseDebug:string }) {
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
   const [taskDebug,setTaskDebug]=useState('checking');
@@ -128,6 +128,9 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldo
     </Pressable>}
     {!!onOpenRoom&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenRoom} style={styles.action}>
       <Text style={button.label}>Open X Room QA</Text>
+    </Pressable>}
+    {!!onOpenStudy&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenStudy} style={styles.action}>
+      <Text style={button.label}>Open study cards QA</Text>
     </Pressable>}
     <Pressable accessibilityRole="button" disabled={busy} onPress={onBack} style={styles.action}>
       <Text style={button.label}>Back to Agenda QA</Text>

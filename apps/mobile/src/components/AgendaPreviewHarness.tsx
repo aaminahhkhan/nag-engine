@@ -15,6 +15,7 @@ import TaskMoveForm from './TaskMoveForm';
 import PhoneFrame from './PhoneFrame';
 import AddTaskModal from './AddTaskModal';
 import ProjectCardsScreen from './ProjectCardsScreen';
+import StudyCardsQAHarness from './StudyCardsQAHarness';
 import type {CreateTaskInput} from '../lib/useLifeQuestData';
 import {useProjectCards} from '../lib/useProjectCards';
 
@@ -46,7 +47,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [fixtureCards,setFixtureCards]=useState(cards);
   const [cardId,setCardId]=useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline]=useState(false);
-  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'|'usage'>('agenda');
+  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'|'usage'|'study-qa'>('agenda');
   const [medicationOpen,setMedicationOpen]=useState<MedicationNotificationTarget|null>(null);
   const [responseDebug,setResponseDebug]=useState('No response yet');
   // Match the authenticated app's root-level listener. A real tray tap may
@@ -81,13 +82,14 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     return true;
   };
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
+  if(androidReminderQA&&view==='study-qa')return <StudyCardsQAHarness onBack={()=>setView('reminders')}/>;
   if(androidReminderQA&&view==='usage')return <PhoneFrame><AndroidSelectedUsageQA onBack={()=>setView('reminders')}/></PhoneFrame>;
   if(androidReminderQA&&view==='cooldown')return <PhoneFrame><CooldownLockoutOverlay remainingMs={1800000} shutdownsToday={4}
       onHome={()=>setView('reminders')} onAgenda={()=>setView('agenda')} onHealth={()=>setView('medications')}/></PhoneFrame>;
   if(androidReminderQA&&view==='medications')return <PhoneFrame><AndroidMedicationQA target={medicationOpen??undefined} onShowToday={()=>setMedicationOpen(null)} onHome={()=>setView('reminders')}/></PhoneFrame>;
   if (androidReminderQA && view === 'room') return <RoomPreviewHarness photoReview="earned" onQAHome={()=>setView('reminders')}/>;
   if (androidReminderQA && view === 'reminders') {
-    return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} onOpenUsage={()=>setView('usage')}/></PhoneFrame>;
+    return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} onOpenUsage={()=>setView('usage')} onOpenStudy={()=>setView('study-qa')}/></PhoneFrame>;
   }
   return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
       onHome={()=>{setReturnToTimeline(false);setView('agenda');}} onAgenda={()=>setView('agenda')} /> :
