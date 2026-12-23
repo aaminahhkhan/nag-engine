@@ -1,7 +1,8 @@
+import * as Crypto from 'expo-crypto';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,parseCarryReceipt,parseRecoverySnapshot,recoveryDays,recoveryStudy,recoveryTaskCounts,type ProjectCard,type CarryReview,type RecoverySnapshot,type RecoveryStudy} from '@foundation/core';
+import {formatProjectDate,parseCarryReceipt,parseHistoryCorrectionReceipt,recoveryStatusLabel,parseRecoverySnapshot,recoveryDays,recoveryStudy,recoveryTaskCounts,type ProjectCard,type CarryReview,type RecoverySnapshot,type RecoveryStudy,type HistoryCorrectionReview,type RecoveryStatus} from '@foundation/core';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {supabase} from '../lib/supabase';
@@ -17,6 +18,9 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
  const request=useRef(0),savingRef=useRef(false),mounted=useRef(false);
  const [carry,setCarry]=useState<CarryReview|null>(null),[saving,setSaving]=useState(false),[carryNotice,setCarryNotice]=useState('');
  const [confirmed,setConfirmed]=useState(false);
+ const [correction,setCorrection]=useState<HistoryCorrectionReview|null>(null),[correctionNotice,setCorrectionNotice]=useState('');
+ const [choosing,setChoosing]=useState<string|null>(null);
+ const resetCorrection=()=>{setCorrection(null);setChoosing(null);setCorrectionNotice('')};
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  useEffect(()=>{onActiveChange?.(open);return()=>onActiveChange?.(false)},[open,onActiveChange]);
  const days=recoveryDays(today),day=days[index];
@@ -53,7 +57,7 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
  const counts=displayed?recoveryTaskCounts(displayed.rows):null;
  const study=studyReady&&day?recoveryStudy(cards,day):null;
  const resetCarry=()=>{setCarry(null);setCarryNotice('');setConfirmed(false)};
- const change=(next:number)=>{++request.current;setSnapshot(null);setError('');resetCarry();setIndex(next)};
+ const change=(next:number)=>{++request.current;setSnapshot(null);setError('');resetCarry();resetCorrection();setIndex(next)};
  const confirmCarry=async()=>{
   if(!carry||!day||!displayed||savingRef.current)return;
   const reviewed=carry,client=supabase;
@@ -84,31 +88,76 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
   }catch{if(mounted.current)setCarryNotice('Couldn’t confirm the change. You can retry this exact review safely or refresh and look at the saved history.');}
   finally{savingRef.current=false;if(mounted.current)setSaving(false);}
  };
+ const confirmCorrection=async()=>{
+  if(!correction||!day||!displayed||savingRef.current)return;
+  const reviewed=correction,client=supabase;if(!client)return;
+  savingRef.current=true;setSaving(true);setCorrectionNotice('');
+  try{
+   const {data:auth,error:authError}=await client.auth.getSession();
+   if(authError||auth.session?.user.id!==owner)throw Error();
+   const {data,error}=await client.rpc('correct_closed_task_history',{
+    expected_owner:owner,expected_zone:zone,expected_today:today,expected_day:day,source_id:reviewed.id,
+    expected_title:reviewed.title,expected_original:reviewed.original,expected_revision:reviewed.revision,
+    reported:reviewed.reported,request_id:reviewed.requestId
+   });
+   if(error)throw Error();
+   const {data:after,error:afterError}=await client.auth.getSession();
+   if(afterError||after.session?.user.id!==owner)throw Error();
+   if(!mounted.current)return;
+   if(parseHistoryCorrectionReceipt(data,owner,zone,today,day,reviewed)){
+    setCorrection(null);setChoosing(null);setCorrectionNotice('Your correction is saved separately. Original rewards and day results stayed the same.');
+    ++request.current;setSnapshot(null);setReload(v=>v+1);
+   }else if(['source_changed','calendar_changed','day_unavailable','already_carried'].includes(data?.outcome)){
+    setCorrection(null);setChoosing(null);setCorrectionNotice('The saved history changed. Please review it again before correcting.');
+    ++request.current;setSnapshot(null);setReload(v=>v+1);
+   }else throw Error();
+  }catch{if(mounted.current)setCorrectionNotice('Couldn’t confirm the correction. Retry this exact review safely, or refresh the history.');}
+  finally{savingRef.current=false;if(mounted.current)setSaving(false)}
+ };
  const [visible,setVisible]=useState(8),[studyVisible,setStudyVisible]=useState(8);
  useEffect(()=>{setVisible(8);setStudyVisible(8);},[day,open]);
  const button=(label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled||saving}
   accessibilityState={{disabled:disabled||saving}} onPress={action} style={({pressed})=>[styles.button,(disabled||saving)&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={buttonArt.label}>{label}</Text></Pressable>;
  return <View style={styles.panel} testID="previous-day-recovery">
   <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>A fresh start</Text>
-   {button(open?'Close previous day review':'Review a previous day',()=>{++request.current;setSnapshot(null);resetCarry();setOpen(v=>!v)},!day)}</View>
+   {button(open?'Close previous day review':'Review a previous day',()=>{++request.current;setSnapshot(null);resetCarry();resetCorrection();setOpen(v=>!v)},!day)}</View>
   <Text style={styles.copy}>A rough day doesn’t erase your progress. Look back only if it helps you.</Text>
   {open&&day&&<>
    <View style={styles.day}><Text style={styles.date}>{formatProjectDate(day)}{index===0?' · Yesterday':''}</Text><Text style={styles.copy}>{zone}</Text></View>
-   <View style={styles.row}>{button('Earlier day',()=>change(index+1),index===days.length-1)}{button('Later day',()=>change(index-1),index===0)}{button('Refresh previous day',()=>{++request.current;setSnapshot(null);resetCarry();setReload(v=>v+1)},loading)}</View>
+   <View style={styles.row}>{button('Earlier day',()=>change(index+1),index===days.length-1)}{button('Later day',()=>change(index-1),index===0)}{button('Refresh previous day',()=>{++request.current;setSnapshot(null);resetCarry();resetCorrection();setReload(v=>v+1)},loading)}</View>
    {loading&&<View style={styles.row}><ActivityIndicator color={blue.ink}/><Text style={styles.copy}>Reading saved task records…</Text></View>}
    {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
    {!!carryNotice&&!carry&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{carryNotice}</Text>}
    {confirmed&&button('View today’s tasks',onViewToday)}
+   {!!correctionNotice&&!correction&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{correctionNotice}</Text>}
    {displayed&&counts&&<View style={styles.card}>
     <Text style={styles.subheading}>Saved Agenda history</Text>
     <View style={styles.stats}>{([['Done',counts.done],['Left open',counts.pending],['Skipped',counts.skipped]] as const).map(([label,count])=><View style={styles.stat} key={label}><Text style={styles.number}>{count}</Text><Text style={styles.copy}>{label}</Text></View>)}</View>
-    <Text style={styles.copy}>{displayed.closed?'This day is closed. Its history stays as saved.':'This view does not close the day or change any records.'}</Text>
+    <Text style={styles.copy}>{displayed.closed?'This day is closed. Game results stay as recorded; personal corrections are separate.':'This view does not close the day or change any records.'}</Text>
     {!displayed.rows.length?<Text style={styles.copy}>No saved task entries for this date. That does not mean you had nothing to do.</Text>:<>
      <Text style={styles.copy}>Names are the current saved task names. Removed tasks may no longer have a name.</Text>
+     {displayed.rows.some(r=>r.correction)&&<Text style={styles.copy}>The counts above show the original day. Later self-reported corrections are listed with each task.</Text>}
      {displayed.rows.slice(0,visible).map(row=><View key={row.id} style={styles.entry}>
       <Text style={styles.title}>{row.title??'Task no longer available'}</Text>
-      <Text style={styles.copy}>{row.status==='done'?'Done':row.status==='skipped'?'Skipped':'Left open'}{row.kind==='routine'?' · Routine':row.kind==='one_off'?' · One-off':''}{row.carriedOn?' · Already brought forward on '+formatProjectDate(row.carriedOn):row.unavailable?' · Archived/unavailable':''}</Text>
-      {row.carryReview&&!carry&&button('Bring forward: '+row.title,()=>{setCarry(row.carryReview);setCarryNotice('');setConfirmed(false)})}
+      <Text style={styles.copy}>{recoveryStatusLabel(row.status)}{row.kind==='routine'?' · Routine':row.kind==='one_off'?' · One-off':''}{row.carriedOn?' · Already brought forward on '+formatProjectDate(row.carriedOn):row.unavailable?' · Archived/unavailable':''}</Text>
+      {row.correction&&<View style={styles.correctionTag}><Text style={styles.title}>Your correction: {recoveryStatusLabel(row.correction.status)}</Text><Text style={styles.copy}>Reported {formatProjectDate(row.correction.reportedOn)} · original: {recoveryStatusLabel(row.status)}</Text></View>}
+      {row.canCorrect&&!carry&&!correction&&!choosing&&button('Correct history: '+row.title,()=>{setChoosing(row.id);setCorrectionNotice('');setConfirmed(false)})}
+      {choosing===row.id&&!correction&&<View style={styles.review} testID="history-correction-choice">
+       <Text style={styles.subheading}>What actually happened?</Text>
+       <Text style={styles.copy}>Recorded: {recoveryStatusLabel(row.status)}. Choose your own account of that day.</Text>
+       {(['done','pending','skipped'] as const).filter(status=>status!==(row.correction?.status??row.status)).map((status:RecoveryStatus)=><View key={status}>{button(status==='done'?'I finished this task':status==='pending'?'I left this task unfinished':'I skipped this task',()=>{if(row.title)setCorrection({id:row.id,title:row.title,original:row.status,previous:row.correction?.status??row.status,revision:row.correction?.revision??0,reported:status,requestId:Crypto.randomUUID()})})}</View>)}
+       {button('Cancel correction',resetCorrection)}
+      </View>}
+      {correction?.id===row.id&&<View style={styles.review} testID="history-correction-review">
+       <Text style={styles.subheading}>Save a personal correction?</Text>
+       <Text style={styles.title}>{correction.title}</Text>
+       <Text style={styles.copy}>{recoveryStatusLabel(correction.previous)} → {recoveryStatusLabel(correction.reported)}</Text>
+       <Text style={styles.copy}>This is your report, not verified evidence. It won’t change XP, Coins, Trust, streaks or the original day result.</Text>
+       {!!correctionNotice&&<Text accessibilityLiveRegion="polite" style={styles.error}>{correctionNotice}</Text>}
+       {button(saving?'Saving…':'Confirm history correction',()=>void confirmCorrection())}
+       {button('Cancel correction',resetCorrection)}
+      </View>}
+      {row.carryReview&&!carry&&!correction&&!choosing&&button('Bring forward: '+row.title,()=>{setCarry(row.carryReview);setCarryNotice('');setConfirmed(false)})}
       {carry?.id===row.id&&<View style={styles.review} testID="carry-forward-review">
        <Text style={styles.subheading}>Bring this task into today?</Text>
        <Text style={styles.title}>{carry.title}</Text>
@@ -148,6 +197,7 @@ const styles=StyleSheet.create({
  stats:{flexDirection:'row',gap:5},stat:{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:7,borderWidth:1,borderColor:blue.paperBorder,borderRadius:7},number:{fontSize:21,fontWeight:'800',color:blue.ink},
  card:{borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,gap:8,padding:10,backgroundColor:'#fff8e9'},entry:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:7,gap:5},
  review:{backgroundColor:'#efe1c1',padding:10,gap:8,borderRadius:7,borderColor:blue.paperBorder,borderWidth:1},
+ correctionTag:{backgroundColor:'#efe1c1',padding:8,borderRadius:7,gap:3},
  error:{color:blue.ember,fontSize:14,fontWeight:'700'}
 });
 

@@ -48,6 +48,7 @@ try{
   await db.query("insert into lifequest_private.achievement_backup_state(user_id,revision) values($1,1)",[owner]);
   await db.query("insert into lifequest_private.achievement_backups(user_id,id,card) values($1,'fictional-proof',jsonb_build_object('id','fictional-proof','title','fictional'))",[owner]);
   await db.query("insert into task_carry_forward_receipts(user_id,source_task_id,source_occurrence_id,successor_task_id,successor_occurrence_id,source_day,target_day,review_zone,reviewed_title,reviewed_effort,reviewed_important) values($1,$2,$3,gen_random_uuid(),gen_random_uuid(),'2026-12-22','2026-12-23','UTC','fictional original',2,false)",[owner,task,occ]);
+  await db.query("insert into task_history_corrections(id,user_id,occurrence_id,task_id,source_day,review_day,review_zone,reviewed_title,original_status,reported_status,revision,created_at) values(gen_random_uuid(),$1,$2,$3,'2026-12-23','2026-12-24','UTC','fictional','pending','done',1,now())",[owner,occ,task]);
   await db.query("insert into lifequest_private.profile_timezone_changes(user_id,request_id,reviewed_revision,old_zone,new_zone,applied_at,result) values($1,gen_random_uuid(),repeat('a',32),'UTC','Asia/Karachi',now(),'{}')",[owner]);
  }
  const fks=(await db.query(`select ns.nspname as schema,cl.relname as table,att.attname as owner_column,c.confdeltype as delete_action

@@ -54,7 +54,7 @@ async function until(test){for(let i=0;i<100;i++){if(test())return;await new Pro
  assert.deepEqual(reads,[yesterday]);
  const top=await panel.boundingBox();assert(top&&top.y<350,'direct X route should open the prior-day section above the day planner');
  await page.screenshot({path:out+'/recovery-opening-'+w+'.png'});
- await t('This day is closed. Its history stays as saved.').waitFor();
+ await t('This day is closed. Game results stay as recorded; personal corrections are separate.').waitFor();
  await t('A historical archived task').waitFor();await t('Skipped · One-off · Archived/unavailable').waitFor();
  await t('40 min credited · 1 unfinished study block').waitFor();
  await panel.getByText('Saved Agenda history',{exact:true}).scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

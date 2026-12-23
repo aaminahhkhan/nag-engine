@@ -72,6 +72,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-streak-goal-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-reward-effort-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/bounded-task-rewards-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-history-corrections-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-wall-clock-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/server-owned-events-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-routine-clocks-smoke.mjs
@@ -198,6 +199,7 @@ jobs:
             taskClockReviewBrowserSmoke.cjs \
             dailyReviewBrowserSmoke.cjs \
             boundedTaskRewardsBrowserSmoke.cjs \
+            taskHistoryCorrectionBrowserSmoke.cjs \
             previousDayRecoveryBrowserSmoke.cjs \
             carryForwardBrowserSmoke.cjs \
             studySlotsBrowserSmoke.cjs \

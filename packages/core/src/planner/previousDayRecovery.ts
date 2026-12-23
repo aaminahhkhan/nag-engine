@@ -1,7 +1,12 @@
 import {validProjectDate,type ProjectCard} from './projects';
 
 export type CarryReview={id:string;title:string;effort:number;important:boolean;durationMinutes:number|null};
-export type RecoveryRow={id:string;taskId:string;status:'pending'|'done'|'skipped';title:string|null;kind:'one_off'|'routine'|null;unavailable:boolean;carriedOn:string|null;carryReview:CarryReview|null};
+export type RecoveryStatus='pending'|'done'|'skipped';
+export type HistoryCorrection={revision:number;status:RecoveryStatus;reportedOn:string};
+export type HistoryCorrectionReview={id:string;title:string;original:RecoveryStatus;previous:RecoveryStatus;revision:number;reported:RecoveryStatus;requestId:string};
+const isRecoveryStatus=(value:unknown):value is RecoveryStatus=>value==='pending'||value==='done'||value==='skipped';
+export const recoveryStatusLabel=(status:RecoveryStatus)=>status==='done'?'Done':status==='skipped'?'Skipped':'Left open';
+export type RecoveryRow={id:string;taskId:string;status:'pending'|'done'|'skipped';title:string|null;kind:'one_off'|'routine'|null;unavailable:boolean;carriedOn:string|null;carryReview:CarryReview|null;canCorrect:boolean;correction:HistoryCorrection|null};
 export type CarryReceipt={sourceOccurrenceId:string;successorTaskId:string;successorOccurrenceId:string;targetDay:string};
 export type RecoverySnapshot={day:string;closed:boolean;rows:RecoveryRow[]};
 
@@ -26,17 +31,33 @@ export function parseRecoverySnapshot(value:unknown,owner:string,today:string,zo
     (!r.unavailable&&(r.title===null||r.kind===null)))return null;
   if(r.carried_on!=null&&(typeof r.carried_on!=='string'||!validProjectDate(r.carried_on)||r.carried_on<=day))return null;
   if(r.can_carry!==undefined&&typeof r.can_carry!=='boolean')return null;
+  let correction:HistoryCorrection|null=null;
+  if(r.can_correct!==undefined&&typeof r.can_correct!=='boolean')return null;
+  if(r.can_correct===true&&(!v.closed||r.carried_on!=null||typeof r.title!=='string'))return null;
+  if(r.correction_revision!=null||r.corrected_status!=null||r.corrected_on!=null){
+   if(!v.closed||typeof r.correction_revision!=='number'||!Number.isSafeInteger(r.correction_revision)||r.correction_revision<1||
+    !isRecoveryStatus(r.corrected_status)||typeof r.corrected_on!=='string'||!validProjectDate(r.corrected_on)||r.corrected_on<=day)return null;
+   correction={revision:r.correction_revision,status:r.corrected_status,reportedOn:r.corrected_on};
+  }
   let carryReview:CarryReview|null=null;
   if(r.can_carry===true){
-   if(!v.closed||r.carried_on!=null||r.status!=='pending'||r.kind!=='one_off'||r.unavailable||typeof r.title!=='string'||
+   if(!v.closed||r.carried_on!=null||(correction&&correction.status!=='pending')||r.status!=='pending'||r.kind!=='one_off'||r.unavailable||typeof r.title!=='string'||
     typeof r.effort!=='number'||!Number.isInteger(r.effort)||r.effort<1||r.effort>5||typeof r.important!=='boolean'||
     (r.duration_min!==null&&(typeof r.duration_min!=='number'||!Number.isSafeInteger(r.duration_min)||r.duration_min<1)))return null;
    carryReview={id:r.id,title:r.title,effort:r.effort,important:r.important,durationMinutes:r.duration_min as number|null};
   }
   ids.add(r.id);
-  rows.push({id:r.id,taskId:r.task_id,status:r.status,title:r.title as string|null,kind:r.kind as RecoveryRow['kind'],unavailable:r.unavailable,carriedOn:r.carried_on as string|null??null,carryReview});
+  rows.push({id:r.id,taskId:r.task_id,status:r.status,title:r.title as string|null,kind:r.kind as RecoveryRow['kind'],unavailable:r.unavailable,carriedOn:r.carried_on as string|null??null,carryReview,canCorrect:r.can_correct===true,correction});
  }
  return {day,closed:v.closed,rows};
+}
+export function parseHistoryCorrectionReceipt(value:unknown,owner:string,zone:string,today:string,day:string,review:HistoryCorrectionReview):boolean{
+ if(!value||typeof value!=='object')return false;
+ const outer=value as Record<string,unknown>;
+ if(outer.outcome!=='saved'||!outer.receipt||typeof outer.receipt!=='object')return false;
+ const r=outer.receipt as Record<string,unknown>;
+ return r.id===review.requestId&&r.user_id===owner&&r.review_zone===zone&&r.review_day===today&&r.source_day===day&&
+  r.occurrence_id===review.id&&r.reviewed_title===review.title&&r.original_status===review.original&&r.reported_status===review.reported&&r.revision===review.revision+1;
 }
 /** The UI accepts success only for an exact reviewed source, owner and day. */
 export function parseCarryReceipt(value:unknown,owner:string,sourceId:string,today:string):CarryReceipt|null{

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {parseCarryReceipt,parseRecoverySnapshot,previousDayRecoveryIntent,recoveryDays,recoveryStudy,recoveryTaskCounts} from '../src/planner/previousDayRecovery';
+import {parseCarryReceipt,parseHistoryCorrectionReceipt,parseRecoverySnapshot,previousDayRecoveryIntent,recoveryDays,recoveryStudy,recoveryTaskCounts} from '../src/planner/previousDayRecovery';
 import type {ProjectCard} from '../src/planner/projects';
 const today='2026-12-23',day='2026-12-22',owner='a',zone='Asia/Karachi';
 const row={id:'one',task_id:'task',status:'pending',title:'Unfinished',kind:'one_off',unavailable:false};
@@ -27,6 +27,18 @@ describe('read-only previous day recovery',()=>{
   const receipt={outcome:'carried',owner_id:owner,source_occurrence_id:'one',successor_task_id:'new-task',successor_occurrence_id:'new-occ',target_day:today};
   expect(parseCarryReceipt(receipt,owner,'one',today)).toEqual({sourceOccurrenceId:'one',successorTaskId:'new-task',successorOccurrenceId:'new-occ',targetDay:today});
   for(const changed of [{...receipt,owner_id:'b'},{...receipt,source_occurrence_id:'other'},{...receipt,target_day:day},{...receipt,successor_occurrence_id:'one'},{...receipt,outcome:'already_carried'}])expect(parseCarryReceipt(changed,owner,'one',today)).toBeNull();
+ });
+ it('shows separate versioned corrections without rewriting original counts or allowing stale carry',()=>{
+  const corrected={...row,can_correct:true,correction_revision:1,corrected_status:'done',corrected_on:today,can_carry:false};
+  const parsed=parseRecoverySnapshot({...base,rows:[corrected]},owner,today,zone,day)!;
+  expect(parsed.rows[0].correction).toEqual({revision:1,status:'done',reportedOn:today});
+  expect(recoveryTaskCounts(parsed.rows)).toEqual({pending:1,done:0,skipped:0});
+  for(const bad of [{...corrected,correction_revision:0},{...corrected,corrected_status:'bad'},{...corrected,corrected_on:day},{...corrected,can_carry:true,effort:2,important:false,duration_min:25},{...corrected,carried_on:today}])
+   expect(parseRecoverySnapshot({...base,rows:[bad]},owner,today,zone,day)).toBeNull();
+  const review={id:'one',title:'Unfinished',original:'pending',previous:'pending',revision:0,reported:'done',requestId:'request'} as const;
+  const receipt={id:'request',user_id:owner,review_zone:zone,review_day:today,source_day:day,occurrence_id:'one',reviewed_title:'Unfinished',original_status:'pending',reported_status:'done',revision:1};
+  expect(parseHistoryCorrectionReceipt({outcome:'saved',receipt},owner,zone,today,day,review)).toBe(true);
+  for(const bad of [{...receipt,user_id:'other'},{...receipt,revision:2},{...receipt,reported_status:'skipped'},{...receipt,id:'old'}])expect(parseHistoryCorrectionReceipt({outcome:'saved',receipt:bad},owner,zone,today,day,review)).toBe(false);
  });
  it('separates missed study and actual credited day from upcoming or other dates',()=>{
   const cards:ProjectCard[]=[{id:'c',kind:'exam',title:'Exam',dueDate:'2027-01-01',nextStep:'',progress:[],studyPlan:{targetMinutes:90,sessions:[

@@ -37,7 +37,7 @@ export function archiveDeviceKeys(owner:string,group:DeviceGroup,available:reado
  * Keyset pagination is scoped by the unique key within that owner. */
 export const archiveCloudTables={
  'cloud-plans':[
-  {table:'profiles',key:'user_id'},{table:'tasks',key:'id'},{table:'task_occurrences',key:'id'},{table:'task_carry_forward_receipts',key:'source_occurrence_id'},
+  {table:'profiles',key:'user_id'},{table:'tasks',key:'id'},{table:'task_occurrences',key:'id'},{table:'task_carry_forward_receipts',key:'source_occurrence_id'},{table:'task_history_corrections',key:'id'},
   {table:'prayer_occurrences',key:'id'},{table:'promises',key:'id'},{table:'promise_results',key:'id'},{table:'vow_result_corrections',key:'id'},{table:'prayer_promise_corrections',key:'id'},{table:'proof_promise_links',key:'id'},
  ],
  'cloud-progress':[

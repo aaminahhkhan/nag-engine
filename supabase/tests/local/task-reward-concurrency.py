@@ -719,3 +719,30 @@ with psycopg.connect(DSN,autocommit=True) as control:
     finally:
         control.execute("update config set value='300'::jsonb where key='task_daily_xp_budget'")
 print("PASS: competing task checkmarks on different dates share the same actual-day reward budget without blocking completion.")
+
+# Two stale reviews of a closed occurrence cannot both append revision 1;
+# the winning completed report also prevents a stale carry-forward.
+CORRECTION_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'task-correction-race@example.invalid')",(CORRECTION_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(CORRECTION_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    old=today-timedelta(days=1)
+    source=actor(control,CORRECTION_OWNER,"select * from create_task('Correction fixture','one_off',2::smallint,false,null,25,null,%s)",(old,))[1]
+    actor(control,CORRECTION_OWNER,"select close_day(%s)",(old,))
+    before=control.execute("select xp_total,coins,trust,streak_current from user_state where user_id=%s",(CORRECTION_OWNER,)).fetchone()
+    def correct_history(conn,request):
+        return actor(conn,CORRECTION_OWNER,"select correct_closed_task_history(%s,'UTC',%s,%s,%s,'Correction fixture','pending',0,'done',%s)",(CORRECTION_OWNER,today,old,source,request))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(CORRECTION_OWNER),))
+            f1=pool.submit(correct_history,a,uuid4());wait_wallet(a,f1)
+            f2=pool.submit(correct_history,b,uuid4());wait_wallet(b,f2)
+            gate.commit()
+            assert sorted([f1.result(timeout=10)['outcome'],f2.result(timeout=10)['outcome']])==['saved','source_changed']
+        finally:gate.rollback()
+    assert control.execute("select count(*) from task_history_corrections where user_id=%s",(CORRECTION_OWNER,)).fetchone()[0]==1
+    assert actor(control,CORRECTION_OWNER,"select carry_forward_one_off_task(%s,'UTC',%s,%s,%s,'Correction fixture',2::smallint,false,25)",(CORRECTION_OWNER,today,source,old))[0]['outcome']=='source_changed'
+    assert control.execute("select xp_total,coins,trust,streak_current from user_state where user_id=%s",(CORRECTION_OWNER,)).fetchone()==before
+    assert control.execute("select status from task_occurrences where id=%s",(source,)).fetchone()[0]=='pending'
+print("PASS: competing personal history corrections append one revision and block stale carry-forward without rewriting rewards.")
