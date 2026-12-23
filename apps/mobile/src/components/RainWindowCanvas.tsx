@@ -1,6 +1,6 @@
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -157,22 +157,8 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     onStartShouldSetPanResponder: () => readyRef.current && !lockedRef.current,
     onMoveShouldSetPanResponder: () => readyRef.current && !lockedRef.current,
     onPanResponderGrant: event => {
-      let { width, height } = sizeRef.current;
-      let { locationX, locationY } = event.nativeEvent;
-      // The web layout callback can arrive a frame after the zoomed element
-      // is painted. Read the actual glass bounds at the first pointer event
-      // so a fast mouse press doesn't use the pre-zoom pane dimensions.
-      if(Platform.OS==='web'&&typeof HTMLElement!=='undefined'&&glassRef.current instanceof HTMLElement){
-        const glass=glassRef.current as HTMLElement;
-        const bounds=glass.getBoundingClientRect();
-        const win=glass.ownerDocument.defaultView;
-        const {pageX,pageY}=event.nativeEvent;
-        if(bounds.width>0&&bounds.height>0&&Number.isFinite(pageX)&&Number.isFinite(pageY)){
-          width=bounds.width;height=bounds.height;
-          locationX=pageX-bounds.left-(win?.scrollX??0);
-          locationY=pageY-bounds.top-(win?.scrollY??0);
-        }
-      }
+      const { width, height } = sizeRef.current;
+      const { locationX, locationY } = event.nativeEvent;
       strokeSize.current={width,height};
       const point=tracePoint({x:0,y:0},locationX,locationY,width,height);
       startRef.current=point;
@@ -196,6 +182,61 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     },
     onPanResponderTerminate: () => { pointsRef.current = []; setPreview([]); },
   })).current;
+
+  // The browser's mouse/touch pointer stream is not a native RN touch
+  // history. Use real DOM pointer capture and coordinates on web so rapid
+  // zoom/layout and mouse movement cannot leave a stroke without its release.
+  // Installed apps continue using the Android/iOS PanResponder above.
+  useLayoutEffect(()=>{
+    if(Platform.OS!=='web'||typeof HTMLElement==='undefined'||!(glassRef.current instanceof HTMLElement))return;
+    const node=glassRef.current;
+    pointsRef.current=[];setPreview([]);
+    let pointer:number|null=null;
+    let bounds:DOMRect|null=null;
+    const point=(event:PointerEvent)=>bounds
+      ? tracePoint({x:0,y:0},event.clientX-bounds.left,event.clientY-bounds.top,bounds.width,bounds.height):null;
+    const append=(event:PointerEvent)=>{
+      if(pointer!==event.pointerId||pointsRef.current.length>=180)return;
+      const next=point(event),last=pointsRef.current.at(-1);
+      if(next&&last&&Math.hypot(next.x-last.x,next.y-last.y)>=.009){
+        pointsRef.current=[...pointsRef.current,next];setPreview(pointsRef.current);
+      }
+    };
+    const down=(event:PointerEvent)=>{
+      if(pointer!==null||!readyRef.current||lockedRef.current||(event.pointerType==='mouse'&&event.button!==0))return;
+      bounds=node.getBoundingClientRect();
+      if(!bounds.width||!bounds.height)return;
+      const start=point(event);if(!start)return;
+      event.preventDefault();event.stopPropagation();cancelKeyboardStroke();
+      pointer=event.pointerId;pointsRef.current=[start];setPreview([start]);
+      try{node.setPointerCapture(event.pointerId);}catch{/* window listeners also receive same pointer */}
+    };
+    const move=(event:PointerEvent)=>{if(pointer===event.pointerId){event.preventDefault();append(event);}};
+    const finish=(event:PointerEvent,keep:boolean)=>{
+      if(pointer!==event.pointerId)return;
+      if(keep)append(event);
+      const stroke=pointsRef.current;pointer=null;bounds=null;pointsRef.current=[];setPreview([]);
+      if(node.hasPointerCapture(event.pointerId))node.releasePointerCapture(event.pointerId);
+      if(keep)keepStroke(stroke);
+    };
+    const up=(event:PointerEvent)=>finish(event,true);
+    const cancel=(event:PointerEvent)=>finish(event,false);
+    const win=node.ownerDocument.defaultView;
+    node.addEventListener('pointerdown',down);
+    win?.addEventListener('pointermove',move,{passive:false});
+    win?.addEventListener('pointerup',up);
+    win?.addEventListener('pointercancel',cancel);
+    node.addEventListener('lostpointercapture',cancel);
+    return()=>{
+      node.removeEventListener('pointerdown',down);
+      win?.removeEventListener('pointermove',move);
+      win?.removeEventListener('pointerup',up);
+      win?.removeEventListener('pointercancel',cancel);
+      node.removeEventListener('lostpointercapture',cancel);
+      if(pointer!==null&&node.hasPointerCapture(pointer))node.releasePointerCapture(pointer);
+      pointsRef.current=[];
+    };
+  },[key,zoomed]);
 
   function act(label: string, onPress: () => void, disabled = false) {
     return <Pressable accessibilityRole="button" onPress={onPress} disabled={disabled}
@@ -232,7 +273,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
         if (width <= 0 || height <= 0) return;
         sizeRef.current = { width, height };
         setSize(previous => previous.width === width && previous.height === height ? previous : { width, height });
-      }} {...webGlassProps} {...responder.panHandlers}>
+      }} {...webGlassProps} {...(Platform.OS==='web'?{}:responder.panHandlers)}>
         <View pointerEvents="none" testID="rain-saved-marks" style={StyleSheet.absoluteFill}>{savedMarks}</View>
         {marks(draft,'draft-')}
         {marks(visibleRainSegments(keyboardPreview),'keys-')}

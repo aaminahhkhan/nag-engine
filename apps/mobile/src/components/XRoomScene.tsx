@@ -19,6 +19,7 @@ import RoomLivingPanel from './RoomLivingPanel';
 import RoomAtmosphereOverlay, {PlantWatering} from './RoomAtmosphereOverlay';
 import { useRoomLiving } from '../lib/useRoomLiving';
 import { crossingArtWidth } from './roomCrossing';
+import {RoomShopDecoration,PaperStarJarArt,roomShopDecor,type RoomShopItem} from './RoomShopPreview';
 import { roomPoseLayout } from './roomPoseLayout';
 import DeskStudy, { deskClockText } from './DeskStudy';
 import { useDeskFocus } from '../lib/useDeskFocus';
@@ -58,8 +59,6 @@ type Props = {
   onEquip: (id?: string) => void;
 };
 
-const starJarArt=require('../../assets/room-props/paper-star-jar.png');
-const paperStarArt=require('../../assets/room-moments/paper-star.png');
 const sceneArt = require('../../assets/x-room-attic.webp');
 const roomPanorama = require('../../assets/room-props/x-room-crossing-panorama.webp');
 const xIdle = require('../../assets/room-props/x-attic-idle.png');
@@ -67,28 +66,6 @@ const xWarning = require('../../assets/room-props/x-attic-warning.png');
 const xChairAngry = require('../../assets/room-props/x-attic-chair-angry.png');
 const xChair = require('../../assets/room-props/x-attic-chair.png');
 const xSulk = require('../../assets/room-props/x-attic-sulk.png');
-
-const decorations = {
-  lamp: { art: require('../../assets/room-props/lamp-pixel.png'), location: { left: '19%', top: '47.5%', width: '13%', height: '7.5%' } as ViewStyle },
-  plant: { art: require('../../assets/room-props/plant-pixel.png'), location: { left: '75%', top: '19.4%', width: '13%', height: '7.5%' } as ViewStyle },
-  books: { art: require('../../assets/room-props/books-pixel.png'), location: { left: '26%', top: '48%' } as ViewStyle },
-};
-
-function PaperStarJarArt({kept,position}:{kept:readonly string[];position?:ViewStyle}) {
-  const [size,setSize]=useState({width:0,height:0});
-  // The art uses contain sizing; put the stars in that same fitted 96:108
-  // rectangle, not in the larger shelf target, or they can fall outside.
-  const width=Math.min(size.width,size.height*96/108);
-  return <View pointerEvents="none" testID="room-jar-art" accessible={false} style={[styles.starJar,position]}
-    onLayout={({nativeEvent:{layout}})=>setSize(before=>before.width===layout.width&&before.height===layout.height
-      ? before : {width:layout.width,height:layout.height})}>
-    <View style={{width,height:width*108/96}}>
-      <Image source={starJarArt} style={styles.starJarImage} resizeMode="contain" accessible={false}/>
-      {kept.slice(0,6).map((id,i)=><Image key={id} source={paperStarArt} accessible={false}
-        style={[styles.jarStar,{left:`${29+i%3*14}%`,bottom:`${16+Math.floor(i/3)*13}%`,transform:[{rotate:i%2?'16deg':'-13deg'}]}]}/>)}
-    </View>
-  </View>;
-}
 
 function useRoomForeground() {
   const [visibility, setVisibility] = useState(() => ({ foreground: readRoomForeground() }));
@@ -443,7 +420,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     showed_up: 'Five days. I’m keeping this even if you take tomorrow off.',
     getting_there: 'Level five looked a long way off at first, didn’t it?',
   };
-  const decor = state?.equipped ? decorations[state.equipped as keyof typeof decorations] : undefined;
+  const decor = state?.equipped&&state.equipped!=='star_jar'&&Object.hasOwn(roomShopDecor,state.equipped)?state.equipped as Exclude<RoomShopItem,'star_jar'>:undefined;
 
   function control(label: string, onPress: () => void, disabled = false, key?: string, testID?: string) {
     return <Pressable key={key} testID={testID} accessibilityRole="button" disabled={disabled} onPress={()=>{noteRoomInteraction();onPress();}}
@@ -466,15 +443,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   // removed while X walks. Hints never change the paper's position.
   const looseDeskPaper=<View pointerEvents="none" testID="room-loose-desk-paper" style={[styles.paperPosition,styles.deskPaperSprite]}/>;
   const chairSideProps = <>
-      {decor && <View pointerEvents="none" style={[styles.decor,decor.location]} accessibilityLabel={`${state?.equipped} displayed`}>
-        <Image accessibilityIgnoresInvertColors source={decor.art} resizeMode={state?.equipped === 'books' ? 'contain' : 'stretch'} style={styles.propArt} />
-      </View>}
+      {decor && <RoomShopDecoration id={decor}/>}
       {achievementDefs.map((item,index) => state?.claimed.includes(item.id) ?
         <View key={item.id} pointerEvents="none" style={[styles.trophy,{left: `${69 + 9 * index}%` }]}>
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]} />
           <View style={styles.trophyStand} />
         </View> : null)}
-      {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
+      {ownsJar && shelfJar({position:'absolute',...roomShopDecor.star_jar.position})}
       <RoomShelfKeepsakes items={activityKeepsakes}/>
   </>;
 
@@ -921,8 +896,6 @@ const styles=StyleSheet.create({
   rainMark:{position:'absolute',width:2,backgroundColor:'#b5d7e9'},
   quiet:{color:worldPalette.cream,backgroundColor:'rgba(31,27,21,0.92)',alignSelf:'center',paddingHorizontal:10,paddingVertical:5,borderRadius:4,fontSize:12},
   xSprite:{width:'100%',height:'100%'},
-  decor:{position:'absolute',zIndex:1,width:'15%',height:'10%'},
-  propArt:{width:'100%',height:'100%'},
   bottom:{position:'absolute',zIndex:4,bottom:0,left:0,right:0,padding:10,gap:7},
   roomActions:{alignSelf:'stretch',gap:6,alignItems:'flex-end'},
   roomPrimaryRow:{flexDirection:'row',gap:7,justifyContent:'flex-end',alignItems:'center'},
@@ -949,11 +922,8 @@ const styles=StyleSheet.create({
   keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},
   keepsakeArt:{width:33,height:33},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},
-  starJar:{width:65,height:72,alignSelf:'center',alignItems:'center',justifyContent:'center'},
   jarHotspot:{position:'absolute',left:'72.5%',top:'26.5%',width:'11%',height:'9%',minWidth:44,minHeight:44,zIndex:6},
   jarLabel:{...buttonArt.label,position:'absolute',top:-14,alignSelf:'center',backgroundColor:'#202e37',paddingHorizontal:4,paddingVertical:2,borderRadius:3,fontSize:11},
-  starJarImage:{width:'100%',height:'100%'},
-  jarStar:{position:'absolute',width:'18%',height:'17%'},
   objectTitle:{color:'#36291f',fontWeight:'800',fontSize:15},
   objectText:{color:'#f8ecd5',fontSize:14,lineHeight:20},
   objectPaperText:{color:'#3d2a23',fontSize:14,lineHeight:20},

@@ -1,0 +1,81 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const fs=require('node:fs');
+const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
+const user={id:'00000000-0000-4000-8000-000000000061',aud:'authenticated',role:'authenticated',email:'shop@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'};
+const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+async function test(browser,width,height){
+ const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
+ const page=await ctx.newPage();const errors=[],purchases=[];let level=4,coins=45,owned=['lamp'],failed=false,equipped='lamp';
+ page.on('pageerror',e=>errors.push(e.message));
+ try {
+   await page.addInitScript(session=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session)),session);
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+     const u=new URL(route.request().url()),method=route.request().method();
+     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+     if(method==='OPTIONS')return route.fulfill({status:200,headers});
+     let data=[];
+     if(u.pathname==='/auth/v1/user')data=user;
+     if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
+     if(u.pathname.endsWith('/rest/v1/user_state'))data={level,xp_total:10,coins,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+     if(u.pathname.includes('/rpc/')){
+       data={};
+       if(u.pathname.endsWith('/x_rewards_action')){
+         const args=route.request().postDataJSON();let outcome='view';
+         if(args.p_action==='buy'){
+           purchases.push(args.p_item);
+           assert.equal(args.p_item,'plant');
+           if(!failed){failed=true;return route.fulfill({status:503,headers,json:{message:'Synthetic purchase failure'}});}
+           assert.equal(level,6);assert.ok(coins>=30&&!owned.includes('plant'));
+           coins-=30;owned.push('plant');outcome='purchased';
+         }
+         if(args.p_action==='equip'){assert.equal(args.p_item,'plant');assert.ok(owned.includes(args.p_item));equipped=args.p_item;outcome='equipped';}
+         data={coins,level,tasks:2,best_streak:1,gift_day:2,claimed_today:false,room_open:true,owned,claimed:[],equipped,star_jar_available:true,outcome};
+       }
+     }
+     await route.fulfill({status:200,headers,json:data});
+   });
+   const btn=name=>page.getByRole('button',{name,exact:true});
+   const panel=page.getByRole('dialog',{name:'Desk plant preview'});
+   await page.goto(url+'#/shop');
+   await btn('Preview Desk plant').tap();
+   await panel.waitFor();await panel.getByTestId('shop-room-placement-preview').waitFor();
+   assert.equal(await btn('Confirm purchase').isDisabled(),true);
+   assert.equal(purchases.length,0);
+   await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
+   level=6;await page.reload();await btn('Preview Desk plant').tap();
+   await panel.getByText(/15 Coins left/).waitFor();
+   const shotRoot=process.env.LIFEQUEST_QA_SHOTS;
+   if(shotRoot){fs.mkdirSync(shotRoot,{recursive:true});await page.waitForTimeout(350);await page.screenshot({path:shotRoot+'/shop-placement-'+width+'.png'});}
+   await btn('Cancel purchase').tap();assert.equal(purchases.length,0);
+   if(shotRoot){await page.waitForTimeout(350);await page.screenshot({path:shotRoot+'/shop-grid-'+width+'.png'});}
+   for(const name of ['Study lamp','Book stack','Paper star jar']){
+     await btn('Preview '+name).tap();
+     await page.getByRole('dialog',{name:name+' preview'}).getByTestId('shop-room-placement-preview').waitFor();
+     if(shotRoot){await page.waitForTimeout(350);await page.screenshot({path:shotRoot+'/placement-'+name.replace(/ /g,'-')+'-'+width+'.png'});}
+     await btn(name==='Study lamp'?'Close preview':'Cancel purchase').tap();
+   }
+   await btn('Preview Desk plant').tap();
+   await btn('Confirm purchase').tap();await panel.getByText(/Rewards couldn’t load or save/).waitFor();
+   assert.equal(coins,45);
+   await btn('Confirm purchase').tap();await panel.waitFor({state:'hidden'});
+   await page.getByText('15 Coins · Lv. 6',{exact:true}).waitFor();
+   await btn('Preview Desk plant').tap();await panel.getByText('Already in your collection.',{exact:true}).waitFor();
+   assert.equal(await btn('Confirm purchase').count(),0);
+   await btn('Close preview').tap();
+   await btn('Preview Paper star jar').tap();
+   await page.getByRole('dialog').getByText('You need 15 more Coins.',{exact:true}).waitFor();
+   assert.equal(await btn('Confirm purchase').isDisabled(),true);
+   await btn('Cancel purchase').tap();
+   assert.deepEqual(purchases,['plant','plant']);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await page.goto(url+'#/room');await page.getByLabel('lamp displayed',{exact:true}).waitFor();
+   await btn('More room actions').tap();await btn('Decorate the room').tap();await btn('Equip Desk plant').tap();
+   await btn('Desk plant equipped').waitFor();await btn('Close').tap();
+   await page.getByLabel('plant displayed',{exact:true}).waitFor();assert.equal(coins,15);
+   if(shotRoot)await page.screenshot({path:shotRoot+'/room-equipped-plant-'+width+'.png'});
+   assert.deepEqual(errors,[]);
+   console.log('Shop placement/consent browser PASS',width,height);
+ }finally{await ctx.close();}
+}
+(async()=>{const browser=await chromium.launch({headless:true});try{for(const [w,h] of [[320,700],[390,844],[430,932]])await test(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -4,22 +4,18 @@ import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { achievementDefs, describeDailyGift, shopItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import XRoomScene from './XRoomScene';
+import RoomShopPreview,{roomShopDecor,pixelRendering} from './RoomShopPreview';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 
 export type RewardsPage = 'gift' | 'shop' | 'room' | 'achievements';
 const blueTabs: RewardsPage[] = ['shop', 'gift', 'room', 'achievements'];
 const titles: Record<RewardsPage, string> = { gift: 'Daily gift', shop: 'Shop', room: 'X’s room', achievements: 'Achievements' };
-const shopArt = {
-  star_jar: require('../../assets/room-props/paper-star-jar.png'),
-  lamp: require('../../assets/room-props/lamp-pixel.png'),
-  plant: require('../../assets/room-props/plant-pixel.png'),
-  books: require('../../assets/room-props/books-pixel.png'),
-} as const;
 
 const notices: Record<string, string> = {
   gift_claimed: 'Today’s gift is yours.',
@@ -56,6 +52,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<(typeof shopItems)[number] | typeof paperStarJarItem | null>(null);
+  const previewPanel=usePanelKeyboard(pending?'shop-item-preview':null,()=>{if(!busy)setPending(null);});
   const [jarFirst,setJarFirst]=useState(false);
   const [celebration, setCelebration] = useState<RewardsState['outcome'] | null>(null);
   const nextJar=useRef(false);
@@ -136,7 +133,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
           <Text style={styles.eyebrow}>{page === 'gift' ? 'FROM X' : page === 'shop' ? 'ROOM GOODS' : 'MILESTONES'}</Text>
           {state && <Text style={styles.wallet}>{state.coins} Coins · Lv. {state.level}</Text>}
         </View>
-        {page !== 'gift' && <Text style={styles.onNight}>{page === 'shop' ? 'Little things for X’s room.'
+        {page !== 'gift' && <Text style={styles.onNight}>{page === 'shop' ? 'Decorate X’s room. Try an item before buying.'
           : 'Earn milestones from what you do. Taking a day off won’t erase progress.'}</Text>}
       </View>
       <View style={styles.tabs}>
@@ -154,41 +151,28 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
           : <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>)}
         {page === 'shop' && <>
           {state.level < 5 && <Text style={styles.notice}>Shop opens at level 5. You can browse now.</Text>}
-          {catalog.map(item => {
-            const owned = state.owned.includes(item.id);
-            const canBuy = !busy && !owned && state.level >= 5 && state.coins >= item.cost;
-            const equipped = state.equipped === item.id;
-            return <View style={[styles.card, styles.blueCard]} key={item.id}>
-              <View style={styles.product}>
-                <View style={styles.displayBox} accessible={false}>
-                  <View style={styles.shelf}/>
-                  <Image source={shopArt[item.id]} style={styles.productImage} resizeMode="contain" accessible={false} />
-                </View>
-                <View style={styles.productCopy}>
-                  <Text style={styles.heading}>{item.name}</Text>
-                  <Text style={styles.body}>{item.detail}</Text>
-                  <View style={styles.productActions}>
-                    {owned ? <Text style={styles.owned}>{equipped ? 'Equipped' : 'Owned'}</Text> : <>
-                      <Text style={styles.price}>{item.cost} Coins</Text>
-                      {state.level < 5 && <Text style={styles.statusChip}>Level 5</Text>}
-                      {state.level >= 5 && state.coins < item.cost && <Text style={styles.statusChip}>Need {item.cost-state.coins} more</Text>}
-                      {pending?.id !== item.id && button(`Preview ${item.name}`,
-                        () => setPending(item), busy, undefined, 'primary', 'Preview')}
-                    </>}
-                  </View>
-                </View>
+          <View style={styles.shopShelf} testID="shop-catalog-grid">
+          {catalog.map(item=>{
+            const owned=state.owned.includes(item.id),equipped=state.equipped===item.id;
+            return <View style={[styles.shopCard,owned&&styles.ownedCard]} key={item.id}>
+              <View style={styles.shopDisplay} accessible={false}>
+                <View style={styles.displayInset}/><View style={styles.shelf}/>
+                <Image source={roomShopDecor[item.id].art} style={[styles.shopImage,pixelRendering]} resizeMode="contain" accessible={false}/>
+                {owned&&<Text style={styles.shopBadge}>{equipped?'Equipped':'Owned'}</Text>}
               </View>
-              {pending?.id === item.id && !owned && <View style={styles.review}>
-                <Text accessibilityLiveRegion="polite" style={styles.heading}>Buy {item.name} for {item.cost} Coins?</Text>
-                <Text style={styles.body}>{state.level < 5 ? 'Purchases unlock at level 5.'
-                  : state.coins < item.cost ? `You need ${item.cost - state.coins} more Coins.`
-                  : `You’ll have ${state.coins - item.cost} Coins left. ${item.id===paperStarJarItem.id?'The jar goes on the Keepsake shelf.':'Buying it won’t equip it.'}`}</Text>
-                <View style={styles.row}>{button('Confirm purchase', () => void apply('buy', item.id), !canBuy, undefined, 'primary')}
-                  {button('Cancel purchase', () => setPending(null), busy)}</View>
-              </View>}
+              <Text accessibilityRole="header" style={styles.shopName}>{item.name}</Text>
+              <Text style={styles.shopLocation}>{roomShopDecor[item.id].location}</Text>
+              <View style={styles.shopPriceRow}>
+                <Text style={styles.price}>{owned?'In collection':item.cost+' Coins'}</Text>
+                {!owned&&state.level<5&&<Text style={styles.statusChip}>Lv. 5</Text>}
+              </View>
+              {!owned&&state.level>=5&&state.coins<item.cost&&<Text style={styles.statusChip}>Need {item.cost-state.coins} more</Text>}
+              <View style={styles.shopAction}><Pressable accessibilityRole="button" accessibilityLabel={'Preview '+item.name} disabled={busy}
+                onPress={()=>setPending(item)} style={({pressed})=>[styles.shopPreviewButton,busy&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.buttonText}>Preview</Text></Pressable></View>
             </View>;
           })}
-          <Text style={styles.onNight}>Coins buy room items only. XP, level, and trust aren’t for sale.</Text>
+          </View>
+          <Text style={styles.onNight}>One desk decoration can be displayed at a time. The jar stays on its shelf. XP, level and trust aren’t for sale.</Text>
         </>}
         {page === 'achievements' && <>
           <Text accessibilityRole="header" style={[styles.onNight,{fontSize:19,fontWeight:'800'}]}>Earned milestones</Text>
@@ -208,6 +192,33 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
         </>}
       </>}
     </ScrollView>
+    {page==='shop'&&state&&pending&&<Modal visible transparent animationType="fade" onRequestClose={()=>{if(!busy)setPending(null);}}>
+      <View style={styles.previewBackdrop}>
+        <View ref={previewPanel} style={styles.previewDialog} accessibilityViewIsModal role={Platform.OS==='web'?'dialog':undefined}
+          aria-modal={Platform.OS==='web'?true:undefined} accessibilityLabel={pending.name+' preview'}>
+          <ScrollView contentContainerStyle={styles.previewContent} keyboardShouldPersistTaps="handled">
+            <View style={styles.topRow}><Text style={styles.heading}>{pending.name}</Text>
+              <Text style={styles.price}>{state.coins} Coins</Text></View>
+            <RoomShopPreview id={pending.id}/>
+            <Text style={styles.shopLocation}>Placement in X’s room · {roomShopDecor[pending.id].location}</Text>
+            <Text style={styles.body}>{pending.detail}</Text>
+            {state.owned.includes(pending.id)?<>
+              <Text style={styles.notice}>{state.equipped===pending.id?'Currently equipped.':'Already in your collection.'}</Text>
+              {button('Close preview',()=>setPending(null),busy)}
+            </>:<>
+              <Text accessibilityRole="header" style={styles.heading}>Buy {pending.name} for {pending.cost} Coins?</Text>
+              <Text style={styles.body}>{state.level<5?'Purchases unlock at level 5.':state.coins<pending.cost?
+                `You need ${pending.cost-state.coins} more Coins.`:
+                `You’ll have ${state.coins-pending.cost} Coins left. ${pending.id===paperStarJarItem.id?'The jar goes on the Keepsake shelf.':'Buying it won’t equip it.'}`}</Text>
+              {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+              {!!pageNotice&&!error&&<Text accessibilityLiveRegion="polite" style={styles.body}>{pageNotice}</Text>}
+              <View style={styles.row}>{button('Confirm purchase',()=>void apply('buy',pending.id),busy||state.level<5||state.coins<pending.cost,undefined,'primary')}
+                {button('Cancel purchase',()=>setPending(null),busy)}</View>
+            </>}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>}
   </View>;
 }
 
@@ -224,16 +235,25 @@ const styles = StyleSheet.create({
   night:{ ...buttonArt.tile },
   primary:{ ...buttonArt.primary },
   blueCard:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:13},
-  product:{flexDirection:'row',alignItems:'flex-start',gap:11},
-  displayBox:{width:87,height:87,borderRadius:4,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,overflow:'hidden'},
-  shelf:{position:'absolute',bottom:10,left:0,right:0,height:9,backgroundColor:'#99683f',borderBottomColor:'#643e2d',borderBottomWidth:4},
-  productImage:{position:'absolute',width:70,height:63,left:8,bottom:16},
-  productCopy:{flex:1,minWidth:0,gap:4},
-  productActions:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:8},
-  owned:{backgroundColor:'#e4d6b7',color:blue.ink,borderRadius:4,fontWeight:'700',paddingHorizontal:9,paddingVertical:4},
+  shopShelf:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',gap:10},
+  shopCard:{width:'48%',minWidth:0,backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,
+    borderRadius:12,padding:9,gap:5,borderBottomWidth:4},
+  ownedCard:{borderColor:'#c6a66d',borderBottomColor:'#9c804d'},
+  shopDisplay:{height:106,position:'relative',overflow:'hidden',backgroundColor:blue.tile,borderRadius:7,borderWidth:1,borderColor:blue.tileBorder},
+  displayInset:{position:'absolute',left:6,right:6,top:6,bottom:8,borderWidth:1,borderColor:'#7a6783',borderRadius:6},
+  shopImage:{position:'absolute',width:'82%',height:'80%',left:'9%',bottom:10},
+  shopBadge:{position:'absolute',left:4,top:4,backgroundColor:blue.gold,color:blue.ink,fontSize:10,fontWeight:'800',paddingHorizontal:5,paddingVertical:3,borderRadius:4},
+  shopName:{fontWeight:'800',fontSize:15,lineHeight:19,color:blue.ink},
+  shopLocation:{fontSize:12,lineHeight:17,color:blue.secondary},
+  shopPriceRow:{flexDirection:'row',gap:4,alignItems:'center',flexWrap:'wrap'},
+  shopAction:{marginTop:'auto',paddingTop:4},
+  shopPreviewButton:{...buttonArt.primary,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:8},
+  previewBackdrop:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#19182bd9',padding:14},
+  previewDialog:{width:'100%',maxWidth:390,maxHeight:'94%',backgroundColor:blue.paper,borderRadius:14,borderWidth:1,borderColor:blue.paperBorder},
+  previewContent:{padding:14,gap:9},
+  shelf:{position:'absolute',bottom:3,left:0,right:0,height:9,backgroundColor:'#99683f',borderBottomColor:'#643e2d',borderBottomWidth:4},
   price:{color:blue.ink,fontWeight:'800'},
   statusChip:{color:blue.secondary,backgroundColor:'#efe0ca',borderRadius:5,fontSize:12,fontWeight:'700',paddingHorizontal:6,paddingVertical:3},
-  review:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:9,gap:7},
   root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
   heading:{fontSize:17,color:blue.ink,fontWeight:'700'},
   achievementHeading:{fontSize:17,color:theme.colors.textPrimary,fontWeight:'700'},

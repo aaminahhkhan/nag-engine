@@ -76,41 +76,52 @@ def tap(label, *, exact=True, checkable=False):
 
 
 def tap_clickable_ancestor(label):
-    # API 36 automatically groups this app's three newly posted alerts.
-    # The summary content description can mention the child's title, but
-    # tapping a summary opens the app without the child's response payload.
-    # Require the exact visible notification title, expanding the group first
-    # if SystemUI initially shows only the summary.
-    for attempt in range(3):
+    # API 36 groups the three alerts. A collapsed preview contains child
+    # title text, but its child row is NOT clickable. The clickable ancestor
+    # is the group summary, which does not carry the medication payload.
+    # Evidence fd4bc3d: the medication record remained after a summary tap.
+    expanded = False
+    for attempt in range(6):
         tree = ui_tree()
         capture(f"medication-shade-{attempt}")
         (OUTPUT / f"medication-shade-{attempt}.xml").write_bytes(ET.tostring(tree))
-        parents = {child: parent for parent in tree.iter() for child in parent}
+        parents = {child: parent for parent in tree.iter("node") for child in parent}
         node = next((n for n in tree.iter("node")
                      if n.get("package") == "com.android.systemui"
                      and n.get("text") == label and visible_bounds(n)), None)
-        if node is not None:
-            current = node
-            while current is not None:
-                if current.get("clickable") == "true" and visible_bounds(current):
-                    touch(current)
-                    return
-                current = parents.get(current)
-        # Look within the relevant group, not at an arbitrary notification.
-        summary = matching_node(tree, label, exact=False, checkable=False)
-        parent = summary
-        while parent is not None:
-            expand = next((child for child in parent.iter("node")
-                           if child.get("resource-id", "").endswith(":id/expand_button")
-                           and child.get("clickable") == "true" and visible_bounds(child)), None)
-            if expand is not None:
-                touch(expand)
+        row = node
+        while row is not None and not row.get("resource-id", "").endswith(":id/expandableNotificationRow"):
+            row = parents.get(row)
+        # Never climb past the nearest child row when deciding to click.
+        if row is not None and row.get("clickable") == "true" and visible_bounds(row):
+            touch(node)
+            return
+        if row is not None:
+            group = parents.get(row)
+            while group is not None and not group.get("resource-id", "").endswith(":id/expandableNotificationRow"):
+                group = parents.get(group)
+            if group is not None and not expanded:
+                expand = next((child for child in group.iter("node")
+                               if child.get("resource-id", "").endswith(":id/expand_button")
+                               and child.get("content-desc", "").lower() == "expand"
+                               and child.get("clickable") == "true" and visible_bounds(child)), None)
+                if expand is not None:
+                    touch(expand)
+                    expanded = True
+                    time.sleep(0.8)
+                    continue
+        # Expanded children can extend past the bottom of a short emulator.
+        # Scroll the notification stack and look for the exact child again.
+        if expanded:
+            stack = next((n for n in tree.iter("node") if n.get("resource-id", "").endswith(":id/notification_stack_scroller") and visible_bounds(n)),None)
+            if stack is not None:
+                left,top,right,bottom=visible_bounds(stack)
+                x=(left+right)//2
+                adb("shell","input","swipe",str(x),str(top+(bottom-top)*4//5),str(x),str(top+(bottom-top)//3),"450")
                 time.sleep(0.5)
-                break
-            parent = parents.get(parent)
-        else:
-            raise AssertionError(f"Android notification shade did not show an exact clickable child for {label!r}")
-    raise AssertionError(f"Could not expand the exact Android notification child {label!r}")
+                continue
+        raise AssertionError(f"Android notification shade did not expose an exact child for {label!r}")
+    raise AssertionError(f"Could not expand and tap the exact Android notification child {label!r}")
 
 
 def undo_completed_task(label):
@@ -219,8 +230,14 @@ def reminder_smoke():
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
     adb("shell", "cmd", "statusbar", "expand-notifications")
+    assert "LifeQuest medication reminder" in active_notification_records(), "Expected actual active medication alert"
     tap_clickable_ancestor("LifeQuest medication reminder")
-    (OUTPUT / "medication-after-tap.txt").write_text(active_notification_records(), encoding="utf-8")
+    deadline=time.monotonic()+10
+    while "LifeQuest medication reminder" in active_notification_records() and time.monotonic()<deadline:
+        time.sleep(0.25)
+    remaining=active_notification_records()
+    (OUTPUT / "medication-after-tap.txt").write_text(remaining, encoding="utf-8")
+    assert "LifeQuest medication reminder" not in remaining, "The exact AUTO_CANCEL medication alert was not opened"
     find("Opened medication reminder", exact=False)
     capture("medication-notification-opened")
     print("PASS: tapping the real medication tray notification opened its exact saved date/time target")
