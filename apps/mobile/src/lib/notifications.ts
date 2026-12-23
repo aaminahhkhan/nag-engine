@@ -369,7 +369,7 @@ export function listenForMedicationNotificationOpens(onOpen:(target:MedicationNo
   const appState=AppState.addEventListener('change',state=>{
     if(state==='active'){
       readLast();readBackground();
-      retryRead(250);retryRead(1000);retryRead(3000);
+      retryRead(250);retryRead(1000);retryRead(3000);retryRead(5000);retryRead(10000);
     }
   });
   readLast();readBackground();
