@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -21,6 +22,9 @@ const outcomes:{value:MedicationOutcome;label:string}[]=[
 const outcomeLabel=(value:MedicationOutcome)=>outcomes.find(item=>item.value===value)?.label??value;
 
 function Action({label,displayLabel,onPress,disabled=false,primary=false}:{label:string;displayLabel?:string;onPress:()=>void;disabled?:boolean;primary?:boolean}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
     style={({pressed})=>[styles.action,primary&&styles.primary,disabled&&styles.disabled,pressed&&buttons.pressed]}>
     <Text style={styles.actionText}>{displayLabel??label}</Text>
@@ -30,6 +34,8 @@ function Action({label,displayLabel,onPress,disabled=false,primary=false}:{label
 export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,onOpenCare,profileReady=true}:{
   log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;onShowToday?:()=>void;onOpenCare?:()=>void;profileReady?:boolean;
 }){
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [editing,setEditing]=useState(false);
   const [form,setForm]=useState<MedicationInput>(()=>blank(today));
   const [formZone,setFormZone]=useState(timeZone);
@@ -235,3 +241,6 @@ const styles=StyleSheet.create({
   openedTitle:{fontSize:14,fontWeight:'900',color:blue.ember},openedSlot:{borderWidth:2,borderColor:blue.gold,borderRadius:8,padding:7},
   today:{fontSize:14,fontWeight:'800',color:blue.ember},slot:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:7,gap:6},history:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:6,gap:2},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

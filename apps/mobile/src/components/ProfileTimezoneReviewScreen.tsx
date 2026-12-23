@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -40,6 +41,9 @@ export default function ProfileTimezoneReviewScreen({owner,currentZone,eveningRe
   localReady:boolean;transitioning?:boolean;onBack:()=>void;onReview:(zone:string)=>Promise<CloudTimezoneReview>;
   onApply?:(snapshot:CloudTimezoneReview,requestId:string)=>Promise<'applied'|'stale'|'blocked'|'unconfirmed'>;
 }){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [zone,setZone]=useState(currentZone);
   const [snapshot,setSnapshot]=useState<CloudTimezoneReview|null>(null);
   const [busy,setBusy]=useState(false);
@@ -217,3 +221,6 @@ const styles=StyleSheet.create({
  flag:{color:'#f5cc9e',fontWeight:'800',fontSize:12},
  divider:{height:1,backgroundColor:blue.tileBorder},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

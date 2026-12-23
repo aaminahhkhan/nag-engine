@@ -1,4 +1,5 @@
 import {equippedPlayerCompanion} from '@foundation/core';
+import {PlayerPaletteProvider} from './src/theme/PlayerPalette';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BlueHourReveal } from './src/components/BlueHourMotion';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
@@ -275,6 +276,7 @@ function SignedInShell({
   }
 
   return (
+    <PlayerPaletteProvider id={data.userState?.equipped_theme} level={data.userState?.title_level_reached}>
     <PhoneFrame>
       <View style={appLocked ? styles.lockedContent : styles.signedInContent}>
       {!!data.devClockBanner && (
@@ -565,6 +567,7 @@ function SignedInShell({
         onHealth={()=>{setMedicationTarget(undefined);setRoute('medications');}}
       />}
     </PhoneFrame>
+    </PlayerPaletteProvider>
   );
 }
 

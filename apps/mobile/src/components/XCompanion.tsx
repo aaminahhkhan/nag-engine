@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Image, type ImageSourcePropType, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BubbleMessage } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
@@ -27,6 +28,8 @@ export default function XCompanion({
   homeBlueHour = false,
   placement = 'overlay',
 }: XCompanionProps) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const inFooter = placement === 'footer';
   const inline = placement === 'inline';
   return (
@@ -145,3 +148,5 @@ const styles = StyleSheet.create({
   portrait:{position:'absolute',width:80*portraitScale,height:112*portraitScale,
     left:-21*portraitScale,top:3},
 });
+
+const paletteBase_styles=styles;

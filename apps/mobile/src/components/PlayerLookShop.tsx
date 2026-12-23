@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Modal,Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {characterUnlocked,parseOwnedPlayerLooks,parsePlayerLookPurchase,raincoatTraveler} from '@foundation/core';
@@ -8,6 +9,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import PlayerCharacterArt from './PlayerCharacterArt';
 export default function PlayerLookShop({owner,playerState,coins,level,onWallet,onCharacters}:{owner:string;playerState:UserStateData|null;coins:number;level:number;onWallet:(coins:number)=>void;onCharacters:()=>void}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [confirmedOwned,setConfirmedOwned]=useState(false),[review,setReview]=useState<{balance:number;cost:number}|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const active=useRef(true),lock=useRef(false);
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
@@ -59,3 +63,6 @@ export default function PlayerLookShop({owner,playerState,coins,level,onWallet,o
  </View>;
 }
 const styles=StyleSheet.create({section:{gap:7},heading:{fontSize:19,fontWeight:'800',color:blue.gold,marginTop:8},intro:{color:blue.cream,lineHeight:20},card:{flexDirection:'row',backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderBottomWidth:4,borderRadius:12,padding:9,gap:10,alignItems:'stretch'},display:{width:94,backgroundColor:blue.tile,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center',borderColor:blue.tileBorder,borderWidth:1},largeDisplay:{height:172,backgroundColor:blue.tile,borderRadius:9,alignItems:'center',justifyContent:'center',overflow:'hidden'},floor:{position:'absolute',bottom:12,width:'80%',height:13,backgroundColor:'#7c638e',borderRadius:10},description:{flex:1,minWidth:0,gap:6},name:{fontSize:16,color:blue.ink,fontWeight:'800'},body:{fontSize:13,lineHeight:19,color:blue.secondary},cost:{fontWeight:'800',color:blue.ink},button:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',padding:8},buttonText:{...buttons.label,textAlign:'center'},disabled:{opacity:.55},topRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'},backdrop:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:'#19182bd9',padding:14},dialog:{width:'100%',maxWidth:390,maxHeight:'94%',backgroundColor:blue.paper,borderRadius:14,borderWidth:1,borderColor:blue.paperBorder},content:{padding:14,gap:9},error:{color:blue.ember},outsideError:{color:blue.cream}});
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

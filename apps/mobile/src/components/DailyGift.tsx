@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { describeDailyGift } from '@foundation/core';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
@@ -13,6 +14,9 @@ export default function DailyGift({ gift, busy, unavailable, confirmed, notice, 
   gift: Gift | null; busy: boolean; unavailable: boolean; confirmed: boolean; notice: string | null;
   recipient: string; onOpen: () => void;
 }) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   if (!gift) return <View style={styles.empty}>
     {busy && <ActivityIndicator color={blue.gold}/>}
     <Text accessibilityLiveRegion="polite" style={styles.support}>
@@ -91,3 +95,6 @@ const styles=StyleSheet.create({
   stampCoins:{color:blue.secondary,fontSize:11,fontWeight:'700'},
   trailTip:{color:blue.secondary,lineHeight:18,fontSize:12},
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

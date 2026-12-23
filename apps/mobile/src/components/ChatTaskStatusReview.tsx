@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import type {HomeTaskItem} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -6,6 +7,9 @@ export default function ChatTaskStatusReview({choices,selected,desired,disabled,
  choices:HomeTaskItem[];selected:string|null;desired:'done'|'pending';disabled:boolean;blockedReason:string|null;today:string;
  onSelect:(id:string)=>void;onConfirm:()=>void;onClose:()=>void;
 }){
+  const art=usePaletteStyles(paletteBase_art);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const choice=choices.find(item=>item.id===selected);
  return <View style={styles.panel} testID="chat-task-status-review">
    <Text accessibilityRole="header" style={styles.heading}>{desired==='done'?'Review task completion':'Review undo completion'}</Text>
@@ -29,3 +33,6 @@ export default function ChatTaskStatusReview({choices,selected,desired,disabled,
 const styles=StyleSheet.create({panel:{padding:12,gap:8,borderRadius:8,borderWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.tile},
  heading:{fontSize:17,fontWeight:'800',color:blue.gold},text:{fontSize:13,lineHeight:19,color:blue.cream},
  button:{minHeight:44,padding:9,gap:3,justifyContent:'center'},actions:{flexDirection:'row',flexWrap:'wrap',gap:6}});
+
+const paletteBase_art=art;
+const paletteBase_styles=styles;

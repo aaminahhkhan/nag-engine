@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -13,6 +14,8 @@ const empty=():Draft=>({id:Crypto.randomUUID(),subject:'',title:'',minutes:'30',
 const statusLabel:Record<ChapterStatus,string>={'not-started':'Not started',learning:'Learning',reviewed:'Reviewed'};
 const difficultyLabels:Record<ChapterDifficulty,string>={easy:'Easy',medium:'Medium',hard:'Hard'};
 function Choice({label,active,onPress,disabled}:{label:string;active:boolean;onPress:()=>void;disabled:boolean}){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  return <Pressable accessibilityRole="radio" accessibilityLabel={label} aria-checked={active} accessibilityState={{checked:active,disabled}} disabled={disabled} onPress={onPress}
    style={[styles.choice,active&&styles.selected,disabled&&styles.disabled]}><Text style={styles.choiceLabel}>{active?'✓ ':''}{label}</Text></Pressable>;
 }
@@ -20,6 +23,8 @@ export default function ExamSyllabus({card,today,timeZone,saving,onSave,onRemove
   onSave:(chapter:ExamChapter,expected:ExamChapter|null)=>Promise<Outcome>;onRemove:(expected:ExamChapter)=>Promise<Outcome>;
   onPlan:(chapter:ExamChapter,sessionId:string,day:string,minutes:string,reviewDay:string,zone:string)=>Promise<Outcome>;
 }){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[expected,setExpected]=useState<ExamChapter|null>(null),[prefs,setPrefs]=useState(false);
  const [plan,setPlan]=useState<{chapter:ExamChapter;id:string;day:string;minutes:string;reviewDay:string;zone:string}|null>(null);
  const [removing,setRemoving]=useState<ExamChapter|null>(null),[message,setMessage]=useState('');
@@ -109,3 +114,5 @@ const styles=StyleSheet.create({
  row:{flexDirection:'row',flexWrap:'wrap',gap:6},choice:{...buttonArt.tile,minHeight:44,justifyContent:'center',paddingHorizontal:8},
  selected:{...buttonArt.primary},choiceLabel:{...buttonArt.label},disabled:{opacity:.55}
 });
+
+const paletteBase_styles=styles;

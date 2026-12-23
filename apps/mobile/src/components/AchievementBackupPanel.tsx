@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Image,Pressable,StyleSheet,Text,View} from 'react-native';
 import {PROOF_BACKUP_MAX_BYTES,PROOF_BACKUP_MAX_CARDS,sameAchievementCard,safeAchievementBackupPhoto,type AchievementProofCard,type ProofBackupList,type ProofBackupMeta} from '@foundation/core';
@@ -8,6 +9,9 @@ import type {useAchievementProof} from '../lib/useAchievementProof';
 
 type Review={kind:'upload';card:AchievementProofCard;revision:number}|{kind:'restore';card:AchievementProofCard}|{kind:'remove';meta:ProofBackupMeta;revision:number};
 export default function AchievementBackupPanel({owner,archive,onBusyChange}:{owner:string;archive:ReturnType<typeof useAchievementProof>;onBusyChange:(busy:boolean)=>void}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(false),[list,setList]=useState<ProofBackupList|null>(null),[review,setReview]=useState<Review|null>(null);
  const [notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[photoReady,setPhotoReady]=useState(false);
  const live=useRef(true),lock=useRef(false),latest=useRef({owner,archive});
@@ -133,3 +137,6 @@ const styles=StyleSheet.create({
  photo:{width:'100%',height:155,backgroundColor:'#FFF8E7',borderRadius:6},
  actions:{flexDirection:'row',flexWrap:'wrap',gap:6},button:{minHeight:44,justifyContent:'center',paddingHorizontal:8,alignSelf:'flex-start'},disabled:{opacity:.55},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

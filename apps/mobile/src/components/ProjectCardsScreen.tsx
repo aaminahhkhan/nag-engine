@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import {useRef,useState} from 'react';
@@ -21,6 +22,8 @@ const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: ''
 function Action({ label, onPress, primary, disabled }: {
   label: string; onPress: () => void; primary?: boolean; disabled?: boolean;
 }) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
     style={[styles.action, primary && styles.primary, disabled && styles.disabled]}>
     <Text style={primary ? styles.primaryText : styles.actionText}>{label}</Text>
@@ -30,6 +33,8 @@ function Action({ label, onPress, primary, disabled }: {
 export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,initialFolderReview=false }: {
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;
 }) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
   const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone};
   const [focusCard,setFocusCard] = useState(selectedCardId);
@@ -310,3 +315,5 @@ const styles = StyleSheet.create({
   error:{color:theme.colors.errorText},
   entry:{borderLeftWidth:2,borderLeftColor:theme.colors.border,paddingLeft:8},
 });
+
+const paletteBase_styles=styles;

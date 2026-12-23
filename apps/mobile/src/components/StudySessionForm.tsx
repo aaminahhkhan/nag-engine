@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -9,6 +10,9 @@ import { agendaReview as review } from '../theme/blueHourAgendaReview';
 export function StudyAction({label, accessibilityLabel, onPress, disabled = false, blueHourReview = false}: {
   label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; blueHourReview?: boolean;
 }) {
+  const review=usePaletteStyles(paletteBase_review);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} disabled={disabled}
     style={[styles.action, blueHourReview && review.lightLink, disabled && styles.disabled]}><Text style={[styles.link, blueHourReview && review.actionText]}>{label}</Text></Pressable>;
 }
@@ -17,6 +21,9 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
   session?: StudySession; today: string; deadline: string; timeZone: string; saving: boolean;
   onSave: (fields: StudySessionFields) => Promise<boolean>; onCancel?: () => void;
 }) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [day, setDay] = useState(session?.day ?? today);
   const [minutes, setMinutes] = useState(String(session?.minutes ?? 25));
   const [topic, setTopic] = useState(session?.topic ?? '');
@@ -108,3 +115,7 @@ const styles = StyleSheet.create({
   input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,
     backgroundColor:theme.colors.surface,color:theme.colors.textPrimary,paddingHorizontal:10},
 });
+
+const paletteBase_review=review;
+const paletteBase_styles=styles;
+const paletteBase_buttonArt=buttonArt;

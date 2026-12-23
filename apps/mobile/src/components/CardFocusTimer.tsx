@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {AccessibilityInfo,AppState,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -13,6 +14,8 @@ import {StudyAction} from './StudySessionForm';
 // accessibility node changes at minute boundaries, not every second; a
 // screen-reader user can activate it for the exact current time.
 function FocusCountdown({session}:{session:FocusSession}){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [now,setNow]=useState(Date.now);
  useEffect(()=>{
   let timer:ReturnType<typeof setInterval>|undefined;
@@ -41,6 +44,8 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   onAction:(action:FocusAction)=>Promise<boolean>;
   onLog:(review:FocusLogReview)=>Promise<{ok:boolean;error?:string}>;
 }) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const session=card.focusSession;
   const [now,setNow]=useState(Date.now),[confirmDiscard,setConfirmDiscard]=useState(false),[review,setReview]=useState<FocusLogReview|null>(null),
     [saving,setSaving]=useState(false),[error,setError]=useState('');
@@ -144,3 +149,5 @@ const styles=StyleSheet.create({
  label:{color:blue.ink,fontWeight:'700',fontSize:13},choice:{...buttons.tile,minHeight:44,paddingHorizontal:8,paddingVertical:7,justifyContent:'center'},
  selected:{...buttons.selected},choiceText:{...buttons.label,fontSize:13,lineHeight:18},disabled:{opacity:.45},error:{color:blue.ember,fontWeight:'700'},
 });
+
+const paletteBase_styles=styles;

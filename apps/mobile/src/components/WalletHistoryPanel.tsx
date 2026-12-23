@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,StyleSheet,Text,View} from 'react-native';
 import {parseWalletHistory,walletHistoryLimit,type WalletHistory} from '@foundation/core';
@@ -7,6 +8,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 /** Opens only on request. No task names, payment IDs, mutations or reward guessing. */
 export default function WalletHistoryPanel({owner,zone}:{owner:string;zone:string}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(false),[reload,setReload]=useState(0),[visibleCount,setVisibleCount]=useState(10),
   [result,setResult]=useState<{owner:string;history:WalletHistory}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const serial=useRef(0);
@@ -64,3 +68,6 @@ const styles=StyleSheet.create({
  error:{color:blue.ember,fontWeight:'700'},receipt:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:8,gap:8,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
  receiptText:{flex:1,minWidth:0,gap:3},label:{fontWeight:'700',color:blue.ink},delta:{fontVariant:['tabular-nums'],fontWeight:'800',fontSize:15},earned:{color:'#375d48'},spent:{color:blue.ember}
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

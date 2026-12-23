@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -11,6 +12,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialId,owner,notificationTarget,alertStatus='',profileReady=true,chatDraft}:{
  plan:ReturnType<typeof useProtectedTime>;today:string;timeZone:string;onBack:()=>void;initialId?:string;owner?:string;notificationTarget?:ProtectedReminderTarget;alertStatus?:string;profileReady?:boolean;chatDraft?:ChatProtectedTimeDraft;
 }){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const initial=plan.rows.find(x=>x.id===initialId);
  const [editing,setEditing]=useState<ProtectedTime|null>(initial??null),[kind,setKind]=useState<ProtectedKind>(initial?.kind??chatDraft?.kind??'rest'),
  [title,setTitle]=useState(initial?.title??chatDraft?.title??''),[day,setDay]=useState(initial?.day??chatDraft?.day??today),[time,setTime]=useState(initial?.time??chatDraft?.time??''),[minutes,setMinutes]=useState(initial?String(initial.minutes):(chatDraft?.minutes??'')),
@@ -93,3 +97,6 @@ const styles=StyleSheet.create({
  selected:{...buttons.selected},kindText:{...buttons.label,fontSize:13},choiceHint:{color:blue.cream,fontSize:12,lineHeight:17},
  primary:{...buttons.primary,minHeight:44,padding:8,justifyContent:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center'},disabled:{opacity:.5}
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

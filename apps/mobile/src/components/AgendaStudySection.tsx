@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatProjectDate, studySessionClock, studyClockNeedsReview, studyAgendaItems, type StudySessionRef } from '@foundation/core';
@@ -10,6 +11,9 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
   blueHourReview?: boolean;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onOpenCards: () => void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
 }) {
+  const review=usePaletteStyles(paletteBase_review);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [editing, setEditing] = useState<StudySessionRef | null>(null);
   const {error, ready, saving, cards, changeStudy, retryLoad} = projects;
   const allRows = studyAgendaItems(cards, today);
@@ -67,3 +71,6 @@ const styles = StyleSheet.create({
   disabled:{opacity:0.55},
   error:{color:theme.colors.errorText},
 });
+
+const paletteBase_review=review;
+const paletteBase_styles=styles;

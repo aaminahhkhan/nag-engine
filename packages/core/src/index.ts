@@ -156,3 +156,4 @@ export * from './game/playerCharacter';
 export * from './game/xNameEncounter';
 
 export * from './game/playerCompanion';
+export * from './game/playerTheme';

@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {Animated,Easing,StyleSheet,Text,View} from 'react-native';
 import {useBlueHourMotion} from './BlueHourMotion';
@@ -16,6 +17,8 @@ type TrustMeterProps = {
 /** Show authoritative trust changes once, including a change while another
  * screen was open. The shared history lives only in the signed-in shell. */
 export default function TrustMeter({trust,level,history,streakCurrent=0,streakBest=0}:TrustMeterProps) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const known=typeof trust==='number'&&Number.isFinite(trust)&&typeof level==='number'&&Number.isFinite(level);
   const clamped=known?Math.max(0,Math.min(100,trust)):null;
   const ceiling=known?computeTrustCeiling(level):null;
@@ -144,3 +147,5 @@ const styles = StyleSheet.create({
     backgroundColor: blue.violet,
   },
 });
+
+const paletteBase_styles=styles;

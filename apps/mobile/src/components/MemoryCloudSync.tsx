@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { applyMemorySync, sameMemoryNote, type MemoryEntry,type MemorySyncView } from '@foundation/core';
@@ -14,6 +15,9 @@ type Review =
 export default function MemoryCloudSync({owner,today,memory}:{
   owner:string;today:string;memory:ReturnType<typeof usePlannerMemory>;
 }){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const s=usePaletteStyles(paletteBase_s);
+
   const [open,setOpen]=useState(false);
   const [cloud,setCloud]=useState<MemorySyncView|null>(null);
   const [busy,setBusy]=useState(false);
@@ -185,3 +189,6 @@ const s=StyleSheet.create({
   noteTitle:{fontSize:14,fontWeight:'700',color:blue.ink},tag:{fontSize:10,fontWeight:'800',color:blue.ember,letterSpacing:1},
   review:{borderWidth:2,borderColor:blue.violet,borderRadius:8,padding:10,gap:8},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_s=s;

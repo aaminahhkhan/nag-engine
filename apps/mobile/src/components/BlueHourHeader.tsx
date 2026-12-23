@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import type {ReactNode} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
@@ -8,6 +9,9 @@ type HeaderAction = {label:string; visibleLabel?:string; onPress:()=>void; disab
 export default function BlueHourHeader({title,back,action,aside}:{
   title:string; back:HeaderAction; action?:HeaderAction; aside?:ReactNode;
 }) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const renderAction=(item:HeaderAction)=><Pressable accessibilityRole="button"
     accessibilityLabel={item.label} accessibilityState={{disabled:!!item.disabled}} disabled={item.disabled}
     onPress={item.onPress} style={({pressed})=>[styles.control,!!item.disabled&&styles.disabled,pressed&&buttonArt.pressed]}>
@@ -29,3 +33,6 @@ const styles=StyleSheet.create({
   spacer:{minWidth:56},
   disabled:{opacity:.55},
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

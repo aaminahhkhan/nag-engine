@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { activeStudyBlocks, chooseFreeTimeTask, previewAgendaDay, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard } from '@foundation/core';
@@ -12,6 +13,9 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
   ready?:boolean;timeZone?:string;protectedBlocks?:NamedStudyBlock[];onProtectedTime?:()=>void;
   dayPlanner?: { timeZone: string; cards: ProjectCard[] };
 }) {
+  const review=usePaletteStyles(paletteBase_review);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [dayOpen, setDayOpen] = useState(false);
   const [extraRest, setExtraRest] = useState(false);
   const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; skipPreference?:boolean } | null>(null);
@@ -118,3 +122,6 @@ const styles = StyleSheet.create({
   result: { paddingTop: theme.spacing.xs, gap: theme.spacing.xxs },
   clear: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
 });
+
+const paletteBase_review=review;
+const paletteBase_styles=styles;

@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
@@ -18,6 +19,8 @@ const kinds = { preference:'Preference', commitment:'Commitment', temporary:'Tem
 export default function MemoryScreen({ memory, today, onHome, draft,ownerId }: {
   memory: ReturnType<typeof usePlannerMemory>; today: string; onHome: () => void; draft?:MemoryDraft;ownerId:string;
 }) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [edit,setEdit]=useState<MemoryEntry|null>(()=>draft?blankMemory(draft):null);
   const [forget,setForget]=useState<string|null>(null);
   const [validation,setValidation]=useState('');
@@ -116,3 +119,5 @@ const styles=StyleSheet.create({
   input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,paddingHorizontal:10,
     color:theme.colors.textPrimary,backgroundColor:theme.colors.surface},
 });
+
+const paletteBase_styles=styles;

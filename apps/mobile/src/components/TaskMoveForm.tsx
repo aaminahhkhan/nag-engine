@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useRef, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { catchUpDays, formatProjectDate, validReminderTime, taskClockNeedsReview, type HomeTaskItem } from '@foundation/core';
@@ -11,6 +12,10 @@ export default function TaskMoveForm({task,today,timezone,busy,onClose,onSave,in
   blueHourReview?: boolean; task: HomeTaskItem; today:string; timezone:string; busy:boolean; initialDay?:string; initialTime?:string; reviewOnly?:boolean; onClose:()=>void;
   onSave:(day:string,time:string)=>Promise<string|null>;
 }) {
+  const review=usePaletteStyles(paletteBase_review);
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [time,setTime] = useState(initialTime ?? '');
   const [day,setDay] = useState(initialDay ?? task.occurrence_date);
   const repair=task.kind==='routine'&&taskClockNeedsReview(task);
@@ -69,3 +74,7 @@ const styles=StyleSheet.create({
   disabled:{opacity:.55},
   error:{color:theme.colors.errorText,lineHeight:20},
 });
+
+const paletteBase_review=review;
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

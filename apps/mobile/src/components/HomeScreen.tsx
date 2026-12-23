@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {
   ActivityIndicator,
@@ -139,6 +140,9 @@ export default function HomeScreen({
   onPokeX,
   onDismissBubbles,
 }: HomeScreenProps) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const totalCount = occurrences.length;
   const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);
@@ -146,7 +150,7 @@ export default function HomeScreen({
   const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root,{backgroundColor:blue.night}]} testID="home-blue-hour">
       <View pointerEvents="none" aria-hidden style={styles.skyline}>
         <Image source={skyline} accessible={false} resizeMode="stretch" style={styles.skylineImage} />
       </View>
@@ -235,7 +239,7 @@ export default function HomeScreen({
               selectedPrayerId={selectedPrayerId}
             />
           )}
-          <View style={styles.taskCard}>
+          <View style={styles.taskCard} testID="home-task-paper">
             <View style={styles.cardHeader}>
               <Text style={styles.cardTitle}>Today</Text>
               <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.refreshBtn}>
@@ -383,9 +387,9 @@ export default function HomeScreen({
           {BOTTOM_LINKS.map((item) => (
             <Pressable key={item.id} accessibilityLabel={item.label} accessibilityRole="button"
               onPress={item.id==='cards' ? onOpenCards : item.id==='help' ? onOpenHelp : onOpenAchievements}
-              style={styles.bottomItem}>
+              style={[styles.bottomItem,item.id==='achievements'&&styles.bottomItemWide]}>
               <Text style={styles.bottomIcon}>{item.icon}</Text>
-              <Text style={styles.bottomLabel}>{item.label}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.bottomLabel,item.id==='achievements'&&styles.bottomLabelCompact]}>{item.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -493,6 +497,8 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
   },
   signOutBtn: {
+    ...buttonArt.tile,
+    minHeight:44, minWidth:56, alignItems:'center', justifyContent:'center',
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: theme.spacing.xxs,
   },
@@ -693,7 +699,7 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
   },
   railItem: { ...buttonArt.tile,
-    minHeight: 43,
+    minHeight: 44,
 
     paddingVertical: theme.spacing.xs,
     paddingHorizontal: theme.spacing.xxs,
@@ -752,6 +758,8 @@ const styles = StyleSheet.create({
     minWidth: 44,
     gap: 2,
   },
+  bottomItemWide:{flex:1.45,minWidth:76},
+  bottomLabelCompact:{fontSize:10},
   bottomIcon: {
     color: blue.ink,
     fontSize: theme.typography.size.base,
@@ -783,3 +791,6 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.45 },
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

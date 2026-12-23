@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -9,6 +10,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 export default function DailyCareScreen({owner,today,zone,now,profileReady,onBack}:{owner:string;today:string;zone:string;now:Date;profileReady:boolean;onBack:()=>void}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const log=useDailyCareLog(owner);
  const [day,setDay]=useState(today),[dayDraft,setDayDraft]=useState(today),[editor,setEditor]=useState<CareInput|null>(null);
  const [editing,setEditing]=useState<CareEntry|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[removeId,setRemoveId]=useState<string|null>(null);
@@ -118,3 +122,6 @@ const styles=StyleSheet.create({
  preview:{padding:8,backgroundColor:'#ecdff5',borderColor:blue.paperBorder,borderRadius:7,borderWidth:1,gap:4},
  notice:{color:blue.gold,fontSize:14,fontWeight:'700'},error:{color:blue.ember,fontSize:13,lineHeight:19,fontWeight:'700'},record:{borderColor:blue.paperBorder,borderTopWidth:1,paddingTop:9,gap:6},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

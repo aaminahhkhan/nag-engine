@@ -1,4 +1,4 @@
-import { useBlueHourMotion } from './BlueHourMotion';
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { useRef, useState } from 'react';
@@ -63,7 +63,9 @@ export default function ProfileSettingsModal({
   onSignOut,
   onOpenDev,onOpenPrivacy,onOpenPrayerLocation,onOpenTimezoneReview,visible=true,
 }: ProfileSettingsModalProps) {
-  const motion = useBlueHourMotion();
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [displayName, setDisplayName] = useState(profile.display_name ?? '');
   const [gender, setGender] = useState<GenderOption>(profile.gender ?? 'unset');
   const [prayers, setPrayers] = useState(prayersEnabled);
@@ -120,9 +122,10 @@ export default function ProfileSettingsModal({
   };
 
   return (
-    <Modal animationType={motion ? 'fade' : 'none'} onRequestClose={requestClose} transparent visible={visible}>
+    // Keep the paper sheet opaque from the first readable frame.
+    <Modal animationType="none" onRequestClose={requestClose} transparent visible={visible}>
       <View style={styles.backdrop}>
-        <View style={styles.sheet}>
+        <View style={styles.sheet} testID="profile-settings-sheet">
           <View style={styles.header}>
             <Text accessibilityRole="header" style={styles.title}>Profile & Settings</Text>
             <Pressable accessibilityRole="button" accessibilityLabel="Close settings" disabled={busy}
@@ -504,3 +507,6 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

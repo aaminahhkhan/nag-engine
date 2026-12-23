@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,Text,TextInput,View,StyleSheet} from 'react-native';
 import {applyStudySlots,parseStudySlotSnapshot,proposeStudySlots,profileDayKey,studySlotDay,formatProjectDate,type NamedStudyBlock,type StudySlot,type StudySlotWindow} from '@foundation/core';
@@ -11,6 +12,10 @@ const slotKey=(s:StudySlot)=>JSON.stringify([s.cardId,s.sessionId]);
 
 /** An explicit review of local time reservations; never creates task or alarm. */
 export default function StudySlotPlanner(props:Props){
+  const review=usePaletteStyles(paletteBase_review);
+  const blueHourButtons=usePaletteStyles(paletteBase_blueHourButtons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(props.initialOpen===true),[start,setStart]=useState(props.initialWindow?.start??''),[end,setEnd]=useState(props.initialWindow?.end??'');
  const [offset,setOffset]=useState<number>(props.initialWindow?.dayOffset??0);
  const target=studySlotDay(props.today,offset)??props.today;
@@ -98,3 +103,7 @@ export default function StudySlotPlanner(props:Props){
  </View>
 }
 const styles=StyleSheet.create({root:{gap:8,padding:12},dateRow:{flexDirection:'row',alignItems:'center',gap:8},dateLabel:{flex:1,minWidth:0},center:{textAlign:'center'},arrow:{width:44,minHeight:44,justifyContent:'center',alignItems:'center'},arrowLabel:{fontSize:24,lineHeight:30},row:{flexDirection:'row',gap:10},field:{flex:1,minWidth:0,gap:4},input:{minHeight:44,borderWidth:1,borderColor:'#9995b2',borderRadius:8,paddingHorizontal:10,backgroundColor:'#F7F2FF',color:'#32294A'},control:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:10},disabled:{opacity:.55},results:{gap:8,paddingTop:8},choice:{minHeight:44,justifyContent:'center',paddingVertical:6}});
+
+const paletteBase_review=review;
+const paletteBase_blueHourButtons=blueHourButtons;
+const paletteBase_styles=styles;

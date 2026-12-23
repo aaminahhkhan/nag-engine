@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
@@ -10,6 +11,9 @@ export default function ChatSyllabusReview({targets,targetId,rows,frozen,saving,
  targets:ProjectCard[];targetId:string|null;rows:ChapterReviewRow[];frozen:boolean;saving:boolean;error:string;
  onSelect:(id:string)=>void;onChange:(id:string,patch:Partial<ChapterReviewRow>)=>void;onSave:()=>void;onDiscard:()=>void;onCards:()=>void;
 }){
+  const art=usePaletteStyles(paletteBase_art);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const disabled=frozen||saving,count=rows.filter(r=>r.selected).length;
  return <View style={styles.panel} testID="chat-syllabus-review">
   <Text accessibilityRole="header" style={styles.heading}>Review your syllabus</Text>
@@ -55,3 +59,6 @@ const styles=StyleSheet.create({
  control:{minHeight:44,minWidth:0,maxWidth:'100%',flexShrink:1,paddingHorizontal:9,paddingVertical:6,justifyContent:'center'},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
  targets:{gap:7,alignItems:'stretch'},target:{width:'100%',gap:3},targetMeta:{color:blue.cream,fontSize:12,lineHeight:17},wrap:{flexShrink:1}
 });
+
+const paletteBase_art=art;
+const paletteBase_styles=styles;

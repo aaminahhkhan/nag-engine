@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Text,View,StyleSheet} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -8,6 +9,8 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type Review={row:PromiseHistoryRow;requestId:string};
 export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canCorrect=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;canCorrect?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(false),[result,setResult]=useState<PromiseHistory|null>(null),[corrections,setCorrections]=useState<VowCorrection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
  const [review,setReview]=useState<Review|null>(null),[correctionStatus,setCorrectionStatus]=useState('');
  const generation=useRef(0),locked=useRef(false),reviewChanged=useRef(onReviewChange);reviewChanged.current=onReviewChange;
@@ -91,3 +94,5 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canC
 const styles=StyleSheet.create({root:{gap:6},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:9,gap:7},
  title:{fontWeight:'700',color:blue.ink,fontSize:14},copy:{color:blue.ink,fontSize:13,lineHeight:19},row:{borderTopWidth:1,borderColor:blue.paperBorder,paddingVertical:6,gap:3},
  corrected:{borderRadius:6,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#eee8f7',padding:8,gap:6}});
+
+const paletteBase_styles=styles;

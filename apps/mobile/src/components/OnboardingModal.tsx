@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState } from 'react';
@@ -46,6 +47,8 @@ export default function OnboardingModal({
   error,
   onSubmit,
 }: OnboardingModalProps) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const deviceZone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
   const defaultZone=initialTimezone&&initialTimezone!=='UTC'&&validLifeQuestTimezone(initialTimezone)?initialTimezone:deviceZone;
   const [draft,setDraft]=useState<OnboardingDraft>(()=>({version:1,step:0,displayName:initialName.slice(0,40),
@@ -414,3 +417,5 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
 });
+
+const paletteBase_styles=styles;

@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import AsyncStorage from '../lib/accountStorage';
 import {useEffect,useRef,useState} from 'react';
 import {Platform,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
@@ -7,6 +8,9 @@ import {blueHourButtons as art} from '../theme/blueHourButtons';
 
 type Props={ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
 export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,onClose,onAgenda,onCards,onSaved}:Props){
+  const art=usePaletteStyles(paletteBase_art);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const key='@lifequest/day-reviews/v1/'+ownerId;
   const [history,setHistory]=useState<DailyReviewEntry[]|null>(null);
   const [energy,setEnergy]=useState<DailyReviewEnergy>('unspecified');
@@ -148,3 +152,6 @@ const styles=StyleSheet.create({
  button:{minHeight:44,justifyContent:'center',padding:8},
  input:{minHeight:90,textAlignVertical:'top',color:blue.cream,borderWidth:1,borderColor:blue.tileBorder,padding:8,borderRadius:5,backgroundColor:blue.night},
 });
+
+const paletteBase_art=art;
+const paletteBase_styles=styles;

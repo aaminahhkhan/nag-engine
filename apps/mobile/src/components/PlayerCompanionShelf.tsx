@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {companionUnlocked,equippedPlayerCompanion,parseCompanionReceipt,playerCompanionLevel,playerCompanions,type PlayerCompanionId} from '@foundation/core';
@@ -6,6 +7,9 @@ import {supabase} from '../lib/supabase';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import PlayerCompanionArt from './PlayerCompanionArt';
 export default function PlayerCompanionShelf({owner,state,onChanged}:{owner:string;state:UserStateData|null;onChanged:()=>void}){
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const level=state?.title_level_reached,selected=equippedPlayerCompanion(state?.equipped_companion,level)?.id??null;
  const [saved,setSaved]=useState({level,companion:selected}),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const lock=useRef(false),mounted=useRef(true);
@@ -38,3 +42,6 @@ export default function PlayerCompanionShelf({owner,state,onChanged}:{owner:stri
  </View>;
 }
 const styles=StyleSheet.create({panel:{backgroundColor:'#f5ecd7',borderWidth:1,borderColor:'#b7a5a5',borderRadius:14,padding:13,gap:10},headingRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},heading:{fontSize:19,fontWeight:'800',color:'#2d2741',flex:1},badge:{color:'#634d71',fontWeight:'700',fontSize:12},body:{fontSize:13,lineHeight:19,color:'#5f506b'},detail:{flex:1},grid:{flexDirection:'row',gap:8},card:{flex:1,minWidth:0,backgroundColor:'#fff8e9',borderColor:'#d4c1b5',borderWidth:1,borderRadius:10,padding:8,gap:5},selected:{borderColor:'#8b5f8c',borderWidth:2},stage:{backgroundColor:'#d8cde5',borderRadius:8,alignItems:'center',justifyContent:'center',padding:5,overflow:'hidden',minHeight:80},floor:{position:'absolute',bottom:7,width:'80%',height:12,backgroundColor:'#b5a6c7',borderRadius:10},name:{fontSize:15,fontWeight:'800',color:'#392b46'},hint:{fontSize:12,lineHeight:18,color:'#5f506b'},xLine:{color:'#f8ecd8',backgroundColor:'#493e62',borderRadius:9,padding:9,fontSize:13,lineHeight:19},button:{...buttonArt.tile,minHeight:44,alignItems:'center',justifyContent:'center',padding:6},buttonText:{fontSize:13,fontWeight:'700',color:'#fff2d6'},disabled:{opacity:.55}});
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,StyleSheet,Text,View} from 'react-native';
 import {formatProjectDate,parseCarryReceipt,parseRecoverySnapshot,recoveryDays,recoveryStudy,recoveryTaskCounts,type ProjectCard,type CarryReview,type RecoverySnapshot,type RecoveryStudy} from '@foundation/core';
@@ -8,6 +9,9 @@ import {supabase} from '../lib/supabase';
 export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,onStudy,onTodayPlan,onViewToday,onRecovered,onActiveChange,initialOpen=false}:{
  owner:string;today:string;zone:string;cards:readonly ProjectCard[];studyReady:boolean;onStudy:(study:RecoveryStudy)=>void;onTodayPlan:()=>void;onViewToday:()=>void;onRecovered?:()=>Promise<void>|void;onActiveChange?:(active:boolean)=>void;initialOpen?:boolean;
 }){
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(initialOpen),[index,setIndex]=useState(0),[reload,setReload]=useState(0);
  const [snapshot,setSnapshot]=useState<RecoverySnapshot|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const request=useRef(0),savingRef=useRef(false),mounted=useRef(false);
@@ -146,3 +150,6 @@ const styles=StyleSheet.create({
  review:{backgroundColor:'#efe1c1',padding:10,gap:8,borderRadius:7,borderColor:blue.paperBorder,borderWidth:1},
  error:{color:blue.ember,fontSize:14,fontWeight:'700'}
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

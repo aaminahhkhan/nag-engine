@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -12,6 +13,8 @@ export function deskClockText(seconds: number) {
 export default function DeskStudy({focus,onReturnToRoom}: {
   focus:ReturnType<typeof useDeskFocus>; onReturnToRoom:()=>void;
 }) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [confirmStop,setConfirmStop]=useState(false);
   const {state,seconds,ready,saving,error,act}=focus;
   const playing=state.kind==='running'&&seconds>0;
@@ -71,3 +74,5 @@ const styles=StyleSheet.create({
   disabled:{opacity:.5},
   error:{color:theme.colors.errorText,fontWeight:'700'},
 });
+
+const paletteBase_styles=styles;

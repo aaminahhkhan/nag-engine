@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useRef,useState} from 'react';
 import {ActivityIndicator,Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {PRAYER_CITY_PRESETS,PRAYER_METHODS,PRAYER_SCHOOLS,prayerLocationChoice,formatProjectDate,type PrayerLocationChoice,type PrayerLocationReview} from '@foundation/core';
@@ -11,6 +12,9 @@ type Props={location:PrayerLocationConfig;timezone:string;onClose:()=>void;
 const clocks=[['Fajr','Fajr','Sunrise'],['Dhuhr','Dhuhr','Asr'],['Asr','Asr','Maghrib'],['Maghrib','Maghrib','Isha'],['Isha','Isha','NextFajr']] as const;
 
 export default function PrayerLocationModal({location,timezone,onClose,onPreview,onSave}:Props){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const motion=useBlueHourMotion();
  const [lat,setLat]=useState(location?.lat===undefined?'':String(location.lat));
  const [lng,setLng]=useState(location?.lng===undefined?'':String(location.lng));
@@ -93,3 +97,6 @@ const styles=StyleSheet.create({
  timeRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingVertical:5,borderBottomWidth:1,borderBottomColor:blue.paperBorder},
  timeName:{color:blue.ink,fontSize:14,fontWeight:'800'},time:{color:blue.ink,fontSize:14,fontVariant:['tabular-nums'],flexShrink:1,textAlign:'right'},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

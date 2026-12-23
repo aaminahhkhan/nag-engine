@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -9,11 +10,15 @@ import {StudyAction} from './StudySessionForm';
 
 const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 function Pick({label,checked,onPress,disabled}:{label:string;checked:boolean;onPress:()=>void;disabled:boolean}){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  return <Pressable accessibilityRole="checkbox" accessibilityState={{checked,disabled}} accessibilityLabel={label} disabled={disabled} onPress={onPress} style={[styles.pick,checked&&styles.picked]}>
    <Text style={styles.label}>{checked?'✓ ':''}{label}</Text>
  </Pressable>;
 }
 export default function SyllabusStudyReview({cards,card,today,zone,saving,onSave}:{cards:readonly ProjectCard[];card:ProjectCard;today:string;zone:string;saving:boolean;onSave:(review:SyllabusReview)=>Promise<{ok:boolean;error?:string}>}){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(false),[days,setDays]=useState<number[]>([]),[minutes,setMinutes]=useState('');
  const [horizon,setHorizon]=useState<7|14|28>(7),[review,setReview]=useState<SyllabusReview|null>(null),[notice,setNotice]=useState('');
  function build(availability:SyllabusAvailability){
@@ -64,3 +69,5 @@ const styles=StyleSheet.create({
  input:{minHeight:44,padding:8,color:blue.ink,backgroundColor:theme.colors.surface,borderColor:blue.paperBorder,borderWidth:1,borderRadius:8},
  day:{backgroundColor:theme.colors.surface,borderRadius:10,padding:8,gap:4}
 });
+
+const paletteBase_styles=styles;

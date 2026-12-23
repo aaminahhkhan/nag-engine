@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   getPrayerTimingState,prayerVisibleOnDay,profileDayKey,
@@ -32,6 +33,8 @@ export default function PrayerStrip({
   onTogglePrayer,
   onOpenLocation,
 }: PrayerStripProps) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const clock=new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const formatClock=(iso:string)=>{const date=new Date(iso);return Number.isNaN(date.getTime())?'':clock.format(date);};
   const today=profileDayKey(now,timeZone)??'';
@@ -297,3 +300,5 @@ const styles = StyleSheet.create({
     opacity: 0.75,
   },
 });
+
+const paletteBase_styles=styles;

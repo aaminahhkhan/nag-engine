@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -14,6 +15,8 @@ const sections: ReadonlyArray<{title:string;body:string;links:readonly {label:st
 export default function HelpScreen({onHome,onOpen,onSettings}:{
   onHome:()=>void; onOpen:(route:HelpDestination)=>void; onSettings:()=>void;
 }) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const button=(label:string,onPress:()=>void,key?:string)=>(
     <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
       style={({pressed})=>[styles.button,pressed&&styles.pressed]}>
@@ -58,3 +61,5 @@ const styles=StyleSheet.create({
   buttonLabel:{ ...buttonArt.label, fontSize:14,lineHeight:20 },
   pressed:{opacity:.82},
 });
+
+const paletteBase_styles=styles;

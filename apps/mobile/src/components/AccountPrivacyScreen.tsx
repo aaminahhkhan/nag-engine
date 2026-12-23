@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {archiveGroups,type ArchiveGroup,type ArchiveSection} from '@foundation/core';
@@ -13,6 +14,9 @@ function sectionCount(section:ArchiveSection){
 }
 
 export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{owner:string;onBack:()=>void;onDeleteAccount:(password:string,confirmation:string)=>Promise<void>}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [selection,setSelection]=useState<ArchiveGroup[]>([]);
  const [prepared,setPrepared]=useState<PreparedArchive|null>(null);
  const [busy,setBusy]=useState<'prepare'|'save'|'delete'|null>(null);
@@ -145,3 +149,6 @@ const styles=StyleSheet.create({
  input:{minHeight:44,borderWidth:1,borderRadius:6,borderColor:blue.paperBorder,color:blue.ink,backgroundColor:'#fffaf0',padding:8},
  review:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:12,gap:8},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

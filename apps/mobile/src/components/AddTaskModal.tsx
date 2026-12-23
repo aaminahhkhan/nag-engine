@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useState } from 'react';
 import {
@@ -40,6 +41,9 @@ export default function AddTaskModal({
   onClose,
   onSubmit,
 }: AddTaskModalProps) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [title, setTitle] = useState(task?.title ?? '');
   const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? 'one_off');
   const [routineDays, setRoutineDays] = useState<number[]>(task?.routineDays ?? (task?.kind === 'routine' ? [] : [...ISO_WEEKDAYS]));
@@ -510,3 +514,6 @@ const styles = StyleSheet.create({
   routineReview:{gap:5,padding:10,borderRadius:8,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surface},
   reviewWarning:{fontSize:12,color:theme.colors.errorText,lineHeight:18},
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

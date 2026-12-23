@@ -1,5 +1,7 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import DailyGift from './DailyGift';
 import PlayerTitleShelf from './PlayerTitleShelf';
+import PlayerThemeShelf from './PlayerThemeShelf';
 import PlayerCharacterShelf from './PlayerCharacterShelf';
 import PlayerCompanionShelf from './PlayerCompanionShelf';
 import PlayerLookShop from './PlayerLookShop';
@@ -56,6 +58,9 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
   roomTrust: number | null;
   roomIntensity?: number;
 }) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [state, setState] = useState<RewardsState | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -146,7 +151,7 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
     onRefresh={() => void apply('view')} onEquip={item => void apply('equip',item)} />;
 
   const catalog=state?.star_jar_available ? (jarFirst ? [paperStarJarItem,...shopItems] : [...shopItems,paperStarJarItem]) : shopItems;
-  return <View style={[styles.root, styles.blueRoot]}>
+  return <View style={[styles.root, styles.blueRoot]} testID="rewards-screen">
     <BlueHourHeader title={titles[page]} back={{label:'Home',onPress:onHome}} />
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.hero}>
@@ -166,6 +171,7 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
         notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpen={() => void apply('gift')}/>}
+      {page==='achievements' && <PlayerThemeShelf owner={owner} key={owner+'-themes'} state={playerState} onChanged={onWalletChanged}/>}
       {page==='achievements' && <PlayerTitleShelf owner={owner} key={owner+'-titles'} state={playerState} onChanged={onWalletChanged}/>}
       {page==='achievements' && <PlayerCharacterShelf key={owner+'-character'} owner={owner} state={playerState} onChanged={onWalletChanged}/>}
       {page==='achievements' && <PlayerCompanionShelf key={owner+'-companions'} owner={owner} state={playerState} onChanged={onWalletChanged}/>}
@@ -337,3 +343,6 @@ const styles = StyleSheet.create({
   bar:{backgroundColor:theme.colors.primary,height:7},
 });
 
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

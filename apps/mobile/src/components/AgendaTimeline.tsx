@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatProjectDate } from '@foundation/core';
 import { agendaTimeline, type TimelineEntry } from '@foundation/core';
@@ -13,6 +14,10 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
   projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];onProtectedTime?:()=>void;
 }) {
+  const review=usePaletteStyles(paletteBase_review);
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const entries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes);
   return <View testID="agenda-timeline" style={styles.root}>
     {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.retry]}><Text style={review.actionText}>Manage protected time</Text></Pressable>}
@@ -65,3 +70,7 @@ const styles=StyleSheet.create({
   disabled:{opacity:.5},
   retry:{minHeight:44,alignSelf:'flex-start',justifyContent:'center'},
 });
+
+const paletteBase_review=review;
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

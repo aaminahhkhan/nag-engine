@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Image,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -10,6 +11,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 const portrait=require('../../assets/room-props/x-attic-idle.png');
 function Action({label,onPress,primary=false,disabled=false}:{label:string;onPress:()=>void;primary?:boolean;disabled?:boolean}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
  style={({pressed})=>[styles.action,primary?buttons.primary:buttons.tile,disabled&&styles.disabled,pressed&&buttons.pressed]}>
   <Text style={buttons.label}>{label}</Text>
@@ -18,11 +22,15 @@ function Action({label,onPress,primary=false,disabled=false}:{label:string;onPre
 function Field({label,value,onChange,placeholder,maxLength=120,keyboardType='default'}:{
  label:string;value:string;onChange:(text:string)=>void;placeholder?:string;maxLength?:number;keyboardType?:'default'|'number-pad';
 }){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label}
   value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={blue.secondary}
   maxLength={maxLength} keyboardType={keyboardType} style={styles.input}/></View>;
 }
 export function StarterInvite({pending,onOpen,onSkip}:{pending:boolean;onOpen:()=>void;onSkip:()=>void}){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  return <View style={styles.invite} testID="starter-plan-invitation">
    <Text style={styles.inviteText}>{pending?'Your first plan is waiting for confirmation.':'Let’s make a plan for your first day.'}</Text>
    <View style={styles.row}><Action label={pending?'Resume first plan':'Make first plan'} primary onPress={onOpen}/>
@@ -30,6 +38,9 @@ export function StarterInvite({pending,onOpen,onSkip}:{pending:boolean;onOpen:()
  </View>;
 }
 function DraftForm({state,today,save,onReview,onClose,error}:{state:StarterState;today:string;save:ReturnType<typeof useStarterPlan>['save'];onReview:(draft:StarterDraft)=>Promise<boolean>;onClose:()=>void;error:string}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [draft,setDraft]=useState(state.draft),[busy,setBusy]=useState(false);
  const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const changed=useRef(false),lastDraft=useRef(draft);
@@ -92,6 +103,8 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
  plan:ReturnType<typeof useStarterPlan>;today:string;projects:ReturnType<typeof useProjectCards>;
  onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;onHome:()=>void;onAgenda:()=>void;onCards:()=>void;taskError:string|null;dataReady:boolean;
 }){
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const state=plan.state;
  const isoToday=new Date(today+'T00:00:00Z').getUTCDay()||7;
  const todayRows=state?.review?.batch?.rows.filter(row=>row.kind==='routine'?row.routineDays?.includes(isoToday):row.day===today)??[];
@@ -185,3 +198,6 @@ const styles=StyleSheet.create({
  disabled:{opacity:.5},note:{fontSize:14,lineHeight:20,color:blue.cream},error:{backgroundColor:'#f4dbd5',color:blue.ember,borderRadius:6,padding:9,fontSize:14,lineHeight:19},
  previewRow:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:8,gap:3}
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

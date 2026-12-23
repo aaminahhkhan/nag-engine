@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {characterUnlocked,equippedPlayerCharacter,parseCharacterReceipt,parseOwnedPlayerLooks,playerCharacterLevel,playerCharacters,type PlayerCharacterId} from '@foundation/core';
@@ -6,6 +7,9 @@ import {supabase} from '../lib/supabase';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import PlayerCharacterArt from './PlayerCharacterArt';
 export default function PlayerCharacterShelf({owner,state,onChanged}:{owner:string;state:UserStateData|null;onChanged:()=>void}){
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const level=state?.title_level_reached,owned=parseOwnedPlayerLooks(state?.player_look_owned??[])??[],selected=equippedPlayerCharacter(state?.equipped_character,level,owned)?.id??null;
  const ownershipKey=owned.join(',');
  const [saved,setSaved]=useState({level,character:selected,owned}),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
@@ -48,3 +52,6 @@ const styles=StyleSheet.create({
  panel:{backgroundColor:'#f5ecd7',borderWidth:1,borderColor:'#b7a5a5',borderRadius:14,padding:13,gap:10},headingRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},heading:{fontSize:19,fontWeight:'800',color:'#2d2741',flex:1},badge:{color:'#634d71',fontWeight:'700',fontSize:12},body:{fontSize:13,lineHeight:19,color:'#5f506b'},
  grid:{flexDirection:'row',flexWrap:'wrap',gap:8},card:{width:'48%',minWidth:0,backgroundColor:'#fff8e9',borderColor:'#d4c1b5',borderWidth:1,borderRadius:10,padding:8,gap:5},equipped:{borderColor:'#8b5f8c',borderWidth:2},stage:{backgroundColor:'#d8cde5',borderRadius:8,alignItems:'center',justifyContent:'center',padding:8,overflow:'hidden',minHeight:80},floor:{position:'absolute',bottom:3,width:'80%',height:13,backgroundColor:'#b7a7cb',borderRadius:10},name:{fontSize:14,fontWeight:'800',color:'#392b46'},hint:{fontSize:12,lineHeight:18,color:'#5f506b'},button:{...buttonArt.tile,minHeight:44,alignItems:'center',justifyContent:'center',padding:6},buttonText:{fontSize:13,fontWeight:'700',color:'#fff2d6'},disabled:{opacity:.55}
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useCallback,useEffect,useRef,useState,type ComponentRef} from 'react';
 import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {reviewSelectedAppUsage,type SelectedUsageReview} from '@foundation/core';
@@ -28,6 +29,9 @@ const Action=({label,onPress,disabled=false,primary=false,danger=false}:{label:s
 export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNative,isAndroid=Platform.OS==='android',requestNoticeAccess=requestNotificationPermissions}:{
   owner:string;onBack:()=>void;bridge?:SelectedUsageNative|null;isAndroid?:boolean;requestNoticeAccess?:()=>Promise<boolean>;
 }){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const [status,setStatus]=useState<UsageStatus|null>(null);
   const [consent,setConsent]=useState<UsageConsent|null>(null);
@@ -285,3 +289,6 @@ const styles=StyleSheet.create({
   measure:{fontSize:24,fontWeight:'900',color:blue.paper},
   notice:{fontSize:13,lineHeight:18,color:'#efd7a7',backgroundColor:blue.shadow,padding:10,borderRadius:8},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

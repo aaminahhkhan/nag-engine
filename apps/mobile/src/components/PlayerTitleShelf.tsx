@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {equippedPlayerTitle,playerTitles,ownedPlayerTitles,type PlayerTitleId} from '@foundation/core';
@@ -6,6 +7,9 @@ import {supabase} from '../lib/supabase';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 
 export default function PlayerTitleShelf({owner,state,onChanged}:{owner:string;state:UserStateData|null;onChanged:()=>void}) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [saved,setSaved]=useState({level:state?.title_level_reached,title:state?.equipped_title??null});
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const lock=useRef(false),mounted=useRef(true);
@@ -58,3 +62,6 @@ const styles=StyleSheet.create({
  buttonText:{fontSize:14,fontWeight:'700',color:'#fff2d6'},
  disabled:{opacity:0.55},
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

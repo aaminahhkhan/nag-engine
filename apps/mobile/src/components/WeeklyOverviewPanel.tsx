@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
 import {formatProjectDate,type WeeklyOverviewDay} from '@foundation/core';
@@ -7,6 +8,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 export default function WeeklyOverviewPanel({days,zone,stale,onClose,onTimeline,onCards}:{
  days:WeeklyOverviewDay[];zone:string;stale:boolean;onClose:()=>void;onTimeline:()=>void;onCards:()=>void;
 }){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [expanded,setExpanded]=useState<string|null>(null);
  const action=(label:string,onPress:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label}
   onPress={onPress} style={({pressed})=>[styles.button,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
@@ -43,3 +47,6 @@ const styles=StyleSheet.create({
  detail:{backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:6,padding:8,gap:3},
  button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'}
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

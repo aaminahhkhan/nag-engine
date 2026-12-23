@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -29,6 +30,8 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   onLogResult: (result:RevisionRound) => Promise<{ok:boolean;error?:string}>;
   onChange: (update: (before: RevisionQuestion[]) => RevisionQuestion[]) => Promise<boolean>;
 }) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [open, setOpen] = useState(false);
   const [editor, setEditor] = useState<RevisionQuestion | null>(null);
   const [removeId, setRemoveId] = useState<string | null>(null);
@@ -225,7 +228,9 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   </View>;
 }
 
-function Explanation({text}:{text:string}){return <View style={styles.explanation}><Text style={styles.title}>Why?</Text><Text accessibilityLiveRegion="polite" style={styles.copy}>{text}</Text></View>}
+function Explanation({text}:{text:string}){
+  const styles=usePaletteStyles(paletteBase_styles);
+return <View style={styles.explanation}><Text style={styles.title}>Why?</Text><Text accessibilityLiveRegion="polite" style={styles.copy}>{text}</Text></View>}
 
 const styles = StyleSheet.create({
   panel: { padding: 10, gap: 8, backgroundColor: blue.paper, borderWidth: 1, borderColor: blue.paperBorder, borderRadius: 12 },
@@ -246,3 +251,5 @@ const styles = StyleSheet.create({
   choiceText:{...art.label,textAlign:'left'},
   optionRow:{flexDirection:'row',gap:6,alignItems:'center'},optionInput:{flex:1,minWidth:80},
 });
+
+const paletteBase_styles=styles;

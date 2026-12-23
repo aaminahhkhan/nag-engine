@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useEffect,useRef,useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -14,6 +15,9 @@ const blank=():AchievementDraft=>({title:'',note:'',photo:null});
 const photoUri=(photo:NonNullable<AchievementDraft['photo']>)=>'data:'+photo.mime+';base64,'+photo.base64;
 
 export default function AchievementProofShelf({owner}:{owner:string}){
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const archive=useAchievementProof(owner);
   const [draft,setDraft]=useState<AchievementDraft|null>(null);
   const [review,setReview]=useState<AchievementProofCard|null>(null);
@@ -144,3 +148,6 @@ const styles=StyleSheet.create({
   button:{...buttonArt.tile,minHeight:44,paddingHorizontal:10,paddingVertical:6,justifyContent:'center',alignSelf:'flex-start'},
   row:{flexDirection:'row',flexWrap:'wrap',gap:6},disabled:{opacity:.55},problem:{color:blue.ember,fontWeight:'700',fontSize:13},
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

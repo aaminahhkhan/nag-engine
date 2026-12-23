@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import XNameEncounterPanel from './XNameEncounterPanel';
@@ -71,6 +72,9 @@ type ChatProps = {
 };
 
 export default function XChatScreen({ active=true, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [nameMoment,setNameMoment]=useState(false);
@@ -727,7 +731,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
   };
 
   return (
-    <View style={styles.root}>
+    <View style={styles.root} testID="x-chat-screen">
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
         <Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text>
@@ -932,3 +936,6 @@ const styles = StyleSheet.create({
   draftInfo:{color:blue.secondary,fontSize:14,lineHeight:21},
   error: { color: theme.colors.errorText },
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

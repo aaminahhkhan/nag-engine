@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as art } from '../theme/blueHourButtons';
@@ -9,6 +10,9 @@ export default function ChatTaskBatchReview({rows, frozen, saving, error, today,
   rows:ChatTaskReviewRow[]; frozen:boolean; saving:boolean; error:string; today:string;
   onChange:(key:string,patch:Partial<ChatTaskReviewRow>)=>void; onSave:()=>void; onDiscard:()=>void; onAgenda:()=>void;
 }) {
+  const art=usePaletteStyles(paletteBase_art);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const count=rows.filter(row=>row.selected).length;
   const disabled=frozen||saving;
   return <View style={styles.panel} testID="chat-task-batch">
@@ -57,3 +61,6 @@ const styles=StyleSheet.create({
   actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
   effortActions:{flexDirection:'row',flexWrap:'wrap',gap:2},
 });
+
+const paletteBase_art=art;
+const paletteBase_styles=styles;

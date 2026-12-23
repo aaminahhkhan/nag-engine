@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {createElement,useEffect,useRef,useState} from 'react';
 import {Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {applyProjectFolderReview,FILE_SCAN_LIMIT,folderFileMetadata,profileDayKey,reviewProjectFolder,
@@ -18,6 +19,9 @@ const stamp=(value:number|null,zone:string)=>{
 /** The real browser picker is invoked only by an explicit user gesture.
  * It emits local metadata, not file handles, paths, bytes or network requests. */
 export default function FolderEvidenceReview({projects,today,initialOpen=false}:Props){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(initialOpen),[review,setReview]=useState<FolderReview|null>(null);
  const [selection,setSelection]=useState<FolderReviewSelection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
  const context:FolderReviewContext={owner:projects.ownerId,day:today,zone:projects.timeZone};
@@ -142,3 +146,6 @@ const styles=StyleSheet.create({
  optionName:{color:blue.ink,fontWeight:'600',fontSize:14},disabled:{opacity:.5},
  actions:{flexDirection:'row',flexWrap:'wrap',gap:6},save:{minHeight:44,justifyContent:'center',paddingHorizontal:10},
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

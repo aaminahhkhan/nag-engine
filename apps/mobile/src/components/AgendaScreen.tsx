@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import type {ProtectedTime,NamedStudyBlock,StudySlotWindow} from '@foundation/core';
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
@@ -95,6 +96,10 @@ export default function AgendaScreen({
   onPokeX,
   onDismissBubbles,
 }: AgendaScreenProps) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const review=usePaletteStyles(paletteBase_review);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [section,setSection] = useState<AgendaSection>(initialSection);
   const [selectedStudy,setSelectedStudy] = useState<StudySessionRef|null>(null);
   const [plannerOpen,setPlannerOpen] = useState(initialRecovery);
@@ -678,3 +683,7 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.45 },
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_review=review;
+const paletteBase_styles=styles;

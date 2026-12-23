@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {formatProjectDate,parseProgressHistory,progressHistoryDays,progressWindows,summarizeProgress,localProgressHistory,readDailyReviews,type DailyReviewEntry,type ProgressHistory,type ProgressWindow,type ProjectCard} from '@foundation/core';
@@ -14,6 +15,9 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
  onHome:()=>void;onCards:()=>void;onRecovery:()=>void;
 }){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [windowDays,setWindowDays]=useState<ProgressWindow>(7),[reload,setReload]=useState(0),
   [snapshot,setSnapshot]=useState<ProgressHistory|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),
   [localReviews,setLocalReviews]=useState<{owner:string;entries:DailyReviewEntry[]}|null>(null),[localError,setLocalError]=useState('');
@@ -128,3 +132,6 @@ const styles=StyleSheet.create({
  day:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:9,gap:4},dayTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},date:{color:blue.ink,fontWeight:'800',fontSize:14},closed:{fontSize:11,fontWeight:'700',color:blue.secondary,backgroundColor:'#eadfbd',borderRadius:5,padding:4},
  bar:{height:9,borderRadius:5,backgroundColor:'#e5dac4',overflow:'hidden',flexDirection:'row'},doneBar:{backgroundColor:'#756099'},pendingBar:{backgroundColor:'#9a8b72'},skippedBar:{backgroundColor:'#a86a6b'}
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;

@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { ReviewedCardInput } from '@foundation/core';
@@ -9,6 +10,8 @@ export default function WorkloadReview({rows,saving,error,onChange,onSave,onDisc
   rows:WorkloadRow[]; saving:boolean; error:string;
   onChange:(id:string, update:Partial<WorkloadRow>)=>void; onSave:()=>void; onDiscard:()=>void;
 }) {
+  const styles=usePaletteStyles(paletteBase_styles);
+
   return <View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Review what’s on your plate</Text>
     <Text style={styles.note}>Review new cards or missing exam dates. Nothing will be scheduled.</Text>
@@ -54,3 +57,5 @@ const styles = StyleSheet.create({
   saveText:{ ...buttonArt.label },
   error:{color:theme.colors.errorText},
 });
+
+const paletteBase_styles=styles;

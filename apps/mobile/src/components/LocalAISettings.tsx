@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,Text,TextInput,View,StyleSheet} from 'react-native';
 import {localAIConfig,probeLocalAI} from '../lib/localPlannerAI';
@@ -6,6 +7,9 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 
 export default function LocalAISettings({state}:{state:ReturnType<typeof useLocalAISettings>}){
+  const art=usePaletteStyles(paletteBase_art);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const [open,setOpen]=useState(false),[origin,setOrigin]=useState(''),[model,setModel]=useState(''),[notice,setNotice]=useState(''),[probing,setProbing]=useState(false);
  const probe=useRef<AbortController|null>(null),alive=useRef(true);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;probe.current?.abort();}},[]);
@@ -50,3 +54,6 @@ export default function LocalAISettings({state}:{state:ReturnType<typeof useLoca
  </View>;
 }
 const styles=StyleSheet.create({panel:{padding:12,gap:8,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,backgroundColor:blue.paper},title:{fontWeight:'700',fontSize:14,color:blue.ink},copy:{color:blue.ink,fontSize:13,lineHeight:19},input:{minHeight:44,color:blue.ink,borderColor:'#9995b2',borderWidth:1,borderRadius:6,paddingHorizontal:10,backgroundColor:'#F7F2FF'},button:{alignSelf:'flex-start',paddingHorizontal:10,minHeight:44,justifyContent:'center'},disabled:{opacity:.55}});
+
+const paletteBase_art=art;
+const paletteBase_styles=styles;

@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
@@ -74,6 +75,9 @@ export default function PromisesScreen({
   onPokeX,
   onDismissBubbles,
 }: PromisesScreenProps) {
+  const buttonArt=usePaletteStyles(paletteBase_buttonArt);
+  const styles=usePaletteStyles(paletteBase_styles);
+
   const [text, setText] = useState('');
   const [checkType, setCheckType] = useState<PromiseCheckType>('task_linked');
   const [vowFeedback, setVowFeedback] = useState<Record<string, VowCheckinUiFeedback>>({});
@@ -421,3 +425,6 @@ const styles = StyleSheet.create({
   },
   endBtnText: { ...buttonArt.dangerLabel, fontSize: 12 },
 });
+
+const paletteBase_buttonArt=buttonArt;
+const paletteBase_styles=styles;

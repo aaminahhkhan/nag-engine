@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Modal,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {formatProjectDate,guestTaskSame,makeGuestImportReview,routineDaysLabel,type GuestImportReview} from '@foundation/core';
@@ -6,6 +7,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
 export default function GuestImportModal({visible,guest,accountId,today,zone,busy,onClose,onImport,onCheck}:{visible:boolean;guest:GuestPlannerState;accountId:string;today:string;zone:string;busy:boolean;onClose:()=>void;onImport:(review:GuestImportReview)=>Promise<boolean>;onCheck:(review:GuestImportReview)=>Promise<'confirmed'|'not_found'|'blocked'>}){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const s=usePaletteStyles(paletteBase_s);
+
  const [working,setWorking]=useState(false),[message,setMessage]=useState<string|null>(null),[reviews,setReviews]=useState<GuestImportReview[]>([]),[selected,setSelected]=useState<string[]>([]);
  const alive=useRef(true),lock=useRef(false),currentAccount=useRef(accountId);currentAccount.current=accountId;
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -73,3 +77,6 @@ export default function GuestImportModal({visible,guest,accountId,today,zone,bus
  </View></View></Modal>;
 }
 const s=StyleSheet.create({backdrop:{flex:1,backgroundColor:'rgba(6,9,25,.78)',padding:12,justifyContent:'center'},sheet:{backgroundColor:blue.paper,borderColor:blue.gold,borderWidth:1,borderRadius:18,padding:14,maxHeight:'92%',flexShrink:1},title:{fontSize:22,fontWeight:'800',color:blue.ink},copy:{color:blue.secondary,lineHeight:20,marginTop:5},list:{maxHeight:360,flexShrink:1,flexGrow:0,marginVertical:8},row:{backgroundColor:'#fffdf7',borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10},selection:{minHeight:44,justifyContent:'center'},item:{color:blue.ink,fontWeight:'700'},notice:{color:blue.ink,fontSize:13,lineHeight:19,marginTop:4},message:{color:blue.ink,backgroundColor:'#efe3bd',padding:10,borderRadius:8,marginBottom:8},primary:{...buttons.primary,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:6},secondary:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',marginTop:8},disabled:{opacity:.45}});
+
+const paletteBase_buttons=buttons;
+const paletteBase_s=s;

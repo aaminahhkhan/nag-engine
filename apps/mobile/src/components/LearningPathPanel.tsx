@@ -1,3 +1,4 @@
+import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -12,6 +13,9 @@ export default function LearningPathPanel({card,today,zone,saving,onChange}:{
  card:ProjectCard;today:string;zone:string;saving:boolean;
  onChange:(change:LearningChange,reviewDay:string,reviewZone:string)=>Promise<{ok:boolean;error?:string}>;
 }){
+  const buttons=usePaletteStyles(paletteBase_buttons);
+  const styles=usePaletteStyles(paletteBase_styles);
+
  const path=card.learningPath??[],summary=learningPathSummary(path);
  const [open,setOpen]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
        [notice,setNotice]=useState(''),[pending,setPending]=useState(false);
@@ -95,3 +99,6 @@ const styles=StyleSheet.create({
  input:{minHeight:44,borderColor:blue.paperBorder,borderWidth:1,borderRadius:6,padding:8,color:blue.ink,backgroundColor:'#fffbf0'},
  pick:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center'},selected:{...buttons.selected},disabled:{opacity:.5},notice:{fontWeight:'700',color:blue.ember,fontSize:13,lineHeight:18}
 });
+
+const paletteBase_buttons=buttons;
+const paletteBase_styles=styles;
