@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { quickTaskTime, validReminderTime, ISO_WEEKDAYS, WEEKDAY_LABELS, normalizeRoutineDays, routineDaysLabel, type EditableTask } from '@foundation/core';
+import { quickTaskTime, validReminderTime, ISO_WEEKDAYS, WEEKDAY_LABELS, normalizeRoutineDays, routineDaysLabel, reviewRoutineClocks, profileDayKey, formatProjectDate, type EditableTask } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
@@ -17,6 +17,7 @@ type AddTaskModalProps = {
   visible: boolean;
   task?: EditableTask | null;
   timeZone: string;
+  today?:string;
   busy: boolean;
   error: string | null;
   onClose: () => void;
@@ -33,6 +34,7 @@ export default function AddTaskModal({
   visible,
   task,
   timeZone,
+  today,
   busy,
   error,
   onClose,
@@ -42,7 +44,10 @@ export default function AddTaskModal({
   const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? 'one_off');
   const [routineDays, setRoutineDays] = useState<number[]>(task?.routineDays ?? (task?.kind === 'routine' ? [] : [...ISO_WEEKDAYS]));
   const [effort, setEffort] = useState(String(task?.effort ?? 2));
-  const [scheduleTime, setScheduleTime] = useState(task?.schedule_time?.slice(0, 5) ?? '');
+  const routineEdit=task?.kind==='routine';
+  const originalClock=task?.routineScheduleTime!==undefined?task.routineScheduleTime:task?.schedule_time;
+  const [scheduleTime, setScheduleTime] = useState(originalClock?.slice(0, 5) ?? '');
+  const [clockReview] = useState(()=>({day:today??profileDayKey(new Date(),timeZone),timeZone}));
   const [quickSelection, setQuickSelection] = useState<{ at: number; timeZone: string } | null>(null);
   const [duration, setDuration] = useState(task?.duration_min ? String(task.duration_min) : '');
   const [important, setImportant] = useState(task?.important ?? false);
@@ -135,6 +140,9 @@ export default function AddTaskModal({
     }
 
     setLocalError(null);
+    if(routineEdit&&(!clockReview.day||clockReview.timeZone!==timeZone||(today&&today!==clockReview.day))){
+      setLocalError('Your calendar changed. Close this editor and review the routine again.');return;
+    }
     const ok = await onSubmit({
       title: trimmed,
       kind,
@@ -143,6 +151,7 @@ export default function AddTaskModal({
       scheduleTime: time,
       durationMinutes,
       routineDays: kind === 'routine' ? selectedDays! : undefined,
+      routineReview:routineEdit&&clockReview.day?{day:clockReview.day,timeZone:clockReview.timeZone}:undefined,
     });
     if (ok) {
       resetForm();
@@ -151,6 +160,7 @@ export default function AddTaskModal({
   }
 
   const displayError = localError || error;
+  const futureReview=routineEdit&&clockReview.day?reviewRoutineClocks(clockReview.day,routineDays,scheduleTime.trim(),clockReview.timeZone):[];
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
@@ -264,10 +274,10 @@ export default function AddTaskModal({
             <Text style={styles.hint}>{task?'Today’s existing entry stays. Future dates follow your chosen days.':'Each selected day gets its own task and reminder.'}</Text>
           </View>}
 
-          {!task && <>
+          {(!task||routineEdit) && <>
           <View style={styles.scheduleHeader}>
             <Text style={styles.label}>{template ? 'Time in your LifeQuest time zone (HH:MM)' : 'Time (HH:MM, optional)'}</Text>
-            {!template && <Pressable accessibilityRole="button" onPress={setTwoMinutesFromNow} style={styles.quickBtn}>
+            {!template&&!routineEdit && <Pressable accessibilityRole="button" onPress={setTwoMinutesFromNow} style={styles.quickBtn}>
               <Text style={styles.quickBtnText}>+2 min</Text>
             </Pressable>}
           </View>
@@ -279,6 +289,12 @@ export default function AddTaskModal({
             style={styles.input}
             value={scheduleTime}
           />
+          {routineEdit&&<View style={styles.routineReview} testID="routine-clock-review">
+            <Text style={styles.label}>Future routine review</Text>
+            <Text style={styles.hint}>Saved clock: {originalClock?.slice(0,5)||'Any time'} · Proposed: {scheduleTime.trim()||'Any time'}</Text>
+            <Text style={styles.hint}>Starts tomorrow in {clockReview.timeZone}. Today’s existing entry and completed history stay as they are. Individually repaired days keep their own clock unless you remove that repeat day.</Text>
+            {futureReview.map(row=><Text key={row.day} style={row.available?styles.hint:styles.reviewWarning}>{formatProjectDate(row.day)} · {row.available?(row.clock||'Any time'):'Time needs review · no alarm'}</Text>)}
+          </View>}
           </>}
 
           <View>
@@ -490,4 +506,6 @@ const styles = StyleSheet.create({
   },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.85 },
+  routineReview:{gap:5,padding:10,borderRadius:8,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surface},
+  reviewWarning:{fontSize:12,color:theme.colors.errorText,lineHeight:18},
 });

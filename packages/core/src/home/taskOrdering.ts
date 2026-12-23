@@ -7,11 +7,14 @@ export interface EditableTask {
   schedule_time?: string | null;
   duration_min?: number | null;
   routineDays?: number[] | null;
+  /** Series definition, separate from the individual occurrence clock. */
+  routineScheduleTime?: string | null;
 }
 
 export interface HomeTaskItem extends EditableTask {
   id: string;
   scheduled_at?: string | null;
+  clock_override?: boolean;
   occurrence_date: string;
   status: 'pending' | 'done' | 'skipped';
   xp_awarded: number;

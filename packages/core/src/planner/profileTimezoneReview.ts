@@ -6,7 +6,7 @@ import {normalizeRoutineDays} from './routineDays';
 import {type ProtectedTime,protectedOccurrence} from './protectedTime';
 import type {MedicationStore} from './medication';
 
-type ZonedOneOff={id:string;taskId:string;title:string;day:string;scheduledAt:string|null;minutes:number|null};
+type ZonedOneOff={id:string;taskId:string;title:string;day:string;scheduledAt:string|null;minutes:number|null;plannedClock?:string|null;routineOverride?:boolean};
 type ZonedRoutine={id:string;title:string;clock:string|null;minutes:number|null;days:unknown;createdAt:string};
 export type CloudTimezoneReview={
   owner:string;profileZone:string;targetZone:string;checkedAt:string;oldDay:string;targetDay:string;reviewRevision:string;
@@ -38,7 +38,9 @@ export function decodeCloudTimezoneReview(value:unknown,owner:string,oldZone:str
     value.complete!==(value.pendingCount<=500&&value.routineCount<=500))
     throw Error('Could not verify the timezone review.');
   if(!value.pending.every(row=>obj(row)&&str(row.id)&&str(row.taskId)&&str(row.title)&&day(row.day)&&
-    (row.scheduledAt===null||timestamp(row.scheduledAt))&&positiveOrNull(row.minutes))||
+    (row.scheduledAt===null||timestamp(row.scheduledAt))&&positiveOrNull(row.minutes)&&
+    (row.plannedClock===undefined||row.plannedClock===null||typeof row.plannedClock==='string')&&
+    (row.routineOverride===undefined||typeof row.routineOverride==='boolean'))||
     !value.routines.every(row=>obj(row)&&str(row.id)&&str(row.title)&&
     (row.clock===null||typeof row.clock==='string')&&positiveOrNull(row.minutes)&&timestamp(row.createdAt))||
     new Set(value.pending.map(row=>row.id)).size!==value.pending.length||
@@ -84,7 +86,10 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
   if(snapshot.savedPrayerCount>0)warnings.push('There are saved current or later prayer windows. They must not be regenerated or reassigned.');
   for(const item of snapshot.pending){
     if(!item.scheduledAt){
-      rows.push({id:item.id,kind:'one-off',title:item.title,oldClock:item.day+' · no time',targetClock:item.day+' · no time',effect:'date-only'});
+      const intended=item.plannedClock;
+      rows.push({id:item.id,kind:'one-off',title:item.title,oldClock:item.day+' · '+(intended??'no time'),
+        targetClock:intended?'Time needs review':item.day+' · no time',effect:intended?'needs-review':'date-only',
+        detail:intended?'A clock was saved but no unique alarm exists. Review this entry before changing zones.':undefined});
       continue;
     }
     const instant=new Date(item.scheduledAt),oldClock=wallLabel(instant,oldZone),targetClock=wallLabel(instant,newZone);
@@ -114,7 +119,7 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
       rows.push({id:routine.id,kind:'routine',title:routine.title,oldClock:routine.clock??'No time',targetClock:'Review required',effect:'needs-review',detail:'Saved routine time or repeat days could not be verified.'});continue;
     }
     const startDay=profileDayKey(routine.createdAt,oldZone)??earliest;
-    const dates=daysInHorizon.filter(d=>d>=startDay&&days.includes(weekday(d)));
+    const dates=daysInHorizon.filter(d=>d>=startDay&&days.includes(weekday(d))&&!snapshot.pending.some(item=>item.routineOverride&&item.taskId===routine.id&&item.day===d));
     if(!clock){rows.push({id:routine.id,kind:'routine',title:routine.title,oldClock:'Repeating · no time',targetClock:'Repeating · no time',effect:'date-only'});continue;}
     wallRow('routine',routine.id,routine.title,dates,clock,'Routine keeps its local schedule and repeat days.');
   }

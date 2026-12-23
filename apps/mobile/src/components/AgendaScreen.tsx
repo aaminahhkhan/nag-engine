@@ -205,10 +205,10 @@ export default function AgendaScreen({
                     <Text style={[styles.taskTitle, blueHourReview && review.ink]}>{task.title}</Text>
                     <Text style={[styles.metaText, blueHourReview && review.body]}>{formatProjectDate(task.occurrence_date)} · {taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
                   </View>
-                  {task.kind==='one_off' && task.status==='pending' && <Pressable accessibilityLabel={`Move upcoming ${task.title}`} accessibilityRole="button"
+                  {(task.kind==='one_off'||task.kind==='routine'&&taskClockNeedsReview(task)) && task.status==='pending' && <Pressable accessibilityLabel={task.kind==='routine'?`Review upcoming time for ${task.title}`:`Move upcoming ${task.title}`} accessibilityRole="button"
                     disabled={busy||isTaskLocked(task.task_id)} style={({pressed})=>[styles.editBtn,blueHourReview&&review.lightButton,pressed&&buttonArt.pressed]}
                     onPress={()=>{setTaskActionsId(null);setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}>
-                    <Text style={[styles.editText, blueHourReview && review.actionText]}>Move</Text>
+                    <Text style={[styles.editText, blueHourReview && review.actionText]}>{task.kind==='routine'?'Review time':'Move'}</Text>
                   </Pressable>}
                 </View>
               ))}
@@ -216,7 +216,7 @@ export default function AgendaScreen({
           </View>}
           {showUpcoming && !loading && routines.length>0 && <View style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
             <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>Your routines</Text>
-            <Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days, even on a day off.</Text>
+            <Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days and future reminder times, even on a day off.</Text>
             {routines.map(routine=><View key={routine.task_id} style={styles.seriesRow}>
               <Text style={[styles.taskTitle,blueHourReview&&review.ink]}>{routine.title}</Text>
               <Text style={[styles.metaText,blueHourReview&&review.body]}>{routineDaysLabel(routine.routineDays??[])} · {formatScheduleLabel(routine.schedule_time)??'No time set'}</Text>
@@ -260,7 +260,9 @@ export default function AgendaScreen({
               else if(entry.source==='prayer'){if(entry.prayerId&&onOpenPrayer)onOpenPrayer(entry.prayerId);else onBackHome();}
               else {
                 const item=[...sortedTasks,...upcomingOccurrences].find(row=>row.id===entry.taskId);
-                if(item?.occurrence_date===todayDate && !busy)onEditTask(item);
+                if(item?.kind==='routine'&&taskClockNeedsReview(item)&&!busy&&!isTaskLocked(item.task_id))
+                  onPreviewMove(item,notice=>{if(notice)setMoveNotice(notice);});
+                else if(item?.occurrence_date===todayDate && !busy)onEditTask(item);
                 else if(item?.kind==='routine'&&!busy)onEditTask(item);
                 else if(item?.kind==='one_off'&&item.status==='pending'&&!busy&&!isTaskLocked(item.task_id))
                   onPreviewMove(item,notice=>{if(notice)setMoveNotice(notice);});
@@ -292,11 +294,11 @@ export default function AgendaScreen({
                     onPress={() => {setTaskActionsId(null);onEditTask(task);}} style={[styles.editBtn, blueHourReview && review.lightButton]}>
                     <Text style={[styles.editText, blueHourReview && review.actionText]}>Edit</Text>
                   </Pressable>
-                  {task.kind==='one_off' && task.status==='pending' && <Pressable
-                    accessibilityLabel={`Move ${task.title}`} accessibilityRole="button" disabled={busy||locked}
+                  {(task.kind==='one_off'||task.kind==='routine'&&taskClockNeedsReview(task)) && task.status==='pending' && <Pressable
+                    accessibilityLabel={task.kind==='routine'?`Review time for ${task.title}`:`Move ${task.title}`} accessibilityRole="button" disabled={busy||locked}
                     onPress={()=>{setTaskActionsId(null);setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}
                     style={[styles.editBtn, blueHourReview && review.lightButton]}>
-                    <Text style={[styles.editText, blueHourReview && review.actionText]}>Move</Text>
+                    <Text style={[styles.editText, blueHourReview && review.actionText]}>{task.kind==='routine'?'Review time':'Move'}</Text>
                   </Pressable>}
                   <Pressable accessibilityLabel={`Delete ${task.title}`} accessibilityRole="button" disabled={busy}
                     onPress={() => {setTaskActionsId(null);onDeleteTask(task.task_id);}} style={({ pressed }) => [

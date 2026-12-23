@@ -10,7 +10,7 @@ async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:'Asia/Karachi',isMobile:true,hasTouch:true});
  const page=await ctx.newPage();const errors=[],calls=[];let routine=null, rejectEdit=false,today='2026-12-23';const prepared=[];
  page.on('pageerror',e=>errors.push(e.message));
- const row=day=>({id:'routine-'+day,task_id:'routine',occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:day+'T14:00:00Z'});
+ const row=day=>({id:'routine-'+day,task_id:'routine',occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:new Date(day+'T'+routine.schedule_time.slice(0,5)+':00+05:00').toISOString(),planned_clock:routine.schedule_time,clock_override:false});
  try{
    await page.clock.install({time:new Date('2026-12-23T10:00:00+05:00')});
    await page.addInitScript(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session);
@@ -37,10 +37,10 @@ async function check(browser,width,height){
            schedule_time:args.p_schedule_time,duration_min:args.p_duration_min,recurrence:args.p_recurrence};
          data=[{task_id:'routine',occurrence_id:null}];
        }
-       if(name==='edit_routine_task'){
-         calls.push({name,args});assert.equal(args.p_task_id,'routine');assert.deepEqual(args.p_expected.days,[1,5]);assert.deepEqual(args.p_days,[4]);
+       if(name==='edit_reviewed_routine_clock'){
+         calls.push({name,args});assert.equal(args.p_task_id,'routine');assert.deepEqual(args.p_expected.days,[1,5]);assert.deepEqual(args.p_days,[4]);assert.equal(args.p_expected.clock,'19:00');assert.equal(args.p_expected_timezone,'Asia/Karachi');assert.equal(args.p_expected_day,today);assert.equal(args.p_clock,'18:15');
          if(rejectEdit){rejectEdit=false;data='stale';}
-         else{routine={...routine,title:args.p_title,effort:args.p_effort,important:args.p_important,duration_min:args.p_duration_min,recurrence:{days:args.p_days}};data='saved';}
+         else{routine={...routine,title:args.p_title,effort:args.p_effort,important:args.p_important,duration_min:args.p_duration_min,schedule_time:args.p_clock,recurrence:{days:args.p_days}};data='saved';}
        }
        if(name==='delete_task'){calls.push({name,args});assert.equal(args.p_task_id,'routine');routine=null;}
      }
@@ -76,16 +76,20 @@ async function check(browser,width,height){
    await btn('Edit routine Read together').tap();
    await page.getByText('Repeat · Mon · Fri',{exact:true}).waitFor();
    await checkDay('Monday').tap();await checkDay('Friday').tap();await checkDay('Thursday').tap();
+   await page.getByRole('textbox',{name:'Schedule time'}).fill('18:15');
+   await page.getByTestId('routine-clock-review').getByText(/Saved clock: 19:00 · Proposed: 18:15/).waitFor();
    rejectEdit=true;await btn('Save changes').tap();await page.getByRole('dialog').getByText('This routine changed. Close the form, refresh Agenda, and try again.',{exact:true}).waitFor();
    await btn('Close').tap();await btn('Edit routine Read together').tap();
    await checkDay('Monday').tap();await checkDay('Friday').tap();await checkDay('Thursday').tap();
-   await btn('Save changes').tap();await page.getByText('Thu · 19:00',{exact:true}).waitFor();
+   await page.getByRole('textbox',{name:'Schedule time'}).fill('18:15');
+   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/routine-clock-edit-'+width+'.png'});
+   await btn('Save changes').tap();await page.getByText('Thu · 18:15',{exact:true}).waitFor();
    assert.equal(await page.getByText('Read together',{exact:true}).count(),2);
    await page.reload();await tab('Coming up').tap();await btn('Stop routine Read together').waitFor();
    await btn('Stop routine Read together').tap();await btn('Keep routine').tap();assert.equal(calls.filter(c=>c.name==='delete_task').length,0);
    await btn('Stop routine Read together').tap();await btn('Stop routine').tap();
    await page.getByText('Nothing coming up',{exact:true}).waitFor();
-   assert.deepEqual(calls.map(c=>c.name),['create_task','edit_routine_task','edit_routine_task','delete_task']);
+   assert.deepEqual(calls.map(c=>c.name),['create_task','edit_reviewed_routine_clock','edit_reviewed_routine_clock','delete_task']);
    today='2026-12-24';
    await page.clock.fastForward(15*60*60*1000);
    const dateLabel=await page.evaluate(()=>new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'long',timeZone:'Asia/Karachi'}).format(new Date('2026-12-24T01:00:00+05:00')));

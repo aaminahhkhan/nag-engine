@@ -16,7 +16,7 @@ fs.mkdirSync(out,{recursive:true});
    const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
    const profile={display_name:'Nora',gender:'unset',timezone:'America/New_York',onboarded_at:today+'T00:00:00Z',prayer_location:{enabled:false},intensity:2,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
    const task={id:'routine-clock-review',title:'Early reading',kind:'routine',effort:2,important:true,schedule_time:'02:30:00',duration_min:20,recurrence:{days:[7]}};
-   const occurrence={id:'occ-clock-review',task_id:task.id,occurrence_date:today,status:'pending',scheduled_at:null,xp_awarded:0,coins_awarded:0};
+   let occurrence={id:'occ-clock-review',task_id:task.id,occurrence_date:today,status:'pending',scheduled_at:null,planned_clock:'02:30:00',clock_override:false,xp_awarded:0,coins_awarded:0};
    await page.clock.install({time:new Date(today+'T06:00:00Z')});
    await page.addInitScript(f=>{if(location.hostname==='127.0.0.1')localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(f))},session);
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
@@ -29,7 +29,21 @@ fs.mkdirSync(out,{recursive:true});
     if(u.pathname.endsWith('/rest/v1/tasks'))data=[task];
     if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today)data=[occurrence];
     if(method==='PATCH'||method==='DELETE'||method==='PUT')writes.push(u.pathname);
-    if(u.pathname.includes('/rpc/')){const action=u.pathname.split('/').at(-1);if(/(complete_occurrence|uncomplete_occurrence|move_one_off_task|create_task|mark_prayer)/.test(action))writes.push(action);data={};}
+    if(u.pathname.includes('/rpc/')){
+     const action=u.pathname.split('/').at(-1);
+     if(/(complete_occurrence|uncomplete_occurrence|move_one_off_task|create_task|mark_prayer)/.test(action))writes.push(action);
+     data={};
+     if(action==='repair_routine_occurrence_clock'){
+      const args=route.request().postDataJSON();writes.push({action,args});
+      assert.equal(args.p_occurrence_id,occurrence.id);assert.equal(args.p_expected_clock,'02:30:00');
+      assert.equal(args.p_expected_day,today);assert.equal(args.p_expected_timezone,'America/New_York');
+      if(args.p_time==='02:30')data={outcome:'time'};
+      else {
+       assert.equal(args.p_time,'09:00');occurrence={...occurrence,scheduled_at:today+'T13:00:00Z',planned_clock:'09:00:00',clock_override:true};
+       data={outcome:'moved',scheduled_at:occurrence.scheduled_at,occurrence_date:today};
+      }
+     }
+    }
     await route.fulfill({status:200,headers,json:data});
    });
    const btn=name=>page.getByRole('button',{name,exact:true});
@@ -44,9 +58,24 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('button',{name:/Open Early reading.*Time needs review; no alarm/}).waitFor();
    assert.equal(await page.getByText('Review',{exact:true}).count(),1);
    await page.screenshot({path:out+'/'+width+'-clock-timeline.png'});
-   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+   assert.deepEqual(writes,[]);
+   await page.getByRole('button',{name:/Open Early reading.*Time needs review; no alarm/}).tap();
+   await page.getByRole('dialog',{name:'Review routine time'}).waitFor();
+   await page.getByText(/Only this entry changes/).waitFor();
+   const newTime=page.getByRole('textbox',{name:'New task time'});
+   await newTime.fill('02:30');await btn('Save this entry only').tap();
+   await page.getByText('Pick a future time that leaves enough time to finish that day.').waitFor();
+   assert.equal(writes.length,1);
+   await newTime.fill('09:00');
+   await page.screenshot({path:out+'/'+width+'-clock-repair-review.png'});
+   await btn('Save this entry only').tap();
+   await page.getByText('09:00',{exact:true}).waitFor();
+   assert.equal(writes.length,2);assert.equal(writes.every(w=>w.action==='repair_routine_occurrence_clock'),true);
+   await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
+   await page.getByText('Sun · 02:30',{exact:true}).waitFor();
+   assert.deepEqual(errors,[]);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   console.log(width+'px: signed-in synthetic Home, Agenda and Timeline show unresolved clock without an invented time or write');
+   console.log(width+'px: signed-in synthetic Home, Agenda and Timeline show unresolved clock; reviewed single repair preserves series');
   }finally{await ctx.close();}
  }
  }finally{await browser.close();}

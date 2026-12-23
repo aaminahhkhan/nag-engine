@@ -15,6 +15,7 @@ import {
   formatDevClockBanner,
   PokeBurst,
   type HomeTaskItem,
+  taskClockNeedsReview,
   type HistoryCursor,
   type GuestPlanTask,
   type ChatTaskBatch,
@@ -94,6 +95,7 @@ export type CreateTaskInput = {
   scheduleTime: string;
   durationMinutes?: number | null;
   routineDays?: number[];
+  routineReview?:{day:string;timeZone:string};
 };
 
 type OccurrenceRow = {
@@ -101,6 +103,8 @@ type OccurrenceRow = {
   task_id: string;
   occurrence_date: string;
   scheduled_at?: string | null;
+  planned_clock?: string | null;
+  clock_override?: boolean;
   status: 'pending' | 'done' | 'skipped';
   xp_awarded: number;
   coins_awarded: number;
@@ -465,7 +469,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           return;
         }
 
-        const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at';
+        const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at, planned_clock, clock_override';
         const agendaDays = catchUpDays(occurrenceDate);
         const horizon = agendaDays.at(-1) ?? occurrenceDate;
         // Seed the full bounded week with one call, including days the app is closed.
@@ -487,7 +491,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         if (routineRows.error) setError('Routines couldn’t load. Refresh Agenda to try again.');
         else setRoutines(((routineRows.data ?? []) as TaskRow[]).filter(t=>t.kind==='routine').map(t=>({
           task_id:t.id,title:t.title,kind:t.kind,effort:t.effort,important:t.important,schedule_time:t.schedule_time,
-          duration_min:t.duration_min,routineDays:readRoutineDays(t.recurrence),
+          duration_min:t.duration_min,routineDays:readRoutineDays(t.recurrence),routineScheduleTime:t.schedule_time??null,
         })));
         const occurrenceRows = [...(todayRows.data ?? []), ...(futureRows.data ?? [])] as OccurrenceRow[];
         const taskIds = [...new Set(occurrenceRows.map(row=>row.task_id))];
@@ -520,7 +524,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
                   kind: task.kind,
                   effort: task.effort,
                   important: task.important,
-                  schedule_time: task.schedule_time,
+                  schedule_time: occurrence.planned_clock===undefined?task.schedule_time:occurrence.planned_clock,
+                  routineScheduleTime:task.kind==='routine'?task.schedule_time??null:undefined,
+                  clock_override:occurrence.clock_override,
                   duration_min: task.duration_min,
                   routineDays: task.kind==='routine'?readRoutineDays(task.recurrence):undefined,
                   scheduled_at: occurrence.scheduled_at,
@@ -1142,7 +1148,13 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     setBusy(true);
     setError(null);
     try {
-      const {data,error} = await supabase.rpc('move_one_off_task', {
+      const repair=task.kind==='routine'&&taskClockNeedsReview(task);
+      if(task.kind==='routine'&&(!repair||day!==task.occurrence_date))return 'Only a pending routine entry with a clock needing review can be repaired. Its date stays the same.';
+      const {data,error} = repair?await supabase.rpc('repair_routine_occurrence_clock',{
+        p_occurrence_id:task.id,p_expected_clock:task.schedule_time,
+        p_expected_duration:task.duration_min??null,p_expected_day:task.occurrence_date,p_expected_timezone:timezone,
+        p_time:time,p_study_blocks:studyBlocks,
+      }):await supabase.rpc('move_one_off_task', {
         p_occurrence_id: task.id, p_expected_at: task.scheduled_at ?? null,
         p_expected_duration: task.duration_min ?? null, p_expected_day: task.occurrence_date,
         p_target_day: day, p_time: time, p_study_blocks: studyBlocks,
@@ -1151,7 +1163,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       const outcome = data?.outcome as string;
       if ((outcome === 'moved' || outcome === 'unchanged') && typeof data?.scheduled_at === 'string' && data?.occurrence_date === day) {
         const scheduledAt = data.scheduled_at as string;
-        const updated = {...task,scheduled_at:scheduledAt,schedule_time:time,occurrence_date:day};
+        const updated = {...task,scheduled_at:scheduledAt,schedule_time:time,occurrence_date:day,clock_override:repair||task.clock_override};
         const isToday = day === localDateForTimezone(timezone,getNow());
         const without = (items: HomeTaskItem[]) => items.filter(item=>item.id!==task.id);
         setOccurrences(current => isToday ? [...without(current),updated] : without(current));
@@ -1195,10 +1207,15 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         if(task.kind==='routine'){
           const days=normalizeRoutineDays(input.routineDays);
           if(!days) throw new Error('Choose at least one valid repeat day.');
-          const {data,error:editError}=await supabase.rpc('edit_routine_task',{
+          if(!input.routineReview)throw new Error('Close the routine editor and reopen the schedule review.');
+          const savedClock=task.routineScheduleTime!==undefined?task.routineScheduleTime:task.schedule_time??null;
+          // Leave legacy seconds untouched if the displayed HH:MM did not change.
+          const newClock=input.scheduleTime===savedClock?.slice(0,5)?savedClock:input.scheduleTime||null;
+          const {data,error:editError}=await supabase.rpc('edit_reviewed_routine_clock',{
             p_task_id:taskId,p_expected:{title:task.title,effort:task.effort,important:task.important,
-              duration_min:task.duration_min??null,days:task.routineDays??null},
-            p_title:title,p_effort:input.effort,p_important:input.important,p_duration_min:input.durationMinutes??null,p_days:days,
+              duration_min:task.duration_min??null,days:task.routineDays??null,clock:savedClock},
+            p_expected_timezone:input.routineReview.timeZone,p_expected_day:input.routineReview.day,
+            p_title:title,p_effort:input.effort,p_important:input.important,p_duration_min:input.durationMinutes??null,p_days:days,p_clock:newClock,
           });
           if(editError) throw editError;
           if(data!=='saved') throw new Error('This routine changed. Close the form, refresh Agenda, and try again.');

@@ -461,7 +461,7 @@ function SignedInShell({
           const error=await data.moveTask(moving.draft.task,day,time,study);
           if(!error){
             setMoving(null);
-            moving.reply(`“${moving.draft.task.title}” is scheduled for ${time} ${day===data.todayDate?'today':'on '+formatProjectDate(day)}.`);
+            moving.reply(`“${moving.draft.task.title}” is scheduled for ${time} ${day===data.todayDate?'today':'on '+formatProjectDate(day)}.${moving.draft.task.kind==='routine'?' Only this entry changed.':''}`);
           }
           return error;
         }}/>}
@@ -469,6 +469,7 @@ function SignedInShell({
         key={editedTask?.task_id ?? 'new'}
         task={editedTask}
         timeZone={data.timezone}
+        today={data.todayDate}
         visible={!appLocked && (addModalOpen || !!editedTask)}
         busy={data.busy}
         error={data.error}

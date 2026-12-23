@@ -74,7 +74,9 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     const scheduled=input.scheduleTime || undefined;
     const edited={...task(id,input.title,input.durationMinutes??null,scheduled),
       kind:input.kind,effort:input.effort,important:input.important,routineDays:input.routineDays,status:old?.status??'pending' as const};
-    setRows(current=>selected?current.map(row=>row.id===id?edited:row):[...current,edited]);
+    setRows(current=>selected?current.map(row=>row.id===id?(selected.kind==='routine'?{
+      ...edited,schedule_time:row.schedule_time,scheduled_at:row.scheduled_at,routineScheduleTime:input.scheduleTime||null
+    }:edited):row):[...current,edited]);
     setEditor(null);
     return true;
   };
@@ -101,7 +103,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     onDeleteTask={blueHourReview?id=>setRows(current=>current.filter(row=>row.task_id!==id)):noop}
     onEditTask={task=>setEditor({task})} onOpenAddTask={()=>setEditor({})}
     onPokeX={noop} onDismissBubbles={noop}/>}
-    {editor && <AddTaskModal key={editor.task?.task_id??'create'} visible task={editor.task} timeZone="Asia/Karachi" error={null} busy={false}
+    {editor && <AddTaskModal key={editor.task?.task_id??'create'} visible task={editor.task} timeZone="Asia/Karachi" today={today} error={null} busy={false}
       onClose={()=>setEditor(null)} onSubmit={async input=>saveRow(input)}/>}
     {move && <TaskMoveForm blueHourReview={blueHourReview} key={move.task.id} task={move.task} today={today} timezone="Asia/Karachi" busy={false}
       onClose={()=>setMove(null)}
