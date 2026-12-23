@@ -63,7 +63,7 @@ export default function RoomNapMoment({reduceMotion,onEnd,outfit}:{reduceMotion:
     {phase !== 'awake' && <View pointerEvents="none" style={styles.groundShadow}/>}
     {phase === 'awake' ? <Animated.View style={[styles.awake,
       !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.7,1]})}]}
-      accessible accessibilityLabel="X is awake and standing on the rug"><OutfittedX source={awakeX} outfit={outfit} style={styles.full}/></Animated.View>
+      accessible accessibilityRole="image" accessibilityLabel="X is awake and standing on the rug"><OutfittedX source={awakeX} outfit={outfit} style={styles.full}/></Animated.View>
       : <Pressable style={styles.figure} accessibilityRole="button"
         accessibilityLabel={phase === 'asleep' ? (letSleep ? 'X is asleep on his back' : 'X is asleep on his back. Wake X gently') : 'X is sitting up on the rug'}
         disabled={phase !== 'asleep' || letSleep} onPress={nudge}>
