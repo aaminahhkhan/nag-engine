@@ -199,6 +199,7 @@ jobs:
             eveningReviewBrowserSmoke.cjs \
             playerTitlesBrowserSmoke.cjs \
             xNameEncounterBrowserSmoke.cjs \
+            trustMeterBrowserSmoke.cjs \
             xVoiceBrowserSmoke.cjs \
           ; do
             echo "::group::Signed-in QA: $script"

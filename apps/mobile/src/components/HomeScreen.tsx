@@ -40,7 +40,7 @@ type HomeScreenProps = {
   busy: boolean;
   error: string | null;
   bubbles: BubbleMessage[];
-  lastTrustDelta: { delta: number; nonce: number } | null;
+  trustHistory: {current:number|null};
   isTaskLocked: (taskId: string) => boolean;
   getTaskLockRemainingMs: (taskId: string) => number;
   onClearError: () => void;
@@ -114,7 +114,7 @@ export default function HomeScreen({
   busy,
   error,
   bubbles,
-  lastTrustDelta,
+  trustHistory,
   isTaskLocked,
   getTaskLockRemainingMs,
   onClearError,
@@ -205,10 +205,11 @@ export default function HomeScreen({
 
       {/* M8a Plain Streak & Trust Bar (number + tier name, no animation) */}
       <TrustMeter
-        level={userState?.level ?? 1}
+        level={userState?.level ?? null}
+        history={trustHistory}
         streakBest={userState?.streak_best ?? 0}
         streakCurrent={userState?.streak_current ?? 0}
-        trust={userState?.trust ?? 20}
+        trust={userState?.trust ?? null}
       />
 
       {/* Main Content Area: Center Today's Tasks + Right-side Menu Rail */}

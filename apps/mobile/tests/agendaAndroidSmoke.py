@@ -675,7 +675,13 @@ def study_replace_input(label, value, old_length):
     study_tap(label)
     adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
     adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * old_length))
-    adb("shell", "input", "text", value.replace(" ", "%s"))
+    # Let React Native apply the controlled empty value before typing the
+    # replacement. The real artifact showed the first character missing when
+    # the emulator injected the whole string immediately after deletes.
+    time.sleep(0.25)
+    for character in value:
+        adb("shell", "input", "text", "%s" if character == " " else character)
+        time.sleep(0.06)
     ime = adb("shell", "dumpsys", "input_method").decode(errors="replace")
     if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
@@ -780,7 +786,8 @@ def study_card_smoke():
     study_tap("Weekly study plan")
     epoch = int(adb("shell", "date", "+%s").decode().strip())
     tomorrow = (datetime.fromtimestamp(epoch, timezone(timedelta(hours=5))) + timedelta(days=1)).date().isoformat()
-    study_replace_input("Study day", tomorrow, 10)
+    study_tap("Study tomorrow")
+    assert study_find("Study day").get("text") == tomorrow, "Study tomorrow did not choose the exact profile day"
     study_input("Study topic", "Quiet QA")
     study_tap("Choose a study start time")
     study_input("Study start time", "20:00")

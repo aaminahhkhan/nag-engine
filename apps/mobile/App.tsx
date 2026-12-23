@@ -150,6 +150,7 @@ function SignedInShell({
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
   const suspendNags=route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
+  const trustHistory=useRef<number|null>(null);
   useEffect(()=>{if(route!=='cards')setFolderReviewRequested(false);},[route]);
   useEffect(()=>{if(route!=='agenda'){setRecoveryQuiet(false);setInitialRecovery(false);setStudySlotsQuiet(false);setStudySlotsDraft(undefined);}},[route]);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
@@ -451,7 +452,7 @@ function SignedInShell({
           busy={data.busy}
           error={settingsOpen||prayerLocationOpen ? null : data.error}
           bubbles={data.bubbles}
-          lastTrustDelta={data.lastTrustDelta}
+          trustHistory={trustHistory}
           isTaskLocked={data.isTaskLocked}
           getTaskLockRemainingMs={data.getTaskLockRemainingMs}
           onClearError={data.clearError}

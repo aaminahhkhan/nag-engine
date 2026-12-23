@@ -1,7 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { uniqueWallTimeDate, studySessionClock, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
+import { uniqueWallTimeDate, studySessionClock, studySlotDay, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
 import { requestNotificationPermissions } from '../lib/notifications';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -27,6 +27,8 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
   const [error, setError] = useState('');
   const [added, setAdded] = useState(false);
   const pending = useRef(false);
+  const tomorrow=studySlotDay(today,1);
+  const quickDays=[{label:"Today",date:studySlotDay(today,0)},{label:"Tomorrow",date:tomorrow}];
 
   async function save() {
     if (saving || added || pending.current) return;
@@ -54,6 +56,7 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
 
   return <View style={styles.root}>
     <Text style={styles.label}>{session ? 'Edit study session' : 'Choose a day and duration'}</Text>
+    <View style={styles.quickDays}>{quickDays.map(({label,date})=>{const selected=day===date,disabled=saving||!date||!!deadline&&date>deadline;return <Pressable key={label} accessibilityRole="button" accessibilityLabel={"Study "+label.toLowerCase()} accessibilityState={{selected,disabled}} aria-pressed={selected} disabled={disabled} onPress={()=>{if(date){setDay(date);setAdded(false);setError('');}}} style={({pressed})=>[styles.quickDay,selected&&buttonArt.selected,disabled&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={[styles.link,selected&&buttonArt.selectedLabel]}>{selected?"✓ ":""}{label}</Text></Pressable>;})}</View>
     <TextInput accessibilityLabel="Study day" placeholder="YYYY-MM-DD" value={day} onChangeText={value => { setDay(value); setAdded(false); }}
       maxLength={10} editable={!saving} style={styles.input} />
     <TextInput accessibilityLabel="Study minutes" value={minutes} onChangeText={value => { setMinutes(value); setAdded(false); }}
@@ -94,6 +97,7 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
 
 const styles = StyleSheet.create({
   root:{gap:6},
+  quickDays:{flexDirection:"row",gap:8},quickDay:{...buttonArt.tile,flex:1,minHeight:44,alignItems:"center",justifyContent:"center",padding:6},
   row:{flexDirection:'row',flexWrap:'wrap',columnGap:8},
   action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',alignSelf:'flex-start',paddingHorizontal:6 },
   link:{ ...buttonArt.label },

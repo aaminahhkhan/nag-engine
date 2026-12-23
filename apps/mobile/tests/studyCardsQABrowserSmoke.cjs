@@ -49,7 +49,7 @@ fs.mkdirSync(out,{recursive:true});
  assert.equal(saved.progress.find(p=>p.focusLog).focusLog.studySessionId,actual.id);
  await b('Open syllabus').tap();await t('15 studied · 30 planned · 0 min unplanned').waitFor();await b('Hide syllabus').tap();
  // Explicit link to a planned exact-duration block, not a duplicate new record.
- await b('Weekly study plan').tap();await f('Study minutes').fill('15');await f('Study topic').fill('Focus match');await b('Add study session').tap();
+ await b('Weekly study plan').tap();await f('Study day').fill('2026-12-25');assert.equal(await f('Study day').inputValue(),'2026-12-25');await b('Study tomorrow').tap();assert.equal(await f('Study day').inputValue(),'2026-12-24');assert.equal(await b('Study tomorrow').getAttribute('aria-pressed'),'true');await b('Study today').tap();assert.equal(await f('Study day').inputValue(),'2026-12-23');await b('Study today').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/study-quick-dates-'+w+'.png'});await f('Study minutes').fill('15');await f('Study topic').fill('Focus match');await b('Add study session').tap();
  await b('Edit study session Focus match').waitFor();await b('Hide study plan').tap();
  await b('Focus for 15 min').tap();await b('Pause focus').waitFor();await page.clock.fastForward(15*60_000);
  await b('Log focus session').tap();await review.getByRole('radio',{name:'Credit planned: Focus match · 15 min · No start time',exact:true}).tap();
