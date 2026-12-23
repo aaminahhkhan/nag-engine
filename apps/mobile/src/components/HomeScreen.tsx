@@ -69,6 +69,7 @@ type HomeScreenProps = {
   onOpenPrayerLocation:()=>void;
   onPokeX?: () => void;
   onDismissBubbles: () => void;
+  onOpenMorningCheckIn?:()=>void;
 };
 
 const RIGHT_MENU_ITEMS = [
@@ -140,7 +141,7 @@ export default function HomeScreen({
   onOpenSettings,
   onOpenDev,onOpenPrayerLocation,
   onPokeX,
-  onDismissBubbles,
+  onDismissBubbles,onOpenMorningCheckIn,
 }: HomeScreenProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -380,7 +381,7 @@ export default function HomeScreen({
       <XCompanion
         homeBlueHour
         bubbles={bubbles}
-        onDismissBubbles={onDismissBubbles}
+        onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn}
         onPoke={onPokeX}
       />
 

@@ -236,6 +236,10 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.phase === 'warn'
   },
 
+  // B6 is a gentle opt-in daytime invitation, only on Home/Agenda.
+  {id:'B6_morning_review',enabled:true,family:'task',detector:'morning_review',priority:64,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B6',delivery:'bubble'},
+
   // B3 is an opt-in in-app evening review, never a second day-close or trust penalty.
   {id:'B3_evening_review',enabled:true,family:'task',detector:'evening_review',priority:66,
     screens:['home','agenda','chat'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B3',delivery:'bubble'},

@@ -235,6 +235,11 @@
       "A few things slipped. Start with one.",
       "Take a look at what’s left. Is the plan still doable?"
     ],
+    "B6": [
+      "Hey. Want to check today’s plan before we start?",
+      "It’s your check-in time. How’s your energy today?",
+      "Morning check-in, if you feel like it. We can keep the day light."
+    ],
     "B3": [
       "{n} still open at your review time. want to look at the list?",
       "you’ve reached your evening review. {n} left; you can leave some for tomorrow.",
@@ -839,6 +844,15 @@
     "B2_single_reluctant": [
       "Is {task} weighing on you? Let’s choose a smaller next step.",
       "{task} slipped. No big speech; set a realistic time."
+    ],
+    "B6_wary": [
+      "Your check-in time is here. Want to look at what’s actually planned?"
+    ],
+    "B6_grudging": [
+      "Oi. One thing at a time. Want to see today’s plan?"
+    ],
+    "B6_reluctant": [
+      "Hey, pal. Check in if you want. No need to rush."
     ],
     "B3_wary": [
       "{n} left at your review time. decide what still matters.",

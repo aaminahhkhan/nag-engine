@@ -80,6 +80,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/wardrobe-progression-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/confirmed-task-moves-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/evening-review-preference-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/morning-review-preference-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-titles-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-companions-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-themes-smoke.mjs
@@ -217,6 +218,7 @@ jobs:
             progressJournalBrowserSmoke.cjs \
             confirmedMoveNagBrowserSmoke.cjs \
             eveningReviewBrowserSmoke.cjs \
+            morningReviewBrowserSmoke.cjs \
             playerTitlesBrowserSmoke.cjs \
             playerThemesBrowserSmoke.cjs \
             playerStylesBrowserSmoke.cjs \

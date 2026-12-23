@@ -9,6 +9,7 @@ type XCompanionProps = {
   bubbles: BubbleMessage[];
   onPoke?: () => void;
   onDismissBubbles: () => void;
+  onOpenMorningCheckIn?:()=>void;
   /** Optional image source so final X art can be swapped in later without changing callers. */
   avatarSource?: ImageSourcePropType;
   homeBlueHour?: boolean;
@@ -22,7 +23,7 @@ type XCompanionProps = {
 export default function XCompanion({
   bubbles,
   onPoke,
-  onDismissBubbles,
+  onDismissBubbles,onOpenMorningCheckIn,
   avatarSource,
   homeBlueHour = false,
   placement = 'overlay',
@@ -34,11 +35,12 @@ export default function XCompanion({
   return (
     <View pointerEvents="box-none" style={inline?styles.inlineAnchor:inFooter ? styles.footerAnchor : styles.anchor}>
       {bubbles.length > 0 && (
+        <View style={[styles.bubbleStack, inFooter && styles.footerBubbleStack]}>
         <Pressable
           accessibilityLabel="Dismiss X messages"
           accessibilityRole="button"
           onPress={onDismissBubbles}
-          style={[styles.bubbleStack, inFooter && styles.footerBubbleStack]}
+          style={styles.bubbleContent}
         >
           {bubbles.map((bubble, idx) => (
             <View
@@ -54,6 +56,11 @@ export default function XCompanion({
             </View>
           ))}
         </Pressable>
+        {onOpenMorningCheckIn&&bubbles.some(b=>b.ruleId==='B6_morning_review')&&
+          <Pressable accessibilityRole="button" onPress={onOpenMorningCheckIn} style={styles.morningAction}>
+            <Text style={styles.morningActionText}>Open morning check-in</Text>
+          </Pressable>}
+        </View>
       )}
 
       <Pressable
@@ -97,6 +104,9 @@ const styles = StyleSheet.create({
     bottom: theme.layout.xAvatarSize,
     width: 240,
   },
+  bubbleContent:{gap:theme.spacing.xs,alignItems:'flex-start'},
+  morningAction:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,minHeight:44,justifyContent:'center',paddingHorizontal:10},
+  morningActionText:{color:blue.cream,fontWeight:'700',fontSize:13},
   bubbleStack: {
     gap: theme.spacing.xs,
     marginBottom: theme.spacing.xs,

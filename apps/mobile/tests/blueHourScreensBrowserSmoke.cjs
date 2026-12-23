@@ -236,7 +236,7 @@ fs.mkdirSync(out,{recursive:true});
    await save.tap();
    await modal.waitFor({state:'hidden'});
    assert.deepEqual(writes.at(-1),{display_name:'Nora QA',gender:'female',prayer_location:{enabled:false,method:1,school:1},
-     intensity:3,nags_enabled:true,quiet_hours_start:'22:15:00',quiet_hours_end:'07:30:00',evening_review_time:null});
+     intensity:3,nags_enabled:true,quiet_hours_start:'22:15:00',quiet_hours_end:'07:30:00',evening_review_time:null,morning_review_time:null});
    await page.getByText('Nora QA',{exact:true}).waitFor();
    assert.equal(await page.getByText('PRAYERS',{exact:true}).count(),0,'Prayer strip hides on Home after saving');
    await page.reload();

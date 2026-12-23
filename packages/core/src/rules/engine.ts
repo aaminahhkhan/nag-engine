@@ -10,6 +10,7 @@ import { streakAndPraiseDetector } from './detectors/streakAndPraiseDetector';
 import { taskDueDetector } from './detectors/taskDueDetector';
 import { taskMoveDetector } from './detectors/taskMoveDetector';
 import {eveningReviewDetector} from './detectors/eveningReviewDetector';
+import {morningReviewDetector} from './detectors/morningReviewDetector';
 import { taskOverdueDetector } from './detectors/taskOverdueDetector';
 import {
   addDeleteLoopDetector,
@@ -171,6 +172,7 @@ export class RulesEngine {
       taskOverdueDetector,
       taskMoveDetector,
       eveningReviewDetector,
+      morningReviewDetector,
       idleDetector,
       promiseDetector,
       streakAndPraiseDetector,
@@ -268,7 +270,7 @@ export class RulesEngine {
           // shared by all the user's tasks. Legacy records still count toward the cap.
           return !ruleHistory.some((h) => h.fired_at<=now && h.reminder_key === signal.data.reminder_key);
         }
-        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review') && signal.data?.reminder_key &&
+        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review') && signal.data?.reminder_key &&
           ruleHistory.some(h=>h.fired_at<=now&&h.reminder_key===signal.data.reminder_key))return false;
         return rule.cooldown_s <= 0 || !ruleHistory.some(
           (h) => h.fired_at<=now && (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
@@ -308,6 +310,9 @@ export class RulesEngine {
           prayer_date: matchingSignal.data.prayer_date,
           reminder_key: matchingSignal.data.reminder_key,
         } : {}),
+        ...(rule.detector==='morning_review'&&matchingSignal.data?.morning_target?{
+          reminder_key:matchingSignal.data.reminder_key,morning_target:matchingSignal.data.morning_target,
+        }:{}),
         ...(rule.detector==='evening_review'&&matchingSignal.data?.evening_target?{
           reminder_key:matchingSignal.data.reminder_key,evening_target:matchingSignal.data.evening_target,
         }:{}),

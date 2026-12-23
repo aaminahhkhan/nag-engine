@@ -58,6 +58,7 @@ type AgendaScreenProps = {
   onOpenAddTask: () => void;
   onPokeX?: () => void;
   onDismissBubbles: () => void;
+  onOpenMorningCheckIn?:()=>void;
 };
 
 const agendaSections = ['Today', 'Coming up', 'Study', 'Timeline'] as const;
@@ -94,7 +95,7 @@ export default function AgendaScreen({
   onEditTask,
   onOpenAddTask,
   onPokeX,
-  onDismissBubbles,
+  onDismissBubbles,onOpenMorningCheckIn,
 }: AgendaScreenProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const review=usePaletteStyles(paletteBase_review);
@@ -407,7 +408,7 @@ export default function AgendaScreen({
           placement="footer"
           bubbles={bubbles}
           onPoke={onPokeX}
-          onDismissBubbles={onDismissBubbles}
+          onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn}
         />
         <Text style={[styles.countText, blueHourReview && review.dockText]}>
           {sortedTasks.length} {sortedTasks.length === 1 ? 'task' : 'tasks'} today

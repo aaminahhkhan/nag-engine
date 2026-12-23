@@ -25,13 +25,14 @@ export function eveningReviewCounts(tasks:TaskContext[],day:string,now:Date) {
  }
  return {total,pending};
 }
-export function eveningReviewSlot(now:Date,zone:string,preference:unknown):Omit<EveningReviewTarget,'total'|'pending'>|null {
+export function dailyReviewSlot(now:Date,zone:string,preference:unknown):Omit<EveningReviewTarget,'total'|'pending'>|null {
  const clock=normalizeClock(preference),day=profileDayKey(now,zone);
  if(!clock||!day)return null;
  const due=uniqueWallTimeDate(day,clock,zone); // nonexistent or repeated clock: no guessed instant
  if(!due||now.getTime()<due.getTime()||now.getTime()>=due.getTime()+EVENING_WINDOW_MS)return null;
  return {day,zone,clock,at:due.getTime()};
 }
+export const eveningReviewSlot=dailyReviewSlot;
 export function eveningReviewTarget(tasks:TaskContext[],now:Date,zone:string,preference:unknown):EveningReviewTarget|null {
  const slot=eveningReviewSlot(now,zone,preference);
  if(!slot)return null;

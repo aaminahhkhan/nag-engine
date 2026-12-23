@@ -30,6 +30,8 @@ export type ProfileSettingsInput = {
   quietHoursEnd: string;
   eveningReviewTime?:string;
   expectedEveningReviewTime?:string|null;
+  morningReviewTime?:string;
+  expectedMorningReviewTime?:string|null;
   expectedTimezone?:string;
 };
 
@@ -75,6 +77,8 @@ export default function ProfileSettingsModal({
   const [quietEnd, setQuietEnd] = useState(profile.quiet_hours_end?.slice(0, 5) ?? '');
   const [eveningTime,setEveningTime]=useState(profile.evening_review_time?.slice(0,5)??'');
   const openedEvening=useRef(profile.evening_review_time??null);
+  const [morningTime,setMorningTime]=useState(profile.morning_review_time?.slice(0,5)??'');
+  const openedMorning=useRef(profile.morning_review_time??null);
   const openedZone=useRef(profile.timezone);
   const [alertNotice,setAlertNotice]=useState('');
   const [alertBusy,setAlertBusy]=useState(false);
@@ -103,6 +107,10 @@ export default function ProfileSettingsModal({
     if(evening&&!HHMM_REGEX.test(evening)){
       setLocalError('Enter an evening review time in 24-hour HH:MM format, or leave it blank.');return;
     }
+    const morning=morningTime.trim();
+    if(morning&&!HHMM_REGEX.test(morning)){
+      setLocalError('Enter a morning check-in time in 24-hour HH:MM format, or leave it blank.');return;
+    }
     submitting.current = true;
     try {
       const ok = await onSave({
@@ -114,6 +122,7 @@ export default function ProfileSettingsModal({
         quietHoursStart: trimmedStart,
         quietHoursEnd: trimmedEnd,
         eveningReviewTime:evening,expectedEveningReviewTime:openedEvening.current,expectedTimezone:openedZone.current,
+        morningReviewTime:morning,expectedMorningReviewTime:openedMorning.current,
       });
       if (ok) onClose();
     } finally {
@@ -303,6 +312,14 @@ export default function ProfileSettingsModal({
               </View>
             </View>
 
+            <View style={styles.field}>
+              <Text style={styles.label}>Morning check-in time</Text>
+              <Text style={styles.hint}>Optional. If LifeQuest is open around this time, X can invite you to review your day. No phone alarm, automatic tasks or changes to your plan. Quiet hours and X reminders still apply.</Text>
+              <TextInput accessibilityLabel="Morning check-in time" maxLength={5} placeholder="Off · e.g. 08:00" placeholderTextColor={theme.colors.textMuted}
+                editable={!busy} onChangeText={setMorningTime} style={styles.input} value={morningTime}/>
+              <Text style={styles.hint}>Leave blank to keep it off. Uses {profile.timezone}.</Text>
+              {!!morningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off morning check-in" disabled={busy} onPress={()=>setMorningTime('')} style={styles.pillBtn}><Text style={styles.pillText}>Turn off morning check-in</Text></Pressable>}
+            </View>
             <View style={styles.field}>
               <Text style={styles.label}>Evening review time</Text>
               <Text style={styles.hint}>Optional. At your chosen time, X can point out unfinished tasks if you have LifeQuest open. This is a gentle check-in, not a phone alarm or a day closure. Quiet hours and X reminders still apply.</Text>

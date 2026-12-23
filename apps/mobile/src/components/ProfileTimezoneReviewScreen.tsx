@@ -36,8 +36,8 @@ const Action=({label,onPress,disabled=false,primary=false}:{label:string;onPress
     <Text style={buttons.label}>{label}</Text>
   </Pressable>;
 
-export default function ProfileTimezoneReviewScreen({owner,currentZone,eveningReviewTime,projects,protectedTimes,medication,localReady,transitioning=false,onBack,onReview,onApply}:{
-  owner:string;currentZone:string;eveningReviewTime?:string|null;projects:readonly ProjectCard[];protectedTimes:readonly ProtectedTime[];medication:MedicationStore;
+export default function ProfileTimezoneReviewScreen({owner,currentZone,eveningReviewTime,morningReviewTime,projects,protectedTimes,medication,localReady,transitioning=false,onBack,onReview,onApply}:{
+  owner:string;currentZone:string;eveningReviewTime?:string|null;morningReviewTime?:string|null;projects:readonly ProjectCard[];protectedTimes:readonly ProtectedTime[];medication:MedicationStore;
   localReady:boolean;transitioning?:boolean;onBack:()=>void;onReview:(zone:string)=>Promise<CloudTimezoneReview>;
   onApply?:(snapshot:CloudTimezoneReview,requestId:string)=>Promise<'applied'|'stale'|'blocked'|'unconfirmed'>;
 }){
@@ -127,6 +127,7 @@ export default function ProfileTimezoneReviewScreen({owner,currentZone,eveningRe
         <Text accessibilityRole="header" style={styles.title}>Which clock should LifeQuest use?</Text>
         <Text style={styles.body}>Your saved calendar is {currentZone}. Compare how a different zone would affect the dates and alarms you already planned.</Text>
         <Text style={styles.safety}>Comparing zones does not change your calendar. A separate confirmed save is required.</Text>
+        {!!morningReviewTime&&<Text style={styles.body}>Your optional morning check-in stays at {morningReviewTime.slice(0,5)} local time in the saved zone. It is an in-app invitation, not an alarm.</Text>}
         {!!eveningReviewTime&&<Text style={styles.body}>Your optional evening review stays at {eveningReviewTime.slice(0,5)} local time in the saved zone. It is an in-app check-in, not an alarm.</Text>}
       </View>
       <View style={styles.card}>

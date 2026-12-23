@@ -127,6 +127,8 @@ function SignedInShell({
   guest: GuestPlannerState;
 }) {
   const [route, setRoute] = useState<AppRoute>(readInitialWebRoute);
+  const [morningRequest,setMorningRequest]=useState<{owner:string;day:string;id:string}|null>(null);
+  useEffect(()=>{if(route!=='chat')setMorningRequest(null);},[route]);
   const [roomSulkEndsAt, setRoomSulkEndsAt] = useState(0);
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -181,6 +183,11 @@ function SignedInShell({
   useEffect(()=>listenForProtectedReminderOpens(session.user.id,target=>{setChatProtectedDraft(undefined);setProtectedTarget(target);setProtectedId(undefined);setReturnToTimeline(false);setRoute('protected');}),[session.user.id]);
   useEffect(()=>{if(route!=='protected'){setProtectedTarget(undefined);setChatProtectedDraft(undefined);}},[route]);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
+  const openMorningCheckIn=()=>{
+    if(!data.bubbles.some(b=>b.ruleId==='B6_morning_review')||cooldownActive)return;
+    setMorningRequest({owner:session.user.id,day:data.todayDate,id:Crypto.randomUUID()});
+    data.dismissBubbles();setRoute('chat');
+  };
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
     setMoving({draft,reply,reviewZone:data.timezone,reviewDay:data.todayDate});
@@ -294,7 +301,7 @@ function SignedInShell({
       {!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
-        <XChatScreen localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} protectedTimes={protectedPlan.rows} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
+        <XChatScreen morningRequest={morningRequest} onMorningRequestHandled={()=>setMorningRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} protectedTimes={protectedPlan.rows} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready&&!projects.error} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
           onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onProgress={()=>setRoute('progress')} onWeeklyTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onProtectedDraft={draft=>{setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
@@ -339,7 +346,7 @@ function SignedInShell({
       ) : route === 'protected' ? (
         <ProtectedTimeScreen key={chatProtectedDraft?'chat-draft':protectedId??'all'} chatDraft={chatProtectedDraft} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} owner={session.user.id} notificationTarget={protectedTarget} alertStatus={protectedAlertStatus} profileReady={!!data.profile} onBack={()=>{setProtectedId(undefined);setChatProtectedDraft(undefined);setRoute(chatProtectedDraft?'chat':'agenda');}}/>
       ) : route === 'timezone-review' ? (
-        <ProfileTimezoneReviewScreen key={session.user.id} owner={session.user.id} currentZone={data.profile?.timezone??data.timezone} eveningReviewTime={data.profile?.evening_review_time}
+        <ProfileTimezoneReviewScreen key={session.user.id} owner={session.user.id} currentZone={data.profile?.timezone??data.timezone} eveningReviewTime={data.profile?.evening_review_time} morningReviewTime={data.profile?.morning_review_time}
           projects={projects.cards} protectedTimes={protectedPlan.rows} medication={medications.store} transitioning={data.calendarChanging}
           localReady={!!data.profile&&projects.ready&&!projects.error&&!projects.saving&&protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&medications.ready&&!medications.error&&!medications.saving}
           onBack={()=>{setRoute('home');setSettingsOpen(true);}}
@@ -414,7 +421,7 @@ function SignedInShell({
           onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
           onOpenAddTask={() => setAddModalOpen(true)}
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
-          onDismissBubbles={data.dismissBubbles}
+          onDismissBubbles={data.dismissBubbles} onOpenMorningCheckIn={openMorningCheckIn}
         />
       ) : route === 'usage' ? (
         <SelectedUsageScreen key={session.user.id} owner={session.user.id} onBack={()=>setRoute('promises')} />
@@ -481,7 +488,7 @@ function SignedInShell({
           onOpenDev={() => setRoute('dev')}
           onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
-          onDismissBubbles={data.dismissBubbles}
+          onDismissBubbles={data.dismissBubbles} onOpenMorningCheckIn={openMorningCheckIn}
         />
       )}
 
