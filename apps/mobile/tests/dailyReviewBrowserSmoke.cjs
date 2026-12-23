@@ -45,7 +45,7 @@ fs.mkdirSync(out,{recursive:true});
       if(u.pathname.includes('/rpc/')){
         const action=u.pathname.split('/').at(-1);data={};
         if(action==='log_owned_event'){const request=route.request().postDataJSON();data={client_event_id:request.p_client_event_id,logged:true};}
-        if(/^(create_(task|chat_task_batch)|complete_occurrence|uncomplete_occurrence|move_one_off_task|mark_prayer|unmark_prayer|record_promise_result|x_rewards_action)$/.test(action))mutations.push(action);
+        if(/^(create_(task|reviewed_task|chat_task_batch)|complete_occurrence|uncomplete_occurrence|move_one_off_task|move_reviewed_one_off_task|mark_prayer|unmark_prayer|record_promise_result|x_rewards_action)$/.test(action))mutations.push(action);
       }
       return route.fulfill({status:200,headers,json:data});
     });

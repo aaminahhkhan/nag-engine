@@ -31,7 +31,7 @@ fs.mkdirSync(out,{recursive:true});
     if(method==='PATCH'||method==='DELETE'||method==='PUT')writes.push(u.pathname);
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1);
-     if(/(complete_occurrence|uncomplete_occurrence|move_one_off_task|create_task|mark_prayer)/.test(action))writes.push(action);
+     if(/(complete_occurrence|uncomplete_occurrence|move_one_off_task|move_reviewed_one_off_task|create_task|create_reviewed_task|mark_prayer)/.test(action))writes.push(action);
      data={};
      if(action==='repair_routine_occurrence_clock'){
       const args=route.request().postDataJSON();writes.push({action,args});

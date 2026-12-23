@@ -49,7 +49,7 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-tz-review-shots';fs.mkdirSync
             {id:'untimed',taskId:'task2',title:'Read notes',day:'2027-03-12',scheduledAt:null,minutes:20}],
           routines:[{id:'routine',title:'Early revision',clock:'02:30:00',minutes:20,days:[7],createdAt:'2027-02-01T00:00:00Z'}]};
       }else{
-        if(/(apply_profile_timezone|save.*timezone|complete_occurrence|uncomplete_occurrence|move_one_off_task|create_task|mark_prayer)/.test(action))writes.push(action);
+        if(/(apply_profile_timezone|apply_reviewed_profile_timezone|save.*timezone|complete_occurrence|uncomplete_occurrence|move_one_off_task|move_reviewed_one_off_task|create_task|create_reviewed_task|mark_prayer)/.test(action))writes.push(action);
         data={};
       }
     }

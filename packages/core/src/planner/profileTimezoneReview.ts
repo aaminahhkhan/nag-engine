@@ -7,12 +7,13 @@ import {type ProtectedTime,protectedOccurrence} from './protectedTime';
 import type {MedicationStore} from './medication';
 
 type ZonedOneOff={id:string;taskId:string;title:string;day:string;scheduledAt:string|null;minutes:number|null;plannedClock?:string|null;routineOverride?:boolean};
-type ZonedRoutine={id:string;title:string;clock:string|null;minutes:number|null;days:unknown;createdAt:string};
+type ZonedRoutine={id:string;title:string;clock:string|null;minutes:number|null;days:unknown;createdAt:string;startDay?:string|null};
 export type CloudTimezoneReview={
   owner:string;profileZone:string;targetZone:string;checkedAt:string;oldDay:string;targetDay:string;reviewRevision:string;
   complete:boolean;pendingCount:number;routineCount:number;settledCount:number;savedPrayerCount:number;
   prayersEnabled:boolean;prayerLocationConfigured:boolean;quietStart:string|null;quietEnd:string|null;
   pending:ZonedOneOff[];routines:ZonedRoutine[];
+  applyAllowed?:boolean;applyBlockers?:string[];
 };
 
 const timestamp=(value:unknown):value is string=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&/[TZ+]/.test(value);
@@ -33,6 +34,7 @@ export function decodeCloudTimezoneReview(value:unknown,owner:string,oldZone:str
     typeof value.prayersEnabled!=='boolean'||typeof value.prayerLocationConfigured!=='boolean'||
     !(value.quietStart===null||typeof value.quietStart==='string'&&validReminderTime(value.quietStart))||
     !(value.quietEnd===null||typeof value.quietEnd==='string'&&validReminderTime(value.quietEnd))||
+    (value.applyAllowed!==undefined&&(typeof value.applyAllowed!=='boolean'||!Array.isArray(value.applyBlockers)||!value.applyBlockers.every(str)||value.applyAllowed!==(value.applyBlockers.length===0)))||
     !Array.isArray(value.pending)||!Array.isArray(value.routines)||
     value.pending.length!==Math.min(value.pendingCount,500)||value.routines.length!==Math.min(value.routineCount,500)||
     value.complete!==(value.pendingCount<=500&&value.routineCount<=500))
@@ -42,7 +44,7 @@ export function decodeCloudTimezoneReview(value:unknown,owner:string,oldZone:str
     (row.plannedClock===undefined||row.plannedClock===null||typeof row.plannedClock==='string')&&
     (row.routineOverride===undefined||typeof row.routineOverride==='boolean'))||
     !value.routines.every(row=>obj(row)&&str(row.id)&&str(row.title)&&
-    (row.clock===null||typeof row.clock==='string')&&positiveOrNull(row.minutes)&&timestamp(row.createdAt))||
+    (row.clock===null||typeof row.clock==='string')&&positiveOrNull(row.minutes)&&timestamp(row.createdAt)&&(row.startDay===undefined||row.startDay===null||day(row.startDay)))||
     new Set(value.pending.map(row=>row.id)).size!==value.pending.length||
     new Set(value.routines.map(row=>row.id)).size!==value.routines.length)
     throw Error('The saved schedule review was incomplete.');
@@ -55,7 +57,7 @@ export type TimezoneImpact={id:string;kind:'one-off'|'routine'|'study'|'protecte
 export type ProfileTimezoneImpact={
   oldZone:string;targetZone:string;oldNow:string;newNow:string;oldDay:string;targetDay:string;
   rows:TimezoneImpact[];warnings:string[];medicationZones:{zone:string;count:number}[];
-  settledCount:number;savedPrayerCount:number;cloudComplete:boolean;localComplete:boolean;
+  settledCount:number;savedPrayerCount:number;cloudComplete:boolean;localComplete:boolean;localApplyAllowed:boolean;
 };
 
 const shiftDay=(start:string,offset:number)=>new Date(Date.parse(start+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
@@ -77,6 +79,7 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
 }):ProfileTimezoneImpact{
   const checked=new Date(snapshot.checkedAt),oldZone=snapshot.profileZone,newZone=snapshot.targetZone;
   const warnings:string[]=[];
+  let safeLocal=local.ready;
   const rows:TimezoneImpact[]=[];
   const earliest=[snapshot.oldDay,snapshot.targetDay].sort()[0];
   if(snapshot.oldDay!==snapshot.targetDay)warnings.push('The current date differs between these zones. A calendar change needs a safe day-boundary review; do not silently close or reopen a day.');
@@ -97,8 +100,8 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     const past=instant<=checked;
     const malformed=oldDay!==item.day;
     rows.push({id:item.id,kind:'one-off',title:item.title,oldClock,targetClock,
-      effect:past||malformed?'needs-review':oldClock===targetClock?'same':oldDay!==newDay?'move-day':'clock-display',
-      detail:malformed?'Saved date and instant already disagree. Review this task instead of shifting it.':past?'Already due or past. Do not silently reassign this occurrence.':'The exact scheduled instant stays fixed; its displayed local time/date may change.'});
+      effect:past||malformed||item.routineOverride&&oldDay!==newDay?'needs-review':oldClock===targetClock?'same':oldDay!==newDay?'move-day':'clock-display',
+      detail:item.routineOverride&&oldDay!==newDay?'This individual routine time would cross into another date. Review that entry before changing zones.':malformed?'Saved date and instant already disagree. Review this task instead of shifting it.':past?'Already due or past. Do not silently reassign this occurrence.':'The exact scheduled instant stays fixed; its displayed local time/date may change.'});
   }
   const daysInHorizon=Array.from({length:14},(_,i)=>shiftDay(earliest,i));
   const wallRow=(kind:'routine'|'study'|'protected',id:string,title:string,dates:string[],clock:string,detail:string)=>{
@@ -118,7 +121,7 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     if(!days||routine.clock!==null&&!clock){
       rows.push({id:routine.id,kind:'routine',title:routine.title,oldClock:routine.clock??'No time',targetClock:'Review required',effect:'needs-review',detail:'Saved routine time or repeat days could not be verified.'});continue;
     }
-    const startDay=profileDayKey(routine.createdAt,oldZone)??earliest;
+    const startDay=routine.startDay??profileDayKey(routine.createdAt,oldZone)??earliest;
     const dates=daysInHorizon.filter(d=>d>=startDay&&days.includes(weekday(d))&&!snapshot.pending.some(item=>item.routineOverride&&item.taskId===routine.id&&item.day===d));
     if(!clock){rows.push({id:routine.id,kind:'routine',title:routine.title,oldClock:'Repeating · no time',targetClock:'Repeating · no time',effect:'date-only'});continue;}
     wallRow('routine',routine.id,routine.title,dates,clock,'Routine keeps its local schedule and repeat days.');
@@ -127,6 +130,8 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     if(card.completed)continue;
     for(const item of card.studyPlan?.sessions??[]){
       if(item.complete||!item.reminderTime||item.day<earliest)continue;
+      const at=uniqueWallTimeDate(item.day,item.reminderTime,oldZone);
+      if(at&&at<=checked&&at.getTime()+item.minutes*60000>checked.getTime()){safeLocal=false;warnings.push('A timed study session is active now. Finish or reschedule it before switching the calendar.');}
       wallRow('study',card.id+':'+item.id,card.title+' · '+item.topic,[item.day],item.reminderTime,'Study session stays on its chosen date.');
     }
   }
@@ -137,16 +142,16 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     const current=entry.days?earliest>=entry.day&&entry.days.includes(weekday(earliest))?protectedOccurrence(entry,oldZone,earliest):null:
       entry.day===earliest?protectedOccurrence(entry,oldZone,earliest):null;
     if(current&&Date.parse(current.startsAt)<=checked.getTime()&&Date.parse(current.endsAt)>checked.getTime())
-      warnings.push('A protected window is active now. Review it before switching the calendar.');
+      {safeLocal=false;warnings.push('A protected window is active now. Review it before switching the calendar.');}
     const yesterday=shiftDay(earliest,-1);
     const previous=(entry.days?yesterday>=entry.day&&entry.days.includes(weekday(yesterday)):entry.day===yesterday)&&protectedOccurrence(entry,oldZone,yesterday);
     if(previous&&Date.parse(previous.endsAt)>checked.getTime()&&Date.parse(previous.startsAt)<=checked.getTime())
-      warnings.push('A protected window is currently continuing from the previous day. Review it before switching the calendar.');
+      {safeLocal=false;warnings.push('A protected window is currently continuing from the previous day. Review it before switching the calendar.');}
   }
   const zoneCounts=new Map<string,number>();
   for(const reminder of local.medication.reminders){
     if(!reminder.timeZone||!validLifeQuestTimezone(reminder.timeZone)){
-      warnings.push('A medication schedule has not been pinned to its original timezone. Do not change the profile until it is verified.');
+      safeLocal=false;warnings.push('A medication schedule has not been pinned to its original timezone. Do not change the profile until it is verified.');
       continue;
     }
     zoneCounts.set(reminder.timeZone,(zoneCounts.get(reminder.timeZone)??0)+1);
@@ -156,5 +161,5 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     oldDay:snapshot.oldDay,targetDay:snapshot.targetDay,rows,warnings:[...new Set(warnings)],
     medicationZones:[...zoneCounts].map(([zone,count])=>({zone,count})).sort((a,b)=>a.zone.localeCompare(b.zone)),
     settledCount:snapshot.settledCount,savedPrayerCount:snapshot.savedPrayerCount,
-    cloudComplete:snapshot.complete,localComplete:local.ready};
+    cloudComplete:snapshot.complete,localComplete:local.ready,localApplyAllowed:safeLocal&&!rows.some(r=>r.effect==='needs-review')};
 }

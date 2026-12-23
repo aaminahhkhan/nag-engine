@@ -78,3 +78,47 @@ with psycopg.connect(DSN, autocommit=True) as control:
     assert xp==ledger_xp==2*full+full//2
     assert coins==ledger_coins
 print("PASS: latest full migrations, competing trivial completions consume distinct reward slots; independent owner and consistent wallet.")
+
+# A second real multi-connection transaction proves a reviewed zone change
+# serializes against stale clock writes, without blocking a different owner.
+TRAVEL=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'travel@example.invalid')",(TRAVEL,))
+    control.execute("update profiles set onboarded_at=now(),prayer_location='{\"enabled\":false}'::jsonb where user_id=%s",(TRAVEL,))
+    day,hour=control.execute("select (public._now() at time zone 'UTC')::date,extract(hour from public._now() at time zone 'UTC')").fetchone()
+    target="Etc/GMT-1" if hour<23 else "Etc/GMT+1"
+    row=actor(control,TRAVEL,"select * from create_task('Untimed','one_off',1::smallint,false,null,10,null,%s)",(day,))
+    reviewed=actor(control,TRAVEL,"select review_profile_timezone(%s)",(target,))[0]
+    assert reviewed["applyAllowed"],reviewed["applyBlockers"]
+    def wait_blocked(conn,future):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            if control.execute("select cardinality(pg_blocking_pids(%s))",(conn.info.backend_pid,)).fetchone()[0]:return
+            assert not future.done(),"Calendar operation bypassed the owner lock"
+            time.sleep(.025)
+        raise AssertionError("Calendar operation failed to reach the owner lock")
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as saver,
+          psycopg.connect(DSN) as writer,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(TRAVEL),))
+            # Direct metadata update returns an explicit retry instead of
+            # deadlocking on a row lock held before a trigger.
+            try:
+                actor(control,TRAVEL,"update tasks set title='Stale change' where id=%s returning id",(row[0],))
+            except psycopg.errors.SerializationFailure: pass
+            else: raise AssertionError("Raw task metadata bypassed calendar lock")
+            apply_future=pool.submit(actor,saver,TRAVEL,"select apply_reviewed_profile_timezone(%s,%s,%s,%s)",(TRAVEL,uuid4(),reviewed["reviewRevision"],target))
+            wait_blocked(saver,apply_future)
+            stale_future=pool.submit(actor,writer,TRAVEL,"select * from create_reviewed_task('UTC',%s,'Old client clock','one_off',1::smallint,false,'09:00',10,null,%s)",(day,day))
+            wait_blocked(writer,stale_future)
+            assert task(control,OTHER,day) # unrelated owners continue
+            gate.commit()
+            result=apply_future.result(timeout=10)[0]
+            assert result["outcome"]=="applied",result
+            try: stale_future.result(timeout=10)
+            except psycopg.errors.SerializationFailure: pass
+            else: raise AssertionError("Stale clock request committed after timezone transition")
+        finally:gate.rollback()
+    assert control.execute("select count(*) from tasks where user_id=%s and title='Old client clock'",(TRAVEL,)).fetchone()[0]==0
+    assert control.execute("select timezone from profiles where user_id=%s",(TRAVEL,)).fetchone()[0]==target
+print("PASS: serialized reviewed calendar change, retryable raw metadata contention, queued stale clock rejected, independent owner still active.")

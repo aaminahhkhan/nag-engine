@@ -144,10 +144,10 @@ function SignedInShell({
   // agenda, medication records, settings, prayers or other core tools.
   const appLocked = cooldownActive && (route==='room'||route==='chat');
   const savedProjects = useProjectCards(session.user.id, data.timezone);
-  const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
+  const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.calendarChanging?null:data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id,data.todayDate);
-  const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile);
+  const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile, data.profile?.legacy_medication_zone??data.profile?.timezone??data.timezone);
   const starter=useStarterPlan(session.user.id);
   const protectedPlan=useProtectedTime(session.user.id);
   const protectedBlocks=useMemo(()=>protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone),[protectedPlan.rows,data.now,data.timezone]);
@@ -305,9 +305,10 @@ function SignedInShell({
         <ProtectedTimeScreen key={protectedId??'all'} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} onBack={()=>{setProtectedId(undefined);setRoute('agenda');}}/>
       ) : route === 'timezone-review' ? (
         <ProfileTimezoneReviewScreen key={session.user.id} owner={session.user.id} currentZone={data.profile?.timezone??data.timezone}
-          projects={projects.cards} protectedTimes={protectedPlan.rows} medication={medications.store}
+          projects={projects.cards} protectedTimes={protectedPlan.rows} medication={medications.store} transitioning={data.calendarChanging}
           localReady={!!data.profile&&projects.ready&&!projects.error&&!projects.saving&&protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&medications.ready&&!medications.error&&!medications.saving}
           onBack={()=>{setRoute('home');setSettingsOpen(true);}}
+          onApply={data.applyProfileTimezone}
           onReview={async zone=>{
             if(!supabase||!data.profile?.timezone)throw Error('Connect to LifeQuest to review the saved profile.');
             const {data:result,error}=await supabase.rpc('review_profile_timezone',{p_target_zone:zone});

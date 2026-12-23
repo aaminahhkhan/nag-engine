@@ -4,7 +4,7 @@ import AsyncStorage from './accountStorage';
 import {decodeMedicationStore,emptyMedicationStore,pinLegacyMedicationZones,type MedicationStore} from '@foundation/core';
 import {clearMedicationReminders,syncMedicationReminders} from './notifications';
 
-export function useMedicationLog(userId:string,timeZone:string,profileReady=true){
+export function useMedicationLog(userId:string,timeZone:string,profileReady=true,legacyTimeZone=timeZone){
   const key='@lifequest/medications/v1/'+userId;
   const [store,setStore]=useState<MedicationStore>(emptyMedicationStore);
   const [ready,setReady]=useState(false);
@@ -25,7 +25,7 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
     void AsyncStorage.getItem(key).then(async raw=>{
       if(!active)return;
       const restored=decodeMedicationStore(raw);
-      const pinned=pinLegacyMedicationZones(restored,timeZone);
+      const pinned=pinLegacyMedicationZones(restored,legacyTimeZone);
       if(pinned!==restored){
         try{await AsyncStorage.setItem(key,JSON.stringify(pinned));}
         catch{if(active){setError('Could not confirm saved reminder timezones. Device alerts were not changed; retry before adjusting the profile timezone.');setNotificationStatus('error');}return;}
@@ -37,7 +37,7 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
         setNotificationStatus('error');void clearMedicationReminders();}
     });
     return()=>{active=false;};
-  },[key,retry,profileReady]);
+  },[key,retry,profileReady,legacyTimeZone]);
 
   useEffect(()=>{
     if(!ready||!profileReady)return;

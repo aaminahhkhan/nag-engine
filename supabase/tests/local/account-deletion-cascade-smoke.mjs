@@ -35,6 +35,7 @@ try{
   await db.query("insert into toggle_lock_receipts(user_id,trigger_event_id,occurrence_id,revert_event_id,result) values($1,gen_random_uuid(),$2,gen_random_uuid(),'{}')",[owner,occ]);
   await db.query("insert into cooldown_action_results(user_id,client_event_id,reason,cooldown_until,result) values($1,gen_random_uuid(),'fictional',now(),'{}')",[owner]);
   await db.query("insert into lifequest_private.memory_sync(owner_id,enabled) values($1,true)",[owner]);
+  await db.query("insert into lifequest_private.profile_timezone_changes(user_id,request_id,reviewed_revision,old_zone,new_zone,applied_at,result) values($1,gen_random_uuid(),repeat('a',32),'UTC','Asia/Karachi',now(),'{}')",[owner]);
  }
  const fks=(await db.query(`select ns.nspname as schema,cl.relname as table,att.attname as owner_column,c.confdeltype as delete_action
  from pg_constraint c join pg_class cl on cl.oid=c.conrelid join pg_namespace ns on ns.oid=cl.relnamespace

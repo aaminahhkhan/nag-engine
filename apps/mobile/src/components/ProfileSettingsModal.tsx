@@ -178,7 +178,7 @@ export default function ProfileSettingsModal({
               </View>
               <Switch
                 accessibilityLabel="Daily Prayer Tracker"
-                disabled={busy}
+                disabled={busy||profile.prayer_location?.timezone_review_required===true}
                 onValueChange={setPrayers}
                 {...webSwitchColors}
                 thumbColor={prayers ? blue.gold : blue.cream}
@@ -189,7 +189,7 @@ export default function ProfileSettingsModal({
 
             <View style={styles.field}>
               <Text style={styles.label}>Prayer timetable</Text>
-              <Text style={styles.hint}>{profile.prayer_location?.lat!==undefined?'Location saved. Review or change it without modifying existing prayer records.':'Set a location to calculate your daily prayer windows.'}</Text>
+              <Text style={styles.hint}>{profile.prayer_location?.timezone_review_required?'The calendar clock changed. Review your location for the new time zone, then enable the tracker.':profile.prayer_location?.lat!==undefined?'Location saved. Review or change it without modifying existing prayer records.':'Set a location to calculate your daily prayer windows.'}</Text>
               <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenPrayerLocation} style={styles.linkBtn}><Text style={styles.linkText}>Prayer location</Text></Pressable>
             </View>
 

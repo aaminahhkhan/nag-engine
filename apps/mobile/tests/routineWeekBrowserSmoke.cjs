@@ -31,7 +31,7 @@ async function check(browser,width,height){
        const name=u.pathname.split('/').at(-1),args=route.request().postDataJSON();
        data={};
        if(name==='prepare_routine_week'){assert.equal(args.p_date,today);prepared.push(args.p_date);data=0;}
-       if(name==='create_task'){
+       if(name==='create_reviewed_task'){
          calls.push({name,args});assert.equal(args.p_kind,'routine');assert.deepEqual(args.p_recurrence,{days:[1,5]});
          routine={id:'routine',title:args.p_title,kind:'routine',effort:args.p_effort,important:args.p_important,
            schedule_time:args.p_schedule_time,duration_min:args.p_duration_min,recurrence:args.p_recurrence};
@@ -89,7 +89,7 @@ async function check(browser,width,height){
    await btn('Stop routine Read together').tap();await btn('Keep routine').tap();assert.equal(calls.filter(c=>c.name==='delete_task').length,0);
    await btn('Stop routine Read together').tap();await btn('Stop routine').tap();
    await page.getByText('Nothing coming up',{exact:true}).waitFor();
-   assert.deepEqual(calls.map(c=>c.name),['create_task','edit_reviewed_routine_clock','edit_reviewed_routine_clock','delete_task']);
+   assert.deepEqual(calls.map(c=>c.name),['create_reviewed_task','edit_reviewed_routine_clock','edit_reviewed_routine_clock','delete_task']);
    today='2026-12-24';
    await page.clock.fastForward(15*60*60*1000);
    const dateLabel=await page.evaluate(()=>new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'long',timeZone:'Asia/Karachi'}).format(new Date('2026-12-24T01:00:00+05:00')));

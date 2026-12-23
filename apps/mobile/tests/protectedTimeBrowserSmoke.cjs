@@ -29,7 +29,7 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),req=route.request().postDataJSON();data={};
      if(action==='log_owned_event')data={client_event_id:req.p_client_event_id,logged:true};
-     if(/complete_occurrence|create_task|create_chat_task_batch|move_task|x_rewards_action/.test(action))writes.push(action);
+     if(/complete_occurrence|create_task|create_reviewed_task|create_chat_task_batch|move_task|move_reviewed_one_off_task|x_rewards_action/.test(action))writes.push(action);
     }
     return route.fulfill({status:200,headers,json:data});
    });

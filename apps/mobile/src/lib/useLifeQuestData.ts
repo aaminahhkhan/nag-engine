@@ -15,6 +15,7 @@ import {
   formatDevClockBanner,
   PokeBurst,
   type HomeTaskItem,
+  type CloudTimezoneReview,
   taskClockNeedsReview,
   type HistoryCursor,
   type GuestPlanTask,
@@ -44,7 +45,7 @@ import { logEvent } from './events';
 import {fetchAccountEventHistory} from './eventHistory';
 import {confirmToggleLock,recoverToggleLocks,type ToggleLockResult} from './toggleLockRecovery';
 import {confirmShutdown,recoverShutdown} from './shutdownRecovery';
-import { cancelTaskReminders, isAppForeground, syncAllTaskReminders, requestNotificationPermissions } from './notifications';
+import { cancelTaskReminders, clearTaskReminders, isAppForeground, syncAllTaskReminders, requestNotificationPermissions } from './notifications';
 
 export type GenderOption = 'male' | 'female' | 'unset';
 
@@ -55,12 +56,14 @@ export type PrayerLocationConfig = {
   lat?: number;
   lng?: number;
   effective_date?: string;
+  timezone_review_required?:boolean;
 } | null;
 
 export type ProfileData = {
   display_name: string | null;
   gender: GenderOption;
   timezone: string;
+  legacy_medication_zone?:string|null;
   onboarded_at: string | null;
   prayer_location: PrayerLocationConfig;
   intensity: number;
@@ -205,6 +208,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const [timezone, setTimezone] = useState('UTC');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [calendarChanging,setCalendarChanging]=useState(false);
+  const calendarChangeRef=useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [nagHistoryStatus,setNagHistoryStatus]=useState<'loading'|'ready'|'partial'|'error'>('loading');
   const historyReadyRef=useRef(false);
@@ -387,6 +392,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
   const refreshData = useCallback(
     async (options?: { silent?: boolean }) => {
+      if(calendarChangeRef.current)return;
       const version = ++refreshVersion.current;
       taskSnapshotReadyRef.current=false;
       // Resume, manual refresh and task mutations can fetch at the same time.
@@ -411,7 +417,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }catch{if(isCurrent())setError('X could not confirm a previous task lock. The recovery request is kept for retry.');}
         const { data: profileRow, error: profileError } = await supabase
           .from('profiles')
-          .select('display_name, gender, timezone, onboarded_at, prayer_location, intensity, quiet_hours_start, quiet_hours_end, nags_enabled')
+          .select('display_name, gender, timezone, legacy_medication_zone, onboarded_at, prayer_location, intensity, quiet_hours_start, quiet_hours_end, nags_enabled')
           .eq('user_id', session.user.id)
           .single();
 
@@ -429,6 +435,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           display_name: profileRow.display_name ?? null,
           gender: (profileRow.gender as GenderOption) || 'unset',
           timezone: activeTimezone,
+          legacy_medication_zone:profileRow.legacy_medication_zone??null,
           onboarded_at: profileRow.onboarded_at ?? null,
           prayer_location: (profileRow.prayer_location as PrayerLocationConfig) ?? null,
           intensity: profileRow.intensity ?? 2,
@@ -766,6 +773,16 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           }
         }
 
+        // A different device may have changed the profile during this read.
+        // Never schedule from a mixed old/new clock snapshot.
+        const {data:verifiedProfile,error:verifyClockError}=await supabase.from('profiles').select('timezone').eq('user_id',session.user.id).single();
+        if(!isCurrent())return;
+        if(verifyClockError||verifiedProfile?.timezone!==activeTimezone){
+          setError('Calendar clock changed or could not be verified. Refresh before updating alarms.');
+          if(!verifyClockError&&verifiedProfile?.timezone&&verifiedProfile.timezone!==activeTimezone)
+            setTimeout(()=>{if(isCurrent())void refreshDataRef.current?.({silent:true});},0);
+          return;
+        }
         // Sync native reminders (no-op on web)
         try {
           if (!futureRows.error && !failedRoutinePrep) {
@@ -1079,7 +1096,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       setError(null);
       try {
         const today = localDateForTimezone(timezone,getNow());
-        const { error: rpcError } = await supabase.rpc('create_task', {
+        const { error: rpcError } = await supabase.rpc('create_reviewed_task', {
+          p_expected_timezone:timezone,p_expected_day:today,
           p_title: trimmedTitle,
           p_kind: input.kind,
           p_effort: input.effort,
@@ -1141,7 +1159,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const createChatTaskBatch=useCallback(async(batch:ChatTaskBatch)=>
     (await submitReviewedTaskBatch(batch))==='saved',[submitReviewedTaskBatch]);
 
-  const importGuestTask=useCallback(async(task:GuestPlanTask):Promise<boolean>=>{if(!supabase){setError('Supabase client is not configured.');return false}setBusy(true);setError(null);try{const days=task.kind==='routine'?normalizeRoutineDays(task.routineDays):null;if(task.kind==='routine'&&!days)throw new Error('The local routine has no valid repeat days.');const{error:rpcError}=await supabase.rpc('import_guest_task',{p_import_id:task.id,p_title:task.title,p_kind:task.kind,p_effort:task.effort,p_important:task.important,p_schedule_time:task.scheduleTime||null,p_duration_min:task.durationMinutes,p_recurrence:days?{days}:null,p_occurrence_date:task.kind==='one_off'?task.occurrenceDate:null});if(rpcError)throw rpcError;await refreshData({silent:true});return true}catch(err){setError(formatError(err,'Failed to import the offline task. The local copy was kept.'));return false}finally{setBusy(false)}},[refreshData]);
+  const importGuestTask=useCallback(async(task:GuestPlanTask):Promise<boolean>=>{if(!supabase){setError('Supabase client is not configured.');return false}setBusy(true);setError(null);try{const days=task.kind==='routine'?normalizeRoutineDays(task.routineDays):null;if(task.kind==='routine'&&!days)throw new Error('The local routine has no valid repeat days.');const{error:rpcError}=await supabase.rpc('import_reviewed_guest_task',{p_expected_timezone:timezone,p_expected_day:localDateForTimezone(timezone,getNow()),p_import_id:task.id,p_title:task.title,p_kind:task.kind,p_effort:task.effort,p_important:task.important,p_schedule_time:task.scheduleTime||null,p_duration_min:task.durationMinutes,p_recurrence:days?{days}:null,p_occurrence_date:task.kind==='one_off'?task.occurrenceDate:null});if(rpcError)throw rpcError;await refreshData({silent:true});return true}catch(err){setError(formatError(err,'Failed to import the offline task. The local copy was kept.'));return false}finally{setBusy(false)}},[refreshData,timezone,getNow]);
 
   const moveTask = useCallback(async (task: HomeTaskItem, day: string, time: string, studyBlocks: StudyBlock[]) => {
     if (!supabase) return 'Couldn’t connect. Nothing was moved.';
@@ -1154,7 +1172,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         p_occurrence_id:task.id,p_expected_clock:task.schedule_time,
         p_expected_duration:task.duration_min??null,p_expected_day:task.occurrence_date,p_expected_timezone:timezone,
         p_time:time,p_study_blocks:studyBlocks,
-      }):await supabase.rpc('move_one_off_task', {
+      }):await supabase.rpc('move_reviewed_one_off_task', {
+        p_expected_timezone:timezone,p_review_day:localDateForTimezone(timezone,getNow()),
         p_occurrence_id: task.id, p_expected_at: task.scheduled_at ?? null,
         p_expected_duration: task.duration_min ?? null, p_expected_day: task.occurrence_date,
         p_target_day: day, p_time: time, p_study_blocks: studyBlocks,
@@ -1321,6 +1340,38 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     },
     [refreshData, session.user.id]
   );
+
+  const applyProfileTimezone=useCallback(async(snapshot:CloudTimezoneReview,requestId:string):Promise<'applied'|'stale'|'blocked'|'unconfirmed'>=>{
+    if(!supabase||calendarChangeRef.current||snapshot.owner!==session.user.id)return 'unconfirmed';
+    calendarChangeRef.current=true;setCalendarChanging(true);setBusy(true);
+    // Invalidate earlier refreshes so no old calendar generation can enqueue
+    // reminders after the reviewed transaction commits.
+    refreshVersion.current++;taskSnapshotReadyRef.current=false;prayerDataReadyRef.current=false;
+    let outcome:'applied'|'stale'|'blocked'|'unconfirmed'='unconfirmed';
+    try{
+      const {data:receipt,error}=await supabase.rpc('apply_reviewed_profile_timezone',{
+        p_expected_owner:session.user.id,p_request_id:requestId,p_expected_revision:snapshot.reviewRevision,p_target_zone:snapshot.targetZone,
+      });
+      if(!error&&receipt?.outcome==='applied'&&receipt.owner===session.user.id&&receipt.requestId===requestId&&
+        receipt.reviewRevision===snapshot.reviewRevision&&receipt.oldZone===snapshot.profileZone&&receipt.newZone===snapshot.targetZone){
+        outcome='applied';
+        // Disable stale scheduled task alarms after a confirmed save, then
+        // rebuild exact new schedules from canonical refresh. Medication
+        // alarms stay pinned; study alerts reconcile on the profile change.
+        setProfile(old=>old?{...old,timezone:snapshot.targetZone,legacy_medication_zone:old.legacy_medication_zone??old.timezone,
+          prayer_location:{...(old.prayer_location??{}),enabled:false,timezone_review_required:true}}:old);
+        setTimezone(snapshot.targetZone);
+        setOccurrences([]);setUpcomingOccurrences([]);setPrayerOccurrences([]);
+        try{await clearTaskReminders(()=>refreshOwnerMounted.current);}catch{}
+      }else if(!error&&(receipt?.outcome==='stale'||receipt?.outcome==='blocked'))outcome=receipt.outcome;
+    }catch{/* Unknown network outcome: reload canonical profile and keep the exact retry key. */}
+    finally{
+      calendarChangeRef.current=false;
+      await refreshData({silent:true});
+      if(refreshOwnerMounted.current){setCalendarChanging(false);setBusy(false);}
+    }
+    return outcome;
+  },[refreshData,session.user.id]);
 
   const updateProfileSettings = useCallback(
     async (input: {
@@ -1967,6 +2018,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     endPromise,
     completeOnboarding,
     updateProfileSettings,
+    applyProfileTimezone,calendarChanging,
     previewPrayerLocation,savePrayerLocation,
     isTaskLocked,
     getTaskLockRemainingMs,

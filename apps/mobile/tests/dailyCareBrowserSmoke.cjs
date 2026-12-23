@@ -38,7 +38,7 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON()??{};data={};
      if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
-     if(/complete_occurrence|create_task|create_chat_task_batch|move_task|x_rewards_action|mark_prayer/.test(action))writes.push(action);
+     if(/complete_occurrence|create_task|create_reviewed_task|create_chat_task_batch|move_task|move_reviewed_one_off_task|x_rewards_action|mark_prayer/.test(action))writes.push(action);
     }
     return reply(data);
    });
