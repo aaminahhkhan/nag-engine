@@ -159,3 +159,5 @@ export * from './game/playerCompanion';
 export * from './game/playerTheme';
 export * from './game/playerStyles';
 export * from './promises/reviewedPromise';
+
+export * from "./game/streakGrace";

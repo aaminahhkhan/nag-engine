@@ -552,3 +552,43 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*),sum(trust_delta) from promise_results where user_id=%s",(PROOF_OWNER,)).fetchone()==(1,0)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(PROOF_OWNER,)).fetchone()==before
 print("PASS: concurrent proof reference attachment creates one receipt and zero reward change.")
+
+# Grace purchase and use are separate, exact virtual-wallet transactions.
+GRACE_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'grace-race@example.invalid')",(GRACE_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(GRACE_OWNER,))
+    control.execute("update user_state set level=5,coins=80 where user_id=%s",(GRACE_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    request=uuid4()
+    def buy_grace(conn):
+        return actor(conn,GRACE_OWNER,"select buy_streak_grace(%s,'UTC',%s,%s,80,25)",(GRACE_OWNER,today,request))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(GRACE_OWNER),))
+            f1=pool.submit(buy_grace,a);wait_wallet(a,f1)
+            f2=pool.submit(buy_grace,b);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert one['outcome']==two['outcome']=='purchased' and sorted([one['replayed'],two['replayed']])==[False,True],(one,two)
+        finally:gate.rollback()
+    assert control.execute("select coins from user_state where user_id=%s",(GRACE_OWNER,)).fetchone()[0]==55
+    assert control.execute("select count(*),sum(delta) from coin_ledger where user_id=%s and reason='streak_grace_purchase'",(GRACE_OWNER,)).fetchone()==(1,-25)
+    # An older earned pass and the actual two closed-day records simulate
+    # next-day eligibility without touching the global development clock.
+    control.execute("update streak_grace_tokens set earned_day=%s::date-1 where user_id=%s",(today,GRACE_OWNER))
+    control.execute("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values(%s,%s::date-2,1,1,true),(%s,%s::date-1,1,0,false)",(GRACE_OWNER,today,GRACE_OWNER,today))
+    use_req=uuid4()
+    before=control.execute("select xp_total,coins,trust,streak_current,streak_best from user_state where user_id=%s",(GRACE_OWNER,)).fetchone()
+    def use_grace(conn):
+        return actor(conn,GRACE_OWNER,"select use_streak_grace(%s,'UTC',%s,%s,%s::date-1,1,1,%s)",(GRACE_OWNER,today,request,today,use_req))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(GRACE_OWNER),))
+            f1=pool.submit(use_grace,a);wait_wallet(a,f1)
+            f2=pool.submit(use_grace,b);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert one['outcome']==two['outcome']=='used' and sorted([one['replayed'],two['replayed']])==[False,True],(one,two)
+        finally:gate.rollback()
+    assert control.execute("select count(*) from streak_grace_tokens where user_id=%s and used_day is not null",(GRACE_OWNER,)).fetchone()[0]==1
+    assert control.execute("select xp_total,coins,trust,streak_current,streak_best from user_state where user_id=%s",(GRACE_OWNER,)).fetchone()==before
+print("PASS: competing grace purchases debit once and competing uses preserve canonical streak and Trust.")

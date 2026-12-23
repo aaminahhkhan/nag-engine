@@ -12,9 +12,9 @@ type Gift = NonNullable<ReturnType<typeof describeDailyGift>>;
 
 const skyline = require('../../assets/home/blue-hour-skyline.png');
 
-export default function DailyGift({ gift, busy, unavailable, confirmed, notice, recipient, onOpen }: {
+export default function DailyGift({ gift, busy, unavailable, confirmed, notice, recipient, onOpen,onOpenGrace }: {
   gift: Gift | null; busy: boolean; unavailable: boolean; confirmed: boolean; notice: string | null;
-  recipient: string; onOpen: () => void;
+  recipient: string; onOpen: () => void; onOpenGrace?:()=>void;
 }) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -47,6 +47,10 @@ export default function DailyGift({ gift, busy, unavailable, confirmed, notice, 
 
     {confirmed && notice ? <RewardGlint label={notice}/> : !!notice && <Text accessibilityLiveRegion="polite" style={styles.support}>{notice}</Text>}
 
+    {gift.step===3&&<View style={styles.trail}>
+      <Text style={styles.trailTitle}>A little grace from X</Text><Text style={styles.trailTip}>The third gift includes a free grace pass once per week when you don't already have one. Your earned Coins, actual streak and Trust are unchanged.</Text>
+      {onOpenGrace&&<Pressable accessibilityRole="button" onPress={onOpenGrace} style={styles.graceButton}><Text style={buttonArt.label}>Open streak grace</Text></Pressable>}
+    </View>}
     {gift.photoPieces!==undefined&&<GiftPhotoFragments pieces={gift.photoPieces} nextBonus={gift.photoBonus}/>}
     <View style={styles.trail}>
       <View style={styles.trailHead}>
@@ -97,6 +101,7 @@ const styles=StyleSheet.create({
   stampText:{color:blue.ink,fontSize:13,fontWeight:'800'},
   stampCurrent:{color:blue.gold},
   stampCoins:{color:blue.secondary,fontSize:11,fontWeight:'700'},
+  graceButton:{...buttonArt.tile,minHeight:44,justifyContent:'center',alignItems:'center'},
   trailTip:{color:blue.secondary,lineHeight:18,fontSize:12},
 });
 

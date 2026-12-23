@@ -42,7 +42,7 @@ export const archiveCloudTables={
  ],
  'cloud-progress':[
   {table:'user_state',key:'user_id'},{table:'x_rewards',key:'user_id'},{table:'xp_ledger',key:'id'},{table:'coin_ledger',key:'id'},
-  {table:'trust_ledger',key:'id'},{table:'user_unlocks',key:'unlock_id'},{table:'day_closures',key:'date'},
+  {table:'trust_ledger',key:'id'},{table:'streak_grace_tokens',key:'id'},{table:'user_unlocks',key:'unlock_id'},{table:'day_closures',key:'date'},
  ],
  'cloud-memory':[], // owner-checked read-only RPC, not a public table
  'cloud-proofs':[], // separately selected, owner-checked private RPC

@@ -7,6 +7,7 @@ import AsyncStorage from '../lib/accountStorage';
 import {supabase} from '../lib/supabase';
 import BlueHourHeader from './BlueHourHeader';
 import WalletHistoryPanel from './WalletHistoryPanel';
+import StreakGracePanel from './StreakGracePanel';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
@@ -75,6 +76,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    {!!userState&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Current saved progression</Text>
     <View style={styles.metrics}>{metric('Level',userState.level)}{metric('Total XP',userState.xp_total)}{metric('Wallet Coins',userState.coins)}{metric('Trust',userState.trust)}</View>
     <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This balance is distinct from task credits below.</Text></View>}
+   <StreakGracePanel owner={owner} day={today} zone={zone} mode="progress" refreshKey={String(reload)}/>
    <View style={styles.card} testID="progress-agenda-summary">
     <Text accessibilityRole="header" style={styles.title}>Agenda records</Text>
     <Text style={styles.copy}>Saved task statuses on their scheduled calendar days. Includes archived entries; no judgment about days without saved records.</Text>
