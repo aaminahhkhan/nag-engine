@@ -30,3 +30,15 @@ export function viewRoomPhoto(album:RoomPhotoAlbum,id:RoomPhotoId):RoomPhotoAlbu
   if(!album.earned.includes(id))throw new Error('This photo is not earned yet');
   return album.viewed.includes(id)?album:{...album,viewed:[...album.viewed,id]};
 }
+
+/** Union only known art identifiers. Older local earns stay intact; a cloud
+ * receipt never overwrites historical local views or personal photo bytes. */
+export function mergeRoomPhotoAlbums(local:RoomPhotoAlbum,remote:RoomPhotoAlbum):RoomPhotoAlbum{
+ const earned=[...new Set([...local.earned,...remote.earned])],viewed=[...new Set([...local.viewed,...remote.viewed])].filter(id=>earned.includes(id));
+ return earned.length===local.earned.length&&viewed.length===local.viewed.length?local:{earned,viewed};
+}
+export function parseRoomPhotoProgress(value:unknown,owner:string):{album:RoomPhotoAlbum;firstView:boolean;outcome:'view'|'viewed'|'locked'}|null{
+ if(!value||typeof value!=='object')return null;const r=value as Record<string,unknown>;
+ if(r.owner_id!==owner||!['view','viewed','locked'].includes(String(r.outcome))||typeof r.first_view!=='boolean'||(r.first_view&&r.outcome!=='viewed'))return null;
+ try{return {album:decodeRoomPhotoAlbum(JSON.stringify({earned:r.earned,viewed:r.viewed})),firstView:r.first_view,outcome:r.outcome as 'view'|'viewed'|'locked'};}catch{return null;}
+}

@@ -66,6 +66,8 @@ export default function RoomPhotoAlbum({photos,onBack}:{photos:ReturnType<typeof
       {!photos.ready?<><Text style={s.meta} accessibilityLiveRegion="polite">{photos.error||'Opening saved photos…'}</Text>
         {!!photos.error&&control('Retry saved photos',photos.retry)}</>:<>
         <Text style={s.meta}>{photos.album.earned.length} of {roomPhotoDefs.length} photos earned</Text>
+        {!!photos.syncInfo&&<Text style={s.meta} accessibilityLiveRegion="polite">{photos.syncInfo}</Text>}
+        {!!photos.syncInfo&&photos.syncInfo.includes('could not be confirmed')&&control('Retry photo sync',photos.retry,busy)}
         {roomPhotoDefs.map(item=>photos.album.earned.includes(item.id)?<Pressable key={item.id} accessibilityRole="button"
           accessibilityLabel={'Inspect photo: '+item.title} disabled={busy} onPress={()=>{void open(item.id);}} style={[s.row,s.unlocked]}>
           <View style={s.thumbnail}>{photos.album.viewed.includes(item.id)?<Photo id={item.id} thumbnail/>:<View style={s.lockedPrint}><Text style={s.lockedText}>✧</Text></View>}</View><View style={s.details}><Text style={s.name}>{item.title}</Text>
