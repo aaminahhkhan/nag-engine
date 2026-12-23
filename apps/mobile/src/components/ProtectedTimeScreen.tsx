@@ -31,11 +31,13 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
    saveLock.current=true;setPermissionPending(true);
    try{
    if(entry.reminderEnabled&&!editing?.reminderEnabled&&Platform.OS!=='web')await requestNotificationPermissions().catch(()=>false);
-   if(chatDraft&&(scope.current.timeZone!==chatDraft.zone||scope.current.today!==chatDraft.reviewedDay||profileDayKey(new Date(),chatDraft.zone)!==chatDraft.reviewedDay)){setError('Your profile date or timezone changed. Return to chat and open a fresh review.');return;}
+   const exactScope=()=>scope.current.today===today&&scope.current.timeZone===timeZone&&profileDayKey(new Date(),timeZone)===today&&(!chatDraft||chatDraft.zone===timeZone&&chatDraft.reviewedDay===today);
+   if(!exactScope()){setError(chatDraft?'Your profile date or timezone changed. Return to chat and open a fresh review.':'Your profile date or timezone changed. Reopen the window before saving.');return;}
    let changed=false;
    const ok=await plan.write(rows=>{
     const next=applyReviewedProtectedTime(rows,editing,entry);if(!next)return rows;changed=true;return next;
-   });
+   },exactScope);
+   if(!ok&&!exactScope()){setError(chatDraft?'Your profile date or timezone changed. Return to chat and open a fresh review.':'Your profile date or timezone changed. Reopen the window before saving.');return;}
    if(ok&&!changed){setError('This saved window changed. Cancel, then reopen it before editing.');return;}
    if(ok){setOpen(false);setEditing(null);setError('');}
    }finally{saveLock.current=false;setPermissionPending(false);}

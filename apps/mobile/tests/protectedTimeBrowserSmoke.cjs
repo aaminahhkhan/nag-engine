@@ -1,6 +1,7 @@
-const assert=require('node:assert/strict');
+const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
-const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-protected-shots';
+fs.mkdirSync(out,{recursive:true});
 const today='2026-12-23',A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072',key=id=>'@lifequest/protected-time/v1/'+id;
 const user={id:A,aud:'authenticated',role:'authenticated',email:'time-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
 const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
@@ -45,7 +46,7 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await btn('Save window').tap();await page.getByText(/Enter a valid date/).waitFor();
    await field('Window start').fill('16:05');await btn('Save window').tap();
    await page.getByText('Tea and rest',{exact:true}).waitFor();await page.getByText('16:05 – 17:00 · 55 min',{exact:true}).waitFor();
-   await page.screenshot({path:'/tmp/lifequest-protected-'+w+'.png'});
+   await page.screenshot({path:out+'/protected-'+w+'.png'});
    await btn('Agenda').tap();await btn('Plan or rest').tap();await btn('Suggest work for 25 minutes').tap();
    await page.getByText('Time is set aside for Tea and rest. Keep the gap free.',{exact:true}).waitFor();
    await btn('Plan the rest of today').tap();await page.getByTestId('agenda-day-preview').getByText(/Tea and rest/).waitFor();
@@ -135,10 +136,19 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await send('Protect time for water tomorrow at 15:00 for 10 min');
    await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
    assert.equal(await reminder.getAttribute('aria-checked'),'false');
-   await page.screenshot({path:'/tmp/lifequest-protected-chat-'+w+'.png'});
+   await page.screenshot({path:out+'/protected-chat-'+w+'.png'});
    await btn('Save window').tap();await page.getByText('15:00 – 15:10 · 10 min',{exact:true}).waitFor();
    const saved=await savedRows();assert.equal(saved.length,1);assert.equal(saved[0].kind,'hydration');assert.equal(saved[0].day,'2026-12-24');assert.equal(saved[0].reminderEnabled,undefined);
    await btn('Remove Water break').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
+   if(w===430){
+    await screen.getByRole('button',{name:'Chat',exact:true}).tap();
+    await send('Protect time for rest today at 20:00 for 10 min');
+    await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
+    await page.clock.setSystemTime(new Date('2026-12-24T00:01:00+05:00'));
+    await btn('Save window').tap();
+    await page.getByText('Your profile date or timezone changed. Return to chat and open a fresh review.',{exact:true}).waitFor();
+    assert.deepEqual(await savedRows(),[]);
+   }
    assert.deepEqual(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries,[]);
    assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(B))).entries[0].title,'Other account private');
    assert.deepEqual(writes,[],'No task/reward mutation allowed for personal windows');
