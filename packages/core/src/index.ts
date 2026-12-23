@@ -97,3 +97,5 @@ export * from './planner/chatConversation';
 export * from './planner/onboarding';
 
 export * from './planner/guestPlan';
+
+export * from './planner/chatTaskBatch';

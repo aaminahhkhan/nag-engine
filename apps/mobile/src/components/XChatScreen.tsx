@@ -2,6 +2,10 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Crypto from 'expo-crypto';
+import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
+import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { parseCheckInFollowUp, type CheckInValues, conversationIntent, conversationalReply, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
@@ -17,6 +21,8 @@ type TaskDraft = { title: string; durationMinutes: number | null };
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
   active?: boolean;
+  ownerId: string;
+  onCreateBatch: (batch:ChatTaskBatch)=>Promise<boolean>;
   tasks: HomeTaskItem[];
   restPreference:number;
   upcomingTasks: HomeTaskItem[];
@@ -41,7 +47,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
 };
 
-export default function XChatScreen({ active=true, tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -57,6 +63,28 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
   const [restOfferUntil,setRestOfferUntil] = useState<number|null>(null);
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
+  const [batchRows,setBatchRows]=useState<ChatTaskReviewRow[]|null>(null);
+  const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
+  const [batchReady,setBatchReady]=useState(false);
+  const [batchError,setBatchError]=useState('');
+  const [batchDismissConfirm,setBatchDismissConfirm]=useState(false);
+  useEffect(()=>{
+    let alive=true;
+    void AsyncStorage.getItem(batchKey).then(raw=>{
+      if(!alive)return;
+      if(raw!==null){
+        const value:unknown=JSON.parse(raw);
+        if(!validateChatTaskBatch(value))throw new Error('Invalid stored review');
+        setFrozenBatch(value);
+        setBatchRows(value.rows.map((row,index)=>({...row,key:String(index),selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
+      }
+      setBatchReady(true);
+    }).catch(()=>{
+      if(alive)setBatchError('The saved task review could not be read. It was left untouched.');
+    });
+    return()=>{alive=false;};
+  },[batchKey]);
   const [workload, setWorkload] = useState<WorkloadRow[] | null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
@@ -73,7 +101,7 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active]);
   const useAI=async()=>{
-    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || catchUpOpen || saving)return;
+    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || batchRows || catchUpOpen || saving)return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
     const message=aiOffer;setAIOffer(null);
@@ -178,6 +206,23 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
       if(conversational==='today_plan'||conversational==='today_progress'){
         say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies));
       }else say(conversationalReply(conversational,recentReplies));
+      return;
+    }
+    if(batchRows){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Your task review is still open. Check or close it first; I won’t add another draft on top.');
+      return;
+    }
+    if(/^add\s+(?:these\s+)?tasks\b/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
+      if(!batchReady){say(batchError||'I’m still checking for an existing task review. Try again in a moment.');return;}
+      const list=parseChatTaskList(trimmed);
+      if(!list){say('List two to eight tasks separated by semicolons, like “Add tasks: Read notes for 20 minutes; Check tests”. You can set each date in the review. For recurring or timed reminders, use Agenda.');return;}
+      setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
+      setBatchDismissConfirm(false);setBatchError('');
+      setBatchRows(list.map((row,index)=>({...row,key:String(index),selected:true,day:today,effort:2,important:false,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
+      say('Here are '+list.length+' separate tasks. Pick what to keep, set the dates and effort, and review before adding them.');
       return;
     }
     setRestOfferUntil(null);
@@ -316,7 +361,7 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
       const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
       const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
       say([...options].sort((a,b)=>replies.lastIndexOf(a)-replies.lastIndexOf(b))[0]);
-      if(aiConfig && !draft && !workload && !catchUpOpen)setAIOffer(trimmed);
+      if(aiConfig && !draft && !workload && !batchRows && !catchUpOpen)setAIOffer(trimmed);
     }
   };
 
@@ -345,6 +390,57 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
       if (result.added || result.dated) notes.push('No tasks moved or reminders were scheduled.');
       say(notes.join(' '));
     } finally {setSaving(false);sendLock.current=false;}
+  }
+
+  async function saveBatch(){
+    if(sendLock.current||busy||saving||!batchRows||!batchReady)return;
+    const selected=batchRows.filter(row=>row.selected);
+    if(!selected.length)return;
+    if(!frozenBatch && selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){
+      setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;
+    }
+    const batch:ChatTaskBatch=frozenBatch??{id:Crypto.randomUUID(),rows:selected.map(row=>({
+      title:row.title.trim(),day:row.day.trim(),effort:row.effort,important:row.important,
+      durationMinutes:row.duration===''?null:Number(row.duration)
+    }))};
+    if(!validateChatTaskBatch(batch)){setBatchError('Check each title, date, effort, and minutes (1–1440).');return;}
+    const latest=new Date(new Date(today+'T00:00:00Z').getTime()+365*86400000).toISOString().slice(0,10);
+    if(!frozenBatch && batch.rows.some(row=>row.day<today||row.day>latest)){
+      setBatchError('Choose a date from today through the next year.');return;
+    }
+    sendLock.current=true;setSaving(true);setBatchError('');setBatchDismissConfirm(false);
+    try{
+      if(!frozenBatch){
+        // Persist the exact confirmed payload before any network request.
+        // A failed local write must never create a remote task.
+        try{await AsyncStorage.setItem(batchKey,JSON.stringify(batch));}
+        catch{setBatchError('Could not save the recovery copy on this device. Nothing was sent.');return;}
+        setFrozenBatch(batch);
+        setBatchRows(batch.rows.map((row,index)=>({...row,key:String(index),selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
+      }
+      const ok=await onCreateBatch(batch);
+      if(!ok){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');return;}
+      try{await AsyncStorage.removeItem(batchKey);}
+      catch{setBatchError('The tasks were confirmed, but the recovery copy could not be cleared. Retry to confirm and clear it safely.');return;}
+      setFrozenBatch(null);setBatchRows(null);
+      say('Saved '+batch.rows.length+' task'+(batch.rows.length===1?'':'s')+' to your Agenda. No reminders set.');
+    }finally{sendLock.current=false;setSaving(false);}
+  }
+  async function discardBatch(){
+    if(sendLock.current||saving)return;
+    if(frozenBatch && !batchDismissConfirm){
+      setBatchDismissConfirm(true);
+      setBatchError('The result might already be saved. Check Agenda before closing recovery. Press the close button again only if you want to discard this device’s retry copy.');
+      return;
+    }
+    if(frozenBatch){
+      sendLock.current=true;setSaving(true);
+      try{await AsyncStorage.removeItem(batchKey);}
+      catch{setBatchError('The recovery copy could not be removed.');return;}
+      finally{sendLock.current=false;setSaving(false);}
+    }
+    say(frozenBatch?'Closed the local recovery copy. I did not delete any tasks from Agenda.':'Discarded the review. Nothing was sent.');
+    setFrozenBatch(null);setBatchRows(null);setBatchError('');setBatchDismissConfirm(false);
   }
 
   const saveDraft = async () => {
@@ -379,7 +475,7 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
       <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
         keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
         {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
-        {!messages.length && <View style={styles.examples}>
+        {!messages.length && !batchRows && <View style={styles.examples}>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('I have 25 minutes free')}>
             <Text style={styles.linkText}>I have 25 minutes free</Text>
           </Pressable>
@@ -391,6 +487,9 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
           </Pressable>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
             <Text style={styles.linkText}>Draft a task</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={!batchReady} style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>setInput("Add tasks: ")}>
+            <Text style={styles.linkText}>Draft several tasks</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('What’s left today?')}>
             <Text style={styles.linkText}>What’s left today?</Text>
@@ -460,6 +559,10 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
         {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onCards}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
+        {!batchRows && !batchReady && !!batchError && <Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text>}
+        {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving} error={batchError} today={today}
+          onChange={(key,patch)=>setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null)}
+          onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>
           <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
