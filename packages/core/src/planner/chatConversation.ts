@@ -1,4 +1,4 @@
-import {sortTasksUrgentFirst,type HomeTaskItem} from '../home/taskOrdering';
+import {sortTasksUrgentFirst,taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
 import {getTrustTier} from '../rules/types';
 export type ChatVoice={trust:number;intensity:number};
 
@@ -62,6 +62,6 @@ export function todayChatReply(intent:'today_plan'|'today_progress',tasks:readon
   else if(voice?.intensity===1)variants.unshift(' You can take a break before choosing what’s next.');
   return summary+[...variants].sort((a,b)=>previous.lastIndexOf(summary+a)-previous.lastIndexOf(summary+b))[0];
  }
- const next=pending.slice(0,3).map(t=>'• '+t.title+(t.schedule_time?' · '+t.schedule_time.slice(0,5):'')+(t.duration_min?' · '+t.duration_min+' min':'')).join('\n');
+ const next=pending.slice(0,3).map(t=>'• '+t.title+(taskClockNeedsReview(t)?' · time needs review (no alarm)':t.schedule_time?' · '+t.schedule_time.slice(0,5):'')+(t.duration_min?' · '+t.duration_min+' min':'')).join('\n');
  return summary+' Here’s what’s on your task list:\n'+next+(pending.length>3?'\n'+(pending.length-3)+' more in Agenda.':'');
 }

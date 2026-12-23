@@ -10,7 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, taskClockNeedsReview, type AgendaSuggestion, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -203,7 +203,7 @@ export default function AgendaScreen({
                 <View key={task.id} style={styles.metaRow}>
                   <View style={styles.taskInfo}>
                     <Text style={[styles.taskTitle, blueHourReview && review.ink]}>{task.title}</Text>
-                    <Text style={[styles.metaText, blueHourReview && review.body]}>{formatProjectDate(task.occurrence_date)} · {formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
+                    <Text style={[styles.metaText, blueHourReview && review.body]}>{formatProjectDate(task.occurrence_date)} · {taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
                   </View>
                   {task.kind==='one_off' && task.status==='pending' && <Pressable accessibilityLabel={`Move upcoming ${task.title}`} accessibilityRole="button"
                     disabled={busy||isTaskLocked(task.task_id)} style={({pressed})=>[styles.editBtn,blueHourReview&&review.lightButton,pressed&&buttonArt.pressed]}
@@ -281,7 +281,7 @@ export default function AgendaScreen({
             {sortedTasks.map((task) => {
               const locked = isTaskLocked(task.task_id);
               const isDone = task.status === 'done';
-              const timeLabel = formatScheduleLabel(task.schedule_time);
+              const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time);
               const isOverdue =
                 task.status === 'pending' &&
                 Boolean(task.scheduled_at) &&

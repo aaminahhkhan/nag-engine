@@ -33,7 +33,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <Pressable accessibilityRole="button" accessibilityLabel={'Open '+entry.title+' · '+entry.detail}
         onPress={()=>onOpen(entry)} style={({pressed})=>[styles.open,pressed&&buttons.pressed]}>
         <View style={styles.clock}>
-          <Text style={styles.time}>{entry.time??'Any time'}</Text>
+          <Text style={styles.time}>{entry.clockNeedsReview?'Review':entry.time??'Any time'}</Text>
           {!!entry.endTime && <Text style={review.body}>– {entry.endTime}</Text>}
         </View>
         <View style={styles.detail}>

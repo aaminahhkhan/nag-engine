@@ -18,6 +18,12 @@ export interface HomeTaskItem extends EditableTask {
   coins_awarded: number;
 }
 
+/** A saved wall clock without one verified instant cannot have an alarm. */
+export function taskClockNeedsReview(task:Pick<HomeTaskItem,'status'|'schedule_time'|'scheduled_at'>):boolean {
+  return task.status==='pending' && !!task.schedule_time &&
+    (!task.scheduled_at || !Number.isFinite(Date.parse(task.scheduled_at)));
+}
+
 function statusRank(status: HomeTaskItem['status']): number {
   if (status === 'pending') return 0;
   if (status === 'done') return 1;

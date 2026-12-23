@@ -1,4 +1,4 @@
-import type { HomeTaskItem } from '../home/taskOrdering';
+import {taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
 import type { ProjectCard } from './projects';
 import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSchedule';
 import {profileDayKey} from '../clock/profileDay';
@@ -13,6 +13,7 @@ export type TimelineEntry = {
   day: string;
   time: string | null;
   endTime?: string | null;
+  clockNeedsReview?:boolean;
   duration?: number | null;
   status: 'pending' | 'done' | 'skipped';
   taskId?: string;
@@ -44,10 +45,11 @@ export function agendaTimeline(
   const rows = new Map<string, TimelineEntry>();
   for (const task of tasks) {
     if (task.occurrence_date < today) continue;
+    const clockNeedsReview=taskClockNeedsReview(task);
     rows.set('task:'+task.id, {
       key:'task:'+task.id, source:'task', title:task.title,
-      detail:task.kind==='routine' ? 'Routine' : 'Task',
-      day:task.occurrence_date, time:at(task.scheduled_at) ?? clock(task.schedule_time),
+      detail:(task.kind==='routine' ? 'Routine' : 'Task')+(clockNeedsReview?' · Time needs review; no alarm':''),
+      day:task.occurrence_date, time:clockNeedsReview?null:at(task.scheduled_at) ?? clock(task.schedule_time),clockNeedsReview,
       duration:task.duration_min, status:task.status, taskId:task.id,
     });
   }

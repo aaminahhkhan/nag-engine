@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import {
   selectHomeTasks,
+  taskClockNeedsReview,
   type HomeTaskItem,
   type PrayerOccurrenceItem,
 } from '@foundation/core';
@@ -245,7 +246,7 @@ export default function HomeScreen({
                   const locked = isTaskLocked(task.task_id);
                   const lockRemainingMs = locked ? getTaskLockRemainingMs(task.task_id) : 0;
                   const isDone = task.status === 'done';
-                  const timeLabel = formatScheduleLabel(task.schedule_time);
+                  const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time);
                   const isOverdue =
                     !isDone &&
                     Boolean(task.scheduled_at) &&
