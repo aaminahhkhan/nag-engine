@@ -1,6 +1,7 @@
 import { catchUpDays } from "./studyCatchUp";
 import type { HomeTaskItem } from "../home/taskOrdering";
-import { studyReminderDate } from '../notifications/studyReminders';
+import { studyReminderDate, uniqueWallTimeDate } from '../notifications/studyReminders';
+import {studySessionClock} from './studyWeek';
 import type { ProjectCard } from './projects';
 
 export type StudyBlock = { starts_at: string; ends_at: string };
@@ -12,9 +13,10 @@ export function activeStudyBlocks(cards: readonly ProjectCard[], now: Date, time
   if (!Number.isFinite(from)) return [];
   return cards.flatMap(card => card.kind === 'exam' && !card.completed
     ? (card.studyPlan?.sessions ?? []).flatMap(session => {
-      if (session.complete || !session.reminderTime || !Number.isInteger(session.minutes) ||
+      const clock=studySessionClock(session);
+      if (session.complete || !clock || !Number.isInteger(session.minutes) ||
           session.minutes < 1 || session.minutes > 240) return [];
-      const start = studyReminderDate(session.day,session.reminderTime,timeZone);
+      const start = (session.plannedTime?uniqueWallTimeDate:studyReminderDate)(session.day,clock,timeZone);
       if (!start) return [];
       const end = new Date(start.getTime() + session.minutes * 60_000);
       return end.getTime() > from && start.getTime() < horizon

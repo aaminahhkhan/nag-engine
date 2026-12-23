@@ -1,7 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { studyReminderDate, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
+import { uniqueWallTimeDate, studySessionClock, validateStudySession, type StudySession, type StudySessionFields } from '@foundation/core';
 import { requestNotificationPermissions } from '../lib/notifications';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -21,8 +21,9 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
   const [minutes, setMinutes] = useState(String(session?.minutes ?? 25));
   const [topic, setTopic] = useState(session?.topic ?? '');
   const [onAgenda, setOnAgenda] = useState(session?.onAgenda === true);
+  const [planOn,setPlanOn]=useState(!!session && !!studySessionClock(session));
   const [reminderOn, setReminderOn] = useState(!!session?.reminderTime);
-  const [time, setTime] = useState(session?.reminderTime ?? '');
+  const [time, setTime] = useState(session?studySessionClock(session)??'':'');
   const [error, setError] = useState('');
   const [added, setAdded] = useState(false);
   const pending = useRef(false);
@@ -32,18 +33,19 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
     const cleanDay = day.trim();
     const result = validateStudySession(cleanDay, minutes, today, deadline);
     if ('error' in result) { setError(result.error); return; }
-    const reminderTime = reminderOn ? time.trim() : null;
-    if (reminderOn) {
-      const at = studyReminderDate(cleanDay, reminderTime ?? '', timeZone);
-      if (!at) { setError('Enter a valid 24-hour time (e.g. 18:30) that exists on this date in your profile time zone.'); return; }
-      if (at <= new Date()) { setError('Choose a reminder time in the future, or turn it off.'); return; }
+    const plannedTime=planOn?time.trim():null;
+    const reminderTime = reminderOn ? plannedTime : null;
+    if (planOn) {
+      const at = uniqueWallTimeDate(cleanDay, plannedTime ?? '', timeZone);
+      if (!at) { setError('Enter a valid 24-hour time (e.g. 18:30) that occurs once on this date in your profile time zone.'); return; }
+      if (at <= new Date()) { setError('Choose a study start time in the future, or leave it untimed.'); return; }
     }
     pending.current = true;
     try {
       if (reminderOn && Platform.OS !== 'web') await requestNotificationPermissions().catch(() => false);
-      if (await onSave({ day:cleanDay, minutes:result.minutes, topic:topic.trim(), onAgenda, reminderTime })) {
+      if (await onSave({ day:cleanDay, minutes:result.minutes, topic:topic.trim(), onAgenda, plannedTime, reminderTime })) {
         setError('');
-        if (!session) { setTopic(''); setReminderOn(false); setTime(''); setAdded(true); }
+        if (!session) { setTopic(''); setPlanOn(false); setReminderOn(false); setTime(''); setAdded(true); }
       }
     } finally {
       pending.current = false;
@@ -63,16 +65,22 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
       disabled={saving} onPress={() => { setOnAgenda(value => !value); setAdded(false); }} style={styles.action}>
       <Text style={styles.link}>{onAgenda ? '✓' : '□'} Show in Agenda</Text>
     </Pressable>
+    <Pressable accessibilityLabel="Choose a study start time" accessibilityRole="checkbox" aria-checked={planOn}
+      accessibilityState={{checked:planOn}} disabled={saving} style={styles.action}
+      onPress={()=>{setPlanOn(!planOn);if(planOn)setReminderOn(false);setAdded(false);}}>
+      <Text style={styles.link}>{planOn?'✓':'□'} Choose a study start time</Text>
+    </Pressable>
     <Pressable accessibilityLabel="Set a reminder" accessibilityRole="checkbox" aria-checked={reminderOn}
       accessibilityState={{checked:reminderOn}} disabled={saving} style={styles.action}
-      onPress={() => { setReminderOn(value => !value); setAdded(false); }}>
+      onPress={() => { setReminderOn(!reminderOn); if(!reminderOn)setPlanOn(true); setAdded(false); }}>
       <Text style={styles.link}>{reminderOn ? '✓' : '□'} Set a reminder</Text>
     </Pressable>
-    {reminderOn && <>
-      <Text style={styles.label}>Reminder time (24-hour, {timeZone})</Text>
-      <TextInput accessibilityLabel="Study reminder time" value={time} placeholder="18:30" maxLength={5}
+    {planOn && <>
+      <Text style={styles.label}>Study start (24-hour, {timeZone})</Text>
+      <TextInput accessibilityLabel={reminderOn?"Study reminder time":"Study start time"} value={time} placeholder="18:30" maxLength={5}
         editable={!saving} onChangeText={setTime} style={styles.input} />
-      {Platform.OS === 'web' && <Text style={styles.note}>Browser preview saves the time but does not send phone alerts.</Text>}
+      {!reminderOn && <Text style={styles.note}>Reserves this time in your plan without a notification.</Text>}
+      {reminderOn && Platform.OS === 'web' && <Text style={styles.note}>Browser preview saves the time but does not send phone alerts.</Text>}
     </>}
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     <View style={styles.row}>

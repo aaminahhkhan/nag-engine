@@ -1,0 +1,44 @@
+import {describe,it,expect} from 'vitest';
+import {proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,computeStudyReminderPlan,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
+const day='2026-12-23',zone='Asia/Karachi',now=new Date(day+'T10:00Z');
+const snapshot:StudySlotSnapshot={day,zone,at:now.toISOString(),tasks:[{id:'tuition',day,clock:'16:00',at:day+'T11:00Z',minutes:30}]};
+const window={start:'15:30',end:'18:10'};
+const item=(id:string,minutes:number,more:Partial<StudySession>={}):StudySession=>({id,day,minutes,topic:id,complete:false,onAgenda:true,...more});
+const card=(id:string,deadline:string,sessions:StudySession[]):ProjectCard=>({id,title:id,kind:'exam',dueDate:deadline,nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions}});
+const cards=[card('later','2027-01-12',[item('later',35)]),card('urgent','2026-12-30',[item('first',25),item('second',25),item('fixed',20,{plannedTime:'17:20',onAgenda:false}),item('not-linked',15,{onAgenda:false})])];
+const breaks=[{id:'rest',title:'Rest',starts_at:day+'T11:45Z',ends_at:day+'T12:00Z'}];
+describe('reviewed quiet study slots',()=>{
+ it('works around current tasks, even hidden timed study and rest, retaining unscheduled work',()=>{
+  const p=proposeStudySlots(cards,snapshot,window,breaks,now);
+  expect(p).toMatchObject({slots:[{sessionId:'first',time:'15:30'},{sessionId:'second',time:'17:40'}],left:1});
+  // The plan does not implicitly fill untimed unrelated tasks or create alarms.
+  if('error'in p)throw Error(p.error);
+  const next=applyStudySlots(cards,snapshot,window,breaks,now,[p.slots[0]])!;
+  expect(next[1].studyPlan?.sessions[0]).toMatchObject({plannedTime:'15:30',reminderTime:null});
+  expect(next[1].studyPlan?.sessions[1]).toBe(cards[1].studyPlan?.sessions[1]);
+  expect(computeStudyReminderPlan(next,'owner',now,{enabled:true,timeZone:zone}).items).toEqual([]);
+ });
+ it('refuses missing durations and unresolved clocks, stale day, DST and past times',()=>{
+  expect(proposeStudySlots(cards,{...snapshot,tasks:[{...snapshot.tasks[0],minutes:null}]},window,[],now)).toHaveProperty('error');
+  expect(proposeStudySlots(cards,{...snapshot,tasks:[{...snapshot.tasks[0],at:null}]},window,[],now)).toHaveProperty('error');
+  expect(proposeStudySlots(cards,snapshot,{start:'14:00',end:'15:30'},[],now)).toHaveProperty('error');
+  expect(proposeStudySlots(cards,snapshot,window,[],new Date('2026-12-24T00:00Z'))).toHaveProperty('error');
+  const dst={day:'2026-03-08',zone:'America/Los_Angeles',at:'2026-03-08T08:00Z',tasks:[]};
+  expect(proposeStudySlots([],dst,{start:'01:30',end:'03:30'},[],new Date(dst.at))).toHaveProperty('error');
+ });
+ it('rejects stale commitment or topic, duplicate review and past selected slot',()=>{
+  const p=proposeStudySlots(cards,snapshot,window,breaks,now);if('error'in p)throw Error(p.error);
+  const changes={...snapshot,tasks:[...snapshot.tasks,{id:'new',day,clock:'15:30',at:day+'T10:30Z',minutes:25}]};
+  expect(applyStudySlots(cards,changes,window,breaks,now,p.slots)).toBeNull();
+  const changed=structuredClone(cards);changed[1].studyPlan!.sessions[0].topic='new topic';
+  expect(applyStudySlots(changed,snapshot,window,breaks,now,p.slots)).toBeNull();
+  expect(applyStudySlots(cards,snapshot,window,breaks,now,[p.slots[0],p.slots[0]])).toBeNull();
+  expect(applyStudySlots(cards,snapshot,window,breaks,new Date(day+'T10:31Z'),p.slots)).toBeNull();
+ });
+ it('checks owner, day, zone and malformed rows',()=>{
+  const raw={owner_id:'a',...snapshot};
+  expect(parseStudySlotSnapshot(raw,'a',day,zone)).toEqual(snapshot);
+  expect(parseStudySlotSnapshot(raw,'b',day,zone)).toBeNull();
+  expect(parseStudySlotSnapshot({...raw,tasks:[snapshot.tasks[0],snapshot.tasks[0]]},'a',day,zone)).toBeNull();
+ });
+});

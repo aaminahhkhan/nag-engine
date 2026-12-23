@@ -17,6 +17,7 @@ import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import XCompanion from './XCompanion';
 import FreeTimeCard from './FreeTimeCard';
 import AgendaStudySection from './AgendaStudySection';
+import StudySlotPlanner from './StudySlotPlanner';
 import AgendaTimeline from './AgendaTimeline';
 import PreviousDayRecovery from './PreviousDayRecovery';
 import type { useProjectCards } from '../lib/useProjectCards';
@@ -277,6 +278,7 @@ export default function AgendaScreen({
                 else setSection('Coming up');
               }
             }} />}
+          {showStudy && recoveryOwner && <StudySlotPlanner key={recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks}/>}
           {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />}
           {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />

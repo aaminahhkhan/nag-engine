@@ -94,7 +94,7 @@ export default function StudyCatchUpReview({ today, cards, onSave, onClose }: {
             const next=new Set(current); if(next.has(id))next.delete(id);else next.add(id);return next;
           })}>
           <Text style={styles.copy}>{checked ? '✓' : '□'} {move.title} · {move.minutes} min</Text>
-          <Text style={styles.copy}>{formatProjectDate(move.from)} → {label(move.to)}{move.reminderTime ? ' · clears old '+move.reminderTime+' reminder' : ''}</Text>
+          <Text style={styles.copy}>{formatProjectDate(move.from)} → {label(move.to)}{move.reminderTime ? ' · clears old '+move.reminderTime+' reminder' : move.plannedTime ? ' · clears old '+move.plannedTime+' study time' : ''}</Text>
         </Pressable>;
       })}
       <View style={styles.actions}>

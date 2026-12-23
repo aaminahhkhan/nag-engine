@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatProjectDate, studyAgendaItems, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, studySessionClock, studyAgendaItems, type StudySessionRef } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -35,7 +35,7 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
       return <View style={[styles.row, blueHourReview && review.divider]} key={JSON.stringify([row.cardId,row.sessionId])}>
         <Text style={[styles.title, blueHourReview && review.ink]}>{label}</Text>
         <Text style={[styles.muted, blueHourReview && review.body]}>{session.topic ? title+' · ' : ''}{session.day === today ? 'Today' : formatProjectDate(session.day)} · {session.minutes} min{group === 'overdue' ? ' · Missed' : ''}</Text>
-        {!session.complete && !!session.reminderTime && <Text style={[styles.muted, blueHourReview && review.body]}>Reminder time: {session.reminderTime}</Text>}
+        {!session.complete && !!studySessionClock(session) && <Text style={[styles.muted, blueHourReview && review.body]}>{session.reminderTime?'Reminder time: '+session.reminderTime:'Study time: '+studySessionClock(session)+' · No alert'}</Text>}
         {editOpen ? <StudySessionForm session={session} today={today} deadline={deadline} timeZone={projects.timeZone} saving={saving}
           onCancel={() => setEditing(null)}
           onSave={async fields => {

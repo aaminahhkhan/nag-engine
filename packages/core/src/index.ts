@@ -133,3 +133,5 @@ export * from './planner/revisionPlan';
 export * from './planner/chatSyllabus';
 export * from './game/playerTitles';
 export * from './planner/previousDayRecovery';
+
+export * from './planner/studySlots';

@@ -26,9 +26,10 @@ describe('reviewed timezone impact without mutation',()=>{
  it('distinguishes a wall-clock study/protected move from pinned medication',()=>{
   const medication=createMedicationReminder({name:'sample',dose:'as written',unit:'unit',instructions:'',source:'label',times:['09:00'],startDate:'2027-03-10',endDate:null},'m','2027-03-10T00:00:00Z','Asia/Karachi');
   const review=buildProfileTimezoneImpact(cloud,{ready:true,medication:{...emptyMedicationStore(),reminders:[medication]},
-    projects:[{id:'p',kind:'exam',title:'Exam',dueDate:'2027-03-21',nextStep:'',progress:[],studyPlan:{targetMinutes:30,sessions:[{id:'st',day:'2027-03-11',minutes:30,topic:'Arrays',reminderTime:'10:00',complete:false}]}}],
+    projects:[{id:'p',kind:'exam',title:'Exam',dueDate:'2027-03-21',nextStep:'',progress:[],studyPlan:{targetMinutes:30,sessions:[{id:'st',day:'2027-03-11',minutes:30,topic:'Arrays',reminderTime:'10:00',complete:false},{id:'quiet',day:'2027-03-11',minutes:25,topic:'Quiet reading',plannedTime:'11:00',reminderTime:null,complete:false}]}}],
     protectedTimes:[{id:'rest',kind:'rest',title:'Rest',day:'2027-03-11',time:'15:00',minutes:30}]});
   expect(review.rows.find(r=>r.id==='p:st')).toMatchObject({effect:'move-instant',oldClock:'2027-03-11 · 10:00',targetClock:'2027-03-11 · 10:00'});
+  expect(review.rows.find(r=>r.id==='p:quiet')).toMatchObject({effect:'move-instant',oldClock:'2027-03-11 · 11:00',targetClock:'2027-03-11 · 11:00'});
   expect(review.rows.find(r=>r.id==='rest')?.effect).toBe('move-instant');
   expect(review.medicationZones).toEqual([{zone:'Asia/Karachi',count:1}]);
   expect(review.rows.some(r=>r.id==='m')).toBe(false);

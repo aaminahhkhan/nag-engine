@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { formatProjectDate, studyMinutes, studyWeekSummary, type StudyPlan, type StudySessionChange } from '@foundation/core';
+import { formatProjectDate, studySessionClock, studyMinutes, studyWeekSummary, type StudyPlan, type StudySessionChange } from '@foundation/core';
 import { theme } from '../theme/theme';
 import StudySessionForm, { StudyAction } from './StudySessionForm';
 import StudyStarterReview from './StudyStarterReview';
@@ -51,7 +51,7 @@ export default function WeeklyStudyPlan({ plan = empty, deadline, today, timeZon
         <View key={session.id} style={styles.session}>
           <Text style={styles.label}>{formatProjectDate(session.day)} · {session.minutes} min · {session.complete ? 'Studied' : session.day < today ? 'Missed' : 'Planned'}</Text>
           {!!session.topic && <Text style={styles.note}>{session.topic}</Text>}
-          {!session.complete && !!session.reminderTime && <Text style={styles.note}>Reminder time: {session.reminderTime}</Text>}
+          {!session.complete && !!studySessionClock(session) && <Text style={styles.note}>{session.reminderTime?'Reminder time: '+session.reminderTime:'Study time: '+studySessionClock(session)+' · No alert'}</Text>}
           {session.onAgenda && <Text style={styles.note}>Shown in Agenda</Text>}
           {editing === session.id ? <StudySessionForm key={session.id} session={session} today={today} deadline={deadline} timeZone={timeZone} saving={saving}
             onCancel={() => setEditing(null)}

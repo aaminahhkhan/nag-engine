@@ -37,9 +37,11 @@ export function useProjectCards(userId: string, timeZone: string) {
       if (!Array.isArray(parsed) || parsed.some(card => !card || typeof card.id !== 'string' ||
         typeof card.title !== 'string' || typeof card.dueDate !== 'string' || !Array.isArray(card.progress) ||
         (card.studyPlan !== undefined && (!card.studyPlan || !Number.isInteger(card.studyPlan.targetMinutes) ||
-          !Array.isArray(card.studyPlan.sessions) || card.studyPlan.sessions.some((item: { day?: string; minutes?: number; onAgenda?: boolean; reminderTime?: string | null }) =>
+          !Array.isArray(card.studyPlan.sessions) || card.studyPlan.sessions.some((item: { day?: string; minutes?: number; onAgenda?: boolean; plannedTime?:string|null; reminderTime?: string | null }) =>
             !item || typeof item.day !== 'string' || !validProjectDate(item.day) || !Number.isInteger(item.minutes) ||
               (item.onAgenda !== undefined && typeof item.onAgenda !== 'boolean') ||
+              (item.plannedTime != null && (typeof item.plannedTime!=='string'||!validReminderTime(item.plannedTime))) ||
+              (item.plannedTime && item.reminderTime && item.plannedTime!==item.reminderTime) ||
               (item.reminderTime != null && (typeof item.reminderTime !== 'string' || !validReminderTime(item.reminderTime)))))))) {
         throw new Error('Invalid saved cards');
       }

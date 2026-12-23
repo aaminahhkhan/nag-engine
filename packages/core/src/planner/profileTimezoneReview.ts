@@ -1,3 +1,4 @@
+import {studySessionClock} from './studyWeek';
 import {profileDayKey} from '../clock/profileDay';
 import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyReminders';
 import {validLifeQuestTimezone} from './onboarding';
@@ -129,10 +130,11 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
   for(const card of local.projects){
     if(card.completed)continue;
     for(const item of card.studyPlan?.sessions??[]){
-      if(item.complete||!item.reminderTime||item.day<earliest)continue;
-      const at=uniqueWallTimeDate(item.day,item.reminderTime,oldZone);
+      const clock=studySessionClock(item);
+      if(item.complete||!clock||item.day<earliest)continue;
+      const at=uniqueWallTimeDate(item.day,clock,oldZone);
       if(at&&at<=checked&&at.getTime()+item.minutes*60000>checked.getTime()){safeLocal=false;warnings.push('A timed study session is active now. Finish or reschedule it before switching the calendar.');}
-      wallRow('study',card.id+':'+item.id,card.title+' · '+item.topic,[item.day],item.reminderTime,'Study session stays on its chosen date.');
+      wallRow('study',card.id+':'+item.id,card.title+' · '+item.topic,[item.day],clock,'Study session stays on its chosen date.');
     }
   }
   for(const entry of local.protectedTimes){

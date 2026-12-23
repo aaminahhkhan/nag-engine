@@ -1,6 +1,6 @@
 import { validProjectDate, type ProjectCard } from './projects';
 
-import { studyReminderDate } from '../notifications/studyReminders';
+import { studyReminderDate, uniqueWallTimeDate } from '../notifications/studyReminders';
 
 export interface StudySession {
   id: string;
@@ -11,7 +11,12 @@ export interface StudySession {
   complete: boolean;
   onAgenda?: boolean;
   completedOn?: string;
+  plannedTime?: string | null;
   reminderTime?: string | null;
+}
+/** Old saved reminder-only sessions retain their chosen clock; a quiet slot never creates an alarm. */
+export function studySessionClock(session: Pick<StudySession,'plannedTime'|'reminderTime'>): string | null {
+  return session.plannedTime ?? session.reminderTime ?? null;
 }
 export interface StudyPlan {
   targetMinutes: number;
@@ -60,7 +65,7 @@ export function studyWeekSummary(plan: StudyPlan, today: string) {
 }
 
 export type StudySessionRef = { cardId: string; sessionId: string };
-export type StudySessionFields = { day: string; minutes: number; topic: string; onAgenda: boolean; reminderTime?: string | null };
+export type StudySessionFields = { day: string; minutes: number; topic: string; onAgenda: boolean; plannedTime?: string | null; reminderTime?: string | null };
 export type StudySessionChange =
   | { kind: 'complete'; complete: boolean }
   | { kind: 'edit'; fields: StudySessionFields }
@@ -87,7 +92,10 @@ export function updateStudySession(
     const fields = change.fields;
     if (item.chapterId && fields.topic !== item.topic) return cards;
     if ('error' in validateStudySession(fields.day, String(fields.minutes), today, card.dueDate)) return cards;
-    if (fields.reminderTime && !studyReminderDate(fields.day, fields.reminderTime, timeZone)) return cards;
+    const next = {...item, ...fields};
+    if(next.plannedTime && !uniqueWallTimeDate(next.day,next.plannedTime,timeZone))return cards;
+    if(next.reminderTime && (!studyReminderDate(next.day,next.reminderTime,timeZone) ||
+      (next.plannedTime && next.reminderTime!==next.plannedTime)))return cards;
     sessions = plan.sessions.map(session => session.id === ref.sessionId ? { ...session, ...fields } : session);
   }
   return cards.map(entry => entry.id === ref.cardId ? { ...entry, studyPlan: { ...plan, sessions } } : entry);

@@ -105,7 +105,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           {conflicts.map(session => <View key={session.id} style={styles.entry}>
             <Text style={styles.copy}>
               {formatProjectDate(session.day)} · {session.topic || 'Study session'} · {session.minutes} min
-              {session.reminderTime ? ' · Reminder set' : ''}
+              {session.reminderTime ? ' · Reminder set' : session.plannedTime ? ' · '+session.plannedTime+' (no alert)' : ''}
             </Text>
             {editCard && !editCard.completed && editing.form.kind === 'exam' && (
               review?.cardId === editCard.id && review.sessionId === session.id

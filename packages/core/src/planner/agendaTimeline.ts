@@ -3,7 +3,7 @@ import type { ProjectCard } from './projects';
 import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSchedule';
 import {profileDayKey} from '../clock/profileDay';
 import {protectedLabels,protectedTimelineOccurrences,type ProtectedTime} from './protectedTime';
-import type { StudySessionRef } from './studyWeek';
+import { studySessionClock, type StudySessionRef } from './studyWeek';
 
 export type TimelineEntry = {
   key: string;
@@ -65,7 +65,7 @@ export function agendaTimeline(
       const key=JSON.stringify(['study',card.id,session.id]);
       rows.set(key,{
         key, source:'study', title:session.topic || card.title, detail:'Study · '+card.title,
-        day:session.day, time:clock(session.reminderTime), duration:session.minutes,
+        day:session.day, time:clock(studySessionClock(session)), duration:session.minutes,
         status:session.complete ? 'done' : 'pending',studyRef:{cardId:card.id,sessionId:session.id},
       });
     }
