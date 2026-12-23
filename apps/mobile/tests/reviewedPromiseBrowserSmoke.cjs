@@ -3,6 +3,7 @@ const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-promise-review-shots';
 fs.mkdirSync(out,{recursive:true});
 const owner='00000000-0000-4000-8000-000000000471',other='00000000-0000-4000-8000-000000000472';
+const firstRoutine='00000000-0000-4000-8000-000000000474',secondRoutine='00000000-0000-4000-8000-000000000475',oneOff='00000000-0000-4000-8000-000000000476';
 const uid=id=>({id,aud:'authenticated',role:'authenticated',email:'promise-review@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'});
 const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:uid(id)});
 (async()=>{
@@ -11,7 +12,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
   try{
    const records=[],requests=[],receipts=new Map(),errors=[];
-   let current=owner,level=4,reached=4,lost=false,wrong=false;
+   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false;
    page.on('pageerror',e=>errors.push(e.message));
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},ses(owner));
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
@@ -20,17 +21,26 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
     if(u.pathname==='/auth/v1/user')return reply(uid(current));
     if(u.pathname.endsWith('/rest/v1/profiles'))return reply({user_id:current,display_name:current===owner?'Nora':'Other account',gender:'unset',timezone:'UTC',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:{enabled:false},intensity:1,nags_enabled:false});
     if(u.pathname.endsWith('/rest/v1/user_state'))return reply({user_id:current,level:current===owner?level:1,xp_total:0,coins:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:0,title_level_reached:current===owner?reached:1});
+    if(u.pathname.endsWith('/rest/v1/tasks')){
+      const tasks=[{id:firstRoutine,title:'Read notes',kind:'routine',recurrence:{days:[1,3,5]}},{id:secondRoutine,title:'Read notes',kind:'routine',recurrence:{days:[2,4]}},{id:oneOff,title:'Submit report',kind:'one_off'}].map(t=>({...t,user_id:current,effort:1,important:false,schedule_time:null,duration_min:15}));
+      if(current!==other)return reply([]);
+      return reply(u.searchParams.get('kind')==='eq.routine'?tasks.filter(t=>t.kind==='routine'):tasks);
+    }
+    if(u.pathname.endsWith('/rest/v1/task_occurrences')&&current===other&&u.searchParams.get('occurrence_date')?.startsWith('eq.')){
+      return reply([{id:'00000000-0000-4000-8000-000000000477',task_id:oneOff,occurrence_date:u.searchParams.get('occurrence_date').slice(3),status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}]);
+    }
     if(u.pathname.endsWith('/rest/v1/promises'))return reply(records.filter(r=>r.user_id===current));
     if(u.pathname.includes('/rpc/')){
      const a=route.request().postDataJSON(),name=u.pathname.split('/').at(-1);
      if(name==='get_lifequest_promise_capacity'){
-      assert.equal(a.expected_owner,current);return reply({owner_id:current,max_active:current===owner&&reached>=5?6:5,active_count:records.filter(r=>r.user_id===current&&r.status==='active').length,next_level:current===owner&&reached>=5?10:5});
+      if(a.expected_owner!==current)return reply({message:'account_changed'},403);return reply({owner_id:current,max_active:current===owner&&reached>=5?6:5,active_count:records.filter(r=>r.user_id===current&&r.status==='active').length,next_level:current===owner&&reached>=5?10:5});
      }
      if(name==='create_reviewed_promise'){
       assert.equal(a.expected_owner,current);assert.equal(a.expected_zone,'UTC');assert.match(a.expected_today,/^\d{4}-\d{2}-\d{2}$/);
       requests.push(a);
       const seen=receipts.get(a.p_request_id);
       if(seen){assert.deepEqual(a,seen.request);return reply({...seen.result,replayed:true});}
+      if(changed){changed=false;return reply({ok:false,owner_id:current,request_id:a.p_request_id,reason:'target_changed'});}
       if(wrong){wrong=false;return reply({ok:true,owner_id:other,request_id:a.p_request_id,promise_id:'00000000-0000-4000-8000-000000000473',text:a.p_text,check_type:a.p_check_type,params:a.p_params,replayed:false});}
       if(records.some(r=>r.user_id===current&&r.check_type===a.p_check_type&&r.status==='active'))return reply({ok:false,reason:'duplicate_check',owner_id:current,request_id:a.p_request_id});
       const id=crypto.randomUUID(),record={id,user_id:current,text:a.p_text,check_type:a.p_check_type,params:a.p_params,weight:2,status:'active',starts_at:new Date().toISOString(),ends_at:null,created_at:new Date().toISOString()};
@@ -53,15 +63,30 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/promise-review-'+w+'.png'});
    await b('Cancel promise review').tap();await review.waitFor({state:'hidden'});assert.equal(requests.length,0);
    await b('Log Promise').tap();wrong=true;await b('Confirm promise').tap();await t('Could not confirm this promise. Retry the same review safely, or check your active promises.').waitFor();assert.equal(records.length,0);
-   await page.reload();await b('Retry exact promise').waitFor();assert.equal(await form.count(),0,'Frozen review has no editable promise text');lost=true;await b('Retry exact promise').tap();
+   await page.reload();await t('0 / 6 active promises').waitFor();await b('Retry exact promise').waitFor();assert.equal(await form.count(),0,'Frozen review has no editable promise text');lost=true;await b('Retry exact promise').tap();
    await t('Could not confirm this promise. Retry the same review safely, or check your active promises.').waitFor();assert.equal(records.length,1);
    const savedId=requests[0].p_request_id;assert(requests.every(r=>r.p_request_id===savedId));assert.deepEqual(requests[0].p_params,{task_goal:'count',min_tasks:2});
    current=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(other));await page.reload();await t('0 / 5 active promises').waitFor();await review.waitFor({state:'hidden'});assert.equal(await form.inputValue(),'');
-   current=owner;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(owner));await page.reload();await b('Retry exact promise').waitFor();await b('Retry exact promise').tap();await t('Promise saved.').waitFor();
+   current=owner;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(owner));await page.reload();await t('1 / 6 active promises').waitFor();await b('Retry exact promise').waitFor();await b('Retry exact promise').tap();await t('Promise saved.').waitFor();
    assert.equal(records.length,1);assert.equal(requests.at(-1).p_request_id,savedId);await t('1 / 6 active promises').waitFor();await t('At least 2 tasks marked done each day').waitFor();
    await form.fill('Another daily task check');await b('Log Promise').tap();await b('Confirm promise').tap();await t('That check is already active. Keep or end the existing promise before adding another.').waitFor();assert.equal(records.length,1);
    await page.reload();await t('1 / 6 active promises').waitFor();await review.waitFor({state:'hidden'});
    await page.screenshot({path:out+'/promise-saved-'+w+'.png'});
+   current=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(other));await page.reload();await t('0 / 5 active promises').waitFor();
+   await form.fill('Weekly reading promise');await page.getByRole('radio',{name:'One saved task',exact:true}).tap();
+   await page.getByRole('radio',{name:'Read notes · Routine · Mon · Wed · Fri',exact:true}).waitFor();
+   await page.getByRole('radio',{name:'Read notes · Routine · Tue · Thu',exact:true}).tap();
+   await page.getByRole('radio',{name:'Read notes · Routine · Tue · Thu',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/selected-list-'+w+'.png'});
+   await b('Log Promise').tap();await review.getByText('Selected routine: Read notes',{exact:true}).waitFor();
+   await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/selected-routine-'+w+'.png'});
+   changed=true;await b('Confirm promise').tap();await t('The selected task changed or is no longer available. Refresh Agenda and choose again.').waitFor();
+   assert.equal(records.length,1);assert.deepEqual(requests.at(-1).p_params,{task_goal:'selected',task_id:secondRoutine,task_title:'Read notes',task_kind:'routine'});
+   await page.getByRole('textbox',{name:'Find a saved task'}).fill('Submit');await page.getByRole('radio',{name:/Submit report ·/}).tap();
+   await b('Log Promise').tap();await review.getByText('Selected task: Submit report',{exact:true}).waitFor();await b('Cancel promise review').tap();
+   await page.getByRole('textbox',{name:'Find a saved task'}).fill('Read');await page.getByRole('radio',{name:'Read notes · Routine · Mon · Wed · Fri',exact:true}).tap();
+   await b('Log Promise').tap();await b('Confirm promise').tap();await t('Promise saved.').waitFor();
+   assert.equal(records.length,2);assert.deepEqual(requests.at(-1).p_params,{task_goal:'selected',task_id:firstRoutine,task_title:'Read notes',task_kind:'routine'});
+   await page.reload();await t('1 / 5 active promises').waitFor();await t('Selected routine: Read notes').waitFor();
    assert.deepEqual(errors,[]);console.log('Reviewed promises '+w+'px: exact target, cancel, owner error, durable retry after lost save and account change, one receipt, capacity and duplicate refusal PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}

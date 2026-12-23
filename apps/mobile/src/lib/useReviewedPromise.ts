@@ -52,7 +52,7 @@ export function useReviewedPromise(owner:string,onSubmit:(request:ReviewedPromis
    if(!cleared){setNotice('The response was received but the recovery copy could not be removed. Retry the same review to confirm it.');return 'none';}
    setFrozen(null);setReview(null);
    if(result.kind==='saved'){setNotice('Promise saved.');return 'saved';}
-   setNotice(result.reason==='calendar_changed'?'Your profile day or time zone changed. Review the promise again.':result.reason==='duplicate_check'?'That check is already active. Keep or end the existing promise before adding another.':('Your active promise limit is '+result.maxActive+'. No new promise was saved.'));
+   setNotice(result.reason==='calendar_changed'?'Your profile day or time zone changed. Review the promise again.':result.reason==='target_changed'?'The selected task changed or is no longer available. Refresh Agenda and choose again.':result.reason==='duplicate_check'?'That check is already active. Keep or end the existing promise before adding another.':('Your active promise limit is '+result.maxActive+'. No new promise was saved.'));
    return 'rejected';
   }finally{lock.current=false;if(guard())setBusy(false);}
  }

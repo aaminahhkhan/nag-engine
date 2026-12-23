@@ -42,6 +42,7 @@ try{
  const task=async name=>(await db.query("select * from create_task($1,'one_off',1::smallint,false,null,10,null,$2::date)",[name,day])).rows[0].occurrence_id;
  const [one,two,three]=[await task('One'),await task('Two'),await task('Three')];
  await val('select complete_occurrence($1,gen_random_uuid())',[one]);await val('select complete_occurrence($1,gen_random_uuid())',[two]);await val('select complete_occurrence($1,gen_random_uuid())',[three]);
+ await assert.rejects(val("select record_promise_result($1,'kept',$2::date)",[first.promise_id,day]),/Checkable promises require saved evidence/);
  const now=await val('select evaluate_promises($1::date)',[day]);assert.equal(now.kept_count,0);
  await val('select uncomplete_occurrence($1,gen_random_uuid())',[three]); // 2 of 3 remains on the actual settled day
  assert.equal(await val('select count(*)::int from promise_results where promise_id=$1',[first.promise_id]),0);
@@ -71,6 +72,51 @@ try{
  assert.equal((await val('select evaluate_promises($1::date)',[last])).broken_count,1);
  assert.equal(await val('select result from promise_results where promise_id=$1',[failing.promise_id]),'broken');
  assert.equal((await val('select evaluate_promises($1::date)',[last])).broken_count,0);
+ // A selected routine is a distinct stable ID, not a text match or a completion count.
+ await val('select end_promise($1)',[failing.promise_id]);
+ const routine=(await db.query("select * from create_task('Weekly revision','routine',1::smallint,false,null,15,jsonb_build_object('days',jsonb_build_array(extract(isodow from $1::date)::integer)),null)",[last])).rows[0];
+ const ownRoutine={task_goal:'selected',task_id:routine.task_id,task_title:'Weekly revision',task_kind:'routine'};
+ await val('select ensure_occurrences($1::date)',[last]);
+ const routineOcc=await val('select id from task_occurrences where task_id=$1 and occurrence_date=$2::date',[routine.task_id,last]);
+ assert(routineOcc);
+ assert.equal((await create(B,last,await uuid(),'Stale title test','task_linked',{...ownRoutine,task_title:'Old title'})).reason,'target_changed');
+ assert.equal((await create(B,last,await uuid(),'Wrong kind test','task_linked',{...ownRoutine,task_kind:'one_off'})).reason,'target_changed');
+ const selected=await create(B,last,await uuid(),'Keep weekly revision','task_linked',ownRoutine);assert(selected.ok);assert.deepEqual(selected.params,ownRoutine);
+ await actor(A);
+ assert.equal((await create(A,last,await uuid(),'Cannot use another task','task_linked',ownRoutine)).reason,'target_changed');
+ await actor(B);
+ const unrelated=(await db.query("select * from create_task('Weekly revision','one_off',1::smallint,false,null,10,null,$1::date)",[last])).rows[0];
+ await val('select complete_occurrence($1,gen_random_uuid())',[unrelated.occurrence_id]);
+ await val('select complete_occurrence($1,gen_random_uuid())',[routineOcc]);await val('select uncomplete_occurrence($1,gen_random_uuid())',[routineOcc]);
+ assert.equal((await val('select evaluate_promises($1::date)',[last])).kept_count,0);
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+5760]);await actor(B);
+ const following=await val("select (public._now() at time zone 'UTC')::date::text");
+ assert.equal((await val('select evaluate_promises($1::date)',[following])).broken_count,1);
+ assert.equal(await val('select result from promise_results where promise_id=$1',[selected.promise_id]),'broken');
+ assert.equal(await val('select status from promises where id=$1',[selected.promise_id]),'active');
+ // A day without a selected repeat occurrence creates no invented outcome.
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+7200]);await actor(B);
+ const later=await val("select (public._now() at time zone 'UTC')::date::text");
+ assert.equal((await val('select evaluate_promises($1::date)',[later])).broken_count,0);
+ assert.equal(await val('select count(*)::int from promise_results where promise_id=$1',[selected.promise_id]),1);
+ await val('select end_promise($1)',[selected.promise_id]);
+ const oneOff=(await db.query("select * from create_task('Submit report','one_off',1::smallint,false,null,15,null,$1::date)",[later])).rows[0];
+ const exactOne={task_goal:'selected',task_id:oneOff.task_id,task_title:'Submit report',task_kind:'one_off'};
+ const reviewedOne=await create(B,later,await uuid(),'Finish my report','task_linked',exactOne);assert(reviewedOne.ok);
+ await val('select complete_occurrence($1,gen_random_uuid())',[oneOff.occurrence_id]);
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+8640]);await actor(B);
+ const afterOne=await val("select (public._now() at time zone 'UTC')::date::text");
+ assert.equal((await val('select evaluate_promises($1::date)',[afterOne])).kept_count,1);
+ assert.equal(await val('select status from promises where id=$1',[reviewedOne.promise_id]),'kept');
+ assert.equal((await val('select evaluate_promises($1::date)',[afterOne])).kept_count,0);
+ assert.equal((await create(B,afterOne,await uuid(),'Already ended one-off','task_linked',exactOne)).reason,'target_changed');
+ console.log('Selected routine and one-off checks PASS: owner and exact target, unrelated same-name and undone task ignored, no missing-day penalty, one-off result ends once.');
+ const vow=(await create(B,afterOne,await uuid(),'A voluntary vow','vow',{})).promise_id;
+ const another=(await create(B,afterOne,await uuid(),'Another voluntary vow','vow',{})).promise_id;
+ await assert.rejects(val("select record_promise_result($1,'kept',$2::date-1)",[vow,afterOne]),/current profile day/);
+ const manualVow=await val("select record_promise_result($1,'kept',$2::date)",[vow,afterOne]);assert.equal(manualVow.ok,true);
+ assert.equal((await val("select vow_checkin($1,true,gen_random_uuid())",[another])).trust_delta,0);
+ assert.equal((await val("select record_promise_result($1,'broken',$2::date)",[vow,afterOne])).already_checked_in,true);
  await assert.rejects(val('select count(*) from lifequest_private.reviewed_promise_creation'),/permission denied/);
  console.log('Reviewed promise contracts PASS: durable request, exact owner/calendar, duplicate and capacity guards, no transient task credit, final explicit count and immutable replay.');
 }finally{await db.close();}

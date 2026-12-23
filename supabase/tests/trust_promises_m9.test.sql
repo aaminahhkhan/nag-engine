@@ -5,7 +5,7 @@ begin;
 set local role postgres;
 set local statement_timeout = 0;
 
-select extensions.plan(13);
+select extensions.plan(15);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -60,31 +60,16 @@ select extensions.throws_ok(
   'create_promise rejects rating manipulation text'
 );
 
--- 4. Valid promise created and kept increases trust (from 20 to 23)
-select extensions.is(
-  (
-    public.record_promise_result(
-      (public.create_promise('Finish study block', 'task_linked') ->> 'promise_id')::uuid,
-      'kept',
-      current_date
-    ) ->> 'trust'
-  )::integer,
-  23,
-  'keeping task_linked promise increases trust from 20 to 23'
-);
-
--- 5. Breaking a promise drops trust fast (-6 -> 23 - 6 = 17)
-select extensions.is(
-  (
-    public.record_promise_result(
-      (public.create_promise('Pray Fajr on time', 'prayer_linked') ->> 'promise_id')::uuid,
-      'broken',
-      current_date
-    ) ->> 'trust'
-  )::integer,
-  17,
-  'breaking prayer_linked promise drops trust fast to 17'
-);
+-- 4–5. Legacy manual calls cannot fabricate automatic outcomes. Keep
+-- both valid contracts active for the capacity check below.
+select extensions.is((public.create_promise('Finish study block','task_linked')->>'ok'),'true','task promise created');
+select extensions.throws_ok(
+  $$ select public.record_promise_result((select id from public.promises where text='Finish study block'),'kept',current_date) $$,
+  '22023','Checkable promises require saved evidence','manual task result refused');
+select extensions.is((public.create_promise('Pray Fajr on time','prayer_linked')->>'ok'),'true','prayer promise created');
+select extensions.throws_ok(
+  $$ select public.record_promise_result((select id from public.promises where text='Pray Fajr on time'),'broken',current_date) $$,
+  '22023','Checkable promises require saved evidence','manual prayer result refused');
 
 -- 6. Max active promises cap (currently 2 active; add 3 more = 5, 6th rejected)
 select extensions.is((public.create_promise('Promise three', 'vow') ->> 'ok'), 'true', '3rd promise ok');
@@ -107,8 +92,8 @@ select extensions.is(
       '99999999-0001-4000-8000-000000000001'::uuid
     ) ->> 'trust'
   )::integer,
-  18,
-  'vow_checkin kept adds +1 trust (17 -> 18)'
+  21,
+  'vow_checkin kept adds +1 trust (20 -> 21)'
 );
 
 select extensions.is(
@@ -131,7 +116,7 @@ select extensions.is(
       '99999999-0002-4000-8000-000000000002'::uuid
     ) ->> 'trust'
   )::integer,
-  18,
+  21,
   'vow_checkin daily trust gain caps at +1/day across multiple vows'
 );
 
@@ -143,7 +128,7 @@ select extensions.is(
       '99999999-0003-4000-8000-000000000003'::uuid
     ) ->> 'trust'
   )::integer,
-  18,
+  21,
   'vow_checkin kept=false never causes trust loss'
 );
 

@@ -470,3 +470,29 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from promises where user_id=%s",(PROMISE_OWNER,)).fetchone()[0]==1
     assert control.execute("select count(*) from lifequest_private.reviewed_promise_creation where user_id=%s",(PROMISE_OWNER,)).fetchone()[0]==1
 print("PASS: competing reviewed promise creation produces one exact receipt and one active task check.")
+
+# A selected task can disappear while a second device confirms its review.
+# Calendar serialization must reject that stale review rather than creating
+# an orphaned promise or a duplicate Trust source.
+SELECTED_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'selected-promise-race@example.invalid')",(SELECTED_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(SELECTED_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    task=actor(control,SELECTED_OWNER,"select task_id from create_task('Selected report','one_off',1::smallint,false,null,15,null,%s)",(today,))[0]
+    request=uuid4()
+    def add_selected(conn):
+        return actor(conn,SELECTED_OWNER,"select create_reviewed_promise(%s,'UTC',%s,%s,'Finish the report','task_linked',jsonb_build_object('task_goal','selected','task_id',%s::text,'task_title','Selected report','task_kind','one_off'))",(SELECTED_OWNER,today,request,task))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as other,ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            gate.execute("set local role authenticated")
+            gate.execute("select set_config('test.uid',%s,true)",(str(SELECTED_OWNER),))
+            gate.execute("select delete_task(%s,%s)",(task,uuid4()))
+            future=pool.submit(add_selected,other)
+            wait_wallet(other,future)
+            gate.commit()
+            assert future.result(timeout=10)['reason']=='target_changed'
+        finally:gate.rollback()
+    assert control.execute("select count(*) from promises where user_id=%s",(SELECTED_OWNER,)).fetchone()[0]==0
+    assert control.execute("select count(*) from lifequest_private.reviewed_promise_creation where user_id=%s",(SELECTED_OWNER,)).fetchone()[0]==0
+print("PASS: concurrent task deletion refuses an exact selected-promise review without writing a receipt.")

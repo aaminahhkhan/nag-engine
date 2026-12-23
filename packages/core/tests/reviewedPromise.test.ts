@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
+import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
 const owner='00000000-0000-4000-8000-000000000081',id='00000000-0000-4000-8000-000000000082';
 const prepare=(count='2')=>prepareReviewedPromise(owner,'UTC','2026-12-23',id,' Finish study today ','task_linked','count',count);
 describe('reviewed promises',()=>{
@@ -22,6 +22,21 @@ describe('reviewed promises',()=>{
   expect(parseReviewedPromiseReceipt({...r,request_id:owner},p.request)).toBeNull();
   expect(parseReviewedPromiseReceipt({owner_id:owner,request_id:id,ok:false,reason:'duplicate_check'},p.request)?.kind).toBe('rejected');
   expect(parseReviewedPromiseReceipt({owner_id:owner,request_id:id,ok:false,reason:'too_many_active'},p.request)).toBeNull();
+ });
+ it('preserves the selected task ID, title and kind across reviews and receipts',()=>{
+  const selected={task_id:id,task_title:'Read one chapter',task_kind:'routine' as const};
+  const result=prepareReviewedPromise(owner,'UTC','2026-12-23',id,'Keep studying','task_linked','selected','',selected);
+  if(!('request'in result))throw Error();
+  const request=result.request;
+  expect(request.params).toEqual({task_goal:'selected',...selected});
+  expect(promiseRuleLabel('task_linked',request.params)).toBe('Selected routine: Read one chapter');
+  expect(decodeReviewedPromise(JSON.stringify(request),owner)).toEqual(request);
+  expect(prepareReviewedPromise(owner,'UTC','2026-12-23',id,'Keep studying','task_linked','selected','')).toHaveProperty('error');
+  const receipt={ok:true,owner_id:owner,request_id:id,promise_id:id,text:request.text,check_type:'task_linked',params:request.params,replayed:false};
+  expect(parseReviewedPromiseReceipt(receipt,request)?.kind).toBe('saved');
+  expect(parseReviewedPromiseReceipt({...receipt,params:{...request.params,task_id:owner}},request)).toBeNull();
+  expect(parseReviewedPromiseReceipt({...receipt,params:{...request.params,task_kind:'one_off'}},request)).toBeNull();
+  expect(parseReviewedPromiseReceipt({ok:false,owner_id:owner,request_id:id,reason:'target_changed'},request)).toEqual({kind:'rejected',reason:'target_changed',maxActive:undefined});
  });
  it('reads only exact server capacity and recognizes account-local review ownership',()=>{
   expect(parsePromiseCapacity({owner_id:owner,max_active:6,active_count:2,next_level:10},owner)).toEqual({maxActive:6,activeCount:2,nextLevel:10});
