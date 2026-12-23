@@ -1,4 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
+import XPortrait from './XPortrait';
+import {BlueHourReveal} from './BlueHourMotion';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState } from 'react';
@@ -113,16 +115,22 @@ export default function OnboardingModal({
   };
 
   return (
-    <Modal animationType="fade" transparent visible={visible}>
+    <Modal animationType="none" transparent visible={visible}>
       <View style={styles.backdrop}>
         <ScrollView style={styles.card} contentContainerStyle={styles.cardContent} keyboardShouldPersistTaps="handled">
           {/* X Header */}
-          <View style={styles.xHeader}>
-            <View style={styles.xAvatar}>
-              <Text style={styles.xAvatarText}>X</Text>
+          <View style={styles.xHeader} testID="onboarding-x-guide">
+            <View style={styles.guideIdentity}>
+              <BlueHourReveal trigger={'setup-'+step} style={styles.guideMotion} still={!visible} testID="onboarding-x-motion">
+                <View style={styles.xAvatar}><XPortrait size={48} testID="onboarding-x-portrait"/></View>
+              </BlueHourReveal>
+              <View><Text style={styles.guideName}>X</Text><Text style={styles.guideCaption}>Your companion</Text></View>
             </View>
-            <View style={styles.stepPill}>
-              <Text style={styles.stepPillText}>Step {step + 1} / 4</Text>
+            <View style={styles.stepGroup}>
+              <View style={styles.stepPill}><Text style={styles.stepPillText}>Step {step + 1} / 4</Text></View>
+              <View accessibilityRole="progressbar" accessibilityLabel="Setup progress" accessibilityValue={{min:0,max:4,now:step+1}} aria-valuemin={0} aria-valuemax={4} aria-valuenow={step+1} style={styles.steps}>
+                {[0,1,2,3].map(i=><View key={i} accessible={false} style={[styles.stepDot,i<=step&&styles.stepDotDone]}/>)}
+              </View>
             </View>
           </View>
 
@@ -317,8 +325,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   xAvatar: {
-    width: 44,
-    height: 44,
+    width: 52,
+    height: 52,
     borderRadius: theme.radii.pill,
     backgroundColor: blue.tile,
     borderWidth: 2,
@@ -326,11 +334,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  xAvatarText: {
-    color: theme.colors.xAvatarText,
-    fontSize: theme.typography.size.lg,
-    fontWeight: theme.typography.weight.bold,
-  },
+  guideIdentity:{flexDirection:'row',alignItems:'center',gap:8,flex:1,minWidth:0},
+  guideMotion:{flexShrink:0},guideName:{fontSize:17,fontWeight:'800',color:blue.ink},
+  guideCaption:{fontSize:11,color:blue.secondary},
+  stepGroup:{alignItems:'center',gap:5},steps:{flexDirection:'row',gap:3},
+  stepDot:{width:14,height:4,borderRadius:2,backgroundColor:blue.paperBorder},
+  stepDotDone:{backgroundColor:blue.violet},
   stepPill: {
     backgroundColor: theme.colors.surfaceMuted,
     borderRadius: theme.radii.pill,

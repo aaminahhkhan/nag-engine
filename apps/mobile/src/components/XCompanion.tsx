@@ -1,4 +1,5 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
+import XPortrait from './XPortrait';
 import { Image, type ImageSourcePropType, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { BubbleMessage } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
@@ -14,8 +15,6 @@ type XCompanionProps = {
   placement?: 'overlay' | 'footer' | 'inline';
 };
 
-const portrait = require('../../assets/room-props/x-attic-idle.png');
-const portraitScale = (theme.layout.xAvatarSize - 4) / 44;
 
 /**
  * Bottom-left X companion icon with stacked message bubbles right above it.
@@ -68,9 +67,7 @@ export default function XCompanion({
         {avatarSource ? (
           <Image source={avatarSource} accessible={false} style={styles.avatarImage} resizeMode="cover" />
         ) : (
-          <View style={styles.portraitWindow} pointerEvents="none" aria-hidden>
-            <Image source={portrait} accessible={false} style={styles.portrait} resizeMode="stretch" testID="x-avatar-portrait"/>
-          </View>
+          <XPortrait size={theme.layout.xAvatarSize-4}/>
         )}
       </Pressable>
     </View>
@@ -143,10 +140,6 @@ const styles = StyleSheet.create({
     height: theme.layout.xAvatarSize - 4,
     borderRadius: theme.radii.pill,
   },
-  portraitWindow:{width:theme.layout.xAvatarSize-4,height:theme.layout.xAvatarSize-4,
-    overflow:'hidden',borderRadius:theme.radii.pill,backgroundColor:'#283b34'},
-  portrait:{position:'absolute',width:80*portraitScale,height:112*portraitScale,
-    left:-21*portraitScale,top:3},
 });
 
 const paletteBase_styles=styles;

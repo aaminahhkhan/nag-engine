@@ -1,6 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
-import {Image,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {emptyStarter,previewStarter,routineDaysLabel,starterReviewStale,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,type ChatTaskBatch,type ProjectCard,type StarterDraft,type StarterState} from '@foundation/core';
 import type {useStarterPlan} from '../lib/useStarterPlan';
@@ -9,7 +9,7 @@ import BlueHourHeader from './BlueHourHeader';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
-const portrait=require('../../assets/room-props/x-attic-idle.png');
+import XPortrait from './XPortrait';
 function Action({label,onPress,primary=false,disabled=false}:{label:string;onPress:()=>void;primary?:boolean;disabled?:boolean}){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -28,12 +28,13 @@ function Field({label,value,onChange,placeholder,maxLength=120,keyboardType='def
   value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={blue.secondary}
   maxLength={maxLength} keyboardType={keyboardType} style={styles.input}/></View>;
 }
-export function StarterInvite({pending,onOpen,onSkip}:{pending:boolean;onOpen:()=>void;onSkip:()=>void}){
+export function StarterInvite({pending,onOpen,onSkip,onFirstPromise}:{pending:boolean;onOpen:()=>void;onSkip:()=>void;onFirstPromise?:()=>void}){
   const styles=usePaletteStyles(paletteBase_styles);
 
  return <View style={styles.invite} testID="starter-plan-invitation">
    <Text style={styles.inviteText}>{pending?'Your first plan is waiting for confirmation.':'Let’s make a plan for your first day.'}</Text>
    <View style={styles.row}><Action label={pending?'Resume first plan':'Make first plan'} primary onPress={onOpen}/>
+    {!pending&&onFirstPromise&&<Action label="First promise" onPress={onFirstPromise}/>}
     {!pending&&<Action label="Not now" onPress={onSkip}/>}</View>
  </View>;
 }
@@ -99,9 +100,9 @@ function DraftForm({state,today,save,onReview,onClose,error}:{state:StarterState
  </>;
 }
 
-export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,onAgenda,onCards,taskError,dataReady}:{
+export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,onAgenda,onCards,onFirstPromise,taskError,dataReady}:{
  plan:ReturnType<typeof useStarterPlan>;today:string;projects:ReturnType<typeof useProjectCards>;
- onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;onHome:()=>void;onAgenda:()=>void;onCards:()=>void;taskError:string|null;dataReady:boolean;
+ onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;onHome:()=>void;onAgenda:()=>void;onCards:()=>void;onFirstPromise?:()=>void;taskError:string|null;dataReady:boolean;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -152,7 +153,7 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
  return <View style={styles.root} testID="starter-plan-screen">
   <BlueHourHeader title="First plan" back={{label:'Home',onPress:onHome,disabled:saving}}/>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   <View style={styles.hero}><View style={styles.portrait}><Image source={portrait} accessible={false} style={styles.art} resizeMode="contain"/></View>
+   <View style={styles.hero}><View style={styles.portrait}><XPortrait size={48} testID="starter-x-portrait"/></View>
     <View style={styles.heroCopy}><Text style={styles.eyebrow}>A SMALL START</Text><Text style={styles.heroText}>One thing at a time. Leave some room to breathe.</Text></View></View>
    {!dataReady?<Text style={styles.note}>Opening your current profile date…</Text>:!plan.ready?<><Text style={styles.note}>{plan.error||'Opening the saved plan…'}</Text>{!!plan.error&&<Action label="Retry opening plan" onPress={plan.reload}/>}</>
    :!state||state.stage==='skipped'?<View style={styles.card}><Text style={styles.copy}>Choose a task, routine or goal. Nothing is added until you review and confirm.</Text><Action label="Start optional plan" primary onPress={restart}/></View>
@@ -174,7 +175,7 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
      {!!todayRows.length&&<Text style={styles.copy}>Today’s estimate: {knownMinutes} min{unknown?' + '+unknown+' without estimates':''}. Effort starts at 2/5 and can be edited in Agenda.</Text>}
      <Text style={styles.copy}>Nothing here schedules an alarm, awards XP or Coins, or fills your rest time. Set times later in Agenda.</Text>
     </View>
-    {state.stage==='done'?<><Action label="Open Agenda" primary onPress={onAgenda}/><Action label="Open Cards" onPress={onCards}/><Action label="Back to Home" onPress={onHome}/></>
+    {state.stage==='done'?<><Action label="Open Agenda" primary onPress={onAgenda}/><Action label="Open Cards" onPress={onCards}/>{onFirstPromise&&<View style={styles.card}><Text style={styles.heading}>A word to X?</Text><Text style={styles.copy}>Optional. Pick a promise you want to keep and review the exact check. You don’t need to make one.</Text><Action label="Make a first promise" onPress={onFirstPromise}/></View>}<Action label="Back to Home" onPress={onHome}/></>
     :<>
      {state.stage==='pending'&&<Text style={styles.note}>The exact request is saved. Retry it without duplicating tasks or the goal; confirmed sections are shown above.</Text>}
      {!!(error||plan.error||taskError)&&<Text accessibilityRole="alert" style={styles.error}>{error||plan.error||taskError}</Text>}
@@ -190,8 +191,8 @@ const styles=StyleSheet.create({
  root:{flex:1,minHeight:0,backgroundColor:blue.night},content:{padding:14,gap:12,paddingBottom:28},
  invite:{backgroundColor:blue.violet,padding:9,borderBottomWidth:1,borderColor:blue.tileBorder,gap:5},
  inviteText:{color:blue.cream,fontWeight:'700',fontSize:13},row:{flexDirection:'row',flexWrap:'wrap',gap:6},
- hero:{flexDirection:'row',alignItems:'center',gap:10,padding:8},portrait:{width:52,height:52,backgroundColor:blue.tile,borderColor:blue.gold,borderWidth:1,borderRadius:8,overflow:'hidden'},
- art:{width:52,height:65},heroCopy:{flex:1,gap:4},eyebrow:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},heroText:{color:blue.cream,fontSize:17,fontWeight:'700',lineHeight:23},
+ hero:{flexDirection:'row',alignItems:'center',gap:10,padding:8},portrait:{width:52,height:52,backgroundColor:blue.tile,borderColor:blue.gold,borderWidth:1,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'},
+ heroCopy:{flex:1,gap:4},eyebrow:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},heroText:{color:blue.cream,fontSize:17,fontWeight:'700',lineHeight:23},
  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:12,gap:8},heading:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},
  label:{fontSize:13,fontWeight:'700',color:blue.ink},field:{gap:4},input:{backgroundColor:'#fff9ec',borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,minHeight:44,paddingHorizontal:9,color:blue.ink},
  day:{minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center',paddingHorizontal:5},action:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:10,paddingVertical:6},

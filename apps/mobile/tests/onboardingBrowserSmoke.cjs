@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const { chromium } = require('playwright');
 
 async function firstRun(browser, width, height, prayers) {
-  const context = await browser.newContext({viewport:{width,height}, isMobile:true, hasTouch:true});
+  const context = await browser.newContext({viewport:{width,height}, isMobile:true, hasTouch:true,reducedMotion:width===430?'reduce':'no-preference'});
   const page = await context.newPage();
   const url = new URL(process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/');
   url.searchParams.set('fixture','onboarding');
@@ -16,12 +16,14 @@ async function firstRun(browser, width, height, prayers) {
   });
   try {
     await page.goto(url.href);
+    const guide=page.getByTestId('onboarding-x-guide');await guide.waitFor();await page.getByTestId('onboarding-x-portrait').waitFor();
+    assert.equal(await guide.getByRole('progressbar',{name:'Setup progress'}).getAttribute('aria-valuenow'),'1');
     const name = page.getByRole('textbox',{name:'What X should call you'});
     assert.equal(await name.inputValue(),'Sample player');
     await name.fill('  River  ');
     const next = page.getByRole('button',{name:'Next',exact:true});
     await next.click();
-    await page.getByRole('radio',{name:'Prefer not to say'}).waitFor();
+    await page.getByRole('radio',{name:'Prefer not to say'}).waitFor();assert.equal(await guide.getByRole('progressbar',{name:'Setup progress'}).getAttribute('aria-valuenow'),'2');
     await page.getByRole('button',{name:'Back',exact:true}).click();
     assert.equal(await name.inputValue(),'  River  ');
     await next.click();
