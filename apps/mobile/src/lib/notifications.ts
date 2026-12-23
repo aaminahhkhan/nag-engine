@@ -312,7 +312,14 @@ export function medicationNotificationResponseData(data:unknown):
   if(!notification.request||typeof notification.request!=='object')return null;
   const request=notification.request as Record<string,unknown>;
   if(!request.content||typeof request.content!=='object')return null;
-  const target=medicationNotificationTarget((request.content as Record<string,unknown>).data);
+  const content=request.content as Record<string,unknown>;
+  let routeData=content.data;
+  // Expo's foreground mapper exposes `data`; Android background tasks receive
+  // the same local notification payload as the native `dataString` bundle field.
+  if((!routeData||typeof routeData!=='object')&&typeof content.dataString==='string'){
+    try{routeData=JSON.parse(content.dataString);}catch{return null;}
+  }
+  const target=medicationNotificationTarget(routeData);
   if(!target||typeof request.identifier!=='string')return null;
   const date=typeof notification.date==='number'||typeof notification.date==='string'?notification.date:'unknown';
   return {target,key:`${request.identifier}:${date}:${response.actionIdentifier}`};

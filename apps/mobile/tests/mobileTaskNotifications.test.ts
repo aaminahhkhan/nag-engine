@@ -200,6 +200,12 @@ describe('native medication reminder adapter with a mocked OS',()=>{
       reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'},
       key:'lq-med:iron:2026-12-08:2100:1765213200000:expo.modules.notifications.actions.DEFAULT'});
     expect(medicationNotificationResponseData({...response,actionIdentifier:undefined})).toBeNull();
+    const background={...response,notification:{...response.notification,request:{
+      ...response.notification.request,content:{dataString:JSON.stringify(response.notification.request.content.data)}}}};
+    expect(medicationNotificationResponseData(background)?.target).toEqual({
+      reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'});
+    expect(medicationNotificationResponseData({...background,notification:{...background.notification,
+      request:{...background.notification.request,content:{dataString:'not-json'}}}})).toBeNull();
   });
 
   it('clears medication schedules and snoozes without touching task or study alerts',async()=>{
