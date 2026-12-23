@@ -4,19 +4,19 @@ import type {SelectedUsageWindow} from '@foundation/core';
 
 export type UsageStatus={supported:boolean;configured:boolean;permissionGranted:boolean;liveConfigured?:boolean};
 export type UsageLiveStatus={state:"off"|"starting"|"active";reason?:string|null};
-export type UsageConsent={packageId:string;enabledAtMs:number};
-type ConsentResult={ok:boolean;reason?:string;enabledAtMs?:number};
+export type UsageConsent={packageId:string;enabledAtMs:number;sessionId:string};
+type ConsentResult={ok:boolean;reason?:string;enabledAtMs?:number;sessionId?:string};
 export type SelectedUsageNative={
   bindOwner(owner:string|null):boolean;
   status():UsageStatus;
   getConsent(owner:string):Promise<UsageConsent|null>;
   openUsageAccessSettings(owner:string):Promise<boolean>;
   startConsent(owner:string,packageId:string):Promise<ConsentResult>;
-  revokeConsent(owner:string,enabledAtMs:number):Promise<boolean>;
-  readSelectedWindow(owner:string,packageId:string):Promise<SelectedUsageWindow|null>;
-  liveStatus?(owner:string,enabledAtMs:number):UsageLiveStatus;
-  startLive?(owner:string,enabledAtMs:number):Promise<{ok:boolean;reason?:string}>;
-  stopLive?(owner:string,enabledAtMs:number):Promise<boolean>;
+  revokeConsent(owner:string,sessionId:string):Promise<boolean>;
+  readSelectedWindow(owner:string,packageId:string,sessionId:string):Promise<SelectedUsageWindow|null>;
+  liveStatus?(owner:string,sessionId:string):UsageLiveStatus;
+  startLive?(owner:string,sessionId:string):Promise<{ok:boolean;reason?:string}>;
+  stopLive?(owner:string,sessionId:string):Promise<boolean>;
 };
 export const selectedUsageNative=Platform.OS==='android'
   ?requireOptionalNativeModule<SelectedUsageNative>('LifeQuestSelectedUsage'):null;

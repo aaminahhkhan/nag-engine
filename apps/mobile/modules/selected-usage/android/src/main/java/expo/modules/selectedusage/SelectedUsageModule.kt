@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import java.util.UUID
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Queues
@@ -120,8 +121,17 @@ class SelectedUsageModule : Module() {
         }
         val name=p.getString("package",null)?:return@synchronized null
         val epoch=p.getLong("epoch",-1L)
-        if(epoch<0L||!validSelection(ctx,owner,name))return@synchronized null
-        mapOf("packageId" to name,"enabledAtMs" to epoch)
+        val sessionId=p.getString("sessionId",null)
+        val elapsed=p.getLong("elapsed",-1L)
+        val now=System.currentTimeMillis()
+        val nowElapsed=SystemClock.elapsedRealtime()
+        if(sessionId==null||epoch<0L||elapsed<0L||now<epoch||nowElapsed<elapsed||
+          now-epoch>=maxWindow||kotlin.math.abs((now-epoch)-(nowElapsed-elapsed))>1000L||!validSelection(ctx,owner,name)){
+          SelectedUsageLiveNotifications.end(ctx,"Private session expired or changed.",true)
+          if(!p.edit().clear().commit())activeOwner=null
+          return@synchronized null
+        }
+        mapOf("packageId" to name,"enabledAtMs" to epoch,"sessionId" to sessionId)
       }
     }
     AsyncFunction("openUsageAccessSettings") { owner: String ->
@@ -149,29 +159,33 @@ class SelectedUsageModule : Module() {
         val p=prefs(ctx)
         if(p.getString("owner",null)==owner&&p.contains("epoch"))
           return@synchronized mapOf("ok" to false,"reason" to "already-active")
-        val saved=p.edit().clear().putString("owner",owner).putString("package",name)
+        // The JS bridge never authorizes operations with a floating-point epoch.
+        // Each explicit opt-in has an opaque, native-generated identity.
+        val sessionId=UUID.randomUUID().toString()
+        val saved=p.edit().clear().putString("owner",owner).putString("package",name).putString("sessionId",sessionId)
           .putLong("epoch",now).putLong("elapsed",SystemClock.elapsedRealtime()).commit()
-        mapOf("ok" to saved,"enabledAtMs" to if(saved) now else null)
+        mapOf("ok" to saved,"enabledAtMs" to if(saved) now else null,"sessionId" to if(saved) sessionId else null)
       }
     }.runOnQueue(Queues.MAIN)
-    AsyncFunction("revokeConsent") { owner: String, epoch: Double ->
+    AsyncFunction("revokeConsent") { owner: String, sessionId: String ->
       synchronized(lock) {
         val ctx=context()?:return@synchronized false
         val p=prefs(ctx)
         if(activeOwner!=owner)return@synchronized false
         if(p.getString("owner",null)!=owner)return@synchronized p.getString("owner",null)==null
-        if(!epoch.isFinite()||epoch.toLong()!=p.getLong("epoch",-1L))return@synchronized false
+        if(p.getString("sessionId",null)!=sessionId)return@synchronized false
         SelectedUsageLiveNotifications.end(ctx,"Selection removed.",true)
         p.edit().clear().commit()
       }
     }
-    Function("liveStatus") { owner:String, epoch:Double ->
+    Function("liveStatus") { owner:String, sessionId:String ->
       synchronized(lock){
-        if(activeOwner!=owner||!epoch.isFinite())mapOf("state" to "off")
-        else SelectedUsageLiveRuntime.status(owner,epoch.toLong())
+        val p=context()?.let(::prefs)
+        if(activeOwner!=owner||p==null||p.getString("owner",null)!=owner||p.getString("sessionId",null)!=sessionId)mapOf("state" to "off")
+        else SelectedUsageLiveRuntime.status(owner,p.getLong("epoch",-1L))
       }
     }
-    AsyncFunction("startLive") { owner:String, epoch:Double ->
+    AsyncFunction("startLive") { owner:String, sessionId:String ->
       synchronized(lock) {
         fun reject(reason:String):Map<String,Any>{
           // Diagnostics deliberately contain no package ID, user ID, activity or time.
@@ -180,7 +194,7 @@ class SelectedUsageModule : Module() {
         }
         val ctx=context()?:return@synchronized reject("unsupported")
         val activity=appContext.currentActivity
-        if(activeOwner!=owner||!epoch.isFinite()||!SelectedUsageLiveNotifications.configured(ctx))
+        if(activeOwner!=owner||!SelectedUsageLiveNotifications.configured(ctx))
           return@synchronized reject("unsupported")
         if(!permitted(ctx)||modeWatcher==null)return@synchronized reject("permission")
         val power=ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -188,18 +202,27 @@ class SelectedUsageModule : Module() {
         if(activity==null||!activity.hasWindowFocus()||activity.isInMultiWindowMode||activity.isInPictureInPictureMode||
           power?.isInteractive!=true||keyguard?.isKeyguardLocked!=false)
           return@synchronized reject("boundary")
-        val p=prefs(ctx);val name=p.getString("package",null)?:return@synchronized reject("session")
-        val exactEpoch=epoch.toLong()
+        val p=prefs(ctx)
+        fun invalidSession(category:String):Map<String,Any>{
+          Log.w("LifeQuestUsage","Live session invalid: "+category)
+          return reject("session")
+        }
+        val name=p.getString("package",null)?:return@synchronized invalidSession("missing-selection")
+        if(p.getString("owner",null)!=owner)return@synchronized invalidSession("owner-mismatch")
+        if(p.getString("sessionId",null)!=sessionId)return@synchronized invalidSession("session-mismatch")
+        val exactEpoch=p.getLong("epoch",-1L)
+        val elapsed=p.getLong("elapsed",-1L)
         val start=System.currentTimeMillis()
-        if(p.getString("owner",null)!=owner||p.getLong("epoch",-1L)!=exactEpoch||
-          start<exactEpoch||start-exactEpoch>=maxWindow)
-          return@synchronized reject("session")
+        val nowElapsed=SystemClock.elapsedRealtime()
+        if(exactEpoch<0L||elapsed<0L||start<exactEpoch||nowElapsed<elapsed||start-exactEpoch>=maxWindow||
+          kotlin.math.abs((start-exactEpoch)-(nowElapsed-elapsed))>1000L)
+          return@synchronized invalidSession("clock-boundary")
         SelectedUsageLiveNotifications.createChannels(ctx)
         if(!SelectedUsageLiveNotifications.allowed(ctx))return@synchronized reject("notifications")
         val valid={synchronized(lock){activeOwner==owner&&permitted(ctx)&&prefs(ctx).getString("owner",null)==owner&&
-          prefs(ctx).getString("package",null)==name&&prefs(ctx).getLong("epoch",-1L)==exactEpoch}}
+          prefs(ctx).getString("package",null)==name&&prefs(ctx).getString("sessionId",null)==sessionId&&prefs(ctx).getLong("epoch",-1L)==exactEpoch}}
         val grant=SelectedUsageLiveRuntime.Grant(owner,name,exactEpoch,start,
-          read={synchronized(lock){readWindow(owner,name)}},valid=valid)
+          read={synchronized(lock){readWindow(owner,name,sessionId)}},valid=valid)
         if(!SelectedUsageLiveRuntime.begin(grant))return@synchronized reject("already-active")
         try{
           activity.startForegroundService(Intent(activity,SelectedUsageLiveService::class.java))
@@ -212,25 +235,25 @@ class SelectedUsageModule : Module() {
         }
       }
     }.runOnQueue(Queues.MAIN)
-    AsyncFunction("stopLive") { owner:String, epoch:Double ->
+    AsyncFunction("stopLive") { owner:String, sessionId:String ->
       synchronized(lock){
         val ctx=context()?:return@synchronized false
-        if(activeOwner!=owner||!epoch.isFinite()||prefs(ctx).getLong("epoch",-1L)!=epoch.toLong())return@synchronized false
+        if(activeOwner!=owner||prefs(ctx).getString("owner",null)!=owner||prefs(ctx).getString("sessionId",null)!=sessionId)return@synchronized false
         SelectedUsageLiveNotifications.end(ctx,"Stopped by you.")
         true
       }
     }
-    AsyncFunction("readSelectedWindow") { owner: String, name: String ->
-      synchronized(lock) { readWindow(owner,name) }
+    AsyncFunction("readSelectedWindow") { owner: String, name: String, sessionId: String ->
+      synchronized(lock) { readWindow(owner,name,sessionId) }
     }
   }
 
   private data class Mark(val at:Long,val kind:String)
-  private fun readWindow(owner:String,name:String):Map<String,Any?>? {
+  private fun readWindow(owner:String,name:String,sessionId:String):Map<String,Any?>? {
     val ctx=context()?:return null
     if(!supported()||!validSelection(ctx,owner,name)||activeOwner!=owner)return null
     val saved=prefs(ctx)
-    if(saved.getString("owner",null)!=owner||saved.getString("package",null)!=name)return null
+    if(saved.getString("owner",null)!=owner||saved.getString("package",null)!=name||saved.getString("sessionId",null)!=sessionId)return null
     val from=saved.getLong("epoch",-1L)
     val elapsed=saved.getLong("elapsed",-1L)
     val now=System.currentTimeMillis()

@@ -44,7 +44,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
 
   // A newly confirmed/removed session replaces the form. Do not strand
   // its heading and primary action above the scrolled viewport.
-  useEffect(()=>{scroll.current?.scrollTo({y:0,animated:false});},[consent?.enabledAtMs]);
+  useEffect(()=>{scroll.current?.scrollTo({y:0,animated:false});},[consent?.sessionId]);
 
   const run=useCallback(async(action:(isCurrent:()=>boolean)=>Promise<void>)=>{
     if(pending.current||!bridge)return;
@@ -72,7 +72,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!next.permissionGranted)await bridge.getConsent(owner);
     if(!current())return;
     setStatus(next);setConsent(saved);setReview(null);
-    setLive(saved&&next.liveConfigured&&bridge.liveStatus?bridge.liveStatus(owner,saved.enabledAtMs):{state:'off'});
+    setLive(saved&&next.liveConfigured&&bridge.liveStatus?bridge.liveStatus(owner,saved.sessionId):{state:'off'});
     if(!next.permissionGranted)setNotice('Usage access is off. No app activity is being checked.');
     else setNotice('');
   }),[bridge,owner,run]);
@@ -92,13 +92,13 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!bridge||!isValid||!status?.permissionGranted||consent)return;
     const result=await bridge.startConsent(owner,packageId);
     if(!current())return;
-    if(!result.ok||!Number.isSafeInteger(result.enabledAtMs)){
+    if(!result.ok||!Number.isSafeInteger(result.enabledAtMs)||!result.sessionId){
       setNotice(result.reason==='boundary'?'Return to full-screen LifeQuest on an unlocked phone, then try again.':'Could not start a verified session. Nothing was recorded.');
       return;
     }
     const saved=await bridge.getConsent(owner);
     if(!current())return;
-    if(saved?.packageId!==packageId||saved.enabledAtMs!==result.enabledAtMs){setNotice('Could not verify the saved selection. Check access and try again.');return;}
+    if(saved?.packageId!==packageId||saved.enabledAtMs!==result.enabledAtMs||saved.sessionId!==result.sessionId){setNotice('Could not verify the saved selection. Check access and try again.');return;}
     setConsent(saved);setReview(null);setNotice('Private session started. Return here to check after using the selected app.');
   });
   const check=()=>void run(async current=>{
@@ -107,15 +107,15 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     const next=bridge.status();const saved=await bridge.getConsent(owner);
     if(!current())return;
     setStatus(next);
-    if(!next.permissionGranted||!saved||saved.enabledAtMs!==consent.enabledAtMs||saved.packageId!==consent.packageId){
+    if(!next.permissionGranted||!saved||saved.enabledAtMs!==consent.enabledAtMs||saved.sessionId!==consent.sessionId||saved.packageId!==consent.packageId){
       setConsent(saved);setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
     }
-    const window=await bridge.readSelectedWindow(owner,consent.packageId);
+    const window=await bridge.readSelectedWindow(owner,consent.packageId,consent.sessionId);
     if(!current())return;
     const latestStatus=bridge.status();const latest=await bridge.getConsent(owner);
     if(!current())return;
     setStatus(latestStatus);setConsent(latest);
-    if(!latestStatus.permissionGranted||latest?.enabledAtMs!==consent.enabledAtMs||latest?.packageId!==consent.packageId){
+    if(!latestStatus.permissionGranted||latest?.enabledAtMs!==consent.enabledAtMs||latest?.sessionId!==consent.sessionId||latest?.packageId!==consent.packageId){
       setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
     }
     setReview(window?reviewSelectedAppUsage(consent,window,Date.now()):{kind:'unavailable',reason:'incomplete'});
@@ -123,20 +123,36 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   });
   const refreshLive=()=>void run(async current=>{
     if(!bridge||!consent||!bridge.liveStatus)return;
-    const status=bridge.liveStatus(owner,consent.enabledAtMs);
+    const status=bridge.liveStatus(owner,consent.sessionId);
     if(current())setLive(status);
   });
   const startLive=()=>void run(async current=>{
     if(!bridge?.startLive||!bridge.liveStatus||!consent||!status?.liveConfigured)return;
     // An explicit user action is the only path to notification permission.
-    if(!await requestNoticeAccess()){
-      if(current())setNotice('Notifications are off. Enable them before starting live warnings.');
+    const allowed=await requestNoticeAccess();
+    if(!current())return;
+    // Android permission dialogs can invalidate the selected-app consent.
+    // Re-read it, never silently start a replacement session.
+    const next=bridge.status();const saved=await bridge.getConsent(owner);
+    if(!current())return;
+    setStatus(next);
+    if(!next.permissionGranted||!saved||saved.sessionId!==consent.sessionId||saved.packageId!==consent.packageId||saved.enabledAtMs!==consent.enabledAtMs){
+      setConsent(saved);setReview(null);setLive({state:'off'});
+      refreshOnIdle.current=false;
+      setNotice('Private session changed while enabling notifications. Start a new session explicitly.');return;
+    }
+    if(!allowed){
+      setNotice('Notifications are off. Enable them before starting live warnings.');
       return;
     }
-    if(!current())return;
-    const result=await bridge.startLive(owner,consent.enabledAtMs);
+    const result=await bridge.startLive(owner,consent.sessionId);
     if(!current())return;
     if(!result.ok){
+      if(result.reason==='session'||result.reason==='permission'){
+        const latestStatus=bridge.status();const latest=await bridge.getConsent(owner);
+        if(!current())return;
+        setStatus(latestStatus);setConsent(latest);setReview(null);
+      }
       setNotice(result.reason==='notifications'?'Enable both LifeQuest app-use notification channels in Android Settings.':
         result.reason==='boundary'?'Return to full-screen LifeQuest and try again.':
         result.reason==='permission'?'Usage Access changed. Check permission again before starting.':
@@ -144,12 +160,12 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
         result.reason==='unsupported'?'Live warnings are not available for this Android session.':
         result.reason==='already-active'?'Android is still starting or stopping the previous service. Check the live status and retry.':
         'Android could not start live warnings. No background check is running.');
-      setLive(bridge.liveStatus(owner,consent.enabledAtMs));return;
+      setLive(bridge.liveStatus(owner,consent.sessionId));return;
     }
     // Wait only on service status, never automatically read activity. A
     // starting notification is not a confirmed live service.
     for(let i=0;i<8&&current();i++){
-      const state=bridge.liveStatus(owner,consent.enabledAtMs);setLive(state);
+      const state=bridge.liveStatus(owner,consent.sessionId);setLive(state);
       if(state.state!=='starting'){
         setNotice(state.state==='active'?'Live warnings active. Stop them anytime from this screen or the notification.':state.reason??'Live warnings stopped.');
         return;
@@ -160,15 +176,15 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   });
   const stopLive=()=>void run(async current=>{
     if(!bridge?.stopLive||!bridge.liveStatus||!consent)return;
-    const ok=await bridge.stopLive(owner,consent.enabledAtMs);
+    const ok=await bridge.stopLive(owner,consent.sessionId);
     if(!current())return;
-    setLive(bridge.liveStatus(owner,consent.enabledAtMs));
+    setLive(bridge.liveStatus(owner,consent.sessionId));
     setNotice(ok?'Live warnings stopped. Your private manual review remains available.':'Could not confirm live warnings stopped. Use Stop in the persistent notification or revoke Usage Access.');
   });
   const stop=()=>void run(async current=>{
     if(!bridge)return;
     if(!consent)return;
-    const ok=await bridge.revokeConsent(owner,consent.enabledAtMs);
+    const ok=await bridge.revokeConsent(owner,consent.sessionId);
     if(!current())return;
     setReview(null);
     if(!ok){setNotice('Could not confirm the selection was removed. Turn off Android Usage Access or try again.');return;}

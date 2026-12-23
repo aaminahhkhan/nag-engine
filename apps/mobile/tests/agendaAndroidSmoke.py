@@ -468,6 +468,7 @@ def selected_usage_smoke():
     # Actual Android Usage Access, actual Settings lifecycle events. Only the
     # isolated emulator and fictional QA owner are used; no historical replay.
     adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell","pm","grant",PACKAGE,"android.permission.POST_NOTIFICATIONS")
     adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "ignore")
     adb("shell", "wm", "dismiss-keyguard")
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
@@ -520,7 +521,6 @@ def selected_usage_smoke():
 
     # Separate explicit live-service consent, real OS ongoing notification,
     # no premature break warning, and actual tray Stop action.
-    adb("shell","pm","grant",PACKAGE,"android.permission.POST_NOTIFICATIONS")
     scroll_tap("Start live break reminders")
     wait_usage_service(True)
     scroll_find("Live status: active",exact=False)
