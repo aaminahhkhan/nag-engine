@@ -109,7 +109,7 @@ function SignedInShell({
   const savedProjects = useProjectCards(session.user.id, data.timezone);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
-  const memory = usePlannerMemory(session.user.id);
+  const memory = usePlannerMemory(session.user.id,data.todayDate);
   const medications = useMedicationLog(session.user.id, data.timezone);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
@@ -241,7 +241,7 @@ function SignedInShell({
           }} />
       </View>
       {route === 'chat' ? null : route === 'memory' ? (
-        <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft}
+        <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'medications' ? (
         <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget}

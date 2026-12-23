@@ -2,15 +2,11 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
 import * as Crypto from 'expo-crypto';
-import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { saveMemoryEntry, validateMemoryEntry, type MemoryDraft, type MemoryEntry } from '@foundation/core';
 import { theme } from '../theme/theme';
-import MemorySyncPreview from './MemorySyncPreview';
+import MemoryCloudSync from './MemoryCloudSync';
 import type { usePlannerMemory } from '../lib/usePlannerMemory';
-
-const showSyncPreview = Platform.OS === 'web'
-  && process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid'
-  && process.env.EXPO_PUBLIC_LIFEQUEST_MEMORY_SYNC_PREVIEW === '1';
 
 const scopes = { study:'Study', routine:'Routine', rest:'Rest' } as const;
 function blankMemory(draft?:MemoryDraft): MemoryEntry {
@@ -19,8 +15,8 @@ function blankMemory(draft?:MemoryDraft): MemoryEntry {
 
 const kinds = { preference:'Preference', commitment:'Commitment', temporary:'Temporary' } as const;
 
-export default function MemoryScreen({ memory, today, onHome, draft }: {
-  memory: ReturnType<typeof usePlannerMemory>; today: string; onHome: () => void; draft?:MemoryDraft;
+export default function MemoryScreen({ memory, today, onHome, draft,ownerId }: {
+  memory: ReturnType<typeof usePlannerMemory>; today: string; onHome: () => void; draft?:MemoryDraft;ownerId:string;
 }) {
   const [edit,setEdit]=useState<MemoryEntry|null>(()=>draft?blankMemory(draft):null);
   const [forget,setForget]=useState<string|null>(null);
@@ -56,10 +52,11 @@ export default function MemoryScreen({ memory, today, onHome, draft }: {
   return <View style={styles.root}>
     <BlueHourHeader title="X’s memory" back={{label:'Home',onPress:onHome}} />
     <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-      <Text style={styles.copy}>Only what you save here. Stored on this device for this account, not sent to AI. Notes are private to this screen unless you allow X to use them in chat.</Text>
+      <Text style={styles.copy}>Only what you save here. Stored on this device for this account unless you explicitly share cloud copies, not sent to AI. Notes are private to this screen unless you allow X to use them in chat.</Text>
       {!!memory.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{memory.error}</Text>}
+      {!!memory.syncNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{memory.syncNotice}</Text>}
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
-      {showSyncPreview && !edit && <MemorySyncPreview today={today}/>}
+      {!edit&&<MemoryCloudSync key={ownerId} owner={ownerId} today={today} memory={memory}/>}
       {action('Add memory',()=>{setEdit(blankMemory());setRestMinutes('');setForget(null);setValidation('');setNotice('');},!memory.ready||memory.busy)}
       {edit&&<View style={styles.card}>
         {draft&&<Text style={styles.copy}>Review this note before saving. This won’t create a task or reminder.</Text>}
@@ -90,6 +87,7 @@ export default function MemoryScreen({ memory, today, onHome, draft }: {
       {memory.entries.map(entry=><View style={styles.card} key={entry.id}>
         <Text style={styles.label}>{scopes[entry.scope]} · {kinds[entry.kind]}</Text>
         <Text style={styles.copy}>{entry.text}</Text>
+        {memory.managedIds.includes(entry.id)&&<Text style={styles.copy}>Imported cloud copy · removed if revoked; editing makes it device-only.</Text>}
         <Text style={styles.copy}>{entry.useInChat?'Can be used in chat':'Not used in chat'}
           {entry.expiresOn?entry.expiresOn<today?' · Expired':` · Until ${entry.expiresOn}`:''}</Text>
         {!!entry.plannerRestMinutes&&<Text style={styles.copy}>{entry.plannerRestMinutes} min rest setting</Text>}
