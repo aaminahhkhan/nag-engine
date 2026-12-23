@@ -613,7 +613,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             const memory=await jar.keep(ownsJar,starOrigin);
             if(starOrigin.kind==='replay'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
           }} />
-        : activeMoment === 'nap' ? <RoomNapMoment outfit={outfit} reduceMotion={reduceMotion} onEnd={finishNap} />
+        : activeMoment === 'nap' ? <RoomNapMoment outfit={outfit} foreground={foreground} reduceMotion={reduceMotion} onEnd={finishNap} />
         : <RoomMicMoment outfit={outfit} reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : cornerOwnsX ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
         <OutfittedX source={xSulk} outfit={outfit} pose="seated" style={styles.xSprite} />

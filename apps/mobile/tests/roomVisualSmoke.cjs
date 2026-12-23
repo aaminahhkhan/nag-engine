@@ -382,15 +382,34 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Desk',exact:true}).click();
     assert.equal(await page.getByRole('button',{name:'Replay mat nap'}).count(),0);
     await page.getByRole('button',{name:'More moments'}).click();
+    const simulateVisibility = state => page.evaluate(value => {
+      if (value) Object.defineProperty(document,'visibilityState',{configurable:true,value});
+      else delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+    if(width===430) await page.emulateMedia({reducedMotion:'reduce'});
     await page.getByRole('button',{name:'Replay mat nap'}).click();
     if(width===430){
       await page.getByRole('button',{name:/Wake X gently/}).click();
+      const stirring = page.getByRole('button',{name:'X is sitting up on the rug'});
+      await stirring.waitFor();
+      await simulateVisibility('hidden');
+      await page.waitForTimeout(1350);
+      assert.equal(await stirring.isVisible(),true,prefix+' reduced-motion nap holds the stirring pose while backgrounded');
+      await simulateVisibility(null);
       await page.getByText('Oh. I was only going to close my eyes for a second.',{exact:true})
         .waitFor({state:'visible'});
     } else {
       await page.getByRole('button',{name:'Let him sleep'}).click();
       await page.getByText('Letting him sleep',{exact:true}).waitFor({state:'visible'});
       await page.screenshot({path:path.join(output,prefix+'-quiet-nap.png')});
+      if(width===390){
+        await simulateVisibility('hidden');
+        await page.waitForTimeout(4050);
+        await page.getByRole('button',{name:'X is asleep on his back',exact:true}).waitFor({timeout:500});
+        assert.equal(await page.getByText('Letting him sleep',{exact:true}).isVisible(),true);
+        await simulateVisibility(null);
+      }
       await page.getByText('You were here the whole time? …Did I snore?',{exact:true})
         .waitFor({state:'visible'});
     }
@@ -403,6 +422,7 @@ async function checkRoom(browser,width,height){
     assert.ok(awake && normal && ['x','width','height'].every(key=>Math.abs(awake[key]-normal[key])<1.5) && Math.abs(awake.y-normal.y)<=6,
       prefix+' the same standing pose must stay anchored after the nap');
     await page.screenshot({path:path.join(output,prefix+'-awake-on-rug.png')});
+    if(width===430) await page.emulateMedia({reducedMotion:'no-preference'});
 
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Play with X',exact:true}).click();
