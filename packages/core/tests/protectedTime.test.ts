@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {protectedTimeBlocks,protectedOccurrence,decodeProtectedTimes,validProtectedTime,unresolvedProtectedTimes,type ProtectedTime,agendaTimeline,chooseFreeTimeTask,previewAgendaDay,archiveDeviceKeys,accountKeysForDeletion} from '../src';
+import {protectedTimeBlocks,protectedOccurrence,applyReviewedProtectedTime,decodeProtectedTimes,validProtectedTime,unresolvedProtectedTimes,type ProtectedTime,agendaTimeline,chooseFreeTimeTask,previewAgendaDay,archiveDeviceKeys,accountKeysForDeletion} from '../src';
 const zone='Asia/Karachi',now=new Date('2026-12-23T11:00Z'),today='2026-12-23';
 const rest:ProtectedTime={id:'rest-1',kind:'rest',title:'Rest after class',day:today,time:'16:05',minutes:55};
 describe('protected personal time',()=>{
@@ -49,4 +49,14 @@ describe('protected personal time',()=>{
   expect(archiveDeviceKeys(owner,'device-plans',[key])).toEqual([key]);
   expect(accountKeysForDeletion(owner,[key])).toEqual([key]);
  });
+});
+
+it('applies only an exactly reviewed protected window and preserves concurrent edits',()=>{
+ const original=[rest],changed=[{...rest,title:'Changed in other window'}];
+ expect(applyReviewedProtectedTime(original,rest,{...rest,time:'17:00'})).toEqual([{...rest,time:'17:00'}]);
+ expect(applyReviewedProtectedTime(changed,rest,{...rest,time:'17:00'})).toBeNull();
+ expect(applyReviewedProtectedTime(changed,rest,null)).toBeNull();
+ expect(applyReviewedProtectedTime(original,rest,null)).toEqual([]);
+ expect(applyReviewedProtectedTime(original,null,rest)).toBeNull();
+ expect(applyReviewedProtectedTime(original,rest,{...rest,id:'different'})).toBeNull();
 });

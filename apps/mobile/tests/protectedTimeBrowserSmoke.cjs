@@ -58,11 +58,34 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await field('Window start').fill('18:00');await btn('Save window').tap();
    await page.getByText('18:00 – 18:55 · 55 min',{exact:true}).waitFor();
    await page.reload();await page.getByText('18:00 – 18:55 · 55 min',{exact:true}).waitFor();
+   // A second independent window changes the exact reviewed row. Keep its bytes;
+   // after explicit reload, an old editor cannot overwrite the fresh change.
+   if(w===390){
+    await btn('Edit Tea and rest').tap();await field('Window start').fill('19:00');
+    const peer=await ctx.newPage();await peer.goto(site+'favicon.ico');
+    await peer.evaluate(k=>{const v=JSON.parse(localStorage.getItem(k));v.entries[0].minutes=60;localStorage.setItem(k,JSON.stringify(v));},key(A));
+    await page.getByText('Protected time changed in another window. Reload before making changes.',{exact:true}).waitFor();
+    await btn('Retry').tap();await field('Window start').waitFor();await btn('Save window').tap();
+    await page.getByText('This saved window changed. Cancel, then reopen it before editing.',{exact:true}).waitFor();
+    let rows=JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries;assert.equal(rows[0].minutes,60);assert.equal(rows[0].time,'18:00');
+    await btn('Cancel').tap();await btn('Edit Tea and rest').tap();await field('Window minutes').fill('55');await btn('Save window').tap();await page.getByText('18:00 – 18:55 · 55 min',{exact:true}).waitFor();
+    await peer.close();
+   }
    await btn('Agenda').tap();await btn('Plan or rest').tap();await btn('Suggest work for 25 minutes').tap();
    await page.getByText('Review lecture · about 15 min',{exact:true}).waitFor();
    await btn('Manage protected time').tap();await btn('Remove Tea and rest').tap();
    await btn('Keep window').tap();assert.equal(await page.getByText('Tea and rest',{exact:true}).count(),1);
-   await btn('Remove Tea and rest').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
+   await btn('Remove Tea and rest').tap();
+   if(w===430){
+    // Even if no cross-window event arrives, compare-and-set must refuse
+    // a storage update between opening a review and confirming removal.
+    await page.evaluate(k=>{const v=JSON.parse(localStorage.getItem(k));v.entries[0].title='Changed tea';localStorage.setItem(k,JSON.stringify(v));},key(A));
+    await btn('Confirm remove window').tap();await page.getByText('Protected time changed. Reload before editing; no saved windows were overwritten.',{exact:true}).waitFor();
+    assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries[0].title,'Changed tea');
+    await btn('Retry').tap();await btn('Confirm remove window').tap();await page.getByText('That window changed. Nothing was removed. Open a new removal review.',{exact:true}).waitFor();
+    await btn('Remove Changed tea').tap();
+   }
+   await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
    await btn('Add window').tap();
    await screen.getByRole('radio',{name:'Meal break',exact:true}).tap();
    await screen.getByRole('radio',{name:'Weekdays',exact:true}).tap();
@@ -79,7 +102,7 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(B))).entries[0].title,'Other account private');
    assert.deepEqual(writes,[],'No task/reward mutation allowed for personal windows');
    assert.deepEqual(errors,[]);
-   console.log(w+'px protected time: actual create, invalid time, Agenda and X conflict, timeline edit, reload, explicit removal and no task/reward writes PASS');
+   console.log(w+'px protected time: actual create, invalid time, Agenda and X conflict, timeline edit, reload, explicit removal, cross-window stale edit protection and no task/reward writes PASS');
   }finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

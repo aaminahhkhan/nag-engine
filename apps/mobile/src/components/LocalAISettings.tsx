@@ -36,7 +36,7 @@ export default function LocalAISettings({state}:{state:ReturnType<typeof useLoca
   {!state.ready&&!state.saving&&!!state.error&&action('Reload local AI setting',state.reload)}
   {!open&&state.ready&&action(state.config?'Change local AI settings':'Set up local AI',()=>{setOrigin(state.config?.origin??'');setModel(state.config?.model??'');setNotice('');setOpen(true);},state.saving)}
   {open&&<>
-   <Text style={styles.copy}>Only connect to a server you control or trust. HTTP is not encrypted; a local server can also log or forward what you send. LifeQuest sends no message until you approve it in chat.</Text>
+   <Text style={styles.copy}>Only connect to a server you control or trust. HTTP is not encrypted; a local server can also log or forward what you send. LifeQuest sends no message until you approve it in chat. On a phone, localhost means the phone itself. Use your computer’s private network address if Ollama runs there; your browser or Android may require a trusted HTTPS endpoint.</Text>
    <Text style={styles.title}>Ollama server URL</Text>
    <TextInput accessibilityLabel="Local Ollama server URL" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={origin} onChangeText={v=>{setOrigin(v);change();}} maxLength={150} placeholder="http://192.168.1.20:11434" editable={!state.saving} style={styles.input}/>
    <Text style={styles.title}>Exact model name</Text>

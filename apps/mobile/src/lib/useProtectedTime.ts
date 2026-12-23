@@ -1,27 +1,43 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import AsyncStorage from './accountStorage';
+import {Platform} from 'react-native';
+import storage from './accountStorage';
 import {decodeProtectedTimes,validProtectedTime,type ProtectedTime} from '@foundation/core';
 export function useProtectedTime(owner:string){
  const key='@lifequest/protected-time/v1/'+owner;
- const [rows,setRows]=useState<ProtectedTime[]>([]),[ready,setReady]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState('');
- const current=useRef<ProtectedTime[]>([]),lock=useRef(false),live=useRef(true);
+ const [rows,setRows]=useState<ProtectedTime[]>([]),[opened,setOpened]=useState<string|null>(null),[saving,setSaving]=useState(false),[error,setError]=useState('');
+ const current=useRef<ProtectedTime[]>([]),rawBytes=useRef<string|null>(null),lock=useRef(false),generation=useRef(0),openedKey=useRef<string|null>(null);
  const [retry,setRetry]=useState(0);
- useEffect(()=>{live.current=true;let active=true;setReady(false);setError('');
-  void AsyncStorage.getItem(key).then(raw=>{
-   if(!active)return;const decoded=decodeProtectedTimes(raw);current.current=decoded;setRows(decoded);setReady(true);
-  }).catch(()=>{if(active)setError('Protected time could not load. Saved records have not been overwritten.');});
-  return()=>{active=false;live.current=false;};
+ useEffect(()=>{
+  const id=++generation.current;openedKey.current=null;setOpened(null);setRows([]);setError('');lock.current=false;setSaving(false);
+  void storage.getItem(key).then(raw=>{
+   if(id!==generation.current)return;const decoded=decodeProtectedTimes(raw);current.current=decoded;rawBytes.current=raw;openedKey.current=key;setRows(decoded);setOpened(key);
+  }).catch(()=>{if(id===generation.current)setError('Protected time could not load. Saved records have not been overwritten.');});
+  return()=>{++generation.current;openedKey.current=null;};
  },[key,retry]);
- const write=useCallback(async(change:(rows:ProtectedTime[])=>ProtectedTime[])=>{
-  if(!ready||lock.current)return false;
-  lock.current=true;setSaving(true);setError('');
+ useEffect(()=>{
+  if(Platform.OS!=='web'||typeof window==='undefined')return;
+  const otherWindow=(event:StorageEvent)=>{if(event.key===key||event.key===null){
+   ++generation.current;openedKey.current=null;setOpened(null);setRows([]);setError('Protected time changed in another window. Reload before making changes.');
+  }};
+  window.addEventListener('storage',otherWindow);return()=>window.removeEventListener('storage',otherWindow);
+ },[key]);
+ const ready=opened===key;
+ const write=useCallback(async(change:(rows:ProtectedTime[])=>ProtectedTime[],guard:()=>boolean=()=>true)=>{
+  if(!ready||openedKey.current!==key||lock.current||!guard())return false;
+  const id=generation.current;lock.current=true;setSaving(true);setError('');
+  const isCurrent=()=>id===generation.current&&openedKey.current===key&&guard();
   try{
    const next=change(current.current);
+   if(next===current.current)return true;
    if(next.length>500||!next.every(validProtectedTime)||new Set(next.map(row=>row.id)).size!==next.length)throw Error('Invalid protected time');
-   await AsyncStorage.setItem(key,JSON.stringify({version:1,entries:next}));
-   current.current=next;if(live.current)setRows(next);return true;
-  }catch{if(live.current)setError('Could not save protected time. Your previous entries remain.');return false;}
-  finally{lock.current=false;if(live.current)setSaving(false);}
+   const bytes=JSON.stringify({version:1,entries:next});
+   const commit=()=>storage.compareAndSetItem(key,rawBytes.current,bytes,isCurrent);
+   const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,commit):await commit();
+   if(!isCurrent())return false;
+   if(!saved){openedKey.current=null;setOpened(null);setError('Protected time changed. Reload before editing; no saved windows were overwritten.');return false;}
+   current.current=next;rawBytes.current=bytes;setRows(next);return true;
+  }catch{if(isCurrent())setError('Could not save protected time. Your previous entries remain.');return false;}
+  finally{if(id===generation.current){lock.current=false;setSaving(false);}}
  },[key,ready]);
- return {rows,ready,saving,error,write,retry:()=>setRetry(x=>x+1)};
+ return {rows:ready?rows:[],ready,saving,error,write,retry:()=>setRetry(x=>x+1)};
 }

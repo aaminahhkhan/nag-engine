@@ -6,7 +6,7 @@ This is a code increment against the 18 December main checkpoint, **not the comp
 
 - Agenda's Timeline uses the same task occurrences, linked study sessions, current prayer occurrences and dated project/exam cards. It groups dates and sorts by profile-local time. It never creates another task, reward, reminder or completion store. Tap to go to the relevant existing editor or screen; fixed future occurrences are not silently moved.
 - Upcoming one-off pending tasks have the same Blue Hour action button as Today; other future entries no longer offer an unsupported Move operation.
-- Chat defaults to its deterministic planner. If an unresolved message is submitted with a configured private Ollama endpoint, the user can explicitly ask local AI or stay rule-based. Only the current message is sent. The response is limited to an editable, reviewable single unscheduled task for today (or a request to clarify). No model tool calls, auto-saving, paid API, memory upload, or fabricated scheduled time. Unavailable/invalid responses return to the existing offline workflow.
+- Chat defaults to its deterministic planner. If an eligible unresolved same-day task message is submitted with a configured private Ollama endpoint, the user can explicitly ask local AI or stay rule-based. Only the current message is sent. The response is limited to an editable, reviewable single unscheduled task for today (or a request to clarify). No model tool calls, auto-saving, paid API, memory upload, or fabricated scheduled time. Unavailable/invalid responses return to the existing offline workflow.
 - Cancel and navigating away cancel the outstanding AI request; a stale result cannot write or open a draft. Model output is never executed.
 
 ## Local provider setup (optional; no live provider assumed)
@@ -16,7 +16,9 @@ Configure the existing Expo app's local build environment:
 
 ## Evidence
 
-Local timeline and AI tests: `npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs` (uses the app-compatible TypeScript resolver; five cases). Browser test scripts checked for JavaScript syntax. Existing UI smoke now exercises timeline at 320/360/390/430px, and signed-in browser QA checks consent, discard, and failure with synthetic AI responses. Existing CI is set to build Expo and run these plus previous browser/Android emulator checks. Those results must be inspected; no physical device, real Ollama response, or production connection tested in this workspace.
+The normal Profile & Settings screen now provides Optional local AI → Set up local AI. Enter the exact trusted local URL and installed model tag, optionally test the server’s model list, then explicitly enable it for this device/account. Test sends only a metadata GET; X still requests consent for each eligible current message, displaying the endpoint and model. Turn off local AI persists across reload and overrides build defaults. Local configuration is included in the explicitly selected device plans export and removed after confirmed account deletion. No Android-wide cleartext policy is relaxed; if HTTP is blocked, use a trusted HTTPS local endpoint or the deterministic offline planner. A test listing a model is not a live inference result.
+
+Local timeline and AI tests: `npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs` (uses the app-compatible TypeScript resolver; six cases). Browser test scripts checked for JavaScript syntax. Existing UI smoke now exercises timeline at 320/360/390/430px, and signed-in browser QA checks consent, discard, and failure with synthetic AI responses. Existing CI is set to build Expo and run these plus previous browser/Android emulator checks. Those results must be inspected; no physical device, real Ollama response, or production connection tested in this workspace.
 
 ## Dec 23 — close inconsistent free-time and date-boundary paths
 

@@ -71,3 +71,15 @@ export function protectedTimelineOccurrences(entries:readonly ProtectedTime[],to
   return [occurrence];
  }));
 }
+
+/** Exact reviewed edits/removals. A new snapshot must never silently replace a
+ * window modified since its editor or removal review opened. */
+export function applyReviewedProtectedTime(rows:ProtectedTime[],reviewed:ProtectedTime|null,replacement:ProtectedTime|null):ProtectedTime[]|null{
+ if(replacement&&!validProtectedTime(replacement))return null;
+ if(reviewed===null){
+  if(!replacement||rows.some(row=>row.id===replacement.id)||rows.length>=500)return null;
+  return [...rows,replacement];
+ }
+ if(!rows.some(row=>row.id===reviewed.id&&JSON.stringify(row)===JSON.stringify(reviewed))||replacement&&replacement.id!==reviewed.id)return null;
+ return replacement?rows.map(row=>row.id===reviewed.id?replacement:row):rows.filter(row=>row.id!==reviewed.id);
+}
