@@ -1,0 +1,166 @@
+"""Actual app entry/auth/navigation through a loopback fictional backend.
+
+No fixture switch or injected auth token in the app. Only QA APK, emulator and
+synthetic account data. Canonical reward/owner database behavior is separately
+proven by the PostgreSQL workflow, not by this HTTP contract.
+"""
+import os
+import sys
+import time
+from pathlib import Path
+import agendaAndroidSmoke as ui
+
+ui.PACKAGE = "com.aaminahhkhan.lifequest.authqa"
+ui.OUTPUT = Path("/tmp/lifequest-signed-in-android")
+# The other QA helper only allows its own Agenda package; this route has no
+# active countdown or live accessibility override.
+os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT", None)
+
+
+def fill(label, value, clear=False):
+    ui.study_tap(label)
+    if clear:
+        ui.adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+        ui.adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 64))
+        time.sleep(.25)
+    for ch in value:
+        ui.adb("shell", "input", "text", "%s" if ch == " " else ch)
+        time.sleep(.06)
+    ime = ui.adb("shell", "dumpsys", "input_method").decode(errors="replace")
+    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+        ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+
+def button(label, scroll=False):
+    # Sign-in has both a heading and a submit button with the same text.
+    # Require an actual enabled clickable target, not merely matching text.
+    deadline = time.monotonic() + 35
+    attempts = 0
+    while time.monotonic()<deadline:
+        tree = ui.ui_tree()
+        parents = {child:parent for parent in tree.iter("node") for child in parent}
+        for node in tree.iter("node"):
+            if label not in (node.get("text", ""), node.get("content-desc", "")):
+                continue
+            target = node
+            while target is not None and target.get("clickable") != "true":
+                target = parents.get(target)
+            if target is not None and target.get("enabled") == "true" and ui.visible_bounds(target):
+                if ui.visible_bounds(target)[3]-ui.visible_bounds(target)[1]>=28:
+                    ui.touch(target)
+                    return
+        if scroll and attempts < 12:
+            ui.swipe_agenda_list(tree, down=attempts<6)
+            attempts += 1
+        time.sleep(.2)
+    raise AssertionError(f"No enabled actionable {label!r} button")
+
+
+def credentials(email, password):
+    fill("Email", email, clear=True)
+    fill("Password", password, clear=True)
+
+
+def sign_out():
+    button("Settings")
+    button("Sign out",scroll=True)
+    ui.find("Sign in")
+
+
+def checked(label, expected):
+    end = time.monotonic() + 35
+    while time.monotonic() < end:
+        node = ui.find(label, exact=False, checkable=True, timeout=5)
+        if node.get("checked") == str(expected).lower():
+            return node
+        time.sleep(.2)
+    raise AssertionError(f"{label} did not have checked={expected}")
+
+
+def absent(label):
+    assert not ui.matching_node(ui.ui_tree(), label, exact=False, checkable=False), f"Different account's text appeared: {label}"
+
+
+def run():
+    ui.adb("install", "-r", sys.argv[1])
+    ui.adb("shell", "pm", "clear", ui.PACKAGE)
+    ui.adb("reverse", "tcp:18765", "tcp:18765")
+    ui.launch_clean_qa()
+    ui.find("Sign in")
+    credentials("returning@example.invalid", "incorrect123")
+    button("Sign in")
+    ui.find("Invalid login credentials")
+    credentials("returning@example.invalid", "fixturepass123")
+    button("Sign in")
+    ui.find("Returning River")
+    ui.find("River private task", exact=False)
+    ui.capture("returning-first-sign-in")
+    ui.launch_clean_qa()
+    ui.find("Returning River")
+    ui.find("River private task", exact=False)
+    sign_out()
+    button("Create an account")
+    credentials("fresh@example.invalid", "fixturepass123")
+    button("Create account")
+    fill("What X should call you", "Fresh Cedar", clear=True)
+    button("Next")
+    button("Next")
+    ui.find("No — Tasks only for now")
+    button("No — Tasks only for now")
+    button("Next")
+    fill("LifeQuest time zone", "UTC", clear=True)
+    ui.scroll_find("Keep reminders off")
+    ui.capture("fresh-onboarding")
+    button("Start",scroll=True)
+    ui.find("Fresh Cedar")
+    absent("PRAYERS")
+    button("Not now")
+    absent("River private task")
+    button("Add task")
+    fill("Task title", "Cedar private task")
+    button("Add task",scroll=True)
+    ui.find("Cedar private task", exact=False)
+    button("Agenda")
+    ui.touch(checked("Cedar private task", False))
+    checked("Cedar private task", True)
+    ui.capture("fresh-completed-task")
+    ui.launch_clean_qa()
+    ui.find("Fresh Cedar")
+    ui.find("2 Coins")
+    button("Agenda")
+    checked("Cedar private task", True)
+    button("← Home")
+    sign_out()
+    credentials("returning@example.invalid", "fixturepass123")
+    button("Sign in")
+    ui.find("Returning River")
+    ui.find("River private task", exact=False)
+    ui.find("0 Coins")
+    absent("Cedar private task")
+    ui.capture("different-account-isolated")
+    sign_out()
+    credentials("fresh@example.invalid", "fixturepass123")
+    button("Sign in")
+    ui.find("Fresh Cedar")
+    ui.find("2 Coins")
+    button("Agenda")
+    ui.touch(checked("Cedar private task", True))
+    checked("Cedar private task", False)
+    button("← Home")
+    ui.find("0 Coins")
+    sign_out()
+    ui.launch_clean_qa()
+    ui.find("Sign in")
+    ui.capture("signed-out-after-restart")
+    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo and logout", flush=True)
+
+
+if __name__ == "__main__":
+    ui.OUTPUT.mkdir(parents=True, exist_ok=True)
+    try:
+        run()
+    except Exception:
+        ui.record_failure("signed-in-auth")
+        raise
+    finally:
+        ui.adb("reverse", "--remove", "tcp:18765")

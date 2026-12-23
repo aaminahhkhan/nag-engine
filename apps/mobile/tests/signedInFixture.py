@@ -1,0 +1,228 @@
+"""Loopback-only fictional Supabase HTTP contract for real app sign-in QA.
+
+Not a database/security implementation. Canonical database behavior is tested
+separately by the actual PostgreSQL workflow. Refuse unknown writes and
+wrong-owner requests rather than returning a blanket success.
+"""
+from datetime import datetime, timezone, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+import json
+import threading
+import uuid
+
+PORT = 18765
+KEY = "local-signed-in-fixture-only"
+PASSWORD = "fixturepass123"
+EXISTING = "returning@example.invalid"
+FRESH = "fresh@example.invalid"
+LOCK = threading.RLock()
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def account(email, name=None):
+    owner = str(uuid.uuid4())
+    return {
+        "user": {"id": owner, "aud": "authenticated", "role": "authenticated",
+                 "email": email, "app_metadata": {}, "user_metadata": {},
+                 "created_at": now().isoformat()},
+        "profile": {"user_id": owner, "display_name": name, "gender": "unset",
+                    "timezone": "UTC", "onboarded_at": now().isoformat() if name else None,
+                    "prayer_location": None, "intensity": 1, "nags_enabled": False,
+                    "quiet_hours_start": None, "quiet_hours_end": None},
+        "state": {"user_id": owner, "level": 1, "xp_total": 0, "coins": 0,
+                  "trust": 0, "streak_current": 0, "streak_best": 0, "shutdowns_today": 0,
+                  "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
+                  "equipped_companion": None, "player_look_owned": []},
+        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(),
+    }
+
+
+ACCOUNTS = {EXISTING: account(EXISTING, "Returning River")}
+TOKENS = {}
+REVOKED = set()
+READ_TABLES = {"config", "prayer_occurrences", "prayer_daily_locks", "task_locks", "events",
+               "promises", "promise_results", "vow_result_corrections", "day_closures"}
+
+
+def session(email):
+    token = "fixture-" + str(uuid.uuid4())
+    TOKENS[token] = email
+    return {"access_token": token, "refresh_token": "unused-fixture-" + token,
+            "expires_at": int(now().timestamp()) + 7200, "expires_in": 7200,
+            "token_type": "bearer", "user": ACCOUNTS[email]["user"]}
+
+
+def add_task(a, title, date, effort=1, important=False, duration=None):
+    tid, oid = str(uuid.uuid4()), str(uuid.uuid4())
+    a["tasks"][tid] = {"id": tid, "title": title, "kind": "one_off", "effort": effort,
+                       "important": important, "schedule_time": None, "duration_min": duration,
+                       "recurrence": None}
+    a["occurrences"][oid] = {"id": oid, "task_id": tid, "occurrence_date": date,
+                             "status": "pending", "xp_awarded": 0, "coins_awarded": 0,
+                             "scheduled_at": None, "planned_clock": None, "clock_override": False}
+    return tid
+
+
+add_task(ACCOUNTS[EXISTING], "River private task", now().date().isoformat())
+
+
+def get_filtered(rows, q):
+    for key, values in q.items():
+        if key not in {"id", "task_id", "occurrence_date", "status", "kind"}:
+            continue
+        for value in values:
+            op, _, rhs = value.partition(".")
+            if op == "eq":
+                rows = [r for r in rows if str(r.get(key)) == rhs]
+            elif op == "gt":
+                rows = [r for r in rows if str(r.get(key)) > rhs]
+            elif op == "lte":
+                rows = [r for r in rows if str(r.get(key)) <= rhs]
+            elif op == "in":
+                rows = [r for r in rows if str(r.get(key)) in rhs.strip("()").split(",")]
+    return rows
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        # Never log authorization headers or request bodies.
+        pass
+
+    def respond(self, data, status=200):
+        body = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET,POST,PATCH,OPTIONS")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def reject(self, message, status=400):
+        self.respond({"message": message, "msg": message, "error_description": message,
+                      "code": "fixture_rejected"}, status)
+
+    def do_OPTIONS(self):
+        self.respond({})
+
+    def do_GET(self):
+        self.handle_request()
+
+    def do_POST(self):
+        self.handle_request()
+
+    def do_PATCH(self):
+        self.handle_request()
+
+    def handle_request(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        if u.path == "/health" and self.command == "GET":
+            return self.respond({"fixture": True})
+        if self.headers.get("apikey") != KEY:
+            return self.reject("Fixture key required", 401)
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if length > 65536:
+                return self.reject("Fixture request too large", 413)
+            b = json.loads(self.rfile.read(length)) if length else {}
+            if not isinstance(b, dict):
+                return self.reject("Expected an object")
+        except (ValueError, TypeError):
+            return self.reject("Invalid request")
+        with LOCK:
+            if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
+                email = b.get("email")
+                if email not in (EXISTING, FRESH) or b.get("password") != PASSWORD:
+                    return self.reject("Invalid login credentials", 400)
+                if u.path.endswith("/signup"):
+                    if email != FRESH or email in ACCOUNTS:
+                        return self.reject("Synthetic account already registered")
+                    ACCOUNTS[email] = account(email)
+                if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
+                    return self.reject("Invalid login credentials")
+                return self.respond(session(email))
+            token = self.headers.get("Authorization", "").removeprefix("Bearer ")
+            email = TOKENS.get(token)
+            if not email or token in REVOKED:
+                return self.reject("Fixture session is not authenticated", 401)
+            a = ACCOUNTS[email]
+            owner = a["user"]["id"]
+            if any(v != "eq." + owner for v in q.get("user_id", [])):
+                return self.reject("Different fixture owner", 403)
+            for field in ("expected_owner", "p_expected_owner", "p_user_id"):
+                if field in b and b[field] != owner:
+                    return self.reject("Different fixture owner", 403)
+            if self.command == "GET" and u.path == "/auth/v1/user":
+                return self.respond(a["user"])
+            if self.command == "POST" and u.path == "/auth/v1/logout":
+                REVOKED.add(token)
+                return self.respond({})
+            if not u.path.startswith("/rest/v1/"):
+                return self.reject("Unimplemented fixture endpoint", 404)
+            endpoint = u.path.removeprefix("/rest/v1/")
+            if endpoint.startswith("rpc/") and self.command == "POST":
+                return self.rpc(endpoint[4:], a, b)
+            if self.command == "GET":
+                if endpoint == "profiles":
+                    return self.respond(a["profile"])
+                if endpoint == "user_state":
+                    return self.respond(a["state"])
+                if endpoint == "tasks":
+                    return self.respond(get_filtered(list(a["tasks"].values()), q))
+                if endpoint == "task_occurrences":
+                    return self.respond(get_filtered(list(a["occurrences"].values()), q))
+                if endpoint == "day_closures":
+                    return self.respond([{"date": (now().date()-timedelta(days=i)).isoformat()} for i in range(1, 8)])
+                if endpoint in READ_TABLES:
+                    return self.respond([])
+            if self.command == "PATCH" and endpoint == "profiles":
+                allowed = {"display_name", "gender", "timezone", "nags_enabled", "quiet_hours_start",
+                           "quiet_hours_end", "prayer_location", "onboarded_at"}
+                if not set(b) <= allowed or b.get("nags_enabled") is not False or not b.get("onboarded_at"):
+                    return self.reject("Only exact synthetic onboarding with alerts off is allowed")
+                a["profile"].update(b)
+                return self.respond({"user_id": owner})
+            return self.reject("Unimplemented fixture operation: " + endpoint, 404)
+
+    def rpc(self, action, a, b):
+        if action in {"ensure_occurrences", "prepare_routine_week", "evaluate_promises"}:
+            return self.respond({})
+        if action == "log_owned_event":
+            if not b.get("p_client_event_id"):
+                return self.reject("Missing event receipt")
+            a["events"].add(b["p_client_event_id"])
+            return self.respond({"client_event_id": b["p_client_event_id"], "logged": True})
+        if action == "create_reviewed_task":
+            date = now().date().isoformat()
+            if (b.get("p_expected_day") != date or b.get("p_expected_timezone") != "UTC" or
+                b.get("p_kind") != "one_off" or b.get("p_occurrence_date") != date or
+                b.get("p_schedule_time") is not None or not b.get("p_title")):
+                return self.reject("Task differs from UTC unscheduled fixture review")
+            return self.respond({"task_id": add_task(a, b["p_title"], date, b["p_effort"],
+                                                       b["p_important"], b["p_duration_min"])})
+        if action in {"complete_occurrence", "uncomplete_occurrence"}:
+            item = a["occurrences"].get(b.get("p_occurrence_id"))
+            event = b.get("p_client_event_id")
+            if not item or not event:
+                return self.reject("Unknown owner occurrence or receipt", 403)
+            if event not in a["complete"]:
+                a["complete"].add(event)
+                new = "done" if action == "complete_occurrence" else "pending"
+                if new != item["status"]:
+                    delta = 1 if new == "done" else -1
+                    item.update(status=new, xp_awarded=10 if new=="done" else 0, coins_awarded=2 if new=="done" else 0)
+                    a["state"]["xp_total"] += delta*10
+                    a["state"]["coins"] += delta*2
+            return self.respond({})
+        return self.reject("Unimplemented fixture RPC: " + action, 404)
+
+
+if __name__ == "__main__":
+    print(f"Fictional signed-in fixture ready on loopback:{PORT}", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

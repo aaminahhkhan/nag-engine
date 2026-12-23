@@ -1,0 +1,84 @@
+"""Check the fictional loopback contract itself rejects unintended operations."""
+import json
+from http.server import ThreadingHTTPServer
+import threading
+import unittest
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+import signedInFixture as fixture
+
+
+class FixtureContract(unittest.TestCase):
+    def setUp(self):
+        fixture.ACCOUNTS.clear()
+        fixture.ACCOUNTS[fixture.EXISTING] = fixture.account(fixture.EXISTING, "Returning River")
+        fixture.TOKENS.clear()
+        fixture.REVOKED.clear()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), fixture.Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+
+    def call(self, path, token=None, data=None, method=None, key=fixture.KEY):
+        headers = {"apikey": key, "Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        body = json.dumps(data).encode() if data is not None else None
+        request = Request(f"http://127.0.0.1:{self.server.server_port}{path}", body, headers, method=method)
+        try:
+            with urlopen(request, timeout=4) as result:
+                return result.status, json.load(result)
+        except HTTPError as err:
+            return err.code, json.load(err)
+
+    def login(self, email):
+        status, result = self.call("/auth/v1/token?grant_type=password",
+                                   data={"email": email, "password": fixture.PASSWORD})
+        self.assertEqual(status, 200)
+        return result["access_token"], result["user"]["id"]
+
+    def test_explicit_credentials_and_revocation(self):
+        self.assertEqual(self.call("/rest/v1/profiles")[0], 401)
+        self.assertEqual(self.call("/auth/v1/token?grant_type=password", data={"email": fixture.EXISTING, "password":"wrong"})[0], 400)
+        self.assertEqual(self.call("/auth/v1/token?grant_type=password", key="other", data={"email": fixture.EXISTING, "password":fixture.PASSWORD})[0], 401)
+        token, owner = self.login(fixture.EXISTING)
+        self.assertEqual(self.call("/auth/v1/user", token)[1]["id"], owner)
+        self.assertEqual(self.call("/auth/v1/logout", token, {})[0], 200)
+        self.assertEqual(self.call("/rest/v1/profiles", token)[0], 401)
+
+    def test_account_separation_and_unsupported_mutation(self):
+        returning, owner = self.login(fixture.EXISTING)
+        status, result = self.call("/auth/v1/signup", data={"email": fixture.FRESH, "password": fixture.PASSWORD})
+        self.assertEqual(status, 200)
+        fresh, fresh_owner = result["access_token"], result["user"]["id"]
+        self.assertNotEqual(owner, fresh_owner)
+        self.assertEqual(self.call("/rest/v1/profiles?user_id=eq."+owner, fresh)[0], 403)
+        self.assertEqual(self.call("/rest/v1/rpc/unknown_mutation", fresh, {})[0], 404)
+        self.assertEqual(self.call("/rest/v1/rpc/log_owned_event", fresh, {"expected_owner":owner,"p_client_event_id":"x"})[0],403)
+        self.assertEqual(self.call("/rest/v1/profiles", fresh, {"nags_enabled":True,"onboarded_at":"now"}, "PATCH")[0], 400)
+        self.assertEqual(self.call("/rest/v1/profiles", fresh, {"display_name":"Cedar","timezone":"UTC","nags_enabled":False,"onboarded_at":"now"}, "PATCH")[1]["user_id"],fresh_owner)
+        date = fixture.now().date().isoformat()
+        payload = {"p_expected_day":date,"p_expected_timezone":"UTC","p_title":"Private",
+                   "p_kind":"one_off","p_effort":1,"p_important":False,"p_schedule_time":None,
+                   "p_duration_min":15,"p_occurrence_date":date}
+        self.assertEqual(self.call("/rest/v1/rpc/create_reviewed_task", fresh, payload)[0],200)
+        rows = self.call("/rest/v1/task_occurrences?occurrence_date=eq."+date, fresh)[1]
+        self.assertEqual(len(rows),1)
+        receipt = {"p_occurrence_id":rows[0]["id"],"p_client_event_id":"r1"}
+        self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",returning,receipt)[0],403)
+        self.assertEqual(self.call("/rest/v1/task_occurrences",returning)[1],[])
+        for _ in range(2):
+            self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",fresh,receipt)[0],200)
+        self.assertEqual(self.call("/rest/v1/user_state",fresh)[1]["coins"],2)
+        self.assertEqual(self.call("/rest/v1/user_state",returning)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/rpc/uncomplete_occurrence",fresh,{**receipt,"p_client_event_id":"r2"})[0],200)
+        self.assertEqual(self.call("/rest/v1/user_state",fresh)[1]["coins"],0)
+
+
+if __name__ == "__main__":
+    unittest.main()
