@@ -276,7 +276,7 @@ function SignedInShell({
   }
 
   return (
-    <PlayerPaletteProvider id={data.userState?.equipped_theme} level={data.userState?.title_level_reached}>
+    <PlayerPaletteProvider id={data.userState?.equipped_theme} level={data.userState?.title_level_reached} owned={data.userState?.player_style_owned}>
     <PhoneFrame>
       <View style={appLocked ? styles.lockedContent : styles.signedInContent}>
       {!!data.devClockBanner && (

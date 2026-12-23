@@ -419,3 +419,30 @@ with psycopg.connect(DSN,autocommit=True) as control:
             assert control.execute("select count(*),sum(delta) from coin_ledger where user_id=%s and reason='x_daily_gift'",(NOTE_OWNER,)).fetchone()==(1,40)
         finally:gate.rollback()
 print("PASS: two concurrent seventh-step gift claims earn one authored note page and one original Coin receipt.")
+
+# A style purchase shares the canonical wallet with physical room goods and
+# the existing player look. Two devices cannot debit the same item twice.
+STYLE_OWNER,STYLE_COMPETITOR=uuid4(),uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'style-race@example.invalid'),(%s,'style-wallet@example.invalid')",(STYLE_OWNER,STYLE_COMPETITOR))
+    for owner in (STYLE_OWNER,STYLE_COMPETITOR):
+        control.execute("update user_state set level=5,coins=90 where user_id=%s",(owner,))
+        control.execute("insert into coin_ledger(user_id,delta,reason) values(%s,90,'fixture')",(owner,))
+    def buy_style(conn,owner):
+        return actor(conn,owner,"select buy_lifequest_player_style('rainy_teal',90,55,%s)",(owner,))[0]
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select user_id from user_state where user_id=%s for update",(STYLE_OWNER,))
+            f1=pool.submit(buy_style,a,STYLE_OWNER);wait_wallet(a,f1)
+            f2=pool.submit(buy_style,b,STYLE_OWNER);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert sorted([one['outcome'],two['outcome']])==['already_owned','purchased'],(one,two)
+            assert control.execute("select coins,player_style_owned,equipped_theme from user_state where user_id=%s",(STYLE_OWNER,)).fetchone()==(35,['rainy_teal'],None)
+            assert control.execute("select count(*),sum(delta) from coin_ledger where user_id=%s and reason='player_style_purchase'",(STYLE_OWNER,)).fetchone()==(1,-55)
+            gate.execute("set local role authenticated");gate.execute("select set_config('test.uid',%s,true)",(str(STYLE_COMPETITOR),))
+            room=gate.execute("select x_rewards_action('buy','lamp',%s)",(STYLE_COMPETITOR,)).fetchone()[0];assert room['outcome']=='purchased'
+            f=pool.submit(buy_style,a,STYLE_COMPETITOR);wait_wallet(a,f);gate.commit()
+            stale=f.result(timeout=10);assert stale['outcome']=='wallet_changed' and stale['coins']==70,stale
+            assert control.execute("select count(*) from coin_ledger where user_id=%s and reason='player_style_purchase'",(STYLE_COMPETITOR,)).fetchone()[0]==0
+        finally:gate.rollback()
+print("PASS: competing style purchases debit once and the room-wallet race rejects the stale review.")

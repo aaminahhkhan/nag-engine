@@ -77,6 +77,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-titles-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-companions-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-themes-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/player-styles-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/gift-photo-fragments-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/player-look-purchase-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/room-photo-progress-smoke.mjs
@@ -204,6 +205,7 @@ jobs:
             eveningReviewBrowserSmoke.cjs \
             playerTitlesBrowserSmoke.cjs \
             playerThemesBrowserSmoke.cjs \
+            playerStylesBrowserSmoke.cjs \
             giftPhotoFragmentsBrowserSmoke.cjs \
             playerCompanionsBrowserSmoke.cjs \
             playerLookShopBrowserSmoke.cjs \

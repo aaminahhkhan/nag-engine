@@ -89,6 +89,8 @@ export type UserStateData = {
   player_look_owned?:string[];
   equipped_companion?:string|null;
   equipped_theme?:string|null;
+  player_style_owned?:string[];
+  equipped_icon_skin?:string|null;
 };
 
 export type BubbleMessage = {
@@ -714,7 +716,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
         const { data: stateRow, error: stateError } = await supabase
           .from('user_state')
-          .select('xp_total, level, coins, trust, streak_current, streak_best, last_active_date, cooldown_until, shutdowns_today, title_level_reached, equipped_title, equipped_character, equipped_companion, player_look_owned, equipped_theme')
+          .select('xp_total, level, coins, trust, streak_current, streak_best, last_active_date, cooldown_until, shutdowns_today, title_level_reached, equipped_title, equipped_character, equipped_companion, player_look_owned, equipped_theme, player_style_owned, equipped_icon_skin')
           .eq('user_id', session.user.id)
           .single();
 

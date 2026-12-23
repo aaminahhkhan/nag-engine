@@ -5,6 +5,8 @@ import PlayerThemeShelf from './PlayerThemeShelf';
 import PlayerCharacterShelf from './PlayerCharacterShelf';
 import PlayerCompanionShelf from './PlayerCompanionShelf';
 import PlayerLookShop from './PlayerLookShop';
+import PlayerStyleShop from './PlayerStyleShop';
+import PlayerIconSkinShelf from './PlayerIconSkinShelf';
 import type {UserStateData} from '../lib/useLifeQuestData';
 import AchievementProofShelf from './AchievementProofShelf';
 import { RewardGlint } from './BlueHourMotion';
@@ -171,7 +173,8 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
         notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpen={() => void apply('gift')}/>}
-      {page==='achievements' && <PlayerThemeShelf owner={owner} key={owner+'-themes'} state={playerState} onChanged={onWalletChanged}/>}
+      {page==='achievements' && <PlayerThemeShelf owner={owner} key={owner+'-themes'} state={playerState} onChanged={onWalletChanged} onShop={()=>onPage('shop')}/>}
+      {page==='achievements' && <PlayerIconSkinShelf owner={owner} key={owner+'-icon-skin'} state={playerState} onChanged={onWalletChanged} onShop={()=>onPage('shop')}/>}
       {page==='achievements' && <PlayerTitleShelf owner={owner} key={owner+'-titles'} state={playerState} onChanged={onWalletChanged}/>}
       {page==='achievements' && <PlayerCharacterShelf key={owner+'-character'} owner={owner} state={playerState} onChanged={onWalletChanged}/>}
       {page==='achievements' && <PlayerCompanionShelf key={owner+'-companions'} owner={owner} state={playerState} onChanged={onWalletChanged}/>}
@@ -219,6 +222,7 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
             })}
           </View>
           <Text style={styles.onNight}>Furniture, XP, level and trust are never replaced or sold when an outfit changes.</Text>
+          <PlayerStyleShop key={owner+'-styles'} owner={owner} state={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCollection={()=>onPage('achievements')}/>
           <PlayerLookShop key={owner+'-looks'} owner={owner} playerState={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCharacters={()=>onPage('achievements')}/>
         </>}
         {page === 'achievements' && <>

@@ -1,3 +1,5 @@
+import StarlightIcon from './StarlightIcon';
+import {equippedPlayerIconSkin} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {
@@ -147,6 +149,7 @@ export default function HomeScreen({
   const totalCount = occurrences.length;
   const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);
   const character=equippedPlayerCharacter(userState?.equipped_character,userState?.title_level_reached,userState?.player_look_owned);
+  const starIcons=!!equippedPlayerIconSkin(userState?.equipped_icon_skin,userState?.title_level_reached,userState?.player_style_owned);
   const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
 
   return (
@@ -359,9 +362,9 @@ export default function HomeScreen({
                 pressed && item.active && buttonArt.pressed,
               ]}
             >
-              <Text style={[styles.railIcon, !item.active && styles.railTextMuted]}>
+              {starIcons?<StarlightIcon id={item.id}/>:<Text style={[styles.railIcon, !item.active && styles.railTextMuted]}>
                 {item.icon}
-              </Text>
+              </Text>}
               <Text
                 numberOfLines={2}
                 style={[styles.railLabel, !item.active && styles.railTextMuted]}
@@ -388,7 +391,7 @@ export default function HomeScreen({
             <Pressable key={item.id} accessibilityLabel={item.label} accessibilityRole="button"
               onPress={item.id==='cards' ? onOpenCards : item.id==='help' ? onOpenHelp : onOpenAchievements}
               style={[styles.bottomItem,item.id==='achievements'&&styles.bottomItemWide]}>
-              <Text style={styles.bottomIcon}>{item.icon}</Text>
+              {starIcons?<StarlightIcon id={item.id} dock/>:<Text style={styles.bottomIcon}>{item.icon}</Text>}
               <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.bottomLabel,item.id==='achievements'&&styles.bottomLabelCompact]}>{item.label}</Text>
             </Pressable>
           ))}
