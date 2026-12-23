@@ -7,7 +7,7 @@ const uid=id=>({id,aud:'authenticated',role:'authenticated',email:'grace-qa@exam
  const browser=await chromium.launch({headless:true});
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference',timezoneId:'UTC'}),page=await ctx.newPage();
-  const writes=[],errors=[],receipts=new Map();let day=day0,coins=50,claimed=false,token=null,used=false,stale=true,lostUse=w===390,lostBuy=w===430,current=owner;
+  const writes=[],errors=[],receipts=new Map();let day=day0,coins=50,claimed=false,token=null,used=false,stale=true,lostUse=w===390,lostBuy=w===430,current=owner,monthlyToken=null,lostMonthly=w===390;
   try{
    page.on('pageerror',e=>errors.push(e.message));await page.clock.setFixedTime(new Date(day+'T12:00:00Z'));
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},ses(owner));
@@ -16,16 +16,23 @@ const uid=id=>({id,aud:'authenticated',role:'authenticated',email:'grace-qa@exam
     if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
     if(u.pathname==='/auth/v1/user')return reply(uid(current));
     if(u.pathname.endsWith('/rest/v1/profiles'))return reply({user_id:current,display_name:current===owner?'Nora':'Other account',gender:'unset',timezone:'UTC',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:{enabled:false},intensity:1,nags_enabled:false});
-    if(u.pathname.endsWith('/rest/v1/user_state'))return reply({user_id:current,level:5,xp_total:20,coins,trust:22,streak_current:0,streak_best:3,shutdowns_today:0,title_level_reached:5});
+    if(u.pathname.endsWith('/rest/v1/user_state'))return reply({user_id:current,level:current===owner?5:10,xp_total:20,coins,trust:22,streak_current:0,streak_best:3,shutdowns_today:0,title_level_reached:current===owner?5:10});
     if(u.pathname.includes('/rpc/')){
      const a=route.request().postDataJSON(),name=u.pathname.split('/').at(-1);
      if(name==='x_rewards_action'){
       if(a.p_action==='gift'&&!claimed){claimed=true;coins+=10;token={id:giftToken,source:'gift'};writes.push('gift');}
-      return reply({owner_id:current,coins,level:5,tasks:2,best_streak:3,gift_day:3,claimed_today:claimed,room_open:true,owned:[],claimed:[],equipped:null,star_jar_available:true,outcome:a.p_action==='gift'?'gift_claimed':'view'});
+      return reply({owner_id:current,coins,level:current===owner?5:10,tasks:2,best_streak:3,gift_day:3,claimed_today:claimed,room_open:true,owned:[],claimed:[],equipped:null,star_jar_available:true,outcome:a.p_action==='gift'?'gift_claimed':'view'});
      }
      if(name==='get_streak_grace'){
       assert.equal(a.expected_owner,current);assert.equal(a.expected_today,day);assert.equal(a.expected_zone,'UTC');
-      return reply({owner_id:current,profile_day:day,zone:'UTC',coins,level:5,price:25,factual_streak:0,token_id:current===owner?token?.id??null:null,token_source:current===owner?token?.source??null:null,run:{known:true,good_days:used?2:0,protected_days:used?1:0,history_limited:false},candidate:current===owner&&day===day1&&token?.source==='gift'?{day:day0,good_days:2,protected_days:1}:null});
+      return reply({owner_id:current,profile_day:day,zone:'UTC',coins,level:5,price:25,factual_streak:0,token_id:current===owner?token?.id??null:monthlyToken,token_source:current===owner?token?.source??null:monthlyToken?'monthly':null,monthly:{month:day.slice(0,7)+'-01',status:current===owner?'locked':monthlyToken?'claimed':'available'},run:{known:true,good_days:used?2:0,protected_days:used?1:0,history_limited:false},candidate:current===owner&&day===day1&&token?.source==='gift'?{day:day0,good_days:2,protected_days:1}:null});
+     }
+     if(name==='claim_monthly_streak_grace'){
+      assert.equal(current,other);assert.equal(a.expected_owner,other);assert.equal(a.expected_today,day1);assert.equal(a.expected_month,'2026-12-01');
+      const prior=receipts.get(a.request_id);if(prior)return reply({...prior,replayed:true});
+      assert.equal(monthlyToken,null);monthlyToken=a.request_id;writes.push('monthly');
+      const result={owner_id:other,request_id:a.request_id,outcome:'claimed',month:a.expected_month,token_id:monthlyToken,replayed:false};
+      receipts.set(a.request_id,result);if(lostMonthly){lostMonthly=false;return reply({message:'Lost response'},503);}return reply(result);
      }
      if(name==='use_streak_grace'||name==='buy_streak_grace'){
       assert.equal(a.expected_owner,owner);assert.equal(a.expected_today,day1);const prior=receipts.get(a.request_id);
@@ -58,6 +65,15 @@ const uid=id=>({id,aud:'authenticated',role:'authenticated',email:'grace-qa@exam
    await t('One grace pass available').waitFor();await t('Purchased with virtual Coins.').waitFor();assert.deepEqual(writes,['gift','use','buy']);assert.equal(coins,34);assert.equal(await b('Review grace pass · 25 Coins').isEnabled(),false);
    await page.reload();await b('View grace pass').tap();await t('One grace pass available').waitFor();
    current=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(other));await page.reload();await b('View grace pass').tap();await t('No unused grace pass').waitFor();
+   await t('A free pass is ready. No Coins needed.').waitFor();assert.equal(await b('Review grace pass · 25 Coins').isEnabled(),false);
+   await b('Review free monthly pass').tap();await t('Free monthly pass available').waitFor();await b('Claim free pass').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/monthly-pass-review-'+w+'.png'});
+   await b('Cancel grace review').tap();assert.deepEqual(writes,['gift','use','buy']);
+   await b('Review free monthly pass').tap();await b('Claim free pass').tap();
+   if(w===390){await t('Could not confirm the result. Retry the same review or refresh your saved pass.').waitFor();await b('Retry exact grace review').tap();}
+   await t('From your level-10 monthly perk.').waitFor();await t('Your free pass has already been claimed this month.').waitFor();assert.equal(coins,34);
+   await page.reload();await b('View grace pass').tap();await t('From your level-10 monthly perk.').waitFor();
+   assert.equal(await b('Review free monthly pass').count(),0);assert.deepEqual(writes,['gift','use','buy','monthly']);
+   current=owner;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(owner));await page.reload();await b('View grace pass').tap();await t('Purchased with virtual Coins.').waitFor();
    assert.deepEqual(errors,[]);console.log('Streak grace '+w+'px: actual gift, explicit protected day, exact wallet/stale review/retry, no extra mutations, reload and account isolation PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}

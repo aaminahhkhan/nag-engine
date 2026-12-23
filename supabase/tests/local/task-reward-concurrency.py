@@ -658,3 +658,34 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*),sum(trust_delta) from promise_results where user_id=%s and promise_id=%s",(GOAL_OWNER,promise)).fetchone()==(1,2)
     assert control.execute("select count(*),sum(delta) from trust_ledger where user_id=%s and reason='promise_kept_auto'",(GOAL_OWNER,)).fetchone()==(1,2)
 print("PASS: competing streak-goal evaluations use saved consecutive days and finish exactly once.")
+
+# A free monthly perk wins over a stale paid review, even if the shop
+# request reaches the lock first. Competing claims share one durable slot.
+MONTHLY_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'monthly-grace-race@example.invalid')",(MONTHLY_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(MONTHLY_OWNER,))
+    control.execute("update user_state set level=10,coins=80 where user_id=%s",(MONTHLY_OWNER,))
+    today,month=control.execute("select (public._now() at time zone 'UTC')::date,date_trunc('month',public._now() at time zone 'UTC')::date").fetchone()
+    req=uuid4()
+    def claim(conn):
+        return actor(conn,MONTHLY_OWNER,"select claim_monthly_streak_grace(%s,'UTC',%s,%s,%s)",(MONTHLY_OWNER,today,req,month))[0]
+    def buy(conn):
+        return actor(conn,MONTHLY_OWNER,"select buy_streak_grace(%s,'UTC',%s,%s,80,25)",(MONTHLY_OWNER,today,uuid4()))[0]
+    before=control.execute("select coins,trust,xp_total,streak_current,streak_best from user_state where user_id=%s",(MONTHLY_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(MONTHLY_OWNER),))
+            f1=pool.submit(buy,a);wait_wallet(a,f1)
+            f2=pool.submit(claim,b);wait_wallet(b,f2)
+            gate.commit()
+            assert f1.result(timeout=10)['outcome']=='monthly_available'
+            assert f2.result(timeout=10)['outcome']=='claimed'
+        finally:gate.rollback()
+    with psycopg.connect(DSN,autocommit=True) as a:
+        assert claim(a)['replayed'] is True
+        assert buy(a)['outcome']=='already_owned'
+    assert control.execute("select count(*) from streak_grace_tokens where user_id=%s and source='monthly'",(MONTHLY_OWNER,)).fetchone()[0]==1
+    assert control.execute("select coins,trust,xp_total,streak_current,streak_best from user_state where user_id=%s",(MONTHLY_OWNER,)).fetchone()==before
+    assert control.execute("select count(*) from coin_ledger where user_id=%s and reason='streak_grace_purchase'",(MONTHLY_OWNER,)).fetchone()[0]==0
+print("PASS: competing paid and monthly grace requests preserve the free entitlement and original wallet.")
