@@ -191,6 +191,7 @@ jobs:
             starterPlanBrowserSmoke.cjs \
             examSyllabusBrowserSmoke.cjs \
             chatSyllabusBrowserSmoke.cjs \
+            learningPathBrowserSmoke.cjs \
             confirmedMoveNagBrowserSmoke.cjs \
             eveningReviewBrowserSmoke.cjs \
             playerTitlesBrowserSmoke.cjs \

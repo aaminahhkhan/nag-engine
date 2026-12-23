@@ -11,7 +11,7 @@ import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchRevi
 import DailyReviewPanel from './DailyReviewPanel';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
-import {captureProtectedTime,type ChatProtectedTimeDraft} from '@foundation/core';
+import {captureProtectedTime,learningChatIntent,learningForChat,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -207,6 +207,20 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    const learning=learningChatIntent(trimmed);
+    if(learning){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(!projectsReady){say('I can’t open your saved learning paths right now.');return;}
+      const courses=learningForChat(projects);
+      if(!courses.length){say('No active learning path is saved yet. Start one on a project card; you choose the steps.');setShowCardsLink(true);return;}
+      if(learning==='progress')say(courses.slice(0,4).map(c=>c.card.title+': '+c.complete.length+' of '+c.total+' checked, '+c.ready.length+' ready, '+c.blocked.length+' waiting.').join(' '));
+      else {
+        const next=courses.find(c=>c.ready.length);
+        if(next){const s=next.ready[0];say('Next on '+next.card.title+': '+s.title+' ('+learningKindLabels[s.kind]+(s.minutes===null?', no time estimate':', about '+s.minutes+' min')+'). This is the first ready step in your saved path. Nothing moved.');}
+        else say(courses.every(c=>c.blocked.length===0)?'All saved learning steps are checked. Add a new step when you want to continue.':'Your remaining learning steps have prerequisites. Open the path to see what is waiting.');
+      }
+      setShowCardsLink(true);return;
     }
     const personal=captureProtectedTime(trimmed,today,timeZone);
     if(personal){

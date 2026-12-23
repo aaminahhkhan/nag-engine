@@ -1,0 +1,97 @@
+import {useRef,useState} from 'react';
+import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
+import * as Crypto from 'expo-crypto';
+import {formatProjectDate,learningKindLabels,learningPathSummary,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard} from '@foundation/core';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+import {StudyAction} from './StudySessionForm';
+
+type Draft={expected:LearningStep|null;input:LearningStepInput};
+type Review={kind:'complete'|'undo'|'remove';expected:LearningStep;day:string;zone:string};
+export default function LearningPathPanel({card,today,zone,saving,onChange}:{
+ card:ProjectCard;today:string;zone:string;saving:boolean;
+ onChange:(change:LearningChange,reviewDay:string,reviewZone:string)=>Promise<{ok:boolean;error?:string}>;
+}){
+ const path=card.learningPath??[],summary=learningPathSummary(path);
+ const [open,setOpen]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
+       [notice,setNotice]=useState(''),[pending,setPending]=useState(false);
+ const lock=useRef(false),disabled=saving||pending||!!card.completed;
+ const byId=new Map(path.map(s=>[s.id,s]));
+ const patch=(v:Partial<LearningStepInput>)=>setDraft(old=>old?{...old,input:{...old.input,...v}}:null);
+ const finish=async(change:LearningChange,day=today,z=zone)=>{
+  if(lock.current||disabled)return;
+  lock.current=true;setPending(true);setNotice('');
+  try{const result=await onChange(change,day,z);
+   if(result.ok){setDraft(null);setReview(null);setNotice(change.kind==='save'?'Learning step saved.':change.kind==='complete'?'Learning step checked.':change.kind==='undo'?'Learning step reopened.':'Learning step removed.');}
+   else setNotice(result.error||'Could not save the learning path. Your previous work is retained.');
+  }catch{setNotice('Could not confirm the local write. Reload the card before retrying.');}
+  finally{lock.current=false;setPending(false);}
+ };
+ const newStep=()=>{setNotice('');setReview(null);setDraft({expected:null,input:{id:Crypto.randomUUID(),kind:'lesson',title:'',minutes:'',prerequisites:[]}});};
+ const beginEdit=(s:LearningStep)=>{setNotice('');setReview(null);setDraft({expected:{...s,prerequisites:[...s.prerequisites]},input:{id:s.id,title:s.title,kind:s.kind,minutes:s.minutes===null?'':String(s.minutes),prerequisites:[...s.prerequisites]}});};
+ const save=()=>{
+  if(!draft)return;
+  const result=parseLearningStep(draft.input);
+  if('error'in result){setNotice(result.error);return;}
+  void finish({kind:'save',expected:draft.expected,step:result.step});
+ };
+ const record=(step:LearningStep,kind:Review['kind'])=>{setNotice('');setReview({kind,expected:{...step,prerequisites:[...step.prerequisites]},day:today,zone});};
+ const controls=(label:string,checked:boolean,onPress:()=>void,radio=false,key=label)=><Pressable key={key} accessibilityRole={radio?'radio':'checkbox'} accessibilityLabel={label}
+  aria-checked={checked} accessibilityState={{checked,disabled}} disabled={disabled} onPress={onPress} style={[styles.pick,checked&&styles.selected,disabled&&styles.disabled]}><Text style={buttons.label}>{checked?'✓ ':''}{label}</Text></Pressable>;
+ const row=(step:LearningStep)=>{
+  const missing=step.prerequisites.filter(id=>!byId.get(id)?.completedOn),done=!!step.completedOn,locked=!done&&missing.length>0;
+  const reviewing=review?.expected.id===step.id;
+  const available=!disabled&&!draft&&!review;
+  return <View key={step.id} style={styles.step}>
+   <View style={styles.row}><Text style={styles.tag}>{learningKindLabels[step.kind]}</Text><Text style={[styles.badge,done?styles.done:locked?styles.locked:styles.ready]}>{done?'Checked':locked?'Waiting':'Ready'}</Text></View>
+   <Text accessibilityRole="header" style={styles.subtitle}>{step.title}</Text>
+   <Text style={styles.copy}>{step.minutes===null?'No estimate':step.minutes+' min estimated'}{step.completedOn?' · '+formatProjectDate(step.completedOn):''}</Text>
+   {!!step.prerequisites.length&&<View style={styles.prereqs}><Text style={styles.label}>Requires</Text>{step.prerequisites.map(id=><Text key={id} style={styles.copy}>{byId.get(id)?.completedOn?'✓ ':'□ '}{byId.get(id)?.title??'Unavailable step'}</Text>)}</View>}
+   {reviewing?<View style={styles.review}>
+    <Text style={styles.subtitle}>{review.kind==='complete'?'Check this learning step?':review.kind==='undo'?'Reopen this learning step?':'Remove this learning step?'}</Text>
+    <Text style={styles.copy}>{review.kind==='complete'?'You are recording your own progress. This won’t award XP or Coins.':review.kind==='undo'?'Dependent completed steps must be reopened first.':'Completed steps and prerequisites used by other steps cannot be removed.'}</Text>
+    {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
+    <View style={styles.row}><StudyAction label={review.kind==='complete'?'Confirm learning completion':review.kind==='undo'?'Confirm learning undo':'Confirm learning removal'} disabled={disabled} onPress={()=>void finish({kind:review.kind,expected:review.expected},review.day,review.zone)}/>
+     <StudyAction label="Keep learning step" disabled={disabled} onPress={()=>{setReview(null);setNotice('');}}/></View>
+   </View>:<View style={styles.row}>
+    <StudyAction label={done?'Undo':'Mark checked'} accessibilityLabel={(done?'Undo learning: ':'Complete learning: ')+step.title} disabled={!available||locked} onPress={()=>record(step,done?'undo':'complete')}/>
+    {!done&&<StudyAction label="Edit" accessibilityLabel={'Edit learning: '+step.title} disabled={!available} onPress={()=>beginEdit(step)}/>}
+    {!done&&<StudyAction label="Remove" accessibilityLabel={'Remove learning: '+step.title} disabled={!available||path.some(s=>s.prerequisites.includes(step.id))} onPress={()=>record(step,'remove')}/>}
+   </View>}
+  </View>;
+ };
+ return <View testID={'learning-path-'+card.id} style={styles.panel}>
+  <View style={styles.headingRow}><View style={styles.headingText}><Text accessibilityRole="header" style={styles.title}>Learning path</Text><Text style={styles.copy}>{path.length?summary.complete.length+' of '+path.length+' checked · '+summary.ready.length+' ready':'Make your own course, skills and milestones.'}</Text></View>
+   <StudyAction label={open?'Hide learning path':path.length?'Open learning path':'Build learning path'} disabled={saving||pending} onPress={()=>{setOpen(v=>!v);setDraft(null);setReview(null);setNotice('');}}/></View>
+  {!!path.length&&<View accessibilityRole="progressbar" accessibilityLabel="Learning steps completed" accessibilityValue={{min:0,max:path.length,now:summary.complete.length}} style={styles.track}><View style={[styles.fill,{width:`${summary.complete.length/path.length*100}%`}]}/></View>}
+  {open&&<>
+   <Text style={styles.copy}>Choose skills, lessons, practice, review and milestones. A step waits until its chosen prerequisites are checked. No automatic rewards or tasks.</Text>
+   {!card.completed&&!draft&&<StudyAction label="Add learning step" disabled={disabled||!!review} onPress={newStep}/>}
+   {draft&&<View style={styles.review} testID="learning-step-editor">
+    <Text accessibilityRole="header" style={styles.subtitle}>{draft.expected?'Edit learning step':'New learning step'}</Text>
+    <Text style={styles.label}>Type</Text><View style={styles.row}>{(Object.keys(learningKindLabels) as LearningKind[]).map(k=>controls(learningKindLabels[k],draft.input.kind===k,()=>patch({kind:k}),true,k))}</View>
+    <Text style={styles.label}>Name</Text><TextInput accessibilityLabel="Learning step name" value={draft.input.title} onChangeText={title=>patch({title})} maxLength={100} editable={!disabled} style={styles.input} placeholder="e.g. Write my first function"/>
+    <Text style={styles.label}>Estimated minutes (optional)</Text><TextInput accessibilityLabel="Learning step minutes" value={draft.input.minutes} onChangeText={minutes=>patch({minutes})} maxLength={3} keyboardType="number-pad" editable={!disabled} style={styles.input} placeholder="25"/>
+    <Text style={styles.label}>Prerequisites (optional)</Text><Text style={styles.copy}>Select existing steps that need to be checked first. Leave blank if this can be done now.</Text>
+    {path.filter(s=>s.id!==draft.input.id).map(s=>controls('Requires '+s.title,draft.input.prerequisites.includes(s.id),()=>patch({prerequisites:draft.input.prerequisites.includes(s.id)?draft.input.prerequisites.filter(id=>id!==s.id):[...draft.input.prerequisites,s.id]}),false,s.id))}
+    {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
+    <View style={styles.row}><StudyAction label="Save learning step" disabled={disabled||!draft.input.title.trim()} onPress={save}/><StudyAction label="Cancel learning edit" disabled={disabled} onPress={()=>{setDraft(null);setNotice('');}}/></View>
+   </View>}
+   {!!notice&&!review&&!draft&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
+   {!path.length&&!draft&&<Text style={styles.copy}>Your learning path is empty. Add a step you want to work on.</Text>}
+   {summary.ready.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Ready now ({summary.ready.length})</Text>{summary.ready.map(row)}</>}
+   {summary.blocked.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Waiting ({summary.blocked.length})</Text>{summary.blocked.map(row)}</>}
+   {summary.complete.length>0&&<><Text accessibilityRole="header" style={styles.subtitle}>Checked ({summary.complete.length})</Text>{summary.complete.map(row)}</>}
+  </>}
+ </View>;
+}
+const styles=StyleSheet.create({
+ panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:8},
+ headingRow:{flexDirection:'row',alignItems:'center',gap:6,flexWrap:'wrap'},headingText:{flex:1,minWidth:100},title:{fontSize:17,fontWeight:'800',color:blue.ink},subtitle:{color:blue.ink,fontSize:15,fontWeight:'800'},copy:{color:blue.secondary,fontSize:13,lineHeight:19},label:{color:blue.ink,fontWeight:'700',fontSize:13},
+ track:{height:8,borderRadius:6,backgroundColor:blue.paperBorder,overflow:'hidden'},fill:{height:8,backgroundColor:blue.violet},
+ step:{borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,backgroundColor:'#fffbf0',padding:9,gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},
+ tag:{color:blue.secondary,fontWeight:'700',fontSize:12},badge:{fontWeight:'800',fontSize:12,borderRadius:6,paddingHorizontal:7,paddingVertical:4},ready:{backgroundColor:'#e4e8cb',color:'#36543a'},locked:{backgroundColor:'#eee1ca',color:'#795927'},done:{backgroundColor:'#ded5ed',color:blue.ink},
+ prereqs:{borderLeftWidth:2,borderLeftColor:blue.tileBorder,paddingLeft:8,gap:3},review:{borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:8,gap:7,backgroundColor:'#eee8f7'},
+ input:{minHeight:44,borderColor:blue.paperBorder,borderWidth:1,borderRadius:6,padding:8,color:blue.ink,backgroundColor:'#fffbf0'},
+ pick:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center'},selected:{...buttons.selected},disabled:{opacity:.5},notice:{fontWeight:'700',color:blue.ember,fontSize:13,lineHeight:18}
+});

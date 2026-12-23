@@ -10,6 +10,11 @@ def tree(height, text="Study start time"):
 
 
 class ScrollContract(unittest.TestCase):
+    def test_clean_activity_launch_uses_supported_intent_flag_argument(self):
+        with patch.object(smoke,"adb") as adb:
+            smoke.launch_clean_qa()
+            self.assertEqual(adb.call_args.args,("shell","am","start","-W","-f","0x10008000","-n",smoke.PACKAGE+"/.MainActivity"))
+
     def test_read_can_find_visible_label_without_swiping(self):
         with patch.object(smoke, "ui_tree", return_value=tree(7)), patch.object(smoke, "swipe_agenda_list") as swipe:
             self.assertEqual(smoke.scroll_find("Study start time").get("text"), "Study start time")

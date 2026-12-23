@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -13,6 +14,15 @@ OUTPUT = Path("/tmp/lifequest-agenda-android")
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=45)
+
+
+def launch_clean_qa():
+    # Android's am parser does not support --activity-new-task. Intent
+    # flags NEW_TASK (0x10000000) | CLEAR_TASK (0x00008000) clear the
+    # synthetic activity stack, not the device-local study/guest data.
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-f", "0x10008000", "-n", f"{PACKAGE}/.MainActivity")
 
 
 def ui_tree():
@@ -204,9 +214,7 @@ def reminder_smoke():
     # The preceding real usage test opened Android Settings. A plain start
     # can restore that external activity's task on top (2a9ca12 evidence).
     # Start the app's own clean activity; never treat Settings as Agenda.
-    adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "am", "start", "-W", "--activity-new-task", "--activity-clear-task", "-n", f"{PACKAGE}/.MainActivity")
+    launch_clean_qa()
     if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
         tap("Home", exact=False)
     find("Android reminder QA")
@@ -485,7 +493,7 @@ def selected_usage_smoke():
     adb("shell","pm","grant",PACKAGE,"android.permission.POST_NOTIFICATIONS")
     adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "ignore")
     adb("shell", "wm", "dismiss-keyguard")
-    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    launch_clean_qa()
     find("Agenda")
     tap("Home", exact=False)
     scroll_tap("Open selected app QA")
@@ -590,7 +598,7 @@ def room_smoke():
     # The only route into this fixture is the hard-coded .invalid Android QA
     # build. No personal account or real reward ledger is accessed.
     adb("shell", "wm", "dismiss-keyguard")
-    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    launch_clean_qa()
     if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
         tap("Home", exact=False)
     tap("Open X Room QA")
@@ -660,8 +668,7 @@ def study_replace_input(label, value, old_length):
 
 
 def open_native_study():
-    adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    launch_clean_qa()
     if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
         tap("Home", exact=False)
     scroll_tap("Open study cards QA")
@@ -823,8 +830,7 @@ def study_card_smoke():
 def protected_alert_native_smoke():
     """Real protected-window controls, owner-scoped native alarms and exact
     tray response. No task XP, no automatic water log, no simulated alert."""
-    adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    launch_clean_qa()
     if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
         tap("Home", exact=False)
     scroll_tap("Open protected alerts QA")
@@ -915,8 +921,7 @@ def protected_alert_native_smoke():
 def offline_guest_native_smoke():
     """Actual device-local guest UI, editing, dated routine history and reopen."""
     def open_guest():
-        adb("shell", "am", "force-stop", PACKAGE)
-        adb("shell", "am", "start", "-W", "--activity-new-task", "--activity-clear-task", "-n", f"{PACKAGE}/.MainActivity")
+        launch_clean_qa()
         if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
             tap("Home", exact=False)
         scroll_tap("Open offline guest QA")
@@ -970,9 +975,43 @@ def offline_guest_native_smoke():
     print("PASS: actual native guest one-off/effort/priority/duration edit, dated routine history, process restart and reviewed removal")
 
 
+def learning_path_native_smoke():
+    """Actual local course steps with a real prerequisite and dated completion."""
+    open_native_study()
+    tap("New card")
+    study_tap("Project")
+    study_input("Card name", "Kotlin QA course")
+    study_tap("Save card")
+    study_find("Kotlin QA course")
+    study_tap("Build learning path")
+    study_tap("Add learning step")
+    study_tap("Skill")
+    study_input("Learning step name", "Basics QA")
+    study_tap("Save learning step")
+    study_find("Ready now (1)")
+    study_tap("Add learning step")
+    study_tap("Practice")
+    study_input("Learning step name", "Practice QA")
+    study_input("Learning step minutes", "25")
+    study_tap("Requires Basics QA")
+    study_tap("Save learning step")
+    study_find("Waiting (1)")
+    assert study_find("Complete learning: Practice QA").get("enabled") == "false"
+    capture("native-learning-waiting")
+    study_tap("Complete learning: Basics QA")
+    study_tap("Confirm learning completion")
+    study_find("Checked (1)")
+    assert study_find("Complete learning: Practice QA").get("enabled") == "true"
+    open_native_study()
+    study_tap("Open learning path")
+    study_find("Checked (1)")
+    study_find("Ready now (1)")
+    capture("native-learning-restored")
+    print("PASS: actual native learning prerequisite, reviewed completion and process restart")
+
+
 def profile_timezone_native_smoke():
-    adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    launch_clean_qa()
     if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
         tap("Home", exact=False)
     scroll_tap("Test profile timezone replacement")
@@ -1003,25 +1042,78 @@ def profile_timezone_native_smoke():
         adb("shell","input","keyevent","KEYCODE_WAKEUP")
         adb("shell","wm","dismiss-keyguard")
 
+def record_failure(stage):
+    # Preserve the real failing screen/diagnostics for each independent stage.
+    # Capture failure shouldn't suppress later independent feature checks.
+    try:
+        capture("failure-"+stage)
+        capture("failure")
+    except Exception:
+        traceback.print_exc()
+    try:
+        log=adb("logcat","-d","-t","5000")
+        (OUTPUT/("logcat-"+stage+".txt")).write_bytes(log)
+        (OUTPUT/"logcat.txt").write_bytes(log)
+        adb("shell","uiautomator","dump","/sdcard/lifequest-agenda.xml")
+        xml=adb("shell","cat","/sdcard/lifequest-agenda.xml")
+        (OUTPUT/("failure-"+stage+"-ui.xml")).write_bytes(xml)
+        (OUTPUT/"failure-ui.xml").write_bytes(xml)
+    except Exception:
+        traceback.print_exc()
+
+
+def recover_after_failure(stage):
+    for args in [
+        ("shell","input","keyevent","KEYCODE_WAKEUP"),
+        ("shell","wm","dismiss-keyguard"),
+        ("shell","cmd","statusbar","collapse"),
+        ("shell","input","keyevent","KEYCODE_HOME"),
+        ("shell","am","force-stop",PACKAGE),
+    ]:
+        try:adb(*args)
+        except Exception:traceback.print_exc()
+    if stage=="selected-usage":
+        try:adb("shell","cmd","appops","set",PACKAGE,"GET_USAGE_STATS","ignore")
+        except Exception:traceback.print_exc()
+
+
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    try:
-        smoke()
-        print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study completion/undo and routes, and Add task")
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        selected_usage_smoke()
-        reminder_smoke()
-        room_smoke()
-        study_card_smoke()
-        protected_alert_native_smoke()
-        profile_timezone_native_smoke()
-        offline_guest_native_smoke()
-    except Exception:
-        capture("failure")
-        (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "5000"))
+    results=OUTPUT/"native-stage-results.tsv"
+    results.write_text("stage\tstatus\n",encoding="utf-8")
+    failed=[]
+    stages=[
+        ("agenda",smoke),
+        ("selected-usage",selected_usage_smoke),
+        ("reminder-tray",reminder_smoke),
+        ("x-room",room_smoke),
+        ("study-cards",study_card_smoke),
+        ("protected-alert",protected_alert_native_smoke),
+        ("profile-timezone",profile_timezone_native_smoke),
+        ("offline-guest",offline_guest_native_smoke),
+        ("learning-path",learning_path_native_smoke),
+    ]
+    for stage,check in stages:
+        print("RUN:",stage,flush=True)
         try:
-            adb("shell", "uiautomator", "dump", "/sdcard/lifequest-agenda.xml")
-            (OUTPUT / "failure-ui.xml").write_bytes(adb("shell", "cat", "/sdcard/lifequest-agenda.xml"))
-        except subprocess.SubprocessError:
-            pass
-        raise
+            check()
+            if stage=="agenda":
+                print("PASS: native Android Agenda progress, undo, rest, tabs, move entry, timeline task and study completion/undo and routes, and Add task",flush=True)
+            status="PASS"
+        except Exception:
+            status="FAIL"
+            failed.append(stage)
+            traceback.print_exc()
+            record_failure(stage)
+            recover_after_failure(stage)
+        finally:
+            with results.open("a",encoding="utf-8") as file:
+                file.write(stage+"\t"+status+"\n")
+            print(status+": "+stage,flush=True)
+        if stage=="agenda" and status=="FAIL":
+            # If installation itself failed there is no app to test.
+            try:installed=bool(adb("shell","pm","path",PACKAGE).strip())
+            except Exception:installed=False
+            if not installed:break
+    if failed:
+        raise AssertionError("Native QA stages failed: "+", ".join(failed))

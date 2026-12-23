@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
 import {Platform} from 'react-native';
-import { isFocusSession, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, validLearningPath, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
 function checkStudyDetails(card: ProjectCard) {
+  if(card.learningPath!==undefined&&(!validLearningPath(card.learningPath)||card.kind!=='project'&&card.learningPath.length>0))return false;
   const unique=(items:readonly {id:string}[])=>new Set(items.map(i=>i.id)).size===items.length;
   if(card.chapters!==undefined && (!Array.isArray(card.chapters)||!card.chapters.every(validExamChapter)||!unique(card.chapters)))return false;
   if(card.syllabusImports!==undefined&&(!Array.isArray(card.syllabusImports)||!card.syllabusImports.every(r=>validChapterImport(r)&&r.targetId===card.id)||!unique(card.syllabusImports)))return false;

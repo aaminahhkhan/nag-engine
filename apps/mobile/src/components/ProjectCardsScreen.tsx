@@ -3,11 +3,12 @@ import BlueHourHeader from './BlueHourHeader';
 import {useRef,useState} from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
 import CardFocusTimer from './CardFocusTimer';
+import LearningPathPanel from './LearningPathPanel';
 import RevisionPractice from './RevisionPractice';
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
@@ -150,12 +151,18 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
               setValidation('Log or discard the focus session before closing this card.');
               return;
             }
+            if (!card.completed && card.learningPath?.some(step=>!step.completedOn)) {setValidation('Finish or remove the remaining learning steps before closing this card.');return;}
             if (!card.completed && card.studyPlan?.sessions.some(session => !session.complete && session.onAgenda)) {
               setValidation('Finish or remove the linked study sessions before closing this card.');
               return;
             }
             setValidation('');
-            void write(existing => existing.map(item => item.id === card.id ? { ...item, completed: !item.completed } : item));
+            void write(existing => existing.map(item => {
+              if(item.id!==card.id)return item;
+              if(!!item.completed!==!!card.completed){setValidation('This card changed. Reopen its current status.');return item;}
+              if(!item.completed&&(item.focusSession||item.learningPath?.some(step=>!step.completedOn)||item.studyPlan?.sessions.some(session=>!session.complete&&session.onAgenda))){setValidation('Finish the remaining focus, learning or linked study work before closing this card.');return item;}
+              return {...item,completed:!item.completed};
+            }));
           }} />
         </View>
         {progress?.id === card.id && <View style={styles.field}>
@@ -213,6 +220,17 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
+        {card.kind==='project'&&<LearningPathPanel card={card} today={today} zone={projects.timeZone} saving={saving}
+          onChange={async(change,reviewDay,reviewZone)=>{
+            let changed=false,blocker='';
+            const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.today===reviewDay&&focusScope.current.zone===reviewZone&&profileDayKey(new Date(),reviewZone)===reviewDay;
+            if(!guard())return {ok:false,error:'The profile day or zone changed. Reopen this learning review.'};
+            const ok=await write(existing=>existing.map(item=>{
+              if(item.id!==card.id)return item;
+              const result=applyLearningChange(item,change,reviewDay);if('error'in result){blocker=result.error;return item;}changed=true;return result.card;
+            }),guard);
+            return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This project is no longer available.':undefined)};
+          }}/>}
         {(!card.completed || card.focusSession) && <CardFocusTimer card={card} today={today} zone={projects.timeZone} disabled={saving}
           anotherCardActive={!!activeFocusCard && activeFocusCard !== card.id}
           onAction={async action=>{
