@@ -51,9 +51,12 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
     return {kind:'study_catch_up'};
   }
   // A clock request opens a review, never silently enables reminders or
-  // invents AM/PM. Tomorrow/multi-day requests stay out of this today flow.
+  // invents AM/PM. A single explicit tomorrow window is supported;
+  // mixed dates or vague multi-day requests never create a draft.
   if (/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)(?: today)?[.!?]?$/i.test(message))
     return {kind:'study_slots'};
+  const tomorrowWindow=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study) tomorrow from (\d{2}:\d{2}) to (\d{2}:\d{2})[.!?]?$/i.exec(message);
+  if(tomorrowWindow&&validReminderTime(tomorrowWindow[1])&&validReminderTime(tomorrowWindow[2]))return {kind:'study_slots',window:{start:tomorrowWindow[1],end:tomorrowWindow[2],dayOffset:1}};
   const studyWindow=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)(?: today)? from (\d{2}:\d{2}) to (\d{2}:\d{2})(?: today)?[.!?]?$/i.exec(message);
   if(studyWindow && validReminderTime(studyWindow[1]) && validReminderTime(studyWindow[2]))return {kind:'study_slots',window:{start:studyWindow[1],end:studyWindow[2]}};
   const move = parseTaskMoveRequest(message);

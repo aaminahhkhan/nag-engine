@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
+import {proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,studySlotDay,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',now=new Date(day+'T10:00Z');
 const snapshot:StudySlotSnapshot={day,zone,at:now.toISOString(),tasks:[{id:'tuition',day,clock:'16:00',at:day+'T11:00Z',minutes:30}]};
 const window={start:'15:30',end:'18:10'};
@@ -45,15 +45,43 @@ describe('reviewed quiet study slots',()=>{
 
 
 describe('X routes explicit quiet study requests without scheduling',()=>{
- it('pre-fills only valid today 24-hour windows and leaves negation or multi-day requests alone',()=>{
+ it('pre-fills explicit today and tomorrow 24-hour windows and leaves negation or mixed-date requests alone',()=>{
   expect(interpretPlannerMessage('Plan quiet study time')).toEqual({kind:'study_slots'});
   expect(interpretPlannerMessage('Please plan my study today from 16:30 to 19:40.')).toEqual({kind:'study_slots',window:{start:'16:30',end:'19:40'}});
-  for(const input of ['Do not plan study','Plan study tomorrow from 16:30 to 19:40','Plan study from 25:00 to 19:40','Plan study from 4 to 7'])expect(interpretPlannerMessage(input).kind).not.toBe('study_slots');
+  expect(interpretPlannerMessage('Plan study tomorrow from 16:30 to 19:40')).toEqual({kind:'study_slots',window:{start:'16:30',end:'19:40',dayOffset:1}});
+  for(const input of ['Do not plan study','Plan study tomorrow from 16:30 to 19:40 today','Plan study from 25:00 to 19:40','Plan study from 4 to 7'])expect(interpretPlannerMessage(input).kind).not.toBe('study_slots');
   const first=chatActionReply({kind:'study_slots_review'},[]);
   expect(chatActionReply({kind:'study_slots_review'},[first])).not.toBe(first);
  });
  it('orders timed study before untimed sessions on the same day',()=>{
   const c=[card('exam','2027-01-01',[item('Z',30,{plannedTime:'17:00'}),item('A',30),item('B',25,{plannedTime:'15:00'})])];
   expect(nextStudyForChat(c,day).next?.session.id).toBe('B');
+ });
+});
+
+describe('future quiet study review',()=>{
+ const future='2026-12-25',prev='2026-12-24';
+ const futureCards=[card('exam','2027-01-01',[item('current',30),item('first',25,{day:future}),item('second',25,{day:future}),item('prior',60,{day:prev,plannedTime:'23:45',onAgenda:false})])];
+ const tomorrow:StudySlotSnapshot={day:future,today:day,zone,at:now.toISOString(),tasks:[{id:'routine',day:future,clock:'08:00',at:future+'T03:00Z',minutes:30}]};
+ const win={start:'07:45',end:'10:00'};
+ const rest=[{id:'protected',title:'Breakfast',starts_at:future+'T04:00Z',ends_at:future+'T04:20Z'}];
+ it('looks ahead seven days, keeps today unchanged, respects future routine and rest, and sets no alarms',()=>{
+  expect(studySlotDay(day,6)).toBe('2026-12-29');expect(studySlotDay(day,7)).toBeNull();
+  const p=proposeStudySlots(futureCards,tomorrow,win,rest,now);
+  expect(p).toMatchObject({slots:[{sessionId:'first',time:'08:30'},{sessionId:'second',time:'09:20'}],left:0});
+  if('error'in p)throw Error(p.error);
+  const next=applyStudySlots(futureCards,tomorrow,win,rest,now,p.slots)!;
+  expect(next[0].studyPlan!.sessions[0]).toBe(futureCards[0].studyPlan!.sessions[0]);
+  expect(next[0].studyPlan!.sessions[1]).toMatchObject({day:future,plannedTime:'08:30',reminderTime:null});
+  expect(computeStudyReminderPlan(next,'owner',now,{enabled:true,timeZone:zone}).items).toEqual([]);
+  expect(applyStudySlots(futureCards,tomorrow,win,[...rest,{id:'new',title:'New commitment',starts_at:future+'T03:30Z',ends_at:future+'T04:00Z'}],now,p.slots)).toBeNull();
+  expect(proposeStudySlots(futureCards,tomorrow,win,rest,new Date('2026-12-24T06:00Z'))).toHaveProperty('error');
+ });
+ it('checks origin and target dates and rejects a projected unresolved clock',()=>{
+  const raw={owner_id:'a',...tomorrow};
+  expect(parseStudySlotSnapshot(raw,'a',future,zone,day)).toEqual(tomorrow);
+  expect(parseStudySlotSnapshot({...raw,today:prev},'a',future,zone,day)).toBeNull();
+  expect(parseStudySlotSnapshot({...raw,day:'2026-12-30'},'a','2026-12-30',zone,day)).toBeNull();
+  expect(proposeStudySlots(futureCards,{...tomorrow,tasks:[{...tomorrow.tasks[0],at:null}]},win,[],now)).toHaveProperty('error');
  });
 });

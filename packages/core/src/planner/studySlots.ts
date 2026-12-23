@@ -5,16 +5,20 @@ import {studySessionClock,updateStudySession,type StudySessionRef} from './study
 import type {NamedStudyBlock} from './taskMove';
 
 export type SlotCommitment={id:string;day:string;clock:string|null;at:string|null;minutes:number|null};
-export type StudySlotSnapshot={day:string;zone:string;at:string;tasks:SlotCommitment[]};
-export type StudySlotWindow={start:string;end:string};
+export type StudySlotSnapshot={day:string;zone:string;at:string;tasks:SlotCommitment[];today?:string};
+export type StudySlotWindow={start:string;end:string;dayOffset?:1};
 export type StudySlot=StudySessionRef & {title:string;exam:string;day:string;time:string;minutes:number;deadline:string};
 export type StudySlotProposal={slots:StudySlot[];left:number}|{error:string};
 
-export function parseStudySlotSnapshot(raw:unknown,owner:string,day:string,zone:string):StudySlotSnapshot|null{
- if(!raw||typeof raw!=='object'||!validProjectDate(day)||!owner||!zone)return null;
+export function studySlotDay(today:string,offset:number):string|null{
+ if(!validProjectDate(today)||!Number.isInteger(offset)||offset<0||offset>6)return null;
+ return new Date(Date.parse(today+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
+}
+export function parseStudySlotSnapshot(raw:unknown,owner:string,day:string,zone:string,today=day):StudySlotSnapshot|null{
+ if(!raw||typeof raw!=='object'||!validProjectDate(day)||!validProjectDate(today)||day<today||day>(studySlotDay(today,6)??'')||!owner||!zone)return null;
  const v=raw as Record<string,unknown>;
  if(v.owner_id!==owner||v.day!==day||v.zone!==zone||typeof v.at!=='string'||!Number.isFinite(Date.parse(v.at))||
-  profileDayKey(new Date(v.at),zone)!==day||!Array.isArray(v.tasks)||v.tasks.length>1000)return null;
+  profileDayKey(new Date(v.at),zone)!==today||(day!==today&&v.today!==today)||!Array.isArray(v.tasks)||v.tasks.length>1000)return null;
  const seen=new Set<string>(),tasks:SlotCommitment[]=[];
  const yesterday=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
  for(const rawTask of v.tasks){
@@ -26,22 +30,23 @@ export function parseStudySlotSnapshot(raw:unknown,owner:string,day:string,zone:
      (t.minutes!==null&&(typeof t.minutes!=='number'||!Number.isSafeInteger(t.minutes)||t.minutes<1)))return null;
   seen.add(t.id);tasks.push({id:t.id,day:t.day,clock:t.clock as string|null,at:t.at as string|null,minutes:t.minutes as number|null});
  }
- return {day,zone,at:v.at,tasks};
+ return {day,zone,at:v.at,tasks,...(day===today?{}:{today})};
 }
 const buffer=5*60000;
 const clockMinutes=(clock:string)=>Number(clock.slice(0,2))*60+Number(clock.slice(3));
 const formatClock=(mins:number)=>String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');
 const key=(slot:StudySessionRef)=>JSON.stringify([slot.cardId,slot.sessionId]);
 
-/** Choose bounded, explicit, same-day quiet study windows. Never reserve an
+/** Choose bounded, explicit, quiet study windows. Never reserve an
  * unsaved spare moment, invent durations, reschedule work, or turn on alarms. */
 export function proposeStudySlots(cards:readonly ProjectCard[],snapshot:StudySlotSnapshot,window:StudySlotWindow,protectedBlocks:readonly NamedStudyBlock[],now:Date):StudySlotProposal{
  const {day,zone}=snapshot;
  const start=uniqueWallTimeDate(day,window.start,zone)?.getTime(),end=uniqueWallTimeDate(day,window.end,zone)?.getTime();
  const current=Math.max(now.getTime(),Date.parse(snapshot.at));
- if(profileDayKey(now,zone)!==day||!Number.isFinite(current)||start===undefined||end===undefined||
+ const originDay=snapshot.today??day;
+ if(profileDayKey(now,zone)!==originDay||profileDayKey(new Date(snapshot.at),zone)!==originDay||day<originDay||day>(studySlotDay(originDay,6)??'')||!Number.isFinite(current)||start===undefined||end===undefined||
   start<=current||end<=start||end-start!==(clockMinutes(window.end)-clockMinutes(window.start))*60000)
-  return {error:'Choose a future start and end today, in the profile time zone, without a clock change.'};
+  return {error:'Choose a future start and end on the selected day, in the profile time zone, without a clock change.'};
  const busy:{start:number;end:number}[]=[];
  for(const t of snapshot.tasks){
   if(t.clock&&!t.at)return {error:'A scheduled task has a time that needs review. Fix its clock before planning study.'};
@@ -108,7 +113,7 @@ export function applyStudySlots(cards:ProjectCard[],snapshot:StudySlotSnapshot,w
   fresh.delete(key(slot));
   const s=next.find(c=>c.id===slot.cardId)?.studyPlan?.sessions.find(s=>s.id===slot.sessionId);
   if(!s)return null;
-  const changed=updateStudySession(next,slot,{kind:'edit',fields:{day:s.day,minutes:s.minutes,topic:s.topic,onAgenda:true,plannedTime:slot.time,reminderTime:null}},snapshot.day,snapshot.zone);
+  const changed=updateStudySession(next,slot,{kind:'edit',fields:{day:s.day,minutes:s.minutes,topic:s.topic,onAgenda:true,plannedTime:slot.time,reminderTime:null}},snapshot.today??snapshot.day,snapshot.zone);
   if(changed===next)return null;
   next=changed;
  }
