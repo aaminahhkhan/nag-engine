@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { listenForMedicationNotificationOpens, prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../lib/notifications';
+import { notificationBackgroundTaskReady, readNotificationBackgroundTaskDebug } from '../lib/notificationBackgroundTask';
 import { blueHourButtons as button } from '../theme/blueHourButtons';
 import { theme } from '../theme/theme';
 
@@ -14,6 +15,7 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom }: { onBack: 
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
   const [openedMedication,setOpenedMedication]=useState('');
+  const [taskDebug,setTaskDebug]=useState('checking');
   const lock = useRef(false);
 
   useEffect(() => {
@@ -27,6 +29,16 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom }: { onBack: 
   useEffect(()=>listenForMedicationNotificationOpens(target=>{
     setOpenedMedication(`Opened medication reminder · ${target.scheduledTime} · ${target.scheduledDate}`);
   }),[]);
+
+  useEffect(()=>{
+    let active=true;
+    const poll=()=>{void readNotificationBackgroundTaskDebug().then(value=>{
+      if(active&&value)setTaskDebug(value);
+    });};
+    void notificationBackgroundTaskReady.then(poll);
+    const timer=setInterval(poll,500);
+    return()=>{active=false;clearInterval(timer);};
+  },[]);
 
   async function run(moved: boolean) {
     if (lock.current) return;
@@ -79,6 +91,7 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom }: { onBack: 
       <Text style={button.label}>Move reminder and add study control</Text>
     </Pressable>
     <Text accessibilityLiveRegion="polite" style={styles.body}>{result}</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.body}>Background task: {taskDebug}</Text>
     {!!openedMedication&&<Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{openedMedication}</Text>}
     {!!onOpenRoom&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenRoom} style={styles.action}>
       <Text style={button.label}>Open X Room QA</Text>

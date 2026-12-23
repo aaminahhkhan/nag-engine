@@ -5,19 +5,50 @@ import { Platform } from 'react-native';
 import { MEDICATION_NOTIFICATION_OPEN_KEY, medicationNotificationResponseData } from './notifications';
 
 const TASK_NAME='lifequest-notification-actions';
+const DEBUG_KEY='@lifequest/qa-notification-task/v1';
+const isQa=process.env.EXPO_PUBLIC_LIFEQUEST_AGENDA_QA==='1';
 
-if(Platform.OS==='android'){
-  if(!TaskManager.isTaskDefined(TASK_NAME)){
-    TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK_NAME,async({data,error})=>{
-      if(error)return;
-      const parsed=medicationNotificationResponseData(data);
-      if(!parsed)return;
-      // This handoff contains IDs/date/time only—never medication names, doses,
-      // instructions, account tokens, or other live user data.
-      await AsyncStorage.setItem(MEDICATION_NOTIFICATION_OPEN_KEY,JSON.stringify({
-        target:parsed.target,key:parsed.key,openedAt:Date.now(),
-      }));
-    });
-  }
-  void Notifications.registerTaskAsync(TASK_NAME).catch(()=>{});
+async function writeDebug(value:string){
+  if(isQa)await AsyncStorage.setItem(DEBUG_KEY,value);
+}
+
+function payloadShape(data:unknown){
+  if(!data||typeof data!=='object')return typeof data;
+  const value=data as Record<string,unknown>;
+  const notification=value.notification&&typeof value.notification==='object'
+    ?value.notification as Record<string,unknown>:null;
+  const request=notification?.request&&typeof notification.request==='object'
+    ?notification.request as Record<string,unknown>:null;
+  const content=request?.content&&typeof request.content==='object'
+    ?request.content as Record<string,unknown>:null;
+  return [
+    `root=${Object.keys(value).sort().join(',')||'empty'}`,
+    `notification=${notification?Object.keys(notification).sort().join(','):'none'}`,
+    `request=${request?Object.keys(request).sort().join(','):'none'}`,
+    `content=${content?Object.keys(content).sort().join(','):'none'}`,
+  ].join(';');
+}
+
+if(Platform.OS==='android'&&!TaskManager.isTaskDefined(TASK_NAME)){
+  TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK_NAME,async({data,error})=>{
+    if(error){await writeDebug('task-error');return;}
+    const parsed=medicationNotificationResponseData(data);
+    if(!parsed){await writeDebug(`task-invalid:${payloadShape(data)}`);return;}
+    await AsyncStorage.setItem(MEDICATION_NOTIFICATION_OPEN_KEY,JSON.stringify({
+      target:parsed.target,key:parsed.key,openedAt:Date.now(),
+    }));
+    await writeDebug('task-parsed');
+  });
+}
+
+export const notificationBackgroundTaskReady=Platform.OS!=='android'?Promise.resolve(true):
+  Notifications.registerTaskAsync(TASK_NAME).then(async()=>{
+    await writeDebug('registered');return true;
+  }).catch(async error=>{
+    await writeDebug(`registration-failed:${error instanceof Error?error.name:'unknown'}`);
+    return false;
+  });
+
+export async function readNotificationBackgroundTaskDebug(){
+  return isQa?AsyncStorage.getItem(DEBUG_KEY):null;
 }

@@ -169,6 +169,7 @@ def reminder_smoke():
     find("Agenda")
     tap("Home", exact=False)
     find("Android reminder QA")
+    find("Background task: registered", exact=False)
     tap("Schedule original reminder")
     find("Notifications blocked · 0 queued")
     capture("notifications-denied")
