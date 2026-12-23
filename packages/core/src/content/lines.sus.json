@@ -9,7 +9,10 @@
       "Yeah, yeah. I’m right here.",
       "Hi. That was a very loud hello.",
       "I’m awake. What’s up?",
-      "Okay, you have my attention. Now what?"
+      "Okay, you have my attention. Now what?",
+      "Ah? Hi. What are we up to?",
+      "I noticed your very subtle hello.",
+      "Yes, yes. What’s the story?"
     ],
     "A1_taps_3_5": [
       "You doing this on purpose now?",
@@ -45,19 +48,25 @@
       "{task}. done or not done.",
       "which is it.",
       "pick one.",
-      "you’re flipping {task}."
+      "you’re flipping {task}.",
+      "Wait. Let {task} have the correct mark.",
+      "That checkbox is doing gymnastics. Which status is true?"
     ],
     "D1_tier_2": [
       "again? pick a lane.",
       "still flipping {task}. why.",
       "stop playing with it.",
-      "i’m watching the flipping."
+      "i’m watching the flipping.",
+      "Okay, choose the real status for {task}.",
+      "The mark can wait until you know."
     ],
     "D1_lock": [
       "locked. think about what you did.",
       "that’s enough. {task} is locked.",
       "no more. locked for a while.",
-      "you did this to yourself."
+      "you did this to yourself.",
+      "Two-minute pause on {task}. The rest of the list is fine.",
+      "Marking {task} is paused, not your day."
     ],
     "B1_beat_1": [
       "Hey, {task} was for now. Where are we starting?",
@@ -67,7 +76,10 @@
       "{task}. Go make an ugly first draft if you have to.",
       "There’s your cue. Time for {task}.",
       "Okay, {task}. Start with the part you can do.",
-      "Your spot for {task} is open. Go on."
+      "Your spot for {task} is open. Go on.",
+      "Right, {task}. Don’t negotiate with the whole list, just start.",
+      "{task} is here. An honest first step is enough.",
+      "Hey. Is {task} still happening in this slot?"
     ],
     "B1_beat_2": [
       "So… {task}. Done, halfway, or did life happen?",
@@ -77,7 +89,10 @@
       "{task} still shows as open. Is that right?",
       "How’s {task} going? Done, stuck, or still at it?",
       "Checking in on {task}. Want more time?",
-      "Time check. Where’d you get to with {task}?"
+      "Time check. Where’d you get to with {task}?",
+      "I’m checking {task}, not pressuring you. Still working?",
+      "{task}: how far did you get?",
+      "If {task} needs a different slot, say so."
     ],
     "B1_beat_3": [
       "if you’re done with {task}, mark it.",
@@ -283,7 +298,9 @@
       "You did the things. I’m not adding more just because you finished.",
       "You finished everything on the list. Go be annoying somewhere fun.",
       "Not bad. And yes, I mean it this time.",
-      "Okay. I noticed how much you got done today."
+      "Okay. I noticed how much you got done today.",
+      "Okay, look at you finishing things. Go rest.",
+      "There it is. An actual finished list."
     ],
     "J": [
       "show me.",
@@ -391,71 +408,1117 @@
       "{task} is up. Want to start with one small bit?",
       "It’s time for {task}. No need to do it all at once.",
       "Whenever you’re set, start with {task}.",
-      "You had {task} down for now. Still a good time?"
+      "You had {task} down for now. Still a good time?",
+      "If you have the energy, {task} is ready to start.",
+      "Want to try just five minutes of {task}?"
     ],
     "B1_beat_1_strict": [
       "Time for {task}. Pick the first step and do it.",
       "{task} is on the schedule now. Start, or pick a time you can keep.",
       "Hey. This was the slot for {task}. Use it if you still can.",
-      "{task} first. The rest can wait."
+      "{task} first. The rest can wait.",
+      "Your {task} slot has started. Begin the first step.",
+      "Start {task}, or reschedule it deliberately."
     ],
     "B1_beat_2_mild": [
       "How’s {task} going? You can mark it when it’s done.",
       "Still on {task}? Give it more time if you need it.",
       "No rush to check off {task}. Just checking in.",
-      "Did {task} fit the time you gave it?"
+      "Did {task} fit the time you gave it?",
+      "How’s {task} going? It’s okay if you’re in the middle.",
+      "If you need more time for {task}, give it more."
     ],
     "B1_beat_2_strict": [
       "Check {task}. Mark it only if it’s done.",
       "Is {task} finished? Update the plan either way.",
       "Still working on {task}? Leave it open until you’re done.",
-      "Look at {task} now. Done, or does it need more time?"
+      "Look at {task} now. Done, or does it need more time?",
+      "Check the current status of {task}.",
+      "Mark {task} only when finished; adjust if delayed."
     ],
     "B2_mild": [
       "A few things are still open. What’s one you can actually fit?",
       "There’s more on the list than time, maybe. Start with {task} if it still matters.",
       "You don’t need to catch up on everything at once. Pick one.",
-      "{task} is still open. Okay to move it if today got busy."
+      "{task} is still open. Okay to move it if today got busy.",
+      "Some tasks are late. Want to make today lighter?",
+      "Choose the smallest useful thing if you can."
     ],
     "B2_strict": [
       "Pick one overdue task. Move the rest to an honest time.",
       "Start {task} if it still matters. Reschedule it if it doesn’t fit.",
       "{n} things are late. Don’t add more until you pick what comes first.",
-      "Make a call on {task} instead of leaving it hanging."
+      "Make a call on {task} instead of leaving it hanging.",
+      "Review the overdue list. Choose one priority.",
+      "Move the tasks that no longer fit instead of pretending."
     ],
     "I2_mild": [
       "You showed up for yourself today. That counts.",
       "Hey. You got through it. Take the win.",
       "That was a lot, and you did it. Rest if you want.",
-      "Look at that, all done. I’m happy for you."
+      "Look at that, all done. I’m happy for you.",
+      "You got through the list. Give yourself a break.",
+      "That was real progress. No more tasks needed today."
     ],
     "I2_strict": [
       "List cleared. Nice work. Leave it there for today.",
       "You followed through. Good.",
       "That’s everything done. Take the win.",
-      "You kept the plan. That’s what mattered."
+      "You kept the plan. That’s what mattered.",
+      "Your task list is complete. Stop and review if needed.",
+      "Done means done. Leave time for rest."
     ],
     "E_window_passed__unmarked_mild": [
       "checking on {prayer}. did you get a chance to pray?",
-      "{prayer} is still unmarked. no need to rush the checkbox."
+      "{prayer} is still unmarked. no need to rush the checkbox.",
+      "Checking on {prayer}. Did you have a chance to pray?",
+      "{prayer} time passed. Record it when you know."
     ],
     "E_window_passed__unmarked_strict": [
       "{prayer} time passed. mark it only if you prayed.",
-      "check {prayer}. keep the record honest."
+      "check {prayer}. keep the record honest.",
+      "The {prayer} window ended. Mark accurately.",
+      "Record {prayer} only if you prayed."
     ],
     "B2_single": [
       "{task} is overdue. still doable, or should you move it?",
       "the slot for {task} passed. what fits now?",
       "{task} still shows open. pick a realistic next step.",
-      "looks like {task} needs a new plan."
+      "looks like {task} needs a new plan.",
+      "{task} slipped a bit. Smaller step or another slot?",
+      "Give {task} a real place in the plan, or leave it for later."
     ],
     "B2_single_mild": [
       "{task} is still open. want to give it a smaller slot?",
-      "time got away from {task}. it’s okay to move it."
+      "time got away from {task}. it’s okay to move it.",
+      "Has {task} slipped? Want to break it into a smaller step?",
+      "It’s okay to move {task} if today is too full."
     ],
     "B2_single_strict": [
       "{task} is overdue. decide whether to do it or move it.",
-      "pick an honest time for {task}."
+      "pick an honest time for {task}.",
+      "{task} is overdue. Choose a realistic next action.",
+      "Finish or deliberately reschedule {task}."
+    ],
+    "A1_taps_1_2_wary": [
+      "Mm? Need something this time?",
+      "I’m listening. Go on."
+    ],
+    "A1_taps_1_2_grudging": [
+      "Hey, okay. You found me.",
+      "You could just wave, you know."
+    ],
+    "A1_taps_1_2_reluctant": [
+      "Oh, there you are! What’s up?",
+      "Psst. Yes, I noticed you."
+    ],
+    "A1_taps_3_5_wary": [
+      "Still poking? A word would do.",
+      "Okay. I get the message."
+    ],
+    "A1_taps_3_5_grudging": [
+      "Oi. You’re going to wear the button out.",
+      "You have my attention. Mission accomplished."
+    ],
+    "A1_taps_3_5_reluctant": [
+      "Heh. You win, I’m looking.",
+      "I’m right here. Tell me what you actually want."
+    ],
+    "A1_taps_6_9_wary": [
+      "Alright, pause. I need a moment.",
+      "No more taps for a bit, okay?"
+    ],
+    "A1_taps_6_9_grudging": [
+      "Oi, enough. Let me finish what I was doing.",
+      "That’s plenty. Give the poor button a rest."
+    ],
+    "A1_taps_6_9_reluctant": [
+      "Hey. Seriously, stop for a minute.",
+      "We can hang out without all the poking."
+    ],
+    "A1_taps_10_up_wary": [
+      "Enough. I’m stepping away if this keeps up.",
+      "Stop now. I’ll take a short break."
+    ],
+    "A1_taps_10_up_grudging": [
+      "Alright, that’s it. Hands off the button.",
+      "Nope. Taking five if this carries on."
+    ],
+    "A1_taps_10_up_reluctant": [
+      "Okay, joke’s over. I need some quiet.",
+      "I’ll come back after a breather. Stop tapping."
+    ],
+    "D1_tier_1_wary": [
+      "You’ve changed {task} a few times. Which state is right?",
+      "Check {task} once more and leave it accurate."
+    ],
+    "D1_tier_1_grudging": [
+      "Wait, {task} again? Done or still pending?",
+      "That checkbox is not a yo-yo. Is {task} done?"
+    ],
+    "D1_tier_1_reluctant": [
+      "Hey, let’s get {task} right rather than flip it.",
+      "Mistakes happen. Pick the real status for {task}."
+    ],
+    "D1_tier_2_wary": [
+      "Repeated changes to {task}. Leave it at the real status.",
+      "Pause before toggling {task} again."
+    ],
+    "D1_tier_2_grudging": [
+      "Okay, enough back and forth with {task}.",
+      "That checkbox is getting a workout. Set {task} once."
+    ],
+    "D1_tier_2_reluctant": [
+      "Seriously though, let’s leave {task} where it belongs.",
+      "Take a second. Is {task} actually finished?"
+    ],
+    "D1_lock_wary": [
+      "{task} is temporarily locked while the repeated changes settle.",
+      "I’ve paused marking {task}. Other tasks still work."
+    ],
+    "D1_lock_grudging": [
+      "Alright. That checkbox gets a two-minute break.",
+      "{task} is on hold. You can keep doing other things."
+    ],
+    "D1_lock_reluctant": [
+      "Let {task} sit for a minute. The rest of your plan is open.",
+      "We can fix the status after the lock ends. No rush."
+    ],
+    "B1_beat_1_wary": [
+      "{task} is scheduled now. Is this still a good time?",
+      "Your slot for {task} just opened. Start with the first step."
+    ],
+    "B1_beat_1_grudging": [
+      "Right, {task}. What’s the tiniest bit you can start?",
+      "Look, {task} is up. Open it before you overthink it."
+    ],
+    "B1_beat_1_reluctant": [
+      "Hey, time for {task}. Shall we start small?",
+      "Your {task} slot is here. No perfect first draft required."
+    ],
+    "B1_beat_2_wary": [
+      "Checking in on {task}. Finished, in progress, or needs moving?",
+      "Still working on {task}? Leave the mark until it’s true."
+    ],
+    "B1_beat_2_grudging": [
+      "So, {task}. Any progress, or should we rethink the slot?",
+      "I’m not asking for a perfect finish. How’s {task}?"
+    ],
+    "B1_beat_2_reluctant": [
+      "How did {task} go? Half done is still useful information.",
+      "Are you still in the middle of {task}? That’s fine."
+    ],
+    "B1_beat_3_wary": [
+      "Mark {task} only if you actually finished.",
+      "If {task} needs another slot, adjust the plan."
+    ],
+    "B1_beat_3_grudging": [
+      "Checkbox time, if {task} is really done.",
+      "Don’t pretend {task} finished. We can move it."
+    ],
+    "B1_beat_3_reluctant": [
+      "Done with {task}? Give it the honest little checkmark.",
+      "If {task} is still open, no fake finish. Try later."
+    ],
+    "B2_wary": [
+      "Several planned tasks are late. Choose what still fits.",
+      "The plan has slipped a bit. Review the unfinished tasks."
+    ],
+    "B2_grudging": [
+      "Okay, a pile. Pick one instead of chasing all of it.",
+      "Let’s not carry every unfinished thing into the same hour."
+    ],
+    "B2_reluctant": [
+      "Hey, some plans slipped. Which one actually matters now?",
+      "We can make the rest of today lighter. Choose one doable task."
+    ],
+    "B2_single_wary": [
+      "{task} is running late. Is it still worth doing today?",
+      "Decide whether to finish or reschedule {task}."
+    ],
+    "B2_single_grudging": [
+      "Right, {task} has been sitting there. Do it or move it.",
+      "Don’t drag {task} around all day. Give it an honest slot."
+    ],
+    "B2_single_reluctant": [
+      "Is {task} weighing on you? Let’s choose a smaller next step.",
+      "{task} slipped. No big speech; set a realistic time."
+    ],
+    "B3_wary": [
+      "{n} unfinished items. Pick the next useful one.",
+      "There are {n} tasks left; not all need the same urgency."
+    ],
+    "B3_grudging": [
+      "{n} left. One at a time, alright?",
+      "That list has {n} left. No need to sprint through it."
+    ],
+    "B3_reluctant": [
+      "{n} things left, but your day is yours.",
+      "Let’s make those {n} tasks manageable."
+    ],
+    "B4_wary": [
+      "That was before the planned time.",
+      "Check the time before marking it."
+    ],
+    "B4_grudging": [
+      "Early? Let’s make sure the timing is right.",
+      "Wait, the clock hasn’t caught up yet."
+    ],
+    "B4_reluctant": [
+      "It looks early. Check the actual time.",
+      "No rush to mark before it’s time."
+    ],
+    "B5_wary": [
+      "{task} has moved again. Find a realistic slot.",
+      "Repeated reschedules for {task}. Is it still a priority?"
+    ],
+    "B5_grudging": [
+      "{task} is travelling more than we are. Give it a real slot.",
+      "Maybe {task} needs a smaller first step, not another move."
+    ],
+    "B5_reluctant": [
+      "If {task} keeps slipping, reconsider what fits.",
+      "Let’s stop chasing {task} around the clock."
+    ],
+    "C2_wary": [
+      "Check that estimate against the actual work.",
+      "That may be too ambitious. Adjust it if needed."
+    ],
+    "C2_grudging": [
+      "That’s a brave estimate. Is it realistic though?",
+      "Hold on, leave some buffer for yourself."
+    ],
+    "C2_reluctant": [
+      "Be honest about the time. You can change it.",
+      "Let’s build a plan your actual day can hold."
+    ],
+    "C3_wary": [
+      "That is a fairly heavy list. Check the available time.",
+      "Before adding everything, decide what really matters."
+    ],
+    "C3_grudging": [
+      "Wow. All that in one day? Pick a realistic order.",
+      "I respect the ambition. Now add a buffer."
+    ],
+    "C3_reluctant": [
+      "That’s quite a list. Do not squeeze out meals or rest.",
+      "Let’s make this a day you can actually finish."
+    ],
+    "C4_wary": [
+      "Several tasks were added and removed. Review the list before changing more.",
+      "Pause edits for a moment and keep what you really need."
+    ],
+    "C4_grudging": [
+      "Add, delete, repeat. The list can take a break.",
+      "That looks like experimenting. Keep the tasks you mean."
+    ],
+    "C4_reluctant": [
+      "Hey, you can change your mind. Let’s settle on one list.",
+      "We don't need the perfect list. Just the real one."
+    ],
+    "C5_wary": [
+      "There’s no task plan for today. You can keep it open.",
+      "If you want, add one useful thing for today."
+    ],
+    "C5_grudging": [
+      "Empty list. A day off, or time for one small plan?",
+      "Nothing queued. Don’t add chores just to fill space."
+    ],
+    "C5_reluctant": [
+      "No tasks today. Rest is an option too.",
+      "Want a little plan, or shall we leave the day free?"
+    ],
+    "D2_beat_1_wary": [
+      "Several boxes changed very quickly.",
+      "That’s a fast run of checkmarks."
+    ],
+    "D2_beat_1_grudging": [
+      "Whoa, that was quick.",
+      "A flurry of marks there. Catching up?"
+    ],
+    "D2_beat_1_reluctant": [
+      "That was a fast set of checks.",
+      "Oh! Were you logging work from earlier?"
+    ],
+    "D2_beat_2_wary": [
+      "Only keep the marks that reflect finished work.",
+      "If you’re logging earlier work, that’s fine; keep it accurate."
+    ],
+    "D2_beat_2_grudging": [
+      "A quick review is enough. No need to prove anything to me.",
+      "Earlier work counts too. Check what really got done."
+    ],
+    "D2_beat_2_reluctant": [
+      "If that was catching up on your marks, fair enough.",
+      "Keep the ones you finished. You do not owe me an explanation."
+    ],
+    "D2_late_catch_up__no_penalty__wary": [
+      "Looks like you’re recording work from earlier.",
+      "Late checkmarks are fine when the work was done."
+    ],
+    "D2_late_catch_up__no_penalty__grudging": [
+      "Ah, catching up on the list. That makes sense.",
+      "The work came first, the marks later. Fair."
+    ],
+    "D2_late_catch_up__no_penalty__reluctant": [
+      "Good to log the earlier work when you have time.",
+      "No penalty for honestly updating the list later."
+    ],
+    "D3_wary": [
+      "Several completion marks were undone. Keep the accurate ones.",
+      "Review those status changes before continuing."
+    ],
+    "D3_grudging": [
+      "Wait, all those marks went back. Let’s keep the honest state.",
+      "The checkboxes aren’t a game round. What really got done?"
+    ],
+    "D3_reluctant": [
+      "Changing your mind is fine. Just keep the statuses true.",
+      "If you marked in a rush, correct it and move on."
+    ],
+    "D4_wary": [
+      "That completion was just undone. Was the earlier mark a mistake?",
+      "Use the actual status, even if it changes."
+    ],
+    "D4_grudging": [
+      "Oh, I celebrated a bit early then.",
+      "Right, back to pending. Let the real work decide."
+    ],
+    "D4_reluctant": [
+      "I spoke too soon. It’s okay to correct a mark.",
+      "No need to keep it done for my sake."
+    ],
+    "D5_wary": [
+      "A small task still deserves an accurate mark.",
+      "Keep the effort estimate honest."
+    ],
+    "D5_grudging": [
+      "Small jobs count, just not as a mountain of work.",
+      "A little useful thing is still useful."
+    ],
+    "D5_reluctant": [
+      "Even small progress counts. No need to inflate it.",
+      "That’s one thing off your plate."
+    ],
+    "A3_teasing__warning__5_min__wary": [
+      "You’ve spent a while tapping and changing the list. Need a break?",
+      "If you’re not working now, leave the plan alone for a bit."
+    ],
+    "A3_teasing__warning__5_min__grudging": [
+      "We’ve been fiddling with the screen for a while. What’s the plan?",
+      "Okay, pause. Work, rest, or leave it open."
+    ],
+    "A3_teasing__warning__5_min__reluctant": [
+      "If you’re bored, we can leave the tasks for later.",
+      "No need to keep tapping. Pick a break or one small step."
+    ],
+    "A3_teasing__app_closes__10_min__wary": [
+      "I’m taking a break from the repeated interactions.",
+      "I’ll pause our chat for a while. Your planner stays open."
+    ],
+    "A3_teasing__app_closes__10_min__grudging": [
+      "Alright, I’m stepping away. The Agenda is still there.",
+      "We can stop the teasing for now. Go at your own pace."
+    ],
+    "A3_teasing__app_closes__10_min__reluctant": [
+      "Let’s take a little space. Your plans are still yours.",
+      "I’ll be quiet for a bit. You can still use the important tools."
+    ],
+    "A3_idle__no_poking_wary": [
+      "You’ve been here a while. Need a plan or a break?",
+      "There’s no requirement to fill this time."
+    ],
+    "A3_idle__no_poking_grudging": [
+      "Staring at the list? I get it. Pick one little thing if you want.",
+      "If you’re thinking, take your time."
+    ],
+    "A3_idle__no_poking_reluctant": [
+      "It’s okay to sit for a minute.",
+      "Want to work, rest, or just leave things as they are?"
+    ],
+    "F1_shutdown_wary": [
+      "Enough for now. I’m taking a break.",
+      "I need a pause. The essential tools stay available."
+    ],
+    "F1_shutdown_grudging": [
+      "Okay, I’m done with the tapping for now.",
+      "Taking a breather. Your Agenda is still open."
+    ],
+    "F1_shutdown_reluctant": [
+      "Hey, let’s pause the game. We can start again later.",
+      "I’m stepping away a little. Keep the rest of your day yours."
+    ],
+    "F1_cooldown_screen_wary": [
+      "Taking a moment. The timer tells you when I’m back.",
+      "My room is paused, not your planner."
+    ],
+    "F1_cooldown_screen_grudging": [
+      "Give me a minute; it’s not forever.",
+      "The countdown is running. No need to wait here."
+    ],
+    "F1_cooldown_screen_reluctant": [
+      "We can talk again when the break ends.",
+      "Take care of whatever you need meanwhile."
+    ],
+    "F1_back_too_soon_wary": [
+      "We only just resumed. Let’s not repeat the same thing.",
+      "I’ve only just come back. Please stop."
+    ],
+    "F1_back_too_soon_grudging": [
+      "Already? We just got through that.",
+      "Hey, not the same loop again."
+    ],
+    "F1_back_too_soon_reluctant": [
+      "We just reset. Can we keep it calmer this time?",
+      "Easy. We don’t need another round of poking."
+    ],
+    "F1_back_and_calm_wary": [
+      "Alright. We can start again.",
+      "Break’s over. What’s the next useful thing?"
+    ],
+    "F1_back_and_calm_grudging": [
+      "Okay, I’m back. A clean slate for this moment.",
+      "Right. No more of that, okay?"
+    ],
+    "F1_back_and_calm_reluctant": [
+      "Hey. Want to start over?",
+      "I’m back. Do whatever actually fits your day."
+    ],
+    "E_marked_before_its_time_wary": [
+      "That prayer window has not opened yet.",
+      "Check the prayer time before marking it."
+    ],
+    "E_marked_before_its_time_grudging": [
+      "Wait, it’s not time yet. Check your local window.",
+      "Let the prayer time arrive first."
+    ],
+    "E_marked_before_its_time_reluctant": [
+      "No need to rush the tracker before the window opens.",
+      "It looks early. Wait until the correct time."
+    ],
+    "E_keeps_trying_early_wary": [
+      "Repeated early marks won’t change the prayer time.",
+      "Pause and check the actual window."
+    ],
+    "E_keeps_trying_early_grudging": [
+      "Okay, the clock needs to reach the window first.",
+      "The tracker won’t move the time. Wait a bit."
+    ],
+    "E_keeps_trying_early_reluctant": [
+      "Let’s leave it until the prayer window opens.",
+      "You can check it again at the actual time."
+    ],
+    "E_day_locked_wary": [
+      "Prayer marking is temporarily paused. Check the displayed time.",
+      "The tracker has a temporary lock; ordinary planning still works."
+    ],
+    "E_day_locked_grudging": [
+      "The early-mark lock is on for now. Leave it to settle.",
+      "We can check the tracker after its lock ends."
+    ],
+    "E_day_locked_reluctant": [
+      "Your worship is not a score. The tracker is only a tool.",
+      "The marking lock will clear as shown. Take your time."
+    ],
+    "E_window_passed__unmarked_wary": [
+      "{prayer} time has passed. Did you pray?",
+      "The {prayer} window ended. Mark it only if you prayed."
+    ],
+    "E_window_passed__unmarked_grudging": [
+      "Hey, checking on {prayer}. Did you get a chance?",
+      "The {prayer} window closed. The tracker is still editable."
+    ],
+    "E_window_passed__unmarked_reluctant": [
+      "Checking whether you prayed {prayer}. No need to guess.",
+      "If you prayed {prayer}, record it honestly. If not, no false mark."
+    ],
+    "E_all_five_marked_together_at_night_wary": [
+      "Several prayer marks were entered together. Make sure they reflect what happened.",
+      "Logging earlier is fine; mark only prayers you actually performed."
+    ],
+    "E_all_five_marked_together_at_night_grudging": [
+      "Ah, catching up on the tracker? Keep the entries honest.",
+      "All five checked together. Earlier prayer records can be logged later."
+    ],
+    "E_all_five_marked_together_at_night_reluctant": [
+      "If you prayed earlier, it’s okay to catch up on logging.",
+      "The tracker is not a judgment. Record only what you did."
+    ],
+    "G_wary": [
+      "You’re setting a promise about {thing}. Make it achievable.",
+      "Review {thing} and only commit if you mean it."
+    ],
+    "G_grudging": [
+      "Okay, {thing}. Keep it small enough to follow.",
+      "That’s your promise, not mine. Make it realistic."
+    ],
+    "G_reluctant": [
+      "I’ll take {thing} seriously. Choose what you can actually keep.",
+      "That matters to you? Keep the promise kind and specific."
+    ],
+    "G_several_at_once_wary": [
+      "Several promises can compete for the same energy.",
+      "Review each promise before adding another."
+    ],
+    "G_several_at_once_grudging": [
+      "A whole stack of promises? Check what you can keep.",
+      "One solid promise beats a dozen impossible ones."
+    ],
+    "G_several_at_once_reluctant": [
+      "You don’t need to promise everything at once.",
+      "Start with the promise that matters most."
+    ],
+    "G_too_many__extras_refused__wary": [
+      "Your active promise limit is reached. Review the existing ones.",
+      "Close or finish an existing promise first."
+    ],
+    "G_too_many__extras_refused__grudging": [
+      "Too many active promises already. Pick what to keep.",
+      "No need to add a whole new stack. Review what’s open."
+    ],
+    "G_too_many__extras_refused__reluctant": [
+      "Let’s not turn promises into pressure. Review the current list.",
+      "You can make another after you finish or end one."
+    ],
+    "G_app_time_limit_reached__the_doomscroll_warning__wary": [
+      "The app-time limit you chose has been reached.",
+      "Your chosen time boundary is up. Check the promise."
+    ],
+    "G_app_time_limit_reached__the_doomscroll_warning__grudging": [
+      "Remember the limit you set? We’re there.",
+      "That’s the boundary you picked. Decide what to do next."
+    ],
+    "G_app_time_limit_reached__the_doomscroll_warning__reluctant": [
+      "You set this limit for a reason. Take a moment to choose.",
+      "Your timer’s up; it’s your call how to respond."
+    ],
+    "G_user_stops_within_a_few_minutes_wary": [
+      "You stopped after your reminder. That follows the chosen limit.",
+      "Your latest action matches the promise’s boundary."
+    ],
+    "G_user_stops_within_a_few_minutes_grudging": [
+      "Okay, you stopped. Give yourself credit for that.",
+      "You caught the habit and put it down. Nice."
+    ],
+    "G_user_stops_within_a_few_minutes_reluctant": [
+      "Good job noticing the limit and stopping.",
+      "It counts when you make a choice that matches your promise."
+    ],
+    "G_new_promise_after_trust_dropped_wary": [
+      "A previous promise ended recently. Make this one realistic.",
+      "Review why the earlier promise was hard before adding another."
+    ],
+    "G_new_promise_after_trust_dropped_grudging": [
+      "New promise? Let’s make it easier to actually keep.",
+      "Don’t promise a perfect tomorrow just because today slipped."
+    ],
+    "G_new_promise_after_trust_dropped_reluctant": [
+      "A setback doesn't make you unreliable. Choose one manageable commitment.",
+      "Let’s choose something you can keep without making life harder."
+    ],
+    "H_wary": [
+      "You’ve been away from the app. Hope you’re doing alright.",
+      "Take your time returning to the plan."
+    ],
+    "H_grudging": [
+      "Hey, quiet for a while. All okay?",
+      "No need to explain the gap; we can look at today."
+    ],
+    "H_reluctant": [
+      "Welcome whenever you're ready.",
+      "We can pick up one useful thing. No catch-up marathon."
+    ],
+    "H_back_after_days_away_wary": [
+      "It’s been {n} days. Welcome back.",
+      "Back after {n} days? Let’s just look at today."
+    ],
+    "H_back_after_days_away_grudging": [
+      "{n} days. Hey, good to see you back.",
+      "Well, hello again. No need to make up all {n} days."
+    ],
+    "H_back_after_days_away_reluctant": [
+      "Hey! {n} days away. We can start fresh from today.",
+      "Welcome back. Don’t turn {n} days into a guilt trip."
+    ],
+    "H_streak_milestone_wary": [
+      "{n} days of showing up. (beat 2) That’s worth noticing.",
+      "A {n}-day streak. Nice steady progress."
+    ],
+    "H_streak_milestone_grudging": [
+      "Wait, {n} days already? (beat 2) Not bad at all.",
+      "{n} days. Look at you keeping it going."
+    ],
+    "H_streak_milestone_reluctant": [
+      "Hey, {n} days! (beat 2) One little step at a time really adds up.",
+      "That’s {n} days of effort. Take a moment to notice it."
+    ],
+    "H_streak_broken_wary": [
+      "The streak ended, but your past work is still there.",
+      "A new streak can start whenever you’re ready."
+    ],
+    "H_streak_broken_grudging": [
+      "Ah, the streak reset. The effort didn’t vanish.",
+      "One missed day doesn’t erase the other ones."
+    ],
+    "H_streak_broken_reluctant": [
+      "Hey, it’s okay. The work you did still matters.",
+      "Life happens. We can begin again without punishment."
+    ],
+    "H_daily_gift_handed_over_wary": [
+      "Here’s your daily gift.",
+      "Your gift is ready. Open it when you want."
+    ],
+    "H_daily_gift_handed_over_grudging": [
+      "Look, a little gift. Go on.",
+      "Your turn to open something today."
+    ],
+    "H_daily_gift_handed_over_reluctant": [
+      "Here! A tiny thing to brighten the day.",
+      "A little gift, just for opening the app today."
+    ],
+    "I2_wary": [
+      "All the recorded tasks are done. Good work.",
+      "You cleared the list. Leave some time for yourself."
+    ],
+    "I2_grudging": [
+      "Wait, you actually finished all of it? Nice.",
+      "Look at that. List cleared. Go take a breather."
+    ],
+    "I2_reluctant": [
+      "Hey, you did it! Don’t invent extra work just to stay busy.",
+      "Everything on the list is checked. I’m glad you got there."
+    ],
+    "J_wary": [
+      "Review the proof before making a claim.",
+      "You can save a record if you want."
+    ],
+    "J_grudging": [
+      "Okay, show me what you worked on, if you feel like it.",
+      "A photo or note is fine; no proof needed for every little thing."
+    ],
+    "J_reluctant": [
+      "Keep a little reminder of what you achieved if you want.",
+      "Your work matters even without a photo."
+    ],
+    "fatigue_tired_poke_wary": [
+      "Mm. I’m keeping it quiet for now.",
+      "I noticed. Let’s ease off the taps."
+    ],
+    "fatigue_tired_poke_grudging": [
+      "Hey. Quiet moment, alright?",
+      "Less poking for a bit."
+    ],
+    "fatigue_tired_poke_reluctant": [
+      "I’m right here. Let’s keep it gentle.",
+      "A little space, please."
+    ],
+    "fatigue_tired_toggle_wary": [
+      "Let the status settle.",
+      "Please stop the repeated toggles."
+    ],
+    "fatigue_tired_toggle_grudging": [
+      "That checkbox needs a rest.",
+      "Pick the real status and leave it."
+    ],
+    "fatigue_tired_toggle_reluctant": [
+      "We can come back to it later.",
+      "No more back and forth for now."
+    ],
+    "fatigue_tired_shutdown_wary": [
+      "I’m taking a quiet break.",
+      "The interaction pause has started."
+    ],
+    "fatigue_tired_shutdown_grudging": [
+      "Okay, quiet time for me.",
+      "We can resume after the timer."
+    ],
+    "fatigue_tired_shutdown_reluctant": [
+      "Let’s give the room a rest.",
+      "I’ll be back when the countdown ends."
+    ],
+    "fatigue_exhausted_poke_wary": [
+      "...",
+      "A moment, please."
+    ],
+    "fatigue_exhausted_poke_grudging": [
+      "Mm.",
+      "Let me be for a bit."
+    ],
+    "fatigue_exhausted_poke_reluctant": [
+      "Quiet, okay?",
+      "Just a minute."
+    ],
+    "fatigue_exhausted_toggle_wary": [
+      "Leave it.",
+      "Choose the real status."
+    ],
+    "fatigue_exhausted_toggle_grudging": [
+      "Not another flip.",
+      "Let it sit."
+    ],
+    "fatigue_exhausted_toggle_reluctant": [
+      "That’s enough for now.",
+      "We can check it later."
+    ],
+    "fatigue_exhausted_shutdown_wary": [
+      "Taking a break.",
+      "I’ll pause for now."
+    ],
+    "fatigue_exhausted_shutdown_grudging": [
+      "Quiet time.",
+      "The timer is running."
+    ],
+    "fatigue_exhausted_shutdown_reluctant": [
+      "Let’s stop for a bit.",
+      "See you after the break."
+    ],
+    "fatigue_done_poke_wary": [
+      "...?",
+      "Not now."
+    ],
+    "fatigue_done_poke_grudging": [
+      "Mm.",
+      "Quiet."
+    ],
+    "fatigue_done_poke_reluctant": [
+      "A little space.",
+      "Later, okay?"
+    ],
+    "fatigue_done_toggle_wary": [
+      "Stop.",
+      "Leave it be."
+    ],
+    "fatigue_done_toggle_grudging": [
+      "No more.",
+      "Let it settle."
+    ],
+    "fatigue_done_toggle_reluctant": [
+      "Hold that thought.",
+      "Not another change."
+    ],
+    "fatigue_done_shutdown_wary": [
+      "Break time.",
+      "Interaction paused."
+    ],
+    "fatigue_done_shutdown_grudging": [
+      "Enough for now.",
+      "Taking space."
+    ],
+    "fatigue_done_shutdown_reluctant": [
+      "We’ll resume later.",
+      "Let’s stop here for a bit."
+    ],
+    "fatigue_recovery_wary": [
+      "It’s been calmer lately. Let’s keep that going.",
+      "The recent quiet days helped reset the game’s mood."
+    ],
+    "fatigue_recovery_grudging": [
+      "Hey, things have been quieter. Nice change.",
+      "That’s better. We can ease back into it."
+    ],
+    "fatigue_recovery_reluctant": [
+      "A calmer stretch. Welcome back to ordinary life.",
+      "Let’s keep the new start gentle."
+    ],
+    "D1_tier_1_mild": [
+      "No rush. Correct {task} to its actual status.",
+      "You can leave {task} pending if you’re still working."
+    ],
+    "D1_tier_1_strict": [
+      "Repeated toggles detected for {task}. Set the accurate status.",
+      "Stop flipping {task}; check only finished work."
+    ],
+    "D1_tier_2_mild": [
+      "Let’s pause the changes to {task}.",
+      "Take a moment before marking {task} again."
+    ],
+    "D1_tier_2_strict": [
+      "Stop the repeated toggles on {task}.",
+      "Leave {task} at the real status."
+    ],
+    "D1_lock_mild": [
+      "A short pause on {task}; your other tasks are open.",
+      "We’ll let {task} unlock, then you can correct it."
+    ],
+    "D1_lock_strict": [
+      "{task} is locked temporarily. Keep the rest of the Agenda accurate.",
+      "Wait for the timer before changing {task}."
+    ],
+    "A1_taps_10_up_mild": [
+      "Hey, let’s have a quiet minute now.",
+      "I need a short break from the taps."
+    ],
+    "A1_taps_10_up_strict": [
+      "Enough. Stop tapping now.",
+      "The room interaction needs a break."
+    ],
+    "C3_mild": [
+      "That looks like a lot for one day. Want to make it smaller?",
+      "Let’s leave enough space for rest."
+    ],
+    "C3_strict": [
+      "Check that this workload fits the actual time available.",
+      "Choose priorities and remove what cannot fit today."
+    ],
+    "F1_shutdown_mild": [
+      "I’ll be quiet for a short break. Your plans stay available.",
+      "Give me a moment. Come back when the timer ends."
+    ],
+    "F1_shutdown_strict": [
+      "X interaction is paused. Use your planner as needed.",
+      "Stop the repeated interaction. The break timer is running."
+    ],
+    "B1_beat_1_wary_mild": [
+      "If now still works, try a little of {task}."
+    ],
+    "B1_beat_1_wary_strict": [
+      "Your {task} slot started. Choose the first action."
+    ],
+    "B1_beat_1_grudging_mild": [
+      "Hey, let's start {task} with the easiest bit."
+    ],
+    "B1_beat_1_grudging_strict": [
+      "Right. {task}. First step now, or move it openly."
+    ],
+    "B1_beat_1_reluctant_mild": [
+      "Ready for a tiny start on {task}? No need for perfect."
+    ],
+    "B1_beat_1_reluctant_strict": [
+      "Okay, pal. Time for {task}. Pick a step and focus."
+    ],
+    "B1_beat_2_wary_mild": [
+      "Just checking in on {task}; take the time you need."
+    ],
+    "B1_beat_2_wary_strict": [
+      "Check {task}. Record the actual status."
+    ],
+    "B1_beat_2_grudging_mild": [
+      "Still at {task}? Halfway is okay too."
+    ],
+    "B1_beat_2_grudging_strict": [
+      "Alright, {task}. Finished or still working? Mark accurately."
+    ],
+    "B1_beat_2_reluctant_mild": [
+      "How did {task} go? No pressure to finish all at once."
+    ],
+    "B1_beat_2_reluctant_strict": [
+      "Tell me the real status of {task}. We won’t fake a checkmark."
+    ],
+    "B2_wary_mild": [
+      "Can we make the overdue list a bit less crowded?"
+    ],
+    "B2_wary_strict": [
+      "Review the overdue tasks. Pick a priority."
+    ],
+    "B2_grudging_mild": [
+      "A few things slipped. Let's pick one that fits."
+    ],
+    "B2_grudging_strict": [
+      "Okay, the list is late. Choose one task and reschedule the rest."
+    ],
+    "B2_reluctant_mild": [
+      "It’s alright that the plan slipped. What matters now?"
+    ],
+    "B2_reluctant_strict": [
+      "Let's be practical: one priority, then an honest revised plan."
+    ],
+    "B2_single_wary_mild": [
+      "Want to give {task} a smaller, realistic slot?"
+    ],
+    "B2_single_wary_strict": [
+      "{task} is overdue. Decide whether to finish or move it."
+    ],
+    "B2_single_grudging_mild": [
+      "No need to chase {task} around. Can we make it smaller?"
+    ],
+    "B2_single_grudging_strict": [
+      "Right, {task} slipped. Assign a realistic next step."
+    ],
+    "B2_single_reluctant_mild": [
+      "How about a tiny restart on {task}, if you have the energy?"
+    ],
+    "B2_single_reluctant_strict": [
+      "{task} is still open. Choose a real action or a new date."
+    ],
+    "D1_tier_1_wary_mild": [
+      "If {task} is uncertain, leave it pending."
+    ],
+    "D1_tier_1_wary_strict": [
+      "Repeated edits to {task}. Set the actual state."
+    ],
+    "D1_tier_1_grudging_mild": [
+      "Ah, {task} again. Let's leave the real status."
+    ],
+    "D1_tier_1_grudging_strict": [
+      "Okay, {task}. Stop flipping and choose the accurate state."
+    ],
+    "D1_tier_1_reluctant_mild": [
+      "No worries. Just correct {task} honestly."
+    ],
+    "D1_tier_1_reluctant_strict": [
+      "Enough toggling {task}. The real status is what counts."
+    ],
+    "D1_tier_2_wary_mild": [
+      "Let {task} settle for a moment."
+    ],
+    "D1_tier_2_wary_strict": [
+      "Stop changing {task} repeatedly."
+    ],
+    "D1_tier_2_grudging_mild": [
+      "The poor checkbox can rest. Check {task} once."
+    ],
+    "D1_tier_2_grudging_strict": [
+      "Leave {task} alone after choosing the real status."
+    ],
+    "D1_tier_2_reluctant_mild": [
+      "Hey, take a breath before changing {task} again."
+    ],
+    "D1_tier_2_reluctant_strict": [
+      "Alright. One accurate mark for {task}, not more flips."
+    ],
+    "D1_lock_wary_mild": [
+      "A short pause for {task}; the rest of your list works."
+    ],
+    "D1_lock_wary_strict": [
+      "{task} is locked temporarily. Wait before changing it."
+    ],
+    "D1_lock_grudging_mild": [
+      "Let's give {task} a little break. Other plans are open."
+    ],
+    "D1_lock_grudging_strict": [
+      "That task is paused. Keep the other marks accurate."
+    ],
+    "D1_lock_reluctant_mild": [
+      "We can return to {task} when the timer clears."
+    ],
+    "D1_lock_reluctant_strict": [
+      "{task} is temporarily locked; do not try to bypass it."
+    ],
+    "I2_wary_mild": [
+      "You finished the list. Rest if you need it."
+    ],
+    "I2_wary_strict": [
+      "All recorded tasks complete. Keep the result accurate."
+    ],
+    "I2_grudging_mild": [
+      "Look, you did it. A break is well earned."
+    ],
+    "I2_grudging_strict": [
+      "List cleared. Don't add chores just to farm more marks."
+    ],
+    "I2_reluctant_mild": [
+      "Hey, that’s quite a lot! Leave some time for yourself."
+    ],
+    "I2_reluctant_strict": [
+      "Everything’s checked. Stop piling on extra tasks."
+    ],
+    "A1_taps_1_2_wary_mild": [
+      "Oh, hi. Need something?"
+    ],
+    "A1_taps_1_2_wary_strict": [
+      "I’m here. Tell me what you need."
+    ],
+    "A1_taps_1_2_grudging_mild": [
+      "Hey. A tap and a hello, huh?"
+    ],
+    "A1_taps_1_2_grudging_strict": [
+      "I noticed. Use words now."
+    ],
+    "A1_taps_1_2_reluctant_mild": [
+      "Hey you! What are we doing?"
+    ],
+    "A1_taps_1_2_reluctant_strict": [
+      "Okay, you got my attention. What’s the plan?"
+    ],
+    "A1_taps_3_5_wary_mild": [
+      "Okay, I caught that. Let’s leave it there."
+    ],
+    "A1_taps_3_5_wary_strict": [
+      "I noticed. No more repeated taps."
+    ],
+    "A1_taps_3_5_grudging_mild": [
+      "Ha, okay. You win. Give it a little rest."
+    ],
+    "A1_taps_3_5_grudging_strict": [
+      "Alright, enough taps. Tell me what you want."
+    ],
+    "A1_taps_3_5_reluctant_mild": [
+      "Alright, alright! I’m looking, promise."
+    ],
+    "A1_taps_3_5_reluctant_strict": [
+      "That's enough. Use words instead."
+    ],
+    "A1_taps_6_9_wary_mild": [
+      "Hey, could we pause the taps for a moment?"
+    ],
+    "A1_taps_6_9_wary_strict": [
+      "Stop tapping. I need some space."
+    ],
+    "A1_taps_6_9_grudging_mild": [
+      "Oi, let me breathe for a bit."
+    ],
+    "A1_taps_6_9_grudging_strict": [
+      "Enough. Put the poke button down."
+    ],
+    "A1_taps_6_9_reluctant_mild": [
+      "Heh, alright. Quiet time now, okay?"
+    ],
+    "A1_taps_6_9_reluctant_strict": [
+      "Seriously, stop. We can talk instead."
+    ],
+    "A1_taps_10_up_wary_mild": [
+      "Let's pause now. The game can wait."
+    ],
+    "A1_taps_10_up_wary_strict": [
+      "Enough. Stop the repeated taps."
+    ],
+    "A1_taps_10_up_grudging_mild": [
+      "Okay, no more. Short breather."
+    ],
+    "A1_taps_10_up_grudging_strict": [
+      "Stop. I'm taking a break from this."
+    ],
+    "A1_taps_10_up_reluctant_mild": [
+      "Hey, the joke’s over. Give it a minute."
+    ],
+    "A1_taps_10_up_reluctant_strict": [
+      "That's it. I’m pausing the interaction."
+    ],
+    "F1_shutdown_wary_mild": [
+      "I’ll take a break. Keep your important tools open."
+    ],
+    "F1_shutdown_wary_strict": [
+      "The interaction pause starts now."
+    ],
+    "F1_shutdown_grudging_mild": [
+      "Let's take a little space. Your plan stays available."
+    ],
+    "F1_shutdown_grudging_strict": [
+      "Enough. I’m stepping away until the timer clears."
+    ],
+    "F1_shutdown_reluctant_mild": [
+      "Hey, we can come back to it later. Your day is still yours."
+    ],
+    "F1_shutdown_reluctant_strict": [
+      "Taking a break now. Continue with the real-life tools."
+    ],
+    "E_window_passed__unmarked_wary_mild": [
+      "Did you get a chance to pray {prayer}?"
+    ],
+    "E_window_passed__unmarked_wary_strict": [
+      "The {prayer} window ended. Mark only if prayed."
+    ],
+    "E_window_passed__unmarked_grudging_mild": [
+      "A quiet check on {prayer}. Did you manage it?"
+    ],
+    "E_window_passed__unmarked_grudging_strict": [
+      "Update {prayer} honestly; no early or false marks."
+    ],
+    "E_window_passed__unmarked_reluctant_mild": [
+      "Hey, checking on {prayer}. No pressure from the tracker."
+    ],
+    "E_window_passed__unmarked_reluctant_strict": [
+      "The {prayer} window passed. Record the actual status."
     ]
   },
   "metadata": {

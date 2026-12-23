@@ -280,19 +280,27 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       return false;
     }
     clearActiveNag();activeNagRef.current={nag,screen};activeRuleIdRef.current=nag.rule_id;setActiveRuleId(nag.rule_id);
-    const deliveredAt=controllerRef.current.confirmNagDelivered(nag)??now;
-    // The persisted receipt identifies the actual prayer or dated task; a
-    // reload must not treat a delivered prayer window as unreminded.
-    void logEvent(session.user.id,'nag_shown',{
-      rule_id:nag.rule_id,line_id:nag.line_id??null,line_text:nag.beats[0]?.text??null,
-      ...(nag.reminder_key?{reminder_key:nag.reminder_key}:{}),
-      ...(nag.task_id?{task_id:nag.task_id}:{}),
-      ...(nag.prayer?{prayer:nag.prayer,prayer_date:nag.prayer_date}:{}),
-    },screen,{clientEventId:Crypto.randomUUID(),occurredAt:deliveredAt.toISOString()}).catch(()=>{});
-    const schedule=buildBeatSchedule(nag);
     const nonce=Crypto.randomUUID();
+    const deliveredAt=controllerRef.current.confirmNagDelivered(nag,nonce)??now;
+    // Persist each actually shown beat under the same sequence receipt. A
+    // delayed beat canceled by navigation/off never consumes a dialogue line.
+    const persistBeat=(index:number,at:Date)=>{
+      const beat=nag.beats[index];
+      void logEvent(session.user.id,'nag_shown',{
+        rule_id:nag.rule_id,line_id:beat.line_id??nag.line_id??null,line_text:beat.text,
+        sequence_id:nonce,sequence_started_at:deliveredAt.toISOString(),beat_index:index,
+        ...(nag.reminder_key?{reminder_key:nag.reminder_key}:{}),
+        ...(nag.task_id?{task_id:nag.task_id}:{}),
+        ...(nag.prayer?{prayer:nag.prayer,prayer_date:nag.prayer_date}:{}),
+      },screen,{clientEventId:Crypto.randomUUID(),occurredAt:at.toISOString()}).catch(()=>{});
+    };
+    const schedule=buildBeatSchedule(nag);
     for(const beat of schedule){
-      const show=()=>setBubbles(prev=>[...prev,{id:nonce+'-'+beat.index,text:beat.text,ruleId:nag.rule_id}]);
+      const show=()=>{
+        controllerRef.current.confirmNagBeatDelivered(nag,beat.index);
+        setBubbles(prev=>[...prev,{id:nonce+'-'+beat.index,text:beat.text,ruleId:nag.rule_id}]);
+        persistBeat(beat.index,beat.index===0?deliveredAt:getNow());
+      };
       if(beat.showAtOffsetMs===0)show();
       else{
         pendingBeatsCountRef.current++;

@@ -72,6 +72,8 @@ export interface EngineContext {
     rule_id: string;
     fired_at: Date;
     line_id?: string;
+    line_ids?: string[];
+    lines?: string[];
     line?: string;
     task_id?: string;
     reminder_key?: string;
@@ -146,6 +148,7 @@ export interface RulesConfig {
 }
 
 export interface NagBeat {
+  line_id?:string;
   text: string;
   delay_ms: number;
 }

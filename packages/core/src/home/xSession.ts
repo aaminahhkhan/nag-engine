@@ -17,6 +17,9 @@ export interface RuleHistoryEntry {
   rule_id: string;
   fired_at: Date;
   line_id?: string;
+  line_ids?:string[];
+  lines?:string[];
+  sequence_id?:string;
   line?: string;
   task_id?: string;
   reminder_key?: string;
@@ -28,28 +31,34 @@ export interface RuleHistoryEntry {
  * Rebuilds rule_history from persisted `nag_shown` events (single source of truth).
  */
 export function buildRuleHistoryFromEvents(events: Event[]): RuleHistoryEntry[] {
-  const history: RuleHistoryEntry[] = [];
+  const history: RuleHistoryEntry[] = [], sequences=new Map<string,RuleHistoryEntry>();
   for (const ev of events) {
     if (ev.type !== 'nag_shown') continue;
-    const ruleId = ev.payload?.rule_id;
-    if (typeof ruleId !== 'string' || !ruleId) continue;
-    const firedAt = new Date(ev.occurred_at);
-    if (Number.isNaN(firedAt.getTime())) continue;
-    history.push({
-      rule_id: ruleId,
-      fired_at: firedAt,
-      line_id: typeof ev.payload?.line_id === 'string' ? ev.payload.line_id : undefined,
-      line:
-        typeof ev.payload?.line_text === 'string'
-          ? ev.payload.line_text
-          : typeof ev.payload?.line === 'string'
-            ? ev.payload.line
-            : undefined,
-      task_id: typeof ev.payload?.task_id === 'string' ? ev.payload.task_id : undefined,
-      reminder_key: typeof ev.payload?.reminder_key === 'string' ? ev.payload.reminder_key : undefined,
-      prayer: typeof ev.payload?.prayer === 'string' ? ev.payload.prayer : undefined,
-      prayer_date:typeof ev.payload?.prayer_date==='string'?ev.payload.prayer_date:undefined,
-    });
+    const payload=ev.payload,ruleId=payload?.rule_id;
+    if(typeof ruleId!=='string'||!ruleId)continue;
+    const shownAt=new Date(ev.occurred_at);
+    if(!Number.isFinite(shownAt.getTime()))continue;
+    const sequenceId=typeof payload.sequence_id==='string'&&payload.sequence_id?payload.sequence_id:undefined;
+    const sequenceAt=sequenceId&&typeof payload.sequence_started_at==='string'?new Date(payload.sequence_started_at):shownAt;
+    const firedAt=Number.isFinite(sequenceAt.getTime())&&sequenceAt<=shownAt?sequenceAt:shownAt;
+    const lineId=typeof payload.line_id==='string'?payload.line_id:undefined;
+    const line=typeof payload.line_text==='string'?payload.line_text:typeof payload.line==='string'?payload.line:undefined;
+    const key=sequenceId?ruleId+':'+sequenceId:undefined;
+    const prior=key?sequences.get(key):undefined;
+    if(prior){
+      prior.line_ids=[...new Set([...(prior.line_ids??[]),...(lineId?[lineId]:[])])];
+      prior.lines=[...new Set([...(prior.lines??[]),...(line?[line]:[])])];
+      if(payload.beat_index===0){prior.line_id=lineId;prior.line=line;}
+      continue;
+    }
+    const entry:RuleHistoryEntry={rule_id:ruleId,fired_at:firedAt,line_id:lineId,line,
+      line_ids:lineId?[lineId]:[],lines:line?[line]:[],sequence_id:sequenceId,
+      task_id:typeof payload.task_id==='string'?payload.task_id:undefined,
+      reminder_key:typeof payload.reminder_key==='string'?payload.reminder_key:undefined,
+      prayer:typeof payload.prayer==='string'?payload.prayer:undefined,
+      prayer_date:typeof payload.prayer_date==='string'?payload.prayer_date:undefined,
+    };
+    history.push(entry);if(key)sequences.set(key,entry);
   }
   return history;
 }
@@ -125,6 +134,7 @@ export class XSessionController {
   private roomPokeBoundary: number | undefined;
   private ruleHistory: RuleHistoryEntry[] = [];
   private provisionalHistory = new WeakMap<Nag,RuleHistoryEntry>();
+  private deliveredHistory = new WeakMap<Nag,RuleHistoryEntry>();
   private lockedTasks = new Map<string, Date>();
   private cooldownUntil: Date | null = null;
   private lastCooldownEndedAt: Date | null = null;
@@ -224,16 +234,15 @@ export class XSessionController {
 
     this.ruleHistory=this.ruleHistory.filter(entry=>entry.fired_at.getTime()>=now.getTime()-15*86400000);
     if (mergedRuleHistory.length > 0) {
-      const seen = new Set(
-        this.ruleHistory.map((h) => `${h.rule_id}:${h.reminder_key ?? h.fired_at.getTime()}`)
-      );
-      for (const h of mergedRuleHistory) {
+      const key=(h:RuleHistoryEntry)=>h.rule_id+':'+(h.sequence_id??h.reminder_key??h.fired_at.getTime());
+      const seen=new Map(this.ruleHistory.map(h=>[key(h),h]));
+      for(const h of mergedRuleHistory){
         if(!Number.isFinite(h.fired_at.getTime())||h.fired_at.getTime()<now.getTime()-15*86400000)continue;
-        const key = `${h.rule_id}:${h.reminder_key ?? h.fired_at.getTime()}`;
-        if (!seen.has(key)) {
-          this.ruleHistory.push(h);
-          seen.add(key);
-        }
+        const old=seen.get(key(h));
+        if(old){
+          old.line_ids=[...new Set([...(old.line_ids??(old.line_id?[old.line_id]:[])),...(h.line_ids??(h.line_id?[h.line_id]:[]))])];
+          old.lines=[...new Set([...(old.lines??(old.line?[old.line]:[])),...(h.lines??(h.line?[h.line]:[]))])];
+        }else{this.ruleHistory.push(h);seen.set(key(h),h);}
       }
     }
 
@@ -788,7 +797,18 @@ export class XSessionController {
     });
   }
 
-  public confirmNagDelivered(nag:Nag):Date|undefined { const at=this.provisionalHistory.get(nag)?.fired_at;this.provisionalHistory.delete(nag);return at; }
+  public confirmNagDelivered(nag:Nag,sequenceId?:string):Date|undefined {
+    const entry=this.provisionalHistory.get(nag);this.provisionalHistory.delete(nag);
+    if(entry){entry.sequence_id=sequenceId;this.deliveredHistory.set(nag,entry);}
+    return entry?.fired_at;
+  }
+  public confirmNagBeatDelivered(nag:Nag,index:number):void{
+    const entry=this.deliveredHistory.get(nag),beat=nag.beats[index];
+    if(!entry||!beat||index===0)return;
+    const id=beat.line_id??nag.line_id;
+    if(id)entry.line_ids=[...new Set([...(entry.line_ids??[]),id])];
+    entry.lines=[...new Set([...(entry.lines??[]),beat.text])];
+  }
   public discardUndeliveredNag(nag:Nag):void {
     const entry=this.provisionalHistory.get(nag);
     if(!entry)return;
@@ -802,6 +822,8 @@ export class XSessionController {
       fired_at: now,
       line_id: nag.line_id,
       line: nag.beats[0]?.text,
+      line_ids:nag.line_id?[nag.line_id]:[],
+      lines:nag.beats[0]?[nag.beats[0].text]:[],
       task_id: nag.task_id,
       reminder_key: nag.reminder_key,
       prayer:nag.prayer,

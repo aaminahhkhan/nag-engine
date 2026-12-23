@@ -38,7 +38,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
     try{await requestNotificationPermissions();}catch{}
     log.refreshAlerts();
   };
-  const active=activeMedicationReminders(log.store,today);
+  const active=activeMedicationReminders(log.store,today).sort((a,b)=>Number(b.id===target?.reminderId)-Number(a.id===target?.reminderId));
   const update=(change:Partial<MedicationInput>)=>{setValidation('');setForm(value=>({...value,...change}));};
   const save=async()=>{
     const checked=validateMedicationInput(form);
@@ -67,20 +67,21 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
     :log.notificationStatus==='error'?'Device alerts could not be refreshed. Your saved records are unchanged.'
     :log.notificationStatus==='ok'?'Device alerts are scheduled in a rolling 14-day window and refresh when LifeQuest opens.'
     :'Checking device reminders…';
-  return <View style={styles.root}>
-    <BlueHourHeader title="Medication & supplements" back={{label:'Home',onPress:onHome,disabled:log.saving}}
-      action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(today));setValidation('');},disabled:!log.ready||log.saving}}/>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <View style={styles.safety}>
+  const safetyPanel=<View style={styles.safety}>
         <Text style={styles.safetyTitle}>Your instructions only</Text>
         <Text style={styles.copy}>LifeQuest records exactly what you enter. It does not choose a dose, change timing, or suggest taking a second dose. If you are unsure, check the saved source or ask your clinician or pharmacist.</Text>
         <Text accessibilityLiveRegion="polite" style={styles.copy}>{alertCopy}</Text>
       {Platform.OS!=='web'&&log.notificationStatus==='permission'&&<Action label="Allow medication alerts" onPress={()=>void askAlerts()} disabled={log.saving}/>}
-      </View>
+      </View>;
+  return <View style={styles.root}>
+    <BlueHourHeader title="Medication & supplements" back={{label:'Home',onPress:onHome,disabled:log.saving}}
+      action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(today));setValidation('');},disabled:!log.ready||log.saving}}/>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {!target&&safetyPanel}
       <Text style={styles.meta}>Times below use {timeZone}. Medication actions give no XP, Coins or trust.</Text>
       {target&&<View accessibilityLabel={'Opened medication reminder for '+target.scheduledTime+' on '+target.scheduledDate}
         style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>
-        <Text style={styles.copy}>{target.scheduledTime} · {target.scheduledDate}</Text></View>}
+        <Text style={styles.copy}>{target.scheduledTime} · {target.scheduledDate}</Text><Text style={styles.copy}>Record only what you did. If unsure, choose Not sure.</Text></View>}
       {!!actionNotice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{actionNotice}</Text>}
       {!!log.error&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.error}>{log.error}</Text>
         {!log.ready&&<Action label="Retry records" onPress={log.retry}/>}</View>}
@@ -141,6 +142,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
           ...store,reminders:store.reminders.map(item=>item.id===reminder.id?{...item,active:false}:item),
         }))}/>
       </View>)}
+      {target&&safetyPanel}
       {!!log.store.records.length&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Correction history</Text>
         {[...log.store.records].reverse().slice(0,20).map(record=>{

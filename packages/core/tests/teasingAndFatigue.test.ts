@@ -107,7 +107,8 @@ describe('M8b Teasing Detectors, Rolling 60s Tease Score, Fatigue Tiers & Cooldo
       },
     });
     expect(nag?.rule_id).toBe('D4_undo_after_praise');
-    expect(nag?.beats[0].text).toBe('i just said something. taking it back doesn’t count.');
+    expect(nag?.beats[0].text).toBe('That completion was just undone. Was the earlier mark a mistake?');
+    expect(nag?.line_id).toBe('D4_wary:0');
   });
 
   it('A3 idle_teasing: warns at 5 min and closes at 10 min when idle with pokes/toggles', () => {

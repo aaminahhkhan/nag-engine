@@ -248,9 +248,28 @@ def reminder_smoke():
     find("Opened medication reminder", exact=False)
     find("Fictional QA item")
     capture("medication-notification-opened")
-    tap("Not sure: Fictional QA item", exact=False)
+    # The 320px native viewport originally clipped the action. Scroll the
+    # real medication screen as a person would; never tap a clipped row.
+    for _ in range(5):
+        tree=ui_tree()
+        node=matching_node(tree,"Not sure: Fictional QA item",exact=False,checkable=False)
+        bounds=visible_bounds(node) if node is not None else None
+        if bounds and bounds[3]-bounds[1]>=32:
+            touch(node)
+            break
+        if not swipe_agenda_list(tree,down=True):
+            raise AssertionError("Medication action could not be scrolled into view")
+    else:
+        raise AssertionError("Exact medication outcome was not visible")
     find("· Not sure", exact=False)
-    find("Correction history")
+    for _ in range(5):
+        tree=ui_tree()
+        if matching_node(tree,"Correction history",exact=True,checkable=False) is not None:
+            break
+        if not swipe_agenda_list(tree,down=True):
+            raise AssertionError("Medication correction history was not visible")
+    else:
+        raise AssertionError("Saved medication outcome was not in history")
     capture("medication-outcome-during-break")
     print("PASS: actual medication tray notification bypassed the isolated X break and opened the saved item for recording")
     tap("Home", exact=True)

@@ -26,6 +26,7 @@ const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
   active?: boolean;
   ownerId: string;
+  voice?:{trust:number;intensity:number};
   onCreateBatch: (batch:ChatTaskBatch)=>Promise<boolean>;
   onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
@@ -52,7 +53,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
 };
 
-export default function XChatScreen({ active=true, ownerId, onCreateBatch, onToggleTask, tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -245,8 +246,8 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, onTog
     if(conversational){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(conversational==='today_plan'||conversational==='today_progress'){
-        say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies));
-      }else say(conversationalReply(conversational,recentReplies));
+        say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
+      }else say(conversationalReply(conversational,recentReplies,voice));
       return;
     }
     if(statusReview||statusCheck){
@@ -407,7 +408,7 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, onTog
       else if (!card) say(`No upcoming ${intent.examOnly ? 'exam' : 'deadline'} is saved in your cards on this device.`);
       else say(`“${card.title}” is on ${formatProjectDate(card.dueDate)}.${card.nextStep ? ' Next: ' + card.nextStep : ''}`);
     } else if (intent.kind === 'rest') {
-      say(conversationalReply('tired',recentReplies)+' Your plan stays as it is.');
+      say(conversationalReply('tired',recentReplies,voice)+' Your plan stays as it is.');
     } else {
       const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
       const replies=messages.filter(m=>m.from==='x').map(m=>m.text);

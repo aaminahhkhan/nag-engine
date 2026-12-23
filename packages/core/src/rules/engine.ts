@@ -48,12 +48,13 @@ export function getMissingLinePoolsReport(): {
   missingTrustTierPools: string[];
   missingCatalogSusPools: string[];
 } {
-  const susPools = Object.keys((linesData as any).pools || {}).filter(key => !/_(mild|strict)$/.test(key));
+  const bank:Record<string,string[]>=(linesData as any).pools||{};
+  const susPools=Object.keys(bank).filter(key=>! /_(mild|strict|wary|grudging|reluctant)(?:_(mild|strict))?$/.test(key));
   const nonSusTiers: TrustTier[] = ['wary', 'grudging', 'reluctant'];
   const missingTrustTierPools: string[] = [];
   for (const tier of nonSusTiers) {
     for (const poolKey of susPools) {
-      missingTrustTierPools.push(`${poolKey}_${tier}`);
+      if(!bank[`${poolKey}_${tier}`]?.length)missingTrustTierPools.push(`${poolKey}_${tier}`);
     }
   }
   return {
@@ -357,12 +358,15 @@ export class RulesEngine {
     if (rule.beats && rule.beats.length > 0) {
       const beatsResult: NagBeat[] = [];
       let primaryLineId: string | undefined;
+      const reserved=new Set<string>();
       for (const beatConfig of rule.beats) {
         const poolKey = fatigueOverridePool || beatConfig.pool_key || rule.pool_id;
-        const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity);
+        const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity,interpData,reserved);
         if (picked) {
           if (!primaryLineId) primaryLineId = picked.line_id;
+          reserved.add(picked.line_id);reserved.add(interpolateText(picked.text,interpData));
           beatsResult.push({
+            line_id:picked.line_id,
             text: interpolateText(picked.text, interpData),
             delay_ms: beatConfig.delay_ms
           });
@@ -373,7 +377,7 @@ export class RulesEngine {
 
     // Single pool rule (may contain inline "(beat 2)" split marker as in H_streak_milestone)
     const poolKey = fatigueOverridePool || signal.data?.pool_key || rule.pool_id;
-    const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity);
+    const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity,interpData);
     if (!picked) return { beats: [] };
 
     const formatted = interpolateText(picked.text, interpData);
@@ -382,6 +386,7 @@ export class RulesEngine {
       return {
         line_id: picked.line_id,
         beats: parts.map((part, idx) => ({
+          line_id:picked.line_id,
           text: part.trim(),
           delay_ms: idx === 0 ? 0 : 2000,
         })),
@@ -392,6 +397,7 @@ export class RulesEngine {
       line_id: picked.line_id,
       beats: [
         {
+          line_id:picked.line_id,
           text: formatted,
           delay_ms: 0
         }
@@ -409,48 +415,38 @@ export class RulesEngine {
     randomFn: () => number,
     hasTitle = true,
     intensity?: number,
+    interpData:Parameters<typeof interpolateText>[1]={},
+    reserved:ReadonlySet<string>=new Set(),
   ): { text: string; line_id: string } | null {
-    // Look up tier-specific pool first (e.g. I2_wary), fall back to sus pool (poolKey)
-    const tierPoolKey = trustTier !== 'sus' ? `${poolKey}_${trustTier}` : poolKey;
-    const tone = voicePoolSuffix(intensity);
-    const candidates = tone ? [`${tierPoolKey}_${tone}`, `${poolKey}_${tone}`, tierPoolKey, poolKey] : [tierPoolKey, poolKey];
-    const resolvedPoolKey = candidates.find(key => pools[key]?.length) ?? poolKey;
-    const rawLines = pools[resolvedPoolKey];
-    if (!rawLines || rawLines.length === 0) return null;
-
-    // Filter out lines used within repetition_suppression_days (G7) by line_id OR raw/interpolated text
-    const cutoffMs = config.repetition_suppression_days * 86400000;
-    const recentLines = new Set<string>();
-    const recentLineIds = new Set<string>();
-
-    if (context?.rule_history) {
-      for (const h of context.rule_history) {
-        if (h.fired_at<=now && now.getTime() - h.fired_at.getTime() <= cutoffMs) {
-          if (h.line) recentLines.add(h.line);
-          if (h.line_id) recentLineIds.add(h.line_id);
-        }
-      }
+    const tierPoolKey=trustTier==='sus'?poolKey:`${poolKey}_${trustTier}`;
+    const tone=voicePoolSuffix(intensity);
+    const candidates=[...new Set(tone?[`${tierPoolKey}_${tone}`,tierPoolKey,`${poolKey}_${tone}`,poolKey]:[tierPoolKey,poolKey])];
+    const cutoffMs=config.repetition_suppression_days*86400000;
+    const recent=new Map<string,number>();
+    for(const h of context?.rule_history??[]){
+      const at=h.fired_at.getTime();
+      if(at>now.getTime()||now.getTime()-at>cutoffMs)continue;
+      for(const id of [...(h.line_ids??[]),...(h.line_id?[h.line_id]:[]),...(h.lines??[]),...(h.line?[h.line]:[])])
+        recent.set(id,Math.max(at,recent.get(id)??-Infinity));
     }
-
-    const indexedPool = rawLines.map((text, index) => ({
-      text,
-      line_id: `${resolvedPoolKey}:${index}`,
-    }));
-
-    // When gender is unset (no title), prefer lines without {title} so phrasing stays natural (G5)
-    const candidateLines = hasTitle
-      ? indexedPool
-      : (() => {
-          const withoutTitle = indexedPool.filter((item) => !/\{title\}/i.test(item.text));
-          return withoutTitle.length > 0 ? withoutTitle : indexedPool;
-        })();
-
-    const availableLines = candidateLines.filter(
-      (item) => !recentLineIds.has(item.line_id) && !recentLines.has(item.text)
-    );
-    const poolToUse = availableLines.length > 0 ? availableLines : candidateLines;
-
-    const idx = Math.floor(randomFn() * poolToUse.length);
-    return poolToUse[idx];
+    const pick=<T>(items:T[])=>items[Math.min(items.length-1,Math.max(0,Math.floor(randomFn()*items.length)))];
+    const fallback:Array<{text:string;line_id:string;last:number}>=[];
+    for(const key of candidates){
+      const indexed=(pools[key]??[]).map((text,index)=>({text,line_id:key+':'+index})).filter(item=>!reserved.has(item.line_id)&&!reserved.has(interpolateText(item.text,interpData)));
+      const neutral=indexed.filter(item=>! /\{title\}/i.test(item.text));
+      const lines=!hasTitle&&neutral.length?neutral:indexed;
+      const age=lines.map(item=>{
+        const rendered=interpolateText(item.text,interpData);
+        return {...item,last:Math.max(recent.get(item.line_id)??-Infinity,recent.get(item.text)??-Infinity,recent.get(rendered)??-Infinity)};
+      });
+      const newLines=age.filter(item=>item.last===-Infinity);
+      if(newLines.length)return pick(newLines);
+      fallback.push(...age);
+    }
+    if(!fallback.length)return null;
+    // A genuinely exhausted bank reuses the least recently shown line,
+    // never a random repeat while fresh lines in the same situation exist.
+    const oldest=Math.min(...fallback.map(item=>item.last));
+    return pick(fallback.filter(item=>item.last===oldest));
   }
 }

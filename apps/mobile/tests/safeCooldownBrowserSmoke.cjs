@@ -91,6 +91,9 @@ const wait=async predicate=>{for(let i=0;i<120;i++){if(predicate())return;await 
    await page.reload();await page.getByText('09:00 · Not sure',{exact:true}).waitFor();
    assert.equal(shutdowns.length,1);
    await page.getByRole('button',{name:'Home',exact:true}).tap();
+   // The medication store restores independently of the profile query. Wait
+   // until the signed-in Home identity is loaded before opening Settings.
+   await page.getByText('Nora',{exact:true}).waitFor();
    await page.getByRole('button',{name:'Settings',exact:true}).tap();
    await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor();
    await page.getByRole('button',{name:'Close settings',exact:true}).tap();
@@ -101,6 +104,6 @@ const wait=async predicate=>{for(let i=0;i<120;i++){if(predicate())return;await 
    assert.equal(shutdowns.length,1,'Expired cooldown must not immediately restart');
    assert.deepEqual(errors,[]);
    console.log('Safe cooldown '+w+'px: real poke trigger, persisted game pause, Agenda complete/undo, health log + reload, Settings and expiry PASS');
-  }finally{await ctx.close();}
+  }catch(error){await ctx.pages()[0]?.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw error;}finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
