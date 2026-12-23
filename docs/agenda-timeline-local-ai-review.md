@@ -16,7 +16,7 @@ Configure the existing Expo app's local build environment:
 
 ## Evidence
 
-Local Node tests: `node --test apps/mobile/tests/localPlannerAndTimeline.test.mjs` (5 pass in Node 24). Browser test scripts checked for JavaScript syntax. Existing UI smoke now exercises timeline at 320/360/390/430px, and signed-in browser QA checks consent, discard, and failure with synthetic AI responses. Existing CI is set to build Expo and run these plus previous browser/Android emulator checks. Those results must be inspected; no physical device, real Ollama response, or production connection tested in this workspace.
+Local timeline and AI tests: `npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs` (uses the app-compatible TypeScript resolver; five cases). Browser test scripts checked for JavaScript syntax. Existing UI smoke now exercises timeline at 320/360/390/430px, and signed-in browser QA checks consent, discard, and failure with synthetic AI responses. Existing CI is set to build Expo and run these plus previous browser/Android emulator checks. Those results must be inspected; no physical device, real Ollama response, or production connection tested in this workspace.
 
 ## Dec 23 — close inconsistent free-time and date-boundary paths
 

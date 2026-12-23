@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
+import {test} from 'vitest';
 import {agendaTimeline} from '../../../packages/core/src/planner/agendaTimeline.ts';
 import {localAIConfig,parseLocalAIOutput,askLocalPlannerAI} from '../src/lib/localPlannerAI.ts';
 const day='2026-12-22', tz='Asia/Karachi';

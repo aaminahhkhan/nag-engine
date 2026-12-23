@@ -59,7 +59,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/safe-x-cooldown-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/account-deletion-cascade-smoke.mjs
       - name: Test combined timeline and optional local AI adapter
-        run: node --experimental-strip-types --test apps/mobile/tests/localPlannerAndTimeline.test.mjs
+        run: npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs
       - name: Bundle Expo web without deployment
         env:
           EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
