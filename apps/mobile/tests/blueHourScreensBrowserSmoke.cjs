@@ -443,7 +443,7 @@ fs.mkdirSync(out,{recursive:true});
    await screen('help');await verify('Help','help');
    await screen('shop');await verify('Shop','shop');
    await page.getByTestId('shop-catalog-grid').getByText('Equipped',{exact:true}).waitFor();
-   await page.getByTestId('wardrobe-catalog-grid').getByText('Equipped',{exact:true}).waitFor();
+   await page.getByTestId('wardrobe-catalog-grid').getByText('Wearing',{exact:true}).waitFor();
    const plant=page.getByRole('button',{name:'Preview Desk plant',exact:true});
    await hasChrome(plant,primary);
    await plant.tap();
