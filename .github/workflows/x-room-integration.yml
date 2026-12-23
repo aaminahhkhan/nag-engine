@@ -65,6 +65,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-prayer-location-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/prayer-promise-window-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-promise-contract-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/proof-promise-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/profile-timezone-review-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/calendar-mutation-guard-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-reward-effort-smoke.mjs
@@ -170,6 +171,7 @@ jobs:
             achievementBackupBrowserSmoke.cjs \
             promiseHistoryBrowserSmoke.cjs \
             reviewedPromiseBrowserSmoke.cjs \
+            proofPromiseBrowserSmoke.cjs \
             localAISettingsBrowserSmoke.cjs \
             memoryCloudBrowserSmoke.cjs \
             routineWeekBrowserSmoke.cjs \

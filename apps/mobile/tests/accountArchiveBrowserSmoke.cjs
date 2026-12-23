@@ -49,7 +49,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
       exportReads.push({table,owner,cursor:u.searchParams.get('id')});
       if(failCloud)return reply({message:'simulated outage'},503);
       if(wrongOwner&&table==='tasks')return reply([{user_id:owner===A?B:A,id:'00000',title:'wrong account row'}]);
-      const rows=table==='profiles'?[profile(owner)]:table==='tasks'?exportRows(owner):table==='task_carry_forward_receipts'?[{user_id:owner,source_occurrence_id:'previous-'+owner,successor_occurrence_id:'next-'+owner,target_day:today}]:table==='prayer_promise_corrections'?[{id:'correction-'+owner,user_id:owner,result:'broken',trust_delta:-2}]:table==='user_state'?[{user_id:owner,title_level_reached:5,equipped_title:'steady_steps'}]:table==='x_rewards'?[{user_id:owner,owned:[owner===A?'lamp':'plant'],outfit_owned:['starter_coat',owner===A?'blue_hour_cardigan':'moonlit_vest'],equipped_outfit:owner===A?'blue_hour_cardigan':'moonlit_vest',gift_day:3}]:[];
+      const rows=table==='profiles'?[profile(owner)]:table==='tasks'?exportRows(owner):table==='task_carry_forward_receipts'?[{user_id:owner,source_occurrence_id:'previous-'+owner,successor_occurrence_id:'next-'+owner,target_day:today}]:table==='proof_promise_links'?[{id:'proof-link-'+owner,user_id:owner,source:'device',card_id:'fictional-memory'}]:table==='prayer_promise_corrections'?[{id:'correction-'+owner,user_id:owner,result:'broken',trust_delta:-2}]:table==='user_state'?[{user_id:owner,title_level_reached:5,equipped_title:'steady_steps'}]:table==='x_rewards'?[{user_id:owner,owned:[owner===A?'lamp':'plant'],outfit_owned:['starter_coat',owner===A?'blue_hour_cardigan':'moonlit_vest'],equipped_outfit:owner===A?'blue_hour_cardigan':'moonlit_vest',gift_day:3}]:[];
       const gt=u.searchParams.get('id');return reply(rows.filter(r=>!gt||r.id>gt.slice(3)).slice(0,200));
     }
     let data=[];
@@ -102,9 +102,9 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    failCloud=false;wrongOwner=true;
    await btn('Prepare export').tap();await page.getByRole('alert').getByText(/Cloud account or record order changed/).waitFor();
    assert.equal(await btn('Save export file').count(),0);
-   wrongOwner=false;await prepare('Cloud profile, tasks and commitments: 208 records');
+   wrongOwner=false;await prepare('Cloud profile, tasks and commitments: 209 records');
    const cloud=await download();const cloudPart=cloud.sections.find(s=>s.id==='cloud-plans').cloud;
-   assert.equal(cloudPart.tasks.length,205);assert.deepEqual(cloudPart.prayer_promise_corrections,[{id:'correction-'+A,user_id:A,result:'broken',trust_delta:-2}]);assert.equal(cloudPart.task_carry_forward_receipts[0].user_id,A);assert(cloudPart.tasks.every(r=>r.user_id===A));assert(exportReads.some(r=>r.table==='tasks'&&r.cursor==='gt.00199'));
+   assert.equal(cloudPart.tasks.length,205);assert.deepEqual(cloudPart.proof_promise_links,[{id:'proof-link-'+A,user_id:A,source:'device',card_id:'fictional-memory'}]);assert.deepEqual(cloudPart.prayer_promise_corrections,[{id:'correction-'+A,user_id:A,result:'broken',trust_delta:-2}]);assert.equal(cloudPart.task_carry_forward_receipts[0].user_id,A);assert(cloudPart.tasks.every(r=>r.user_id===A));assert(exportReads.some(r=>r.table==='tasks'&&r.cursor==='gt.00199'));
    await btn('Discard prepared copy').tap();await select('Cloud progression and wallet history');
    await prepare('Cloud progression and wallet history: 2 records');
    const progress=(await download()).sections.find(s=>s.id==='cloud-progress').cloud;

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,selectedPrayerPromiseRule,parseWeeklyPromiseProgress,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
+import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,selectedPrayerPromiseRule,parseWeeklyPromiseProgress,parseProofPromiseLink,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
 const owner='00000000-0000-4000-8000-000000000081',id='00000000-0000-4000-8000-000000000082';
 const prepare=(count='2')=>prepareReviewedPromise(owner,'UTC','2026-12-23',id,' Finish study today ','task_linked','count',count);
 describe('reviewed promises',()=>{
@@ -76,6 +76,16 @@ describe('reviewed promises',()=>{
   expect(parseWeeklyPromiseProgress(progress,owner,id,'2027-01-13',rule)).toMatchObject({status:'active',completed:1,target:4});
   expect(parseWeeklyPromiseProgress({...progress,owner_id:id},owner,id,'2027-01-13',rule)).toBeNull();
   expect(parseWeeklyPromiseProgress({...progress,completed_days:3},owner,id,'2027-01-13',rule)).toBeNull();
+ });
+ it('reviews a photo-and-note proof without photo bytes and validates exact saved reference',()=>{
+  const made=prepareReviewedPromise(owner,'UTC','2026-12-23',id,'Document my work','proof','all','');if(!('request'in made))throw Error();
+  const request=made.request;expect(request.params).toEqual({proof_goal:'photo_note'});
+  expect(decodeReviewedPromise(JSON.stringify(request),owner)).toEqual(request);
+  expect(parseReviewedPromiseReceipt({owner_id:owner,request_id:id,ok:true,promise_id:id,text:request.text,check_type:'proof',params:request.params,replayed:false},request)?.kind).toBe('saved');
+  const raw={id,user_id:owner,promise_id:id,result_id:id,source:'device',card_id:'memory-1',card_created_at:'2026-12-23T12:00:00Z',review_day:'2026-12-23',review_zone:'UTC',backup_token:null};
+  expect(parseProofPromiseLink(raw,owner,id)?.cardId).toBe('memory-1');
+  expect(parseProofPromiseLink({...raw,user_id:id},owner,id)).toBeNull();
+  expect(parseProofPromiseLink({...raw,source:'backup'},owner,id)).toBeNull();
  });
  it('reads only exact server capacity and recognizes account-local review ownership',()=>{
   expect(parsePromiseCapacity({owner_id:owner,max_active:6,active_count:2,next_level:10},owner)).toEqual({maxActive:6,activeCount:2,nextLevel:10});

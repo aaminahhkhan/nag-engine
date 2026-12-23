@@ -42,10 +42,11 @@ const notices: Record<string, string> = {
   achievement_locked: 'This achievement is not ready to claim.',
 };
 
-export default function RewardsScreen({ playerState, page, onHome, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
+export default function RewardsScreen({ playerState, page, onHome, backLabel='Home', onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
   page: RewardsPage;
   playerState: UserStateData|null;
   onHome: () => void;
+  backLabel?:string;
   onPage: (page: RewardsPage) => void;
   onChat: () => void;
   onPoke: () => void;
@@ -154,7 +155,7 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
 
   const catalog=state?.star_jar_available ? (jarFirst ? [paperStarJarItem,...shopItems] : [...shopItems,paperStarJarItem]) : shopItems;
   return <View style={[styles.root, styles.blueRoot]} testID="rewards-screen">
-    <BlueHourHeader title={titles[page]} back={{label:'Home',onPress:onHome}} />
+    <BlueHourHeader title={titles[page]} back={{label:backLabel,onPress:onHome}} />
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <View style={styles.topRow}>

@@ -141,6 +141,8 @@ function SignedInShell({
   const [folderReviewRequested,setFolderReviewRequested]=useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline] = useState(false);
+  const [returnToProofPromise,setReturnToProofPromise]=useState(false);
+  useEffect(()=>{if(route!=='achievements')setReturnToProofPromise(false);},[route]);
   const [selectedPrayerId,setSelectedPrayerId] = useState<string|undefined>();
   const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -358,7 +360,7 @@ function SignedInShell({
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
         <RewardsScreen page={route} playerState={data.userState} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
-          roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute('home')} onPage={setRoute}
+          roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute(route==='achievements'&&returnToProofPromise?'promises':'home')} backLabel={route==='achievements'&&returnToProofPromise?'Promises':'Home'} onPage={setRoute}
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
       ) : route==='starter' ? (
@@ -432,7 +434,7 @@ function SignedInShell({
           onClearError={data.clearError}
           onBackHome={() => setRoute('home')}
           onCreatePromise={data.submitReviewedPromise}
-          onOpenSelectedUsage={()=>setRoute('usage')}
+          onOpenSelectedUsage={()=>setRoute('usage')} onOpenProofShelf={()=>{setReturnToProofPromise(true);setRoute('achievements');}}
           onEditingChange={editing=>setPromiseEditingSince(old=>editing?old??Date.now():null)}
           onVowCheckin={data.checkInVow}
           onEndPromise={(id) => void data.endPromise(id)}

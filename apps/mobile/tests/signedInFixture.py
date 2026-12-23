@@ -45,7 +45,7 @@ ACCOUNTS = {EXISTING: account(EXISTING, "Returning River")}
 TOKENS = {}
 REVOKED = set()
 READ_TABLES = {"config", "prayer_occurrences", "prayer_daily_locks", "task_locks", "events",
-               "promises", "promise_results", "vow_result_corrections", "prayer_promise_corrections", "day_closures"}
+               "promises", "promise_results", "vow_result_corrections", "prayer_promise_corrections", "proof_promise_links", "day_closures"}
 
 
 def session(email):

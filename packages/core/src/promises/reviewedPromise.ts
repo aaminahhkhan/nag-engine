@@ -2,20 +2,21 @@ import {normalizeRoutineDays} from '../planner/routineDays';
 import {validProjectDate} from '../planner/projects';
 import {PRAYER_ORDER,PRAYER_LABELS,type PrayerName} from '../prayers/prayerSchedule';
 import {validatePromiseInput,type PromiseCheckType} from './promiseValidation';
-export type ReviewedPromiseType=Extract<PromiseCheckType,'task_linked'|'prayer_linked'|'vow'>;
+export type ReviewedPromiseType=Extract<PromiseCheckType,'task_linked'|'prayer_linked'|'vow'|'proof'>;
 export type SelectedPromiseTask={task_id:string;task_title:string;task_kind:'routine'|'one_off'};
 export type WeeklyPromiseRule={task_goal:'weekly';task_id:string;task_title:string;task_kind:'routine';week_days:number[];min_tasks:number;start_day:string;week_zone:string};
 export type WeeklyPromiseInput={days:readonly number[];start:'today'|'next_week'};
 export type TaskPromiseRule={task_goal:'all'}|{task_goal:'count';min_tasks:number}|({task_goal:'selected'} & SelectedPromiseTask)|({task_goal:'deadline';deadline_clock:string;deadline_zone:string} & SelectedPromiseTask)|WeeklyPromiseRule;
 export type PrayerPromiseRule={prayer_goal:'selected';prayer:PrayerName;timing:'marked'|'in_window'};
-export type ReviewedPromiseRequest={owner:string;zone:string;day:string;requestId:string;text:string;checkType:ReviewedPromiseType;params:TaskPromiseRule|PrayerPromiseRule|Record<string,never>};
+export type PhotoNotePromiseRule={proof_goal:'photo_note'};
+export type ReviewedPromiseRequest={owner:string;zone:string;day:string;requestId:string;text:string;checkType:ReviewedPromiseType;params:TaskPromiseRule|PrayerPromiseRule|PhotoNotePromiseRule|Record<string,never>};
 const validDeadlineClock=(clock:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(clock);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function prepareReviewedPromise(owner:string,zone:string,day:string,requestId:string,text:string,checkType:ReviewedPromiseType,goal:'all'|'count'|'selected'|'deadline'|'weekly',count:string,selected?:SelectedPromiseTask,prayerRule?:PrayerPromiseRule,deadlineClock?:string,weekly?:WeeklyPromiseInput):{request:ReviewedPromiseRequest}|{error:string}{
  const result=validatePromiseInput(text);
  if(!result.valid)return {error:result.error??'Write a promise to review.'};
  if(!uuid.test(owner)||!uuid.test(requestId)||!validProjectDate(day)||!zone||zone.length>100)return {error:'The saved profile calendar is not ready.'};
- if(!['task_linked','prayer_linked','vow'].includes(checkType))return {error:'Choose a supported check.'};
+ if(!['task_linked','prayer_linked','vow','proof'].includes(checkType))return {error:'Choose a supported check.'};
  let params:ReviewedPromiseRequest['params']={};
  if(checkType==='task_linked'){
   if(goal==='count'){
@@ -36,7 +37,7 @@ export function prepareReviewedPromise(owner:string,zone:string,day:string,reque
   }else params={task_goal:'all'};
  }else if(checkType==='prayer_linked'&&prayerRule){
   const parsed=selectedPrayerPromiseRule(prayerRule);if(!parsed)return {error:'Choose a prayer and its check.'};params=parsed;
- }
+ }else if(checkType==='proof')params={proof_goal:'photo_note'};
  return {request:{owner,zone,day,requestId,text:text.trim(),checkType,params}};
 }
 export function weeklyStartDay(day:string,start:'today'|'next_week'):string|null{
@@ -74,6 +75,7 @@ export function promiseRuleLabel(type:PromiseCheckType,params:unknown){
  if(type==='task_linked'){const p=taskPromiseRule(params);return p.task_goal==='weekly'?p.task_title+' · '+p.min_tasks+' times per Mon–Sun week':p.task_goal==='deadline'?'Finish '+p.task_title+' by '+p.deadline_clock+' ('+p.deadline_zone+')':p.task_goal==='selected'?'Selected '+(p.task_kind==='routine'?'routine':'task')+': '+p.task_title:p.task_goal==='count'?'At least '+p.min_tasks+' tasks marked done each day':'All saved tasks marked done each day';}
  if(type==='prayer_linked'){const p=selectedPrayerPromiseRule(params);return p?PRAYER_LABELS[p.prayer]+(p.timing==='in_window'?' · Mark within saved prayer window':' · Saved prayer mark'):'All five saved prayer marks after their windows end';}
  if(type==='vow')return 'Your own daily check-in';
+ if(type==='proof')return 'One reviewed photo and note';
  return null;
 }
 export function decodeReviewedPromise(raw:string|null,owner:string):ReviewedPromiseRequest|null{
@@ -102,7 +104,7 @@ export function parseReviewedPromiseReceipt(input:unknown,request:ReviewedPromis
  }else if(request.checkType==='prayer_linked'){
   const expected=selectedPrayerPromiseRule(request.params),actual=selectedPrayerPromiseRule(p);
   if(JSON.stringify(expected)!==JSON.stringify(actual)||(!expected&&Object.keys(p).length!==0))return null;
- }else if(Object.keys(p).length!==0)return null;
+ }else if(request.checkType==='proof'){if(p.proof_goal!=='photo_note'||Object.keys(p).length!==1)return null;}else if(Object.keys(p).length!==0)return null;
  return {kind:'saved',id:r.promise_id,replayed:r.replayed,recentCreatedCount:typeof r.recent_created_count==='number'?r.recent_created_count:1,afterTrustDrop:r.after_trust_drop===true};
 }
 export function parsePromiseCapacity(value:unknown,owner:string){
@@ -128,4 +130,15 @@ export function parseWeeklyPromiseProgress(value:unknown,owner:string,id:string,
  if(typeof r.recorded_days!=='number'||!Number.isInteger(r.recorded_days)||r.recorded_days<0||r.recorded_days>elapsed
   ||typeof r.completed_days!=='number'||!Number.isInteger(r.completed_days)||r.completed_days<0||r.completed_days>r.recorded_days)return null;
  return {status:'active',target:rule.min_tasks,from:r.week_from,end:r.week_end,expected:Number(r.expected_days),recorded:r.recorded_days,completed:r.completed_days};
+}
+
+export type ProofPromiseLink={id:string;owner:string;promiseId:string;resultId:string;source:'device'|'backup';cardId:string;cardCreatedAt:string;reviewDay:string;reviewZone:string;backupToken:string|null};
+const proofCardId=/^[a-zA-Z0-9-]{1,80}$/;
+export function parseProofPromiseLink(raw:unknown,owner:string,promiseId:string):ProofPromiseLink|null{
+ if(!raw||typeof raw!=='object')return null;const r=raw as Record<string,unknown>;
+ if(r.user_id!==owner||r.promise_id!==promiseId||typeof r.id!=='string'||!uuid.test(r.id)||typeof r.result_id!=='string'||!uuid.test(r.result_id)||
+  (r.source!=='device'&&r.source!=='backup')||typeof r.card_id!=='string'||!proofCardId.test(r.card_id)||
+  typeof r.card_created_at!=='string'||!Number.isFinite(Date.parse(r.card_created_at))||typeof r.review_day!=='string'||!validProjectDate(r.review_day)||
+  typeof r.review_zone!=='string'||!r.review_zone||(r.source==='device'&&r.backup_token!==null)||(r.source==='backup'&&(typeof r.backup_token!=='string'||!uuid.test(r.backup_token))))return null;
+ return {id:r.id,owner,promiseId,resultId:r.result_id,source:r.source,cardId:r.card_id,cardCreatedAt:new Date(r.card_created_at).toISOString(),reviewDay:r.review_day,reviewZone:r.review_zone,backupToken:r.backup_token as string|null};
 }

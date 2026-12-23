@@ -526,3 +526,29 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*),sum(delta) from trust_ledger where user_id=%s and reason='prayer_promise_correction'",(PRAYER_CORRECTION_OWNER,)).fetchone()==(1,-2)
     assert control.execute("select result from promise_results where id=%s",(result,)).fetchone()[0]=='kept'
 print("PASS: concurrent prayer evidence correction compensates the original Trust once and preserves the original result.")
+
+# Proof attachment is an explicit record, with no reward path. Competing
+# retries cannot attach a card or produce another result twice.
+PROOF_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'proof-promise-race@example.invalid')",(PROOF_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(PROOF_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    promise=actor(control,PROOF_OWNER,"select create_reviewed_promise(%s,'UTC',%s,%s,'Document this work','proof','{\"proof_goal\":\"photo_note\"}'::jsonb)",(PROOF_OWNER,today,uuid4()))[0]['promise_id']
+    card_time=control.execute("select public._now()").fetchone()[0]
+    request=uuid4()
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(PROOF_OWNER,)).fetchone()
+    def proof_link(conn):
+        return actor(conn,PROOF_OWNER,"select complete_proof_promise(%s,'UTC',%s,%s,%s,'device','proof-race-card',%s,null)",(PROOF_OWNER,today,promise,request,card_time))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(PROOF_OWNER),))
+            f1=pool.submit(proof_link,a);wait_wallet(a,f1)
+            f2=pool.submit(proof_link,b);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert one['id']==two['id'] and one['result_id']==two['result_id'] and sorted([one['replayed'],two['replayed']])==[False,True],(one,two)
+        finally:gate.rollback()
+    assert control.execute("select count(*) from proof_promise_links where user_id=%s",(PROOF_OWNER,)).fetchone()[0]==1
+    assert control.execute("select count(*),sum(trust_delta) from promise_results where user_id=%s",(PROOF_OWNER,)).fetchone()==(1,0)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(PROOF_OWNER,)).fetchone()==before
+print("PASS: concurrent proof reference attachment creates one receipt and zero reward change.")

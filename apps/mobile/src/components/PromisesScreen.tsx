@@ -28,6 +28,7 @@ import { theme } from '../theme/theme';
 import XCompanion from './XCompanion';
 import PromiseHistoryPanel from './PromiseHistoryPanel';
 import WeeklyPromiseProgress from './WeeklyPromiseProgress';
+import ProofPromisePanel,{ProofPromiseReceipt} from './ProofPromisePanel';
 
 type PromisesScreenProps = {
   ownerId:string; today:string;zone:string;onReloadPromises?:()=>void;
@@ -46,6 +47,7 @@ type PromisesScreenProps = {
   onCreatePromise: (request:ReviewedPromiseRequest)=>Promise<ReviewedPromiseReceipt|null>;
   onEditingChange?: (editing:boolean)=>void;
   onOpenSelectedUsage?:()=>void;
+  onOpenProofShelf?:()=>void;
   onVowCheckin: (
     promiseId: string,
     kept: boolean
@@ -59,6 +61,7 @@ const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
   { value: 'task_linked', label: 'Tasks' },
   { value: 'prayer_linked', label: 'Prayer' },
   { value: 'vow', label: 'Vow' },
+  { value:'proof',label:'Photo proof' },
 ];
 
 export default function PromisesScreen({
@@ -75,7 +78,7 @@ export default function PromisesScreen({
   onBackHome,
   onCreatePromise,
   onEditingChange,
-  onOpenSelectedUsage,
+  onOpenSelectedUsage,onOpenProofShelf,
   onVowCheckin,
   onEndPromise,
   onPokeX,
@@ -185,14 +188,14 @@ export default function PromisesScreen({
           style={styles.input}
           value={text}
         />
-        <View style={styles.typeRow}>
+        <View style={styles.goalChoices}>
           {CHECK_TYPES.map((opt) => (
             <Pressable
               key={opt.value}
               accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}}
               disabled={formLocked}
               onPress={() => {setCheckType(opt.value);setInputError('');}}
-              style={[styles.typeBtn, checkType === opt.value && styles.typeBtnActive,(busy||creating||!!correctionReview||!!ending)&&styles.disabled]}
+              style={[styles.typeBtn,styles.goalChoice, checkType === opt.value && styles.typeBtnActive,(busy||creating||!!correctionReview||!!ending)&&styles.disabled]}
             >
               <Text style={[styles.typeText, checkType === opt.value && styles.typeTextActive]}>
                 {opt.label}
@@ -233,7 +236,7 @@ export default function PromisesScreen({
           <View style={styles.typeRow}>{([{id:'marked',label:'Saved mark'},{id:'in_window',label:'Within window'}] as const).map(mode=><Pressable key={mode.id} accessibilityRole="radio" accessibilityLabel={mode.label} accessibilityState={{checked:prayerTiming===mode.id}} disabled={formLocked||!prayersEnabled} onPress={()=>setPrayerTiming(mode.id)} style={[styles.typeBtn,prayerTiming===mode.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerTiming===mode.id&&styles.typeTextActive]}>{mode.label}</Text></Pressable>)}</View>
           <Text style={styles.meta}>This checks the record in LifeQuest, not whether or how you prayed. A missing schedule or an already-open window is not a failed promise.</Text></>}
         </View>}
-        {!draft.review&&<Text style={styles.meta}>{checkType==='task_linked'?'Based on saved task records at the end of the profile day. Only completions after this promise was made count; an undone tick does not earn Trust.':checkType==='prayer_linked'?(prayerGoal==='selected'?'Checks a saved prayer record after its profile day and window have ended.':'Checks all five saved prayer marks after the prayer windows end.'):'You decide whether you kept this personal vow and record it yourself.'}</Text>}
+        {!draft.review&&<Text style={styles.meta}>{checkType==='task_linked'?'Based on saved task records at the end of the profile day. Only completions after this promise was made count; an undone tick does not earn Trust.':checkType==='prayer_linked'?(prayerGoal==='selected'?'Checks a saved prayer record after its profile day and window have ended.':'Checks all five saved prayer marks after the prayer windows end.'):checkType==='proof'?'Choose one saved personal achievement photo and note after making the promise. This does not automatically verify the activity or grant Trust.':'You decide whether you kept this personal vow and record it yourself.'}</Text>}
         {!!inputError&&<Text accessibilityRole="alert" style={styles.errorText}>{inputError}</Text>}
         {!!draft.notice&&<Text accessibilityLiveRegion="polite" style={styles.meta}>{draft.notice}</Text>}
         {(!draft.ready||/reload/i.test(draft.notice))&&<Pressable accessibilityRole="button" onPress={draft.reload} style={styles.typeBtn}><Text style={styles.typeText}>Reload promise review</Text></Pressable>}
@@ -241,7 +244,7 @@ export default function PromisesScreen({
           <Text accessibilityRole="header" style={styles.cardTitle}>{draft.frozen?'Saved review':'Review your promise'}</Text>
           <Text style={styles.promiseText}>{draft.review.text}</Text>
           <Text style={styles.meta}>{promiseRuleLabel(draft.review.checkType,draft.review.params)}</Text>
-          <Text style={styles.meta}>{draft.review.checkType==='task_linked'?(taskPromiseRule(draft.review.params).task_goal==='weekly'?'Checks the selected routine once each completed Monday–Sunday week. Starts '+formatProjectDate((taskPromiseRule(draft.review.params) as import('@foundation/core').WeeklyPromiseRule).start_day)+'. Missing records do not count against you. Changing repeat days or your time zone pauses the check.':taskPromiseRule(draft.review.params).task_goal==='deadline'?'Checks only the selected task’s final saved completion before or at the reviewed deadline. If the deadline has passed before creation, or its clock cannot be resolved, no result is saved. Changing your profile time zone pauses this check.':taskPromiseRule(draft.review.params).task_goal==='selected'?'Only the selected task’s saved occurrences are checked after their day ends. Missing evidence is not a failure. A one-off ends after its result; a routine continues on saved repeat days.':'Checks after the day ends. Only tasks finished after this promise count. No eligible tasks means no result.'):draft.review.checkType==='prayer_linked'?(selectedPrayerPromiseRule(draft.review.params)?'Checks settled prayer records only, starting with the next full selected window. Missing or disabled tracking is not a failure.':'Only the saved prayer records are checked, not your intention.'):'A voluntary daily check-in, not automatic proof.'}</Text>
+          <Text style={styles.meta}>{draft.review.checkType==='task_linked'?(taskPromiseRule(draft.review.params).task_goal==='weekly'?'Checks the selected routine once each completed Monday–Sunday week. Starts '+formatProjectDate((taskPromiseRule(draft.review.params) as import('@foundation/core').WeeklyPromiseRule).start_day)+'. Missing records do not count against you. Changing repeat days or your time zone pauses the check.':taskPromiseRule(draft.review.params).task_goal==='deadline'?'Checks only the selected task’s final saved completion before or at the reviewed deadline. If the deadline has passed before creation, or its clock cannot be resolved, no result is saved. Changing your profile time zone pauses this check.':taskPromiseRule(draft.review.params).task_goal==='selected'?'Only the selected task’s saved occurrences are checked after their day ends. Missing evidence is not a failure. A one-off ends after its result; a routine continues on saved repeat days.':'Checks after the day ends. Only tasks finished after this promise count. No eligible tasks means no result.'):draft.review.checkType==='prayer_linked'?(selectedPrayerPromiseRule(draft.review.params)?'Checks settled prayer records only, starting with the next full selected window. Missing or disabled tracking is not a failure.':'Only the saved prayer records are checked, not your intention.'):draft.review.checkType==='proof'?'One reviewed photo-and-note memory closes this promise. Use a local memory or an existing private account copy. No photo upload or automatic reward.':'A voluntary daily check-in, not automatic proof.'}</Text>
           <Pressable accessibilityRole="button" disabled={busy||creating||loading||!draft.ready} onPress={()=>void confirmPromise()} style={[styles.submitBtn,(busy||creating||loading||!draft.ready)&&styles.disabled]}><Text style={styles.submitText}>{creating?'Saving…':draft.frozen?'Retry exact promise':'Confirm promise'}</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={busy||creating} onPress={()=>void draft.cancel()} style={styles.typeBtn}><Text style={styles.typeText}>{draft.discardReview?'Close recovery copy':draft.frozen?'Review closing recovery copy':'Cancel promise review'}</Text></Pressable>
         </View>:<Pressable accessibilityRole="button" disabled={formLocked||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||!draft.ready||!text.trim())&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.submitText}>Log Promise</Text></Pressable>}
@@ -323,6 +326,7 @@ export default function PromisesScreen({
                         </Pressable>
                       </View>
                     )}
+                    {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!(correctionReview&&correctionReview!==p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onOpenShelf={onOpenProofShelf} onSaved={onReloadPromises}/>}
                     <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&(!correctionReview||correctionReview===p.id)} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     {!!feedback && !p.today_corrected && (
                       <Text
@@ -353,6 +357,7 @@ export default function PromisesScreen({
                         {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · {p.status}
                       </Text>
                       {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
+                      {p.check_type==='proof'&&<ProofPromiseReceipt owner={ownerId} promiseId={p.id}/>}
                       <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     </View>
                   </View>
