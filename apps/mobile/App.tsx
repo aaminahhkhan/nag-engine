@@ -312,7 +312,7 @@ function SignedInShell({
       ) : route === 'protected' ? (
         <ProtectedTimeScreen key={protectedId??'all'} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} onBack={()=>{setProtectedId(undefined);setRoute('agenda');}}/>
       ) : route === 'timezone-review' ? (
-        <ProfileTimezoneReviewScreen key={session.user.id} owner={session.user.id} currentZone={data.profile?.timezone??data.timezone}
+        <ProfileTimezoneReviewScreen key={session.user.id} owner={session.user.id} currentZone={data.profile?.timezone??data.timezone} eveningReviewTime={data.profile?.evening_review_time}
           projects={projects.cards} protectedTimes={protectedPlan.rows} medication={medications.store} transitioning={data.calendarChanging}
           localReady={!!data.profile&&projects.ready&&!projects.error&&!projects.saving&&protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&medications.ready&&!medications.error&&!medications.saving}
           onBack={()=>{setRoute('home');setSettingsOpen(true);}}

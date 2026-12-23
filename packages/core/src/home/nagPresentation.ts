@@ -2,6 +2,7 @@ import {DEFAULT_RULES_CONFIG} from '../rules/config';
 import {isQuietHours} from '../rules/engine';
 import type {Nag,PrayerContext,TaskContext,UserState} from '../rules/types';
 import {taskReminderKey,deferredReminderRelevant} from '../rules/detectors/taskDueDetector';
+import {eveningReviewStillRelevant} from '../rules/detectors/eveningReviewDetector';
 import {moveNagTargetRelevant} from '../rules/detectors/taskMoveDetector';
 import {getTaskReminderTimes} from '../notifications/taskTiming';
 import {profileDayKey} from '../clock/profileDay';
@@ -18,7 +19,8 @@ export function canShowInAppNag(input:{state:UserState;screen:string;now:Date;fo
 
 /** Check the exact canonical occurrence/schedule before displaying an
  * additional beat or keeping a reminder on-screen after a data refresh. */
-export function nagTargetStillRelevant(nag:Nag,tasks:TaskContext[],prayers:PrayerContext[],now:Date,timezone='UTC'):boolean{
+export function nagTargetStillRelevant(nag:Nag,tasks:TaskContext[],prayers:PrayerContext[],now:Date,timezone='UTC',eveningTime?:string|null):boolean{
+ if(nag.rule_id==='B3_evening_review')return !!nag.evening_target&&eveningReviewStillRelevant(nag.evening_target,tasks,now,timezone,eveningTime);
  if(nag.rule_id==='B5_repeated_move')return !!nag.move_target&&tasks.some(t=>moveNagTargetRelevant(nag.move_target!,t,now));
  if(nag.rule_id==='B1_task_due_at_time'||nag.rule_id==='B1_task_due_unmarked'){
    if(!nag.reminder_key)return false;

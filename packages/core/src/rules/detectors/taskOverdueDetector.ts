@@ -6,6 +6,8 @@ import { Detector, Signal } from '../types';
  * the estimated work block ends, not while X's user is still working. */
 export const taskOverdueDetector:Detector=(_events,state,now,_config,context)=>{
  const minute=60000;
+ // The chosen evening review already summarizes the pile. Do not immediately pile another generic nag on top.
+ if(context?.rule_history?.some(h=>h.rule_id==='B3_evening_review'&&h.fired_at<=now&&profileDayKey(h.fired_at,state.timezone)===profileDayKey(now,state.timezone)&&now.getTime()-h.fired_at.getTime()<20*minute))return [];
  const overdue=(context?.tasks??[]).flatMap(task=>{
    if(task.status!=='pending'||!task.scheduled_at||(task.occurrence_date&&task.occurrence_date!==profileDayKey(now,state.timezone)))return [];
    const start=new Date(task.scheduled_at).getTime();

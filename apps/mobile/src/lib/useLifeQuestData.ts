@@ -33,7 +33,7 @@ import {
   type PromiseItem,
   shouldPreemptInFlightNag,
   sortPrayersByOrder,
-  type TaskContext,
+  type TaskContext, eveningReviewSlot,
   type DeferredTaskReminder,reconcileDeferredReminders,
   type TaskDueDebugStatus,
   type UserState as EngineUserState,
@@ -69,6 +69,7 @@ export type ProfileData = {
   intensity: number;
   quiet_hours_start: string | null;
   quiet_hours_end: string | null;
+  evening_review_time?:string|null;
   nags_enabled: boolean;
 };
 
@@ -175,6 +176,7 @@ function toEngineState(profile: ProfileData | null, userState: UserStateData | n
     gender: profile?.gender ?? 'unset',
     intensity: profile?.intensity ?? 2,
     timezone: profile?.timezone,
+    evening_review_time:profile?.evening_review_time??null,
     quiet_hours: quietHours,
     nags_enabled: !!profile?.onboarded_at && profile.nags_enabled !== false,
   };
@@ -327,7 +329,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           if(activeNagRef.current?.nag!==nag)return;
           const data=latestRef.current,at=getNow(),currentState=toEngineState(data.profile,data.userState);
           if(data.screen!==screen||!canShowInAppNag({state:currentState,screen,now:at,foreground:isAppForeground(),suspended:data.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})||
-            !nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,currentState.timezone)){
+            !nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,currentState.timezone,currentState.evening_review_time)){
             clearActiveNag();return;
           }
           pendingBeatsCountRef.current=Math.max(0,pendingBeatsCountRef.current-1);show();
@@ -345,12 +347,14 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     if(!active)return;
     const now=getNow(),state=toEngineState(profile,userState);
     if(active.screen!==currentScreen||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
-      !nagTargetStillRelevant(active.nag,toTaskContexts([...occurrences,...upcomingOccurrences]),prayerOccurrences,now,state.timezone))clearActiveNag();
+      !nagTargetStillRelevant(active.nag,toTaskContexts([...occurrences,...upcomingOccurrences]),prayerOccurrences,now,state.timezone,state.evening_review_time))clearActiveNag();
   },[currentScreen,nagsSuspended,profile,userState,occurrences,upcomingOccurrences,prayerOccurrences,nowTick,getNow,clearActiveNag]);
 
   const moveSnapshotReadyRef=useRef(false);
+  const eveningFreshRef=useRef<string|null>(null);
+  const eveningAttemptRef=useRef<{key:string;at:number}|null>(null);
   const runDueTaskCheck = useCallback(
-    (overrideOccurrences?:HomeTaskItem[],overrideProfile?:ProfileData|null,overrideState?:UserStateData|null,overridePrayers?:PrayerOccurrenceItem[],overrideMoveTasks?:HomeTaskItem[])=>{
+    (overrideOccurrences?:HomeTaskItem[],overrideProfile?:ProfileData|null,overrideState?:UserStateData|null,overridePrayers?:PrayerOccurrenceItem[],overrideMoveTasks?:HomeTaskItem[],eveningVerified=true)=>{
       const now=getNow();setNowTick(now);
       const latest=latestRef.current;
       const activeOccurrences=overrideOccurrences??latest.occurrences;
@@ -378,6 +382,23 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         void refreshDataRef.current?.({silent:true});return;
       }
       heldRequireRefresh.current=false;
+      // B3 is a factual count, so get a new canonical Agenda snapshot on
+      // entering the chosen window (including return from a protected modal).
+      // Never backfill yesterday or consume a receipt on a failed read.
+      const slot=eveningReviewSlot(now,zone,state.evening_review_time);
+      const receipt=slot?'evening-review/'+slot.day:null;
+      const slotKey=slot?JSON.stringify(slot):null;
+      if(slotKey&&!history.some(h=>h.rule_id==='B3_evening_review'&&h.reminder_key===receipt)){
+        if(overrideOccurrences&&eveningVerified)eveningFreshRef.current=slotKey;
+        if(eveningFreshRef.current!==slotKey){
+          if(!overrideOccurrences&&(!eveningAttemptRef.current||eveningAttemptRef.current.key!==slotKey||now.getTime()-eveningAttemptRef.current.at>=15000)){
+            eveningAttemptRef.current={key:slotKey,at:now.getTime()};void refreshDataRef.current?.({silent:true});return;
+          }
+          // Other exact timed rules still run, but not B3 from stale data.
+          state.evening_review_time=null;
+        }
+      }
+      if(!eveningVerified){eveningFreshRef.current=null;state.evening_review_time=null;}
       const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks,authoritativeTasks:true,
         moveTasks:moveSnapshotReadyRef.current?toTaskContexts(overrideMoveTasks??[...activeOccurrences,...latest.upcomingOccurrences]):[],
         deferredTaskReminders:heldTaskReminders.current,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[]});
@@ -420,7 +441,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }catch{if(isCurrent())setError('X could not confirm a previous task lock. The recovery request is kept for retry.');}
         const { data: profileRow, error: profileError } = await supabase
           .from('profiles')
-          .select('display_name, gender, timezone, legacy_medication_zone, onboarded_at, prayer_location, intensity, quiet_hours_start, quiet_hours_end, nags_enabled')
+          .select('display_name, gender, timezone, legacy_medication_zone, onboarded_at, prayer_location, intensity, quiet_hours_start, quiet_hours_end, evening_review_time, nags_enabled')
           .eq('user_id', session.user.id)
           .single();
 
@@ -444,6 +465,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           intensity: profileRow.intensity ?? 2,
           quiet_hours_start: profileRow.quiet_hours_start ?? null,
           quiet_hours_end: profileRow.quiet_hours_end ?? null,
+          evening_review_time:profileRow.evening_review_time??null,
           nags_enabled: profileRow.nags_enabled ?? true,
         };
         setProfile(nextProfile);
@@ -778,7 +800,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
         // A different device may have changed the profile during this read.
         // Never schedule from a mixed old/new clock snapshot.
-        const {data:verifiedProfile,error:verifyClockError}=await supabase.from('profiles').select('timezone').eq('user_id',session.user.id).single();
+        const {data:verifiedProfile,error:verifyClockError}=await supabase.from('profiles').select('timezone, evening_review_time').eq('user_id',session.user.id).single();
         if(!isCurrent())return;
         if(verifyClockError||verifiedProfile?.timezone!==activeTimezone){
           setError('Calendar clock changed or could not be verified. Refresh before updating alarms.');
@@ -806,7 +828,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }
 
         // Run task_due check after load/task change
-        if (isCurrent()){taskSnapshotReadyRef.current=true;moveSnapshotReadyRef.current=!futureRows.error&&!failedRoutinePrep;runDueTaskCheck(mergedOccurrences,nextProfile,nextState,currentPrayerRows,mergedRows);}
+        if (isCurrent()){taskSnapshotReadyRef.current=true;moveSnapshotReadyRef.current=!futureRows.error&&!failedRoutinePrep;runDueTaskCheck(mergedOccurrences,nextProfile,nextState,currentPrayerRows,mergedRows,(nextProfile?.evening_review_time??null)===(verifiedProfile?.evening_review_time??null));}
       } catch (err) {
         if (isCurrent()) setError(formatError(err, 'Failed to load your tasks.'));
       } finally {
@@ -1387,12 +1409,21 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       nagsEnabled: boolean;
       quietHoursStart: string;
       quietHoursEnd: string;
+      eveningReviewTime?:string;
+      expectedEveningReviewTime?:string|null;
+      expectedTimezone?:string;
     }): Promise<boolean> => {
       if (!supabase) {
         setError('Supabase client is not configured.');
         return false;
       }
 
+      if(input.eveningReviewTime!==undefined&&input.eveningReviewTime!==''&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(input.eveningReviewTime)){
+        setError('Choose a valid evening review time, or leave it blank.');return false;
+      }
+      if(input.expectedTimezone&&latestRef.current.profile?.timezone!==input.expectedTimezone){
+        setError('Your calendar time zone changed. Reopen Settings before saving.');return false;
+      }
       setBusy(true);
       setError(null);
       const previouslyEnabled=latestRef.current.profile?.nags_enabled===true;
@@ -1414,10 +1445,15 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             nags_enabled: input.nagsEnabled,
             quiet_hours_start: input.quietHoursStart ? `${input.quietHoursStart}:00` : null,
             quiet_hours_end: input.quietHoursEnd ? `${input.quietHoursEnd}:00` : null,
+            ...(input.eveningReviewTime!==undefined?{evening_review_time:input.eveningReviewTime?`${input.eveningReviewTime}:00`:null}:{}),
           })
           .eq('user_id',session.user.id);
         // Avoid overwriting a newly reviewed location from another device.
-        const {data:updated,error:updateErr}=await (rawPrayerLocation===null?update.is('prayer_location',null):update.eq('prayer_location',JSON.stringify(rawPrayerLocation))).select('user_id').single();
+        let checkedUpdate=rawPrayerLocation===null?update.is('prayer_location',null):update.eq('prayer_location',JSON.stringify(rawPrayerLocation));
+        if(input.expectedTimezone)checkedUpdate=checkedUpdate.eq('timezone',input.expectedTimezone);
+        if(input.expectedEveningReviewTime!==undefined)checkedUpdate=input.expectedEveningReviewTime===null?
+          checkedUpdate.is('evening_review_time',null):checkedUpdate.eq('evening_review_time',input.expectedEveningReviewTime);
+        const {data:updated,error:updateErr}=await checkedUpdate.select('user_id').single();
 
         if (updateErr) {
           setError(updateErr.message);

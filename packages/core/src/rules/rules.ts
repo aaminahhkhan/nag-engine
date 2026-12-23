@@ -236,6 +236,10 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.phase === 'warn'
   },
 
+  // B3 is an opt-in in-app evening review, never a second day-close or trust penalty.
+  {id:'B3_evening_review',enabled:true,family:'task',detector:'evening_review',priority:66,
+    screens:['home','agenda','chat'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B3',delivery:'bubble'},
+
   // B2: multiple overdue blocks, one important >=60m, or one normal >=90m.
   {
     id: 'B2_tasks_piling_up',

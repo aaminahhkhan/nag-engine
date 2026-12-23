@@ -236,8 +236,9 @@
       "Take a look at what’s left. Is the plan still doable?"
     ],
     "B3": [
-      "{n} tasks. not done. i counted.",
-      "the day is over. {n} undone."
+      "{n} still open at your review time. want to look at the list?",
+      "you’ve reached your evening review. {n} left; you can leave some for tomorrow.",
+      "{n} unfinished. no need to turn the evening into a sprint."
     ],
     "B4": [
       "early. hm.",
@@ -840,16 +841,16 @@
       "{task} slipped. No big speech; set a realistic time."
     ],
     "B3_wary": [
-      "{n} unfinished items. Pick the next useful one.",
-      "There are {n} tasks left; not all need the same urgency."
+      "{n} left at your review time. decide what still matters.",
+      "evening review time. {n} open; do you want to keep or rethink them?"
     ],
     "B3_grudging": [
-      "{n} left. One at a time, alright?",
-      "That list has {n} left. No need to sprint through it."
+      "{n} left. let’s check what happened today, not cram it all in.",
+      "you set this time to review. {n} unfinished; we can make the plan smaller."
     ],
     "B3_reluctant": [
-      "{n} things left, but your day is yours.",
-      "Let’s make those {n} tasks manageable."
+      "{n} still open. your evening is yours; choose what to carry forward.",
+      "review time. {n} remain; you don’t have to finish everything tonight."
     ],
     "B4_wary": [
       "That was before the planned time.",

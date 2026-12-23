@@ -26,6 +26,9 @@ export type ProfileSettingsInput = {
   nagsEnabled: boolean;
   quietHoursStart: string;
   quietHoursEnd: string;
+  eveningReviewTime?:string;
+  expectedEveningReviewTime?:string|null;
+  expectedTimezone?:string;
 };
 
 type ProfileSettingsModalProps = {
@@ -65,6 +68,9 @@ export default function ProfileSettingsModal({
   const [nagsEnabled, setNagsEnabled] = useState(profile.nags_enabled ?? true);
   const [quietStart, setQuietStart] = useState(profile.quiet_hours_start?.slice(0, 5) ?? '');
   const [quietEnd, setQuietEnd] = useState(profile.quiet_hours_end?.slice(0, 5) ?? '');
+  const [eveningTime,setEveningTime]=useState(profile.evening_review_time?.slice(0,5)??'');
+  const openedEvening=useRef(profile.evening_review_time??null);
+  const openedZone=useRef(profile.timezone);
   const [alertNotice,setAlertNotice]=useState('');
   const [alertBusy,setAlertBusy]=useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -88,6 +94,10 @@ export default function ProfileSettingsModal({
       return;
     }
 
+    const evening=eveningTime.trim();
+    if(evening&&!HHMM_REGEX.test(evening)){
+      setLocalError('Enter an evening review time in 24-hour HH:MM format, or leave it blank.');return;
+    }
     submitting.current = true;
     try {
       const ok = await onSave({
@@ -98,6 +108,7 @@ export default function ProfileSettingsModal({
         nagsEnabled,
         quietHoursStart: trimmedStart,
         quietHoursEnd: trimmedEnd,
+        eveningReviewTime:evening,expectedEveningReviewTime:openedEvening.current,expectedTimezone:openedZone.current,
       });
       if (ok) onClose();
     } finally {
@@ -284,6 +295,15 @@ export default function ProfileSettingsModal({
                   value={quietEnd}
                 />
               </View>
+            </View>
+
+            <View style={styles.field}>
+              <Text style={styles.label}>Evening review time</Text>
+              <Text style={styles.hint}>Optional. At your chosen time, X can point out unfinished tasks if you have LifeQuest open. This is a gentle check-in, not a phone alarm or a day closure. Quiet hours and X reminders still apply.</Text>
+              <TextInput accessibilityLabel="Evening review time" maxLength={5} placeholder="Off · e.g. 21:00" placeholderTextColor={theme.colors.textMuted}
+                editable={!busy} onChangeText={setEveningTime} style={styles.input} value={eveningTime}/>
+              <Text style={styles.hint}>Leave blank to keep it off. Uses {profile.timezone}.</Text>
+              {!!eveningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off evening review" disabled={busy} onPress={()=>setEveningTime('')} style={styles.pillBtn}><Text style={styles.pillText}>Turn off evening review</Text></Pressable>}
             </View>
 
             <View style={styles.footerLinks}>

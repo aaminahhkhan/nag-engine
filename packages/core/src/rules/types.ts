@@ -29,6 +29,7 @@ export interface UserState {
   shutdowns_today?: number;
   gender?: 'male' | 'female' | 'unset' | null;
   timezone?: string;
+  evening_review_time?: string|null;
   intensity?: number; // 1 to 3
   quiet_hours?: {
     start: string; // HH:mm
@@ -62,6 +63,7 @@ export interface PrayerContext {
 /** A due phase observed while the app was open but an X bubble was held.
  * Only canonical occurrence/schedule identity is retained; never task text. */
 export type DeferredTaskReminder={key:string;phase:'at_time'|'unmarked_grace_passed';dueAt:number;expiresAt:number;day:string;zone:string};
+export type EveningReviewTarget={day:string;zone:string;clock:string;at:number;total:number;pending:number};
 export type MoveNagTarget={taskId:string;occurrenceId:string;day:string;scheduledAt:number;at:number};
 export interface EngineContext {
   current_screen?: string;
@@ -169,6 +171,7 @@ export interface Nag {
   reminder_key?: string;
   deferred_task_reminder?:DeferredTaskReminder;
   move_target?:MoveNagTarget;
+  evening_target?:EveningReviewTarget;
   prayer?: string;
   prayer_date?: string;
 }

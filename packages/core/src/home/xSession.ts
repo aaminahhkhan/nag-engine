@@ -10,6 +10,7 @@ import { taskDueDetector, taskReminderKey } from '../rules/detectors/taskDueDete
 import { taskOverdueDetector } from '../rules/detectors/taskOverdueDetector';
 import { computeTeaseScore, freshShutdownEvidence, idleTeasingDetector } from '../rules/detectors/teasingDetectors';
 import { FIRST_THREE_RULES } from '../rules/rules';
+import {eveningReviewDetector} from '../rules/detectors/eveningReviewDetector';
 import {taskMoveDetector} from '../rules/detectors/taskMoveDetector';
 import { Event, Nag, PrayerContext, RulesConfig, TaskContext, UserState } from '../rules/types';
 import linesData from '../content/lines.sus.json';
@@ -689,7 +690,7 @@ export class XSessionController {
       events: this.events,
       state,
       now,
-      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector],
+      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector],
       context: {
         current_screen: screen,
         tasks,
