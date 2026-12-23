@@ -106,8 +106,21 @@ export function latestMedicationOutcome(store:MedicationStore,reminderId:string,
     (time===undefined||item.scheduledTime===time))??null;
 }
 
+export function medicationReminderStatus(reminder:MedicationReminder,today:string):'ended'|'paused'|'scheduled'|'active'{
+  if(reminder.endDate&&reminder.endDate<today)return 'ended';
+  if(!reminder.active)return 'paused';
+  return reminder.startDate>today?'scheduled':'active';
+}
 export function activeMedicationReminders(store:MedicationStore,date:string){
-  return store.reminders.filter(item=>item.active&&item.startDate<=date&&(!item.endDate||item.endDate>=date));
+  return store.reminders.filter(item=>medicationReminderStatus(item,date)==='active');
+}
+/** Pause or resume the existing schedule only. No dose, date or history edits. */
+export function setMedicationReminderActive(store:MedicationStore,id:string,active:boolean,today:string):MedicationStore{
+  const reminder=store.reminders.find(item=>item.id===id);
+  if(!reminder||!isDate(today)||medicationReminderStatus(reminder,today)==='ended')
+    throw new Error('This reminder is no longer available.');
+  if(reminder.active===active)return store;
+  return {...store,reminders:store.reminders.map(item=>item.id===id?{...item,active}:item)};
 }
 
 

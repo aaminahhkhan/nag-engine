@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {
   activeMedicationReminders,computeMedicationNotificationSchedules,createMedicationReminder,decodeMedicationStore,
-  diffMedicationNotificationSchedules,emptyMedicationStore,latestMedicationOutcome,recordMedicationOutcome,validateMedicationInput,resolveMedicationTarget,
+  diffMedicationNotificationSchedules,emptyMedicationStore,latestMedicationOutcome,recordMedicationOutcome,validateMedicationInput,resolveMedicationTarget,medicationReminderStatus,setMedicationReminderActive,
 } from '../src/planner/medication';
 
 const input={name:'Iron syrup',dose:'5',unit:'mL',instructions:'Use the saved label instructions.',
@@ -89,6 +89,18 @@ describe('private medication records',()=>{
     ],desired);
     expect(diff.toCancel).toEqual(['lq-med:stale:2026-12-22:1200']);
     expect(diff.toSchedule.map(item=>item.scheduledTime)).toEqual(['21:00']);
+  });
+  it('preserves plans and history across pause and resume, including future and ended schedules',()=>{
+    const reminder=createMedicationReminder({...input,endDate:'2026-12-24'},'r1','2026-12-22T08:00:00Z');
+    let store={...emptyMedicationStore(),reminders:[reminder]};
+    store=recordMedicationOutcome(store,{id:'entry',reminderId:'r1',scheduledDate:'2026-12-22',scheduledTime:'09:00',outcome:'skipped',recordedAt:'2026-12-22T09:01:00Z'});
+    expect(medicationReminderStatus(reminder,'2026-12-21')).toBe('scheduled');
+    const paused=setMedicationReminderActive(store,'r1',false,'2026-12-22');
+    expect(medicationReminderStatus(paused.reminders[0],'2026-12-22')).toBe('paused');
+    expect(paused.records).toEqual(store.records);
+    expect(setMedicationReminderActive(paused,'r1',true,'2026-12-22')).toEqual(store);
+    expect(medicationReminderStatus(paused.reminders[0],'2026-12-25')).toBe('ended');
+    expect(()=>setMedicationReminderActive(paused,'r1',true,'2026-12-25')).toThrow();
   });
   it('filters active dates and rejects damaged or cross-reminder corrections',()=>{
     const reminder=createMedicationReminder({...input,endDate:'2026-12-23'},'r1','2026-12-22T08:00:00Z');

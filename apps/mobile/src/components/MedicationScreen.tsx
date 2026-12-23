@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import {Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
-  activeMedicationReminders,createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTarget,
+  activeMedicationReminders,createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTarget,medicationReminderStatus,setMedicationReminderActive,
   validateMedicationInput,type MedicationInput,type MedicationOutcome,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
@@ -44,8 +44,15 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   useEffect(()=>{if(selected){scroll.current?.scrollTo({y:0,animated:false});setActionNotice('');}},[selected?.reminderId,selected?.scheduledDate,selected?.scheduledTime]);
   useEffect(()=>{if(target)setHistoryTarget(undefined);},[target]);
   const slot=log.ready&&profileReady&&selected?resolveMedicationTarget(log.store,selected,today):null;
+  const other=log.ready&&profileReady&&!selected?log.store.reminders.filter(item=>medicationReminderStatus(item,today)!=='active'):[];
   const active=!profileReady?[]:selected?(slot?[slot.reminder]:[]):activeMedicationReminders(log.store,today);
   const showToday=()=>{setHistoryTarget(undefined);setActionNotice('');onShowToday?.();};
+  const changeReminder=async(id:string,enabled:boolean)=>{
+    const ok=await log.write(store=>setMedicationReminderActive(store,id,enabled,today));
+    if(!ok)return;
+    setActionNotice(enabled?'Reminder resumed using your saved times.':'Reminder paused. Your records are unchanged.');
+    if(enabled)await askAlerts();
+  };
   const update=(change:Partial<MedicationInput>)=>{setValidation('');setForm(value=>({...value,...change}));};
   const save=async()=>{
     const checked=validateMedicationInput(form);
@@ -154,10 +161,22 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
               onPress={()=>void record(reminder.id,date,time,item.value)}/>)}</View>
           </View>;
         })}
-        {!selected&&<Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void log.write(store=>({
-          ...store,reminders:store.reminders.map(item=>item.id===reminder.id?{...item,active:false}:item),
-        }))}/>}
+        {!selected&&<Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,false)}/>}
       </View>)}
+      {!!other.length&&<View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Other saved reminders</Text>
+        <Text style={styles.cardMeta}>Paused and future schedules stay here. Your past entries are kept.</Text>
+        {other.map(reminder=>{
+          const status=medicationReminderStatus(reminder,today);
+          return <View key={reminder.id} style={styles.slot}>
+            <Text style={styles.today}>{reminder.name} · {status==='scheduled'?'Scheduled':status==='paused'?'Paused':'Ended'}</Text>
+            <Text style={styles.copy}>{reminder.dose} {reminder.unit} · {reminder.times.join(', ')}</Text>
+            <Text style={styles.cardMeta}>{reminder.startDate}{reminder.endDate?' to '+reminder.endDate:' · no end date'} · {reminder.source}</Text>
+            {status==='paused'&&<Action label={'Resume reminder: '+reminder.name} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,true)}/>}
+            {status==='scheduled'&&<Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,false)}/>}
+          </View>;
+        })}
+      </View>}
       {selected&&safetyPanel}
       {!!log.store.records.length&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Correction history</Text>
