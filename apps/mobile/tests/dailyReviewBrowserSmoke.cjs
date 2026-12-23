@@ -75,6 +75,20 @@ fs.mkdirSync(out,{recursive:true});
     await review.getByText('Check-in saved on this device.',{exact:true}).waitFor();
     assert.equal((await saved()).length,1);assert.equal((await saved())[0].energy,'steady');
 
+    // Simulate a newer saved revision with the same timestamp, as another
+    // tab could save within the same millisecond. Refuse to replace its bytes.
+    const revised=(await saved()).map(row=>({...row,note:'Newer note from another window'}));
+    await page.evaluate(({key,rows})=>localStorage.setItem(key,JSON.stringify(rows)),{key:key(A),rows:revised});
+    await review.getByRole('textbox',{name:'Private check-in note',exact:true}).fill('Stale draft');
+    await review.getByRole('button',{name:'Update private check-in',exact:true}).tap();
+    await review.getByText('Your saved check-ins changed. Reload before editing so nothing is overwritten.',{exact:true}).waitFor();
+    assert.deepEqual(await saved(),revised);
+    await review.getByRole('button',{name:'Reload saved check-ins',exact:true}).tap();
+    await review.getByRole('textbox',{name:'Private check-in note',exact:true}).waitFor();
+    assert.equal(await review.getByRole('textbox',{name:'Private check-in note',exact:true}).inputValue(),'Newer note from another window');
+    await review.getByRole('textbox',{name:'Private check-in note',exact:true}).fill('Need time to rest');
+    await review.getByRole('button',{name:'Update private check-in',exact:true}).tap();
+    await review.getByText('Check-in saved on this device.',{exact:true}).waitFor();
     await review.getByRole('button',{name:'Close check-in',exact:true}).tap();
     await send('Wrap up my day');
     await review.getByRole('heading',{name:'Evening wrap-up',exact:true}).waitFor();
@@ -89,8 +103,16 @@ fs.mkdirSync(out,{recursive:true});
     await review.getByText('Finished one thing',{exact:true}).waitFor();
     await review.getByRole('button',{name:'Remove evening review for '+today,exact:true}).tap();
     assert.equal((await saved()).length,2,'Removal requires explicit confirmation');
+    const updatedEvening=(await saved()).map(row=>row.stage==='evening'?{...row,note:'Newer evening note'}:row);
+    await page.evaluate(({key,rows})=>localStorage.setItem(key,JSON.stringify(rows)),{key:key(A),rows:updatedEvening});
     await review.getByRole('button',{name:'Confirm remove review',exact:true}).tap();
-    await review.getByText('Finished one thing',{exact:true}).waitFor({state:'hidden'});
+    await review.getByText('Your saved check-ins changed. Reload before editing so nothing is overwritten.',{exact:true}).waitFor();
+    assert.deepEqual(await saved(),updatedEvening);
+    await review.getByRole('button',{name:'Reload saved check-ins',exact:true}).tap();
+    await review.getByText('Newer evening note',{exact:true}).waitFor();
+    await review.getByRole('button',{name:'Remove evening review for '+today,exact:true}).tap();
+    await review.getByRole('button',{name:'Confirm remove review',exact:true}).tap();
+    await review.getByText('Newer evening note',{exact:true}).waitFor({state:'hidden'});
     assert.equal((await saved()).length,1);
     await go();await send('Daily review history');await review.getByText('Need time to rest',{exact:true}).waitFor();
     owner=B;await page.evaluate(({authKey,next})=>localStorage.setItem(authKey,JSON.stringify(next)),{authKey,next:session(B)});
@@ -109,7 +131,7 @@ fs.mkdirSync(out,{recursive:true});
       assert.equal((await saved()).length,1);
     }
     assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
-    console.log('Daily X review '+w+'px: actual dated counts, focus, private save, evening, two-step delete, reload, isolation and no task/reward writes PASS');
+    console.log('Daily X review '+w+'px: actual dated counts, focus, private save, evening, two-step delete, conflicting-write refusal, reload, isolation and no task/reward writes PASS');
   }finally{await ctx.close();}
  }}finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

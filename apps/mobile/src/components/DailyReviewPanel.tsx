@@ -1,6 +1,6 @@
 import AsyncStorage from '../lib/accountStorage';
 import {useEffect,useRef,useState} from 'react';
-import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
+import {Platform,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import {dailyReviewSnapshot,readDailyReviews,saveDailyReview,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewStage,type HomeTaskItem,type ProjectCard} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
@@ -17,19 +17,27 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
   const [saving,setSaving]=useState(false);
   const [saved,setSaved]=useState(false);
   const [visibleCount,setVisibleCount]=useState(mode==='history'?8:5);
-  const lock=useRef(false);
+  const lock=useRef(false),savedBytes=useRef<string|null>(null),generation=useRef(0),loadedScope=useRef<string|null>(null);
+  const [reload,setReload]=useState(0),[stale,setStale]=useState(false);
+  const scope=key+'/'+day+'/'+mode+'/'+timeZone;
+  const latest=useRef({scope,today,dataReady});latest.current={scope,today,dataReady};
+  const [deleteKey,setDeleteKey]=useState<string|null>(null);
   useEffect(()=>{
-    let active=true;
+    const id=++generation.current;let active=true;loadedScope.current=null;
+    setHistory(null);setError('');setStale(false);setSaving(false);lock.current=false;
+    setFocus(null);setSavedFocus(null);setDeleteKey(null);setSaved(false);
+    setVisibleCount(mode==='history'?8:5);
+
     void AsyncStorage.getItem(key).then(raw=>{
-      if(!active)return;
+      if(!active||id!==generation.current)return;
       const entries=readDailyReviews(raw),existing=entries.find(e=>e.day===day&&e.stage===mode);
-      setHistory(entries);setEnergy(existing?.energy??'unspecified');setNote(existing?.note??'');setSavedFocus(existing?.focusTitle??null);
+      savedBytes.current=raw;loadedScope.current=scope;setHistory(entries);setEnergy(existing?.energy??'unspecified');setNote(existing?.note??'');setSavedFocus(existing?.focusTitle??null);
       setSaved(!!existing);
     }).catch(()=>{if(active)setError('The saved reviews could not be read. They were left untouched.');});
-    return()=>{active=false;};
-  },[key,day,mode]);
+    return()=>{active=false;++generation.current;loadedScope.current=null;};
+  },[key,day,mode,timeZone,reload]);
   const snapshot=dailyReviewSnapshot(tasks,projects,day,now);
-  const current=day===today&&dataReady;
+  const current=day===today&&dataReady,opened=loadedScope.current===scope&&history!==null;
   const chosen=snapshot.focus.find(item=>item.id===focus);
   const activeFocus=chosen?.title??savedFocus;
   const time=(iso?:string|null)=>{
@@ -37,37 +45,43 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
     try{return new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso));}
     catch{return '';}
   };
+  const write=async(next:DailyReviewEntry[],checkCalendar:boolean)=>{
+    const id=generation.current,expected=savedBytes.current,bytes=JSON.stringify(next);
+    const isCurrent=()=>id===generation.current&&loadedScope.current===scope&&latest.current.scope===scope&&
+      (!checkCalendar||(latest.current.today===day&&latest.current.dataReady));
+    const commit=()=>AsyncStorage.compareAndSetItem(key,expected,bytes,isCurrent);
+    const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
+      await navigator.locks.request('lifequest:'+key,commit):await commit();
+    if(!isCurrent())return false;
+    if(!saved){setStale(true);setError('Your saved check-ins changed. Reload before editing so nothing is overwritten.');return false;}
+    savedBytes.current=bytes;setHistory(next);return true;
+  };
   const save=async()=>{
-    if(lock.current||history===null||mode==='history'||!current)return;
+    if(lock.current||stale||history===null||!opened||mode==='history'||!current)return;
     if(focus&&!chosen){setError('That task changed. Choose another or leave the focus blank.');return;}
+    const id=generation.current;
     lock.current=true;setSaving(true);setError('');
     try{
-      const entries=readDailyReviews(await AsyncStorage.getItem(key));
-      const next=saveDailyReview(entries,{day,stage:mode,energy,note:note.trim(),focusTitle:activeFocus,counts:snapshot.counts,updatedAt:new Date().toISOString()});
-      await AsyncStorage.setItem(key,JSON.stringify(next));
-      setHistory(next);setSaved(true);onSaved();
-    }catch(e){setError(e instanceof Error?e.message:'Could not save this review. Try again.');}
-    finally{lock.current=false;setSaving(false);}
+      const next=saveDailyReview(history,{day,stage:mode,energy,note:note.trim(),focusTitle:activeFocus,counts:snapshot.counts,updatedAt:new Date().toISOString()});
+      if(await write(next,true)&&id===generation.current){setSaved(true);onSaved();}
+    }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:'Could not save this review. Try again.');}
+    finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
   const remove=async(entry:DailyReviewEntry)=>{
-    if(lock.current||history===null)return;
-    lock.current=true;setSaving(true);setError('');
+    if(lock.current||stale||history===null||!opened)return;
+    const id=generation.current;lock.current=true;setSaving(true);setError('');
     try{
-      const latest=readDailyReviews(await AsyncStorage.getItem(key));
-      // Do not remove a new revision that the user has not seen.
-      const next=latest.filter(e=>e.day!==entry.day||e.stage!==entry.stage||e.updatedAt!==entry.updatedAt);
-      if(next.length===latest.length){setHistory(latest);setError('That review changed. Check the latest copy before removing it.');return;}
-      await AsyncStorage.setItem(key,JSON.stringify(next));setHistory(next);
-    }catch{setError('Could not remove the saved review. Try again.');}
-    finally{lock.current=false;setSaving(false);}
+      const next=history.filter(e=>e.day!==entry.day||e.stage!==entry.stage||e.updatedAt!==entry.updatedAt);
+      if(next.length!==history.length)await write(next,false);
+    }catch{if(id===generation.current)setError('Could not remove the saved review. Try again.');}
+    finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
-  const [deleteKey,setDeleteKey]=useState<string|null>(null);
   const button=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.primary:art.tile]}><Text style={art.label}>{label}</Text></Pressable>;
   return <View style={styles.panel} testID="daily-review">
     <Text accessibilityRole="header" style={styles.heading}>{mode==='history'?'Your check-in history':mode==='morning'?'Morning check-in':'Evening wrap-up'}</Text>
     <Text style={styles.note}>{mode==='history'?'Private snapshots saved on this device. They are not current Agenda records.':day+' · '+timeZone}</Text>
-    {history===null&&!error&&<Text style={styles.note}>Opening your saved reviews…</Text>}
-    {mode==='history'&&history!==null&&<>
+    {!opened&&!error&&<Text style={styles.note}>Opening your saved reviews…</Text>}
+    {mode==='history'&&opened&&history!==null&&<>
       {!history.length&&<Text style={styles.note}>No check-ins saved yet.</Text>}
       {history.slice(0,visibleCount).map(entry=>{
         const id=entry.day+'/'+entry.stage;
@@ -79,14 +93,14 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
           {!!entry.note&&<Text style={styles.note}>{entry.note}</Text>}
           {button(deleteKey===id?'Confirm remove review':'Remove '+entry.stage+' review for '+entry.day,()=>{
             if(deleteKey===id){void remove(entry);setDeleteKey(null);}else setDeleteKey(id);
-          })}
+          },false,stale)}
           {deleteKey===id&&button('Keep review',()=>setDeleteKey(null))}
         </View>;
       })}
       {history.length>visibleCount&&button('Show 8 more reviews',()=>setVisibleCount(value=>value+8))}
       {visibleCount>8&&button('Show recent reviews',()=>setVisibleCount(8))}
     </>}
-    {mode!=='history'&&history!==null&&<>
+    {mode!=='history'&&opened&&history!==null&&<>
       {!current?<Text style={styles.note}>{day!==today?'Your profile day changed. Close this review and open the new day.':'Your plan is still loading. Nothing can be saved until it is ready.'}</Text>:<>
         <View style={styles.card}>
           <Text style={styles.title}>{mode==='morning'?'What’s on your plate':'What you actually did'}</Text>
@@ -115,11 +129,12 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
           style={styles.input} value={note} maxLength={280} multiline editable={!saving} onChangeText={value=>{setNote(value);setSaved(false);}}/>
         <Text style={styles.note}>No tasks, study sessions, reminders or rewards change when you save this check-in.</Text>
         {saved&&<Text style={styles.note}>Check-in saved on this device.</Text>}
-        {button(saving?'Saving…':history.some(entry=>entry.day===day&&entry.stage===mode)?'Update private check-in':'Save private check-in',()=>void save(),true,!current)}
+        {button(saving?'Saving…':history.some(entry=>entry.day===day&&entry.stage===mode)?'Update private check-in':'Save private check-in',()=>void save(),true,!current||stale)}
         <View style={styles.actions}>{button('Open Agenda',onAgenda)}{button('Open study cards',onCards)}</View>
       </>}
     </>}
     {!!error&&<Text style={styles.note} accessibilityLiveRegion="polite">{error}</Text>}
+    {stale&&button('Reload saved check-ins',()=>setReload(n=>n+1))}
     {button('Close check-in',onClose)}
   </View>;
 }
