@@ -61,6 +61,8 @@ jobs:
             fi
           done
           exit 1
+      - name: Build standalone live accessibility snapshot helper (QA only)
+        run: bash apps/mobile/scripts/build-qa-live-snapshot.sh /tmp/lifequest-live-snapshot
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -74,7 +76,7 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: python3 apps/mobile/tests/agendaAndroidSmoke.py apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          script: adb install /tmp/lifequest-live-snapshot/live-snapshot.apk && LIFEQUEST_QA_LIVE_SNAPSHOT=1 python3 apps/mobile/tests/agendaAndroidSmoke.py apps/mobile/android/app/build/outputs/apk/release/app-release.apk
       - name: Upload the QA APK and Android test evidence
         if: always()
         uses: actions/upload-artifact@v4

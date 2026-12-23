@@ -1,5 +1,6 @@
 """Fast QA harness contract test; does not simulate app behavior or Android delivery."""
 import unittest
+import base64
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import agendaAndroidSmoke as smoke
@@ -21,6 +22,17 @@ class ScrollContract(unittest.TestCase):
             self.assertEqual(next(smoke.ui_tree().iter("node")).get("text"),"Fresh")
             self.assertEqual(adb.call_args_list[0].args,("shell","rm","-f","/sdcard/lifequest-agenda.xml"))
             self.assertEqual(adb.call_args_list[2].args,("shell","rm","-f","/sdcard/lifequest-agenda.xml"))
+
+    def test_live_snapshot_requires_exact_foreground_qa_package(self):
+        def response(package):
+            raw=f'<hierarchy source="qa-live"><node package="{package}" text="Focus session running" bounds="[0,0][44,44]"/></hierarchy>'.encode()
+            return b"INSTRUMENTATION_RESULT: lifequest_xml="+base64.b64encode(raw)+b"\nINSTRUMENTATION_CODE: -1\n"
+        with patch.object(smoke,"adb",return_value=response(smoke.PACKAGE)):
+            self.assertEqual(next(smoke.live_qa_tree().iter("node")).get("text"),"Focus session running")
+        with patch.object(smoke,"adb",return_value=response("com.android.settings")):
+            with self.assertRaises(ET.ParseError):smoke.live_qa_tree()
+        with patch.object(smoke,"adb",return_value=response(smoke.PACKAGE).replace(b"CODE: -1",b"CODE: 0")):
+            with self.assertRaises(ET.ParseError):smoke.live_qa_tree()
 
     def test_read_can_find_visible_label_without_swiping(self):
         with patch.object(smoke, "ui_tree", return_value=tree(7)), patch.object(smoke, "swipe_agenda_list") as swipe:

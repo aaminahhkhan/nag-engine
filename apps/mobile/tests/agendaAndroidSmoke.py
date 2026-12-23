@@ -1,6 +1,9 @@
 """Exercise the isolated Agenda fixture through the Android accessibility tree."""
 from datetime import datetime, timedelta, timezone
 import re
+import base64
+import binascii
+import os
 import subprocess
 import sys
 import time
@@ -10,6 +13,7 @@ from pathlib import Path
 
 PACKAGE = "com.aaminahhkhan.lifequest.agendaqa"
 OUTPUT = Path("/tmp/lifequest-agenda-android")
+_live_snapshot_until = 0.0
 
 
 def adb(*args):
@@ -25,7 +29,28 @@ def launch_clean_qa():
     adb("shell", "am", "start", "-W", "-f", "0x10008000", "-n", f"{PACKAGE}/.MainActivity")
 
 
+def live_qa_tree():
+    # Only enabled in the isolated CI emulator with a standalone instrumentation
+    # package. Platform UiAutomation reads the real foreground accessibility
+    # tree without waiting for a running countdown to become idle.
+    output=adb("shell","am","instrument","-w","-r","com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation").decode("utf-8",errors="replace")
+    match=re.search(r"^INSTRUMENTATION_RESULT: lifequest_xml=([A-Za-z0-9+/=]+)\s*$",output,re.M)
+    if not match or not re.search(r"^INSTRUMENTATION_CODE: -1\s*$",output,re.M):
+        raise ET.ParseError("No fresh instrumented QA snapshot")
+    try:root=ET.fromstring(base64.b64decode(match.group(1),validate=True))
+    except (ValueError,binascii.Error,ET.ParseError) as err:raise ET.ParseError("Invalid instrumented QA snapshot") from err
+    nodes=list(root.iter("node"))
+    if root.tag!="hierarchy" or root.get("source")!="qa-live" or not nodes or any(n.get("package")!=PACKAGE for n in nodes):
+        raise ET.ParseError("Instrumented snapshot belongs to a different window")
+    return root
+
+
 def ui_tree():
+    global _live_snapshot_until
+    live_enabled=os.environ.get("LIFEQUEST_QA_LIVE_SNAPSHOT")=="1"
+    if live_enabled and time.monotonic()<_live_snapshot_until:
+        try:return live_qa_tree()
+        except (subprocess.CalledProcessError,ET.ParseError):_live_snapshot_until=0.0
     # uiautomator sometimes returns a zero exit status after "could not get
     # idle state", leaving an old hierarchy file intact. Never use stale
     # coordinates. Retry only fresh dumps; keep actual UI failures visible.
@@ -40,6 +65,14 @@ def ui_tree():
             return ET.fromstring(adb("shell", "cat", path))
         except (subprocess.CalledProcessError, ET.ParseError) as err:
             last = err
+            if live_enabled:
+                try:
+                    root=live_qa_tree()
+                    _live_snapshot_until=time.monotonic()+30
+                    print("Used fresh QA live accessibility snapshot after idle failure",flush=True)
+                    return root
+                except (subprocess.CalledProcessError,ET.ParseError) as live_err:
+                    last=live_err
             time.sleep(.15)
     raise ET.ParseError("Could not obtain a fresh native hierarchy") from last
 
