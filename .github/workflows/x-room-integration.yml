@@ -77,6 +77,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/room-ownership-archive-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/memory-archive-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/previous-day-recovery-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/carry-forward-smoke.mjs
       - name: Test combined timeline and optional local AI adapter
         run: npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs
       - name: Bundle Expo web without deployment
@@ -160,6 +161,7 @@ jobs:
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/taskClockReviewBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dailyReviewBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/previousDayRecoveryBrowserSmoke.cjs
+          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/carryForwardBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/chatTaskStatusBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/nagCorrectnessBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/deferredReminderBrowserSmoke.cjs

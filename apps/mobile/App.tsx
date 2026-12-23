@@ -352,7 +352,7 @@ function SignedInShell({
         <ProjectCardsScreen projects={projects} today={data.todayDate} selectedCardId={timelineCardId} returnToTimeline={returnToTimeline} onHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}} onAgenda={() => {setTimelineCardId(undefined);setRoute('agenda');}} />
       ) : route === 'agenda' ? (
         <AgendaScreen
-          recoveryOwner={session.user.id} initialRecovery={initialRecovery} onRecoveryActive={onRecoveryActive}
+          recoveryOwner={session.user.id} initialRecovery={initialRecovery} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}
           blueHourReview
           initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'}
           timeZone={data.timezone}

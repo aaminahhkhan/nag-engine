@@ -1,16 +1,19 @@
 import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,parseRecoverySnapshot,recoveryDays,recoveryStudy,recoveryTaskCounts,type ProjectCard,type RecoverySnapshot,type RecoveryStudy} from '@foundation/core';
+import {formatProjectDate,parseCarryReceipt,parseRecoverySnapshot,recoveryDays,recoveryStudy,recoveryTaskCounts,type ProjectCard,type CarryReview,type RecoverySnapshot,type RecoveryStudy} from '@foundation/core';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {supabase} from '../lib/supabase';
 
-export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,onStudy,onTodayPlan,onActiveChange,initialOpen=false}:{
- owner:string;today:string;zone:string;cards:readonly ProjectCard[];studyReady:boolean;onStudy:(study:RecoveryStudy)=>void;onTodayPlan:()=>void;onActiveChange?:(active:boolean)=>void;initialOpen?:boolean;
+export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,onStudy,onTodayPlan,onViewToday,onRecovered,onActiveChange,initialOpen=false}:{
+ owner:string;today:string;zone:string;cards:readonly ProjectCard[];studyReady:boolean;onStudy:(study:RecoveryStudy)=>void;onTodayPlan:()=>void;onViewToday:()=>void;onRecovered?:()=>Promise<void>|void;onActiveChange?:(active:boolean)=>void;initialOpen?:boolean;
 }){
  const [open,setOpen]=useState(initialOpen),[index,setIndex]=useState(0),[reload,setReload]=useState(0);
  const [snapshot,setSnapshot]=useState<RecoverySnapshot|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
- const request=useRef(0);
+ const request=useRef(0),savingRef=useRef(false),mounted=useRef(false);
+ const [carry,setCarry]=useState<CarryReview|null>(null),[saving,setSaving]=useState(false),[carryNotice,setCarryNotice]=useState('');
+ const [confirmed,setConfirmed]=useState(false);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[]);
  useEffect(()=>{onActiveChange?.(open);return()=>onActiveChange?.(false)},[open,onActiveChange]);
  const days=recoveryDays(today),day=days[index];
  // Identity, date and timezone are also checked on the server and in the
@@ -45,20 +48,53 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
  const displayed=snapshot?.day===day?snapshot:null;
  const counts=displayed?recoveryTaskCounts(displayed.rows):null;
  const study=studyReady&&day?recoveryStudy(cards,day):null;
- const change=(next:number)=>{++request.current;setSnapshot(null);setError('');setIndex(next)};
+ const resetCarry=()=>{setCarry(null);setCarryNotice('');setConfirmed(false)};
+ const change=(next:number)=>{++request.current;setSnapshot(null);setError('');resetCarry();setIndex(next)};
+ const confirmCarry=async()=>{
+  if(!carry||!day||!displayed||savingRef.current)return;
+  const reviewed=carry,client=supabase;
+  if(!client)return;
+  savingRef.current=true;setSaving(true);setCarryNotice('');setConfirmed(false);
+  try{
+   const {data:auth,error:authError}=await client.auth.getSession();
+   if(authError||auth.session?.user.id!==owner)throw Error();
+   const {data,error}=await client.rpc('carry_forward_one_off_task',{
+    expected_owner:owner,expected_zone:zone,expected_today:today,source_id:reviewed.id,expected_day:day,
+    expected_title:reviewed.title,expected_effort:reviewed.effort,expected_important:reviewed.important,expected_duration:reviewed.durationMinutes
+   });
+   if(error)throw Error();
+   const {data:after,error:afterError}=await client.auth.getSession();
+   if(afterError||after.session?.user.id!==owner)throw Error();
+   if(!mounted.current)return;
+   const receipt=parseCarryReceipt(data,owner,reviewed.id,today);
+   if(receipt){
+    setCarry(null);setConfirmed(true);
+    setCarryNotice('Brought forward to today with no time set. Your original history and rewards stayed unchanged.');
+    ++request.current;setSnapshot(null);setReload(v=>v+1);
+    // A refresh failure does not undo the confirmed server receipt.
+    try{await onRecovered?.();}catch{if(mounted.current)setCarryNotice('Brought forward. Refresh Agenda to see the saved task.');}
+   }else if(['already_carried','source_changed','calendar_changed','day_unavailable','locked'].includes(data?.outcome)){
+    setCarry(null);setCarryNotice(data.outcome==='locked'?'This task is temporarily locked. Try again later.':'The saved task or calendar changed. Review the updated history before deciding.');
+    ++request.current;setSnapshot(null);setReload(v=>v+1);
+   }else throw Error();
+  }catch{if(mounted.current)setCarryNotice('Couldn’t confirm the change. You can retry this exact review safely or refresh and look at the saved history.');}
+  finally{savingRef.current=false;if(mounted.current)setSaving(false);}
+ };
  const [visible,setVisible]=useState(8),[studyVisible,setStudyVisible]=useState(8);
  useEffect(()=>{setVisible(8);setStudyVisible(8);},[day,open]);
- const button=(label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled}
-  accessibilityState={{disabled}} onPress={action} style={({pressed})=>[styles.button,disabled&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={buttonArt.label}>{label}</Text></Pressable>;
+ const button=(label:string,action:()=>void,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled||saving}
+  accessibilityState={{disabled:disabled||saving}} onPress={action} style={({pressed})=>[styles.button,(disabled||saving)&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={buttonArt.label}>{label}</Text></Pressable>;
  return <View style={styles.panel} testID="previous-day-recovery">
   <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>A fresh start</Text>
-   {button(open?'Close previous day review':'Review a previous day',()=>{++request.current;setSnapshot(null);setOpen(v=>!v)},!day)}</View>
+   {button(open?'Close previous day review':'Review a previous day',()=>{++request.current;setSnapshot(null);resetCarry();setOpen(v=>!v)},!day)}</View>
   <Text style={styles.copy}>A rough day doesn’t erase your progress. Look back only if it helps you.</Text>
   {open&&day&&<>
    <View style={styles.day}><Text style={styles.date}>{formatProjectDate(day)}{index===0?' · Yesterday':''}</Text><Text style={styles.copy}>{zone}</Text></View>
-   <View style={styles.row}>{button('Earlier day',()=>change(index+1),index===days.length-1)}{button('Later day',()=>change(index-1),index===0)}{button('Refresh previous day',()=>{++request.current;setSnapshot(null);setReload(v=>v+1)},loading)}</View>
+   <View style={styles.row}>{button('Earlier day',()=>change(index+1),index===days.length-1)}{button('Later day',()=>change(index-1),index===0)}{button('Refresh previous day',()=>{++request.current;setSnapshot(null);resetCarry();setReload(v=>v+1)},loading)}</View>
    {loading&&<View style={styles.row}><ActivityIndicator color={blue.ink}/><Text style={styles.copy}>Reading saved task records…</Text></View>}
    {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+   {!!carryNotice&&!carry&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{carryNotice}</Text>}
+   {confirmed&&button('View today’s tasks',onViewToday)}
    {displayed&&counts&&<View style={styles.card}>
     <Text style={styles.subheading}>Saved Agenda history</Text>
     <View style={styles.stats}>{([['Done',counts.done],['Left open',counts.pending],['Skipped',counts.skipped]] as const).map(([label,count])=><View style={styles.stat} key={label}><Text style={styles.number}>{count}</Text><Text style={styles.copy}>{label}</Text></View>)}</View>
@@ -67,7 +103,17 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
      <Text style={styles.copy}>Names are the current saved task names. Removed tasks may no longer have a name.</Text>
      {displayed.rows.slice(0,visible).map(row=><View key={row.id} style={styles.entry}>
       <Text style={styles.title}>{row.title??'Task no longer available'}</Text>
-      <Text style={styles.copy}>{row.status==='done'?'Done':row.status==='skipped'?'Skipped':'Left open'}{row.kind==='routine'?' · Routine':row.kind==='one_off'?' · One-off':''}{row.unavailable?' · Archived/unavailable':''}</Text>
+      <Text style={styles.copy}>{row.status==='done'?'Done':row.status==='skipped'?'Skipped':'Left open'}{row.kind==='routine'?' · Routine':row.kind==='one_off'?' · One-off':''}{row.carriedOn?' · Already brought forward on '+formatProjectDate(row.carriedOn):row.unavailable?' · Archived/unavailable':''}</Text>
+      {row.carryReview&&!carry&&button('Bring forward: '+row.title,()=>{setCarry(row.carryReview);setCarryNotice('');setConfirmed(false)})}
+      {carry?.id===row.id&&<View style={styles.review} testID="carry-forward-review">
+       <Text style={styles.subheading}>Bring this task into today?</Text>
+       <Text style={styles.title}>{carry.title}</Text>
+       <Text style={styles.copy}>No time set · Effort {carry.effort}/5 · {carry.important?'Important':'Regular'} · {carry.durationMinutes===null?'No duration set':carry.durationMinutes+' min'}</Text>
+       <Text style={styles.copy}>Makes one task for today and retires the original from active lists. Its entry stays in the closed day and cannot be completed again. No XP, Coins or alarms are awarded now.</Text>
+       {!!carryNotice&&<Text accessibilityLiveRegion="polite" style={styles.error}>{carryNotice}</Text>}
+       {button(saving?'Saving…':'Confirm bring forward',()=>void confirmCarry())}
+       {button('Keep the old plan',()=>{setCarry(null);setCarryNotice('')})}
+      </View>}
      </View>)}
      {displayed.rows.length>visible&&button('Show more saved tasks',()=>setVisible(v=>v+8))}
     </>}
@@ -83,7 +129,7 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
      {study.missed.length>studyVisible&&button('Show more missed study',()=>setStudyVisible(v=>v+8))}
     </>}
    </View>
-   <View style={styles.card}><Text style={styles.subheading}>What now?</Text><Text style={styles.copy}>You don’t need to make up every missed task. Pick a realistic step for today, or keep the time for rest. Old tasks, rewards and reminders stay unchanged.</Text>
+   <View style={styles.card}><Text style={styles.subheading}>What now?</Text><Text style={styles.copy}>You don’t need to make up every missed task. Pick a realistic step for today, or keep the time for rest. Past task history stays as saved. You decide what to bring forward; nothing is scheduled automatically.</Text>
     {button('Plan or rest today',()=>{++request.current;setOpen(false);onTodayPlan()})}</View>
   </>}
  </View>;
@@ -97,5 +143,6 @@ const styles=StyleSheet.create({
  day:{padding:9,backgroundColor:'#efe1c1',borderRadius:7,gap:3},date:{fontSize:17,fontWeight:'800',color:blue.ink},
  stats:{flexDirection:'row',gap:5},stat:{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:7,borderWidth:1,borderColor:blue.paperBorder,borderRadius:7},number:{fontSize:21,fontWeight:'800',color:blue.ink},
  card:{borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,gap:8,padding:10,backgroundColor:'#fff8e9'},entry:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:7,gap:5},
+ review:{backgroundColor:'#efe1c1',padding:10,gap:8,borderRadius:7,borderColor:blue.paperBorder,borderWidth:1},
  error:{color:blue.ember,fontSize:14,fontWeight:'700'}
 });

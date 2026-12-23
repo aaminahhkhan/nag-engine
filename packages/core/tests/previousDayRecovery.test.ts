@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {parseRecoverySnapshot,previousDayRecoveryIntent,recoveryDays,recoveryStudy,recoveryTaskCounts} from '../src/planner/previousDayRecovery';
+import {parseCarryReceipt,parseRecoverySnapshot,previousDayRecoveryIntent,recoveryDays,recoveryStudy,recoveryTaskCounts} from '../src/planner/previousDayRecovery';
 import type {ProjectCard} from '../src/planner/projects';
 const today='2026-12-23',day='2026-12-22',owner='a',zone='Asia/Karachi';
 const row={id:'one',task_id:'task',status:'pending',title:'Unfinished',kind:'one_off',unavailable:false};
@@ -16,6 +16,17 @@ describe('read-only previous day recovery',()=>{
   expect(parsed.closed).toBe(true);
   for(const bad of [{...base,owner_id:'b'},{...base,profile_day:'2026-12-24'},{...base,profile_timezone:'UTC'},{...base,day:today},{...base,rows:[row,row]},{...base,rows:[{...row,status:'unknown'}]},{...base,rows:[{...row,title:null}]}])expect(parseRecoverySnapshot(bad,owner,today,zone,day)).toBeNull();
   expect(parseRecoverySnapshot({...base,rows:[{...row,title:null,kind:null,unavailable:true}]},owner,today,zone,day)?.rows[0].unavailable).toBe(true);
+ });
+ it('requires an explicit eligible closed one-off review and a matching successor receipt',()=>{
+  const eligible={...row,can_carry:true,carried_on:null,effort:2,important:true,duration_min:25};
+  expect(parseRecoverySnapshot({...base,rows:[eligible]},owner,today,zone,day)?.rows[0].carryReview).toEqual({id:'one',title:'Unfinished',effort:2,important:true,durationMinutes:25});
+  for(const changed of [{...eligible,status:'done'},{...eligible,kind:'routine'},{...eligible,unavailable:true},{...eligible,carried_on:today},{...eligible,effort:9},{...eligible,duration_min:0}])expect(parseRecoverySnapshot({...base,rows:[changed]},owner,today,zone,day)).toBeNull();
+  expect(parseRecoverySnapshot({...base,closed:false,rows:[eligible]},owner,today,zone,day)).toBeNull();
+  const carried=parseRecoverySnapshot({...base,rows:[{...eligible,can_carry:false,carried_on:today,unavailable:true}]},owner,today,zone,day);
+  expect(carried?.rows[0].carriedOn).toBe(today);expect(carried?.rows[0].carryReview).toBeNull();
+  const receipt={outcome:'carried',owner_id:owner,source_occurrence_id:'one',successor_task_id:'new-task',successor_occurrence_id:'new-occ',target_day:today};
+  expect(parseCarryReceipt(receipt,owner,'one',today)).toEqual({sourceOccurrenceId:'one',successorTaskId:'new-task',successorOccurrenceId:'new-occ',targetDay:today});
+  for(const changed of [{...receipt,owner_id:'b'},{...receipt,source_occurrence_id:'other'},{...receipt,target_day:day},{...receipt,successor_occurrence_id:'one'},{...receipt,outcome:'already_carried'}])expect(parseCarryReceipt(changed,owner,'one',today)).toBeNull();
  });
  it('separates missed study and actual credited day from upcoming or other dates',()=>{
   const cards:ProjectCard[]=[{id:'c',kind:'exam',title:'Exam',dueDate:'2027-01-01',nextStep:'',progress:[],studyPlan:{targetMinutes:90,sessions:[

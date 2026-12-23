@@ -23,7 +23,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
   blueHourReview?: boolean;
-  recoveryOwner?:string;initialRecovery?:boolean;onRecoveryActive?:(active:boolean)=>void;
+  recoveryOwner?:string;initialRecovery?:boolean;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   initialSection?: AgendaSection;
   todayDate: string;
   timeZone: string;
@@ -68,7 +68,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today',
-  recoveryOwner,initialRecovery=false,onRecoveryActive,
+  recoveryOwner,initialRecovery=false,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,
@@ -199,6 +199,7 @@ export default function AgendaScreen({
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
           {recoveryOwner&&<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} onActiveChange={onRecoveryActive}
             onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
+            onViewToday={()=>{setPlannerOpen(false);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}
           {initialRecovery&&freeTimeCard}</>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}

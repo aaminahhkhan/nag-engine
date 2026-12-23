@@ -7,7 +7,7 @@ export const archiveGroups = [
   {id:'device-room',label:'X Room memories on this device',detail:'Room settings, notes, activities, paper stars, future letters, photos and drawings.',source:'device'},
   {id:'device-health',label:'Health and daily care records',detail:'Medication instructions, corrections, water and sleep history. Only include if you want them in the file.',source:'device'},
   {id:'device-photos',label:'Achievement proof photos and notes',detail:'Includes your saved images and descriptions. These can be large or sensitive.',source:'device'},
-  {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence history, prayers, promises and results.',source:'cloud'},
+  {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence and carry-forward history, prayers, promises and results.',source:'cloud'},
   {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, titles, room purchases, wardrobe, gifts and daily closures.',source:'cloud'},
   {id:'cloud-memory',label:'Cloud synced memory notes',detail:'Only currently shared, unexpired notes. Includes notes not yet imported onto this device; no transcripts.',source:'cloud'},
   {id:'cloud-activity',label:'Cloud X interaction history',detail:'Activity events and delivered nag history; may contain personal task titles.',source:'cloud'},
@@ -36,7 +36,7 @@ export function archiveDeviceKeys(owner:string,group:DeviceGroup,available:reado
  * Keyset pagination is scoped by the unique key within that owner. */
 export const archiveCloudTables={
  'cloud-plans':[
-  {table:'profiles',key:'user_id'},{table:'tasks',key:'id'},{table:'task_occurrences',key:'id'},
+  {table:'profiles',key:'user_id'},{table:'tasks',key:'id'},{table:'task_occurrences',key:'id'},{table:'task_carry_forward_receipts',key:'source_occurrence_id'},
   {table:'prayer_occurrences',key:'id'},{table:'promises',key:'id'},{table:'promise_results',key:'id'},
  ],
  'cloud-progress':[

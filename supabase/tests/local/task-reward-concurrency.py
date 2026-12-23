@@ -8,7 +8,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 import psycopg
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
@@ -122,3 +122,76 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from tasks where user_id=%s and title='Old client clock'",(TRAVEL,)).fetchone()[0]==0
     assert control.execute("select timezone from profiles where user_id=%s",(TRAVEL,)).fetchone()[0]==target
 print("PASS: serialized reviewed calendar change, retryable raw metadata contention, queued stale clock rejected, independent owner still active.")
+
+# Exact carry-forward vs old completion and two competing recovery requests.
+# Both routes acquire the same canonical calendar lock before inspecting the
+# source. This proves the original cannot mint a reward after retirement.
+from datetime import timedelta
+
+RECOVERY=uuid4()
+RECOVERY_RETRY=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'carry@example.invalid'),(%s,'carry-retry@example.invalid')",(RECOVERY,RECOVERY_RETRY))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    yesterday=today-timedelta(days=1)
+    def seed_past(owner):
+        original=control.execute("insert into tasks(user_id,title,kind,effort,important,duration_min) values(%s,'Reviewed old task','one_off',2,false,20) returning id",(owner,)).fetchone()[0]
+        occ=control.execute("insert into task_occurrences(user_id,task_id,occurrence_date,status) values(%s,%s,%s,'pending') returning id",(owner,original,yesterday)).fetchone()[0]
+        control.execute("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values(%s,%s,1,0,false)",(owner,yesterday))
+        return original,occ
+    def carry(conn,owner,occ):
+        return actor(conn,owner,"select carry_forward_one_off_task(%s,'UTC',%s,%s,%s,'Reviewed old task',2::smallint,false,20)",(owner,today,occ,yesterday))[0]
+    def try_complete(conn,owner,occ):
+        try:return complete(conn,owner,occ)
+        except psycopg.Error as e:
+            assert e.sqlstate=='55000' and 'already brought forward' in str(e),e
+            return None
+    def wait_on_lock(conn,future):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            if control.execute("select cardinality(pg_blocking_pids(%s))",(conn.info.backend_pid,)).fetchone()[0]:return
+            assert not future.done(),"Recovery bypassed calendar lock"
+            time.sleep(.025)
+        raise AssertionError("Recovery request did not wait on owner lock")
+    first,old_occ=seed_past(RECOVERY)
+    closure=control.execute("select to_jsonb(d) from day_closures d where user_id=%s",(RECOVERY,)).fetchone()[0]
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,
+          psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(RECOVERY),))
+            carry_future=pool.submit(carry,a,RECOVERY,old_occ)
+            wait_on_lock(a,carry_future)
+            complete_future=pool.submit(try_complete,b,RECOVERY,old_occ)
+            wait_on_lock(b,complete_future)
+            gate.commit()
+            carried=carry_future.result(timeout=10)
+            original_result=complete_future.result(timeout=10)
+            if carried["outcome"]=="carried":
+                assert original_result is None
+                assert control.execute("select status from task_occurrences where id=%s",(old_occ,)).fetchone()[0]=="pending"
+                earned=complete(control,RECOVERY,UUID(carried["successor_occurrence_id"]))
+            else:
+                assert carried["outcome"]=="source_changed" and original_result is not None,carried
+                earned=original_result
+            assert control.execute("select count(*) from xp_ledger where user_id=%s and reason='task_completed'",(RECOVERY,)).fetchone()[0]==1
+            assert control.execute("select xp_total from user_state where user_id=%s",(RECOVERY,)).fetchone()[0]==earned["xp_awarded"]
+            assert control.execute("select to_jsonb(d) from day_closures d where user_id=%s",(RECOVERY,)).fetchone()[0]==closure
+        finally:gate.rollback()
+    _,retry_occ=seed_past(RECOVERY_RETRY)
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,
+          psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(RECOVERY_RETRY),))
+            f1=pool.submit(carry,a,RECOVERY_RETRY,retry_occ)
+            wait_on_lock(a,f1)
+            f2=pool.submit(carry,b,RECOVERY_RETRY,retry_occ)
+            wait_on_lock(b,f2)
+            assert task(control,OTHER,today),"Unrelated owner should proceed"
+            gate.commit()
+            one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert one==two and one["outcome"]=="carried",(one,two)
+        finally:gate.rollback()
+    assert control.execute("select count(*) from task_carry_forward_receipts where user_id=%s",(RECOVERY_RETRY,)).fetchone()[0]==1
+    assert control.execute("select count(*) from tasks where user_id=%s and archived_at is null",(RECOVERY_RETRY,)).fetchone()[0]==1
+    assert control.execute("select count(*) from xp_ledger where user_id=%s",(RECOVERY_RETRY,)).fetchone()[0]==0
+print("PASS: competing carry-forward versus source completion gives one reward, exact concurrent recovery gives one successor, no history rewrite, unrelated owner proceeds.")

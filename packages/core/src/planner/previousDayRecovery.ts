@@ -1,6 +1,8 @@
 import {validProjectDate,type ProjectCard} from './projects';
 
-export type RecoveryRow={id:string;taskId:string;status:'pending'|'done'|'skipped';title:string|null;kind:'one_off'|'routine'|null;unavailable:boolean};
+export type CarryReview={id:string;title:string;effort:number;important:boolean;durationMinutes:number|null};
+export type RecoveryRow={id:string;taskId:string;status:'pending'|'done'|'skipped';title:string|null;kind:'one_off'|'routine'|null;unavailable:boolean;carriedOn:string|null;carryReview:CarryReview|null};
+export type CarryReceipt={sourceOccurrenceId:string;successorTaskId:string;successorOccurrenceId:string;targetDay:string};
 export type RecoverySnapshot={day:string;closed:boolean;rows:RecoveryRow[]};
 
 /** Yesterday first; never use the device's calendar or cross the bounded window. */
@@ -22,10 +24,27 @@ export function parseRecoverySnapshot(value:unknown,owner:string,today:string,zo
     (r.title!==null&&(typeof r.title!=='string'||!r.title.trim()))||
     (r.kind!==null&&r.kind!=='one_off'&&r.kind!=='routine')||typeof r.unavailable!=='boolean'||
     (!r.unavailable&&(r.title===null||r.kind===null)))return null;
+  if(r.carried_on!=null&&(typeof r.carried_on!=='string'||!validProjectDate(r.carried_on)||r.carried_on<=day))return null;
+  if(r.can_carry!==undefined&&typeof r.can_carry!=='boolean')return null;
+  let carryReview:CarryReview|null=null;
+  if(r.can_carry===true){
+   if(!v.closed||r.carried_on!=null||r.status!=='pending'||r.kind!=='one_off'||r.unavailable||typeof r.title!=='string'||
+    typeof r.effort!=='number'||!Number.isInteger(r.effort)||r.effort<1||r.effort>5||typeof r.important!=='boolean'||
+    (r.duration_min!==null&&(typeof r.duration_min!=='number'||!Number.isSafeInteger(r.duration_min)||r.duration_min<1)))return null;
+   carryReview={id:r.id,title:r.title,effort:r.effort,important:r.important,durationMinutes:r.duration_min as number|null};
+  }
   ids.add(r.id);
-  rows.push({id:r.id,taskId:r.task_id,status:r.status,title:r.title as string|null,kind:r.kind as RecoveryRow['kind'],unavailable:r.unavailable});
+  rows.push({id:r.id,taskId:r.task_id,status:r.status,title:r.title as string|null,kind:r.kind as RecoveryRow['kind'],unavailable:r.unavailable,carriedOn:r.carried_on as string|null??null,carryReview});
  }
  return {day,closed:v.closed,rows};
+}
+/** The UI accepts success only for an exact reviewed source, owner and day. */
+export function parseCarryReceipt(value:unknown,owner:string,sourceId:string,today:string):CarryReceipt|null{
+ if(!owner||!sourceId||!validProjectDate(today)||!value||typeof value!=='object')return null;
+ const v=value as Record<string,unknown>;
+ if(v.outcome!=='carried'||v.owner_id!==owner||v.source_occurrence_id!==sourceId||v.target_day!==today||
+  typeof v.successor_task_id!=='string'||!v.successor_task_id||typeof v.successor_occurrence_id!=='string'||!v.successor_occurrence_id||v.successor_occurrence_id===sourceId)return null;
+ return {sourceOccurrenceId:sourceId,successorTaskId:v.successor_task_id,successorOccurrenceId:v.successor_occurrence_id,targetDay:today};
 }
 export function previousDayRecoveryIntent(message:string):boolean{
  const normalized=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
