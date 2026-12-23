@@ -12,14 +12,14 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
   try{
    const records=[],requests=[],receipts=new Map(),errors=[];
-   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false,prayerOn=false;
+   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false,prayerOn=false,deadlineUnavailable=false,profileZone='UTC';
    page.on('pageerror',e=>errors.push(e.message));
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},ses(owner));
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
     const u=new URL(route.request().url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'},reply=(data,status=200)=>route.fulfill({status,headers,json:data});
     if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
     if(u.pathname==='/auth/v1/user')return reply(uid(current));
-    if(u.pathname.endsWith('/rest/v1/profiles'))return reply({user_id:current,display_name:current===owner?'Nora':'Other account',gender:'unset',timezone:'UTC',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:{enabled:current===other&&prayerOn},intensity:1,nags_enabled:false});
+    if(u.pathname.endsWith('/rest/v1/profiles'))return reply({user_id:current,display_name:current===owner?'Nora':'Other account',gender:'unset',timezone:profileZone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:{enabled:current===other&&prayerOn},intensity:1,nags_enabled:false});
     if(u.pathname.endsWith('/rest/v1/user_state'))return reply({user_id:current,level:current===owner?level:1,xp_total:0,coins:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:0,title_level_reached:current===owner?reached:1});
     if(u.pathname.endsWith('/rest/v1/tasks')){
       const tasks=[{id:firstRoutine,title:'Read notes',kind:'routine',recurrence:{days:[1,3,5]}},{id:secondRoutine,title:'Read notes',kind:'routine',recurrence:{days:[2,4]}},{id:oneOff,title:'Submit report',kind:'one_off'}].map(t=>({...t,user_id:current,effort:1,important:false,schedule_time:null,duration_min:15}));
@@ -35,11 +35,13 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
      if(name==='get_lifequest_promise_capacity'){
       if(a.expected_owner!==current)return reply({message:'account_changed'},403);return reply({owner_id:current,max_active:current===owner&&reached>=5?6:5,active_count:records.filter(r=>r.user_id===current&&r.status==='active').length,next_level:current===owner&&reached>=5?10:5});
      }
+     if(name==='end_promise'){const record=records.find(r=>r.id===a.p_promise_id&&r.user_id===current);assert(record);record.status='ended';return reply({ok:true,promise_id:record.id});}
      if(name==='create_reviewed_promise'){
       assert.equal(a.expected_owner,current);assert.equal(a.expected_zone,'UTC');assert.match(a.expected_today,/^\d{4}-\d{2}-\d{2}$/);
       requests.push(a);
       const seen=receipts.get(a.p_request_id);
       if(seen){assert.deepEqual(a,seen.request);return reply({...seen.result,replayed:true});}
+      if(deadlineUnavailable){deadlineUnavailable=false;return reply({ok:false,owner_id:current,request_id:a.p_request_id,reason:'deadline_unavailable'});}
       if(changed){changed=false;return reply({ok:false,owner_id:current,request_id:a.p_request_id,reason:'target_changed'});}
       if(wrong){wrong=false;return reply({ok:true,owner_id:other,request_id:a.p_request_id,promise_id:'00000000-0000-4000-8000-000000000473',text:a.p_text,check_type:a.p_check_type,params:a.p_params,replayed:false});}
       if(records.some(r=>r.user_id===current&&r.check_type===a.p_check_type&&r.status==='active'))return reply({ok:false,reason:'duplicate_check',owner_id:current,request_id:a.p_request_id});
@@ -101,6 +103,16 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await b('Confirm promise').tap();await t('Promise saved.').waitFor();
    assert.equal(records.length,3);assert.deepEqual(requests.at(-1).p_params,{prayer_goal:'selected',prayer:'isha',timing:'in_window'});
    await page.reload();await t('2 / 5 active promises').waitFor();await t('Isha · Mark within saved prayer window').waitFor();
+   await b('Review end promise: Weekly reading promise').tap();await b('Confirm end promise').tap();await t('1 / 5 active promises').waitFor();
+   await form.fill('Submit by my clock');await page.getByRole('radio',{name:'Finish by a time',exact:true}).tap();await page.getByRole('radio',{name:/Submit report ·/}).tap();
+   const clock=page.getByRole('textbox',{name:'Task promise deadline'});await clock.fill('24:00');await b('Log Promise').tap();await t('Enter a 24-hour deadline, for example 18:30.').waitFor();
+   await clock.fill('17:00');await b('Log Promise').tap();await review.getByText('Finish Submit report by 17:00 (UTC)',{exact:true}).waitFor();
+   deadlineUnavailable=true;await b('Confirm promise').tap();await t('That deadline has passed or cannot be resolved for this task. Choose another clock.').waitFor();
+   await clock.fill('19:00');await b('Log Promise').tap();await review.getByText('Finish Submit report by 19:00 (UTC)',{exact:true}).waitFor();await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/deadline-review-'+w+'.png'});
+   await b('Confirm promise').tap();await t('Promise saved.').waitFor();
+   assert.deepEqual(requests.at(-1).p_params,{task_goal:'deadline',task_id:oneOff,task_title:'Submit report',task_kind:'one_off',deadline_clock:'19:00',deadline_zone:'UTC'});
+   await page.reload();await t('2 / 5 active promises').waitFor();await t('Finish Submit report by 19:00 (UTC)').waitFor();
+   profileZone='Asia/Karachi';await page.reload();await t('Paused after a profile time-zone change. End and review a new clock when ready.').waitFor();
    assert.deepEqual(errors,[]);console.log('Reviewed promises '+w+'px: exact target, cancel, owner error, durable retry after lost save and account change, one receipt, capacity and duplicate refusal PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}

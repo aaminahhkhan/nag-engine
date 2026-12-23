@@ -117,6 +117,47 @@ try{
  const manualVow=await val("select record_promise_result($1,'kept',$2::date)",[vow,afterOne]);assert.equal(manualVow.ok,true);
  assert.equal((await val("select vow_checkin($1,true,gen_random_uuid())",[another])).trust_delta,0);
  assert.equal((await val("select record_promise_result($1,'broken',$2::date)",[vow,afterOne])).already_checked_in,true);
+ // Time-based contracts are checked only against the exact task's final
+ // completion and a unique reviewed wall clock, never a current screenshot.
+ const timeTask=(await db.query("select * from create_task('Timed revision','one_off',1::smallint,false,null,15,null,$1::date)",[afterOne])).rows[0];
+ const timed={task_goal:'deadline',task_id:timeTask.task_id,task_title:'Timed revision',task_kind:'one_off',deadline_clock:'16:00',deadline_zone:'UTC'};
+ assert.equal((await create(B,afterOne,await uuid(),'Past deadline','task_linked',{...timed,deadline_clock:'09:00'})).reason,'deadline_unavailable');
+ await assert.rejects(create(B,afterOne,await uuid(),'Wrong deadline zone','task_linked',{...timed,deadline_zone:'Asia/Karachi'}),/Invalid exact task promise target/);
+ const timePromise=await create(B,afterOne,await uuid(),'Finish time task','task_linked',timed);assert(timePromise.ok);
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+8640+300]);await actor(B); // 17:00, after deadline
+ await val('select complete_occurrence($1,gen_random_uuid())',[timeTask.occurrence_id]);
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+10080]);await actor(B);
+ const afterDeadline=await val("select (public._now() at time zone 'UTC')::date::text");
+ assert.equal((await val('select evaluate_promises($1::date)',[afterDeadline])).broken_count,1);
+ assert.equal(await val('select status from promises where id=$1',[timePromise.promise_id]),'broken');
+ const early=(await db.query("select * from create_task('Early revision','one_off',1::smallint,false,null,15,null,$1::date)",[afterDeadline])).rows[0];
+ const earlyGoal={...timed,task_id:early.task_id,task_title:'Early revision'};
+ const earlyPromise=await create(B,afterDeadline,await uuid(),'Finish early task','task_linked',earlyGoal);assert(earlyPromise.ok);
+ await val('select complete_occurrence($1,gen_random_uuid())',[early.occurrence_id]);
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+11520]);await actor(B);
+ const nextDeadline=await val("select (public._now() at time zone 'UTC')::date::text");
+ assert.equal((await val('select evaluate_promises($1::date)',[nextDeadline])).kept_count,1);
+ assert.equal(await val('select status from promises where id=$1',[earlyPromise.promise_id]),'kept');
+ // A nonexistent spring-forward cutoff must not be guessed or penalized.
+ const DST='00000000-0000-4000-8000-000000000643';
+ await db.exec('reset role');await db.query("insert into auth.users(id,email) values($1,'dst@example.invalid')",[DST]);
+ await db.query("update profiles set timezone='America/New_York',onboarded_at=now() where user_id=$1",[DST]);
+ const winterOffset=Math.round((Date.parse('2027-03-13T12:00:00-05:00')-Date.now())/60000);
+ await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[winterOffset]);await actor(DST);
+ const sunday=(await db.query("select * from create_task('Sunday study','routine',1::smallint,false,null,15,jsonb_build_object('days',jsonb_build_array(7)),null)")).rows[0];
+ const sundayGoal={task_goal:'deadline',task_id:sunday.task_id,task_title:'Sunday study',task_kind:'routine',deadline_clock:'02:30',deadline_zone:'America/New_York'};
+ const sundayPromise=await create(DST,'2027-03-13',await uuid(),'Sunday timed study','task_linked',sundayGoal,'America/New_York');assert(sundayPromise.ok);
+ await val("select prepare_routine_week('2027-03-13'::date)");
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[winterOffset+1380]);await actor(DST);
+ const sundayOcc=await val("select id from task_occurrences where task_id=$1 and occurrence_date='2027-03-14'",[sunday.task_id]);
+ await val('select complete_occurrence($1,gen_random_uuid())',[sundayOcc]);
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[winterOffset+2820]);await actor(DST);
+ const skippedClock=await val("select evaluate_promises('2027-03-15'::date)");assert.equal(skippedClock.kept_count+skippedClock.broken_count,0);
+ assert.equal(await val('select count(*)::int from promise_results where promise_id=$1',[sundayPromise.promise_id]),0);
+ // A changed profile calendar does not reinterpret the saved 02:30 clock.
+ await db.exec('reset role');await db.query("update profiles set timezone='UTC' where user_id=$1",[DST]);await actor(DST);
+ const paused=await val("select evaluate_promises('2027-03-15'::date)");assert.equal(paused.kept_count+paused.broken_count,0);
+ console.log('Timed promise PASS: exact clock and zone, past one-off deadline refused, late completion broken, early completion kept once.');
  await assert.rejects(val('select count(*) from lifequest_private.reviewed_promise_creation'),/permission denied/);
  console.log('Reviewed promise contracts PASS: durable request, exact owner/calendar, duplicate and capacity guards, no transient task credit, final explicit count and immutable replay.');
 }finally{await db.close();}

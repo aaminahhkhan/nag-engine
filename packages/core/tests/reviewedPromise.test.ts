@@ -51,6 +51,18 @@ describe('reviewed promises',()=>{
   expect(parseReviewedPromiseReceipt({...receipt,params:{...params,timing:'marked'}},request)).toBeNull();
   expect(parseReviewedPromiseReceipt({...receipt,params:{}},request)).toBeNull();
  });
+ it('binds the time goal to an exact task and the reviewed profile clock',()=>{
+  const selected={task_id:id,task_title:'Read notes',task_kind:'routine' as const};
+  const prepare=(clock:string)=>prepareReviewedPromise(owner,'Asia/Karachi','2026-12-23',id,'Read by six','task_linked','deadline','',selected,undefined,clock);
+  for(const clock of ['24:00','6:00','18:70',''])expect(prepare(clock)).toHaveProperty('error');
+  const made=prepare('18:00');if(!('request'in made))throw Error();const request=made.request;
+  expect(promiseRuleLabel('task_linked',request.params)).toBe('Finish Read notes by 18:00 (Asia/Karachi)');
+  expect(decodeReviewedPromise(JSON.stringify(request),owner)).toEqual(request);
+  const receipt={owner_id:owner,request_id:id,ok:true,promise_id:id,text:request.text,check_type:'task_linked',params:request.params,replayed:false};
+  expect(parseReviewedPromiseReceipt(receipt,request)?.kind).toBe('saved');
+  expect(parseReviewedPromiseReceipt({...receipt,params:{...request.params,deadline_zone:'UTC'}},request)).toBeNull();
+  expect(parseReviewedPromiseReceipt({...receipt,params:{...request.params,deadline_clock:'18:01'}},request)).toBeNull();
+ });
  it('reads only exact server capacity and recognizes account-local review ownership',()=>{
   expect(parsePromiseCapacity({owner_id:owner,max_active:6,active_count:2,next_level:10},owner)).toEqual({maxActive:6,activeCount:2,nextLevel:10});
   expect(parsePromiseCapacity({owner_id:id,max_active:8,active_count:0,next_level:null},owner)).toBeNull();
