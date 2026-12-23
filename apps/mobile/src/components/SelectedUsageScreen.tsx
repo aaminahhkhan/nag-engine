@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState,type ComponentRef} from 'react';
 import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {reviewSelectedAppUsage,type SelectedUsageReview} from '@foundation/core';
 import {selectedUsageNative,type SelectedUsageNative,type UsageConsent,type UsageStatus,type UsageLiveStatus} from '../../modules/selected-usage';
@@ -28,6 +28,7 @@ const Action=({label,onPress,disabled=false,primary=false,danger=false}:{label:s
 export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNative,isAndroid=Platform.OS==='android',requestNoticeAccess=requestNotificationPermissions}:{
   owner:string;onBack:()=>void;bridge?:SelectedUsageNative|null;isAndroid?:boolean;requestNoticeAccess?:()=>Promise<boolean>;
 }){
+  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const [status,setStatus]=useState<UsageStatus|null>(null);
   const [consent,setConsent]=useState<UsageConsent|null>(null);
   const [selected,setSelected]=useState('');
@@ -40,6 +41,10 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   const refreshOnIdle=useRef(false),refreshRef=useRef<()=>void>(()=>{});
   const packageId=selected==='custom'?custom.trim():selected;
   const isValid=packageId.length<=200&&packagePattern.test(packageId);
+
+  // A newly confirmed/removed session replaces the form. Do not strand
+  // its heading and primary action above the scrolled viewport.
+  useEffect(()=>{scroll.current?.scrollTo({y:0,animated:false});},[consent?.enabledAtMs]);
 
   const run=useCallback(async(action:(isCurrent:()=>boolean)=>Promise<void>)=>{
     if(pending.current||!bridge)return;
@@ -172,7 +177,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
 
   return <View style={styles.root}>
     <BlueHourHeader title="App-use promise" back={{label:'Promises',onPress:onBack}}/>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.hero}>
         <Text style={styles.kicker}>OPTIONAL · PRIVATE DEVICE REVIEW</Text>
         <Text accessibilityRole="header" style={styles.title}>A little space from scrolling</Text>

@@ -37,3 +37,11 @@ The service requires a focused full-screen LifeQuest start, checks the exact own
 The native policy is pure Kotlin corresponding to the core TypeScript policy; five standalone JUnit tests (2.2.21 compiler) passed for exact thresholds/receipt dedup, short/long departures, actual stop response, quiet across episodes, and malformed/incomplete evidence. The service/policy source also compiled against the official Android 36 SDK android.jar locally. Full Expo Android module linkage and actual isolated emulator service behavior remain hosted CI gates. The emulator smoke test uses real Settings activity, actual Usage Access, actual foreground notification and notification-tray Stop action, forbids early warning, and verifies revocation removes the active service. Exact thresholds are native unit-tested without fabricating OS device activity; real long-duration owner phone warning delivery and distribution review remain open.
 
 Synthetic offline UI tests at 360/390/430 verify separate notification consent, live status/start/stop, read count, permission revocation and owner isolation. Signed-in web tests still show unsupported, no Android permission controls. Latest signed-in and offline web exports locally passed, no live build deployed.
+
+
+### Native evidence update
+
+Review commit d1a6d42 built the actual Android APK successfully. In API 36 emulator QA, app-use permission settings opened and explicit native consent did start: the failed-test screenshot showed "Private session started" and Check/Stop controls. The test stopped early because the new session heading was above the scroll viewport, not because consent failed. The screen now returns to the top on session identity changes, and native smoke uses accessible scrolling to locate the real new-session state and subsequent result. Positive selected-app activity, real live-service notification and Stop are still pending; do not claim they passed.
+
+
+Hosted live-service candidate 8309383 stopped before APK compilation because Expo's generated local-library variant does not expose the guessed testReleaseUnitTest Gradle task. The Android workflow now runs the same pure Kotlin source and JUnit test with a standalone reproducible JVM script and pinned SHA-256 checks for all tool artifacts, then separately assembles the APK. This preserves the policy test rather than silently skipping it.
