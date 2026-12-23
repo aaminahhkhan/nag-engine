@@ -256,7 +256,6 @@ function SignedInShell({
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
-      {cooldownActive&&!appLocked&&<CooldownNotice remainingMs={data.cooldownRemainingMs}/> }
       {!!data.nagHistoryNotice&&!appLocked&&<View style={styles.devClockBanner}><Text accessibilityLiveRegion="polite" style={styles.devClockBannerText}>{data.nagHistoryNotice}</Text></View>}
       {guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
       {route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
@@ -428,6 +427,10 @@ function SignedInShell({
       )}
 
       </BlueHourReveal>
+
+      {/* A delayed server cooldown must not move the existing route header
+          underneath a touch. Keep this status at the stable bottom edge. */}
+      {cooldownActive&&!appLocked&&<CooldownNotice remainingMs={data.cooldownRemainingMs}/> }
 
       {!appLocked && moving && <TaskMoveForm blueHourReview={route === 'agenda'} key={moving.draft.task.id} task={moving.draft.task}
         today={data.todayDate} timezone={data.timezone} busy={data.busy}

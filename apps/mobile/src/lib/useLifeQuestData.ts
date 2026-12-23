@@ -672,6 +672,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           setError(stateError.message);
         } else {
           nextState = stateRow as UserStateData;
+          // The authoritative cooldown must not wait on unrelated history,
+          // promises or task-lock reads. Hydrate it with the state response.
+          const stateNow=getNow();
+          controllerRef.current.hydrateFromServer({now:stateNow,cooldownUntil:nextState.cooldown_until??null});
+          setNowTick(stateNow);
           setUserState(nextState);
         }
 
@@ -719,7 +724,6 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }
         controllerRef.current.hydrateFromServer({
           now,
-          cooldownUntil:nextState ? nextState.cooldown_until??null : undefined,
           taskLocks:(locksRes.data??[]) as Array<{task_id:string;locked_until:string}>,
           events:history?.rows,
         });

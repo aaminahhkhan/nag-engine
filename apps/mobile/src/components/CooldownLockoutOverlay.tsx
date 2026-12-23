@@ -53,6 +53,6 @@ const styles=StyleSheet.create({
  meta:{fontSize:12,color:blue.secondary},
  divider:{alignSelf:'stretch',height:1,backgroundColor:blue.paperBorder},
  action:{width:'100%',minHeight:44,alignItems:'center',justifyContent:'center',padding:8},
- notice:{backgroundColor:blue.violet,borderBottomWidth:1,borderColor:blue.tileBorder,paddingHorizontal:12,paddingVertical:7},
+ notice:{backgroundColor:blue.violet,borderTopWidth:1,borderColor:blue.tileBorder,paddingHorizontal:12,paddingVertical:7},
  noticeText:{color:blue.cream,fontSize:12,fontWeight:'700',textAlign:'center'}
 });

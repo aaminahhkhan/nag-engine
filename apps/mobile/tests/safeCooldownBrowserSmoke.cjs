@@ -12,7 +12,8 @@ const wait=async predicate=>{for(let i=0;i<120;i++){if(predicate())return;await 
   const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});
   try{
    const page=await ctx.newPage(),errors=[],events=[],shutdowns=[],writes=[];
-   let status='pending',until=null,count=3;
+   if(process.env.LIFEQUEST_QA_CPU_THROTTLE){const cdp=await ctx.newCDPSession(page);await cdp.send('Emulation.setCPUThrottlingRate',{rate:Number(process.env.LIFEQUEST_QA_CPU_THROTTLE)});}
+   let status='pending',until=null,count=3,delayState=false,releaseState=null;
    let profile={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:2,nags_enabled:true,quiet_hours_start:null,quiet_hours_end:null};
    page.on('pageerror',e=>errors.push(e.message));
    await page.clock.install({time:new Date(today+'T11:00:00+05:00')});
@@ -26,7 +27,10 @@ const wait=async predicate=>{for(let i=0;i<120;i++){if(predicate())return;await 
      if(route.request().method()==='PATCH')profile={...profile,...route.request().postDataJSON()};
      data=profile;
     }
-    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:status==='done'?20:0,coins:status==='done'?4:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:count,cooldown_until:until};
+    if(u.pathname.endsWith('/rest/v1/user_state')){
+      if(delayState){delayState=false;await new Promise(resolve=>{releaseState=resolve;});}
+      data={level:2,xp_total:status==='done'?20:0,coins:status==='done'?4:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:count,cooldown_until:until};
+    }
     if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=[{id:'task1',title:'Read a chapter',kind:'one_off',effort:2,important:false,schedule_time:null,duration_min:20}];
     if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today)data=[{id:'occ1',task_id:'task1',occurrence_date:today,status,xp_awarded:status==='done'?20:0,coins_awarded:status==='done'?4:0,scheduled_at:null}];
     if(u.pathname.endsWith('/rest/v1/events'))data=events.slice().reverse();
@@ -88,9 +92,20 @@ const wait=async predicate=>{for(let i=0;i<120;i++){if(predicate())return;await 
    await page.getByText('09:00 · Not sure',{exact:true}).waitFor();
    assert.equal(await overlay.count(),0);
    await page.screenshot({path:out+'/health-'+w+'.png'});
+   delayState=true;
    await page.reload();await page.getByText('09:00 · Not sure',{exact:true}).waitFor();
    assert.equal(shutdowns.length,1);
-   await page.getByRole('button',{name:'Home',exact:true}).tap();
+   await wait(()=>typeof releaseState==='function');
+   const home=page.getByRole('button',{name:'Home',exact:true});
+   const before=await home.boundingBox();assert(before);
+   releaseState();
+   // The server cooldown can arrive after health restoration. It must not
+   // move an already-visible navigation target to a different tap position.
+   await page.getByTestId('x-cooldown-notice').waitFor();
+   const after=await home.boundingBox();assert(after);
+   assert(Math.abs(after.y-before.y)<1,'Late cooldown moved the Home button');
+   await home.tap();
+   await page.waitForURL(url=>url.hash==='');
    // The medication store restores independently of the profile query. Wait
    // until the signed-in Home identity is loaded before opening Settings.
    await page.getByText('Nora',{exact:true}).waitFor();
@@ -104,6 +119,6 @@ const wait=async predicate=>{for(let i=0;i<120;i++){if(predicate())return;await 
    assert.equal(shutdowns.length,1,'Expired cooldown must not immediately restart');
    assert.deepEqual(errors,[]);
    console.log('Safe cooldown '+w+'px: real poke trigger, persisted game pause, Agenda complete/undo, health log + reload, Settings and expiry PASS');
-  }catch(error){await ctx.pages()[0]?.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw error;}finally{await ctx.close();}
+  }catch(error){console.error('Safe cooldown failure',w,ctx.pages()[0]?.url(),await ctx.pages()[0]?.locator('body').innerText().catch(()=>''));await ctx.pages()[0]?.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw error;}finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
