@@ -29,7 +29,11 @@ fs.mkdirSync(out,{recursive:true});
  // never credits a chapter or a reward. Cancel and reload preserve it.
  const savedCard=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/offline-android-study-owner-a'))[0]);
  await b('Focus for 15 min').tap();await b('Pause focus').waitFor();
- await page.clock.fastForward(5*60_000);await b('Pause focus').tap();await b('Resume focus').waitFor();
+ const clock=page.getByLabel(/^Focus time remaining /);await clock.waitFor();
+ const initialClock=await clock.textContent(),savedTimer=(await savedCard()).focusSession;
+ await page.clock.runFor(1200);assert.notEqual(await clock.textContent(),initialClock,'Visual seconds move without changing saved timer');
+ assert.deepEqual((await savedCard()).focusSession,savedTimer);
+ await page.clock.fastForward(5*60_000-1200);await b('Pause focus').tap();await b('Resume focus').waitFor();
  await page.reload();await b('Resume focus').waitFor();await b('Resume focus').tap();await b('Pause focus').waitFor();
  await page.clock.fastForward(10*60_000);await b('Log focus session').tap();
  const review=page.getByTestId('focus-log-review');await review.waitFor();

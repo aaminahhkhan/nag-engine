@@ -15,6 +15,13 @@ class ScrollContract(unittest.TestCase):
             smoke.launch_clean_qa()
             self.assertEqual(adb.call_args.args,("shell","am","start","-W","-f","0x10008000","-n",smoke.PACKAGE+"/.MainActivity"))
 
+    def test_ui_tree_never_accepts_stale_dump(self):
+        fresh=b'<hierarchy><node text="Fresh" bounds="[0,0][44,44]"/></hierarchy>'
+        with patch.object(smoke,"adb",side_effect=[b"",b"ERROR: could not get idle state",b"",b"dumped",fresh]) as adb, patch.object(smoke.time,"sleep"):
+            self.assertEqual(next(smoke.ui_tree().iter("node")).get("text"),"Fresh")
+            self.assertEqual(adb.call_args_list[0].args,("shell","rm","-f","/sdcard/lifequest-agenda.xml"))
+            self.assertEqual(adb.call_args_list[2].args,("shell","rm","-f","/sdcard/lifequest-agenda.xml"))
+
     def test_read_can_find_visible_label_without_swiping(self):
         with patch.object(smoke, "ui_tree", return_value=tree(7)), patch.object(smoke, "swipe_agenda_list") as swipe:
             self.assertEqual(smoke.scroll_find("Study start time").get("text"), "Study start time")

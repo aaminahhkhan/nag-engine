@@ -1,13 +1,40 @@
 import {useEffect,useRef,useState} from 'react';
-import {Pressable,StyleSheet,Text,View} from 'react-native';
+import {AccessibilityInfo,AppState,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
   focusDurations,focusRemainingMs,focusLogReview,focusMayCreditStudy,matchingFocusStudy,formatProjectDate,studySessionClock,
-  type FocusAction,type FocusLogReview,type FocusCredit,type ProjectCard,
+  type FocusAction,type FocusLogReview,type FocusCredit,type FocusSession,type ProjectCard,
 } from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {StudyAction} from './StudySessionForm';
+
+// Tick only this visual clock, not the entire project card. The native
+// accessibility node changes at minute boundaries, not every second; a
+// screen-reader user can activate it for the exact current time.
+function FocusCountdown({session}:{session:FocusSession}){
+ const [now,setNow]=useState(Date.now);
+ useEffect(()=>{
+  let timer:ReturnType<typeof setInterval>|undefined;
+  const update=()=>{const at=Date.now();setNow(at);if(session.endAtMs!=null&&focusRemainingMs(session,at)===0&&timer!==undefined)clearInterval(timer);};
+  update();
+  if(session.endAtMs==null||focusRemainingMs(session,Date.now())===0)return;
+  timer=setInterval(update,500);
+  const unsub=AppState.addEventListener('change',state=>{if(state==='active')update();});
+  return()=>{if(timer!==undefined)clearInterval(timer);unsub.remove();};
+ },[session.id,session.endAtMs,session.remainingMs]);
+ const remaining=focusRemainingMs(session,now),seconds=Math.ceil(remaining/1000);
+ const clock=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+ if(Platform.OS==='web')return <Text accessibilityLabel={'Focus time remaining '+clock} style={styles.countdown}>{clock}</Text>;
+ const readable=seconds===0?'Focus time remaining zero':session.endAtMs==null?'Focus time remaining '+clock:
+   seconds<60?'Focus time remaining less than one minute':'Focus time remaining about '+Math.ceil(seconds/60)+' minutes';
+ return <Pressable accessible accessibilityRole="button" accessibilityLabel={readable} accessibilityHint="Activate to hear the exact time remaining"
+    onPress={()=>{const n=Math.ceil(focusRemainingMs(session,Date.now())/1000);AccessibilityInfo.announceForAccessibility(Math.floor(n/60)+' minutes '+n%60+' seconds remaining');}}>
+   <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <Text accessible={false} style={styles.countdown}>{clock}</Text>
+   </View>
+ </Pressable>;
+}
 
 export default function CardFocusTimer({card,today,zone,disabled,anotherCardActive,onAction,onLog}:{
   card:ProjectCard;today:string;zone:string;disabled:boolean;anotherCardActive:boolean;
@@ -26,10 +53,18 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
     setNow(Date.now());setReview(null);setConfirmDiscard(false);setError('');
   },[session?.id]);
   useEffect(()=>{
-    if(!running)return;
-    const timer=setInterval(()=>setNow(Date.now()),500);
-    return()=>clearInterval(timer);
-  },[running]);
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const update=()=>{
+      if(timer!==undefined)clearTimeout(timer);
+      const at=Date.now();setNow(at);
+      // Recheck at most once a minute to tolerate a device-clock correction.
+      // The independently rendered seconds never drive saved progress.
+      if(session?.endAtMs!=null&&session.endAtMs>at)timer=setTimeout(update,Math.min(60_000,Math.max(1,session.endAtMs-at)));
+    };
+    update();
+    const listener=AppState.addEventListener('change',state=>{if(state==='active')update();});
+    return()=>{if(timer!==undefined)clearTimeout(timer);listener.remove();};
+  },[session?.id,session?.endAtMs]);
   const act=async(action:FocusAction)=>{
     if(lock.current||disabled)return;lock.current=true;setSaving(true);setError('');
     try{const ok=await onAction(action);if(alive.current){if(!ok)setError('The timer could not be saved. Reopen the current card before trying again.');else setConfirmDiscard(false);setNow(Date.now());}}
@@ -62,7 +97,6 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
     </>}
     {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
   </View>;
-  const seconds=Math.ceil(remaining/1000),clock=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
   const canCredit=!!review&&focusMayCreditStudy(card,review);
   const candidates=review?matchingFocusStudy(card,review):[];
   const candidateLabel=(s:typeof candidates[number],index:number)=>{const base='Credit planned: '+(s.topic||'Study block')+' · '+s.minutes+' min · '+(studySessionClock(s)||'No start time');
@@ -70,7 +104,7 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   return <View style={styles.panel} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={styles.title}>Focus timer</Text>
     <Text accessibilityLiveRegion="polite" style={styles.copy}>{remaining===0?'Session ready to log':running?'Focus session running':'Focus session paused'}</Text>
-    <Text accessibilityLabel={'Focus time remaining '+clock} style={styles.countdown}>{clock}</Text>
+    <FocusCountdown session={session}/>
     {review?<View style={styles.review} testID="focus-log-review">
       <Text accessibilityRole="header" style={styles.title}>Review completed focus</Text>
       <Text style={styles.copy}>{review.session.minutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>

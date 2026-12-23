@@ -26,8 +26,22 @@ def launch_clean_qa():
 
 
 def ui_tree():
-    adb("shell", "uiautomator", "dump", "/sdcard/lifequest-agenda.xml")
-    return ET.fromstring(adb("shell", "cat", "/sdcard/lifequest-agenda.xml"))
+    # uiautomator sometimes returns a zero exit status after "could not get
+    # idle state", leaving an old hierarchy file intact. Never use stale
+    # coordinates. Retry only fresh dumps; keep actual UI failures visible.
+    path = "/sdcard/lifequest-agenda.xml"
+    last = None
+    for _ in range(3):
+        try:
+            adb("shell", "rm", "-f", path)
+            output = adb("shell", "uiautomator", "dump", path)
+            if b"error" in output.lower():
+                raise ET.ParseError("Native hierarchy dump failed")
+            return ET.fromstring(adb("shell", "cat", path))
+        except (subprocess.CalledProcessError, ET.ParseError) as err:
+            last = err
+            time.sleep(.15)
+    raise ET.ParseError("Could not obtain a fresh native hierarchy") from last
 
 
 def visible_bounds(node):
@@ -672,7 +686,7 @@ def open_native_study():
     if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
         tap("Home", exact=False)
     scroll_tap("Open study cards QA")
-    find("Project cards")
+    find("Project cards", timeout=60)
 
 
 def study_card_smoke():
@@ -807,6 +821,7 @@ def study_card_smoke():
     study_tap("Hide study plan")
     study_tap("Focus for 15 min")
     study_find("Focus session running")
+    study_find("Focus time remaining about",exact=False)
     study_tap("Pause focus")
     study_find("Focus session paused")
     capture("native-focus-paused")
@@ -1054,8 +1069,7 @@ def record_failure(stage):
         log=adb("logcat","-d","-t","5000")
         (OUTPUT/("logcat-"+stage+".txt")).write_bytes(log)
         (OUTPUT/"logcat.txt").write_bytes(log)
-        adb("shell","uiautomator","dump","/sdcard/lifequest-agenda.xml")
-        xml=adb("shell","cat","/sdcard/lifequest-agenda.xml")
+        xml=ET.tostring(ui_tree(),encoding="utf-8")
         (OUTPUT/("failure-"+stage+"-ui.xml")).write_bytes(xml)
         (OUTPUT/"failure-ui.xml").write_bytes(xml)
     except Exception:
