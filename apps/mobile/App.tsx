@@ -22,6 +22,7 @@ import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, listenForMedicationNotificationOpens, initNotifications, setAppForeground,
   syncStudyReminders, type MedicationNotificationTarget } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
+import { useGuestPlanner, type GuestPlannerState } from './src/lib/useGuestPlanner';
 import PhoneFrame from './src/components/PhoneFrame';
 import CardPreviewHarness from './src/components/CardPreviewHarness';
 import RoomPreviewHarness from './src/components/RoomPreviewHarness';
@@ -44,6 +45,8 @@ import PromisesScreen from './src/components/PromisesScreen';
 import AddTaskModal from './src/components/AddTaskModal';
 import OnboardingModal from './src/components/OnboardingModal';
 import OnboardingPreviewHarness from './src/components/OnboardingPreviewHarness';
+import GuestPlannerScreen from './src/components/GuestPlannerScreen';
+import GuestImportModal from './src/components/GuestImportModal';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
 import CooldownLockoutOverlay from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
@@ -86,9 +89,11 @@ function syncWebHash(route: AppRoute) {
 function SignedInShell({
   session,
   onSignOut,
+  guest,
 }: {
   session: Session;
   onSignOut: () => void;
+  guest: GuestPlannerState;
 }) {
   const [route, setRoute] = useState<AppRoute>(readInitialWebRoute);
   const [roomSulkEndsAt, setRoomSulkEndsAt] = useState(0);
@@ -103,6 +108,7 @@ function SignedInShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
+  const [guestImportOpen,setGuestImportOpen]=useState(false);
 
   const data = useLifeQuestData(session, route);
   const appLocked = data.cooldownRemainingMs > 0;
@@ -124,6 +130,7 @@ function SignedInShell({
   useEffect(()=>{if(route!=='medications')setMedicationTarget(undefined);},[route]);
 
   useEffect(()=>{if(route!=='home')setSelectedPrayerId(undefined);},[route]);
+  useEffect(()=>{if(guest.ready&&guest.tasks.length>0)setGuestImportOpen(true);},[guest.ready]);
 
   useEffect(() => {
     void logEvent('screen_viewed', { screen: route }, route);
@@ -216,6 +223,7 @@ function SignedInShell({
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
+      {guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
         <XChatScreen active={route==='chat' && !appLocked} tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
@@ -397,6 +405,8 @@ function SignedInShell({
         onSubmit={data.completeOnboarding}
       />}
 
+      <GuestImportModal visible={!appLocked&&guestImportOpen} tasks={guest.tasks} busy={data.busy} onClose={()=>setGuestImportOpen(false)} onImport={data.importGuestTask} onImported={guest.removeTask}/>
+
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
         prayersEnabled={data.prayersEnabled}
@@ -426,6 +436,7 @@ function AuthenticatedApp() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
+  const guest=useGuestPlanner();
 
   useEffect(() => {
     // Configure channels without asking for notification permission before consent.
@@ -506,7 +517,7 @@ function AuthenticatedApp() {
     setMessage(error?.message ?? 'You are signed out.');
   }
 
-  if (!ready) {
+  if (!ready || !guest.ready) {
     return (
       <PhoneFrame>
         <View style={styles.loading}>
@@ -516,9 +527,8 @@ function AuthenticatedApp() {
     );
   }
 
-  if (session) {
-    return <SignedInShell key={session.user.id} session={session} onSignOut={() => void signOut()} />;
-  }
+  if(session)return <SignedInShell key={session.user.id} session={session} guest={guest} onSignOut={()=>void signOut()}/>;
+  if(guest.guestMode)return <PhoneFrame><GuestPlannerScreen guest={guest} onAccount={()=>void guest.leaveGuest()}/></PhoneFrame>;
 
   return (
     <PhoneFrame>
@@ -602,6 +612,8 @@ function AuthenticatedApp() {
                 </Text>
               </Pressable>
             </>}
+            <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void guest.enterGuest()} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
+            <Text style={styles.guestNote}>No account, paid API, or internet required. Guest planning never fabricates rewards.</Text>
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -686,6 +698,7 @@ const styles = StyleSheet.create({
   modeButtonText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
   },
+  guestImportBanner:{backgroundColor:'#efe3bd',borderBottomColor:blue.gold,borderBottomWidth:1,paddingHorizontal:12,paddingVertical:7,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},guestImportText:{color:blue.ink,fontWeight:'800',flex:1},guestImportButton:{...buttonArt.tile,paddingHorizontal:10,paddingVertical:7},guestButton:{...buttonArt.tile,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:12},guestButtonText:{...buttonArt.label,fontSize:theme.typography.size.base},guestNote:{color:theme.colors.textSecondary,fontSize:12,lineHeight:17,textAlign:'center',marginTop:6},
   loading: {
     flex: 1,
     alignItems: 'center',

@@ -7,7 +7,7 @@ Status: **I** = implementation located in the app/source, not necessarily final 
 | # | Acceptance group | Source/evidence and status | Required completion check |
 |---|---|---|---|
 | 1 | Identity and sign-in | App, Supabase auth — I | Fresh email account, sign-in/out, returning user retains state, no accidental logout. |
-| 2 | Explicit guest / offline entry | App still requires auth — G | New user can plan offline without an account/model; migration to account is explicit and lossless. |
+| 2 | Explicit guest / offline entry | Local guest planner + idempotent account import — P | New user can create, complete, delete and persist one-off/daily routine tasks without an account, internet, model or rewards. Account import is explicit; stable per-account receipts prevent duplicates, and local items are removed only after server confirmation. Core and isolated PostgreSQL tests cover damaged-data preservation, isolation, retry and zero fabricated rewards. Browser/native acceptance remains open. |
 | 3 | First-run onboarding | OnboardingModal, versioned account-local draft — P | Name, optional title, prayer choice, editable profile timezone, explicit reminders off by default, optional validated quiet hours; resume after reload and retry confirmed profile save. Four phone widths plus synthetic signed-in account isolation verified. Guest entry, exam/routine first-plan review and physical-device acceptance remain open. |
 | 4 | Settings and quiet hours | ProfileSettingsModal — I | Save errors/retry, profile-zone quiet hours, intensity, off switch and no unrequested alerts. |
 | 5 | Account privacy/deletion | Auth/RLS, delete-account function — P | Two isolated users; private proof; deletion includes local/cloud data; no secrets in client. |

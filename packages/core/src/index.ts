@@ -95,3 +95,5 @@ export * from './planner/routineDays';
 export * from './planner/chatConversation';
 
 export * from './planner/onboarding';
+
+export * from './planner/guestPlan';

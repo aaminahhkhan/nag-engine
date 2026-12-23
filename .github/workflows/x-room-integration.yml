@@ -49,6 +49,7 @@ jobs:
           npm install --prefix /tmp/lifequest-db-qa --no-save --no-package-lock @electric-sql/pglite@0.6.4
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/memory-sync-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/routine-week-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/guest-import-smoke.mjs
       - name: Test combined timeline and optional local AI adapter
         run: node --experimental-strip-types --test apps/mobile/tests/localPlannerAndTimeline.test.mjs
       - name: Bundle Expo web without deployment

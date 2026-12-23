@@ -10,6 +10,7 @@ import {
   formatDevClockBanner,
   PokeBurst,
   type HomeTaskItem,
+  type GuestPlanTask,
   type EditableTask,
   validateOnboardingPreferences,
   ISO_WEEKDAYS,
@@ -1022,6 +1023,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     [refreshData, timezone,getNow]
   );
 
+  const importGuestTask=useCallback(async(task:GuestPlanTask):Promise<boolean>=>{if(!supabase){setError('Supabase client is not configured.');return false}setBusy(true);setError(null);try{const days=task.kind==='routine'?normalizeRoutineDays(task.routineDays):null;if(task.kind==='routine'&&!days)throw new Error('The local routine has no valid repeat days.');const{error:rpcError}=await supabase.rpc('import_guest_task',{p_import_id:task.id,p_title:task.title,p_kind:task.kind,p_effort:task.effort,p_important:task.important,p_schedule_time:task.scheduleTime||null,p_duration_min:task.durationMinutes,p_recurrence:days?{days}:null,p_occurrence_date:task.kind==='one_off'?task.occurrenceDate:null});if(rpcError)throw rpcError;await refreshData({silent:true});return true}catch(err){setError(formatError(err,'Failed to import the offline task. The local copy was kept.'));return false}finally{setBusy(false)}},[refreshData]);
+
   const moveTask = useCallback(async (task: HomeTaskItem, day: string, time: string, studyBlocks: StudyBlock[]) => {
     if (!supabase) return 'Couldn’t connect. Nothing was moved.';
     setBusy(true);
@@ -1781,6 +1784,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     simulateEarlyPrayer,
     devUnlockPrayers,
     createTask,
+    importGuestTask,
     editTask,
     moveTask,
     upcomingOccurrences,
