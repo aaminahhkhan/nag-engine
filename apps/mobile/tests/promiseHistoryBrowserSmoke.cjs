@@ -52,6 +52,12 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   });
   const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
   await page.goto(site+'#/promises');await t('Saved result today: Kept').waitFor();
+  await page.getByRole('heading',{name:'Make a Promise',exact:true}).waitFor();
+  const form=page.getByRole('textbox',{name:'Promise text',exact:true});
+  const list=page.getByTestId('promises-scroll');
+  await form.scrollIntoViewIfNeeded();await form.fill('');assert.equal(await b('Log Promise').isEnabled(),false);
+  await page.screenshot({path:out+'/promise-form-'+w+'.png'});
+  assert.equal(await list.evaluate(e=>e.scrollHeight>e.clientHeight),true,'Form and history should share a real scroll container.');
   assert.equal(await b('Kept today').isEnabled(),false);assert.equal(await b('Broke it').isEnabled(),false);
   assert.equal(reads.length,0);
   const history=page.getByTestId('promise-history-vow');await history.getByRole('button',{name:'View saved results for Read quietly',exact:true}).tap();

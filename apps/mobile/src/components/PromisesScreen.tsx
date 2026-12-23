@@ -80,6 +80,7 @@ export default function PromisesScreen({
   const currentDay=useRef(today);currentDay.current=today;
   const [ending,setEnding]=useState<{id:string;text:string}|null>(null);
   const [inputFocused,setInputFocused]=useState(false),[correctionReview,setCorrectionReview]=useState<string|null>(null);
+  const createLock=useRef(false);const [creating,setCreating]=useState(false);
   const quiet= inputFocused||!!ending||!!correctionReview;
   useEffect(()=>{onEditingChange?.(quiet);return()=>onEditingChange?.(false);},[quiet]);
   useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setInputFocused(false);},[ownerId,today]);
@@ -98,16 +99,21 @@ export default function PromisesScreen({
 
   async function handleSubmit() {
     const trimmed = text.trim();
-    if (!trimmed) return;
-    const ok = await onCreatePromise(trimmed, checkType);
-    if (ok) {setText('');setInputFocused(false);}
+    if (!trimmed||createLock.current||busy||ending||correctionReview) return;
+    createLock.current=true;setCreating(true);
+    try {
+      const ok = await onCreatePromise(trimmed, checkType);
+      if (ok) {setText('');setInputFocused(false);}
+    } finally {createLock.current=false;setCreating(false);}
   }
 
   return (
     <View style={styles.root}>
       <BlueHourHeader title="Promises" back={{label:'Home',onPress:onBackHome}}
-        aside={<Text style={styles.trustPill}>Trust {userState?.trust ?? 20}</Text>} />
+        aside={<Text style={styles.trustPill}>Trust {userState?.trust ?? '—'}</Text>} />
 
+      <ScrollView testID="promises-scroll" style={styles.historyScroll} contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
       {!!error && (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{error}</Text>
@@ -118,19 +124,23 @@ export default function PromisesScreen({
       )}
 
       <View style={styles.summaryRow}>
+        <Text style={styles.eyebrow}>YOUR WORD TO X</Text>
+        <Text style={styles.summaryTitle}>One day at a time.</Text>
         <Text style={styles.summaryText}>
           Today: {tasksDoneToday}/{tasksTotalToday} tasks · {prayersDoneToday}/5 prayers
         </Text>
+        <Text style={styles.summaryNote}>Make a promise you actually want to keep. Your saved results stay yours to review.</Text>
       </View>
 
       <View style={styles.formCard}>
-        <Text style={styles.sectionTitle}>Make a Promise</Text>
+        <Text accessibilityRole="header" style={styles.cardTitle}>Make a Promise</Text>
+        <Text style={styles.meta}>Choose how X checks it.</Text>
         <TextInput
           accessibilityLabel="Promise text"
           onChangeText={setText}
-          onFocus={()=>setInputFocused(true)} onBlur={()=>setInputFocused(false)} editable={!correctionReview&&!ending}
+          onFocus={()=>setInputFocused(true)} onBlur={()=>setInputFocused(false)} editable={!correctionReview&&!ending&&!creating&&!busy}
           placeholder="e.g. Finish 2 tasks today or no doomscrolling"
-          placeholderTextColor="#d3c8dd"
+          placeholderTextColor={blue.secondary}
           style={styles.input}
           value={text}
         />
@@ -139,8 +149,9 @@ export default function PromisesScreen({
             <Pressable
               key={opt.value}
               accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}}
+              disabled={busy||creating||!!correctionReview||!!ending}
               onPress={() => setCheckType(opt.value)}
-              style={[styles.typeBtn, checkType === opt.value && styles.typeBtnActive]}
+              style={[styles.typeBtn, checkType === opt.value && styles.typeBtnActive,(busy||creating||!!correctionReview||!!ending)&&styles.disabled]}
             >
               <Text style={[styles.typeText, checkType === opt.value && styles.typeTextActive]}>
                 {opt.label}
@@ -151,19 +162,18 @@ export default function PromisesScreen({
         <Text style={styles.meta}>{checkType==='task_linked'?'Checks your saved tasks for the day.':checkType==='prayer_linked'?'Checks saved prayer results after the prayer windows end.':'You decide whether you kept this personal vow and record it yourself.'}</Text>
         <Pressable
           accessibilityRole="button"
-          disabled={busy || !text.trim()||!!correctionReview||!!ending}
+          disabled={busy || creating || !text.trim()||!!correctionReview||!!ending}
           onPress={() => void handleSubmit()}
-          style={[styles.submitBtn, (busy || !text.trim()) && styles.disabled]}
+          style={({pressed})=>[styles.submitBtn, (busy || creating || !text.trim()||!!correctionReview||!!ending) && styles.disabled,pressed&&buttonArt.pressed]}
         >
-          <Text style={styles.submitText}>{busy ? 'Saving…' : 'Log Promise'}</Text>
+          <Text style={styles.submitText}>{busy||creating ? 'Saving…' : 'Log Promise'}</Text>
         </Pressable>
       </View>
 
-      <ScrollView testID="promises-scroll" style={styles.historyScroll} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
         {!!onOpenSelectedUsage&&<View style={styles.promiseCard}>
-          <Text style={styles.sectionTitle}>App-use promise</Text>
+          <Text accessibilityRole="header" style={styles.cardTitle}>App-use promise</Text>
           <Text style={styles.meta}>Optional private Android activity review. No automatic Trust changes.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" onPress={onOpenSelectedUsage} style={styles.submitBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" disabled={busy||creating||!!ending||!!correctionReview} onPress={onOpenSelectedUsage} style={[styles.submitBtn,(busy||creating||!!ending||!!correctionReview)&&styles.disabled]}>
             <Text style={styles.submitText}>Review a selected app</Text>
           </Pressable>
         </View>}
@@ -171,7 +181,7 @@ export default function PromisesScreen({
           <ActivityIndicator color={theme.colors.primary} />
         ) : (
           <>
-            <Text style={styles.sectionTitle}>Active ({activePromises.length})</Text>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Active ({activePromises.length})</Text>
             {activePromises.length === 0 ? (
               <Text style={styles.emptyText}>No active promises yet.</Text>
             ) : (
@@ -250,7 +260,7 @@ export default function PromisesScreen({
 
             {pastPromises.length > 0 && (
               <>
-                <Text style={[styles.sectionTitle, { marginTop: 12 }]}>
+                <Text accessibilityRole="header" style={[styles.sectionTitle, { marginTop: 12 }]}>
                   Past ({pastPromises.length})
                 </Text>
                 {pastPromises.map((p) => (
@@ -280,10 +290,7 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: blue.night,
-    paddingHorizontal: 14,
-    paddingTop: 14,
-    paddingBottom: 10,
-    gap: 10,
+    paddingBottom: 6,
   },
   trustPill: {
     color: blue.gold,
@@ -306,24 +313,28 @@ const styles = StyleSheet.create({
   },
   errorText: { color: '#ffc2c8', fontSize: 12, flex: 1 },
   errorDismiss: { color: '#ffc2c8', fontWeight: '700', paddingLeft: 8 },
-  summaryRow: { paddingHorizontal: 2 },
-  summaryText: { color: '#e1d6e7', fontSize: 12 },
+  summaryRow: { backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12,padding:12,gap:5 },
+  eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1.2,fontWeight:'800'},
+  summaryTitle:{color:blue.paper,fontSize:21,fontWeight:'800'},
+  summaryText: { color: blue.cream, fontSize: 13,fontWeight:'700' },
+  summaryNote:{color:'#ded3e7',fontSize:13,lineHeight:18},
   formCard: {
-    backgroundColor: blue.tile,
+    backgroundColor: blue.paper,
     borderWidth: 1,
-    borderColor: blue.tileBorder,
+    borderColor: blue.paperBorder,
     borderRadius: 12,
     padding: 12,
     gap: 8,
   },
-  sectionTitle: { color: '#e9edf5', fontSize: 14, fontWeight: '700' },
+  sectionTitle: { color: blue.cream, fontSize: 17, fontWeight: '800',marginTop:4 },
+  cardTitle:{color:blue.ink,fontSize:18,fontWeight:'800'},
   input: {
     minHeight: 44,
     borderWidth: 1,
-    borderColor: blue.tileBorder,
+    borderColor: blue.paperBorder,
     borderRadius: 8,
-    backgroundColor: blue.shadow,
-    color: '#f3f5fa',
+    backgroundColor: '#fffbf0',
+    color: blue.ink,
     paddingHorizontal: 10,
     fontSize: 14,
   },
@@ -346,14 +357,14 @@ const styles = StyleSheet.create({
   submitText: { ...buttonArt.label, fontSize: 14 },
   disabled: { opacity: 0.45 },
   historyScroll:{flex:1,minHeight:0},
-  listContent: { gap: 8, paddingBottom: 10 },
+  listContent: { gap: 10,paddingHorizontal:12,paddingTop:12,paddingBottom:16 },
   emptyText: { color: '#e1d6e7', fontSize: 13 },
   promiseCard: {
     gap: 8,
-    backgroundColor: blue.tile,
+    backgroundColor: blue.paper,
     borderWidth: 1,
-    borderColor: blue.tileBorder,
-    borderRadius: 10,
+    borderColor: blue.paperBorder,
+    borderRadius: 12,
     padding: 12,
   },
   promiseRowInner: {
@@ -386,24 +397,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   vowBrokeText: { ...buttonArt.dangerLabel, fontSize: 12 },
-  vowFeedbackText: { color: '#e1d6e7', fontSize: 12 },
-  vowFeedbackSuccess: { color: '#7de0b4', fontWeight: '600' },
-  vowFeedbackError: { color: '#ff9fa8', fontWeight: '600' },
+  vowFeedbackText: { color: blue.secondary, fontSize: 12 },
+  vowFeedbackSuccess: { color: '#24634e', fontWeight: '600' },
+  vowFeedbackError: { color: blue.ember, fontWeight: '600' },
   promiseRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    backgroundColor: blue.tile,
+    backgroundColor: blue.paper,
     borderWidth: 1,
-    borderColor: blue.tileBorder,
-    borderRadius: 10,
+    borderColor: blue.paperBorder,
+    borderRadius: 12,
     padding: 12,
   },
-  pastRow: { borderColor: blue.tileBorder },
+  pastRow: { borderColor: blue.paperBorder },
   promiseInfo: { flex: 1, gap: 2 },
-  promiseText: { color: '#eef2f9', fontSize: 14, fontWeight: '600' },
-  meta: { color: '#e1d6e7', fontSize: 12 },
+  promiseText: { color: blue.ink, fontSize: 16, fontWeight: '800' },
+  meta: { color: blue.secondary, fontSize: 13,lineHeight:18 },
   endBtn: { ...buttonArt.danger,minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',
     paddingHorizontal: 10,
     paddingVertical: 6,
