@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,selectedPrayerPromiseRule,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
+import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,selectedPrayerPromiseRule,parseWeeklyPromiseProgress,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
 const owner='00000000-0000-4000-8000-000000000081',id='00000000-0000-4000-8000-000000000082';
 const prepare=(count='2')=>prepareReviewedPromise(owner,'UTC','2026-12-23',id,' Finish study today ','task_linked','count',count);
 describe('reviewed promises',()=>{
@@ -62,6 +62,20 @@ describe('reviewed promises',()=>{
   expect(parseReviewedPromiseReceipt(receipt,request)?.kind).toBe('saved');
   expect(parseReviewedPromiseReceipt({...receipt,params:{...request.params,deadline_zone:'UTC'}},request)).toBeNull();
   expect(parseReviewedPromiseReceipt({...receipt,params:{...request.params,deadline_clock:'18:01'}},request)).toBeNull();
+ });
+ it('reviews exact weekly routine days, first-week feasibility, and actual owner progress',()=>{
+  const selected={task_id:id,task_title:'Gym',task_kind:'routine' as const};
+  const make=(start:'today'|'next_week',count:string)=>prepareReviewedPromise(owner,'UTC','2027-01-06',id,'Gym every week','task_linked','weekly',count,selected,undefined,undefined,{days:[1,3,5,7],start});
+  expect(make('today','4')).toHaveProperty('error');
+  const r=make('next_week','4');if(!('request'in r))throw Error();
+  expect(r.request.params).toEqual({task_goal:'weekly',task_id:id,task_title:'Gym',task_kind:'routine',week_days:[1,3,5,7],min_tasks:4,start_day:'2027-01-11',week_zone:'UTC'});
+  expect(decodeReviewedPromise(JSON.stringify(r.request),owner)).toEqual(r.request);
+  const rule=taskPromiseRule(r.request.params);if(rule.task_goal!=='weekly')throw Error();
+  expect(parseWeeklyPromiseProgress({owner_id:owner,promise_id:id,profile_day:'2027-01-06',status:'scheduled',target:4,start_day:'2027-01-11'},owner,id,'2027-01-06',rule)?.status).toBe('scheduled');
+  const progress={owner_id:owner,promise_id:id,profile_day:'2027-01-13',status:'active',target:4,week_from:'2027-01-11',week_end:'2027-01-17',expected_days:4,recorded_days:2,completed_days:1};
+  expect(parseWeeklyPromiseProgress(progress,owner,id,'2027-01-13',rule)).toMatchObject({status:'active',completed:1,target:4});
+  expect(parseWeeklyPromiseProgress({...progress,owner_id:id},owner,id,'2027-01-13',rule)).toBeNull();
+  expect(parseWeeklyPromiseProgress({...progress,completed_days:3},owner,id,'2027-01-13',rule)).toBeNull();
  });
  it('reads only exact server capacity and recognizes account-local review ownership',()=>{
   expect(parsePromiseCapacity({owner_id:owner,max_active:6,active_count:2,next_level:10},owner)).toEqual({maxActive:6,activeCount:2,nextLevel:10});

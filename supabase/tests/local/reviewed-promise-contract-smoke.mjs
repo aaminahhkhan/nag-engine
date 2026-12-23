@@ -158,6 +158,44 @@ try{
  await db.exec('reset role');await db.query("update profiles set timezone='UTC' where user_id=$1",[DST]);await actor(DST);
  const paused=await val("select evaluate_promises('2027-03-15'::date)");assert.equal(paused.kept_count+paused.broken_count,0);
  console.log('Timed promise PASS: exact clock and zone, past one-off deadline refused, late completion broken, early completion kept once.');
+ // Reviewed weekly frequency is not a daily check. The first partial week
+ // counts only selected dates on/after creation and settles when it ends.
+ const W='00000000-0000-4000-8000-000000000644';
+ await db.exec('reset role');await db.query("insert into auth.users(id,email) values($1,'weekly@example.invalid')",[W]);
+ await db.query("update profiles set timezone='UTC',onboarded_at=now() where user_id=$1",[W]);
+ const moveClock=async(day)=>{await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[Math.round((Date.parse(day+'T12:00:00Z')-Date.now())/60000)]);await actor(W);};
+ const start='2027-01-06';
+ await moveClock(start);
+ const weekRoutine=(await db.query("select * from create_task('Gym','routine',1::smallint,false,null,15,jsonb_build_object('days',jsonb_build_array(1,3,5,7)),null)")).rows[0];
+ const weekRule={task_goal:'weekly',task_id:weekRoutine.task_id,task_title:'Gym',task_kind:'routine',week_days:[1,3,5,7],min_tasks:3,start_day:start,week_zone:'UTC'};
+ await assert.rejects(create(W,start,await uuid(),'Impossible weekly goal','task_linked',{...weekRule,min_tasks:4}),/Invalid weekly task promise/);
+ await assert.rejects(create(W,start,await uuid(),'Wrong week start','task_linked',{...weekRule,start_day:'2027-01-07'}),/Invalid weekly task promise/);
+ assert.equal((await create(W,start,await uuid(),'Wrong repeat days','task_linked',{...weekRule,week_days:[3,5,6,7]})).reason,'target_changed');
+ const req=await uuid();const weekly=await create(W,start,req,'Gym three times a week','task_linked',weekRule);assert(weekly.ok);assert.deepEqual(weekly.params,weekRule);
+ assert.equal((await create(W,start,req,'Gym three times a week','task_linked',weekRule)).replayed,true);
+ assert.equal((await create(W,start,await uuid(),'Another overlapping check','task_linked',{task_goal:'all'})).reason,'duplicate_check');
+ const progress=day=>val("select get_weekly_promise_progress($1,'UTC',$2::date,$3)",[W,day,weekly.promise_id]);
+ await val('select ensure_occurrences($1::date)',[start]);await val('select prepare_routine_week($1::date)',[start]);
+ const done=async day=>{await moveClock(day);const occurrence=await val('select id from task_occurrences where task_id=$1 and occurrence_date=$2::date',[weekRoutine.task_id,day]);return val('select complete_occurrence($1,gen_random_uuid())',[occurrence]);};
+ await done('2027-01-06');const p=await progress(start);assert.equal(p.completed_days,1);assert.equal(p.expected_days,3);assert.equal(p.week_end,'2027-01-10');assert.equal(p.week_from,start);
+ assert.equal((await val('select evaluate_promises($1::date)',[start])).kept_count,0);
+ await done('2027-01-08');await done('2027-01-10');
+ assert.equal((await val("select evaluate_promises('2027-01-10'::date)")).kept_count,0);
+ await moveClock('2027-01-11');assert.equal((await val("select evaluate_promises('2027-01-11'::date)")).kept_count,1);
+ assert.equal(await val("select result from promise_results where promise_id=$1 and result_date='2027-01-10'",[weekly.promise_id]),'kept');
+ assert.equal((await val("select evaluate_promises('2027-01-11'::date)")).kept_count,0);
+ await val("select ensure_occurrences('2027-01-11'::date)");await val("select prepare_routine_week('2027-01-11'::date)");
+ await done('2027-01-11');await done('2027-01-13');
+ // A closed week still settles if the app first opens on Tuesday.
+ await moveClock('2027-01-19');assert.equal((await val("select evaluate_promises('2027-01-19'::date)")).broken_count,1);
+ assert.equal(await val("select result from promise_results where promise_id=$1 and result_date='2027-01-17'",[weekly.promise_id]),'broken');
+ // A week with incomplete records cannot yield a penalty.
+ await moveClock('2027-01-26');assert.equal((await val("select evaluate_promises('2027-01-26'::date)")).broken_count,0);
+ assert.equal(await val('select count(*)::int from promise_results where promise_id=$1',[weekly.promise_id]),2);
+ await db.exec('reset role');await db.query("update tasks set recurrence=jsonb_build_object('days',jsonb_build_array(2,4,6)) where id=$1",[weekRoutine.task_id]);await actor(W);
+ assert.equal((await progress('2027-01-26')).status,'paused');
+ await actor(A);await assert.rejects(progress('2027-01-26'),/account_changed/);
+ console.log('Weekly routine promise PASS: partial first week, exact frequency, no daily credit, later Tuesday settlement, missing data and changed days safe, owner progress.');
  await assert.rejects(val('select count(*) from lifequest_private.reviewed_promise_creation'),/permission denied/);
  console.log('Reviewed promise contracts PASS: durable request, exact owner/calendar, duplicate and capacity guards, no transient task credit, final explicit count and immutable replay.');
 }finally{await db.close();}

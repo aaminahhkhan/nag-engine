@@ -12,7 +12,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
   try{
    const records=[],requests=[],receipts=new Map(),errors=[];
-   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false,prayerOn=false,deadlineUnavailable=false,profileZone='UTC';
+   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false,prayerOn=false,deadlineUnavailable=false,profileZone='UTC',wrongWeekly=false,weeklyHistory=false;
    page.on('pageerror',e=>errors.push(e.message));
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},ses(owner));
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
@@ -29,11 +29,26 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
     if(u.pathname.endsWith('/rest/v1/task_occurrences')&&current===other&&u.searchParams.get('occurrence_date')?.startsWith('eq.')){
       return reply([{id:'00000000-0000-4000-8000-000000000477',task_id:oneOff,occurrence_date:u.searchParams.get('occurrence_date').slice(3),status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}]);
     }
+    if(u.pathname.endsWith('/rest/v1/promise_results')&&weeklyHistory&&u.searchParams.get('promise_id')){
+      const record=records.find(r=>'eq.'+r.id===u.searchParams.get('promise_id')&&r.user_id===current&&r.params.task_goal==='weekly');
+      if(record){const end=new Date(record.params.start_day+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+6);
+       return reply([{id:crypto.randomUUID(),user_id:current,promise_id:record.id,result_date:end.toISOString().slice(0,10),result:'kept',trust_delta:2}]);}
+      return reply([]);
+    }
     if(u.pathname.endsWith('/rest/v1/promises'))return reply(records.filter(r=>r.user_id===current));
     if(u.pathname.includes('/rpc/')){
      const a=route.request().postDataJSON(),name=u.pathname.split('/').at(-1);
      if(name==='get_lifequest_promise_capacity'){
       if(a.expected_owner!==current)return reply({message:'account_changed'},403);return reply({owner_id:current,max_active:current===owner&&reached>=5?6:5,active_count:records.filter(r=>r.user_id===current&&r.status==='active').length,next_level:current===owner&&reached>=5?10:5});
+     }
+     if(name==='get_weekly_promise_progress'){
+      assert.equal(a.expected_owner,current);const record=records.find(r=>r.id===a.expected_promise&&r.user_id===current);assert(record);
+      const rule=record.params,day=a.expected_today,base={owner_id:wrongWeekly?owner:current,promise_id:record.id,profile_day:day,target:rule.min_tasks};wrongWeekly=false;
+      if(a.expected_zone!==rule.week_zone)return reply({...base,status:'paused'});
+      if(day<rule.start_day)return reply({...base,status:'scheduled',start_day:rule.start_day});
+      const date=new Date(day+'T00:00:00Z'),weekday=date.getUTCDay()||7,first=new Date(date),last=new Date(date);
+      first.setUTCDate(first.getUTCDate()-weekday+1);last.setUTCDate(last.getUTCDate()+7-weekday);
+      return reply({...base,status:'active',week_from:[first.toISOString().slice(0,10),rule.start_day].sort().at(-1),week_end:last.toISOString().slice(0,10),expected_days:3,recorded_days:1,completed_days:1});
      }
      if(name==='end_promise'){const record=records.find(r=>r.id===a.p_promise_id&&r.user_id===current);assert(record);record.status='ended';return reply({ok:true,promise_id:record.id});}
      if(name==='create_reviewed_promise'){
@@ -113,6 +128,25 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    assert.deepEqual(requests.at(-1).p_params,{task_goal:'deadline',task_id:oneOff,task_title:'Submit report',task_kind:'one_off',deadline_clock:'19:00',deadline_zone:'UTC'});
    await page.reload();await t('2 / 5 active promises').waitFor();await t('Finish Submit report by 19:00 (UTC)').waitFor();
    profileZone='Asia/Karachi';await page.reload();await t('Paused after a profile time-zone change. End and review a new clock when ready.').waitFor();
+   profileZone='UTC';await page.reload();await t('2 / 5 active promises').waitFor();
+   await b('Review end promise: Submit by my clock').tap();await b('Confirm end promise').tap();await t('1 / 5 active promises').waitFor();
+   await form.fill('Read notes three times a week');await page.getByRole('radio',{name:'Times each week',exact:true}).tap();
+   await page.getByRole('radio',{name:'Read notes · Routine · Mon · Wed · Fri',exact:true}).tap();
+   assert.equal(await page.getByRole('radio',{name:/Submit report ·/}).count(),0);
+   await page.getByRole('radio',{name:'Next Monday',exact:true}).tap();
+   const weeklyCount=page.getByRole('textbox',{name:'Minimum routine completions per week',exact:true});await weeklyCount.fill('4');await b('Log Promise').tap();
+   await t('Choose 1 to 3 occurrences for the first week.').waitFor();
+   await weeklyCount.fill('3');await b('Log Promise').tap();await review.getByText('Read notes · 3 times per Mon–Sun week',{exact:true}).waitFor();
+   await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/weekly-review-'+w+'.png'});
+   await b('Confirm promise').tap();await t('Promise saved.').waitFor();const week=records.at(-1);assert.equal(week.params.task_goal,'weekly');assert.deepEqual(week.params.week_days,[1,3,5]);assert.equal(week.params.min_tasks,3);assert.equal(week.params.task_id,firstRoutine);
+   const weeklyPanel=page.getByTestId('weekly-progress-'+week.id);
+   await weeklyPanel.getByText(/Your first week starts/).waitFor();
+   await page.clock.setFixedTime(new Date(week.params.start_day+'T12:00:00Z'));wrongWeekly=true;await page.reload();
+   await weeklyPanel.getByText('Could not verify this week’s saved progress.',{exact:true}).waitFor();
+   await weeklyPanel.getByRole('button',{name:'Retry weekly progress'}).tap();await weeklyPanel.getByText('1 / 3 completions this week',{exact:true}).waitFor();
+   await weeklyPanel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/weekly-progress-'+w+'.png'});
+   const followingWeek=new Date(week.params.start_day+'T12:00:00Z');followingWeek.setUTCDate(followingWeek.getUTCDate()+7);weeklyHistory=true;await page.clock.setFixedTime(followingWeek);await page.reload();
+   await b('View saved results for Read notes three times a week').tap();await page.getByText(/Week ending .* · Kept/).waitFor();
    assert.deepEqual(errors,[]);console.log('Reviewed promises '+w+'px: exact target, cancel, owner error, durable retry after lost save and account change, one receipt, capacity and duplicate refusal PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}
