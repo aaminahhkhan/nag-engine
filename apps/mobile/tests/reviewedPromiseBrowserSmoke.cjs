@@ -12,14 +12,14 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
   try{
    const records=[],requests=[],receipts=new Map(),errors=[];
-   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false;
+   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false,prayerOn=false;
    page.on('pageerror',e=>errors.push(e.message));
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},ses(owner));
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
     const u=new URL(route.request().url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'},reply=(data,status=200)=>route.fulfill({status,headers,json:data});
     if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
     if(u.pathname==='/auth/v1/user')return reply(uid(current));
-    if(u.pathname.endsWith('/rest/v1/profiles'))return reply({user_id:current,display_name:current===owner?'Nora':'Other account',gender:'unset',timezone:'UTC',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:{enabled:false},intensity:1,nags_enabled:false});
+    if(u.pathname.endsWith('/rest/v1/profiles'))return reply({user_id:current,display_name:current===owner?'Nora':'Other account',gender:'unset',timezone:'UTC',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:{enabled:current===other&&prayerOn},intensity:1,nags_enabled:false});
     if(u.pathname.endsWith('/rest/v1/user_state'))return reply({user_id:current,level:current===owner?level:1,xp_total:0,coins:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:0,title_level_reached:current===owner?reached:1});
     if(u.pathname.endsWith('/rest/v1/tasks')){
       const tasks=[{id:firstRoutine,title:'Read notes',kind:'routine',recurrence:{days:[1,3,5]}},{id:secondRoutine,title:'Read notes',kind:'routine',recurrence:{days:[2,4]}},{id:oneOff,title:'Submit report',kind:'one_off'}].map(t=>({...t,user_id:current,effort:1,important:false,schedule_time:null,duration_min:15}));
@@ -87,6 +87,20 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await b('Log Promise').tap();await b('Confirm promise').tap();await t('Promise saved.').waitFor();
    assert.equal(records.length,2);assert.deepEqual(requests.at(-1).p_params,{task_goal:'selected',task_id:firstRoutine,task_title:'Read notes',task_kind:'routine'});
    await page.reload();await t('1 / 5 active promises').waitFor();await t('Selected routine: Read notes').waitFor();
+   await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();
+   await page.getByRole('radio',{name:'One prayer',exact:true}).tap();await t('Prayer tracking is off. Enable it in Settings to use this check.').waitFor();
+   await b('Log Promise').tap();await t('Enable prayer tracking in Settings before choosing this check.').waitFor();
+   assert.equal(records.length,2);
+   prayerOn=true;await page.reload();await t('1 / 5 active promises').waitFor();
+   await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();await page.getByRole('radio',{name:'One prayer',exact:true}).tap();
+   await b('Log Promise').tap();await t('Choose the prayer you want to check.').waitFor();
+   await page.getByRole('radio',{name:'Isha',exact:true}).tap();await page.getByRole('radio',{name:'Within window',exact:true}).tap();
+   await page.getByRole('radio',{name:'Isha',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/prayer-choice-'+w+'.png'});
+   await b('Log Promise').tap();await review.getByText('Isha · Mark within saved prayer window',{exact:true}).waitFor();
+   await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/prayer-review-'+w+'.png'});
+   await b('Confirm promise').tap();await t('Promise saved.').waitFor();
+   assert.equal(records.length,3);assert.deepEqual(requests.at(-1).p_params,{prayer_goal:'selected',prayer:'isha',timing:'in_window'});
+   await page.reload();await t('2 / 5 active promises').waitFor();await t('Isha · Mark within saved prayer window').waitFor();
    assert.deepEqual(errors,[]);console.log('Reviewed promises '+w+'px: exact target, cancel, owner error, durable retry after lost save and account change, one receipt, capacity and duplicate refusal PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}

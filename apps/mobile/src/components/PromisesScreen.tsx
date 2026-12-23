@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import {useReviewedPromise} from '../lib/useReviewedPromise';
 import {supabase} from '../lib/supabase';
-import {prepareReviewedPromise,promiseRuleLabel,parsePromiseCapacity,taskPromiseRule,routineDaysLabel,formatProjectDate,type EditableTask,type HomeTaskItem,type SelectedPromiseTask,type ReviewedPromiseRequest,type ReviewedPromiseReceipt,type ReviewedPromiseType} from '@foundation/core';
+import {prepareReviewedPromise,promiseRuleLabel,parsePromiseCapacity,taskPromiseRule,selectedPrayerPromiseRule,PRAYER_ORDER,PRAYER_LABELS,routineDaysLabel,formatProjectDate,type EditableTask,type HomeTaskItem,type SelectedPromiseTask,type PrayerName,type PrayerPromiseRule,type ReviewedPromiseRequest,type ReviewedPromiseReceipt,type ReviewedPromiseType} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -30,7 +30,7 @@ import PromiseHistoryPanel from './PromiseHistoryPanel';
 
 type PromisesScreenProps = {
   ownerId:string; today:string;zone:string;onReloadPromises?:()=>void;
-  routines?:EditableTask[]; taskOccurrences?:HomeTaskItem[];
+  routines?:EditableTask[]; taskOccurrences?:HomeTaskItem[]; prayersEnabled?:boolean;
   userState: UserStateData | null;
   promises: PromiseItem[];
   tasksDoneToday: number;
@@ -61,7 +61,7 @@ const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
 ];
 
 export default function PromisesScreen({
-  ownerId,today,zone,onReloadPromises,userState,routines=[],taskOccurrences=[],
+  ownerId,today,zone,onReloadPromises,userState,routines=[],taskOccurrences=[],prayersEnabled=true,
   promises,
   tasksDoneToday,
   tasksTotalToday,
@@ -86,6 +86,7 @@ export default function PromisesScreen({
   const [text, setText] = useState('');
   const [checkType, setCheckType] = useState<ReviewedPromiseType>('task_linked');
   const [taskGoal,setTaskGoal]=useState<'all'|'count'|'selected'>('all'),[taskCount,setTaskCount]=useState('2'),[inputError,setInputError]=useState('');
+  const [prayerGoal,setPrayerGoal]=useState<'all'|'selected'>('all'),[chosenPrayer,setChosenPrayer]=useState<PrayerName|null>(null),[prayerTiming,setPrayerTiming]=useState<PrayerPromiseRule['timing']>('marked');
   const [selectedTask,setSelectedTask]=useState(''),[taskSearch,setTaskSearch]=useState('');
   const choices=[...routines.filter(t=>t.kind==='routine').map(t=>({task_id:t.task_id,task_title:t.title,task_kind:'routine' as const,detail:'Routine · '+(t.routineDays?.length?routineDaysLabel(t.routineDays):'Saved repeat days')})),
     ...taskOccurrences.filter(t=>t.kind==='one_off'&&t.status==='pending'&&t.occurrence_date>=today).map(t=>({task_id:t.task_id,task_title:t.title,task_kind:'one_off' as const,detail:formatProjectDate(t.occurrence_date)+(t.schedule_time?' · '+t.schedule_time.slice(0,5):'')}))];
@@ -127,7 +128,9 @@ export default function PromisesScreen({
   },[ownerId,loading,activePromises.length,userState?.title_level_reached]);
   function handleSubmit(){
     if(!text.trim()||busy||ending||correctionReview||draft.review||!draft.ready)return;
-    const result=prepareReviewedPromise(ownerId,zone,today,Crypto.randomUUID(),text,checkType,taskGoal,taskCount,loading||error?undefined:pickedTask);
+    if(checkType==='prayer_linked'&&prayerGoal==='selected'&&(!chosenPrayer||!prayersEnabled)){setInputError(!prayersEnabled?'Enable prayer tracking in Settings before choosing this check.':'Choose the prayer you want to check.');return;}
+    const prayerRule:PrayerPromiseRule|undefined=checkType==='prayer_linked'&&prayerGoal==='selected'&&chosenPrayer?{prayer_goal:'selected',prayer:chosenPrayer,timing:prayerTiming}:undefined;
+    const result=prepareReviewedPromise(ownerId,zone,today,Crypto.randomUUID(),text,checkType,taskGoal,taskCount,loading||error?undefined:pickedTask,prayerRule);
     if('error'in result){setInputError(result.error);return;}
     setInputError('');draft.start(result.request);setInputFocused(false);
   }
@@ -205,7 +208,15 @@ export default function PromisesScreen({
           </View>}
           {taskGoal==='count'&&<TextInput accessibilityLabel="Minimum tasks per day" keyboardType="number-pad" maxLength={2} editable={!formLocked} value={taskCount} onChangeText={setTaskCount} style={styles.input}/>}
         </View>}
-        {!draft.review&&<Text style={styles.meta}>{checkType==='task_linked'?'Based on saved task records at the end of the profile day. Only completions after this promise was made count; an undone tick does not earn Trust.':checkType==='prayer_linked'?'Checks all five saved prayer marks after the prayer windows end.':'You decide whether you kept this personal vow and record it yourself.'}</Text>}
+        {checkType==='prayer_linked'&&!draft.review&&<View style={styles.reviewBox}>
+          <Text style={styles.meta}>Which saved prayer marks should X check?</Text>
+          <View style={styles.typeRow}>{([{id:'all',label:'All five'},{id:'selected',label:'One prayer'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:prayerGoal===rule.id}} disabled={formLocked} onPress={()=>{setPrayerGoal(rule.id);setInputError('');}} style={[styles.typeBtn,prayerGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerGoal===rule.id&&styles.typeTextActive]}>{rule.label}</Text></Pressable>)}</View>
+          {prayerGoal==='selected'&&<>{!prayersEnabled&&<Text style={styles.meta}>Prayer tracking is off. Enable it in Settings to use this check.</Text>}
+          <View style={styles.prayerChoices}>{PRAYER_ORDER.map(prayer=><Pressable key={prayer} accessibilityRole="radio" accessibilityLabel={PRAYER_LABELS[prayer]} accessibilityState={{checked:chosenPrayer===prayer}} disabled={formLocked||!prayersEnabled} onPress={()=>{setChosenPrayer(prayer);setInputError('');}} style={[styles.prayerChoice,chosenPrayer===prayer&&styles.typeBtnActive]}><Text style={[styles.typeText,chosenPrayer===prayer&&styles.typeTextActive]}>{chosenPrayer===prayer?'✓ ':''}{PRAYER_LABELS[prayer]}</Text></Pressable>)}</View>
+          <View style={styles.typeRow}>{([{id:'marked',label:'Saved mark'},{id:'in_window',label:'Within window'}] as const).map(mode=><Pressable key={mode.id} accessibilityRole="radio" accessibilityLabel={mode.label} accessibilityState={{checked:prayerTiming===mode.id}} disabled={formLocked||!prayersEnabled} onPress={()=>setPrayerTiming(mode.id)} style={[styles.typeBtn,prayerTiming===mode.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerTiming===mode.id&&styles.typeTextActive]}>{mode.label}</Text></Pressable>)}</View>
+          <Text style={styles.meta}>This checks the record in LifeQuest, not whether or how you prayed. A missing schedule or an already-open window is not a failed promise.</Text></>}
+        </View>}
+        {!draft.review&&<Text style={styles.meta}>{checkType==='task_linked'?'Based on saved task records at the end of the profile day. Only completions after this promise was made count; an undone tick does not earn Trust.':checkType==='prayer_linked'?(prayerGoal==='selected'?'Checks a saved prayer record after its profile day and window have ended.':'Checks all five saved prayer marks after the prayer windows end.'):'You decide whether you kept this personal vow and record it yourself.'}</Text>}
         {!!inputError&&<Text accessibilityRole="alert" style={styles.errorText}>{inputError}</Text>}
         {!!draft.notice&&<Text accessibilityLiveRegion="polite" style={styles.meta}>{draft.notice}</Text>}
         {(!draft.ready||/reload/i.test(draft.notice))&&<Pressable accessibilityRole="button" onPress={draft.reload} style={styles.typeBtn}><Text style={styles.typeText}>Reload promise review</Text></Pressable>}
@@ -213,7 +224,7 @@ export default function PromisesScreen({
           <Text accessibilityRole="header" style={styles.cardTitle}>{draft.frozen?'Saved review':'Review your promise'}</Text>
           <Text style={styles.promiseText}>{draft.review.text}</Text>
           <Text style={styles.meta}>{promiseRuleLabel(draft.review.checkType,draft.review.params)}</Text>
-          <Text style={styles.meta}>{draft.review.checkType==='task_linked'?(taskPromiseRule(draft.review.params).task_goal==='selected'?'Only the selected task’s saved occurrences are checked after their day ends. Missing evidence is not a failure. A one-off ends after its result; a routine continues on saved repeat days.':'Checks after the day ends. Only tasks finished after this promise count. No eligible tasks means no result.'):draft.review.checkType==='prayer_linked'?'Only the saved prayer records are checked, not your intention.':'A voluntary daily check-in, not automatic proof.'}</Text>
+          <Text style={styles.meta}>{draft.review.checkType==='task_linked'?(taskPromiseRule(draft.review.params).task_goal==='selected'?'Only the selected task’s saved occurrences are checked after their day ends. Missing evidence is not a failure. A one-off ends after its result; a routine continues on saved repeat days.':'Checks after the day ends. Only tasks finished after this promise count. No eligible tasks means no result.'):draft.review.checkType==='prayer_linked'?(selectedPrayerPromiseRule(draft.review.params)?'Checks settled prayer records only, starting with the next full selected window. Missing or disabled tracking is not a failure.':'Only the saved prayer records are checked, not your intention.'):'A voluntary daily check-in, not automatic proof.'}</Text>
           <Pressable accessibilityRole="button" disabled={busy||creating||loading||!draft.ready} onPress={()=>void confirmPromise()} style={[styles.submitBtn,(busy||creating||loading||!draft.ready)&&styles.disabled]}><Text style={styles.submitText}>{creating?'Saving…':draft.frozen?'Retry exact promise':'Confirm promise'}</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={busy||creating} onPress={()=>void draft.cancel()} style={styles.typeBtn}><Text style={styles.typeText}>{draft.discardReview?'Close recovery copy':draft.frozen?'Review closing recovery copy':'Cancel promise review'}</Text></Pressable>
         </View>:<Pressable accessibilityRole="button" disabled={formLocked||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||!draft.ready||!text.trim())&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.submitText}>Log Promise</Text></Pressable>}
@@ -390,6 +401,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   typeRow: { flexDirection: 'row', gap: 6 },
+  prayerChoices:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  prayerChoice:{...buttonArt.tile,minWidth:75,flexGrow:1,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:6},
   typeBtn: { ...buttonArt.tile,
     flex: 1,
     minHeight:44,

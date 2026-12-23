@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
+import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,selectedPrayerPromiseRule,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
 const owner='00000000-0000-4000-8000-000000000081',id='00000000-0000-4000-8000-000000000082';
 const prepare=(count='2')=>prepareReviewedPromise(owner,'UTC','2026-12-23',id,' Finish study today ','task_linked','count',count);
 describe('reviewed promises',()=>{
@@ -37,6 +37,19 @@ describe('reviewed promises',()=>{
   expect(parseReviewedPromiseReceipt({...receipt,params:{...request.params,task_id:owner}},request)).toBeNull();
   expect(parseReviewedPromiseReceipt({...receipt,params:{...request.params,task_kind:'one_off'}},request)).toBeNull();
   expect(parseReviewedPromiseReceipt({ok:false,owner_id:owner,request_id:id,reason:'target_changed'},request)).toEqual({kind:'rejected',reason:'target_changed',maxActive:undefined});
+ });
+ it('distinguishes a chosen saved prayer mark from the in-window check',()=>{
+  const params={prayer_goal:'selected' as const,prayer:'isha' as const,timing:'in_window' as const};
+  const made=prepareReviewedPromise(owner,'Asia/Karachi','2026-12-23',id,'Keep my prayer record','prayer_linked','all','',undefined,params);
+  if(!('request'in made))throw Error(); const request=made.request;
+  expect(request.params).toEqual(params);
+  expect(promiseRuleLabel('prayer_linked',params)).toBe('Isha · Mark within saved prayer window');
+  expect(decodeReviewedPromise(JSON.stringify(request),owner)).toEqual(request);
+  expect(selectedPrayerPromiseRule({...params,prayer:'unknown'})).toBeNull();
+  const receipt={owner_id:owner,request_id:id,ok:true,promise_id:id,text:request.text,check_type:'prayer_linked',params,replayed:false};
+  expect(parseReviewedPromiseReceipt(receipt,request)?.kind).toBe('saved');
+  expect(parseReviewedPromiseReceipt({...receipt,params:{...params,timing:'marked'}},request)).toBeNull();
+  expect(parseReviewedPromiseReceipt({...receipt,params:{}},request)).toBeNull();
  });
  it('reads only exact server capacity and recognizes account-local review ownership',()=>{
   expect(parsePromiseCapacity({owner_id:owner,max_active:6,active_count:2,next_level:10},owner)).toEqual({maxActive:6,activeCount:2,nextLevel:10});

@@ -420,7 +420,7 @@ function SignedInShell({
         <PromisesScreen
           ownerId={session.user.id} today={data.todayDate} zone={data.timezone} onReloadPromises={()=>void data.refreshData({silent:true})}
           userState={data.userState}
-          routines={data.routines} taskOccurrences={[...data.occurrences,...data.upcomingOccurrences]}
+          routines={data.routines} taskOccurrences={[...data.occurrences,...data.upcomingOccurrences]} prayersEnabled={data.prayersEnabled}
           promises={data.promises}
           tasksDoneToday={data.occurrences.filter((o) => o.status === 'done').length}
           tasksTotalToday={data.occurrences.length}

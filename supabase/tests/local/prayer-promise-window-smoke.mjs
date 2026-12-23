@@ -39,5 +39,38 @@ try{
  await actor(B);assert.equal((await evalToday()).broken_count,0);assert.equal(await val('select count(*)::int from promise_results'),0);
  await actor(C);assert.equal((await evalToday()).broken_count,1);assert.equal(await val("select result from promise_results where result_date=$1",[prev]),'broken');
  assert.equal((await evalToday()).broken_count,0);
+ // Distinct actual reviewed prayer contracts settle only the selected record.
+ const D='00000000-0000-4000-8000-000000000135',E='00000000-0000-4000-8000-000000000136',F='00000000-0000-4000-8000-000000000137',G='00000000-0000-4000-8000-000000000138',H='00000000-0000-4000-8000-000000000139';
+ await db.exec('reset role');
+ for(const uid of [D,E,F,G,H]){
+  await db.query("insert into auth.users(id,email) values($1,$2)",[uid,uid+'@example.invalid']);
+  await db.query("update profiles set timezone='Asia/Karachi',prayer_location=jsonb_build_object('enabled',true) where user_id=$1",[uid]);
+ }
+ const create=async(uid,prayer,timing)=>{await actor(uid);return val("select create_reviewed_promise($1,'Asia/Karachi',$2::date,gen_random_uuid(),'My selected prayer','prayer_linked',jsonb_build_object('prayer_goal','selected','prayer',$3::text,'timing',$4::text))",[uid,today,prayer,timing]);};
+ await actor(D);await assert.rejects(create(D,'unknown','marked'),/Invalid selected prayer promise target/);
+ const d=await create(D,'isha','in_window'),e=await create(E,'fajr','in_window'),f=await create(F,'fajr','marked'),g=await create(G,'fajr','in_window'),h=await create(H,'fajr','marked');
+ assert(d.ok&&e.ok&&f.ok&&g.ok&&h.ok);
+ const nextDay=await val("select ($1::date+1)::text",[today]);
+ await db.exec('reset role');
+ const window=async(uid,name,start,end)=>db.query("insert into prayer_occurrences(user_id,prayer,occurrence_date,window_start,window_end,status) values($1,$2,$3,$4,$5,'pending')",[uid,name,today,start,end]);
+ await window(D,'isha',today+'T21:00:00+05:00',nextDay+'T03:00:00+05:00');
+ for(const uid of [E,G,H])await window(uid,'fajr',today+'T05:00:00+05:00',today+'T06:00:00+05:00');
+ await window(F,'fajr',today+'T03:00:00+05:00',today+'T05:00:00+05:00'); // already open at review
+ await db.query("update profiles set prayer_location=jsonb_build_object('enabled',false) where user_id=$1",[G]);
+ assert.equal((await create(G,'fajr','marked')).reason,'target_changed');
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+540]); // 10:00 today
+ for(const uid of [E,H]){await actor(uid);const result=await val("select mark_prayer('fajr',$1::date,gen_random_uuid())",[today]);assert(result.ok);assert.equal(result.within_window,false);assert.equal((await evalToday()).kept_count,0);}
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+1440]); // 01:00 next day, Isha still open
+ await actor(D);assert.equal((await val('select evaluate_promises($1::date)',[nextDay])).broken_count,0);
+ const mark=await val("select mark_prayer('isha',$1::date,gen_random_uuid())",[today]);assert(mark.ok&&mark.within_window);
+ assert.equal((await val('select evaluate_promises($1::date)',[nextDay])).kept_count,0);
+ await db.exec('reset role');await db.query("update config set value=to_jsonb($1::integer) where key='dev_clock_offset_minutes'",[offset+1620]);
+ for(const [uid,expected] of [[D,'kept'],[E,'broken'],[F,null],[G,null],[H,'kept']]){
+  await actor(uid);await val('select evaluate_promises($1::date)',[nextDay]);
+  const records=(await db.query('select result from promise_results where result_date=$1::date',[today])).rows;
+  assert.deepEqual(records,expected?[{result:expected}]:[]);
+  const retry=await val('select evaluate_promises($1::date)',[nextDay]);assert.equal(retry.kept_count,0);assert.equal(retry.broken_count,0);
+ }
+ console.log('Selected prayer promise PASS: exact named prayer, late vs in-window, prior open window and disabled tracking skipped; Isha after midnight settles once.');
  console.log('Prayer promise PASS: previous Isha can be marked in-window after midnight; no early penalty or gain, kept/broken exactly once after final window, incomplete schedule not penalized, no arbitrary date or cross-owner result.');
 }finally{await db.close();}
