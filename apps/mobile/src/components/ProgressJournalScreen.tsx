@@ -61,8 +61,8 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  return <View style={styles.root} testID="progress-journal">
   <BlueHourHeader title="Progress journal" back={{label:'Home',onPress:onHome}} action={{label:'Refresh',onPress:()=>setReload(v=>v+1),disabled:busy||!profileReady}}/>
   <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-   <View style={styles.hero}><Text style={styles.kicker}>YOUR JOURNEY</Text><Text accessibilityRole="header" style={styles.heroTitle}>Look how far you've come.</Text>
-    <Text style={styles.heroCopy}>A quiet space to look back, not a score for your worth. Empty days don’t erase what you've earned.</Text>
+   <View style={styles.hero}><Text style={styles.kicker}>YOUR JOURNEY</Text><Text accessibilityRole="header" style={styles.heroTitle}>Your progress</Text>
+    <Text style={styles.heroCopy}>At your pace. Empty days don’t erase what you've earned.</Text>
     <View style={styles.rangeRow}>{progressWindows.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={rangeLabels[n]} aria-checked={windowDays===n}
       accessibilityState={{checked:windowDays===n}} onPress={()=>setWindowDays(n)} style={[styles.range,windowDays===n&&buttons.selected]}>
       <Text style={windowDays===n?buttons.selectedLabel:buttons.label}>{rangeLabels[n]}</Text></Pressable>)}</View>
@@ -71,7 +71,6 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
    {!!userState&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Current saved progression</Text>
     <View style={styles.metrics}>{metric('Level',userState.level)}{metric('Total XP',userState.xp_total)}{metric('Wallet Coins',userState.coins)}{metric('Trust',userState.trust)}</View>
     <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This balance is distinct from task credits below.</Text></View>}
-   <WalletHistoryPanel key={owner} owner={owner} zone={zone}/>
    <View style={styles.card} testID="progress-agenda-summary">
     <Text accessibilityRole="header" style={styles.title}>Agenda records</Text>
     <Text style={styles.copy}>Saved task statuses on their scheduled calendar days. Includes archived entries; no judgment about days without saved records.</Text>
@@ -89,6 +88,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
     {!!localError&&<Text style={styles.error}>{localError}</Text>}
     {action('Open study and learning cards',onCards)}
    </View>
+   <WalletHistoryPanel key={owner} owner={owner} zone={zone}/>
    {!!visible&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Day by day</Text>
     <View style={styles.legend}><Text style={styles.legendText}><Text style={styles.dotDone}>■ </Text>Checked</Text><Text style={styles.legendText}><Text style={styles.dotPending}>■ </Text>Left open</Text><Text style={styles.legendText}><Text style={styles.dotSkipped}>■ </Text>Skipped</Text></View>
     {visible.days.slice().reverse().map(d=>{

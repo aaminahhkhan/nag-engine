@@ -62,6 +62,9 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    });
    const b=n=>page.getByRole('button',{name:n,exact:true}),r=n=>page.getByRole('radio',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true});
    await page.goto(site);await b('Progress journal').tap();await page.getByRole('heading',{name:'Progress journal',exact:true}).waitFor();
+   const header=page.getByTestId('blue-hour-screen-header');
+   const backBox=await header.getByRole('button',{name:'Home',exact:true}).boundingBox(),refreshBox=await header.getByRole('button',{name:'Refresh',exact:true}).boundingBox();
+   assert.ok(Math.abs(backBox.y-refreshBox.y)<3,'Journal toolbar controls share a row');
    const row=page.getByTestId('progress-day-2026-12-22');
    if(w===390){await page.getByText(/Couldn’t verify your saved Agenda history/).waitFor();assert.equal(await row.count(),0);await b('Retry history').tap();}
    await row.waitFor();await row.getByText('3 checked · 1 left open · 1 skipped',{exact:true}).waitFor();
@@ -69,7 +72,7 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    await row.getByText('25 min studied · 25 min finished timer (local)',{exact:true}).waitFor();
    await row.getByText('Energy: steady · saved evening check-in',{exact:true}).waitFor();assert.equal(await t('Private text not sent').count(),0);
    assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),7);
-   await page.clock.runFor(300);await page.screenshot({path:out+'/progress-journal-'+w+'.png'});
+   await page.clock.runFor(300);await page.getByText('Your progress',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/progress-journal-'+w+'.png'});
    const wallet=page.getByTestId('wallet-history');
    assert.deepEqual(walletReads,[],'Wallet reads are explicit');
    await b('Open Coin history').tap();
