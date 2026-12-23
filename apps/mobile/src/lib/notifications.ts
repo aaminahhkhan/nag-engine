@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   computeAllNotificationSchedules,
   computeMedicationNotificationSchedules,
@@ -299,31 +300,72 @@ export function medicationNotificationTarget(data:unknown):MedicationNotificatio
   return {reminderId:value.reminderId,scheduledDate:value.scheduledDate,scheduledTime:value.scheduledTime};
 }
 
+export const MEDICATION_NOTIFICATION_OPEN_KEY='@lifequest/medication-notification-open/v1';
+
+export function medicationNotificationResponseData(data:unknown):
+  {target:MedicationNotificationTarget;key:string}|null{
+  if(!data||typeof data!=='object')return null;
+  const response=data as Record<string,unknown>;
+  if(typeof response.actionIdentifier!=='string'||!response.notification||
+    typeof response.notification!=='object')return null;
+  const notification=response.notification as Record<string,unknown>;
+  if(!notification.request||typeof notification.request!=='object')return null;
+  const request=notification.request as Record<string,unknown>;
+  if(!request.content||typeof request.content!=='object')return null;
+  const target=medicationNotificationTarget((request.content as Record<string,unknown>).data);
+  if(!target||typeof request.identifier!=='string')return null;
+  const date=typeof notification.date==='number'||typeof notification.date==='string'?notification.date:'unknown';
+  return {target,key:`${request.identifier}:${date}:${response.actionIdentifier}`};
+}
+
+async function consumeBackgroundMedicationOpen(){
+  const raw=await AsyncStorage.getItem(MEDICATION_NOTIFICATION_OPEN_KEY);
+  if(!raw)return null;
+  await AsyncStorage.removeItem(MEDICATION_NOTIFICATION_OPEN_KEY);
+  try{
+    const value=JSON.parse(raw) as Record<string,unknown>;
+    if(typeof value.key!=='string'||typeof value.openedAt!=='number'||
+      value.openedAt>Date.now()+60_000||Date.now()-value.openedAt>10*60_000)return null;
+    const target=value.target&&typeof value.target==='object'
+      ?medicationNotificationTarget({...value.target as Record<string,unknown>,kind:'medication-reminder'}):null;
+    return target?{target,key:value.key}:null;
+  }catch{return null;}
+}
+
 const handledMedicationResponses=new Set<string>();
 export function listenForMedicationNotificationOpens(onOpen:(target:MedicationNotificationTarget)=>void){
   if(Platform.OS==='web')return ()=>{};
   let active=true;
+  const retryTimers=new Set<ReturnType<typeof setTimeout>>();
+  const emit=(target:MedicationNotificationTarget,key:string)=>{
+    if(!active||handledMedicationResponses.has(key))return;
+    handledMedicationResponses.add(key);onOpen(target);
+  };
   const deliver=(response:Notifications.NotificationResponse|null|undefined)=>{
     if(!active||!response)return;
-    const key=response.notification.request.identifier+':'+response.notification.date+':'+response.actionIdentifier;
-    const target=medicationNotificationTarget(response.notification.request.content.data);
-    if(!target||handledMedicationResponses.has(key))return;
-    handledMedicationResponses.add(key);onOpen(target);
+    const parsed=medicationNotificationResponseData(response);
+    if(!parsed)return;
+    emit(parsed.target,parsed.key);
     void Notifications.clearLastNotificationResponseAsync().catch(()=>{});
   };
-  const retryTimers=new Set<ReturnType<typeof setTimeout>>();
   const readLast=()=>{void Notifications.getLastNotificationResponseAsync().then(deliver).catch(()=>{});};
+  const readBackground=()=>{void consumeBackgroundMedicationOpen().then(parsed=>{
+    if(parsed)emit(parsed.target,parsed.key);
+  }).catch(()=>{});};
   const retryRead=(delay:number)=>{
-    const timer=setTimeout(()=>{retryTimers.delete(timer);readLast();},delay);
+    const timer=setTimeout(()=>{retryTimers.delete(timer);readLast();readBackground();},delay);
     retryTimers.add(timer);
   };
   const subscription=Notifications.addNotificationResponseReceivedListener(deliver);
-  // Android can mark the activity active just before Expo persists the tapped response.
-  // Re-read briefly after resume so a cold/background notification tap is not lost.
+  // On Android the supported background action task preserves a tap even when
+  // the release activity resumes before Expo's foreground response is ready.
   const appState=AppState.addEventListener('change',state=>{
-    if(state==='active'){readLast();retryRead(250);retryRead(1000);}
+    if(state==='active'){
+      readLast();readBackground();
+      retryRead(250);retryRead(1000);retryRead(3000);
+    }
   });
-  readLast();
+  readLast();readBackground();
   return()=>{
     active=false;
     for(const timer of retryTimers)clearTimeout(timer);

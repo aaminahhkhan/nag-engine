@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserState } from '@foundation/core';
 import { cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../src/lib/notifications';
+  medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../src/lib/notifications';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
@@ -10,6 +10,9 @@ const phone = vi.hoisted(() => ({
 // Use the core source from this checkout, including under linked local dependencies.
 vi.mock('@foundation/core', () => import('../../../packages/core/src/index'));
 vi.mock('react-native', () => ({ Platform: {OS: 'android'} }));
+vi.mock('@react-native-async-storage/async-storage',()=>({default:{
+  getItem:vi.fn().mockResolvedValue(null),removeItem:vi.fn().mockResolvedValue(undefined),
+}}));
 vi.mock('expo-notifications', () => ({
   getAllScheduledNotificationsAsync: phone.read, cancelScheduledNotificationAsync: phone.cancel,
   scheduleNotificationAsync: phone.schedule, getPermissionsAsync: phone.permissions,
@@ -190,6 +193,13 @@ describe('native medication reminder adapter with a mocked OS',()=>{
     expect(medicationNotificationTarget({kind:'task-reminder',reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'})).toBeNull();
     expect(medicationNotificationTarget({kind:'medication-reminder',reminderId:'iron',scheduledDate:'2026-02-31',scheduledTime:'21:00'})).toBeNull();
     expect(medicationNotificationTarget({kind:'medication-reminder',reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'25:00'})).toBeNull();
+    const response={actionIdentifier:'expo.modules.notifications.actions.DEFAULT',notification:{date:1765213200000,
+      request:{identifier:'lq-med:iron:2026-12-08:2100',content:{data:{kind:'medication-reminder',
+        reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'}}}}};
+    expect(medicationNotificationResponseData(response)).toEqual({target:{
+      reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'},
+      key:'lq-med:iron:2026-12-08:2100:1765213200000:expo.modules.notifications.actions.DEFAULT'});
+    expect(medicationNotificationResponseData({...response,actionIdentifier:undefined})).toBeNull();
   });
 
   it('clears medication schedules and snoozes without touching task or study alerts',async()=>{
