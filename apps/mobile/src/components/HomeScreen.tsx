@@ -310,7 +310,7 @@ export default function HomeScreen({
                           )}
                           {isDone && (
                             <Text style={styles.rewardText}>
-                              +{task.xp_awarded} XP · +{task.coins_awarded}c
+                              {task.xp_awarded===0&&task.coins_awarded===0?'Done · No reward':`+${task.xp_awarded} XP · +${task.coins_awarded}c`}
                             </Text>
                           )}
                         </View>

@@ -22,6 +22,11 @@ try{
  };
  const one=await seed(A,'Finish old assignment'),routine=await seed(A,'Old routine','routine'),done=await seed(A,'Old done','one_off','done'),skipped=await seed(A,'Old skip','one_off','skipped'),other=await seed(B,'Other account');
  const unclosedDay=await val("select ($1::date-1)::text",[day]),unclosed=await seed(A,'Unclosed history','one_off','pending',unclosedDay);
+ await actor(A);
+ const completionRequest=crypto.randomUUID(),undoRequest=crypto.randomUUID();
+ const prior=await val('select complete_occurrence($1,$2)',[one.o,completionRequest]);
+ await val('select uncomplete_occurrence($1,$2)',[one.o,undoRequest]);
+ await db.exec('reset role');
  await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,$2,4,1,false)",[A,day]);
  const original=await val("select to_jsonb(o) from task_occurrences o where id=$1",[one.o]),closure=await val("select to_jsonb(d) from day_closures d where user_id=$1 and date=$2",[A,day]);
  const wallet=await val("select to_jsonb(s) from user_state s where user_id=$1",[A]);
@@ -37,9 +42,7 @@ try{
  const staleZone=args(one);staleZone[1]='UTC';assert.equal((await carry(staleZone)).outcome,'calendar_changed');
  const wrong=args(one);wrong[0]=B;await assert.rejects(carry(wrong),/account_changed/);
  // Existing completed/undone occurrence keeps exact historical receipt semantics.
- const completionRequest=crypto.randomUUID(),undoRequest=crypto.randomUUID();
- const prior=await val('select complete_occurrence($1,$2)',[one.o,completionRequest]);
- await val('select uncomplete_occurrence($1,$2)',[one.o,undoRequest]);
+
  await db.exec('reset role');
  const sourceBeforeCarry=await val("select to_jsonb(o) from task_occurrences o where id=$1",[one.o]);
  assert.equal(sourceBeforeCarry.status,'pending');assert.equal(sourceBeforeCarry.xp_awarded,0);

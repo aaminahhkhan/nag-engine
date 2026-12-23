@@ -689,3 +689,33 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select coins,trust,xp_total,streak_current,streak_best from user_state where user_id=%s",(MONTHLY_OWNER,)).fetchone()==before
     assert control.execute("select count(*) from coin_ledger where user_id=%s and reason='streak_grace_purchase'",(MONTHLY_OWNER,)).fetchone()[0]==0
 print("PASS: competing paid and monthly grace requests preserve the free entitlement and original wallet.")
+
+# Two requests compete for the final 25 XP on different occurrence dates.
+# Both are legitimate open tasks; both finish, only one receives credit.
+BUDGET_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'bounded-reward-race@example.invalid')",(BUDGET_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(BUDGET_OWNER,))
+    control.execute("update config set value='100'::jsonb where key='task_daily_xp_budget'")
+    try:
+        today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+        from datetime import timedelta
+        def important(day):
+            return actor(control,BUDGET_OWNER,"select * from create_task('Budget fixture','one_off',5::smallint,true,null,25,null,%s)",(day,))[1]
+        first=important(today)
+        a_occ=important(today)
+        b_occ=important(today-timedelta(days=1))
+        assert complete(control,BUDGET_OWNER,first)['xp_awarded']==75
+        with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+            try:
+                gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(BUDGET_OWNER),))
+                f1=pool.submit(complete,a,BUDGET_OWNER,a_occ);wait_wallet(a,f1)
+                f2=pool.submit(complete,b,BUDGET_OWNER,b_occ);wait_wallet(b,f2)
+                gate.commit()
+                assert sorted([f1.result(timeout=10)['xp_awarded'],f2.result(timeout=10)['xp_awarded']])==[0,25]
+            finally:gate.rollback()
+        assert control.execute("select count(*),sum(xp_awarded),sum(coins_awarded) from task_occurrences where user_id=%s and status='done'",(BUDGET_OWNER,)).fetchone()==(3,100,20)
+        assert control.execute("select xp_total,coins from user_state where user_id=%s",(BUDGET_OWNER,)).fetchone()==(100,20)
+    finally:
+        control.execute("update config set value='300'::jsonb where key='task_daily_xp_budget'")
+print("PASS: competing task checkmarks on different dates share the same actual-day reward budget without blocking completion.")

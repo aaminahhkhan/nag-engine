@@ -379,7 +379,7 @@ export default function AgendaScreen({
                         )}
                         {isDone && (
                           <Text style={[styles.rewardText, blueHourReview && review.reward]}>
-                            +{task.xp_awarded} XP · +{task.coins_awarded}c
+                            {task.xp_awarded===0&&task.coins_awarded===0?'Done · No reward':`+${task.xp_awarded} XP · +${task.coins_awarded}c`}
                           </Text>
                         )}
                       </View>
