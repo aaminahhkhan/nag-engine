@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/migrations/**'
       - 'supabase/tests/local/reward-ledger-concurrency.py'
+      - 'supabase/tests/local/task-reward-concurrency.py'
       - '.github/workflows/reward-ledger.yml'
 
 permissions:
@@ -35,3 +36,4 @@ jobs:
           python-version: '3.12'
       - run: pip install 'psycopg[binary]==3.2.13'
       - run: python supabase/tests/local/reward-ledger-concurrency.py
+      - run: python supabase/tests/local/task-reward-concurrency.py

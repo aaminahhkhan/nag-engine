@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE');
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000171',B='00000000-0000-4000-8000-000000000172';
+const val=async(sql,params=[])=>Object.values((await db.query(sql,params)).rows[0])[0];
+const actor=async(uid)=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[uid]);await db.exec('set role authenticated');};
+const task=async(day)=> (await db.query("select * from create_task('A small task','one_off',1::smallint,false,null,10,null,$1::date)",[day])).rows[0];
+const complete=async(id,request)=>val("select complete_occurrence($1,$2)",[id,request]);
+const uuid=()=>crypto.randomUUID();
+try{
+ await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated;");
+ const dir=new URL('../../migrations/',import.meta.url),snapshot='20261223123500_task_reward_effort_snapshot.sql';
+ for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')&&f<snapshot).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
+ await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);
+ await db.exec("update config set value='false'::jsonb where key='dev_tools_enabled';update config set value='2'::jsonb where key='trivial_full_xp_per_day';");
+ await actor(A);
+ const day=await val("select (public._now() at time zone 'UTC')::date::text"),legacy=await task(day);
+ const original=await complete(legacy.occurrence_id,uuid());
+ const before=await val("select jsonb_build_object('xp',xp_total,'coins',coins) from user_state where user_id=auth.uid()");
+ await db.exec('reset role');await db.exec(await readFile(new URL(snapshot,dir),'utf8'));
+ await actor(A);
+ assert.deepEqual(await val("select jsonb_build_object('xp',xp_total,'coins',coins) from user_state where user_id=auth.uid()"),before);
+ assert.equal(await val("select completion_effort from task_occurrences where id=$1",[legacy.occurrence_id]),1);
+ const second=await task(day),third=await task(day);
+ const secondReceipt=await complete(second.occurrence_id,uuid());
+ assert.equal(secondReceipt.xp_awarded,original.xp_awarded);
+ // Editing a completed task's effort must not free an extra full-E1 reward.
+ await db.query("update tasks set effort=5 where id=$1",[legacy.task_id]);
+ await db.query("update tasks set effort=5 where id=$1",[second.task_id]);
+ const request=uuid(),thirdReceipt=await complete(third.occurrence_id,request);
+ assert.equal(thirdReceipt.xp_awarded,Math.floor(original.xp_awarded/2));
+ assert.deepEqual(await complete(third.occurrence_id,request),thirdReceipt);
+ await val("select uncomplete_occurrence($1,gen_random_uuid())",[second.occurrence_id]);
+ assert.equal(await val("select completion_effort from task_occurrences where id=$1",[second.occurrence_id]),null);
+ await db.query("update tasks set effort=1 where id=$1",[second.task_id]);
+ const again=await complete(second.occurrence_id,uuid());
+ assert.equal(again.xp_awarded,Math.floor(original.xp_awarded/2));
+ await actor(B);
+ const own=await task(day),ownReceipt=await complete(own.occurrence_id,uuid());
+ assert.equal(ownReceipt.xp_awarded,original.xp_awarded);
+ await assert.rejects(complete(third.occurrence_id,uuid()),/not owned/i);
+ console.log('Task reward effort PASS: migrated history keeps rewards, edited effort cannot reopen completed trivial cap, exact retry/undo, account separation.');
+}finally{await db.close();}
