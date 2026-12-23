@@ -3,7 +3,9 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Animated,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import WalkingRoomSprite from './WalkingRoomSprite';
+import OutfittedX from './XOutfitLayer';
 import {loadTeaMemory,saveTeaMoment,type TeaMemory as Memory} from '../lib/teaMemory';
+import type {WardrobeItemId} from '@foundation/core';
 
 type WorldProps={onClose:()=>void;reduceMotion:boolean};
 function WorldButton({title,press,disabled}:{title:string;press:()=>void;disabled?:boolean}) {
@@ -90,8 +92,8 @@ const greetings={
   snack:['“You take the good one. I already broke mine.”','“I thought I heard someone in the biscuit tin.”'],
 };
 
-export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
-  ownerKey:string;pose:'chair'|'rug';onSeated:()=>void;
+export function RoomTea({ownerKey,pose,onSeated,outfit,...world}:WorldProps & {
+  ownerKey:string;pose:'chair'|'rug';onSeated:()=>void;outfit?:WardrobeItemId|null;
 }) {
   const [roomSize,setRoomSize]=useState({width:0,height:0});
   const [choice,setChoice]=useState<Choice>('tea');
@@ -213,13 +215,20 @@ export function RoomTea({ownerKey,pose,onSeated,...world}:WorldProps & {
   const servingArt=choice==='tea'?cup:snacks;
   const visitorArt=tasted?(choice==='tea'?emptyCup:sharedBiscuits):servingArt;
   return <View style={styles.layer} onLayout={e=>setRoomSize(old=>{const next=e.nativeEvent.layout;return old.width===next.width&&old.height===next.height?old:next;})} pointerEvents="box-none"><WorldScene title="Tea with X" phase={phase} {...world}>
-    {!moving && <Image source={phase==='choose'&&pose==='rug'?standingX:chairX} accessible accessibilityLabel="X"
-      resizeMode="stretch" style={[styles.teaActor,phase==='choose'&&pose==='rug'?first:seated]}/>}
-    {moving && seating && <Image source={chairX} accessible accessibilityLabel="X starts from his chair" resizeMode="stretch" style={[styles.teaActor,seated]}/>}
+    {!moving && <View accessible accessibilityRole="image" accessibilityLabel="X"
+      style={[styles.teaActor,phase==='choose'&&pose==='rug'?first:seated]}>
+      <OutfittedX source={phase==='choose'&&pose==='rug'?standingX:chairX} outfit={outfit}
+        pose={phase==='choose'&&pose==='rug'?'standing':'seated'} resizeMode="stretch" style={styles.picture}/>
+    </View>}
+    {moving && seating && <View accessible accessibilityRole="image" accessibilityLabel="X starts from his chair" style={[styles.teaActor,seated]}>
+      <OutfittedX source={chairX} outfit={outfit} pose="seated" resizeMode="stretch" style={styles.picture}/>
+    </View>}
     {moving && !seating && <Animated.View pointerEvents="none" testID="x-fetching-tea-table" accessible accessibilityRole="image" accessibilityLabel={beat==='reach'?'X reaches into the gap beside the desk':beat==='pull'?'X pulls the table out':'X walks across the room'} style={[styles.teaActor,first,
       {transform:[{translateX:actorOffset('x')},{translateY:actorOffset('y')}]}]}>
-      {walking ? <WalkingRoomSprite width={first.width} height={first.height} stride={stride} facing={beat==='fetch'||beat==='pull'?-1:1}/>
-        : <Image source={standingX} accessible={false} resizeMode="stretch" style={[styles.picture,beat==='reach'&&{transform:[{scaleX:-1},{rotate:'-4deg'}]}]}/>}
+      {walking ? <WalkingRoomSprite width={first.width} height={first.height} stride={stride} facing={beat==='fetch'||beat==='pull'?-1:1} outfit={outfit}/>
+        : <View style={[styles.picture,beat==='reach'&&{transform:[{scaleX:-1},{rotate:'-4deg'}]}]}>
+          <OutfittedX source={standingX} outfit={outfit} pose="standing" resizeMode="stretch" style={styles.picture}/>
+        </View>}
     </Animated.View>}
     {showTable && <Animated.View testID="tea-table-in-room" style={[styles.teaTable,
       {width,height,left:tableEnd.x-width/2,top:tableEnd.y-height,opacity:moving

@@ -93,6 +93,18 @@ async function test(browser,width,height){
    await btn('Try on Moonlit vest').tap();await page.getByLabel('Moonlit vest try-on').getByRole('button',{name:'Equip Moonlit vest',exact:true}).tap();
    await page.getByText('X is wearing this now.',{exact:true}).waitFor();assert.equal(equipped,'plant');assert.equal(coins,30);
    await page.goto(url+'#/room');await page.getByTestId('x-outfit-moonlit_vest').first().waitFor();
+   if(width===390)await page.emulateMedia({reducedMotion:'reduce'});
+   await btn('Kettle on the side table').tap();
+   const tea=page.getByRole('dialog',{name:'Tea with X'});await tea.waitFor();
+   await tea.getByTestId('x-outfit-moonlit_vest').waitFor();
+   await tea.getByRole('button',{name:'Pour tea',exact:true}).tap();
+   if(width!==390){
+     const fetching=tea.getByTestId('x-fetching-tea-table');await fetching.waitFor();
+     await fetching.getByTestId('x-outfit-moonlit_vest').waitFor();
+   }
+   await tea.getByRole('button',{name:'Sit with X',exact:true}).waitFor();
+   await tea.getByTestId('x-outfit-moonlit_vest').waitFor();
+   await tea.getByRole('button',{name:'Back to room',exact:true}).tap();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);
    console.log('Shop placement/consent browser PASS',width,height);
