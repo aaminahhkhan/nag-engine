@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE');
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000151',B='00000000-0000-4000-8000-000000000152';
+const val=async(sql,params=[])=>Object.values((await db.query(sql,params)).rows[0])[0];
+const actor=async(uid)=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[uid]);await db.exec('set role authenticated');};
+try{
+ await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated;");
+ const dir=new URL('../../migrations/',import.meta.url);
+ for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
+ await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);
+ await db.exec("update profiles set timezone='Asia/Karachi',onboarded_at=now();update config set value='true'::jsonb where key='dev_tools_enabled';");
+ const today=await val("select ((now() at time zone 'Asia/Karachi')::date)::text");
+ const now=await val('select public._now()');
+ const future=await val("select (($1::date+20)::date)::text",[today]);
+ const task=await val("insert into tasks(user_id,title,kind,schedule_time,duration_min) values($1,'A fixed appointment','one_off','09:00',20) returning id",[A]);
+ await db.query("insert into task_occurrences(user_id,task_id,occurrence_date,scheduled_at) values($1,$2,$3,$3::date+'09:00'::time at time zone 'Asia/Karachi')",[A,task,future]);
+ await db.query("insert into tasks(user_id,title,kind,schedule_time,recurrence) values($1,'A routine','routine','08:00','{\"days\":[1,3,5]}'),($2,'B private routine','routine','12:00','{\"days\":[2]}')",[A,B]);
+ const past=await val("insert into tasks(user_id,title,kind) values($1,'A settled task','one_off') returning id",[A]);
+ await db.query("insert into task_occurrences(user_id,task_id,occurrence_date,status,completed_at,xp_awarded,coins_awarded) values($1,$2,$3::date-1,'done',$4,10,2)",[A,past,today,now]);
+ const before=await val("select jsonb_agg(to_jsonb(o) order by id) from task_occurrences o");
+ await actor(A);
+ const review=await val("select review_profile_timezone('America/New_York')");
+ assert.equal(review.owner,A);assert.equal(review.profileZone,'Asia/Karachi');assert.equal(review.targetZone,'America/New_York');
+ assert.equal(review.pendingCount,1);assert.equal(review.pending[0].day,future);assert.equal(review.pending[0].title,'A fixed appointment');
+ assert.equal(review.routineCount,1);assert.deepEqual(review.routines[0].days,[1,3,5]);assert.equal(review.settledCount,1);
+ assert.equal(review.complete,true);assert.match(review.reviewRevision,/^[a-f0-9]{32}$/);
+ assert.equal(await val("select timezone from profiles where user_id=auth.uid()"),'Asia/Karachi');
+ assert.equal((await val("select review_profile_timezone('America/New_York')")).reviewRevision,review.reviewRevision);
+ await assert.rejects(val("select review_profile_timezone('Not/AZone')"),/valid timezone/i);
+ await actor(B);
+ const other=await val("select review_profile_timezone('UTC')");
+ assert.equal(other.owner,B);assert.equal(other.pendingCount,0);assert.equal(other.routineCount,1);assert.equal(other.routines[0].title,'B private routine');assert.equal(other.settledCount,0);
+ await db.exec('reset role');
+ assert.deepEqual(await val("select jsonb_agg(to_jsonb(o) order by id) from task_occurrences o"),before);
+ // Review is bounded and explicitly incomplete rather than silently hiding.
+ await db.query("insert into tasks(user_id,title,kind,recurrence) select $1,'Routine '||i,'routine','{\"days\":[1]}'::jsonb from generate_series(1,500) i",[A]);
+ await actor(A);
+ const large=await val("select review_profile_timezone('UTC')");
+ assert.equal(large.routineCount,501);assert.equal(large.routines.length,500);assert.equal(large.complete,false);
+ await db.exec('reset role');await db.exec("set role anon");
+ await assert.rejects(val("select review_profile_timezone('UTC')"),/permission denied/i);
+ console.log('Profile timezone review PASS: real PostgreSQL SQL, owner isolation, fixed-date future beyond Agenda horizon, settled rows unchanged, deterministic revision, invalid-zone denial and explicit scope cap.');
+}finally{await db.close();}

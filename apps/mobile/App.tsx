@@ -54,6 +54,8 @@ import OnboardingPreviewHarness from './src/components/OnboardingPreviewHarness'
 import GuestPlannerScreen from './src/components/GuestPlannerScreen';
 import GuestImportModal from './src/components/GuestImportModal';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
+import ProfileTimezoneReviewScreen from './src/components/ProfileTimezoneReviewScreen';
+import {decodeCloudTimezoneReview} from '@foundation/core';
 import PrayerLocationModal from './src/components/PrayerLocationModal';
 import DailyCareScreen from './src/components/DailyCareScreen';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
@@ -70,7 +72,7 @@ import {blueHourHome as blue} from './src/theme/blueHourHome';
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'usage' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'help' | 'starter' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'help' | 'starter' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -90,6 +92,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/agenda' || path === '/agenda') return 'agenda';
   if (hash === '#/promises' || path === '/promises') return 'promises';
   if (hash === '#/usage') return 'usage';
+  if (hash === '#/timezone-review') return 'timezone-review';
   return 'home';
 }
 
@@ -133,7 +136,7 @@ function SignedInShell({
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='starter'||route==='usage'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
+  const suspendNags=route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
@@ -300,6 +303,17 @@ function SignedInShell({
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'protected' ? (
         <ProtectedTimeScreen key={protectedId??'all'} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} onBack={()=>{setProtectedId(undefined);setRoute('agenda');}}/>
+      ) : route === 'timezone-review' ? (
+        <ProfileTimezoneReviewScreen key={session.user.id} owner={session.user.id} currentZone={data.profile?.timezone??data.timezone}
+          projects={projects.cards} protectedTimes={protectedPlan.rows} medication={medications.store}
+          localReady={!!data.profile&&projects.ready&&!projects.error&&!projects.saving&&protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&medications.ready&&!medications.error&&!medications.saving}
+          onBack={()=>{setRoute('home');setSettingsOpen(true);}}
+          onReview={async zone=>{
+            if(!supabase||!data.profile?.timezone)throw Error('Connect to LifeQuest to review the saved profile.');
+            const {data:result,error}=await supabase.rpc('review_profile_timezone',{p_target_zone:zone});
+            if(error)throw Error('Could not review the saved schedule. Nothing changed.');
+            return decodeCloudTimezoneReview(result,session.user.id,data.profile.timezone,zone);
+          }}/>
       ) : route === 'privacy' ? (
         <AccountPrivacyScreen key={session.user.id} owner={session.user.id} onDeleteAccount={onDeleteAccount} onBack={()=>{setRoute('home');setSettingsOpen(true);}}/>
       ) : route === 'medications' ? (
@@ -492,6 +506,7 @@ function SignedInShell({
         onSignOut={onSignOut}
         onOpenPrivacy={()=>{setSettingsOpen(false);setRoute('privacy');}}
         onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}
+        onOpenTimezoneReview={()=>{setSettingsOpen(false);setRoute('timezone-review');}}
         onOpenDev={() => setRoute('dev')}
       />}
 

@@ -39,6 +39,7 @@ type ProfileSettingsModalProps = {
   onOpenDev: () => void;
   onOpenPrivacy: () => void;
   onOpenPrayerLocation:()=>void;
+  onOpenTimezoneReview?:()=>void;
   visible?:boolean;
 };
 
@@ -54,7 +55,7 @@ export default function ProfileSettingsModal({
   onClose,
   onSave,
   onSignOut,
-  onOpenDev,onOpenPrivacy,onOpenPrayerLocation,visible=true,
+  onOpenDev,onOpenPrivacy,onOpenPrayerLocation,onOpenTimezoneReview,visible=true,
 }: ProfileSettingsModalProps) {
   const motion = useBlueHourMotion();
   const [displayName, setDisplayName] = useState(profile.display_name ?? '');
@@ -246,6 +247,15 @@ export default function ProfileSettingsModal({
                 })}
               </View>
             </View>
+
+              {!!onOpenTimezoneReview&&<View style={styles.field}>
+                <Text style={styles.label}>Time zone</Text>
+                <Text style={styles.hint}>Saved time zone: {profile.timezone}. Review a different zone before changing your calendar.</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Review timezone change" disabled={busy} onPress={onOpenTimezoneReview}
+                  style={({pressed})=>[{...buttonArt.tile,minHeight:44,alignItems:'center',justifyContent:'center',padding:8},pressed&&buttonArt.pressed]}>
+                  <Text style={buttonArt.label}>Review timezone change</Text>
+                </Pressable>
+              </View>}
 
             {/* Quiet Hours */}
             <View style={styles.field}>
