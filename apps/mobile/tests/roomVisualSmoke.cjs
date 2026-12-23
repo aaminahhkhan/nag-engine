@@ -720,6 +720,9 @@ async function checkRevision(browser, width, height) {
     await button('Pause focus').waitFor();
     await page.clock.fastForward(10 * 60_000);
     await button('Log focus session').click();
+    await page.getByRole('heading',{name:'Review completed focus',exact:true}).waitFor();
+    assert.equal(await page.getByText('Focus session: 15 min.',{exact:true}).count(),0);
+    await button('Confirm focus log').click();
     await page.getByText('Focus session: 15 min.', { exact: true }).waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await button('Focus for 15 min').waitFor();

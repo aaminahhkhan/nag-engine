@@ -1,75 +1,112 @@
-import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import {useEffect,useRef,useState} from 'react';
+import {Pressable,StyleSheet,Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { focusDurations, focusRemainingMs, type FocusAction, type FocusSession } from '@foundation/core';
-import { blueHourHome as blue } from '../theme/blueHourHome';
-import { StudyAction } from './StudySessionForm';
+import {
+  focusDurations,focusRemainingMs,focusLogReview,focusMayCreditStudy,matchingFocusStudy,formatProjectDate,studySessionClock,
+  type FocusAction,type FocusLogReview,type FocusCredit,type ProjectCard,
+} from '@foundation/core';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+import {StudyAction} from './StudySessionForm';
 
-export default function CardFocusTimer({ session, disabled, anotherCardActive, onAction }: {
-  session?: FocusSession;
-  disabled: boolean;
-  anotherCardActive: boolean;
-  onAction: (action: FocusAction) => void;
+export default function CardFocusTimer({card,today,zone,disabled,anotherCardActive,onAction,onLog}:{
+  card:ProjectCard;today:string;zone:string;disabled:boolean;anotherCardActive:boolean;
+  onAction:(action:FocusAction)=>Promise<boolean>;
+  onLog:(review:FocusLogReview)=>Promise<{ok:boolean;error?:string}>;
 }) {
-  const [now, setNow] = useState(Date.now);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const remaining = session ? focusRemainingMs(session, now) : 0;
-  const running = session?.endAtMs != null && remaining > 0;
-
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [running]);
-
-  if (!session) return <View style={styles.panel}>
+  const session=card.focusSession;
+  const [now,setNow]=useState(Date.now),[confirmDiscard,setConfirmDiscard]=useState(false),[review,setReview]=useState<FocusLogReview|null>(null),
+    [saving,setSaving]=useState(false),[error,setError]=useState('');
+  const lock=useRef(false),alive=useRef(true);
+  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+  const remaining=session?focusRemainingMs(session,now):0;
+  const running=session?.endAtMs!=null&&remaining>0;
+  const blocked=disabled||saving;
+  useEffect(()=>{
+    setNow(Date.now());setReview(null);setConfirmDiscard(false);setError('');
+  },[session?.id]);
+  useEffect(()=>{
+    if(!running)return;
+    const timer=setInterval(()=>setNow(Date.now()),500);
+    return()=>clearInterval(timer);
+  },[running]);
+  const act=async(action:FocusAction)=>{
+    if(lock.current||disabled)return;lock.current=true;setSaving(true);setError('');
+    try{const ok=await onAction(action);if(alive.current){if(!ok)setError('The timer could not be saved. Reopen the current card before trying again.');else setConfirmDiscard(false);setNow(Date.now());}}
+    catch{if(alive.current)setError('The timer could not be saved. Your previous data remains.');}
+    finally{lock.current=false;if(alive.current)setSaving(false);}
+  };
+  const saveReview=async()=>{
+    if(!review||lock.current||disabled)return;
+    lock.current=true;setSaving(true);setError('');
+    try{const result=await onLog(review);if(alive.current){if(result.ok)setReview(null);else setError(result.error||'Could not save the focus result. Your timer remains open.');}}
+    catch{if(alive.current)setError('Could not confirm the local save. Reopen the card to check the saved result.');}
+    finally{lock.current=false;if(alive.current)setSaving(false);}
+  };
+  const openReview=()=>{
+    const draft=focusLogReview(card,today,zone,Date.now());
+    if(!draft){setError('The timer or profile day changed. Reopen this card to review its current session.');return;}
+    setReview(draft);setError('');setConfirmDiscard(false);
+  };
+  const choice=(label:string,selected:boolean,credit:FocusCredit,key:string)=><Pressable key={key} accessibilityRole="radio" accessibilityLabel={label}
+    aria-checked={selected} accessibilityState={{checked:selected,disabled:blocked}} disabled={blocked}
+    onPress={()=>{setReview(old=>old?{...old,credit}:null);setError('');}} style={[styles.choice,selected&&styles.selected,blocked&&styles.disabled]}>
+    <Text style={styles.choiceText}>{selected?'✓ ':''}{label}</Text>
+  </Pressable>;
+  if(!session)return <View style={styles.panel} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={styles.title}>Focus timer</Text>
-    {anotherCardActive ? <Text style={styles.copy}>A focus session is open on another card.</Text> : <>
-      <Text style={styles.copy}>Start a session, then log it when you finish.</Text>
-      <View style={styles.actions}>
-        {focusDurations.map(minutes => <StudyAction key={minutes} label={`Focus for ${minutes} min`} disabled={disabled}
-          onPress={() => {
-            setNow(Date.now());
-            onAction({ kind: 'start', minutes, id: Crypto.randomUUID() });
-          }} />)}
-      </View>
+    {anotherCardActive?<Text style={styles.copy}>A focus session is open on another card.</Text>:<>
+      <Text style={styles.copy}>Pick a quiet block, pause whenever you need to, then decide how to log it when you’re done. This timer does not award XP or Coins.</Text>
+      <View style={styles.actions}>{focusDurations.map(minutes=><StudyAction key={minutes} label={'Focus for '+minutes+' min'} disabled={blocked}
+        onPress={()=>void act({kind:'start',minutes,id:Crypto.randomUUID(),zone})}/>)}</View>
     </>}
+    {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
   </View>;
-
-  const seconds = Math.ceil(remaining / 1000);
-  const countdown = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-
-  return <View style={styles.panel}>
+  const seconds=Math.ceil(remaining/1000),clock=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+  const canCredit=!!review&&focusMayCreditStudy(card,review);
+  const candidates=review?matchingFocusStudy(card,review):[];
+  const candidateLabel=(s:typeof candidates[number],index:number)=>{const base='Credit planned: '+(s.topic||'Study block')+' · '+s.minutes+' min · '+(studySessionClock(s)||'No start time');
+    return candidates.filter(c=>c.topic===s.topic&&studySessionClock(c)===studySessionClock(s)).length>1?base+' · row '+(index+1):base;};
+  return <View style={styles.panel} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={styles.title}>Focus timer</Text>
-    <Text accessibilityLiveRegion="polite" style={styles.copy}>
-      {remaining === 0 ? 'Session ready to log' : running ? 'Focus session running' : 'Focus session paused'}
-    </Text>
-    <Text style={styles.countdown}>{countdown}</Text>
-    <View style={styles.actions}>
-      {remaining === 0 ? (
-        <StudyAction label="Log focus session" disabled={disabled} onPress={() => onAction({ kind: 'log', id: session.id })} />
-      ) : (
-        <StudyAction label={running ? 'Pause focus' : 'Resume focus'} disabled={disabled}
-          onPress={() => {
-            setNow(Date.now());
-            onAction({ kind: running ? 'pause' : 'resume', id: session.id });
-          }} />
-      )}
-      {confirmDiscard ? <>
-        <StudyAction label="Confirm discard" disabled={disabled} onPress={() => {
-          setConfirmDiscard(false);
-          onAction({ kind: 'discard', id: session.id });
-        }} />
-        <StudyAction label="Keep session" onPress={() => setConfirmDiscard(false)} />
-      </> : <StudyAction label="Discard session" disabled={disabled} onPress={() => setConfirmDiscard(true)} />}
-    </View>
+    <Text accessibilityLiveRegion="polite" style={styles.copy}>{remaining===0?'Session ready to log':running?'Focus session running':'Focus session paused'}</Text>
+    <Text accessibilityLabel={'Focus time remaining '+clock} style={styles.countdown}>{clock}</Text>
+    {review?<View style={styles.review} testID="focus-log-review">
+      <Text accessibilityRole="header" style={styles.title}>Review completed focus</Text>
+      <Text style={styles.copy}>{review.session.minutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>
+      <Text style={styles.copy}>A timer alone doesn’t prove you studied. Choose what you actually did. Nothing is logged until you confirm.</Text>
+      {choice('Log focus only',review.credit.kind==='note',{kind:'note'},'note')}
+      {canCredit&&<>
+        {candidates.length>0&&<Text style={styles.label}>Match a planned study block of the same length</Text>}
+        {candidates.map((s,index)=>choice(candidateLabel(s,index),review.credit.kind==='planned'&&review.credit.session.id===s.id,{kind:'planned',session:{...s}},s.id))}
+        <Text style={styles.label}>Or record separate study time</Text>
+        <Text style={styles.copy}>This adds completed study history; existing planned sessions stay unchanged. Choose just one option.</Text>
+        {choice('Record separate study time',review.credit.kind==='new'&&!review.credit.chapter,{kind:'new'},'new')}
+        {(card.chapters??[]).map(c=>choice('Record study for '+c.subject+': '+c.title,review.credit.kind==='new'&&review.credit.chapter?.id===c.id,
+          {kind:'new',chapter:{id:c.id,title:c.title,subject:c.subject}},'chapter:'+c.id))}
+      </>}
+      {!canCredit&&card.kind==='exam'&&<Text style={styles.copy}>This timer’s date or time zone is different from the current study calendar. You can still keep the focus note without changing study progress.</Text>}
+      <View style={styles.actions}><StudyAction label="Confirm focus log" disabled={blocked} onPress={()=>void saveReview()}/>
+        <StudyAction label="Cancel focus review" disabled={blocked} onPress={()=>{setReview(null);setError('');}}/>
+      </View>
+    </View>:<View style={styles.actions}>
+      {remaining===0?<StudyAction label="Log focus session" disabled={blocked} onPress={openReview}/>:
+        <StudyAction label={running?'Pause focus':'Resume focus'} disabled={blocked}
+          onPress={()=>void act({kind:running?'pause':'resume',id:session.id})}/>}
+      {confirmDiscard?<>
+        <Text style={styles.copy}>Discard this timer? No progress will be logged.</Text>
+        <StudyAction label="Confirm discard" disabled={blocked} onPress={()=>void act({kind:'discard',id:session.id})}/>
+        <StudyAction label="Keep session" disabled={blocked} onPress={()=>setConfirmDiscard(false)}/>
+      </>:<StudyAction label="Discard session" disabled={blocked} onPress={()=>setConfirmDiscard(true)}/>}
+    </View>}
+    {!!error&&<Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
   </View>;
 }
-
-const styles = StyleSheet.create({
-  panel: { backgroundColor: blue.paper, borderColor: blue.paperBorder, borderWidth: 1, borderRadius: 12, padding: 10, gap: 5 },
-  title: { color: blue.ink, fontWeight: '700', fontSize: 16 },
-  copy: { color: blue.secondary, fontSize: 13 },
-  countdown: { color: blue.ink, fontWeight: '700', fontSize: 24, fontVariant: ['tabular-nums'] },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+const styles=StyleSheet.create({
+ panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:8},
+ title:{color:blue.ink,fontWeight:'800',fontSize:17},copy:{color:blue.secondary,fontSize:13,lineHeight:19},
+ countdown:{color:blue.ink,fontWeight:'800',fontSize:30,fontVariant:['tabular-nums']},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
+ review:{backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:9,gap:8},
+ label:{color:blue.ink,fontWeight:'700',fontSize:13},choice:{...buttons.tile,minHeight:44,paddingHorizontal:8,paddingVertical:7,justifyContent:'center'},
+ selected:{...buttons.selected},choiceText:{...buttons.label,fontSize:13,lineHeight:18},disabled:{opacity:.45},error:{color:blue.ember,fontWeight:'700'},
 });

@@ -786,6 +786,28 @@ def study_card_smoke():
     find("Native study alarms: 0 verified")
     capture("native-quiet-study-restored")
     print("PASS: actual quiet study clock, optional OS alarm registration, exact owner switch cleanup and reload without a quiet alarm")
+    # Native focus pause survives process death. A paused or discarded local
+    # timer never creates a completed study record or scheduled OS alert.
+    study_tap("Hide study plan")
+    study_tap("Focus for 15 min")
+    study_find("Focus session running")
+    study_tap("Pause focus")
+    study_find("Focus session paused")
+    capture("native-focus-paused")
+    open_native_study()
+    study_find("Resume focus")
+    study_tap("Resume focus")
+    study_find("Focus session running")
+    study_tap("Discard session")
+    study_tap("Keep session")
+    study_find("Focus session running")
+    study_tap("Discard session")
+    study_tap("Confirm discard")
+    study_find("Focus for 15 min")
+    find("Native study alarms: 0 verified")
+    capture("native-focus-discarded")
+    print("PASS: actual native project focus pause/reload/resume and reviewed discard")
+
 
 
 

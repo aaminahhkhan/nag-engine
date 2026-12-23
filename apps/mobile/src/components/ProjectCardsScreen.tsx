@@ -1,9 +1,9 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
-import { useState } from 'react';
+import {useRef,useState} from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applySyllabusReview, canRemoveChapter, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, validateProject, chapterIdentityKey, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applySyllabusReview, canRemoveChapter, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, chapterIdentityKey, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
@@ -30,6 +30,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;
 }) {
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
+  const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone};
   const [focusCard,setFocusCard] = useState(selectedCardId);
   const shownCards=focusCard?cards.filter(card=>card.id===focusCard):cards;
   const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(null);
@@ -217,9 +218,28 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
-        {(!card.completed || card.focusSession) && <CardFocusTimer session={card.focusSession} disabled={saving}
+        {(!card.completed || card.focusSession) && <CardFocusTimer card={card} today={today} zone={projects.timeZone} disabled={saving}
           anotherCardActive={!!activeFocusCard && activeFocusCard !== card.id}
-          onAction={action => { void write(existing => updateCardFocus(existing, card.id, action, today, Date.now())); }} />}
+          onAction={async action=>{
+            let changed=false;
+            const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.zone===projects.timeZone;
+            const ok=await write(existing=>{
+              const day=profileDayKey(new Date(),projects.timeZone);if(!day)return existing;
+              const next=updateCardFocus(existing,card.id,action,day,Date.now());changed=next!==existing;return next;
+            },guard);
+            return ok&&changed;
+          }}
+          onLog={async focusReview=>{
+            let blocker='',changed=false;
+            const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.today===focusReview.reviewDay&&focusScope.current.zone===focusReview.zone&&profileDayKey(new Date(),focusReview.zone)===focusReview.reviewDay;
+            if(!guard())return {ok:false,error:'The profile day or time zone changed. Reopen the focus review.'};
+            const ok=await write(existing=>{
+              const result=applyFocusLogReview(existing,focusReview,focusScope.current.today,focusScope.current.zone,Date.now());
+              if('error'in result){blocker=result.error;return existing;}
+              changed=result.cards!==existing;return result.cards;
+            },guard);
+            return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local save; your timer remains available after reload.':undefined)};
+          }}/>}
         <RevisionPractice questions={card.revisionQuestions ?? []} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
           onLogResult={async round => {
             let blocker='';
@@ -238,6 +258,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         {card.progress.map(entry => <View key={entry.id} style={styles.entry}>
           <Text style={styles.muted}>{formatProjectDate(entry.date)}</Text>
           <Text style={styles.copy}>{entry.note}</Text>
+          {!!entry.focusLog&&<Text style={styles.muted}>{entry.focusLog.studySessionId?'Credited to study: '+(entry.focusLog.studyTopic||'Study block'):'Focus note only · no study credit'} · {entry.focusLog.finishedZone}</Text>}
           {entry.revisionRound&&<>
             <Action label={recallDetails===entry.id?'Hide recall details':'View recall details'} disabled={saving} onPress={()=>setRecallDetails(previous=>previous===entry.id?null:entry.id)}/>
             {recallDetails===entry.id&&entry.revisionRound.answers.map(a=><View key={a.question.id} style={styles.entry}>

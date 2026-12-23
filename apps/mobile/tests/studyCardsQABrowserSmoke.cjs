@@ -10,6 +10,7 @@ fs.mkdirSync(out,{recursive:true});
  const page=await ctx.newPage(),errors=[],network=[];
  page.on('pageerror',e=>errors.push(e.message));await ctx.route('https://lifequest-demo.invalid/**',route=>{network.push(route.request().url());return route.abort()});
  const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
+ await page.clock.install({time:new Date('2026-12-23T10:00:00+05:00')});
  await page.goto(site+'?fixture=study-cards-qa');await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();
  await b('New card').tap();await b('Exam').tap();await f('Card name').fill('Native QA exam');await b('Save card').tap();await t('Native QA exam').waitFor();
  await b('Open syllabus').tap();await b('Add chapter').tap();await f('Chapter subject').fill('Testing');await f('Chapter title').fill('Regression');await b('Save chapter').tap();await t('Chapter saved.').waitFor();
@@ -24,7 +25,39 @@ fs.mkdirSync(out,{recursive:true});
  await page.getByText('Chose: WrongQA · Correct: CorrectQA',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/study-qa-history-'+w+'.png'});
  await b('Switch fictional study owner').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();assert.equal(await t('Native QA exam').count(),0);
  await b('Switch fictional study owner').tap();await t('Native QA exam').waitFor();
- assert.deepEqual(errors,[]);assert.deepEqual(network,[]);console.log('Study QA '+w+'px: actual local card/chapter, date-only study, graded quiz/reload, owner isolation and zero network PASS');
+ // Finish and explicitly review a real local focus timer. The timer alone
+ // never credits a chapter or a reward. Cancel and reload preserve it.
+ const savedCard=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/offline-android-study-owner-a'))[0]);
+ await b('Focus for 15 min').tap();await b('Pause focus').waitFor();
+ await page.clock.fastForward(5*60_000);await b('Pause focus').tap();await b('Resume focus').waitFor();
+ await page.reload();await b('Resume focus').waitFor();await b('Resume focus').tap();await b('Pause focus').waitFor();
+ await page.clock.fastForward(10*60_000);await b('Log focus session').tap();
+ const review=page.getByTestId('focus-log-review');await review.waitFor();
+ assert.equal((await savedCard()).studyPlan.sessions.filter(s=>s.complete).length,0);
+ await b('Cancel focus review').tap();await b('Log focus session').tap();await review.waitFor();
+ await review.getByRole('radio',{name:'Record study for Testing: Regression',exact:true}).tap();
+ await page.screenshot({path:out+'/focus-log-review-'+w+'.png'});
+ await b('Confirm focus log').tap();await t('Focus session: 15 min.').waitFor();
+ let saved=await savedCard();assert.equal(saved.focusSession,undefined);assert.equal(saved.studyPlan.sessions.length,2);
+ assert.equal(saved.studyPlan.sessions.filter(s=>s.complete).length,1);
+ const actual=saved.studyPlan.sessions.find(s=>s.complete);assert.equal(actual.chapterId,saved.chapters[0].id);assert.equal(actual.minutes,15);
+ assert.equal(actual.completedOn,'2026-12-23');assert.equal(actual.onAgenda,false);assert.equal(actual.reminderTime,null);
+ assert.equal(saved.progress.find(p=>p.focusLog).focusLog.studySessionId,actual.id);
+ await b('Open syllabus').tap();await t('15 studied · 30 planned · 0 min unplanned').waitFor();await b('Hide syllabus').tap();
+ // Explicit link to a planned exact-duration block, not a duplicate new record.
+ await b('Weekly study plan').tap();await f('Study minutes').fill('15');await f('Study topic').fill('Focus match');await b('Add study session').tap();
+ await b('Edit study session Focus match').waitFor();await b('Hide study plan').tap();
+ await b('Focus for 15 min').tap();await b('Pause focus').waitFor();await page.clock.fastForward(15*60_000);
+ await b('Log focus session').tap();await review.getByRole('radio',{name:'Credit planned: Focus match · 15 min · No start time',exact:true}).tap();
+ await b('Confirm focus log').tap();await b('Focus for 15 min').waitFor();
+ saved=await savedCard();assert.equal(saved.studyPlan.sessions.length,3);assert.equal(saved.studyPlan.sessions.filter(s=>s.complete).length,2);
+ assert.equal(saved.studyPlan.sessions.find(s=>s.topic==='Focus match').complete,true);
+ await page.reload();await b('Focus for 15 min').waitFor();
+ assert.equal((await savedCard()).progress.filter(p=>p.focusLog).length,2);
+ await b('Weekly study plan').tap();await t('This week: 30 min studied · 30 min still planned').waitFor();
+ await b('Switch fictional study owner').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();
+ await b('Switch fictional study owner').tap();await b('Focus for 15 min').waitFor();
+ assert.deepEqual(errors,[]);assert.deepEqual(network,[]);console.log('Study QA '+w+'px: actual local card/chapter, date-only study, graded quiz, reviewed completed timer, exact planned/new chapter credit, reload, owner isolation and zero network PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

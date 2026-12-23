@@ -1,4 +1,8 @@
-import type { ProjectCard } from './projects';
+import {validProjectDate,type ProjectCard} from './projects';
+import {profileDayKey} from '../clock/profileDay';
+import {validLifeQuestTimezone} from './onboarding';
+import type {StudySession} from './studyWeek';
+import type {ExamChapter} from './revisionPlan';
 
 export const focusDurations = [15, 25, 45] as const;
 type FocusDuration = (typeof focusDurations)[number];
@@ -8,16 +12,19 @@ export type FocusSession = {
   minutes: FocusDuration;
   remainingMs: number;
   endAtMs: number | null;
+  /** New timers pin the profile zone; legacy timers remain readable. */
+  zone?: string;
 };
 
 export type FocusAction =
-  | { kind: 'start'; id: string; minutes: FocusDuration }
+  | { kind: 'start'; id: string; minutes: FocusDuration; zone?:string }
   | { kind: 'pause' | 'resume' | 'discard' | 'log'; id: string };
 
 export function isFocusSession(value: unknown): value is FocusSession {
   if (!value || typeof value !== 'object') return false;
   const session = value as Partial<FocusSession>;
-  return typeof session.id === 'string' && session.id.length > 0
+  return typeof session.id === 'string' && session.id.length > 0 && session.id.length<=100
+    && (session.zone===undefined||validLifeQuestTimezone(session.zone))
     && session.minutes !== undefined && focusDurations.includes(session.minutes)
     && typeof session.remainingMs === 'number' && Number.isFinite(session.remainingMs)
     && session.remainingMs > 0 && session.remainingMs <= session.minutes * 60_000
@@ -33,14 +40,14 @@ export function updateCardFocus(
   cards: ProjectCard[], cardId: string, action: FocusAction, today: string, nowMs: number,
 ): ProjectCard[] {
   const card = cards.find(item => item.id === cardId);
-  if (!card) return cards;
+  if (!card||!validProjectDate(today)||!Number.isFinite(nowMs)) return cards;
   const session = card.focusSession;
   let update: Partial<ProjectCard>;
 
   if (action.kind === 'start') {
-    if (card.completed || cards.some(item => item.focusSession)) return cards;
+    if (card.completed || cards.some(item => item.focusSession) || !focusDurations.includes(action.minutes) || !action.id || action.id.length>100 || cards.some(c=>c.progress.some(p=>p.id===action.id)) || action.zone!==undefined&&!validLifeQuestTimezone(action.zone)) return cards;
     const remainingMs = action.minutes * 60_000;
-    update = { focusSession: { id: action.id, minutes: action.minutes, remainingMs, endAtMs: nowMs + remainingMs } };
+    update = { focusSession: { id: action.id, minutes: action.minutes, remainingMs, endAtMs: nowMs + remainingMs,...(action.zone?{zone:action.zone}:{}) } };
   } else {
     if (!session || session.id !== action.id) return cards;
     const remainingMs = focusRemainingMs(session, nowMs);
@@ -67,4 +74,73 @@ export function updateCardFocus(
   }
 
   return cards.map(item => item === card ? { ...item, ...update } : item);
+}
+
+
+/** A finished local timer is not proof of work and never awards XP/Coins.
+ * User explicitly reviews whether to credit the same elapsed time against a
+ * matching scheduled study block or a separate already-completed study log. */
+export type FocusCredit =
+  | {kind:'note'}
+  | {kind:'planned';session:StudySession}
+  | {kind:'new';chapter?:Pick<ExamChapter,'id'|'subject'|'title'>};
+export type FocusLogReview={cardId:string;session:FocusSession;reviewDay:string;zone:string;finishDay:string;finishZone:string;credit:FocusCredit};
+export type FocusLogRecord={minutes:FocusDuration;finishedAtMs:number;finishedZone:string;studySessionId?:string;studyTopic?:string};
+const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+
+export function validFocusLogRecord(value:unknown):value is FocusLogRecord {
+ if(!value||typeof value!=='object')return false;
+ const r=value as FocusLogRecord;
+ return focusDurations.includes(r.minutes)&&Number.isFinite(r.finishedAtMs)&&validLifeQuestTimezone(r.finishedZone)&&
+   ((r.studySessionId===undefined&&r.studyTopic===undefined)||
+   (typeof r.studySessionId==='string'&&r.studySessionId.length>0&&r.studySessionId.length<=140&&typeof r.studyTopic==='string'&&r.studyTopic.length<=100));
+}
+export function focusLogReview(card:ProjectCard,reviewDay:string,zone:string,nowMs:number):FocusLogReview|null {
+ const session=card.focusSession;
+ if(!session||!isFocusSession(session)||session.endAtMs===null||!Number.isFinite(nowMs)||focusRemainingMs(session,nowMs)>0||
+   !validProjectDate(reviewDay)||!validLifeQuestTimezone(zone)||profileDayKey(new Date(nowMs),zone)!==reviewDay)return null;
+ const finishZone=session.zone??zone,finishDay=profileDayKey(new Date(session.endAtMs),finishZone);
+ if(!finishDay)return null;
+ return {cardId:card.id,session:{...session},reviewDay,zone,finishDay,finishZone,credit:{kind:'note'}};
+}
+export function focusMayCreditStudy(card:ProjectCard,review:FocusLogReview):boolean {
+ return !card.completed&&card.kind==='exam'&&review.zone===review.finishZone&&review.finishDay<=review.reviewDay;
+}
+export function matchingFocusStudy(card:ProjectCard,review:FocusLogReview):StudySession[] {
+ if(!focusMayCreditStudy(card,review))return [];
+ return (card.studyPlan?.sessions??[]).filter(s=>!s.complete&&s.day===review.finishDay&&s.minutes===review.session.minutes);
+}
+export function applyFocusLogReview(cards:ProjectCard[],review:FocusLogReview,currentDay:string,currentZone:string,nowMs:number):{cards:ProjectCard[]}|{error:string}{
+ const card=cards.find(c=>c.id===review.cardId);
+ const fresh=card&&focusLogReview(card,currentDay,currentZone,nowMs);
+ const changed='The timer or LifeQuest calendar changed. Close this review and reopen the saved timer.';
+ if(!card||!fresh||fresh.reviewDay!==review.reviewDay||fresh.zone!==review.zone||fresh.finishDay!==review.finishDay||
+   fresh.finishZone!==review.finishZone||!same(fresh.session,review.session)||cards.some(c=>c.progress.some(p=>p.id===review.session.id)))return {error:changed};
+ let plan=card.studyPlan,studySessionId:string|undefined,studyTopic:string|undefined;
+ const credit=review.credit;
+ if(credit.kind!=='note'){
+  if(!focusMayCreditStudy(card,review))return {error:'This timer’s original calendar is different. Log focus alone, without changing a study block.'};
+  const current=card.studyPlan??{targetMinutes:0,sessions:[]};
+  if(credit.kind==='planned'){
+   const target=matchingFocusStudy(card,review).find(s=>s.id===credit.session.id);
+   if(!target||!same(target,credit.session))return {error:'That planned study block changed. Reopen the review before crediting it.'};
+   studySessionId=target.id;studyTopic=target.topic;
+   plan={...current,sessions:current.sessions.map(s=>s.id===target.id?{...s,complete:true,completedOn:review.finishDay}:s)};
+  }else if(credit.kind==='new'){
+   const picked=credit.chapter;
+   const chapter=picked&&(card.chapters??[]).find(c=>c.id===picked.id&&c.title===picked.title&&c.subject===picked.subject);
+   if(picked&&!chapter)return {error:'The selected chapter changed. Reopen this review before logging study time.'};
+   // Separate study history explicitly requested, never a new pending task.
+   const id='focus:'+review.session.id;
+   if(current.sessions.some(s=>s.id===id)||current.sessions.length>=2000)return {error:'The study list already contains this focus record or has reached its safe limit.'};
+   studySessionId=id;studyTopic=chapter?`${chapter.subject}: ${chapter.title}`.slice(0,100):'Focus study';
+   const entry:StudySession={id,day:review.finishDay,completedOn:review.finishDay,minutes:review.session.minutes,topic:studyTopic,
+      complete:true,onAgenda:false,reminderTime:null,...(chapter?{chapterId:chapter.id}:{})};
+   plan={...current,sessions:[...current.sessions,entry]};
+  }else return {error:'Choose a valid study credit option.'};
+ }
+ const focusLog:FocusLogRecord={minutes:review.session.minutes,finishedAtMs:review.session.endAtMs!,finishedZone:review.finishZone,
+   ...(studySessionId?{studySessionId,studyTopic:studyTopic??''}:{})};
+ const entry={id:review.session.id,date:review.finishDay,note:`Focus session: ${review.session.minutes} min.`,focusLog};
+ return {cards:cards.map(c=>c===card?{...c,focusSession:undefined,...(plan?{studyPlan:plan}:{}),progress:[entry,...card.progress]}:c)};
 }
