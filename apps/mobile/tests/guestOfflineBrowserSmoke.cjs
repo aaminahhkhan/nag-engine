@@ -1,8 +1,87 @@
-const assert=require('node:assert/strict');const{chromium}=require('playwright');const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
-const user={id:'00000000-0000-4000-8000-000000000081',aud:'authenticated',role:'authenticated',email:'guest-import@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'},session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user},authKey='sb-lifequest-demo-auth-token';
-(async()=>{const browser=await chromium.launch({headless:true}),ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'Asia/Karachi'}),page=await ctx.newPage();const errors=[],imports=[],rewardCalls=[];let failDaily=true;page.on('pageerror',e=>errors.push(e.message));
-try{await page.clock.install({time:new Date('2026-12-23T10:00:00+05:00')});await ctx.route('https://lifequest-demo.invalid/**',async route=>{const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};if(method==='OPTIONS')return route.fulfill({status:200,headers});let data=[];if(u.pathname==='/auth/v1/user')data=user;if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};if(u.pathname.endsWith('/rest/v1/user_state'))data={level:1,xp_total:0,coins:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};if(u.pathname.includes('/rpc/')){const name=u.pathname.split('/').at(-1),args=route.request().postDataJSON()||{};if(name==='x_rewards_action')rewardCalls.push(args);if(name==='import_reviewed_guest_task'){imports.push(args);if(args.p_title==='Daily reading'&&failDaily){failDaily=false;return route.fulfill({status:503,headers,json:{message:'Synthetic import interruption'}})}data={task_id:'00000000-0000-4000-8000-000000000091',occurrence_id:null,imported:true}}}return route.fulfill({status:200,headers,json:data})});
-const button=name=>page.getByRole('button',{name,exact:true});await page.goto(url);await button('Plan offline as guest').tap();await page.getByRole('heading',{name:'Plan here, even offline.'}).waitFor();
-const title=page.getByRole('textbox',{name:'Offline task title'});await title.fill('Prepare exam');await button('Add offline task').tap();await page.getByText('Prepare exam',{exact:true}).waitFor();await page.getByRole('checkbox',{name:'Complete Prepare exam'}).tap();await title.fill('Email notes');await button('Add offline task').tap();await page.getByText('Email notes',{exact:true}).waitFor();await title.fill('Daily reading');await page.getByRole('radio',{name:'Daily routine'}).tap();await button('Add offline task').tap();await page.getByText('Daily reading',{exact:true}).waitFor();await page.reload();await page.getByText('✓ Prepare exam',{exact:true}).waitFor();await page.getByText('Email notes',{exact:true}).waitFor();await page.getByText('Daily reading',{exact:true}).waitFor();
-await button('Sign in or create account to import').tap();await page.evaluate(({key,session})=>localStorage.setItem(key,JSON.stringify(session)),{key:authKey,session});await page.reload();await page.getByRole('heading',{name:'Import your offline plan?'}).waitFor();await button('Import all local tasks').tap();await page.getByRole('alert').filter({hasText:'2 imported. The remaining local tasks were kept for retry.'}).waitFor();assert.equal(await page.getByText('• Prepare exam',{exact:true}).count(),0);assert.equal(await page.getByText('• Email notes',{exact:true}).count(),0);assert.equal(await page.getByText('• Daily reading',{exact:true}).count(),1);assert.equal(imports.length,3);const retryId=imports[2].p_import_id;
-await button('Import all local tasks').tap();await page.getByRole('alert').filter({hasText:'1 local task was imported'}).waitFor();assert.equal(imports.length,4);assert.equal(imports[3].p_import_id,retryId);assert.equal(await page.getByText('• Daily reading',{exact:true}).count(),0);assert.deepEqual(rewardCalls,[]);assert.deepEqual(errors,[]);console.log('Guest browser PASS: actual offline entry/add/complete/reload, explicit partial import, retained local retry, stable receipt ID and no reward RPC.')}finally{await ctx.close();await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',shots=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-guest-shots';
+fs.mkdirSync(shots,{recursive:true});
+const owner='00000000-0000-4000-8000-000000000081',other='00000000-0000-4000-8000-000000000082',authKey='sb-lifequest-demo-auth-token',zone='Asia/Karachi';
+const user=id=>({id,aud:'authenticated',role:'authenticated',email:'guest-import@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'});
+const session=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
+ const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:zone,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
+ const errors=[],imports=[],checks=[],rewardCalls=[],receipts=new Map();let currentOwner=owner,failDaily=true;
+ page.on('pageerror',e=>errors.push(e.message));
+ try{
+  await page.clock.install({time:new Date('2026-12-23T10:00:00+05:00')});
+  await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+   const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+   if(method==='OPTIONS')return route.fulfill({status:200,headers});
+   let data=[];
+   if(u.pathname==='/auth/v1/user')data=user(currentOwner);
+   if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
+   if(u.pathname.endsWith('/rest/v1/user_state'))data={level:1,xp_total:0,coins:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+   if(u.pathname.includes('/rpc/')){
+    const name=u.pathname.split('/').at(-1),args=route.request().postDataJSON()||{};
+    if(/(x_rewards_action|complete_occurrence|award)/.test(name))rewardCalls.push(args);
+    if(name==='import_guest_plan_v2'){
+     imports.push(args);assert.equal(args.p_expected_owner,currentOwner);
+     const id=currentOwner+':'+args.p_import_id;
+     const payload={title:args.p_title,kind:args.p_kind,effort:args.p_effort,important:args.p_important,schedule_time:args.p_schedule_time??null,duration_min:args.p_duration_min??null,recurrence:args.p_recurrence??null,occurrence_date:args.p_occurrence_date??null};
+     const old=receipts.get(id);
+     if(old){
+      assert.deepEqual(old.request,payload);data={...old,imported:false};
+     }else{
+      data={owner_id:currentOwner,import_id:args.p_import_id,task_id:'00000000-0000-4000-8000-0000000000'+String(90+receipts.size),occurrence_id:null,request:payload,imported:true};
+      if(args.p_title==='Daily reading'&&failDaily){
+       failDaily=false;
+       if(w!==430)receipts.set(id,data); // lost response after durable commit
+       return route.fulfill({status:503,headers,json:{message:'Synthetic import interruption'}});
+      }
+      receipts.set(id,data);
+     }
+    }
+    if(name==='check_guest_plan_import_v2'){
+     checks.push(args);assert.equal(args.p_expected_owner,currentOwner);
+     const saved=receipts.get(currentOwner+':'+args.p_import_id);
+     if(saved){assert.deepEqual(saved.request,args.p_request);data={...saved,imported:false,status:'confirmed'};}
+     else data={owner_id:currentOwner,import_id:args.p_import_id,status:'not_found'};
+    }
+   }
+   return route.fulfill({status:200,headers,json:data});
+  });
+  const b=name=>page.getByRole('button',{name,exact:true}),r=name=>page.getByRole('radio',{name,exact:true}),c=name=>page.getByRole('checkbox',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
+  const stored=()=>page.evaluate(()=>{const id=localStorage.getItem('@lifequest/guest-installation/v1');return JSON.parse(localStorage.getItem('@lifequest/guest-plan/v1/'+id));});
+  await page.goto(url);await b('Plan offline as guest').tap();await page.getByRole('heading',{name:'Plan here, even offline.'}).waitFor();
+  await f('Offline task title').fill('Prepare exam');await b('Add offline task').tap();await t('Prepare exam').waitFor();await c('Complete Prepare exam').tap();await t('✓ Prepare exam').waitFor();
+  await f('Offline task title').fill('Email notes');await f('Offline task date').fill('2026-12-24');await f('Offline task time').fill('17:30');await f('Offline task duration').fill('25');await c('Priority').tap();await b('Add offline task').tap();await t('Email notes').waitFor();
+  assert.equal(await c('Complete Email notes').isEnabled(),false,'Future one-off cannot be completed before its day');
+  await b('Edit Email notes').tap();await f('Offline task duration').fill('30');await b('Save local changes').tap();await t('Email notes').waitFor();await page.waitForFunction(()=>{const id=localStorage.getItem('@lifequest/guest-installation/v1');return JSON.parse(localStorage.getItem('@lifequest/guest-plan/v1/'+id)).tasks.find(t=>t.title==='Email notes').durationMinutes===30;});
+  await f('Offline task title').fill('Daily reading');await r('Daily routine').tap();await r('Custom days').tap();await c('Repeat Wednesday').tap();await c('Repeat Thursday').tap();await b('Add offline task').tap();await t('Daily reading').waitFor();await c('Complete Daily reading').tap();await t('✓ Daily reading').waitFor();
+  await page.screenshot({path:shots+'/guest-day1-'+w+'.png'});
+  await page.clock.fastForward(24*60*60*1000);await t('Daily reading').waitFor();assert.equal(await c('Complete Daily reading').getAttribute('aria-checked'),'false');await c('Complete Daily reading').tap();await t('✓ Daily reading').waitFor();
+  await b('History: Daily reading').tap();await t('✓ 23 Dec 2026').waitFor();await t('✓ 24 Dec 2026').waitFor();
+  await page.reload();await t('✓ Prepare exam').waitFor();await t('✓ Daily reading').waitFor();await t('Email notes').waitFor();assert.equal(await c('Complete Email notes').isEnabled(),true);
+  let s=await stored();assert.equal(s.tasks.find(x=>x.title==='Prepare exam').completedOn,'2026-12-23');assert.deepEqual(s.tasks.find(x=>x.title==='Daily reading').completedDays,['2026-12-23','2026-12-24']);assert.deepEqual(s.tasks.find(x=>x.title==='Daily reading').routineDays,[3,4]);assert.equal(imports.length,0);
+  await b('Sign in or create account to import').tap();await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(owner)});await page.reload();await page.getByRole('heading',{name:'Import your offline plan?'}).waitFor();await page.getByText(/Original date 23 Dec 2026 has passed/).waitFor();await page.screenshot({path:shots+'/guest-import-'+w+'.png'});
+  await b('Import all local tasks').tap();await t('2 imported. The remaining local tasks were kept for retry.').waitFor();
+  assert.equal(await c('Import Prepare exam').count(),0);assert.equal(await c('Import Email notes').count(),0);await c('Import Daily reading').waitFor();
+  assert.equal(imports.length,3);assert.equal(imports[0].p_occurrence_date,'2026-12-24');assert.equal(imports[1].p_duration_min,30);assert.equal(imports[1].p_important,true);assert.deepEqual(imports[2].p_recurrence,{days:[3,4]});assert.equal(imports[2].p_occurrence_date,'2026-12-24');
+  s=await stored();assert.equal(s.importArchive.length,2);assert.equal(s.tasks.length,1);assert.equal(s.pendingImports.length,1);const retryId=imports[2].p_import_id;
+  if(w===390){
+   // A different signed-in account cannot finish the first account's
+   // uncertain request, even though it can see the shared guest plan.
+   currentOwner=other;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(other)});await page.reload();
+   await page.getByText(/A different account owns this pending review/).waitFor();assert.equal(await c('Import Daily reading').isEnabled(),false);assert.equal(imports.length,3);
+   currentOwner=owner;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(owner)});await page.reload();
+   await b('Verify pending: Daily reading').tap();await t('The previous import receipt was confirmed. Your original task is archived locally.').waitFor();assert.equal(imports.length,3);assert.equal(checks.length,1);
+  }else if(w===430){
+   await b('Verify pending: Daily reading').tap();await t('No server receipt was found. This task can be reviewed again; nothing was imported.').waitFor();assert.equal((await stored()).pendingImports.length,0);
+   await b('Import all local tasks').tap();await t('1 local task was imported without changing your reward ledger.').waitFor();assert.equal(imports.length,4);assert.equal(imports[3].p_import_id,retryId);
+  }else{
+   await b('Import all local tasks').tap();await t('1 local task was imported without changing your reward ledger.').waitFor();assert.equal(imports.length,4);assert.equal(imports[3].p_import_id,retryId);
+  }
+  s=await stored();assert.equal(s.tasks.length,0);assert.equal(s.pendingImports.length,0);assert.equal(s.importArchive.length,3);assert.deepEqual(s.importArchive.find(a=>a.task.title==='Daily reading').task.completedDays,['2026-12-23','2026-12-24']);assert.equal(receipts.size,3);assert.deepEqual(rewardCalls,[]);assert.deepEqual(errors,[]);
+  console.log('Guest '+w+'px PASS: dated recurring local history, future date/priority/duration editing, reviewed pending import, exact receipt and lossless local archive, owner isolation and zero reward mutations.');
+ }finally{await ctx.close();}
+ }}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

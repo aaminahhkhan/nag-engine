@@ -280,3 +280,39 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select result,trust_delta from promise_results where id=%s",(result,)).fetchone()==("kept",1)
     assert control.execute("select sum(delta) from trust_ledger where user_id=%s and reason in ('vow_checkin','vow_correction')",(VOW_OWNER,)).fetchone()[0]==0
 print("PASS: real concurrent vow correction replay yields one compensating receipt; original and daily gain cap preserved.")
+
+# Imported local work gets one exact reviewed receipt, even with two
+# competing connections and a later canonical task deletion.
+GUEST_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'guest-race@example.invalid')",(GUEST_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(GUEST_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    import_id=uuid4()
+    def receive_guest(conn,title='Fictional guest work'):
+        return actor(conn,GUEST_OWNER,"select import_guest_plan_v2(%s,'UTC',%s,%s,%s,'one_off',2::smallint,true,'18:00',25,null,%s)",(GUEST_OWNER,today,import_id,title,today))[0]
+    def wait_guest(conn,future):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            if control.execute("select cardinality(pg_blocking_pids(%s))",(conn.info.backend_pid,)).fetchone()[0]:return
+            assert not future.done(),"Guest import bypassed its reviewed calendar lock"
+            time.sleep(.025)
+        raise AssertionError("Guest import did not reach exact owner lock")
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,
+          psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(GUEST_OWNER),))
+            f1=pool.submit(receive_guest,a);wait_guest(a,f1)
+            f2=pool.submit(receive_guest,b);wait_guest(b,f2)
+            assert task(control,OTHER,today)
+            gate.commit()
+            one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert one["task_id"]==two["task_id"] and sorted([one["imported"],two["imported"]])==[False,True],(one,two)
+        finally:gate.rollback()
+    assert control.execute("select count(*) from tasks where user_id=%s",(GUEST_OWNER,)).fetchone()[0]==1
+    assert control.execute("select count(*) from xp_ledger where user_id=%s",(GUEST_OWNER,)).fetchone()[0]==0
+    control.execute("delete from tasks where id=%s",(one["task_id"],))
+    assert receive_guest(control)["task_id"]==one["task_id"]
+    assert control.execute("select count(*) from tasks where user_id=%s",(GUEST_OWNER,)).fetchone()[0]==0
+    assert control.execute("select count(*) from lifequest_private.guest_import_review_receipts where user_id=%s",(GUEST_OWNER,)).fetchone()[0]==1
+print("PASS: real competing exact guest imports produce one canonical task and durable receipt after deletion; no XP awarded.")

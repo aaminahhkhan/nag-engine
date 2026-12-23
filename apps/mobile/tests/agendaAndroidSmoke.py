@@ -413,7 +413,9 @@ def scroll_find(label, exact=True):
             tree = ui_tree()
             node = matching_node(tree, label, exact=exact, checkable=False)
             if node is not None:
-                return node
+                bounds = visible_bounds(node)
+                if not actionable or bounds[3] - bounds[1] >= 28:
+                    return node
             if not swipe_agenda_list(tree, down=down):
                 break
     raise AssertionError(f"Selected app QA did not find {label}")
@@ -617,7 +619,7 @@ def room_smoke():
     print("PASS: native isolated X Room loaded and restored earned photo, and physical hide-and-seek on both room sides")
 
 
-def study_find(label, exact=True):
+def study_find(label, exact=True, actionable=False):
     # Project cards contain several real collapsible sections. Scroll the
     # actual form, not absolute test coordinates or synthetic task results.
     for down in [True, False]:
@@ -632,7 +634,7 @@ def study_find(label, exact=True):
 
 
 def study_tap(label, exact=True):
-    touch(study_find(label, exact=exact))
+    touch(study_find(label, exact=exact, actionable=True))
 
 
 def study_input(label, value):
@@ -750,7 +752,13 @@ def study_card_smoke():
     study_input("Study topic", "Quiet QA")
     study_tap("Choose a study start time")
     study_input("Study start time", "20:00")
+    assert study_find("Study start time").get("text") == "20:00", "Actual study start input did not contain the requested time"
+    assert study_find("Study day").get("text") == tomorrow, "Actual study day input did not contain tomorrow"
+    assert study_find("Study topic").get("text") == "Quiet QA", "Actual study topic input did not contain the requested topic"
+    capture("native-quiet-study-before-save")
     study_tap("Add study session")
+    study_find("Add another session")
+    study_find("Edit study session Quiet QA")
     study_find("Study time: 20:00 · No alert")
     find("Native study alarms: 0 verified")
     capture("native-quiet-study-clock")

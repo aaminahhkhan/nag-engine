@@ -524,7 +524,7 @@ function SignedInShell({
         }}
       />}
 
-      <GuestImportModal visible={!appLocked&&guestImportOpen} tasks={guest.tasks} busy={data.busy} onClose={()=>setGuestImportOpen(false)} onImport={data.importGuestTask} onImported={guest.removeTask}/>
+      <GuestImportModal visible={!appLocked&&guestImportOpen&&!!data.profile&&!data.calendarChanging} guest={guest} accountId={session.user.id} today={data.todayDate} zone={data.timezone} busy={data.busy} onClose={()=>setGuestImportOpen(false)} onImport={data.importGuestTask} onCheck={data.checkGuestImport}/>
 
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}

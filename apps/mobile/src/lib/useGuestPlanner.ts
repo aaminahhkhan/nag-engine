@@ -1,11 +1,65 @@
-import AsyncStorage from'@react-native-async-storage/async-storage';import*as Crypto from'expo-crypto';import{useCallback,useEffect,useRef,useState}from'react';import{createGuestPlanTask,decodeGuestPlan,removeGuestTask,toggleGuestTask,upsertGuestTask,type GuestPlanStore,type GuestTaskInput}from'@foundation/core';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Crypto from 'expo-crypto';
+import {AppState,Platform} from 'react-native';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {beginGuestImport,confirmGuestImport,createGuestPlanTask,decodeGuestPlan,editGuestTask,guestTaskSame,removeGuestTask,reopenGuestImport,toggleGuestTaskOnDay,upsertGuestTask,type GuestPlanStore,type GuestTaskInput,type GuestPlanTask,type GuestImportReview} from '@foundation/core';
 const ID_KEY='@lifequest/guest-installation/v1',MODE_KEY='@lifequest/guest-mode/v1',planKey=(id:string)=>'@lifequest/guest-plan/v1/'+id;
-function localDay(now=new Date()){return now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0')}
-export function useGuestPlanner(){const storeRef=useRef<GuestPlanStore|null>(null);const[ready,setReady]=useState(false),[guestMode,setGuestMode]=useState(false),[store,setStore]=useState<GuestPlanStore|null>(null),[error,setError]=useState<string|null>(null),[damaged,setDamaged]=useState(false);
- useEffect(()=>{let active=true;(async()=>{try{let id=await AsyncStorage.getItem(ID_KEY);if(!id){id=Crypto.randomUUID();await AsyncStorage.setItem(ID_KEY,id)}const next=decodeGuestPlan(await AsyncStorage.getItem(planKey(id)),id);if(active){storeRef.current=next;setStore(next);setGuestMode((await AsyncStorage.getItem(MODE_KEY))==='1')}}catch(e){if(active){setDamaged(true);setError(e instanceof Error?e.message:'The offline plan could not be read.')}}finally{if(active)setReady(true)}})();return()=>{active=false}},[]);
- const commit=useCallback(async(next:GuestPlanStore)=>{if(damaged)throw new Error('The damaged offline plan was left untouched.');await AsyncStorage.setItem(planKey(next.ownerId),JSON.stringify(next));storeRef.current=next;setStore(next);setError(null)},[damaged]);
- const addTask=useCallback(async(input:Omit<GuestTaskInput,'occurrenceDate'>)=>{const current=storeRef.current;if(!current)return false;try{const task=createGuestPlanTask({...input,occurrenceDate:localDay()},Crypto.randomUUID(),new Date().toISOString());await commit(upsertGuestTask(current,task));return true}catch(e){setError(e instanceof Error?e.message:'Could not save the offline task.');return false}},[commit]);
- const toggleTask=useCallback(async(id:string)=>{const current=storeRef.current;if(current)await commit(toggleGuestTask(current,id))},[commit]),removeTask=useCallback(async(id:string)=>{const current=storeRef.current;if(current)await commit(removeGuestTask(current,id))},[commit]);
- const enterGuest=useCallback(async()=>{await AsyncStorage.setItem(MODE_KEY,'1');setGuestMode(true)},[]),leaveGuest=useCallback(async()=>{await AsyncStorage.removeItem(MODE_KEY);setGuestMode(false)},[]);
- return{ready,guestMode,tasks:store?.tasks??[],error,damaged,addTask,toggleTask,removeTask,enterGuest,leaveGuest}}
+const localDay=(now=new Date())=>now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
+async function locked<T>(key:string,work:()=>Promise<T>):Promise<T>{
+ return Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?navigator.locks.request('lifequest:'+key,work):work();
+}
+export function useGuestPlanner(){
+ const storeRef=useRef<GuestPlanStore|null>(null),rawRef=useRef<string|null>(null),idRef=useRef<string|null>(null),generation=useRef(0),writeLock=useRef(false),alive=useRef(true);
+ const [ready,setReady]=useState(false),[guestMode,setGuestMode]=useState(false),[store,setStore]=useState<GuestPlanStore|null>(null),[error,setError]=useState<string|null>(null),[damaged,setDamaged]=useState(false),[saving,setSaving]=useState(false),[today,setToday]=useState(localDay);
+ const load=useCallback(async()=>{
+  const token=++generation.current;setReady(false);
+  try{
+   const id=await locked(ID_KEY,async()=>{let i=await AsyncStorage.getItem(ID_KEY);if(!i){i=Crypto.randomUUID();await AsyncStorage.setItem(ID_KEY,i);}return i;});
+   const raw=await AsyncStorage.getItem(planKey(id)),next=decodeGuestPlan(raw,id),mode=await AsyncStorage.getItem(MODE_KEY);
+   if(!alive.current||token!==generation.current)return;
+   idRef.current=id;rawRef.current=raw;storeRef.current=next;setStore(next);setDamaged(false);setGuestMode(mode==='1');setError(null);
+  }catch(e){if(alive.current&&token===generation.current){storeRef.current=null;setDamaged(true);setError(e instanceof Error?e.message:'The offline plan could not be read.');}}
+  finally{if(alive.current&&token===generation.current)setReady(true);}
+ },[]);
+ useEffect(()=>{alive.current=true;void load();return()=>{alive.current=false;generation.current++;};},[load]);
+ useEffect(()=>{
+  if(Platform.OS!=='web'||typeof window==='undefined')return;
+  const changed=(e:StorageEvent)=>{if(e.key===null||e.key===ID_KEY||e.key===MODE_KEY||(idRef.current&&e.key===planKey(idRef.current)))void load();};
+  window.addEventListener('storage',changed);return()=>window.removeEventListener('storage',changed);
+ },[load]);
+ useEffect(()=>{const refresh=()=>setToday(localDay());const timer=setInterval(refresh,15000);const sub=AppState.addEventListener('change',state=>{if(state==='active')refresh();});return()=>{clearInterval(timer);sub.remove();};},[]);
+ const commit=useCallback(async(change:(s:GuestPlanStore)=>GuestPlanStore):Promise<boolean>=>{
+  const current=storeRef.current,id=idRef.current,token=generation.current,expected=rawRef.current;
+  if(!current||!id||!ready||damaged||writeLock.current)return false;
+  writeLock.current=true;setSaving(true);setError(null);
+  try{
+   const next=change(current);
+   if(next===current)return true;
+   const bytes=JSON.stringify(next);
+   const result=await locked(planKey(id),async()=>{
+    if(!alive.current||token!==generation.current||idRef.current!==id)return false;
+    if(await AsyncStorage.getItem(planKey(id))!==expected)return false;
+    if(!alive.current||token!==generation.current)return false;
+    await AsyncStorage.setItem(planKey(id),bytes);return true;
+   });
+   if(!alive.current||token!==generation.current)return false;
+   if(!result){setError('The offline plan changed in another window. Reload it and review again; nothing was overwritten.');return false;}
+   rawRef.current=bytes;storeRef.current=next;setStore(next);return true;
+  }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Could not save the offline plan.');return false;}
+  finally{writeLock.current=false;if(alive.current)setSaving(false);}
+ },[ready,damaged]);
+ const addTask=useCallback((input:Omit<GuestTaskInput,'occurrenceDate'>&{occurrenceDate?:string})=>commit(s=>upsertGuestTask(s,createGuestPlanTask({...input,occurrenceDate:input.occurrenceDate??localDay()},Crypto.randomUUID(),new Date().toISOString()))),[commit]);
+ const editTask=useCallback((reviewed:GuestPlanTask,input:GuestTaskInput)=>commit(s=>editGuestTask(s,reviewed,input)),[commit]);
+ const toggleTask=useCallback((id:string,reviewDay=today)=>commit(s=>{
+  if(reviewDay!==localDay())throw Error('The day changed. Review today’s plan first.');
+  return toggleGuestTaskOnDay(s,id,reviewDay);
+ }),[commit,today]);
+ const removeTask=useCallback((task:GuestPlanTask|string)=>commit(s=>{if(typeof task==='string')return removeGuestTask(s,task);if(!s.tasks.some(t=>guestTaskSame(t,task)))throw Error('This saved task changed. Review it again before deleting.');return removeGuestTask(s,task.id);}),[commit]);
+ const beginImport=useCallback((review:GuestImportReview)=>commit(s=>beginGuestImport(s,review)),[commit]);
+ const finishImport=useCallback((review:GuestImportReview)=>commit(s=>confirmGuestImport(s,review,new Date().toISOString())),[commit]);
+ const resetImport=useCallback((review:GuestImportReview)=>commit(s=>reopenGuestImport(s,review)),[commit]);
+ const enterGuest=useCallback(async()=>{try{await AsyncStorage.setItem(MODE_KEY,'1');setGuestMode(true);}catch{setError('Could not open the local planner.');}},[]);
+ const leaveGuest=useCallback(async()=>{try{await AsyncStorage.removeItem(MODE_KEY);setGuestMode(false);}catch{setError('Could not leave the local planner.');}},[]);
+ return {ready,guestMode,today,tasks:store?.tasks??[],pendingImports:store?.pendingImports??[],importArchive:store?.importArchive??[],error,damaged,saving,addTask,editTask,toggleTask,removeTask,beginImport,finishImport,resetImport,enterGuest,leaveGuest,reload:load};
+}
 export type GuestPlannerState=ReturnType<typeof useGuestPlanner>;

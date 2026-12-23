@@ -62,7 +62,8 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    // after explicit reload, an old editor cannot overwrite the fresh change.
    if(w===390){
     await btn('Edit Tea and rest').tap();await field('Window start').fill('19:00');
-    const peer=await ctx.newPage();await peer.goto(site+'favicon.ico');
+    await ctx.route(site+'protected-peer-qa.html',r=>r.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Protected time peer</title>'}));
+    const peer=await ctx.newPage();await peer.goto(site+'protected-peer-qa.html');
     await peer.evaluate(k=>{const v=JSON.parse(localStorage.getItem(k));v.entries[0].minutes=60;localStorage.setItem(k,JSON.stringify(v));},key(A));
     await page.getByText('Protected time changed in another window. Reload before making changes.',{exact:true}).waitFor();
     await btn('Retry').tap();await field('Window start').waitFor();await btn('Save window').tap();

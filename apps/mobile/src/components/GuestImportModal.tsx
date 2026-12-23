@@ -1,4 +1,75 @@
-import{useEffect,useState}from'react';import{Modal,Pressable,ScrollView,StyleSheet,Text,View}from'react-native';import type{GuestPlanTask}from'@foundation/core';import{blueHourButtons as buttons}from'../theme/blueHourButtons';import{blueHourHome as blue}from'../theme/blueHourHome';
-export default function GuestImportModal({visible,tasks,busy,onClose,onImport,onImported}:{visible:boolean;tasks:GuestPlanTask[];busy:boolean;onClose:()=>void;onImport:(task:GuestPlanTask)=>Promise<boolean>;onImported:(id:string)=>Promise<void>}){const[working,setWorking]=useState(false),[message,setMessage]=useState<string|null>(null);useEffect(()=>{if(visible)setMessage(null)},[visible]);const run=async()=>{setWorking(true);setMessage(null);let imported=0;for(const task of tasks){const ok=await onImport(task);if(!ok){setMessage(imported?imported+' imported. The remaining local tasks were kept for retry.':'Import failed. Every local task was kept for retry.');setWorking(false);return}await onImported(task.id);imported++}setWorking(false);setMessage(imported+' local task'+(imported===1?' was':'s were')+' imported without changing your reward ledger.')};
-return <Modal visible={visible} transparent animationType="fade" onRequestClose={working?undefined:onClose}><View style={s.backdrop}><View style={s.sheet}><Text accessibilityRole="header" style={s.title}>Import your offline plan?</Text><Text style={s.copy}>This is explicit and retry-safe. The server stays the canonical account plan. A local task is removed only after its matching server receipt is confirmed.</Text><ScrollView style={s.list}>{tasks.map(t=><Text key={t.id} style={s.item}>• {t.title}{t.completed?' · completed locally':''}</Text>)}</ScrollView>{!!message&&<Text accessibilityRole="alert" style={s.message}>{message}</Text>}<Pressable accessibilityRole="button" disabled={working||busy||tasks.length===0} onPress={()=>void run()} style={[s.primary,(working||busy||tasks.length===0)&&s.disabled]}><Text style={buttons.label}>{working?'Importing…':'Import all local tasks'}</Text></Pressable><Pressable accessibilityRole="button" disabled={working} onPress={onClose} style={s.secondary}><Text style={buttons.label}>{tasks.length===0?'Done':'Not now — keep local copy'}</Text></Pressable></View></View></Modal>}
-const s=StyleSheet.create({backdrop:{flex:1,backgroundColor:'rgba(6,9,25,.78)',padding:18,justifyContent:'center'},sheet:{backgroundColor:blue.paper,borderColor:blue.gold,borderWidth:1,borderRadius:18,padding:16,maxHeight:'78%'},title:{fontSize:22,fontWeight:'800',color:blue.ink},copy:{color:blue.secondary,lineHeight:20,marginTop:6},list:{maxHeight:220,marginVertical:12},item:{color:blue.ink,paddingVertical:5,fontWeight:'600'},message:{color:blue.ink,backgroundColor:'#efe3bd',padding:10,borderRadius:8,marginBottom:8},primary:{...buttons.primary,minHeight:48,alignItems:'center',justifyContent:'center'},secondary:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',marginTop:8},disabled:{opacity:.45}});
+import {useEffect,useRef,useState} from 'react';
+import {Modal,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {formatProjectDate,guestTaskSame,makeGuestImportReview,routineDaysLabel,type GuestImportReview} from '@foundation/core';
+import type {GuestPlannerState} from '../lib/useGuestPlanner';
+import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+
+export default function GuestImportModal({visible,guest,accountId,today,zone,busy,onClose,onImport,onCheck}:{visible:boolean;guest:GuestPlannerState;accountId:string;today:string;zone:string;busy:boolean;onClose:()=>void;onImport:(review:GuestImportReview)=>Promise<boolean>;onCheck:(review:GuestImportReview)=>Promise<'confirmed'|'not_found'|'blocked'>}){
+ const [working,setWorking]=useState(false),[message,setMessage]=useState<string|null>(null),[reviews,setReviews]=useState<GuestImportReview[]>([]),[selected,setSelected]=useState<string[]>([]);
+ const alive=useRef(true),lock=useRef(false),currentAccount=useRef(accountId);currentAccount.current=accountId;
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+ const buildReviews=()=>guest.tasks.map(t=>guest.pendingImports.find(r=>r.task.id===t.id)??makeGuestImportReview(t,accountId,today,zone));
+ const prepare=()=>{const r=buildReviews();setReviews(r);setSelected(r.filter(v=>v.accountId===accountId).map(v=>v.task.id));setMessage(null);};
+ useEffect(()=>{if(visible&&guest.ready&&!lock.current)prepare();},[visible,guest.ready,accountId,today,zone]);
+ const shown=reviews.filter(r=>guest.tasks.some(t=>t.id===r.task.id));
+ const eligible=shown.filter(r=>r.accountId===accountId);
+ const picks=eligible.filter(r=>selected.includes(r.task.id));
+ const run=async()=>{
+  if(lock.current||!picks.length)return;lock.current=true;setWorking(true);setMessage(null);
+  let imported=0;
+  try{
+   for(const review of picks){
+    if(!alive.current||currentAccount.current!==review.accountId)return;
+    if(!await guest.beginImport(review)||!await onImport(review)||!alive.current||currentAccount.current!==review.accountId||!await guest.finishImport(review)){
+     if(alive.current)setMessage(imported?imported+' imported. The remaining local tasks were kept for retry.':'Import not confirmed. Every unconfirmed local task was kept for retry.');return;
+    }
+    imported++;
+   }
+   if(alive.current)setMessage(imported+' local task'+(imported===1?' was':'s were')+' imported without changing your reward ledger.');
+  }finally{lock.current=false;if(alive.current)setWorking(false);}
+ };
+ const recover=async(review:GuestImportReview)=>{
+  if(lock.current||review.accountId!==accountId)return;
+  lock.current=true;setWorking(true);setMessage(null);
+  try{
+   const status=await onCheck(review);
+   if(!alive.current||currentAccount.current!==review.accountId)return;
+   if(status==='confirmed'){
+    if(await guest.finishImport(review))setMessage('The previous import receipt was confirmed. Your original task is archived locally.');
+    else setMessage('The server confirmed the import but the local copy changed. Reload and recover it again.');
+   }else if(status==='not_found'){
+    if(await guest.resetImport(review)){
+     const reopened=makeGuestImportReview(review.task,accountId,today,zone);
+     setReviews(old=>old.map(r=>r.task.id===review.task.id?reopened:r));
+     setMessage('No server receipt was found. This task can be reviewed again; nothing was imported.');
+    }else setMessage('The local review changed. Reload before editing.');
+   }else setMessage('The previous import could not be verified. Your exact local copy is unchanged. Review the account Agenda before trying again.');
+  }finally{lock.current=false;if(alive.current)setWorking(false);}
+ };
+ const action=(label:string,onPress:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={[primary?s.primary:s.secondary,disabled&&s.disabled]}><Text style={buttons.label}>{label}</Text></Pressable>;
+ return <Modal visible={visible} transparent animationType="fade" onRequestClose={working?undefined:onClose}><View style={s.backdrop}><View style={s.sheet}>
+  <Text accessibilityRole="header" style={s.title}>Import your offline plan?</Text>
+  <Text style={s.copy}>Review the exact account plan for {formatProjectDate(today)} · {zone}. Imported tasks start pending (no XP, Coins or Trust); local completion history stays archived on this device.</Text>
+  <ScrollView style={s.list} contentContainerStyle={{gap:8}} keyboardShouldPersistTaps="handled">{shown.map(r=>{
+   const t=r.task,pending=guest.pendingImports.some(p=>p.task.id===t.id),allowed=r.accountId===accountId,checked=selected.includes(t.id)&&allowed,stale=!guest.tasks.some(current=>guestTaskSame(current,t));
+   return <View key={t.id} style={s.row}>
+    <Pressable accessibilityRole="checkbox" accessibilityLabel={'Import '+t.title} accessibilityState={{checked,disabled:working||busy||!allowed||stale}} aria-checked={checked} disabled={working||busy||!allowed||stale}
+     onPress={()=>setSelected(old=>checked?old.filter(id=>id!==t.id):[...old,t.id])} style={s.selection}><Text style={s.item}>{checked?'✓':'□'} · {t.title}</Text></Pressable>
+    <Text style={s.copy}>{t.kind==='routine'?routineDaysLabel(t.routineDays)+' · starts '+formatProjectDate(r.targetDate!):formatProjectDate(r.targetDate!)}{t.scheduleTime?' · '+t.scheduleTime:''}{t.durationMinutes?' · '+t.durationMinutes+' min':''}{t.important?' · Priority':''}</Text>
+    {!!r.targetDate&&r.targetDate!==t.occurrenceDate&&<Text style={s.notice}>Original date {formatProjectDate(t.occurrenceDate)} has passed. This review starts the account {t.kind==='routine'?'routine':'task'} on {formatProjectDate(r.targetDate)}; the original date stays in local history.</Text>}
+    {(t.completed||!!t.completedDays?.length)&&<Text style={s.notice}>Completed locally{t.completedDays?.length?' · '+t.completedDays.length+' dated routine check-ins':''}. Original history retained in the local archive; no reward is imported.</Text>}
+    {!allowed&&<Text style={s.notice}>A different account owns this pending review. Sign in to that account to recover it; the local copy is kept.</Text>}
+    {stale&&<Text style={s.notice}>This local task changed. Reload before importing it.</Text>}
+    {pending&&allowed&&!stale&&action('Verify pending: '+t.title,()=>void recover(r),working||busy||!guest.ready)}
+   </View>;
+  })}
+  {!shown.length&&<Text style={s.copy}>No remaining tasks in this review.</Text>}</ScrollView>
+  {!!guest.error&&<Text accessibilityRole="alert" style={s.message}>{guest.error}</Text>}
+  {!!message&&<Text accessibilityRole="alert" style={s.message}>{message}</Text>}
+  {!working&&action('Refresh local review',()=>{void guest.reload().then(()=>{});},busy)}
+  {action(working?'Importing…':picks.length===shown.length?'Import all local tasks':'Import selected local tasks',()=>void run(),working||busy||!picks.length||!guest.ready,true)}
+  {action(shown.length===0?'Done':'Not now — keep local copy',onClose,working)}
+ </View></View></Modal>;
+}
+const s=StyleSheet.create({backdrop:{flex:1,backgroundColor:'rgba(6,9,25,.78)',padding:18,justifyContent:'center'},sheet:{backgroundColor:blue.paper,borderColor:blue.gold,borderWidth:1,borderRadius:18,padding:16,maxHeight:'85%'},title:{fontSize:22,fontWeight:'800',color:blue.ink},copy:{color:blue.secondary,lineHeight:20,marginTop:5},list:{maxHeight:290,marginVertical:12},row:{backgroundColor:'#fffdf7',borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10},selection:{minHeight:44,justifyContent:'center'},item:{color:blue.ink,fontWeight:'700'},notice:{color:blue.ink,fontSize:13,lineHeight:19,marginTop:4},message:{color:blue.ink,backgroundColor:'#efe3bd',padding:10,borderRadius:8,marginBottom:8},primary:{...buttons.primary,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:6},secondary:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',marginTop:8},disabled:{opacity:.45}});

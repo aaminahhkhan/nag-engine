@@ -18,7 +18,7 @@ import {
   type CloudTimezoneReview,
   taskClockNeedsReview,
   type HistoryCursor,
-  type GuestPlanTask,
+  type GuestImportReview,guestImportPayload,verifiedGuestImportReceipt,
   type ChatTaskBatch,
   validateChatTaskBatch,
   type EditableTask,
@@ -1197,7 +1197,39 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const createChatTaskBatch=useCallback(async(batch:ChatTaskBatch)=>
     (await submitReviewedTaskBatch(batch))==='saved',[submitReviewedTaskBatch]);
 
-  const importGuestTask=useCallback(async(task:GuestPlanTask):Promise<boolean>=>{if(!supabase){setError('Supabase client is not configured.');return false}setBusy(true);setError(null);try{const days=task.kind==='routine'?normalizeRoutineDays(task.routineDays):null;if(task.kind==='routine'&&!days)throw new Error('The local routine has no valid repeat days.');const{error:rpcError}=await supabase.rpc('import_reviewed_guest_task',{p_expected_timezone:timezone,p_expected_day:localDateForTimezone(timezone,getNow()),p_import_id:task.id,p_title:task.title,p_kind:task.kind,p_effort:task.effort,p_important:task.important,p_schedule_time:task.scheduleTime||null,p_duration_min:task.durationMinutes,p_recurrence:days?{days}:null,p_occurrence_date:task.kind==='one_off'?task.occurrenceDate:null});if(rpcError)throw rpcError;await refreshData({silent:true});return true}catch(err){setError(formatError(err,'Failed to import the offline task. The local copy was kept.'));return false}finally{setBusy(false)}},[refreshData,timezone,getNow]);
+  const importGuestTask=useCallback(async(review:GuestImportReview):Promise<boolean>=>{
+    if(!supabase||review.accountId!==session.user.id){setError('Open the reviewed account before importing.');return false;}
+    setBusy(true);setError(null);
+    try{
+      const t=review.task,payload=guestImportPayload(review);
+      const {data:receipt,error:rpcError}=await supabase.rpc('import_guest_plan_v2',{
+        p_expected_owner:review.accountId,p_expected_timezone:review.zone,p_expected_day:review.reviewedDay,p_import_id:t.id,
+        p_title:payload.title,p_kind:payload.kind,p_effort:payload.effort,p_important:payload.important,
+        p_schedule_time:payload.schedule_time,p_duration_min:payload.duration_min,p_recurrence:payload.recurrence,p_occurrence_date:payload.occurrence_date
+      });
+      if(rpcError)throw rpcError;
+      if(!verifiedGuestImportReceipt(receipt,review))throw Error('The server did not confirm the exact local task.');
+      const auth=await supabase.auth.getSession();
+      if(auth.error||auth.data.session?.user.id!==review.accountId)throw Error('The account changed. Recover this exact import after signing in again.');
+      await refreshData({silent:true});return true;
+    }catch(err){setError(formatError(err,'Failed to confirm the offline task. The local copy was kept.'));return false;}
+    finally{setBusy(false);}
+  },[refreshData,session.user.id]);
+  const checkGuestImport=useCallback(async(review:GuestImportReview):Promise<'confirmed'|'not_found'|'blocked'>=>{
+    if(!supabase||review.accountId!==session.user.id)return 'blocked';
+    setBusy(true);setError(null);
+    try{
+      const {data:receipt,error}=await supabase.rpc('check_guest_plan_import_v2',{p_expected_owner:review.accountId,p_import_id:review.task.id,p_request:guestImportPayload(review)});
+      const auth=await supabase.auth.getSession();
+      if(error||auth.error||auth.data.session?.user.id!==review.accountId||receipt?.owner_id!==review.accountId||receipt?.import_id!==review.task.id)throw Error('The server review could not be confirmed.');
+      if(receipt.status==='confirmed'&&verifiedGuestImportReceipt(receipt,review)){await refreshData({silent:true});return 'confirmed';}
+      if(receipt.status==='not_found')return 'not_found';
+      setError('An older or changed import receipt exists. Keep this local task and review your account Agenda; do not create a duplicate.');
+      return 'blocked';
+    }catch(err){setError(formatError(err,'Could not verify the pending import. The local copy remains.'));return 'blocked';}
+    finally{setBusy(false);}
+  },[refreshData,session.user.id]);
+
 
   const moveTask = useCallback(async (task: HomeTaskItem, day: string, time: string, studyBlocks: StudyBlock[]) => {
     if (!supabase) return 'Couldn’t connect. Nothing was moved.';
@@ -2062,7 +2094,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     simulateEarlyPrayer,
     devUnlockPrayers,
     createTask,
-    importGuestTask,
+    importGuestTask,checkGuestImport,
     createChatTaskBatch,
     submitReviewedTaskBatch,
     editTask,
