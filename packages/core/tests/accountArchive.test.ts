@@ -41,6 +41,7 @@ describe('account privacy archive',()=>{
   expect(()=>checkArchiveSize('x'.repeat(9*1024*1024))).toThrow('too large');
   expect(Object.values(archiveCloudTables).flat().every(spec=>String(spec.table)!=='config')).toBe(true);
   expect(archiveCloudTables['cloud-progress']).toContainEqual({table:'x_rewards',key:'user_id'});
+  expect(archiveCloudTables['cloud-plans']).toContainEqual({table:'prayer_promise_corrections',key:'id'});
   expect(archiveCloudTables['cloud-plans'].some(spec=>String(spec.table)==='x_rewards')).toBe(false);
  });
 });

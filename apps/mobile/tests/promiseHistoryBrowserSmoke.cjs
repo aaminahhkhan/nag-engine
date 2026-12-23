@@ -11,9 +11,10 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
  try{
   const page=await ctx.newPage(),errors=[],reads=[],writes=[],unexpected=[];
-  let ended=false,wrong=w===390,correction=null;const correctionCalls=[];
+  let ended=false,wrong=w===390,correction=null,prayerCorrection=null,wrongPrayer=w===390;const correctionCalls=[],prayerReviewCalls=[],prayerCorrectionCalls=[];
   const vow={id:'vow',text:'Read quietly',check_type:'vow',weight:1,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const task={id:'task',text:'Finish my tasks',check_type:'task_linked',weight:2,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
+  const prayer={id:'prayer',text:'Keep Isha record',check_type:'prayer_linked',params:{prayer_goal:'selected',prayer:'isha',timing:'in_window'},weight:3,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const result=(id,promise_id,result_date,result,trust_delta,user_id=owner)=>({id,user_id,promise_id,result_date,result,trust_delta});
   page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
   await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},session);
@@ -25,15 +26,16 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    if(u.pathname==='/auth/v1/user')data=user;
    if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:20,streak_current:0,streak_best:0,shutdowns_today:0};
-   if(u.pathname.endsWith('/rest/v1/promises'))data=[vow,{...task,status:ended?'ended':'active',ends_at:ended?today+'T11:00:00Z':null}];
+   if(u.pathname.endsWith('/rest/v1/promises'))data=[vow,{...task,status:ended?'ended':'active',ends_at:ended?today+'T11:00:00Z':null},prayer];
    if(u.pathname.endsWith('/rest/v1/promise_results')){
     const id=u.searchParams.get('promise_id');
     if(id){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);assert.equal(u.searchParams.get('order'),'result_date.desc');assert.equal(u.searchParams.get('limit'),'31');reads.push(id);
      if(wrong){wrong=false;data=[result('wrong','vow',today,'kept',0,'other')];}
-     else data=id==='eq.vow'?[result('r1','vow',today,'kept',0),result('r2','vow','2026-12-21','broken',-2)]:[result('r3','task','2026-12-22','kept',2)];
+     else data=id==='eq.vow'?[result('r1','vow',today,'kept',0),result('r2','vow','2026-12-21','broken',-2)]:id==='eq.prayer'?[result('r4','prayer','2026-12-22','kept',2)]:[result('r3','task','2026-12-22','kept',2)];
     }else data=[{promise_id:'vow',result:'kept'}];
    }
-   if(u.pathname.endsWith('/rest/v1/vow_result_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=correction&&u.searchParams.get('promise_id')!=='eq.task'?[correction]:[];}
+   if(u.pathname.endsWith('/rest/v1/vow_result_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=correction&&(!u.searchParams.get('promise_id')||u.searchParams.get('promise_id')==='eq.vow')?[correction]:[];}
+   if(u.pathname.endsWith('/rest/v1/prayer_promise_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=prayerCorrection?[prayerCorrection]:[];}
    if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
     if(action==='correct_vow_result'){
@@ -44,6 +46,15 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
      else assert.equal(args.request_id,correction.id);
      if(w===390&&correctionCalls.length===1)return reply({message:'Lost response'},503);
      data=correction;
+    }else if(action==='review_prayer_promise_evidence'){
+     assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.expected_day,today);assert.equal(args.expected_promise,'prayer');assert.equal(args.expected_result_id,'r4');assert.equal(args.expected_result,'kept');assert.equal(args.expected_delta,2);
+     prayerReviewCalls.push(args);data={owner_id:wrongPrayer?'other':owner,promise_id:'prayer',result_id:'r4',result_date:'2026-12-22',original_result:'kept',original_trust_delta:2,observed_result:'broken',already_corrected:!!prayerCorrection,max_compensation:-2};wrongPrayer=false;
+    }else if(action==='correct_prayer_promise_evidence'){
+     assert.equal(args.expected_owner,owner);assert.equal(args.expected_observed,'broken');assert.equal(args.expected_result_id,'r4');prayerCorrectionCalls.push(args);
+     if(!prayerCorrection)prayerCorrection={id:args.request_id,user_id:owner,promise_id:'prayer',result_id:'r4',result_date:'2026-12-22',original_result:'kept',original_trust_delta:2,result:'broken',trust_delta:-2};
+     else assert.equal(args.request_id,prayerCorrection.id);
+     if(w===390&&prayerCorrectionCalls.length===1)return reply({message:'Lost response'},503);
+     data=prayerCorrection;
     }else if(action==='end_promise'){assert.deepEqual(args,{p_promise_id:'task'});writes.push(args);ended=true;data={ok:true,promise_id:'task'};}
     else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
     else if(/checkin_vow|adjust_trust|complete_occurrence|create_task|award|purchase/.test(action))unexpected.push(action);
@@ -82,7 +93,20 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await t('Past (1)').waitFor();assert.equal(writes.length,1);
   const past=page.getByTestId('promise-history-task');await past.getByRole('button',{name:'View saved results for Finish my tasks',exact:true}).tap();await past.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();
   await past.getByText('Recorded trust change: +2',{exact:true}).waitFor();assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+  const evidence=page.getByTestId('promise-history-prayer');await evidence.getByRole('button',{name:'View saved results for Keep Isha record'}).tap();
+  await evidence.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();
+  await evidence.getByRole('button',{name:'Review saved prayer evidence'}).tap();
+  if(w===390){await evidence.getByText('Could not verify the saved prayer record. Refresh and try again.',{exact:true}).waitFor();await evidence.getByRole('button',{name:'Review saved prayer evidence'}).tap();}
+  await evidence.getByText('Saved prayer evidence differs',{exact:true}).waitFor();assert.equal(prayerCorrectionCalls.length,0);
+  await evidence.getByText(/Current saved result: Broken/).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/prayer-correction-review-'+w+'.png'});
+  await evidence.getByRole('button',{name:'Keep original result'}).tap();assert.equal(prayerCorrectionCalls.length,0);
+  await evidence.getByRole('button',{name:'Review saved prayer evidence'}).tap();await evidence.getByText('Saved prayer evidence differs',{exact:true}).waitFor();
+  await evidence.getByRole('button',{name:'Confirm correction'}).tap();
+  if(w===390){await evidence.getByText('Could not confirm the evidence correction. Refresh the record or retry this exact review.',{exact:true}).waitFor();await evidence.getByRole('button',{name:'Confirm correction'}).tap();}
+  await evidence.getByText('Prayer evidence corrected to Broken',{exact:true}).waitFor();await evidence.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();assert.equal(await evidence.getByRole('button',{name:'Review saved prayer evidence'}).count(),0);
   await page.reload();await t('Corrected result today: Broken').waitFor();assert.equal(await b('Kept today').isEnabled(),false);await t('Past (1)').waitFor();
+  await page.getByTestId('promise-history-prayer').getByRole('button',{name:'View saved results for Keep Isha record'}).tap();await page.getByText('Prayer evidence corrected to Broken',{exact:true}).waitFor();
+  assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   console.log('Promise history '+w+'px: exact saved result/trust, reload lock, wrong-owner refusal, correction review/cancel/lost receipt retry, original preserved, end review and past history PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close()}

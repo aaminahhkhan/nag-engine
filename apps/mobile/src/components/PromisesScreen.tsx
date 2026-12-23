@@ -302,7 +302,7 @@ export default function PromisesScreen({
                         </Pressable>
                       </View>
                     )}
-                    <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} canCorrect={isVow&&!ending&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                    <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} canCorrect={isVow&&!ending&&(!correctionReview||correctionReview===p.id)} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     {!!feedback && !p.today_corrected && (
                       <Text
                         style={[
@@ -331,7 +331,7 @@ export default function PromisesScreen({
                       <Text style={styles.meta}>
                         {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · {p.status}
                       </Text>
-                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone}/>
+                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     </View>
                   </View>
                 ))}

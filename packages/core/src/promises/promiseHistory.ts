@@ -39,3 +39,33 @@ export function parseHistoryCorrections(raw:unknown,owner:string,promiseId:strin
  }
  return out;
 }
+
+export type PrayerEvidenceReview={ownerId:string;promiseId:string;resultId:string;day:string;originalResult:'kept'|'broken';originalTrustDelta:number;observedResult:'kept'|'broken'|null;alreadyCorrected:boolean;maxCompensation:number};
+export type PrayerEvidenceCorrection={id:string;resultId:string;day:string;originalResult:'kept'|'broken';originalTrustDelta:number;result:'kept'|'broken';trustDelta:number};
+const validReceiptDelta=(row:PromiseHistoryRow)=>Number.isInteger(row.trustDelta)&&Math.abs(row.trustDelta)<=100&&(row.result==='kept'?row.trustDelta>=0:row.trustDelta<=0);
+export function parsePrayerEvidenceReview(raw:unknown,owner:string,promiseId:string,original:PromiseHistoryRow):PrayerEvidenceReview|null{
+ if(!raw||typeof raw!=='object'||!validReceiptDelta(original))return null;
+ const r=raw as Record<string,unknown>;
+ if(r.owner_id!==owner||r.promise_id!==promiseId||r.result_id!==original.id||r.result_date!==original.day||
+  r.original_result!==original.result||r.original_trust_delta!==original.trustDelta||
+  (r.observed_result!==null&&r.observed_result!=='kept'&&r.observed_result!=='broken')||typeof r.already_corrected!=='boolean')return null;
+ const max=r.observed_result!==null&&r.observed_result!==original.result?-original.trustDelta:0;
+ if(r.max_compensation!==max)return null;
+ return {ownerId:owner,promiseId,resultId:original.id,day:original.day,originalResult:original.result,originalTrustDelta:original.trustDelta,
+  observedResult:r.observed_result,alreadyCorrected:r.already_corrected,maxCompensation:max};
+}
+export function parsePrayerEvidenceCorrections(raw:unknown,owner:string,promiseId:string,rows:readonly PromiseHistoryRow[]):PrayerEvidenceCorrection[]|null{
+ if(!Array.isArray(raw)||raw.length>rows.length)return null;
+ const out:PrayerEvidenceCorrection[]=[],seen=new Set<string>();
+ for(const x of raw){
+  if(!x||typeof x!=='object')return null;
+  const r=x as Record<string,unknown>,original=rows.find(row=>row.id===r.result_id);
+  if(!original||!validReceiptDelta(original)||r.user_id!==owner||r.promise_id!==promiseId||typeof r.id!=='string'||!r.id||seen.has(original.id)||
+   r.result_date!==original.day||r.original_result!==original.result||r.original_trust_delta!==original.trustDelta||
+   (r.result!=='kept'&&r.result!=='broken')||r.result===original.result||
+   typeof r.trust_delta!=='number'||!Number.isSafeInteger(r.trust_delta)||
+   r.trust_delta<Math.min(-original.trustDelta,0)||r.trust_delta>Math.max(-original.trustDelta,0))return null;
+  seen.add(original.id);out.push({id:r.id,resultId:original.id,day:original.day,originalResult:original.result,originalTrustDelta:original.trustDelta,result:r.result,trustDelta:r.trust_delta});
+ }
+ return out;
+}

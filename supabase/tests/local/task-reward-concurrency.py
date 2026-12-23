@@ -496,3 +496,33 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from promises where user_id=%s",(SELECTED_OWNER,)).fetchone()[0]==0
     assert control.execute("select count(*) from lifequest_private.reviewed_promise_creation where user_id=%s",(SELECTED_OWNER,)).fetchone()[0]==0
 print("PASS: concurrent task deletion refuses an exact selected-promise review without writing a receipt.")
+
+# The same historical prayer evidence correction must compensate only once,
+# even when both devices resend the exact reviewed receipt concurrently.
+PRAYER_CORRECTION_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'prayer-correction-race@example.invalid')",(PRAYER_CORRECTION_OWNER,))
+    control.execute("update profiles set timezone='UTC',prayer_location='{\"enabled\":true}'::jsonb where user_id=%s",(PRAYER_CORRECTION_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    promise=control.execute("""insert into promises(user_id,text,check_type,params,starts_at)
+      values(%s,'Review Isha evidence','prayer_linked','{"prayer_goal":"selected","prayer":"isha","timing":"in_window"}',public._now()-interval '3 days') returning id""",(PRAYER_CORRECTION_OWNER,)).fetchone()[0]
+    control.execute("""insert into prayer_occurrences(user_id,prayer,occurrence_date,window_start,window_end)
+      values(%s,'isha',%s::date-1,(%s::date-1)::timestamp+interval '20 hours',(%s::date-1)::timestamp+interval '23 hours')""",(PRAYER_CORRECTION_OWNER,today,today,today))
+    delta=control.execute("select adjust_trust(%s,2,'promise_kept_auto','promise',%s)",(PRAYER_CORRECTION_OWNER,promise)).fetchone()[0]['trust_delta']
+    assert delta==2
+    result=control.execute("insert into promise_results(user_id,promise_id,result_date,result,trust_delta) values(%s,%s,%s::date-1,'kept',%s) returning id",(PRAYER_CORRECTION_OWNER,promise,today,delta)).fetchone()[0]
+    request=uuid4()
+    def fix_prayer(conn):
+        return actor(conn,PRAYER_CORRECTION_OWNER,"select correct_prayer_promise_evidence(%s,'UTC',%s,%s,%s,'kept',2,'broken',%s)",(PRAYER_CORRECTION_OWNER,today,promise,result,request))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(PRAYER_CORRECTION_OWNER),))
+            f1=pool.submit(fix_prayer,a);wait_wallet(a,f1)
+            f2=pool.submit(fix_prayer,b);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert one==two and one['trust_delta']==-2,(one,two)
+        finally:gate.rollback()
+    assert control.execute("select count(*) from prayer_promise_corrections where user_id=%s",(PRAYER_CORRECTION_OWNER,)).fetchone()[0]==1
+    assert control.execute("select count(*),sum(delta) from trust_ledger where user_id=%s and reason='prayer_promise_correction'",(PRAYER_CORRECTION_OWNER,)).fetchone()==(1,-2)
+    assert control.execute("select result from promise_results where id=%s",(result,)).fetchone()[0]=='kept'
+print("PASS: concurrent prayer evidence correction compensates the original Trust once and preserves the original result.")

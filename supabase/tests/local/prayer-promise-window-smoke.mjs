@@ -71,6 +71,39 @@ try{
   assert.deepEqual(records,expected?[{result:expected}]:[]);
   const retry=await val('select evaluate_promises($1::date)',[nextDay]);assert.equal(retry.kept_count,0);assert.equal(retry.broken_count,0);
  }
+ // History changes are explicit evidence reviews, not a new Trust source.
+ await actor(D);
+ const original=(await db.query("select id,result,trust_delta from promise_results where promise_id=$1",[d.promise_id])).rows[0];
+ const getReview=(uid,owner=uid)=>val("select review_prayer_promise_evidence($1,'Asia/Karachi',$2::date,$3,$4,$5,$6)",[owner,nextDay,d.promise_id,original.id,original.result,original.trust_delta]);
+ assert.equal((await getReview(D)).observed_result,'kept');
+ await assert.rejects(getReview(D,E),/account_changed/);
+ const undo=await val("select unmark_prayer('isha',$1::date,gen_random_uuid())",[today]);assert(undo.ok);
+ const beforeTrust=await val('select trust from user_state');
+ const review=await getReview(D);assert.equal(review.observed_result,'broken');assert.equal(review.max_compensation,-original.trust_delta);
+ assert.equal(await val('select trust from user_state'),beforeTrust);
+ const correctionRequest=await val('select gen_random_uuid()');
+ const correct=(request=correctionRequest,observed='broken',owner=D)=>val("select correct_prayer_promise_evidence($1,'Asia/Karachi',$2::date,$3,$4,$5,$6,$7,$8)",[owner,nextDay,d.promise_id,original.id,original.result,original.trust_delta,observed,request]);
+ await assert.rejects(correct(correctionRequest,'kept'),/evidence_changed/);
+ const corrected=await correct();assert.equal(corrected.result,'broken');assert(corrected.trust_delta<=0&&corrected.trust_delta>=-original.trust_delta);
+ assert.equal(await val('select result from promise_results where id=$1',[original.id]),'kept');
+ assert.deepEqual(await correct(),corrected);
+ await assert.rejects(correct(await val('select gen_random_uuid()')),/already_corrected/);
+ await assert.rejects(correct(correctionRequest,'kept'),/review_request_reused/);
+ await actor(E);assert.equal(await val('select count(*)::int from prayer_promise_corrections'),0);
+ await assert.rejects(getReview(E),/prayer_promise_required/);
+ await assert.rejects(correct(correctionRequest,'broken',E),/prayer_promise_required/);
+ // A late legacy mark that corrects a previous all-five broken record can
+ // only refund actual historical loss, subject to the canonical daily cap.
+ await actor(C);
+ const old=(await db.query("select id,promise_id,result,trust_delta from promise_results where result_date=$1::date",[prev])).rows[0];
+ assert.equal(old.result,'broken');
+ await val("select mark_prayer('isha',$1::date,gen_random_uuid())",[prev]);
+ const oldReview=await val("select review_prayer_promise_evidence($1,'Asia/Karachi',$2::date,$3,$4,$5,$6)",[C,nextDay,old.promise_id,old.id,old.result,old.trust_delta]);
+ assert.equal(oldReview.observed_result,'kept');assert.equal(oldReview.max_compensation,-old.trust_delta);
+ const refund=await val("select correct_prayer_promise_evidence($1,'Asia/Karachi',$2::date,$3,$4,$5,$6,'kept',gen_random_uuid())",[C,nextDay,old.promise_id,old.id,old.result,old.trust_delta]);
+ assert.equal(refund.result,'kept');assert(refund.trust_delta>=0&&refund.trust_delta<=-old.trust_delta);
+ assert.equal(await val('select result from promise_results where id=$1',[old.id]),'broken');
+ console.log('Prayer evidence correction PASS: read-only preview, canonical unmark and late mark, exact owner, immutable original, one bounded compensation and idempotent retry.');
  console.log('Selected prayer promise PASS: exact named prayer, late vs in-window, prior open window and disabled tracking skipped; Isha after midnight settles once.');
  console.log('Prayer promise PASS: previous Isha can be marked in-window after midnight; no early penalty or gain, kept/broken exactly once after final window, incomplete schedule not penalized, no arbitrary date or cross-owner result.');
 }finally{await db.close();}
