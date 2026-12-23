@@ -37,6 +37,7 @@ import {
 import { supabase } from './supabase';
 import { logEvent } from './events';
 import {fetchAccountEventHistory} from './eventHistory';
+import {confirmToggleLock,recoverToggleLocks,type ToggleLockResult} from './toggleLockRecovery';
 import { cancelTaskReminders, isAppForeground, syncAllTaskReminders, requestNotificationPermissions } from './notifications';
 
 export type GenderOption = 'male' | 'female' | 'unset';
@@ -335,6 +336,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     },[presentNag,getNow]
   );
 
+  const applyConfirmedLockResult=useCallback((result:ToggleLockResult)=>{
+    if(result.outcome==='locked'&&result.locked_until)controllerRef.current.setConfirmedTaskLock(result.task_id,new Date(result.locked_until));
+    else controllerRef.current.clearTaskLock(result.task_id);
+  },[]);
+
   const refreshData = useCallback(
     async (options?: { silent?: boolean }) => {
       const version = ++refreshVersion.current;
@@ -352,6 +358,10 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       setError(null);
 
       try {
+        try{
+          const recovery=await recoverToggleLocks(session.user.id);
+          if(isCurrent())for(const result of recovery)applyConfirmedLockResult(result);
+        }catch{if(isCurrent())setError('X could not confirm a previous task lock. The recovery request is kept for retry.');}
         const { data: profileRow, error: profileError } = await supabase
           .from('profiles')
           .select('display_name, gender, timezone, onboarded_at, prayer_location, intensity, quiet_hours_start, quiet_hours_end, nags_enabled')
@@ -728,7 +738,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         if (isCurrent()) setLoading(false);
       }
     },
-    [session.user.id, runDueTaskCheck]
+    [session.user.id, runDueTaskCheck,applyConfirmedLockResult]
   );
 
   refreshDataRef.current = refreshData;
@@ -939,7 +949,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const updatedTasks = latestRef.current.occurrences.map((item) =>
           item.id === occurrence.id ? { ...item, status: nextStatus } : item
         );
-        const { nag, lockedUntil, requiresUnmark } = controllerRef.current.recordTaskToggle({
+        const { nag, lockedUntil } = controllerRef.current.recordTaskToggle({
           taskId: occurrence.task_id,
           occurrenceId: occurrence.id,
           taskTitle: occurrence.title,
@@ -950,31 +960,20 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           tasks: toTaskContexts(updatedTasks),
         });
 
-        // If 6-flip lock fired while the task was marked done, immediately uncomplete it
-        // BEFORE applying the server task lock so XP/Coins reverse cleanly and the task stays UNMARKED.
-        if (requiresUnmark) {
-          const { error: revertError } = await supabase.rpc('uncomplete_occurrence', {
-            p_occurrence_id: occurrence.id,
-            p_client_event_id: revertEventId,
-          });
-          if (revertError) {
-            setError(`Flip lock triggered, but undo failed: ${revertError.message}`);
-          }
-        }
-
-        // Persist the flip lock on the server so refreshing the page CANNOT unlock it
-        if (lockedUntil) {
-          const { data: lockData, error: lockError } = await supabase.rpc('apply_task_lock', {
-            p_task_id: occurrence.task_id,
-            p_duration_seconds: 120,
-            p_reason: 'toggle_loop',
-          });
-          if (!lockError && lockData?.locked_until) {
-            controllerRef.current.setTaskLock(occurrence.task_id, new Date(lockData.locked_until));
+        if(lockedUntil){
+          try{
+            const confirmed=await confirmToggleLock(session.user.id,{
+              triggerEventId:clientEventId,occurrenceId:occurrence.id,revertEventId,taskId:occurrence.task_id,
+            });
+            applyConfirmedLockResult(confirmed);
+            if(confirmed.outcome!=='locked')setError('The task changed before its lock could be confirmed. Agenda will refresh.');
+          }catch(err){
+            const message=formatError(err,'Could not confirm the task lock. Check Agenda; a saved recovery request will retry.');
+            if(message.includes('Nothing was sent.'))controllerRef.current.clearTaskLock(occurrence.task_id);
+            setError(message);
           }
           setNowTick(getNow());
-
-          if (toEngineState(latestRef.current.profile,latestRef.current.userState).nags_enabled===true&&controllerRef.current.shouldTriggerShutdown(getNow())) {
+          if(toEngineState(latestRef.current.profile,latestRef.current.userState).nags_enabled===true&&controllerRef.current.shouldTriggerShutdown(getNow())){
             await applyServerShutdown('repeat_flip_lock');
           }
         }
@@ -990,7 +989,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         setBusy(false);
       }
     },
-    [applyServerShutdown, clearActiveNag, getNow, presentNag, refreshData]
+    [applyServerShutdown, clearActiveNag, getNow, presentNag, refreshData,applyConfirmedLockResult,session.user.id]
   );
 
   const createTask = useCallback(

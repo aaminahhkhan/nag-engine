@@ -32,7 +32,7 @@
     "ios": "expo start --ios --dev-client",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test:notifications": "vitest run tests/mobileTaskNotifications.test.ts"
+    "test:notifications": "vitest run tests/mobileTaskNotifications.test.ts tests/toggleLockRecovery.test.ts"
   },
   "private": true
 }

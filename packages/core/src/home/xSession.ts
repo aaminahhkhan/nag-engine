@@ -159,6 +159,12 @@ export class XSessionController {
     return true;
   }
 
+  public clearTaskLock(taskId:string):void{this.lockedTasks.delete(taskId);}
+
+  // The server's durable receipt is authoritative, even when the provisional
+  // client countdown was longer because of network latency or clock skew.
+  public setConfirmedTaskLock(taskId:string,lockedUntil:Date):void{this.lockedTasks.set(taskId,lockedUntil);}
+
   public getTaskLockUntil(taskId: string, now: Date): Date | null {
     return this.isTaskLocked(taskId, now) ? this.lockedTasks.get(taskId) ?? null : null;
   }
@@ -630,7 +636,9 @@ export class XSessionController {
       this.lockedTasks.set(taskId,new Date(now.getTime()+TOGGLE_LOCK_DURATION_MS));
       if(nextStatus==='done'){
         requiresUnmark=true;
-        this.events.push({type:'task_uncompleted',client_event_id:params.revertEventId,payload:{
+        // With a real server request, wait for the committed reversal event.
+        // Pure in-memory simulations without a request ID retain local behavior.
+        if(!params.revertEventId)this.events.push({type:'task_uncompleted',payload:{
           task_id:taskId,occurrence_id:occurrenceId,task_title:taskTitle,title:taskTitle,reason:'flip_lock_revert',
         },screen,occurred_at:now.toISOString()});
       }
