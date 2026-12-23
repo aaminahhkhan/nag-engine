@@ -271,7 +271,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
       // Persist nag_shown with rule_id and line_id in public.events (single source of truth for X's memory)
       void logEvent(
-        'nag_shown',
+        session.user.id,'nag_shown',
         {
           rule_id: nag.rule_id,
           line_id: nag.line_id ?? null,
@@ -279,7 +279,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           ...(nag.reminder_key ? { task_id: nag.task_id, reminder_key: nag.reminder_key } : {}),
         },
         screen
-      );
+      ).catch(()=>{});
 
       const schedule = buildBeatSchedule(nag);
       const nagNonce = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -303,7 +303,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         }
       }
     },
-    [clearBeatTimers]
+    [clearBeatTimers,session.user.id]
   );
 
   const runDueTaskCheck = useCallback(
@@ -849,11 +849,11 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     const { screen } = latestRef.current;
     pokeBurstRef.current?.add(getNow());
     try {
-      await logEvent('x_poked', { count: 1 }, screen);
+      await logEvent(session.user.id,'x_poked', { count: 1 }, screen);
     } catch (err) {
       setError(formatError(err, 'Failed to record the poke.'));
     }
-  }, [getNow]);
+  }, [getNow,session.user.id]);
 
   const toggleOccurrence = useCallback(
     async (occurrence: HomeTaskItem) => {
@@ -1008,11 +1008,11 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           return false;
         }
 
-        await logEvent(
-          'task_created',
+        void logEvent(
+          session.user.id,'task_created',
           { title: trimmedTitle, kind: input.kind, effort: input.effort, important: input.important },
           latestRef.current.screen
-        );
+        ).catch(()=>{});
         await refreshData({ silent: true });
         return true;
       } catch (err) {
@@ -1022,7 +1022,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setBusy(false);
       }
     },
-    [refreshData, timezone,getNow]
+    [refreshData, timezone,getNow,session.user.id]
   );
 
   const createChatTaskBatch=useCallback(async(batch:ChatTaskBatch)=>{
@@ -1066,7 +1066,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setOccurrences(current => isToday ? [...without(current),updated] : without(current));
         setUpcomingOccurrences(current => isToday ? without(current) : [...without(current),updated]);
         if (outcome === 'moved') {
-          void logEvent('task_rescheduled',{task_id:task.task_id,from:task.scheduled_at ?? null,to:scheduledAt,from_day:task.occurrence_date,to_day:day},latestRef.current.screen).catch(()=>{});
+          void logEvent(session.user.id,'task_rescheduled',{task_id:task.task_id,from:task.scheduled_at ?? null,to:scheduledAt,from_day:task.occurrence_date,to_day:day},latestRef.current.screen).catch(()=>{});
         }
         await refreshData({silent:true});
         return null;
@@ -1083,7 +1083,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     } catch {
       return 'Couldn’t confirm the move. Refresh Agenda to check the saved time before trying again.';
     } finally { setBusy(false); }
-  },[getNow,refreshData,timezone]);
+  },[getNow,refreshData,timezone,session.user.id]);
 
   const editTask = useCallback(
     async (task: EditableTask, input: CreateTaskInput): Promise<boolean> => {
@@ -1119,7 +1119,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         }
         setOccurrences((existing) => existing.map((item) => item.task_id === taskId
           ? { ...item, ...changes } : item));
-        void logEvent('task_edited', { task_id: taskId }, latestRef.current.screen).catch(() => {});
+        void logEvent(session.user.id,'task_edited', { task_id: taskId }, latestRef.current.screen).catch(() => {});
         await refreshData({ silent: true });
         return true;
       } catch (err) {
@@ -1129,7 +1129,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setBusy(false);
       }
     },
-    [refreshData]
+    [refreshData,session.user.id]
   );
 
   const deleteTask = useCallback(
@@ -1378,12 +1378,12 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const dismissBubbles = useCallback(() => {
     clearBeatTimers();
     if (activeRuleId) {
-      void logEvent('nag_dismissed', { rule_id: activeRuleId }, latestRef.current.screen);
+      void logEvent(session.user.id,'nag_dismissed', { rule_id: activeRuleId }, latestRef.current.screen).catch(()=>{});
     }
     activeRuleIdRef.current = null;
     setActiveRuleId(null);
     setBubbles([]);
-  }, [activeRuleId, clearBeatTimers]);
+  }, [activeRuleId, clearBeatTimers, session.user.id]);
 
   const isTaskLocked = useCallback(
     (taskId: string) => {

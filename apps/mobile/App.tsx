@@ -1,7 +1,7 @@
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BlueHourReveal } from './src/components/BlueHourMotion';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -133,9 +133,9 @@ function SignedInShell({
   useEffect(()=>{if(guest.ready&&guest.tasks.length>0)setGuestImportOpen(true);},[guest.ready]);
 
   useEffect(() => {
-    void logEvent('screen_viewed', { screen: route }, route);
+    void logEvent(session.user.id,'screen_viewed', { screen: route }, route).catch(()=>{});
     syncWebHash(route);
-  }, [route]);
+  }, [route,session.user.id]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -431,6 +431,7 @@ function SignedInShell({
 function AuthenticatedApp() {
   const [mode, setMode] = useState<AuthMode>('sign-in');
   const [session, setSession] = useState<Session | null>(null);
+  const ownerRef=useRef<string|null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
@@ -441,16 +442,16 @@ function AuthenticatedApp() {
   useEffect(() => {
     // Configure channels without asking for notification permission before consent.
     void initNotifications().catch(()=>{});
-    void logEvent('app_opened', { platform: Platform.OS }, 'app');
 
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
         setAppForeground(true);
-        void logEvent('app_opened', { resumed: true }, 'app');
-        void flushEventQueue();
+        const owner=ownerRef.current;
+        if(owner){void logEvent(owner,'app_opened',{resumed:true},'app').catch(()=>{});void flushEventQueue(owner).catch(()=>{});}
       } else if (nextState === 'background' || nextState === 'inactive') {
         setAppForeground(false);
-        void logEvent('app_closed', {}, 'app');
+        const owner=ownerRef.current;
+        if(owner)void logEvent(owner,'app_closed',{},'app').catch(()=>{});
       }
     });
 
@@ -460,25 +461,34 @@ function AuthenticatedApp() {
     }
 
     let active = true;
-    void supabase.auth.getSession().then(({ data, error }) => {
-      if (!active) return;
-      setSession(data.session);
-      if (error) setMessage(error.message);
-      setReady(true);
-      if (!data.session) {
-        void logEvent('screen_viewed', { screen: 'auth' }, 'auth');
-      }
-    });
-
-    const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    let observedAuth=false;
+    const acceptSession=(nextSession:Session|null)=>{
+      if(!active)return;
+      const previous=ownerRef.current;
+      ownerRef.current=nextSession?.user.id??null;
       setSession(nextSession);
-      if (!nextSession) {
-        void logEvent('screen_viewed', { screen: 'auth' }, 'auth');
+      if(nextSession&&previous!==nextSession.user.id){
+        // Queue auth calls must happen outside the auth callback.
+        const owner=nextSession.user.id;
+        setTimeout(()=>{
+          if(active&&ownerRef.current===owner)void logEvent(owner,'app_opened',{platform:Platform.OS},'app').catch(()=>{});
+        },0);
       }
+    };
+    void supabase.auth.getSession().then(({data,error})=>{
+      if(!active)return;
+      if(!observedAuth)acceptSession(data.session);
+      if(error)setMessage(error.message);
+      setReady(true);
+    });
+    const {data}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
+      observedAuth=true;
+      acceptSession(nextSession);
     });
 
     return () => {
       active = false;
+      ownerRef.current=null;
       subscription.remove();
       data.subscription.unsubscribe();
     };
