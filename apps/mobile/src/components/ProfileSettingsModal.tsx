@@ -38,6 +38,8 @@ type ProfileSettingsModalProps = {
   onSignOut: () => void;
   onOpenDev: () => void;
   onOpenPrivacy: () => void;
+  onOpenPrayerLocation:()=>void;
+  visible?:boolean;
 };
 
 const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } : {};
@@ -52,7 +54,7 @@ export default function ProfileSettingsModal({
   onClose,
   onSave,
   onSignOut,
-  onOpenDev,onOpenPrivacy,
+  onOpenDev,onOpenPrivacy,onOpenPrayerLocation,visible=true,
 }: ProfileSettingsModalProps) {
   const motion = useBlueHourMotion();
   const [displayName, setDisplayName] = useState(profile.display_name ?? '');
@@ -103,7 +105,7 @@ export default function ProfileSettingsModal({
   };
 
   return (
-    <Modal animationType={motion ? 'fade' : 'none'} onRequestClose={requestClose} transparent visible>
+    <Modal animationType={motion ? 'fade' : 'none'} onRequestClose={requestClose} transparent visible={visible}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
@@ -182,6 +184,12 @@ export default function ProfileSettingsModal({
                 trackColor={{ false: blue.paperBorder, true: blue.violet }}
                 value={prayers}
               />
+            </View>
+
+            <View style={styles.field}>
+              <Text style={styles.label}>Prayer timetable</Text>
+              <Text style={styles.hint}>{profile.prayer_location?.lat!==undefined?'Location saved. Review or change it without modifying existing prayer records.':'Set a location to calculate your daily prayer windows.'}</Text>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenPrayerLocation} style={styles.linkBtn}><Text style={styles.linkText}>Prayer location</Text></Pressable>
             </View>
 
             {/* Nags Enabled */}
@@ -272,7 +280,7 @@ export default function ProfileSettingsModal({
               <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenPrivacy} style={styles.linkBtn}>
                 <Text style={styles.linkText}>Your data &amp; privacy</Text>
               </Pressable>
-              <Pressable
+              {process.env.EXPO_PUBLIC_DEV_TOOLS==='true'&&<Pressable
                 accessibilityRole="button"
                 disabled={busy}
                 onPress={() => {
@@ -282,7 +290,7 @@ export default function ProfileSettingsModal({
                 style={styles.linkBtn}
               >
                 <Text style={styles.linkText}>Developer tools</Text>
-              </Pressable>
+              </Pressable>}
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}

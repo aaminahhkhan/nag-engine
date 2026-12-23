@@ -56,6 +56,7 @@ type HomeScreenProps = {
   onOpenAddTask: () => void;
   onOpenSettings: () => void;
   onOpenDev: () => void;
+  onOpenPrayerLocation:()=>void;
   onPokeX?: () => void;
   onDismissBubbles: () => void;
 };
@@ -126,7 +127,7 @@ export default function HomeScreen({
   onOpenPromises,
   onOpenAddTask,
   onOpenSettings,
-  onOpenDev,
+  onOpenDev,onOpenPrayerLocation,
   onPokeX,
   onDismissBubbles,
 }: HomeScreenProps) {
@@ -210,7 +211,7 @@ export default function HomeScreen({
               earlyAttempts={prayerEarlyAttempts}
               hasLocation={hasPrayerLocation}
               now={now}
-              onOpenDev={SHOW_DEV_TOOLS ? onOpenDev : undefined}
+              onOpenLocation={onOpenPrayerLocation}
               onTogglePrayer={onTogglePrayer}
               prayers={prayerOccurrences}
               timeZone={prayerTimeZone}

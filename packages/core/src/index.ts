@@ -121,3 +121,4 @@ export * from './planner/accountArchive';
 export * from './planner/accountLocalStorage';
 
 export * from './planner/protectedTime';
+export * from './prayers/prayerLocation';

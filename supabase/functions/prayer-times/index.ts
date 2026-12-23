@@ -1,4 +1,5 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { validDate, addDay, aladhanDate, verifiedCache, verifiedProviderTimes } from './timing.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -6,58 +7,20 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const DEFAULT_METHOD = 1; // University of Islamic Sciences, Karachi
-const DEFAULT_SCHOOL = 1; // Hanafi
-
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return Response.json(body, { status, headers: corsHeaders });
 }
 
 function roundCoord(val: number): number {
-  return Math.round(val * 100) / 100;
+  return Math.sign(val)*Math.round((Math.abs(val)+Number.EPSILON)*100)/100||0;
 }
-
-function cleanTime(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const match = raw.trim().match(/^(\d{2}:\d{2})/);
-  return match ? match[1] : null;
-}
-
-function toAladhanDate(isoDate: string): string {
-  const [y, m, d] = isoDate.split('-');
-  return `${d}-${m}-${y}`;
-}
-
-function addOneDay(isoDate: string): string {
-  const dt = new Date(`${isoDate}T00:00:00Z`);
-  dt.setUTCDate(dt.getUTCDate() + 1);
-  return dt.toISOString().slice(0, 10);
-}
-
-async function fetchAladhanTimings(
-  isoDate: string,
-  lat: number,
-  lng: number,
-  method: number,
-  school: number
-): Promise<Record<string, string>> {
-  const url =
-    `https://api.aladhan.com/v1/timings/${toAladhanDate(isoDate)}` +
-    `?latitude=${encodeURIComponent(lat)}` +
-    `&longitude=${encodeURIComponent(lng)}` +
-    `&method=${encodeURIComponent(method)}` +
-    `&school=${encodeURIComponent(school)}`;
-
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!res.ok) {
-    throw new Error(`Aladhan API returned HTTP ${res.status}`);
-  }
-  const payload = await res.json();
-  const timings = payload?.data?.timings;
-  if (!timings || typeof timings !== 'object') {
-    throw new Error('Aladhan API returned unexpected timings payload');
-  }
-  return timings as Record<string, string>;
+async function fetchAladhanTimings(isoDate:string,lat:number,lng:number,method:number,school:number) {
+  const params=new URLSearchParams({latitude:String(lat),longitude:String(lng),method:String(method),school:String(school)});
+  const res=await fetch('https://api.aladhan.com/v1/timings/'+aladhanDate(isoDate)+'?'+params,{headers:{Accept:'application/json'},signal:AbortSignal.timeout(10000)});
+  if(!res.ok)throw new Error('Prayer time provider unavailable');
+  const payload=await res.json();
+  if(payload?.code!==200||!payload?.data)throw new Error('Invalid prayer time provider response');
+  return payload.data;
 }
 
 Deno.serve(async (req) => {
@@ -107,7 +70,7 @@ Deno.serve(async (req) => {
   }
 
   const date = typeof body.date === 'string' ? body.date.trim() : '';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+  if (!validDate(date)) {
     return jsonResponse({ error: 'date must be YYYY-MM-DD' }, 400);
   }
 
@@ -115,45 +78,20 @@ Deno.serve(async (req) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  // 3. Resolve location/method/school from body or caller's profile
-  let lat = typeof body.lat === 'number' ? body.lat : Number.NaN;
-  let lng = typeof body.lng === 'number' ? body.lng : Number.NaN;
-  let method = typeof body.method === 'number' ? body.method : Number.NaN;
-  let school = typeof body.school === 'number' ? body.school : Number.NaN;
-
-  if (Number.isNaN(lat) || Number.isNaN(lng) || Number.isNaN(method) || Number.isNaN(school)) {
-    const { data: profileRow, error: profileErr } = await adminClient
-      .from('profiles')
-      .select('prayer_location')
-      .eq('user_id', user.id)
-      .single();
-
-    if (profileErr || !profileRow?.prayer_location) {
-      return jsonResponse({ error: 'Prayer location is not configured on profile' }, 400);
-    }
-
-    const loc = profileRow.prayer_location as Record<string, unknown>;
-    if (Number.isNaN(lat)) lat = Number(loc.lat);
-    if (Number.isNaN(lng)) lng = Number(loc.lng);
-    if (Number.isNaN(method)) method = loc.method !== undefined ? Number(loc.method) : DEFAULT_METHOD;
-    if (Number.isNaN(school)) school = loc.school !== undefined ? Number(loc.school) : DEFAULT_SCHOOL;
+  // Preview coordinates are explicit; normal reads use only the caller's saved location.
+  const {data:profileRow,error:profileErr}=await adminClient.from('profiles').select('timezone,prayer_location').eq('user_id',user.id).single();
+  if(profileErr||!profileRow?.timezone)return jsonResponse({error:'Profile timezone is not available'},400);
+  const timezone=String(profileRow.timezone);
+  const fields=['lat','lng','method','school'];
+  const preview=fields.some(key=>Object.hasOwn(body,key));
+  const loc=preview?body:{method:1,school:1,...profileRow.prayer_location};
+  if(!loc||fields.some(key=>typeof loc[key]!=='number'))return jsonResponse({error:'Complete prayer location is required'},400);
+  const lat=loc.lat as number,lng=loc.lng as number,methodId=loc.method as number,schoolId=loc.school as number;
+  if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180||
+     !Number.isInteger(methodId)||methodId<0||methodId>23||![0,1].includes(schoolId)){
+    return jsonResponse({error:'Invalid coordinates or calculation settings'},400);
   }
-
-  if (
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lng) ||
-    lat < -90 ||
-    lat > 90 ||
-    lng < -180 ||
-    lng > 180
-  ) {
-    return jsonResponse({ error: 'Invalid latitude or longitude' }, 400);
-  }
-
-  const latRounded = roundCoord(lat);
-  const lngRounded = roundCoord(lng);
-  const methodId = Number.isInteger(method) ? method : DEFAULT_METHOD;
-  const schoolId = school === 0 || school === 1 ? school : DEFAULT_SCHOOL;
+  const latRounded=roundCoord(lat),lngRounded=roundCoord(lng);
 
   // 4. Check shared prayer_times_cache first
   const { data: cachedRow } = await adminClient
@@ -166,37 +104,27 @@ Deno.serve(async (req) => {
     .eq('school', schoolId)
     .maybeSingle();
 
-  if (cachedRow?.times) {
+  const cached=verifiedCache(cachedRow?.times,timezone);
+  if (cached) {
     return jsonResponse({
       date,
       lat_rounded: latRounded,
       lng_rounded: lngRounded,
       method: methodId,
       school: schoolId,
-      times: cachedRow.times,
+      times: cached,
       cached: true,
     });
   }
 
   // 5. Cache miss -> fetch today (and next day's Fajr for Isha window end) from Aladhan API
   try {
-    const [todayRaw, tomorrowRaw] = await Promise.all([
-      fetchAladhanTimings(date, latRounded, lngRounded, methodId, schoolId),
-      fetchAladhanTimings(addOneDay(date), latRounded, lngRounded, methodId, schoolId).catch(() => null),
+    const [todayRaw,tomorrowRaw]=await Promise.all([
+      fetchAladhanTimings(date,latRounded,lngRounded,methodId,schoolId),
+      fetchAladhanTimings(addDay(date),latRounded,lngRounded,methodId,schoolId),
     ]);
-
-    const Fajr = cleanTime(todayRaw.Fajr);
-    const Dhuhr = cleanTime(todayRaw.Dhuhr);
-    const Asr = cleanTime(todayRaw.Asr);
-    const Maghrib = cleanTime(todayRaw.Maghrib);
-    const Isha = cleanTime(todayRaw.Isha);
-    const NextFajr = tomorrowRaw ? cleanTime(tomorrowRaw.Fajr) : Fajr;
-
-    if (!Fajr || !Dhuhr || !Asr || !Maghrib || !Isha) {
-      return jsonResponse({ error: 'Incomplete prayer times from Aladhan API' }, 502);
-    }
-
-    const times = { Fajr, Dhuhr, Asr, Maghrib, Isha, NextFajr };
+    const times=verifiedProviderTimes(todayRaw,tomorrowRaw,date,timezone);
+    if(!times)return jsonResponse({error:'Prayer times, dates or location timezone could not be verified against your profile timezone'},422);
 
     // Write to shared cache via service_role
     const { error: upsertErr } = await adminClient.from('prayer_times_cache').upsert(
@@ -213,6 +141,7 @@ Deno.serve(async (req) => {
 
     if (upsertErr) {
       console.error('Failed to cache prayer times:', upsertErr.message);
+      return jsonResponse({error:'Could not save verified prayer times for review'},503);
     }
 
     return jsonResponse({

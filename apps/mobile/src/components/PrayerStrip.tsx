@@ -17,7 +17,7 @@ type PrayerStripProps = {
   earlyAttempts: number;
   hasLocation: boolean;
   onTogglePrayer: (item: PrayerOccurrenceItem) => void;
-  onOpenDev?: () => void;
+  onOpenLocation: () => void;
 };
 
 export default function PrayerStrip({
@@ -30,27 +30,18 @@ export default function PrayerStrip({
   earlyAttempts,
   hasLocation,
   onTogglePrayer,
-  onOpenDev,
+  onOpenLocation,
 }: PrayerStripProps) {
-  if (!hasLocation && prayers.length === 0) {
-    return (
-      <View style={styles.card}>
-        <View style={styles.header}>
-          <Text style={styles.title}>Prayers</Text>
-          {!!onOpenDev && (
-            <Pressable onPress={onOpenDev}>
-              <Text style={styles.setupLink}>Set location →</Text>
-            </Pressable>
-          )}
-        </View>
-        <Text style={styles.emptyHint}>
-          Set your location on Developer tools (e.g. Use Faisalabad) to load today&apos;s prayer times.
-        </Text>
+  if (prayers.length===0) {
+    return <View style={styles.card}>
+      <View style={styles.header}><Text style={styles.title}>Prayers</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={hasLocation?'Review prayer location':'Set prayer location'} onPress={onOpenLocation} style={{minHeight:44,justifyContent:'center'}}>
+          <Text style={styles.setupLink}>{hasLocation?'Review location →':'Set location →'}</Text>
+        </Pressable>
       </View>
-    );
+      <Text style={styles.emptyHint}>{hasLocation?'Verified prayer times are not loaded yet. Refresh or review your location and timezone.':'Choose your location and review calculated prayer times.'}</Text>
+    </View>;
   }
-
-  if (prayers.length === 0) return null;
 
   const clock=new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const formatClock=(iso:string)=>{const date=new Date(iso);return Number.isNaN(date.getTime())?'':clock.format(date);};

@@ -51,6 +51,7 @@ import OnboardingPreviewHarness from './src/components/OnboardingPreviewHarness'
 import GuestPlannerScreen from './src/components/GuestPlannerScreen';
 import GuestImportModal from './src/components/GuestImportModal';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
+import PrayerLocationModal from './src/components/PrayerLocationModal';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
 import {useProtectedTime} from './src/lib/useProtectedTime';
@@ -71,7 +72,7 @@ function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
   const hash = window.location.hash.toLowerCase();
   const path = window.location.pathname.toLowerCase();
-  if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return 'dev';
+  if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return process.env.EXPO_PUBLIC_DEV_TOOLS==='true'?'dev':'home';
   for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
   if (hash === '#/memory') return 'memory';
   if (hash === '#/medications') return 'medications';
@@ -120,12 +121,13 @@ function SignedInShell({
   const [selectedPrayerId,setSelectedPrayerId] = useState<string|undefined>();
   const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [prayerLocationOpen,setPrayerLocationOpen]=useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='starter'||route==='privacy'||route==='protected'||settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
+  const suspendNags=route==='starter'||route==='privacy'||route==='protected'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
@@ -179,7 +181,7 @@ function SignedInShell({
     };
   }, [route]);
 
-  if (route === 'dev' && !appLocked) {
+  if (route === 'dev' && !appLocked && process.env.EXPO_PUBLIC_DEV_TOOLS==='true') {
     return (
       <View style={styles.devWrapper}>
         {!!data.devClockBanner && (
@@ -386,7 +388,7 @@ function SignedInShell({
           now={data.now}
           loading={data.loading}
           busy={data.busy}
-          error={settingsOpen ? null : data.error}
+          error={settingsOpen||prayerLocationOpen ? null : data.error}
           bubbles={data.bubbles}
           lastTrustDelta={data.lastTrustDelta}
           isTaskLocked={data.isTaskLocked}
@@ -408,6 +410,7 @@ function SignedInShell({
           onOpenAddTask={() => setAddModalOpen(true)}
           onOpenSettings={() => { data.clearError(); setSettingsOpen(true); }}
           onOpenDev={() => setRoute('dev')}
+          onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
         />
@@ -466,6 +469,7 @@ function SignedInShell({
 
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
+        visible={!prayerLocationOpen}
         prayersEnabled={data.prayersEnabled}
         busy={data.busy}
         error={data.error}
@@ -473,9 +477,12 @@ function SignedInShell({
         onSave={data.updateProfileSettings}
         onSignOut={onSignOut}
         onOpenPrivacy={()=>{setSettingsOpen(false);setRoute('privacy');}}
+        onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}
         onOpenDev={() => setRoute('dev')}
       />}
 
+      {!appLocked&&prayerLocationOpen&&data.profile&&<PrayerLocationModal location={data.profile.prayer_location} timezone={data.timezone}
+        onClose={()=>setPrayerLocationOpen(false)} onPreview={data.previewPrayerLocation} onSave={data.savePrayerLocation}/>}
       </View>
 
       {appLocked&&<CooldownLockoutOverlay

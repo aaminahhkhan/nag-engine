@@ -6,7 +6,10 @@ import {
   buildBeatSchedule,
   canShowInAppNag,
   nagTargetStillRelevant,
-  buildDefaultPrayerWindows,
+  PRAYER_ORDER,
+  checkedPrayerTimings,
+  type PrayerLocationChoice,
+  type PrayerLocationReview,
   catchUpDays,
   DevClock,
   formatDevClockBanner,
@@ -49,6 +52,7 @@ export type PrayerLocationConfig = {
   school?: number;
   lat?: number;
   lng?: number;
+  effective_date?: string;
 } | null;
 
 export type ProfileData = {
@@ -508,63 +512,49 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
         let currentPrayerRows:PrayerOccurrenceItem[]=[];
         prayerDataReadyRef.current=false;
-        // Load today's prayers via Aladhan Edge Function + ensure_prayer_occurrences(p_date)
-        const loc = nextProfile.prayer_location;
-        const hasCoords =
-          loc !== null &&
-          typeof loc.lat === 'number' &&
-          typeof loc.lng === 'number' &&
-          Number.isFinite(loc.lat) &&
-          Number.isFinite(loc.lng);
-
-        if (loc?.enabled !== false && hasCoords) {
-          const { error: fnErr } = await supabase.functions.invoke('prayer-times', {
-            body: { date: occurrenceDate },
-          });
-          if (fnErr) {
-            setError(`Prayer times fetch failed: ${fnErr.message}`);
-          } else {
-            const { error: ensurePrayerErr } = await supabase.rpc('ensure_prayer_occurrences', {
-              p_date: occurrenceDate,
-            });
-            if (ensurePrayerErr) {
-              setError(`Prayer occurrences failed: ${ensurePrayerErr.message}`);
-            } else {
-              const [prayerRowsRes, lockRowRes] = await Promise.all([
-                supabase
-                  .from('prayer_occurrences')
-                  .select('id, prayer, occurrence_date, window_start, window_end, status, marked_at, within_window, xp_awarded, coins_awarded')
-                  .eq('occurrence_date', occurrenceDate),
-                supabase
-                  .from('prayer_daily_locks')
-                  .select('early_attempts, locked, locked_until')
-                  .eq('occurrence_date', occurrenceDate)
-                  .maybeSingle(),
-              ]);
-
-              if (prayerRowsRes.error) {
-                setError(prayerRowsRes.error.message);
-              } else if (prayerRowsRes.data) {
-                currentPrayerRows=sortPrayersByOrder(prayerRowsRes.data as PrayerOccurrenceItem[]);
-                setPrayerOccurrences(currentPrayerRows);
-                prayerDataReadyRef.current=true;
-              }
-
-              const untilStr = (lockRowRes.data?.locked_until as string | null) ?? null;
-              const stillLocked =
-                Boolean(lockRowRes.data?.locked ?? false) &&
-                (!untilStr || new Date(untilStr).getTime() > Date.now());
-              setPrayerEarlyAttempts(stillLocked ? Number(lockRowRes.data?.early_attempts ?? 0) : 0);
-              setPrayerDayLocked(stillLocked);
-              setPrayerLockedUntil(stillLocked ? untilStr : null);
+        const loc=nextProfile.prayer_location;
+        const hasCoords=loc!==null&&typeof loc.lat==='number'&&typeof loc.lng==='number'&&Number.isFinite(loc.lat)&&Number.isFinite(loc.lng)&&Math.abs(loc.lat)<=90&&Math.abs(loc.lng)<=180;
+        // Existing complete days are canonical even after a location change or
+        // provider outage. Never reinterpret completed or earlier windows.
+        const readPrayerRows=()=>supabase!.from('prayer_occurrences')
+          .select('id, prayer, occurrence_date, window_start, window_end, status, marked_at, within_window, xp_awarded, coins_awarded')
+          .eq('user_id',session.user.id).eq('occurrence_date',occurrenceDate);
+        const completeDay=(rows:PrayerOccurrenceItem[])=>rows.length===5&&PRAYER_ORDER.every(prayer=>rows.some(row=>row.prayer===prayer&&row.occurrence_date===occurrenceDate&&Date.parse(row.window_start)<Date.parse(row.window_end)));
+        if(loc?.enabled!==false&&hasCoords){
+          let result=await readPrayerRows();
+          if(!isCurrent())return;
+          if(!result.error&&Array.isArray(result.data)&&result.data.length===0&&(!loc.effective_date||loc.effective_date<=occurrenceDate)){
+            const {error:fnErr}=await supabase.functions.invoke('prayer-times',{body:{date:occurrenceDate}});
+            if(!isCurrent())return;
+            if(fnErr)setError('Verified prayer times are unavailable. Check your location and profile timezone or try again.');
+            else{
+              const {error:ensureErr}=await supabase.rpc('ensure_prayer_occurrences',{p_date:occurrenceDate});
+              if(!isCurrent())return;
+              if(ensureErr)setError('Prayer schedule could not be confirmed. '+ensureErr.message);
+              else result=await readPrayerRows();
             }
           }
-        } else {
-          setPrayerOccurrences([]);
-          prayerDataReadyRef.current=true;
-          setPrayerEarlyAttempts(0);
-          setPrayerDayLocked(false);
-          setPrayerLockedUntil(null);
+          if(!isCurrent())return;
+          if(result.error)setError(result.error.message);
+          else if(Array.isArray(result.data)&&completeDay(result.data as PrayerOccurrenceItem[])){
+            currentPrayerRows=sortPrayersByOrder(result.data as PrayerOccurrenceItem[]);
+            const lock=await supabase.from('prayer_daily_locks').select('early_attempts, locked, locked_until')
+              .eq('user_id',session.user.id).eq('occurrence_date',occurrenceDate).maybeSingle();
+            if(!isCurrent())return;
+            if(lock.error){setError(lock.error.message);}
+            else{
+              const until=(lock.data?.locked_until as string|null)??null;
+              const stillLocked=Boolean(lock.data?.locked??false)&&(!until||new Date(until).getTime()>getNow().getTime());
+              setPrayerEarlyAttempts(stillLocked?Number(lock.data?.early_attempts??0):0);
+              setPrayerDayLocked(stillLocked);setPrayerLockedUntil(stillLocked?until:null);
+              prayerDataReadyRef.current=true;
+            }
+          }else if(Array.isArray(result.data)&&result.data.length>0)setError('Today’s prayer records are incomplete. No times were replaced.');
+        }else prayerDataReadyRef.current=true;
+        if(!isCurrent())return;
+        setPrayerOccurrences(prayerDataReadyRef.current?currentPrayerRows:[]);
+        if(!currentPrayerRows.length||!prayerDataReadyRef.current){
+          setPrayerEarlyAttempts(0);setPrayerDayLocked(false);setPrayerLockedUntil(null);
         }
 
         // Auto-verify active checkable promises (tasks, prayers, streak) on the server
@@ -1281,8 +1271,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       setError(null);
       const previouslyEnabled=latestRef.current.profile?.nags_enabled===true;
       try {
-        const existingPrayerLocation = latestRef.current.profile?.prayer_location ?? {};
-        const { data: updated, error: updateErr } = await supabase
+        const rawPrayerLocation=latestRef.current.profile?.prayer_location??null;
+        const existingPrayerLocation=rawPrayerLocation??{};
+        const update=supabase
           .from('profiles')
           .update({
             display_name: input.displayName || null,
@@ -1298,9 +1289,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             quiet_hours_start: input.quietHoursStart ? `${input.quietHoursStart}:00` : null,
             quiet_hours_end: input.quietHoursEnd ? `${input.quietHoursEnd}:00` : null,
           })
-          .eq('user_id', session.user.id)
-          .select('user_id')
-          .single();
+          .eq('user_id',session.user.id);
+        // Avoid overwriting a newly reviewed location from another device.
+        const {data:updated,error:updateErr}=await (rawPrayerLocation===null?update.is('prayer_location',null):update.eq('prayer_location',JSON.stringify(rawPrayerLocation))).select('user_id').single();
 
         if (updateErr) {
           setError(updateErr.message);
@@ -1325,8 +1316,41 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     [refreshData, session.user.id]
   );
 
+  const previewPrayerLocation=useCallback(async(choice:PrayerLocationChoice):Promise<PrayerLocationReview>=>{
+    if(!supabase)throw Error('Connect to LifeQuest to review prayer times.');
+    const {data:review,error}=await supabase.rpc('review_prayer_location');
+    if(error)throw Error(error.message);
+    if(review?.user_id!==session.user.id||typeof review.timezone!=='string'||typeof review.day!=='string'||typeof review.today!=='string'||
+      review.day<review.today||review.timezone!==latestRef.current.profile?.timezone||
+      (review.location!==null&&(typeof review.location!=='object'||Array.isArray(review.location)))){
+      throw Error('Your profile or prayer schedule changed. Refresh it and review again.');
+    }
+    const result=await supabase.functions.invoke('prayer-times',{body:{date:review.day,...choice}});
+    if(result.error)throw Error('Could not verify prayer times. Check that the location is in your profile timezone, and try again.');
+    const data=result.data;
+    const times=checkedPrayerTimings(data?.times,review.day,review.timezone);
+    if(!times||data?.date!==review.day||data.lat_rounded!==choice.lat||data.lng_rounded!==choice.lng||data.method!==choice.method||data.school!==choice.school)
+      throw Error('The timetable does not match your location and date. Nothing was saved.');
+    return {choice,day:review.day,today:review.today,timezone:review.timezone,expectedLocation:review.location,times};
+  },[session.user.id]);
+  const savePrayerLocation=useCallback(async(review:PrayerLocationReview):Promise<void>=>{
+    if(!supabase)throw Error('Connect to LifeQuest to save prayer location.');
+    const {choice}=review;
+    const {data:receipt,error}=await supabase.rpc('save_reviewed_prayer_location',{
+      p_expected_timezone:review.timezone,p_expected_location:review.expectedLocation,p_day:review.day,
+      p_lat:choice.lat,p_lng:choice.lng,p_method:choice.method,p_school:choice.school,p_times:review.times,
+    });
+    if(error){await refreshData({silent:true});throw Error('Location save could not be confirmed. Review the current settings before trying again.');}
+    const loc=receipt?.location;
+    if(receipt?.user_id!==session.user.id||receipt.day!==review.day||loc?.lat!==choice.lat||loc?.lng!==choice.lng||
+       loc?.method!==choice.method||loc?.school!==choice.school||loc?.effective_date!==review.day)
+      {await refreshData({silent:true});throw Error('The save receipt could not be confirmed. Review your current settings.');}
+    await refreshData({silent:true});
+  },[refreshData,session.user.id]);
+
   const togglePrayer = useCallback(
     async (item: PrayerOccurrenceItem) => {
+      if(!prayerDataReadyRef.current||item.occurrence_date!==localDateForTimezone(latestRef.current.profile?.timezone??'UTC',getNow())){setError('Prayer day changed or its schedule is unavailable. Refresh before marking.');return;}
       if (!supabase) {
         setError('Supabase client is not configured.');
         return;
@@ -1810,7 +1834,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const hasPrayerLocation = Boolean(
     profile?.prayer_location &&
       typeof profile.prayer_location.lat === 'number' &&
-      typeof profile.prayer_location.lng === 'number'
+      typeof profile.prayer_location.lng === 'number' &&
+      Number.isFinite(profile.prayer_location.lat) && Number.isFinite(profile.prayer_location.lng) &&
+      Math.abs(profile.prayer_location.lat)<=90 && Math.abs(profile.prayer_location.lng)<=180
   );
   const needsOnboarding = !loading && profile !== null && !profile.onboarded_at;
 
@@ -1866,6 +1892,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     endPromise,
     completeOnboarding,
     updateProfileSettings,
+    previewPrayerLocation,savePrayerLocation,
     isTaskLocked,
     getTaskLockRemainingMs,
     cooldownRemainingMs,

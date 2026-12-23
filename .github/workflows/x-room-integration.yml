@@ -7,6 +7,7 @@ on:
       - 'apps/mobile/**'
       - 'packages/core/**'
       - 'supabase/migrations/**'
+      - 'supabase/functions/**'
       - 'supabase/tests/local/**'
       - 'package.json'
       - 'package-lock.json'
@@ -16,6 +17,7 @@ on:
       - 'apps/mobile/**'
       - 'packages/core/**'
       - 'supabase/migrations/**'
+      - 'supabase/functions/**'
       - 'supabase/tests/local/**'
       - 'package.json'
       - 'package-lock.json'
@@ -47,6 +49,7 @@ jobs:
           npm run test:notifications --workspace mobile
           npm exec --workspace mobile -- vitest run tests/archiveFile.test.ts
           node --experimental-strip-types --test supabase/tests/local/delete-account-handler.test.mjs
+          node --experimental-strip-types --test supabase/tests/local/prayer-timing-provider.test.mjs
       - name: Test private memory and weekly routines in an isolated PostgreSQL runtime
         run: |
           npm install --prefix /tmp/lifequest-db-qa --no-save --no-package-lock @electric-sql/pglite@0.6.4
@@ -58,6 +61,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/atomic-toggle-lock-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/safe-x-cooldown-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/account-deletion-cascade-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-prayer-location-smoke.mjs
       - name: Test combined timeline and optional local AI adapter
         run: npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs
       - name: Bundle Expo web without deployment
@@ -130,6 +134,7 @@ jobs:
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/accountArchiveBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/accountDeletionBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/protectedTimeBrowserSmoke.cjs
+          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/prayerLocationBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dailyReviewBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/chatTaskStatusBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/nagCorrectnessBrowserSmoke.cjs
