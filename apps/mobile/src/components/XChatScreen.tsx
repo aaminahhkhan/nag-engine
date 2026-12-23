@@ -56,6 +56,7 @@ type ChatProps = {
   onRecovery?:()=>void;
   onStudySlots?:(window?:StudySlotWindow)=>void;
   onFolderReview?:()=>void;
+  onProgress?:()=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
@@ -64,7 +65,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [messages, setMessages] = useState<Message[]>([]);
@@ -213,6 +214,13 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
+      return;
+    }
+    if(/^(?:open|show|view) (?:my |the )?progress journal[.?!]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review){say('Finish or close your current review first. Nothing changed.');return;}
+      if(onProgress){say('Here’s your saved progress history. It doesn’t change tasks or rewards.');onProgress();}
+      else say('Open the Progress journal from Home.');
       return;
     }
     const studyRequest=localStudyRequest(trimmed);

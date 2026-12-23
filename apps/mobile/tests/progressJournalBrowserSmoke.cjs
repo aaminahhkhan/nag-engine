@@ -1,0 +1,65 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-progress-shots';
+fs.mkdirSync(out,{recursive:true});
+const A='00000000-0000-4000-8000-000000000931',B='00000000-0000-4000-8000-000000000932',today='2026-12-23',zone='Asia/Karachi',authKey='sb-lifequest-demo-auth-token';
+const user=id=>({id,aud:'authenticated',role:'authenticated',email:'progress-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'});
+const session=id=>({access_token:'progress-qa-only',refresh_token:'progress-qa-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
+const study=id=>[{id:'exam-'+id,title:'Exam',kind:'exam',dueDate:'',nextStep:'',progress:[{id:'focus-'+id,date:'2026-12-22',note:'Focus',focusLog:{minutes:25,finishedAtMs:Date.parse('2026-12-22T12:00:00+05:00'),finishedZone:zone,studySessionId:'study-'+id,studyTopic:'Study'}}],
+ studyPlan:{targetMinutes:0,sessions:[{id:'study-'+id,day:'2026-12-21',completedOn:'2026-12-22',minutes:id===A?25:80,topic:'Study',complete:true},{id:'not-done',day:today,minutes:120,topic:'Pending',complete:false}]}}];
+const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private text not sent',focusTitle:null,counts:{done:2,pending:1,skipped:0,studyDoneMinutes:25,studyPendingMinutes:0},updatedAt:'2026-12-22T20:00:00Z'}];
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const [w,h]of[[320,700],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
+  const errors=[],requests=[],mutations=[];let owner=A,wrong=w===390;
+  page.on('pageerror',e=>errors.push(e.message));
+  try{
+   await page.clock.install({time:new Date(today+'T12:00:00+05:00')});
+   await page.addInitScript(({key,s,A,B,aStudy,bStudy,reviews})=>{
+    if(localStorage.getItem('progress-seeded'))return;localStorage.setItem('progress-seeded','1');localStorage.setItem(key,JSON.stringify(s));
+    localStorage.setItem('@lifequest/project-cards/v1/'+A,JSON.stringify(aStudy));localStorage.setItem('@lifequest/project-cards/v1/'+B,JSON.stringify(bStudy));
+    localStorage.setItem('@lifequest/day-reviews/v1/'+A,JSON.stringify(reviews));
+   },{key:authKey,s:session(A),A,B,aStudy:study(A),bStudy:study(B),reviews});
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+    const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    if(method==='OPTIONS')return route.fulfill({status:200,headers});
+    let data=[];
+    if(u.pathname==='/auth/v1/user')data=user(owner);
+    if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:owner===A?'Journal A':'Journal B',gender:'unset',timezone:zone,onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:owner===A?123:9,coins:owner===A?17:2,trust:20,streak_current:2,streak_best:5,shutdowns_today:0};
+    if(u.pathname.includes('/rpc/')){
+     const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
+     if(action==='progress_history_snapshot'){
+      requests.push(args);assert.deepEqual(args,{expected_owner:owner,expected_zone:zone,expected_today:today,window_days:args.window_days});assert.ok([7,14,30].includes(args.window_days));
+      const days=Array.from({length:args.window_days},(_,i)=>{
+       const day=new Date(Date.parse(today+'T00:00:00Z')-(args.window_days-1-i)*86400000).toISOString().slice(0,10);
+       const selected=day==='2026-12-22';
+       return {day,closed:day!==today,done:selected?(owner===A?3:1):0,pending:selected&&owner===A?1:0,skipped:selected&&owner===A?1:0,task_xp:selected?(owner===A?30:9):0,task_coins:selected?(owner===A?5:1):0};
+      });
+      data={owner_id:wrong?B:owner,profile_day:today,profile_timezone:zone,window_days:args.window_days,days};wrong=false;
+     } else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
+     else if(/(create_task|complete_occurrence|award|purchase|close_day|carry_forward|adjust_trust)/.test(action))mutations.push(action);
+    }else if(method==='PATCH')mutations.push(u.pathname);
+    return route.fulfill({status:200,headers,json:data});
+   });
+   const b=n=>page.getByRole('button',{name:n,exact:true}),r=n=>page.getByRole('radio',{name:n,exact:true}),t=n=>page.getByText(n,{exact:true});
+   await page.goto(site);await b('Progress journal').tap();await page.getByRole('heading',{name:'Progress journal',exact:true}).waitFor();
+   const row=page.getByTestId('progress-day-2026-12-22');
+   if(w===390){await page.getByText(/Couldn’t verify your saved Agenda history/).waitFor();assert.equal(await row.count(),0);await b('Retry history').tap();}
+   await row.waitFor();await row.getByText('3 checked · 1 left open · 1 skipped',{exact:true}).waitFor();
+   await row.getByText('Task credit: 30 XP · 5 Coins',{exact:true}).waitFor();
+   await row.getByText('25 min studied · 25 min finished timer (local)',{exact:true}).waitFor();
+   await row.getByText('Energy: steady · saved evening check-in',{exact:true}).waitFor();assert.equal(await t('Private text not sent').count(),0);
+   assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),7);
+   await page.clock.runFor(300);await page.screenshot({path:out+'/progress-journal-'+w+'.png'});
+   await r('14 days').tap();await page.getByTestId('progress-day-2026-12-10').waitFor();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),14);
+   await r('30 days').tap();await page.getByTestId('progress-day-2026-11-24').waitFor();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),30);
+   await b('Home').tap();await page.evaluate(()=>location.hash='#/chat');await page.getByRole('textbox',{name:'Message X',exact:true}).fill('Open my progress journal');await b('Send message').tap();await row.waitFor();
+   owner=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();await row.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();
+   await row.getByText('80 min studied · 25 min finished timer (local)',{exact:true}).waitFor();assert.equal(await row.getByText(/Energy:/).count(),0);
+   assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);assert.ok(requests.some(v=>v.expected_owner===B));
+   console.log('Progress '+w+'px PASS: exact owner/calendar 7/14/30, wrong-owner refusal, local study separate from focus, energy only from saved check-in, real Home and X routes, no writes.');
+  }finally{await ctx.close()}
+ }}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -146,3 +146,5 @@ export * from './promises/promiseHistory';
 export * from './planner/chatProtectedTime';
 
 export * from './planner/learningPath';
+
+export * from './planner/progressHistory';

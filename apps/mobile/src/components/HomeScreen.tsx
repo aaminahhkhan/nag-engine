@@ -50,6 +50,7 @@ type HomeScreenProps = {
   onOpenCards: () => void;
   onOpenHelp: () => void;
   onOpenMedication: () => void;
+  onOpenProgress:()=>void;
   onOpenGift: () => void;
   onOpenShop: () => void;
   onOpenRoom: () => void;
@@ -71,6 +72,7 @@ const RIGHT_MENU_ITEMS = [
   { id: 'shop', label: 'Shop', icon: '◇', active: true },
   { id: 'x_room', label: "X's room", icon: '▣', active: true },
   { id: 'medications', label: 'Health log', icon: '+', active: true },
+  { id: 'progress', label: 'Progress journal', icon: '▥', active: true },
 ] as const;
 
 const BOTTOM_LINKS = [
@@ -121,7 +123,7 @@ export default function HomeScreen({
   onOpenChat,
   onOpenCards,
   onOpenHelp,
-  onOpenMedication,
+  onOpenMedication,onOpenProgress,
   onOpenGift,
   onOpenShop,
   onOpenRoom,
@@ -333,7 +335,7 @@ export default function HomeScreen({
                     : item.id === 'chat' ? onOpenChat
                       : item.id === 'daily_gift' ? onOpenGift
                       : item.id === 'shop' ? onOpenShop
-                      : item.id === 'medications' ? onOpenMedication : onOpenRoom
+                      : item.id === 'medications' ? onOpenMedication : item.id==='progress'?onOpenProgress:onOpenRoom
               }
               style={({ pressed }) => [
                 styles.railItem,
