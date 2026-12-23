@@ -10,6 +10,7 @@ import { taskDueDetector, taskReminderKey } from '../rules/detectors/taskDueDete
 import { taskOverdueDetector } from '../rules/detectors/taskOverdueDetector';
 import { computeTeaseScore, freshShutdownEvidence, idleTeasingDetector } from '../rules/detectors/teasingDetectors';
 import { FIRST_THREE_RULES } from '../rules/rules';
+import {taskMoveDetector} from '../rules/detectors/taskMoveDetector';
 import { Event, Nag, PrayerContext, RulesConfig, TaskContext, UserState } from '../rules/types';
 import linesData from '../content/lines.sus.json';
 
@@ -679,6 +680,7 @@ export class XSessionController {
     tasks: TaskContext[];
     prayers?: PrayerContext[];
     authoritativeTasks?:boolean;
+    moveTasks?:TaskContext[];
     deferredTaskReminders?:readonly import('../rules/types').DeferredTaskReminder[];
   }): Nag | null {
     const { now, screen, state, tasks, prayers } = params;
@@ -687,11 +689,12 @@ export class XSessionController {
       events: this.events,
       state,
       now,
-      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector],
+      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector],
       context: {
         current_screen: screen,
         tasks,
         task_snapshot_authoritative:params.authoritativeTasks===true,
+        move_tasks:params.moveTasks,
         deferred_task_reminders:params.deferredTaskReminders,
         prayers,
         last_cooldown_ended_at: this.lastCooldownEndedAt,

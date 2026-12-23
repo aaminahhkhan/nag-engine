@@ -2,6 +2,9 @@ import { Rule, Signal, UserState, EngineContext } from './types';
 import { shouldFireRarePraise } from './detectors/streakAndPraiseDetector';
 
 export const FIRST_THREE_RULES: Rule[] = [
+  // B5: confirmed later moves only. Advisory; never a trust or reward penalty.
+  {id:'B5_repeated_move',enabled:true,family:'task',detector:'task_move',priority:39,
+    screens:['agenda','home','chat'],cooldown_s:30,daily_cap:3,speaker:'X',pool_id:'B5',delivery:'bubble'},
   // 0a. Tease score shutdown at 10+ points (F1 / F3 back too soon) (Priority 110)
   {
     id: 'F1_tease_shutdown',

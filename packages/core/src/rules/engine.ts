@@ -8,6 +8,7 @@ import { prayerDetector } from './detectors/prayerDetector';
 import { promiseDetector } from './detectors/promiseDetector';
 import { streakAndPraiseDetector } from './detectors/streakAndPraiseDetector';
 import { taskDueDetector } from './detectors/taskDueDetector';
+import { taskMoveDetector } from './detectors/taskMoveDetector';
 import { taskOverdueDetector } from './detectors/taskOverdueDetector';
 import {
   addDeleteLoopDetector,
@@ -167,6 +168,7 @@ export class RulesEngine {
       prayerDetector,
       bulkMarkDetector,
       taskOverdueDetector,
+      taskMoveDetector,
       idleDetector,
       promiseDetector,
       streakAndPraiseDetector,
@@ -264,7 +266,7 @@ export class RulesEngine {
           // shared by all the user's tasks. Legacy records still count toward the cap.
           return !ruleHistory.some((h) => h.fired_at<=now && h.reminder_key === signal.data.reminder_key);
         }
-        if(rule.detector==='prayer_window_passed' && signal.data?.reminder_key &&
+        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move') && signal.data?.reminder_key &&
           ruleHistory.some(h=>h.fired_at<=now&&h.reminder_key===signal.data.reminder_key))return false;
         return rule.cooldown_s <= 0 || !ruleHistory.some(
           (h) => h.fired_at<=now && (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
@@ -304,6 +306,9 @@ export class RulesEngine {
           prayer_date: matchingSignal.data.prayer_date,
           reminder_key: matchingSignal.data.reminder_key,
         } : {}),
+        ...(rule.detector==='task_move'&&matchingSignal.data?.move_target?{
+          task_id:matchingSignal.data.task_id,reminder_key:matchingSignal.data.reminder_key,move_target:matchingSignal.data.move_target,
+        }:{}),
         ...(rule.detector === 'toggle_loop' && matchingSignal.data?.task_id ? {
           task_id: matchingSignal.data.task_id,
         } : {}),

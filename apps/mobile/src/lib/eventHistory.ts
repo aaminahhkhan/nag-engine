@@ -4,7 +4,7 @@ export async function fetchAccountEventHistory(client:SupabaseClient,owner:strin
  watermark:string|null,before:HistoryCursor|null){
  const earliest=new Date(now.getTime()-14*86400000).toISOString();
  return readEventHistoryPages(async(cursor,limit)=>{
-   let query=client.from('events').select('id,client_event_id,received_at,type,payload,screen,occurred_at')
+   let query=client.from('events').select('id,user_id,client_event_id,received_at,type,payload,screen,occurred_at')
      .eq('user_id',owner).gte('occurred_at',earliest)
      .order('received_at',{ascending:false}).order('id',{ascending:false}).limit(limit);
    if(watermark)query=query.gte('received_at',watermark);

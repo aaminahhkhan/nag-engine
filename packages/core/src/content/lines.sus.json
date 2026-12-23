@@ -244,8 +244,9 @@
       "That was early. Did you finish ahead of time?"
     ],
     "B5": [
-      "you keep moving {task}. why.",
-      "Would a different time or smaller step help?"
+      "{task} has been moved later {n} times. what keeps getting in the way?",
+      "another later slot for {task}. maybe a smaller step would fit.",
+      "{task} keeps shifting. want to rethink the plan?"
     ],
     "C2": [
       "Hang on. Does that really fit into today?",
@@ -863,16 +864,19 @@
       "No rush to mark before it’s time."
     ],
     "B5_wary": [
-      "{task} has moved again. Find a realistic slot.",
-      "Repeated reschedules for {task}. Is it still a priority?"
+      "{task} has moved later {n} times. does the plan still fit?",
+      "another later slot for {task}. is it still a priority?",
+      "what would make {task} easier to start?"
     ],
     "B5_grudging": [
-      "{task} is travelling more than we are. Give it a real slot.",
-      "Maybe {task} needs a smaller first step, not another move."
+      "{task} is travelling more than we are. maybe a smaller first step?",
+      "you’ve moved {task} later {n} times. something getting in the way?",
+      "we can rethink the time for {task} without losing the plan."
     ],
     "B5_reluctant": [
-      "If {task} keeps slipping, reconsider what fits.",
-      "Let’s stop chasing {task} around the clock."
+      "{task} has moved later {n} times. we can make the plan smaller.",
+      "let’s stop chasing {task} around the clock. what fits?",
+      "no pressure. does {task} still need to happen?"
     ],
     "C2_wary": [
       "Check that estimate against the actual work.",

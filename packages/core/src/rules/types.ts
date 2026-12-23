@@ -62,12 +62,14 @@ export interface PrayerContext {
 /** A due phase observed while the app was open but an X bubble was held.
  * Only canonical occurrence/schedule identity is retained; never task text. */
 export type DeferredTaskReminder={key:string;phase:'at_time'|'unmarked_grace_passed';dueAt:number;expiresAt:number;day:string;zone:string};
+export type MoveNagTarget={taskId:string;occurrenceId:string;day:string;scheduledAt:number;at:number};
 export interface EngineContext {
   current_screen?: string;
   allow_poke_reply?: boolean;
   room_poke_boundary?: number;
   tasks?: TaskContext[];
   task_snapshot_authoritative?: boolean;
+  move_tasks?: TaskContext[];
   deferred_task_reminders?:readonly DeferredTaskReminder[];
   prayers?: PrayerContext[];
   random_roll?: number;
@@ -166,6 +168,7 @@ export interface Nag {
   task_id?: string;
   reminder_key?: string;
   deferred_task_reminder?:DeferredTaskReminder;
+  move_target?:MoveNagTarget;
   prayer?: string;
   prayer_date?: string;
 }

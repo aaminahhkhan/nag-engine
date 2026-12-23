@@ -247,7 +247,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const latestRef = useRef({
     profile: null as ProfileData | null,
     userState: null as UserStateData | null,
-    occurrences: [] as HomeTaskItem[],
+    occurrences: [] as HomeTaskItem[], upcomingOccurrences:[] as HomeTaskItem[],
     prayerOccurrences: [] as PrayerOccurrenceItem[],
     screen: currentScreen,nagsSuspended,loading,busy,
   });
@@ -255,7 +255,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   latestRef.current = {
     profile,
     userState,
-    occurrences,
+    occurrences,upcomingOccurrences,
     prayerOccurrences,
     screen: currentScreen,nagsSuspended,loading,busy,
   };
@@ -327,7 +327,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           if(activeNagRef.current?.nag!==nag)return;
           const data=latestRef.current,at=getNow(),currentState=toEngineState(data.profile,data.userState);
           if(data.screen!==screen||!canShowInAppNag({state:currentState,screen,now:at,foreground:isAppForeground(),suspended:data.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})||
-            !nagTargetStillRelevant(nag,toTaskContexts(data.occurrences),data.prayerOccurrences,at,currentState.timezone)){
+            !nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,currentState.timezone)){
             clearActiveNag();return;
           }
           pendingBeatsCountRef.current=Math.max(0,pendingBeatsCountRef.current-1);show();
@@ -345,17 +345,18 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     if(!active)return;
     const now=getNow(),state=toEngineState(profile,userState);
     if(active.screen!==currentScreen||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
-      !nagTargetStillRelevant(active.nag,toTaskContexts(occurrences),prayerOccurrences,now,state.timezone))clearActiveNag();
-  },[currentScreen,nagsSuspended,profile,userState,occurrences,prayerOccurrences,nowTick,getNow,clearActiveNag]);
+      !nagTargetStillRelevant(active.nag,toTaskContexts([...occurrences,...upcomingOccurrences]),prayerOccurrences,now,state.timezone))clearActiveNag();
+  },[currentScreen,nagsSuspended,profile,userState,occurrences,upcomingOccurrences,prayerOccurrences,nowTick,getNow,clearActiveNag]);
 
+  const moveSnapshotReadyRef=useRef(false);
   const runDueTaskCheck = useCallback(
-    (overrideOccurrences?:HomeTaskItem[],overrideProfile?:ProfileData|null,overrideState?:UserStateData|null,overridePrayers?:PrayerOccurrenceItem[])=>{
+    (overrideOccurrences?:HomeTaskItem[],overrideProfile?:ProfileData|null,overrideState?:UserStateData|null,overridePrayers?:PrayerOccurrenceItem[],overrideMoveTasks?:HomeTaskItem[])=>{
       const now=getNow();setNowTick(now);
       const latest=latestRef.current;
       const activeOccurrences=overrideOccurrences??latest.occurrences;
       const activeProfile=overrideProfile!==undefined?overrideProfile:latest.profile;
       const activeState=overrideState!==undefined?overrideState:latest.userState;
-      const state=toEngineState(activeProfile,activeState),screen=latest.screen;
+      const state={...toEngineState(activeProfile,activeState),user_id:session.user.id},screen=latest.screen;
       const foreground=isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden');
       const cooldown=!!controllerRef.current.getCooldownUntil(now);
       // G11: an in-app task reminder is temporarily held only while this
@@ -378,12 +379,13 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       }
       heldRequireRefresh.current=false;
       const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks,authoritativeTasks:true,
+        moveTasks:moveSnapshotReadyRef.current?toTaskContexts(overrideMoveTasks??[...activeOccurrences,...latest.upcomingOccurrences]):[],
         deferredTaskReminders:heldTaskReminders.current,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[]});
       if(nag&&presentNag(nag,screen,state)){
         heldTaskReminders.current=reconcileDeferredReminders(heldTaskReminders.current,tasks,now,zone,false,controllerRef.current.getRuleHistory());
         if(nag.rule_id==='A3_idle_teasing_close')void applyShutdownRef.current?.('idle_teasing');
       }
-    },[presentNag,getNow]
+    },[presentNag,getNow,session.user.id]
   );
 
   const applyConfirmedLockResult=useCallback((result:ToggleLockResult)=>{
@@ -395,7 +397,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     async (options?: { silent?: boolean }) => {
       if(calendarChangeRef.current)return;
       const version = ++refreshVersion.current;
-      taskSnapshotReadyRef.current=false;
+      taskSnapshotReadyRef.current=false;moveSnapshotReadyRef.current=false;
       // Resume, manual refresh and task mutations can fetch at the same time.
       const isCurrent = () => refreshOwnerMounted.current && version === refreshVersion.current;
       if (!supabase) {
@@ -804,7 +806,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }
 
         // Run task_due check after load/task change
-        if (isCurrent()){taskSnapshotReadyRef.current=true;runDueTaskCheck(mergedOccurrences,nextProfile,nextState,currentPrayerRows);}
+        if (isCurrent()){taskSnapshotReadyRef.current=true;moveSnapshotReadyRef.current=!futureRows.error&&!failedRoutinePrep;runDueTaskCheck(mergedOccurrences,nextProfile,nextState,currentPrayerRows,mergedRows);}
       } catch (err) {
         if (isCurrent()) setError(formatError(err, 'Failed to load your tasks.'));
       } finally {

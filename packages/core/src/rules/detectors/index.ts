@@ -8,3 +8,4 @@ export * from './idleDetector';
 export * from './promiseDetector';
 export * from './streakAndPraiseDetector';
 export * from './teasingDetectors';
+export * from './taskMoveDetector';
