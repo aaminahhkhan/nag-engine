@@ -352,3 +352,27 @@ with psycopg.connect(DSN,autocommit=True) as control:
             assert control.execute("select count(*) from coin_ledger where user_id=%s and reason='player_look_purchase'",(COMPETING,)).fetchone()[0]==0
         finally:gate.rollback()
 print("PASS: real concurrent look purchases debit once; competing room purchase invalidates old wallet review.")
+
+# Earning a photo is tied to actual canonical progression, even if the
+# player doesn't open the room until later. Two devices trying to view the
+# same photo concurrently can produce only one first-view reaction.
+PHOTO_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'photo-race@example.invalid')",(PHOTO_OWNER,))
+    control.execute("update user_state set level=20,trust=75 where user_id=%s",(PHOTO_OWNER,))
+    control.execute("update user_state set level=1,trust=0 where user_id=%s",(PHOTO_OWNER,))
+    before=control.execute("select xp_total,coins,trust,earned_room_photos,viewed_room_photos from user_state where user_id=%s",(PHOTO_OWNER,)).fetchone()
+    assert before[3:]==(['nap','mic','caught'],[]),before
+    def view_photo(conn):
+        return actor(conn,PHOTO_OWNER,"select x_room_photo_progress('nap',%s)",(PHOTO_OWNER,))[0]
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select user_id from user_state where user_id=%s for update",(PHOTO_OWNER,))
+            f1=pool.submit(view_photo,a);wait_wallet(a,f1)
+            f2=pool.submit(view_photo,b);wait_wallet(b,f2)
+            gate.commit();first,second=f1.result(timeout=10),f2.result(timeout=10)
+            assert sorted([first['first_view'],second['first_view']])==[False,True],(first,second)
+        finally:gate.rollback()
+    after=control.execute("select xp_total,coins,trust,earned_room_photos,viewed_room_photos from user_state where user_id=%s",(PHOTO_OWNER,)).fetchone()
+    assert after==(*before[:4],['nap']),after
+print("PASS: photo milestone survives unopened-room progression drop; concurrent devices get one first-view receipt.")
