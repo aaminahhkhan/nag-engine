@@ -71,6 +71,7 @@ export async function initNotifications() {
 export async function requestNotificationPermissions(): Promise<boolean> {
   if (Platform.OS === 'web') return false;
 
+  await initNotifications();
   const existing = await Notifications.getPermissionsAsync();
   if (hasNotificationPermission(existing)) return true;
   if (!existing.canAskAgain) return false;
@@ -88,7 +89,7 @@ export async function requestNotificationPermissions(): Promise<boolean> {
 
 let notificationStartup: Promise<boolean> | undefined;
 export function prepareTaskNotificationAccess() {
-  return notificationStartup ??= initNotifications().then(requestNotificationPermissions).catch(() => false);
+  return notificationStartup ??= requestNotificationPermissions().catch(() => false);
 }
 
 function hasNotificationPermission(status: Notifications.NotificationPermissionsStatus) {

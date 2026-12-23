@@ -10,6 +10,7 @@ export function useMedicationLog(userId:string,timeZone:string){
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
   const [notificationStatus,setNotificationStatus]=useState<'idle'|'ok'|'permission'|'error'>('idle');
+  const [permissionRevision,setPermissionRevision]=useState(0);
   const [retry,setRetry]=useState(0);
   const latest=useRef<MedicationStore>(emptyMedicationStore());
   const locked=useRef(false);
@@ -36,7 +37,7 @@ export function useMedicationLog(userId:string,timeZone:string){
     void syncMedicationReminders(store,timeZone,new Date(),()=>generation===syncGeneration.current)
       .then(status=>{if(generation===syncGeneration.current)setNotificationStatus(status);});
     return()=>{syncGeneration.current++;};
-  },[ready,store,timeZone]);
+  },[ready,store,timeZone,permissionRevision]);
 
   useEffect(()=>()=>{syncGeneration.current++;void clearMedicationReminders();},[]);
 
@@ -56,5 +57,5 @@ export function useMedicationLog(userId:string,timeZone:string){
     }
   },[key,ready]);
 
-  return {store,ready,saving,error,notificationStatus,write,retry:()=>setRetry(value=>value+1)};
+  return {store,ready,saving,error,notificationStatus,write,refreshAlerts:()=>setPermissionRevision(v=>v+1),retry:()=>setRetry(value=>value+1)};
 }

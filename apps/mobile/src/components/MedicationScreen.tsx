@@ -6,7 +6,7 @@ import {
   validateMedicationInput,type MedicationInput,type MedicationOutcome,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
-import {cancelMedicationSnooze,scheduleMedicationSnooze,type MedicationNotificationTarget} from '../lib/notifications';
+import {cancelMedicationSnooze,scheduleMedicationSnooze,requestNotificationPermissions,type MedicationNotificationTarget} from '../lib/notifications';
 import BlueHourHeader from './BlueHourHeader';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -33,6 +33,11 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
   const [form,setForm]=useState<MedicationInput>(()=>blank(today));
   const [validation,setValidation]=useState('');
   const [actionNotice,setActionNotice]=useState('');
+  const askAlerts=async()=>{
+    if(Platform.OS==='web')return;
+    try{await requestNotificationPermissions();}catch{}
+    log.refreshAlerts();
+  };
   const active=activeMedicationReminders(log.store,today);
   const update=(change:Partial<MedicationInput>)=>{setValidation('');setForm(value=>({...value,...change}));};
   const save=async()=>{
@@ -41,6 +46,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
     const reminder=createMedicationReminder(checked.value,Crypto.randomUUID(),new Date().toISOString());
     if(await log.write(store=>({...store,reminders:[...store.reminders,reminder]}))){
       setEditing(false);setForm(blank(today));setValidation('');
+      await askAlerts();
     }
   };
   const record=async(reminderId:string,scheduledTime:string,outcome:MedicationOutcome)=>{
@@ -69,6 +75,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
         <Text style={styles.safetyTitle}>Your instructions only</Text>
         <Text style={styles.copy}>LifeQuest records exactly what you enter. It does not choose a dose, change timing, or suggest taking a second dose. If you are unsure, check the saved source or ask your clinician or pharmacist.</Text>
         <Text accessibilityLiveRegion="polite" style={styles.copy}>{alertCopy}</Text>
+      {Platform.OS!=='web'&&log.notificationStatus==='permission'&&<Action label="Allow medication alerts" onPress={()=>void askAlerts()} disabled={log.saving}/>}
       </View>
       <Text style={styles.meta}>Times below use {timeZone}. Medication actions give no XP, Coins or trust.</Text>
       {target&&<View accessibilityLabel={'Opened medication reminder for '+target.scheduledTime+' on '+target.scheduledDate}

@@ -11,6 +11,7 @@ import {
   PokeBurst,
   type HomeTaskItem,
   type EditableTask,
+  validateOnboardingPreferences,
   ISO_WEEKDAYS,
   normalizeRoutineDays,
   readRoutineDays,
@@ -29,7 +30,7 @@ import {
 } from '@foundation/core';
 import { supabase } from './supabase';
 import { logEvent } from './events';
-import { cancelTaskReminders, isAppForeground, syncAllTaskReminders } from './notifications';
+import { cancelTaskReminders, isAppForeground, syncAllTaskReminders, requestNotificationPermissions } from './notifications';
 
 export type GenderOption = 'male' | 'female' | 'unset';
 
@@ -153,7 +154,7 @@ function toEngineState(profile: ProfileData | null, userState: UserStateData | n
     intensity: profile?.intensity ?? 2,
     timezone: profile?.timezone,
     quiet_hours: quietHours,
-    nags_enabled: profile?.nags_enabled ?? true,
+    nags_enabled: !!profile?.onboarded_at && profile.nags_enabled !== false,
   };
 }
 
@@ -1145,32 +1146,38 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   );
 
   const completeOnboarding = useCallback(
-    async (input: { displayName: string; gender: GenderOption; prayersEnabled: boolean }): Promise<boolean> => {
+    async (input: { displayName: string; gender: GenderOption; prayersEnabled: boolean; timezone:string; nagsEnabled:boolean; quietHoursStart:string;quietHoursEnd:string }): Promise<boolean> => {
       if (!supabase) {
         setError('Supabase client is not configured.');
         return false;
       }
 
+      const validation=validateOnboardingPreferences(input);
+      if(validation){setError(validation);return false;}
       setBusy(true);
       setError(null);
       try {
-        const deviceTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || timezone || 'UTC';
-        const { error: updateErr } = await supabase
+        const { data:updated,error: updateErr } = await supabase
           .from('profiles')
           .update({
             display_name: input.displayName || null,
             gender: input.gender,
-            timezone: deviceTimezone,
+            timezone: input.timezone.trim(),
+            nags_enabled:input.nagsEnabled,
+            quiet_hours_start:input.quietHoursStart?input.quietHoursStart+':00':null,
+            quiet_hours_end:input.quietHoursEnd?input.quietHoursEnd+':00':null,
             prayer_location: { method: 1, school: 1, ...latestRef.current.profile?.prayer_location, enabled: input.prayersEnabled },
             onboarded_at: new Date().toISOString(),
           })
-          .eq('user_id', session.user.id);
+          .eq('user_id', session.user.id).select('user_id').single();
 
         if (updateErr) {
           setError(updateErr.message);
           return false;
         }
 
+        if(updated?.user_id!==session.user.id){setError('Setup could not be confirmed. Try again.');return false;}
+        if(input.nagsEnabled && Platform.OS!=='web')await requestNotificationPermissions().catch(()=>false);
         await refreshData({ silent: true });
         return true;
       } catch (err) {
@@ -1180,7 +1187,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setBusy(false);
       }
     },
-    [refreshData, session.user.id, timezone]
+    [refreshData, session.user.id]
   );
 
   const updateProfileSettings = useCallback(
@@ -1200,6 +1207,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
       setBusy(true);
       setError(null);
+      const previouslyEnabled=latestRef.current.profile?.nags_enabled===true;
       try {
         const existingPrayerLocation = latestRef.current.profile?.prayer_location ?? {};
         const { data: updated, error: updateErr } = await supabase
@@ -1232,6 +1240,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           return false;
         }
 
+        if(input.nagsEnabled&&!previouslyEnabled&&Platform.OS!=='web')await requestNotificationPermissions().catch(()=>false);
         await refreshData({ silent: true });
         return true;
       } catch (err) {

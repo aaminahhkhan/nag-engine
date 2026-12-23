@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserState } from '@foundation/core';
 import { cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../src/lib/notifications';
+  initNotifications,requestNotificationPermissions,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../src/lib/notifications';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
-  schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),
+  schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),request:vi.fn(),handler:vi.fn(),channel:vi.fn(),
 }));
 // Use the core source from this checkout, including under linked local dependencies.
 vi.mock('@foundation/core', () => import('../../../packages/core/src/index'));
@@ -16,6 +16,7 @@ vi.mock('@react-native-async-storage/async-storage',()=>({default:{
 vi.mock('expo-notifications', () => ({
   getAllScheduledNotificationsAsync: phone.read, cancelScheduledNotificationAsync: phone.cancel,
   scheduleNotificationAsync: phone.schedule, getPermissionsAsync: phone.permissions,
+  setNotificationHandler:phone.handler,setNotificationChannelAsync:phone.channel,requestPermissionsAsync:phone.request,AndroidImportance:{HIGH:4},
   SchedulableTriggerInputTypes: {DATE:'date'}, IosAuthorizationStatus: {PROVISIONAL:3},
 }));
 const task = {id:'fictional', title:'Review algebra', status:'pending' as const, scheduled_at:'2026-12-08T12:30:00Z'};
@@ -28,6 +29,7 @@ beforeEach(() => {
   phone.records.clear();
   phone.read.mockReset().mockImplementation(async () => [...phone.records.values()]);
   phone.permissions.mockReset().mockResolvedValue({granted:true});
+  phone.request.mockReset().mockResolvedValue({granted:true});phone.handler.mockClear();phone.channel.mockReset().mockResolvedValue(undefined);
   phone.cancel.mockReset().mockImplementation(async identifier => {phone.records.delete(identifier);});
   phone.schedule.mockReset().mockImplementation(async request => {
     if (phone.records.has(request.identifier)) throw new Error('Existing reminder must be cancelled first');
@@ -37,6 +39,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('offline test of the mobile OS scheduling adapter', () => {
+  it('initializes channels without a permission prompt; only explicit permission requests can prompt',async()=>{
+    phone.permissions.mockResolvedValue({granted:false,canAskAgain:true});
+    await initNotifications();
+    expect(phone.channel).toHaveBeenCalledTimes(2);
+    expect(phone.request).not.toHaveBeenCalled();
+    expect(await requestNotificationPermissions()).toBe(true);
+    expect(phone.request).toHaveBeenCalledTimes(1);
+    phone.permissions.mockResolvedValue({granted:false,canAskAgain:false});
+    expect(await requestNotificationPermissions()).toBe(false);
+    expect(phone.request).toHaveBeenCalledTimes(1);
+  });
   it('leaves an unchanged reminder in place; changes time and wording without keeping the old alert', async () => {
     await syncAllTaskReminders([task], state);
     await syncAllTaskReminders([task], state);

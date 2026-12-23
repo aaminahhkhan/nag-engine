@@ -8,7 +8,7 @@ Status: **I** = implementation located in the app/source, not necessarily final 
 |---|---|---|---|
 | 1 | Identity and sign-in | App, Supabase auth — I | Fresh email account, sign-in/out, returning user retains state, no accidental logout. |
 | 2 | Explicit guest / offline entry | App still requires auth — G | New user can plan offline without an account/model; migration to account is explicit and lossless. |
-| 3 | First-run onboarding | OnboardingModal — P | Name, optional title, timezone, prayer/routine, reminders, exam and first-plan review; skip/resume/return. |
+| 3 | First-run onboarding | OnboardingModal, versioned account-local draft — P | Name, optional title, prayer choice, editable profile timezone, explicit reminders off by default, optional validated quiet hours; resume after reload and retry confirmed profile save. Four phone widths plus synthetic signed-in account isolation verified. Guest entry, exam/routine first-plan review and physical-device acceptance remain open. |
 | 4 | Settings and quiet hours | ProfileSettingsModal — I | Save errors/retry, profile-zone quiet hours, intensity, off switch and no unrequested alerts. |
 | 5 | Account privacy/deletion | Auth/RLS, delete-account function — P | Two isolated users; private proof; deletion includes local/cloud data; no secrets in client. |
 | 6 | Canonical state and event queue | useLifeQuestData, events, server ledger — P | Refresh, reconciliation, interrupted write/retry and sign-in restore one state and idempotent event history. |
@@ -31,7 +31,7 @@ Status: **I** = implementation located in the app/source, not necessarily final 
 | 23 | Study catch-up and progress | StudyCatchUpReview, StudySessionForm — I | Delays, missed sessions, completion/undo, explicit schedule changes and linked reminders. |
 | 24 | Flashcards/revision/practice | RevisionPractice — P | Saved cards, quizzes and practice history; correct review timing; optional AI explanation only. |
 | 25 | Focus timers and study with X | CardFocusTimer, DeskStudy — P | Pause/resume/restart recovery; physical desk scene; exact-once reward receipt where eligible. |
-| 26 | Task and study notifications | notifications & studyReminders — P | Permission, quiet hours, time, cancel on edit/complete, restart, background and real Android tray. |
+| 26 | Task and study notifications | notifications & studyReminders — P | Channel initialization no longer requests permission; explicit onboarding, settings and reminder actions own requests; pre-onboarding task/study alerts disabled. Validate permission, quiet hours, time, cancel on edit/complete, restart, background and real Android tray. |
 | 27 | Prayer tracking | PrayerStrip, prayer RPC — I | Correct local windows and next prayer lock, valid late marks, undo, user opt-in. |
 | 28 | Prayer reminder and X rules | prayerDetector, scheduler — P | Timezone/location, early attempts, unlock/reset, non-duplicate private timely alerts. |
 | 29 | Promise creation and validation | PromisesScreen, promiseValidation — I | Human-written text, checkability/weight validation, no prompt manipulation, caps and errors. |

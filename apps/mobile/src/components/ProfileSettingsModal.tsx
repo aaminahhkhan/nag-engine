@@ -14,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import {requestNotificationPermissions} from '../lib/notifications';
 import type { GenderOption, ProfileData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
@@ -60,6 +61,8 @@ export default function ProfileSettingsModal({
   const [nagsEnabled, setNagsEnabled] = useState(profile.nags_enabled ?? true);
   const [quietStart, setQuietStart] = useState(profile.quiet_hours_start?.slice(0, 5) ?? '');
   const [quietEnd, setQuietEnd] = useState(profile.quiet_hours_end?.slice(0, 5) ?? '');
+  const [alertNotice,setAlertNotice]=useState('');
+  const [alertBusy,setAlertBusy]=useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const submitting = useRef(false);
   const requestClose = () => {
@@ -197,6 +200,14 @@ export default function ProfileSettingsModal({
               />
             </View>
 
+            {Platform.OS!=='web' && nagsEnabled && profile.nags_enabled && <View style={styles.field}>
+              <Pressable accessibilityRole="button" disabled={busy||alertBusy} style={styles.pillBtn} onPress={async()=>{
+                setAlertBusy(true);setAlertNotice('');
+                try{const ok=await requestNotificationPermissions();setAlertNotice(ok?'Phone alerts are allowed. Save to apply your reminder settings.':'Phone alerts are blocked. Enable LifeQuest in your phone settings.');}
+                catch{setAlertNotice('Could not check device permission. Try again.');}finally{setAlertBusy(false);}
+              }}><Text style={styles.pillText}>{alertBusy?'Checking permission…':'Allow phone alerts'}</Text></Pressable>
+              {!!alertNotice&&<Text accessibilityLiveRegion="polite" style={styles.hint}>{alertNotice}</Text>}
+            </View>}
             {/* Intensity */}
             <View style={styles.field}>
               <Text style={styles.label}>X intensity</Text>

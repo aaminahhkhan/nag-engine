@@ -19,7 +19,7 @@ import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
-import { clearTaskReminders, listenForMedicationNotificationOpens, prepareTaskNotificationAccess, setAppForeground,
+import { clearTaskReminders, listenForMedicationNotificationOpens, initNotifications, setAppForeground,
   syncStudyReminders, type MedicationNotificationTarget } from './src/lib/notifications';
 import { useLifeQuestData } from './src/lib/useLifeQuestData';
 import PhoneFrame from './src/components/PhoneFrame';
@@ -390,6 +390,8 @@ function SignedInShell({
         visible={!appLocked}
         initialName={data.profile?.display_name ?? ''}
         initialGender={data.profile?.gender ?? 'unset'}
+        initialTimezone={data.profile?.timezone}
+        draftOwner={session.user.id}
         busy={data.busy}
         error={data.error}
         onSubmit={data.completeOnboarding}
@@ -426,7 +428,8 @@ function AuthenticatedApp() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    void prepareTaskNotificationAccess();
+    // Configure channels without asking for notification permission before consent.
+    void initNotifications().catch(()=>{});
     void logEvent('app_opened', { platform: Platform.OS }, 'app');
 
     const subscription = AppState.addEventListener('change', (nextState: AppStateStatus) => {

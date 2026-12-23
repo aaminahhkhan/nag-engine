@@ -9,7 +9,7 @@ export function useStudyReminders(
   userId: string, {ready, cards}: ReturnType<typeof useProjectCards>, profile: ProfileData | null,
 ) {
   const [status, setStatus] = useState('');
-  const enabled = profile?.nags_enabled !== false;
+  const enabled = !!profile?.onboarded_at && profile.nags_enabled !== false;
   const timeZone = profile?.timezone;
   const quietStart = profile?.quiet_hours_start?.slice(0, 5);
   const quietEnd = profile?.quiet_hours_end?.slice(0, 5);
