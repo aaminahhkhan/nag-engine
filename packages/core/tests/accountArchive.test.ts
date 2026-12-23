@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {archiveDeviceKeys,archiveCloudTables,validateArchivePage,makeAccountArchive,checkArchiveSize} from '../src/planner/accountArchive';
+import {archiveDeviceKeys,archiveCloudTables,validateArchivePage,validateArchiveMemory,makeAccountArchive,checkArchiveSize} from '../src/planner/accountArchive';
 
 describe('account privacy archive',()=>{
  const a='owner-a',b='owner-ab',key=(kind:string,owner:string)=>`@lifequest/${kind}/v1/${owner}`;
@@ -23,6 +23,14 @@ describe('account privacy archive',()=>{
   for(const invalid of [null,[{user_id:b,id:'1'}],[{user_id:a,id:1}],[rows[1],rows[0]],[rows[0],rows[0]]])
    expect(()=>validateArchivePage(invalid,a,'id',null)).toThrow();
   expect(()=>validateArchivePage([rows[1]],a,'id','2')).toThrow();
+ });
+ it('only exports owner-checked, unexpired, explicitly shared note fields',()=>{
+  const n={id:'rest-1',text:'A private rest preference',scope:'rest',kind:'temporary',updatedAt:'2026-12-23T00:00:00Z',expiresOn:'2026-12-24',useInChat:false,plannerRestMinutes:15};
+  const response={owner_id:a,profile_day:'2026-12-23',enabled:true,revision:9,notes:[{...n,transcript:'no export'}]};
+  expect(validateArchiveMemory(response,a)).toEqual([{user_id:a,...n}]);
+  expect(validateArchiveMemory({...response,enabled:false,notes:[]},a)).toEqual([]);
+  for(const bad of [{...response,owner_id:b},{...response,profile_day:'invalid'},{...response,notes:[n,n]},{...response,notes:[{...n,expiresOn:'2026-12-22'}]},{...response,enabled:false}])expect(()=>validateArchiveMemory(bad,a)).toThrow();
+  expect(archiveCloudTables['cloud-memory']).toEqual([]);
  });
  it('retains damaged records verbatim and never calls a partial archive a full backup',()=>{
   const raw='{damaged but owned';

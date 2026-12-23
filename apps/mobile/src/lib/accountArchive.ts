@@ -1,5 +1,5 @@
 import AsyncStorage from './accountStorage';
-import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateArchivePage,makeAccountArchive,checkArchiveSize,
+import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateArchivePage,validateArchiveMemory,makeAccountArchive,checkArchiveSize,
  type ArchiveRow,type ArchiveSection,type ArchiveGroup,type ArchiveCloudTable} from '@foundation/core';
 import {supabase} from './supabase';
 
@@ -63,6 +63,14 @@ export async function prepareAccountArchive(owner:string,selection:readonly Arch
    sections.push({id:group.id,device:entries});
   }else{
    const tables:Record<string,ArchiveRow[]>={};
+   if(group.id==='cloud-memory'){
+    const {data,error}=await supabase!.rpc('lifequest_memory_archive_read',{expected_owner:owner});
+    if(error)throw Error('Cloud memory could not be read. No partial file was prepared. Try again or leave cloud memory unselected.');
+    await assertOwner(owner,stillCurrent);
+    tables.memory_notes=validateArchiveMemory(data,owner);
+    estimated+=JSON.stringify(tables.memory_notes).length;
+    if(estimated*3>24*1024*1024)throw Error('The selected export is too large. Choose fewer categories.');
+   }
    for(const spec of archiveCloudTables[group.id as CloudGroup]){
     tables[spec.table]=await readTable(spec,owner,stillCurrent);
     estimated+=JSON.stringify(tables[spec.table]).length;

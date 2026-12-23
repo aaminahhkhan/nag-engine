@@ -14,7 +14,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:'Asia/Karachi',acceptDownloads:true});
   try{
    const page=await ctx.newPage(),errors=[],exportReads=[],unexpectedWrites=[];
-   let owner=A,failCloud=false,wrongOwner=false;
+   let owner=A,failCloud=false,wrongOwner=false,failMemory=false,wrongMemory=false,memoryReads=0;
    page.on('pageerror',e=>errors.push(e.message));
    await page.clock.install({time:new Date(today+'T08:00:00Z')});
    await page.addInitScript(({authKey,first,A,B})=>{
@@ -58,7 +58,12 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
     if(u.pathname.includes('/rpc/')){
       data={};
       const action=u.pathname.split('/').at(-1),req=route.request().postDataJSON();
-      if(action==='log_owned_event')data={client_event_id:req.p_client_event_id,logged:true};
+      if(action==='lifequest_memory_archive_read'){
+       memoryReads++;assert.equal(req.expected_owner,owner);
+       if(failMemory)return reply({message:'simulated memory outage'},503);
+       data={owner_id:wrongMemory?(owner===A?B:A):owner,profile_day:today,enabled:true,revision:4,
+        notes:[{id:'cloud-'+owner.slice(-2),text:owner===A?'A-cloud-only-note':'B-cloud-only-note',scope:'study',kind:'preference',updatedAt:today+'T00:00:00Z',expiresOn:null,useInChat:false}]};
+      }else if(action==='log_owned_event')data={client_event_id:req.p_client_event_id,logged:true};
       else if(!['ensure_occurrences','prepare_routine_week','close_day','evaluate_promises','lifequest_memory_sync_read','ensure_prayer_occurrences'].includes(action)){
         if(action.includes('delete')||action.includes('complete')||action.includes('create')||action.includes('update'))unexpectedWrites.push(action);
       }
@@ -74,8 +79,8 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    const select=async(name)=>{await box(name).tap()};
    const prepare=async(count)=>{await btn('Prepare export').tap();await page.getByTestId('account-archive-review').waitFor();if(count)await page.getByText(count,{exact:true}).waitFor();};
    const download=async()=>{
-     const pending=page.waitForEvent('download');
-     await btn('Save export file').tap();const file=await pending;
+     const save=btn('Save export file');await save.scrollIntoViewIfNeeded();
+     const pending=page.waitForEvent('download');await save.tap();const file=await pending;
      assert.match(file.suggestedFilename(),/^lifequest-data-.*\.json$/);
      const result=JSON.parse(await fs.readFile(await file.path(),'utf8'));
      return result;
@@ -85,7 +90,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await select('Plans and notes on this device');await select('Achievement proof photos and notes');
    await prepare('Achievement proof photos and notes: 1 saved section');
    const local=await download(),raw=JSON.stringify(local);
-   assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');
+   assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');assert.equal(memoryReads,0,'device copy must not call memory archive RPC');
    assert(raw.includes('A-damaged-private-note'));assert(raw.includes('A-private-syllabus-review'));assert(!raw.includes('B-private-syllabus-review'));assert(raw.includes('A-proof-photo'));
    assert(!raw.includes('B-damaged-private-note')&&!raw.includes('B-proof-photo')&&!raw.includes('legacy-private-unowned')&&!raw.includes('never-export-secret')&&!raw.includes('fixture-only-refresh'));
    assert(!local.sections.some(x=>x.id==='device-health'));
@@ -104,15 +109,22 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await prepare('Cloud progression and wallet history: 2 records');
    const progress=(await download()).sections.find(s=>s.id==='cloud-progress').cloud;
    assert.deepEqual(progress.x_rewards[0].owned,['lamp']);assert.equal(progress.x_rewards[0].equipped_outfit,'blue_hour_cardigan');
-   assert.equal(progress.user_state[0].equipped_title,'steady_steps');
+   assert.equal(progress.user_state[0].equipped_title,'steady_steps');assert.equal(memoryReads,0);
+   await btn('Discard prepared copy').tap();await select('Cloud synced memory notes');
+   failMemory=true;await btn('Prepare export').tap();await page.getByRole('alert').getByText(/Cloud memory could not be read/).waitFor();assert.equal(await btn('Save export file').count(),0);
+   failMemory=false;wrongMemory=true;const beforeWrong=memoryReads;
+   await btn('Prepare export').tap();await page.getByRole('alert').getByText(/Cloud account changed/).waitFor();assert.equal(memoryReads,beforeWrong+1);assert.equal(await btn('Save export file').count(),0);
+   wrongMemory=false;await prepare('Cloud synced memory notes: 1 record');const memExport=await download();
+   const mem=memExport.sections.find(s=>s.id==='cloud-memory').cloud.memory_notes;
+   assert.equal(mem[0].text,'A-cloud-only-note');assert.equal(mem[0].user_id,A);assert.equal(mem[0].revision,undefined);assert(!JSON.stringify(memExport).includes('B-cloud-only-note'));
    await btn('Settings').tap();await btn('Sign out').tap();
    await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
    await page.getByRole('textbox',{name:'Email',exact:true}).fill(session(B).user.email);
    await page.getByLabel('Password',{exact:true}).fill('fictional-test-only');await btn('Sign in').tap();
    await page.getByText('Lina',{exact:true}).waitFor();await open();
    assert.equal(await btn('Save export file').count(),0,'prior prepared copy must not remain after account switch');
-   await select('Plans and notes on this device');await select('Achievement proof photos and notes');await select('Cloud progression and wallet history');
-   await prepare();const bExport=await download();const bProgress=bExport.sections.find(s=>s.id==='cloud-progress').cloud;assert.deepEqual(bProgress.x_rewards[0].owned,['plant']);assert.equal(bProgress.x_rewards[0].equipped_outfit,'moonlit_vest');const b=JSON.stringify(bExport);assert(b.includes('B-damaged-private-note'));assert(b.includes('B-private-syllabus-review'));assert(!b.includes('A-private-syllabus-review'));assert(b.includes('B-proof-photo'));assert(!b.includes('A-damaged-private-note')&&!b.includes('A-proof-photo'));
+   await select('Plans and notes on this device');await select('Achievement proof photos and notes');await select('Cloud progression and wallet history');await select('Cloud synced memory notes');
+   await prepare();const bExport=await download();const bProgress=bExport.sections.find(s=>s.id==='cloud-progress').cloud;assert.deepEqual(bProgress.x_rewards[0].owned,['plant']);assert.equal(bProgress.x_rewards[0].equipped_outfit,'moonlit_vest');assert.equal(bExport.sections.find(s=>s.id==='cloud-memory').cloud.memory_notes[0].text,'B-cloud-only-note');const b=JSON.stringify(bExport);assert(!b.includes('A-cloud-only-note'));assert(b.includes('B-damaged-private-note'));assert(b.includes('B-private-syllabus-review'));assert(!b.includes('A-private-syllabus-review'));assert(b.includes('B-proof-photo'));assert(!b.includes('A-damaged-private-note')&&!b.includes('A-proof-photo'));
    assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(errors,[]);
    await page.screenshot({path:'/tmp/lifequest-privacy-'+w+'.png'});
    console.log(w+'px account export: real file download, opt-in categories, corrupt bytes preserved, cloud pagination/refusal, account switching and no mutation PASS');

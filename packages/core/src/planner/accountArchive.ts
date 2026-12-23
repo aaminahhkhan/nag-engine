@@ -1,3 +1,4 @@
+import {parseMemorySyncView} from './memorySyncPolicy';
 /** An explicit, lossless export of selected, account-owned app records.
  * Never enumerate arbitrary installation keys or infer ownership by suffix.
  * The scope is a portable snapshot, not an import or account deletion. */
@@ -8,6 +9,7 @@ export const archiveGroups = [
   {id:'device-photos',label:'Achievement proof photos and notes',detail:'Includes your saved images and descriptions. These can be large or sensitive.',source:'device'},
   {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence history, prayers, promises and results.',source:'cloud'},
   {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, titles, room purchases, wardrobe, gifts and daily closures.',source:'cloud'},
+  {id:'cloud-memory',label:'Cloud synced memory notes',detail:'Only currently shared, unexpired notes. Includes notes not yet imported onto this device; no transcripts.',source:'cloud'},
   {id:'cloud-activity',label:'Cloud X interaction history',detail:'Activity events and delivered nag history; may contain personal task titles.',source:'cloud'},
 ] as const;
 export type ArchiveGroup=(typeof archiveGroups)[number]['id'];
@@ -41,6 +43,7 @@ export const archiveCloudTables={
   {table:'user_state',key:'user_id'},{table:'x_rewards',key:'user_id'},{table:'xp_ledger',key:'id'},{table:'coin_ledger',key:'id'},
   {table:'trust_ledger',key:'id'},{table:'user_unlocks',key:'unlock_id'},{table:'day_closures',key:'date'},
  ],
+ 'cloud-memory':[], // owner-checked read-only RPC, not a public table
  'cloud-activity':[{table:'events',key:'id'},{table:'nag_log',key:'id'}],
 } as const satisfies Record<CloudGroup,readonly {table:string;key:string}[]>;
 export type ArchiveCloudTable=(typeof archiveCloudTables)[CloudGroup][number];
@@ -52,7 +55,7 @@ export type AccountArchive={format:'lifequest-account-snapshot';version:1;create
 export const ARCHIVE_LIMITATIONS=[
  'Only selected categories and records on this device or readable from the signed-in cloud account are included.',
  'This is a portable personal record, not a restorable app backup or a transactionally consistent database dump.',
- 'Sign-in credentials, tokens, guest plans, technical recovery queues, server-only receipts, and cloud-only synced memory are excluded.',
+ 'Sign-in credentials, tokens, guest plans, technical recovery queues, and server-only receipts are excluded. Expired or revoked cloud memory is not included.',
  'The file is not encrypted. Keep it private, especially if you include health records, photos, personal notes or activity.',
 ];
 /** 24 MiB conservative UTF-8 upper bound. Avoid unbounded allocation on a phone.
@@ -70,6 +73,18 @@ export function validateArchivePage(rows:unknown,owner:string,key:string,previou
   cursor=row[key];
  }
  return rows as ArchiveRow[];
+}
+/** A dedicated snapshot has an explicit owner and authoritative profile day.
+ * Never use the regular sync read (which may purge expired notes). Export only
+ * approved note fields, not the internal revision or the bank's metadata. */
+export function validateArchiveMemory(value:unknown,owner:string):ArchiveRow[]{
+ if(!value||typeof value!=='object')throw Error('Cloud memory returned unreadable account records.');
+ const v=value as Record<string,unknown>;
+ if(!owner||v.owner_id!==owner)throw Error('Cloud account changed. Nothing was prepared.');
+ if(typeof v.profile_day!=='string')throw Error('Cloud memory returned an unreadable profile day.');
+ const view=parseMemorySyncView(v,v.profile_day);
+ if(!view)throw Error('Cloud memory returned unreadable notes. No partial file was prepared.');
+ return view.notes.map(note=>({user_id:owner,...note}));
 }
 export function makeAccountArchive(sections:ArchiveSection[],createdAt:Date):{archive:AccountArchive;serialized:string}{
  if(!sections.length||!Number.isFinite(createdAt.getTime())||new Set(sections.map(s=>s.id)).size!==sections.length)

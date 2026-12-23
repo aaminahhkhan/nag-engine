@@ -1,14 +1,18 @@
-import {useEffect,useRef,useState,type ComponentRef} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {archiveGroups,type ArchiveGroup} from '@foundation/core';
+import {archiveGroups,type ArchiveGroup,type ArchiveSection} from '@foundation/core';
 import {prepareAccountArchive,verifyArchiveOwner,type PreparedArchive} from '../lib/accountArchive';
 import {canSaveArchive,saveArchiveFile} from '../lib/archiveFile';
 import BlueHourHeader from './BlueHourHeader';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
+function sectionCount(section:ArchiveSection){
+ const n=section.device?section.device.length:Object.values(section.cloud??{}).reduce((sum,rows)=>sum+rows.length,0);
+ return n+' '+(section.device?(n===1?'saved section':'saved sections'):(n===1?'record':'records'));
+}
+
 export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{owner:string;onBack:()=>void;onDeleteAccount:(password:string,confirmation:string)=>Promise<void>}){
- const scrollRef=useRef<ComponentRef<typeof ScrollView>>(null);
  const [selection,setSelection]=useState<ArchiveGroup[]>([]);
  const [prepared,setPrepared]=useState<PreparedArchive|null>(null);
  const [busy,setBusy]=useState<'prepare'|'save'|'delete'|null>(null);
@@ -20,7 +24,6 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
  const [deleteError,setDeleteError]=useState('');
  const current=useRef({owner,active:true}),inFlight=useRef(false);
  useEffect(()=>{const token={owner,active:true};current.current=token;return()=>{token.active=false;}},[owner]);
- useEffect(()=>{if(prepared||notice||problem||deleteOpen||deleteError){const t=setTimeout(()=>scrollRef.current?.scrollToEnd({animated:false}),100);return()=>clearTimeout(t);}},[prepared,notice,problem,deleteOpen,deleteError]);
  const sameOwner=()=>current.current.active&&current.current.owner===owner;
  const toggle=(id:ArchiveGroup)=>{
    if(inFlight.current)return;
@@ -57,7 +60,7 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
  const formatBytes=(text:string)=>{const size=Math.round(text.length*3/1024);return size<1?'Under 1 KB':size<1024?'Up to '+size+' KB':'Up to '+(size/1024).toFixed(1)+' MB';};
  return <View style={styles.page} testID="account-privacy-screen">
    <BlueHourHeader title="Your data" back={{label:'Settings',onPress:onBack,disabled:!!busy}}/>
-   <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll}>
+   <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
     <View style={styles.card}>
       <Text accessibilityRole="header" style={styles.heading}>Take a copy</Text>
       <Text style={styles.copy}>Choose what to include in a readable JSON file. Preparing a copy does not change your records, upload your device data, or share anything.</Text>
@@ -74,15 +77,15 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
       </Pressable>)}
     </View>)}
     <View style={styles.card}>
-      <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues and server-only receipts are not included. Cloud-only synced notes are not included. Saved room ownership is included only when you choose cloud progression. This is a personal export, not a restorable app backup.</Text>
+      <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues and server-only receipts are not included. Cloud memory notes and saved room ownership are included only when you choose their respective cloud categories. Expired or revoked synced notes are excluded. This is a personal export, not a restorable app backup.</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={busy==='prepare'?'Preparing export':'Prepare export'} accessibilityState={{disabled:!!busy||!selection.length}}
        disabled={!!busy||!selection.length} onPress={()=>void prepare()} style={[styles.primary,(!!busy||!selection.length)&&styles.disabled]}>
         {busy==='prepare'?<ActivityIndicator color={blue.paper}/>:<Text style={styles.primaryLabel}>Prepare export · {selection.length} selected</Text>}
       </Pressable>
       {prepared&&<View style={styles.review} testID="account-archive-review">
-        <Text accessibilityRole="header" style={styles.heading}>Ready to save</Text>
+        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>Ready to save</Text>
         {prepared.archive.sections.map(section=><Text key={section.id} style={styles.copy}>
-          {archiveGroups.find(g=>g.id===section.id)?.label}: {section.device?section.device.length+' saved section'+(section.device.length===1?'':'s'):Object.values(section.cloud??{}).reduce((n,rows)=>n+rows.length,0)+' records'}
+          {archiveGroups.find(g=>g.id===section.id)?.label}: {sectionCount(section)}
         </Text>)}
         <Text style={styles.caption}>{formatBytes(prepared.serialized)} · JSON · read-only copy</Text>
         <Text style={styles.warning}>Save only to a location you trust. This file may include the private categories you selected.</Text>
