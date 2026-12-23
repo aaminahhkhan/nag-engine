@@ -3,7 +3,7 @@ import BlueHourHeader from './BlueHourHeader';
 import {useRef,useState} from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applySyllabusReview, canRemoveChapter, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, chapterIdentityKey, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
@@ -168,38 +168,33 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           </View>
         </View>}
         {card.kind==='exam'&&<ExamSyllabus card={card} today={today} timeZone={projects.timeZone} saving={saving}
-          onSave={async chapter=>{
-            let blocker='';
+          onSave={async(chapter,expected)=>{
+            let blocker='',changed=false;
             const ok=await write(existing=>existing.map(item=>{
               if(item.id!==card.id)return item;
-              if(item.completed||item.kind!=='exam'){blocker='Reopen the exam before editing its syllabus.';return item;}
-              const chapters=item.chapters??[];
-              const prior=chapters.find(c=>c.id===chapter.id);
-              if((!prior||chapterIdentityKey(prior)!==chapterIdentityKey(chapter))&&chapters.some(c=>c.id!==chapter.id&&chapterIdentityKey(c)===chapterIdentityKey(chapter))){
-                blocker='That subject and chapter name already exist. Edit the saved chapter instead.';return item;
-              }
-              const updated=chapters.some(c=>c.id===chapter.id)?chapters.map(c=>c.id===chapter.id?chapter:c):[...chapters,chapter];
-              const studyPlan=item.studyPlan?{...item.studyPlan,sessions:item.studyPlan.sessions.map(s=>
-                s.chapterId===chapter.id&&!s.complete&&s.day>=today?{...s,topic:(chapter.subject+': '+chapter.title).slice(0,100)}:s)}:undefined;
-              return {...item,chapters:updated,studyPlan};
+              const result=applyReviewedChapter(item,expected,chapter,today);
+              if('error'in result){blocker=result.error;return item;}
+              changed=true;return result.card;
             }));
-            return {ok:ok&&!blocker,error:blocker||undefined};
+            return {ok:ok&&changed,error:blocker||(!changed?'This exam is no longer available.':undefined)};
           }}
-          onRemove={async id=>{
-            let blocker='';
+          onRemove={async expected=>{
+            let blocker='',changed=false;
             const ok=await write(existing=>existing.map(item=>{
               if(item.id!==card.id)return item;
-              if(!canRemoveChapter(item,id)){blocker='Keep chapters that have study sessions or revision cards.';return item;}
-              return {...item,chapters:(item.chapters??[]).filter(c=>c.id!==id)};
+              const result=applyReviewedChapter(item,expected,null,today);
+              if('error'in result){blocker=result.error;return item;}
+              changed=true;return result.card;
             }));
-            return {ok:ok&&!blocker,error:blocker||undefined};
+            return {ok:ok&&changed,error:blocker||(!changed?'This exam is no longer available.':undefined)};
           }}
-          onPlan={async(chapterId,sessionId,day,minutes,reviewDay,zone)=>{
+          onPlan={async(expected,sessionId,day,minutes,reviewDay,zone)=>{
             if(reviewDay!==today||zone!==projects.timeZone||profileDayKey(new Date(),zone)!==reviewDay)return {ok:false,error:'The LifeQuest calendar changed. Open a new study block review.'};
             let blocker='';
             const ok=await write(existing=>existing.map(item=>{
               if(item.id!==card.id)return item;
-              const result=addChapterSession(item,chapterId,sessionId,day,minutes,today);
+              if(JSON.stringify(item.chapters?.find(c=>c.id===expected.id))!==JSON.stringify(expected)){blocker='That chapter changed. Reopen the study review.';return item;}
+              const result=addChapterSession(item,expected.id,sessionId,day,minutes,today);
               if('error'in result){blocker=result.error;return item;}return result.card;
             }));
             return {ok:ok&&!blocker,error:blocker||undefined};

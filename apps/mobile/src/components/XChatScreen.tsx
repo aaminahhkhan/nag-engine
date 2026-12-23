@@ -6,7 +6,7 @@ import AsyncStorage from '../lib/accountStorage';
 import * as Crypto from 'expo-crypto';
 import ChatSyllabusReview from './ChatSyllabusReview';
 import {useChatSyllabusReview} from '../lib/useChatSyllabusReview';
-import {captureSyllabus,syllabusStatusQuery,syllabusTargets,chapterStudySummary,type ChapterImport,type ChapterImportOutcome} from '@foundation/core';
+import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabusStatusQuery,syllabusTargets,chapterStudySummary,type ChapterImport,type ChapterImportOutcome} from '@foundation/core';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import DailyReviewPanel from './DailyReviewPanel';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
@@ -236,7 +236,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
         const summary=chapters.map(c=>({chapter:c,s:chapterStudySummary(card,c,today)}));
         const left=summary.filter(x=>x.chapter.status!=='reviewed');
         say(card.title+': '+left.length+' of '+chapters.length+' chapters not marked reviewed. '+summary.reduce((n,x)=>n+x.s.studied,0)+' min logged in linked study. '+
-          (left.length?left.slice(0,4).map(x=>x.chapter.subject+' / '+x.chapter.title+' ('+x.s.studied+' min studied; '+x.s.remaining+' min unplanned)').join(' · ')+(left.length>4?' · and '+(left.length-4)+' more.':'.'):'You marked every chapter reviewed.'));
+          (left.length?left.slice(0,4).map(x=>x.chapter.subject+' / '+x.chapter.title+' ('+x.s.studied+' min studied; '+x.s.remaining+' min unplanned)'+(x.chapter.confidence?' · '+chapterConfidenceLabels[x.chapter.confidence]:'')+(x.chapter.studyMethod?' · '+chapterStudyMethodLabels[x.chapter.studyMethod]:'')).join(' · ')+(left.length>4?' · and '+(left.length-4)+' more.':'.'):'You marked every chapter reviewed.'));
       }
       if(!syllabus.review)setChapterTarget(card.id);
       return;

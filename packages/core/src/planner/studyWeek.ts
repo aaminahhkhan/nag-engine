@@ -1,4 +1,5 @@
 import { validProjectDate, type ProjectCard } from './projects';
+import type {ChapterStudyMethod} from './revisionPlan';
 
 import { studyReminderDate, uniqueWallTimeDate } from '../notifications/studyReminders';
 
@@ -13,6 +14,8 @@ export interface StudySession {
   completedOn?: string;
   plannedTime?: string | null;
   reminderTime?: string | null;
+  /** Snapshot of the user-selected method when this chapter block was planned. */
+  studyMethod?:ChapterStudyMethod;
 }
 /** Old saved reminder-only sessions retain their chosen clock; a quiet slot never creates an alarm. */
 export function studySessionClock(session: Pick<StudySession,'plannedTime'|'reminderTime'>): string | null {

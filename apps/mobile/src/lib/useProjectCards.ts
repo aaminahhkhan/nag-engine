@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
 import {Platform} from 'react-native';
-import { isFocusSession, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, validFocusLogRecord, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterStudyMethod, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
 function checkStudyDetails(card: ProjectCard) {
   const unique=(items:readonly {id:string}[])=>new Set(items.map(i=>i.id)).size===items.length;
@@ -14,7 +14,7 @@ function checkStudyDetails(card: ProjectCard) {
     !unique(card.studyPlan.sessions)||card.studyPlan.sessions.some(s=>typeof s.id!=='string'||!s.id||typeof s.topic!=='string'||s.topic.length>100||
       typeof s.complete!=='boolean'||s.minutes<1||s.minutes>240||
       (s.completedOn!==undefined&&(typeof s.completedOn!=='string'||!validProjectDate(s.completedOn)))||
-      (s.chapterId!==undefined&&!chapters.has(s.chapterId)))))return false;
+      (s.chapterId!==undefined&&!chapters.has(s.chapterId))||(s.studyMethod!==undefined&&!validChapterStudyMethod(s.studyMethod)))))return false;
   return card.progress.every(p=>p && typeof p.id==='string' && !!p.id && typeof p.date==='string' && validProjectDate(p.date) &&
     typeof p.note==='string' && (p.revisionRound===undefined||validRevisionRound(p.revisionRound)&&p.id===p.revisionRound.id&&p.date===p.revisionRound.day) && (p.focusLog===undefined||validFocusLogRecord(p.focusLog))) && unique(card.progress);
 }

@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {formatProjectDate,proposeSyllabusPlan,studyMinutes,type ProjectCard,type SyllabusAvailability,type SyllabusReview} from '@foundation/core';
+import {formatProjectDate,chapterConfidenceLabels,chapterStudyMethodLabels,proposeSyllabusPlan,studyMinutes,type ProjectCard,type SyllabusAvailability,type SyllabusReview} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {theme} from '../theme/theme';
@@ -30,7 +30,7 @@ export default function SyllabusStudyReview({cards,card,today,zone,saving,onSave
   <StudyAction label={open?'Close chapter planning':'Plan syllabus over weeks'} disabled={saving} onPress={()=>{setOpen(!open);setReview(null);setNotice('')}}/>
   {open&&<>
    {!review?<><Text style={styles.title}>Make a realistic study plan</Text>
-    <Text style={styles.copy}>Choose only the days you actually have time. Minutes are after classes, tasks, prayer, meals and rest, but before study blocks already on your Agenda. X subtracts existing study and leaves five minutes per new block. You can skip dates in the review.</Text>
+    <Text style={styles.copy}>Choose only the days you actually have time. Minutes are after classes, tasks, prayer, meals and rest, but before study blocks already on your Agenda. X subtracts existing study and leaves five minutes per new block. Among equally difficult chapters, lower self-reported confidence comes first. You can skip dates in the review.</Text>
     <Text style={styles.label}>Study weekdays</Text>
     <View style={styles.row}>{weekdays.map((label,i)=><Pick key={label} label={label} checked={days.includes(i+1)} disabled={saving} onPress={()=>setDays(prev=>prev.includes(i+1)?prev.filter(d=>d!==i+1):[...prev,i+1])}/>)}</View>
     <Text style={styles.label}>Available minutes per chosen day</Text>
@@ -46,7 +46,7 @@ export default function SyllabusStudyReview({cards,card,today,zone,saving,onSave
     {!grouped.length&&<Text style={styles.title}>No new block fits.</Text>}
     {grouped.map(day=><View key={day} style={styles.day}>
      <Text style={styles.title}>{formatProjectDate(day)}</Text>
-     {review.draft.rows.filter(r=>r.day===day).map((r,i)=><Text key={r.chapterId+'-'+i} style={styles.copy}>{r.subject}: {r.title} · {r.minutes} min</Text>)}
+     {review.draft.rows.filter(r=>r.day===day).map((r,i)=><Text key={r.chapterId+'-'+i} style={styles.copy}>{r.subject}: {r.title} · {r.minutes} min{r.studyMethod?' · '+chapterStudyMethodLabels[r.studyMethod]:''}{r.confidence?' · '+chapterConfidenceLabels[r.confidence]:''}</Text>)}
      <StudyAction label="Skip date" accessibilityLabel={'Skip study date '+day} disabled={saving} onPress={()=>build({...review.availability,excludedDays:[...review.availability.excludedDays,day]})}/>
     </View>)}
     {!!review.availability.excludedDays.length&&<StudyAction label="Restore skipped dates" disabled={saving} onPress={()=>build({...review.availability,excludedDays:[]})}/>}

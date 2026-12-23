@@ -1,11 +1,18 @@
+import {chapterIdentityKey} from './chapterIdentity';
 import { validProjectDate, type ProjectCard, type RevisionQuestion } from './projects';
 import { studyMinutes, validateStudySession, type StudySession } from './studyWeek';
 
 export type ChapterDifficulty = 'easy' | 'medium' | 'hard';
 export type ChapterStatus = 'not-started' | 'learning' | 'reviewed';
+export const chapterConfidenceLabels={low:'Needs practice',medium:'Getting there',high:'Confident'} as const;
+export const chapterStudyMethodLabels={read:'Read and annotate',recall:'Active recall',practice:'Practice problems',teach:'Explain it back',mixed:'Mixed practice'} as const;
+export type ChapterConfidence=keyof typeof chapterConfidenceLabels;
+export type ChapterStudyMethod=keyof typeof chapterStudyMethodLabels;
+export const validChapterConfidence=(value:unknown):value is ChapterConfidence=>typeof value==='string'&&Object.prototype.hasOwnProperty.call(chapterConfidenceLabels,value);
+export const validChapterStudyMethod=(value:unknown):value is ChapterStudyMethod=>typeof value==='string'&&Object.prototype.hasOwnProperty.call(chapterStudyMethodLabels,value);
 export type ExamChapter = {
   id: string; subject: string; title: string; estimatedMinutes: number;
-  difficulty: ChapterDifficulty; status: ChapterStatus;
+  difficulty: ChapterDifficulty; status: ChapterStatus; confidence?:ChapterConfidence;studyMethod?:ChapterStudyMethod;
 };
 export type RevisionSchedule = { stage: number; dueOn: string; lastReviewedOn: string };
 export type RevisionAnswer = { question: RevisionQuestion; recalled: boolean; selectedChoice?:number };
@@ -16,14 +23,16 @@ const intervals = [1, 3, 7, 14, 30];
 const difficulties = ['easy', 'medium', 'hard'];
 const statuses = ['not-started', 'learning', 'reviewed'];
 
-export function validateExamChapter(input: {id:string;subject:string;title:string;minutes:string;difficulty:ChapterDifficulty;status:ChapterStatus}): {value:ExamChapter}|{error:string} {
+export function validateExamChapter(input: {id:string;subject:string;title:string;minutes:string;difficulty:ChapterDifficulty;status:ChapterStatus;confidence?:ChapterConfidence;studyMethod?:ChapterStudyMethod}): {value:ExamChapter}|{error:string} {
   const subject=input.subject.trim(), title=input.title.trim();
   if (!input.id || !subject || subject.length>60 || !title || title.length>100)
     return {error:'Enter a subject and chapter name.'};
   const estimatedMinutes=studyMinutes(input.minutes, 1440);
   if(estimatedMinutes===null)return {error:'Estimate between 1 and 1440 minutes.'};
   if(!difficulties.includes(input.difficulty)||!statuses.includes(input.status))return {error:'Choose a difficulty and progress state.'};
-  return {value:{id:input.id,subject,title,estimatedMinutes,difficulty:input.difficulty,status:input.status}};
+  if(input.confidence!==undefined&&!validChapterConfidence(input.confidence))return {error:'Choose a valid self-reported confidence or leave it unset.'};
+  if(input.studyMethod!==undefined&&!validChapterStudyMethod(input.studyMethod))return {error:'Choose a valid study method or leave it unset.'};
+  return {value:{id:input.id,subject,title,estimatedMinutes,difficulty:input.difficulty,status:input.status,...(input.confidence?{confidence:input.confidence}:{}),...(input.studyMethod?{studyMethod:input.studyMethod}:{})}};
 }
 
 export function validExamChapter(value: unknown): value is ExamChapter {
@@ -125,10 +134,10 @@ export function addChapterSession(card:ProjectCard, chapterId:string, id:string,
   if('error' in checked)return checked;
   const plan=card.studyPlan??{targetMinutes:0,sessions:[]};
   const existing=plan.sessions.find(s=>s.id===id);
-  if(existing)return existing.chapterId===chapterId&&existing.day===day&&existing.minutes===checked.minutes?{card}:{error:'This session ID is already used.'};
+  if(existing)return existing.chapterId===chapterId&&existing.day===day&&existing.minutes===checked.minutes&&existing.studyMethod===chapter.studyMethod?{card}:{error:'This session ID is already used.'};
   if(!id)return {error:'Missing session ID.'};
   const session:StudySession={id,chapterId,day,minutes:checked.minutes,topic:`${chapter.subject}: ${chapter.title}`.slice(0,100),
-    complete:false,onAgenda:true,reminderTime:null};
+    complete:false,onAgenda:true,reminderTime:null,...(chapter.studyMethod?{studyMethod:chapter.studyMethod}:{})};
   return {card:{...card,studyPlan:{...plan,sessions:[...plan.sessions,session]}}};
 }
 
@@ -136,11 +145,34 @@ export function canRemoveChapter(card:ProjectCard,id:string):boolean {
   return !card.studyPlan?.sessions.some(s=>s.chapterId===id)&&!card.revisionQuestions?.some(q=>q.chapterId===id);
 }
 
+/** A review is tied to the exact saved chapter, not just its mutable name. */
+export function applyReviewedChapter(card:ProjectCard,expected:ExamChapter|null,replacement:ExamChapter|null,today:string):{card:ProjectCard}|{error:string}{
+ if(card.kind!=='exam'||card.completed)return {error:'Reopen the exam before editing its syllabus.'};
+ const rows=card.chapters??[],id=expected?.id??replacement?.id;
+ if(!id)return {error:'Choose a chapter first.'};
+ const current=rows.find(c=>c.id===id);
+ if(expected?JSON.stringify(current)!==JSON.stringify(expected):!!current)return {error:'That chapter changed. Reopen the saved chapter before editing.'};
+ if(!replacement){
+  if(!expected||!canRemoveChapter(card,id))return {error:'Keep chapters that have study sessions or revision cards.'};
+  return {card:{...card,chapters:rows.filter(c=>c.id!==id)}};
+ }
+ if(replacement.id!==id||!validExamChapter(replacement))return {error:'The chapter is not valid.'};
+ if((!current||chapterIdentityKey(current)!==chapterIdentityKey(replacement))&&rows.some(c=>c.id!==id&&chapterIdentityKey(c)===chapterIdentityKey(replacement)))
+  return {error:'That subject and chapter name already exist. Edit the saved chapter instead.'};
+ const chapters=current?rows.map(c=>c.id===id?replacement:c):[...rows,replacement];
+ const studyPlan=card.studyPlan?{...card.studyPlan,sessions:card.studyPlan.sessions.map(s=>
+   s.chapterId===id&&!s.complete&&s.day>=today?{...s,topic:(replacement.subject+': '+replacement.title).slice(0,100)}:s)}:undefined;
+ // Existing plans retain the reviewed method snapshot; later chapter edits
+ // only change the preference for new study blocks.
+ return {card:{...card,chapters,...(studyPlan?{studyPlan}:{})}};
+}
+
 export type SyllabusAvailability={weekdays:number[];minutes:number;horizon:7|14|28;excludedDays:string[]};
-export type SyllabusDraftRow={chapterId:string;subject:string;title:string;day:string;minutes:number};
+export type SyllabusDraftRow={chapterId:string;subject:string;title:string;day:string;minutes:number;confidence?:ChapterConfidence;studyMethod?:ChapterStudyMethod};
 export type SyllabusDraft={rows:SyllabusDraftRow[];unplannedMinutes:number};
 export type SyllabusReview={day:string;zone:string;deadline:string;availability:SyllabusAvailability;draft:SyllabusDraft;ids:string[]};
 const priority:Record<ChapterDifficulty,number>={hard:0,medium:1,easy:2};
+const confidencePriority=(chapter:ExamChapter)=>chapter.confidence==='low'?0:chapter.confidence==='high'?2:1;
 
 /** User-declared free minutes after non-study commitments. Existing study is
  * deducted across all active cards; date-only suggestions never guess a slot. */
@@ -149,7 +181,7 @@ export function proposeSyllabusPlan(cards:readonly ProjectCard[],cardId:string,t
   const empty={rows:[],unplannedMinutes:0};
   if(!card||card.kind!=='exam'||card.completed||!validProjectDate(today))return empty;
   const queue=(card.chapters??[]).filter(c=>c.status!=='reviewed').map(chapter=>({chapter,left:chapterStudySummary(card,chapter,today).remaining}))
-    .filter(c=>c.left>0).sort((a,b)=>priority[a.chapter.difficulty]-priority[b.chapter.difficulty]||
+    .filter(c=>c.left>0).sort((a,b)=>priority[a.chapter.difficulty]-priority[b.chapter.difficulty]||confidencePriority(a.chapter)-confidencePriority(b.chapter)||
       a.chapter.subject.localeCompare(b.chapter.subject)||a.chapter.title.localeCompare(b.chapter.title)||a.chapter.id.localeCompare(b.chapter.id));
   const remaining=()=>queue.reduce((sum,c)=>sum+c.left,0);
   if(![7,14,28].includes(availability.horizon)||!Number.isInteger(availability.minutes)||availability.minutes<1||availability.minutes>240||
@@ -177,7 +209,7 @@ export function proposeSyllabusPlan(cards:readonly ProjectCard[],cardId:string,t
       if(picked<0)break;
       const candidate=queue[picked],minutes=Math.min(45,budget-5,candidate.left);
       if(minutes<1 || (minutes<10 && candidate.left>minutes))break;
-      rows.push({chapterId:candidate.chapter.id,subject:candidate.chapter.subject,title:candidate.chapter.title,day,minutes});
+      rows.push({chapterId:candidate.chapter.id,subject:candidate.chapter.subject,title:candidate.chapter.title,day,minutes,...(candidate.chapter.confidence?{confidence:candidate.chapter.confidence}:{}),...(candidate.chapter.studyMethod?{studyMethod:candidate.chapter.studyMethod}:{})});
       candidate.left-=minutes;budget-=minutes+5;cursor=(picked+1)%queue.length;
     }
   }
@@ -194,7 +226,7 @@ export function applySyllabusReview(cards:ProjectCard[],cardId:string,review:Syl
   // never become a second set of sessions.
   const matching=review.ids.map(id=>card.studyPlan?.sessions.find(s=>s.id===id));
   if(matching.some(Boolean)){
-    if(matching.every((s,i)=>s&&s.chapterId===review.draft.rows[i].chapterId&&s.day===review.draft.rows[i].day&&s.minutes===review.draft.rows[i].minutes))
+    if(matching.every((s,i)=>s&&s.chapterId===review.draft.rows[i].chapterId&&s.day===review.draft.rows[i].day&&s.minutes===review.draft.rows[i].minutes&&s.studyMethod===review.draft.rows[i].studyMethod&&s.topic===(review.draft.rows[i].subject+': '+review.draft.rows[i].title).slice(0,100)))
       return {cards};
     return {error:'A saved session changed. Reopen the current plan before trying again.'};
   }

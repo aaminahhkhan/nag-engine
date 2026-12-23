@@ -1,4 +1,6 @@
 import type {ProjectCard} from './projects';
+import {chapterIdentityKey} from './chapterIdentity';
+export {chapterIdentityKey} from './chapterIdentity';
 import {validExamChapter,validateExamChapter,type ExamChapter,type ChapterDifficulty} from './revisionPlan';
 
 export type CapturedChapter={subject:string;title:string;minutes:string};
@@ -7,7 +9,6 @@ export type ChapterReviewRow=CapturedChapter&{id:string;selected:boolean;difficu
 export type ChapterImport={id:string;targetId:string;targetTitle:string;rows:ExamChapter[]};
 export type ChapterImportOutcome='saved'|'already-saved'|'changed'|'duplicate'|'invalid';
 const clean=(s:string)=>s.trim().replace(/\s+/g,' ').toLowerCase();
-export const chapterIdentityKey=(c:Pick<ExamChapter,'subject'|'title'>)=>JSON.stringify([clean(c.subject),clean(c.title)]);
 const idPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Safe, user-directed parsing. Semicolons/newlines separate chapters;
