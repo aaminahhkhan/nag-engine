@@ -2,7 +2,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import XNameEncounterPanel from './XNameEncounterPanel';
-import {xNameIntent} from '@foundation/core';
+import {xNameIntent,breakGameIntent,startBreakGame,breakRound,breakGameAnswer,answerBreakGame,nextBreakGame,hasNextBreakRound,type BreakGame,type BreakGameKind} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
@@ -78,6 +78,11 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [nameMoment,setNameMoment]=useState(false);
+  const [breakMenu,setBreakMenu]=useState(false),[breakGame,setBreakGame]=useState<BreakGame|null>(null);
+  const breakRef=useRef<BreakGame|null>(null),breakStarts=useRef({riddles:0,truths:0});
+  useEffect(()=>{breakStarts.current={riddles:0,truths:0};},[ownerId]);
+  const keepBreak=(next:BreakGame|null)=>{breakRef.current=next;setBreakGame(next)};
+  useEffect(()=>{keepBreak(null);setBreakMenu(false);},[ownerId,active]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -216,6 +221,25 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
     else sayAction({kind:'leave_open'});
   };
 
+  const openBreak=(kind:BreakGameKind)=>{
+    setBreakMenu(false);keepBreak(startBreakGame(kind,breakStarts.current[kind]++));setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+    say(kind==='riddles'?'Right. No pressure, just a few riddles.':'Alright, I’ll give you three statements. Find the one that’s false.');
+  };
+  const answerBreak=(id:string,choice:number)=>{
+    if(!active||!breakRef.current)return;
+    const current=breakRef.current,round=breakRound(current),next=answerBreakGame(current,id,choice);
+    if(!round||!next)return;
+    keepBreak(next);
+    setMessages(previous=>[...previous,{from:'you',text:round.choices[choice]},{from:'x',text:(choice===round.answer?'You got it. ':'Nice try! ')+round.explanation}]);
+  };
+  const continueBreak=(id:string)=>{
+    if(!active||!breakRef.current)return;
+    const current=breakRef.current;
+    if(breakRound(current)?.id!==id)return;
+    const next=nextBreakGame(current,id);keepBreak(next);
+    if(!next)say('That’s all the rounds for now. Want to do something else?');
+  };
+  const closeBreak=()=>{keepBreak(null);setBreakMenu(false);say('Alright. We can leave it there.')};
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving) return;
@@ -224,10 +248,28 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
     setInput('');
     const support = detectChatSupport(trimmed);
     if (support) {
+      keepBreak(null);setBreakMenu(false);
       setMessages(previous => [...previous, {from:'you', text:trimmed}]);
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
+      return;
+    }
+    const gameRequest=breakGameIntent(trimmed),currentGame=breakRef.current;
+    if(currentGame){
+      const round=breakRound(currentGame),choice=breakGameAnswer(trimmed);
+      if(round&&choice!==null){answerBreak(round.id,choice);return;}
+      if(round&&/^(next( round)?|skip( round)?)[.!?]?$/i.test(trimmed)){continueBreak(round.id);return;}
+      if(/^(stop( game)?|end game|quit( game)?|cancel( game)?)[.!?]?$/i.test(trimmed)){closeBreak();return;}
+      // Unrelated messages leave the optional game and retain normal task handling.
+      keepBreak(null);
+    }
+    setBreakMenu(false);
+    if(gameRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Your review is still open. Finish or close it first; then we can play.');return;}
+      if(gameRequest==='menu'){setBreakMenu(true);say('Sure. Riddles, or two truths and a lie?');}
+      else openBreak(gameRequest);
       return;
     }
     if(xNameIntent(trimmed)){
@@ -456,7 +498,10 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(conversational==='today_plan'||conversational==='today_progress'){
         say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
-      }else say(chooseVoice(conversational,recentReplies,voice));
+      }else {
+        say(chooseVoice(conversational,recentReplies,voice));
+        if(conversational==='bored'&&!draft&&!workload&&!batchRows&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!checkIn&&!syllabus.review&&batchReady&&syllabus.loaded)setBreakMenu(true);
+      }
       return;
     }
     if(statusReview||statusCheck){
@@ -811,6 +856,23 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
                 ? 'This reply used a note that is no longer available to chat.' : message.text}</Text>
           </View>
         ))}
+        {breakMenu&&<View style={styles.aiPanel} testID="x-break-menu">
+          <Text accessibilityRole="header" style={styles.draftInfo}>A little break</Text>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>submit('Play riddles')}><Text style={styles.linkText}>Play riddles</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>submit('Two truths and a lie')}><Text style={styles.linkText}>Two truths and a lie</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>submit('Tell me a joke')}><Text style={styles.linkText}>Tell me a joke</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>setBreakMenu(false)}><Text style={styles.linkText}>Not now</Text></Pressable>
+        </View>}
+        {breakGame&&breakRound(breakGame)&&(()=>{const r=breakRound(breakGame)!;return <View style={styles.aiPanel} testID="x-break-game">
+          <Text accessibilityRole="header" style={styles.draftInfo}>{breakGame.kind==='riddles'?'Riddle':'Two truths and a lie'} · Round {breakGame.index+1}</Text>
+          <Text style={styles.draftInfo}>{r.prompt}</Text>
+          {r.choices.map((choice,index)=><Pressable key={r.id+index} accessibilityRole="button" accessibilityLabel={'Option '+(index+1)+': '+choice}
+            disabled={breakGame.choice!==null} accessibilityState={{disabled:breakGame.choice!==null}}
+            style={[styles.link,breakGame.choice===index&&styles.primary]} onPress={()=>answerBreak(r.id,index)}><Text style={styles.linkText}>{index+1}. {choice}</Text></Pressable>)}
+          {breakGame.choice!==null&&<Text accessibilityLiveRegion="polite" style={styles.draftInfo}>{breakGame.choice===r.answer?'Correct!':'The answer was '+r.choices[r.answer]+'.'}</Text>}
+          <Pressable accessibilityRole="button" style={styles.primary} onPress={()=>continueBreak(r.id)}><Text style={styles.primaryText}>{hasNextBreakRound(breakGame)?breakGame.choice===null?'Skip round':'Next round':'Finish game'}</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={closeBreak}><Text style={styles.linkText}>Stop game</Text></Pressable>
+        </View>})()}
         {(aiOffer || aiPending) && <View style={styles.aiPanel} accessibilityLiveRegion="polite">
           <Text style={styles.draftInfo}>{aiPending?'Waiting for local AI…':'Send only your last message to '+(aiConfig?.model??'the selected model')+' at '+(aiConfig?.origin??'the local server')+'? Saved memory and account data stay here.'}</Text>
           <View style={styles.examples}>

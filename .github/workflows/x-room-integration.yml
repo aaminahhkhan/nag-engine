@@ -200,6 +200,7 @@ jobs:
             dailyReviewBrowserSmoke.cjs \
             boundedTaskRewardsBrowserSmoke.cjs \
             taskHistoryCorrectionBrowserSmoke.cjs \
+            chatBreakGameBrowserSmoke.cjs \
             previousDayRecoveryBrowserSmoke.cjs \
             carryForwardBrowserSmoke.cjs \
             studySlotsBrowserSmoke.cjs \

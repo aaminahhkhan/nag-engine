@@ -50,9 +50,9 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
  },
  bored:{
   base:['Bored, huh? Tell me something random.','Quick question: would you rather live above a bookshop or next to the sea?','What have you been doing all day?','Want a terrible joke?','Tell me what’s around you right now.','Want to pick a silly little game?'],
-  wary:['Hmm. We could play two truths and a lie. You start.','Tell me one thing you find oddly satisfying.'],
+  wary:['Hmm. I have a few rounds of two truths and a lie if you want.','Tell me one thing you find oddly satisfying.'],
   grudging:['Ah, bored. Tell me a weird fact.','Serious question: why do biscuits taste better when someone else buys them?','What’s the most useless talent you have?'],
-  reluctant:['Want a silly question? Would you rather fly or talk to cats?','Tell me your most unpopular opinion about food.','Alright, pick a word. We can make a ridiculous story out of it.'],
+  reluctant:['Want a silly question? Would you rather fly or talk to cats?','Tell me your most unpopular opinion about food.','Alright, pick a riddle. I have an exceptionally silly one.'],
  },
  presence:{
   base:['Yep.','Still here.','Mm-hm.','I hear you.','Yes?','Right here. What’s up?'],
