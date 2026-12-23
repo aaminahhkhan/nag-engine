@@ -398,3 +398,24 @@ with psycopg.connect(DSN,autocommit=True) as control:
             assert control.execute("select count(*),sum(delta) from coin_ledger where user_id=%s and reason='x_daily_gift'",(GIFT_OWNER,)).fetchone()==(1,15)
         finally:gate.rollback()
 print("PASS: simultaneous legacy and owner-bound fifth gift earns one fragment and one original Coin receipt.")
+
+# The seventh-day note is also recorded atomically in the original gift
+# transaction; competing devices cannot advance it twice.
+NOTE_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'gift-note-race@example.invalid')",(NOTE_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(NOTE_OWNER,))
+    control.execute("insert into x_rewards(user_id,gift_day,last_gift_date,gift_timezone) values(%s,6,(statement_timestamp() at time zone 'UTC')::date-1,'UTC')",(NOTE_OWNER,))
+    def gift_note(conn):
+        return actor(conn,NOTE_OWNER,"select x_rewards_action('gift',null,%s)",(NOTE_OWNER,))[0]
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select user_id from user_state where user_id=%s for update",(NOTE_OWNER,))
+            f1=pool.submit(gift_note,a);wait_wallet(a,f1)
+            f2=pool.submit(gift_note,b);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert sorted([one['outcome'],two['outcome']])==['already_claimed','gift_claimed'],(one,two)
+            assert control.execute("select gift_day,gift_note_pages from x_rewards where user_id=%s",(NOTE_OWNER,)).fetchone()==(7,1)
+            assert control.execute("select count(*),sum(delta) from coin_ledger where user_id=%s and reason='x_daily_gift'",(NOTE_OWNER,)).fetchone()==(1,40)
+        finally:gate.rollback()
+print("PASS: two concurrent seventh-step gift claims earn one authored note page and one original Coin receipt.")

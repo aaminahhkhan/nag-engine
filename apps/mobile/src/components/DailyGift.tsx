@@ -6,6 +6,7 @@ import { blueHourHome as blue } from '../theme/blueHourHome';
 import { RewardGlint } from './BlueHourMotion';
 import GiftPost, { CoinMark } from './GiftPost';
 import GiftPhotoFragments from './GiftPhotoFragments';
+import GiftNoteArchive from './GiftNoteArchive';
 
 type Gift = NonNullable<ReturnType<typeof describeDailyGift>>;
 
@@ -63,6 +64,7 @@ export default function DailyGift({ gift, busy, unavailable, confirmed, notice, 
       </View>
       <Text style={styles.trailTip}>{claimed ? `Up next: gift ${gift.nextStep}. One gift per day.` : 'Miss a day? Your place is saved.'}</Text>
     </View>
+    {gift.notePages!==undefined&&<GiftNoteArchive pages={gift.notePages} nextBonus={gift.noteBonus}/>}
   </View>;
 }
 

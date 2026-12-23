@@ -24,6 +24,13 @@ describe('Daily Gift visible progress', () => {
     expect(describeDailyGift({gift_day:4,claimed_today:false,gift_photo_pieces:1})?.photoBonus).toBe(false);
     expect(describeDailyGift({gift_day:5,claimed_today:false})?.photoPieces).toBeUndefined();
   });
+  it('shows the seventh gift note only while an unclaimed page is available',()=>{
+    expect(describeDailyGift({gift_day:7,claimed_today:false,gift_note_pages:4})?.noteBonus).toBe(true);
+    expect(describeDailyGift({gift_day:7,claimed_today:true,gift_note_pages:5})?.noteBonus).toBe(false);
+    expect(describeDailyGift({gift_day:7,claimed_today:false,gift_note_pages:5})?.noteBonus).toBe(false);
+    expect(describeDailyGift({gift_day:6,claimed_today:false,gift_note_pages:1})?.noteBonus).toBe(false);
+    expect(describeDailyGift({gift_day:7,claimed_today:false})?.notePages).toBeUndefined();
+  });
   it.each([-1,0,1.5,8,NaN])('does not show an actionable claim for invalid gift %s', gift_day => {
     expect(describeDailyGift({gift_day, claimed_today:false})).toBeNull();
   });

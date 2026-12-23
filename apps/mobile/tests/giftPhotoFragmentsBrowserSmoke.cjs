@@ -11,7 +11,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});
   const page=await ctx.newPage();
   try{
-   let current=owner,pieces=1,day=5,claimed=false,coins=40,fail=false,wrong=false,writes=0;
+   let current=owner,pieces=1,pages=0,day=5,claimed=false,coins=40,fail=false,wrong=false,writes=0;
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},ses(owner));
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
@@ -29,9 +29,9 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
        assert.equal(current,owner);writes++;
        if(fail){fail=false;return reply({message:'Network failure'},503);}
        if(wrong){wrong=false;return reply({owner_id:other,coins:55,level:5,tasks:0,best_streak:0,gift_day:5,claimed_today:true,room_open:true,owned:[],claimed:[],equipped:null,outcome:'gift_claimed',gift_photo_pieces:3});}
-       if(claimed)outcome='already_claimed';else {claimed=true;coins+=15;if(day===5)pieces=Math.min(3,pieces+1);outcome='gift_claimed';}
+       if(claimed)outcome='already_claimed';else {claimed=true;coins+=day===7?40:15;if(day===5)pieces=Math.min(3,pieces+1);if(day===7)pages=Math.min(5,pages+1);outcome='gift_claimed';}
       }
-      return reply({owner_id:current,coins:current===owner?coins:0,level:5,tasks:0,best_streak:0,gift_day:current===owner?day:1,claimed_today:current===owner?claimed:false,room_open:true,owned:[],claimed:[],equipped:null,outcome,gift_photo_pieces:current===owner?pieces:0});
+      return reply({owner_id:current,coins:current===owner?coins:0,level:5,tasks:0,best_streak:0,gift_day:current===owner?day:1,claimed_today:current===owner?claimed:false,room_open:true,owned:[],claimed:[],equipped:null,outcome,gift_photo_pieces:current===owner?pieces:0,gift_note_pages:current===owner?pages:0});
      }
      if(name==='log_owned_event')return reply({client_event_id:a.p_client_event_id,logged:true});
      return reply({});
@@ -54,7 +54,16 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await page.reload();await showPieces(3);assert.equal(await open.count(),0);
    current=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(other));await page.reload();await showPieces(0);
    current=owner;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(owner));await page.reload();await showPieces(3);
-   assert.deepEqual(errors,[]);console.log('Gift photo '+w+'px: exact fifth-step bonus, failed/wrong-owner claim, one reward, three pieces, restore and isolation PASS');
+   // Seventh-step page is an additional durable keepsake, never a second Coin reward.
+   const archive=page.getByTestId('gift-note-archive');await archive.getByText('0/5 pages',{exact:true}).waitFor();
+   assert.equal(await b('Read page 1: A small thing').count(),0);
+   day=7;claimed=false;await b('Home').tap();await b('Daily gift').tap();await archive.getByText('The seventh gift includes a new page.',{exact:true}).waitFor();
+   await b('Open gift · 40 Coins').tap();await archive.getByText('1/5 pages',{exact:true}).waitFor();assert.equal(coins,110);
+   await b('Read page 1: A small thing').tap();await archive.getByText('I kept this here. Don’t have a big reaction or anything. It’s just a piece of paper.',{exact:true}).waitFor();
+   await page.getByTestId('gift-letter-open').waitFor();await archive.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/gift-note-'+w+'.png'});
+   await page.reload();await archive.getByText('1/5 pages',{exact:true}).waitFor();await b('Read page 1: A small thing').tap();
+   await b('Return to pages').tap();assert.equal(await b('Read page 2: The unfinished list').count(),0);
+   assert.deepEqual(errors,[]);console.log('Gift photo and note '+w+'px: exact fifth-step bonus, failed/wrong-owner claim, one reward, three pieces, restore and isolation PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

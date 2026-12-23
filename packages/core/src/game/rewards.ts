@@ -33,6 +33,7 @@ export interface RewardsState {
   outcome: string;
   star_jar_available?: boolean;
   gift_photo_pieces?:number;
+  gift_note_pages?:number;
 }
 /** Refuse wrong-owner or incomplete wallet receipts before changing the UI.
  * A negative balance may be genuine after undoing an already spent credit. */
@@ -48,14 +49,15 @@ export function parseOwnedRewards(value:unknown,owner:string):RewardsState|null 
     !list(v.owned)||!list(v.claimed)||(v.equipped!==null&&(typeof v.equipped!=='string'||!v.owned.includes(v.equipped)))||
     typeof v.outcome!=='string'||!v.outcome||v.outcome.length>100||
     (v.star_jar_available!==undefined&&typeof v.star_jar_available!=='boolean')||
-    (v.gift_photo_pieces!==undefined&&(!int(v.gift_photo_pieces)||v.gift_photo_pieces<0||v.gift_photo_pieces>3)))return null;
+    (v.gift_photo_pieces!==undefined&&(!int(v.gift_photo_pieces)||v.gift_photo_pieces<0||v.gift_photo_pieces>3))||
+    (v.gift_note_pages!==undefined&&(!int(v.gift_note_pages)||v.gift_note_pages<0||v.gift_note_pages>5)))return null;
   const outfit=v.outfit_owned??[starterOutfit],equippedOutfit=v.equipped_outfit??starterOutfit;
   if(!list(outfit)||!outfit.includes(starterOutfit)||outfit.some(o=>!wardrobeItems.some(w=>w.id===o))||
     typeof equippedOutfit!=='string'||!outfit.includes(equippedOutfit))return null;
   return {coins:v.coins,level:v.level,tasks:v.tasks,best_streak:v.best_streak,gift_day:v.gift_day,
     claimed_today:v.claimed_today,room_open:v.room_open,owned:v.owned,claimed:v.claimed,equipped:v.equipped as string|null,
     outfit_owned:outfit as WardrobeItemId[],equipped_outfit:equippedOutfit as WardrobeItemId,outcome:v.outcome,
-    star_jar_available:v.star_jar_available as boolean|undefined,gift_photo_pieces:v.gift_photo_pieces as number|undefined};
+    star_jar_available:v.star_jar_available as boolean|undefined,gift_photo_pieces:v.gift_photo_pieces as number|undefined,gift_note_pages:v.gift_note_pages as number|undefined};
 }
 export function nextGiftDay(lastStep: number, daysSince: number | null): number {
   if (daysSince === null || lastStep < 1 || lastStep > 7) return 1;
@@ -64,7 +66,7 @@ export function nextGiftDay(lastStep: number, daysSince: number | null): number 
 }
 
 /** Present the server's current gift without guessing eligibility from device time. */
-export function describeDailyGift(state: Pick<RewardsState, 'gift_day' | 'claimed_today' | 'gift_photo_pieces'>) {
+export function describeDailyGift(state: Pick<RewardsState, 'gift_day' | 'claimed_today' | 'gift_photo_pieces' | 'gift_note_pages'>) {
   const index = state.gift_day - 1;
   const coins = giftCoins[index];
   if (coins === undefined) return null;
@@ -73,6 +75,8 @@ export function describeDailyGift(state: Pick<RewardsState, 'gift_day' | 'claime
     coins,
     claimed: state.claimed_today,
     photoPieces:state.gift_photo_pieces,
+    notePages:state.gift_note_pages,
+    noteBonus:state.gift_note_pages!==undefined&&state.gift_note_pages<5&&state.gift_day===7&&!state.claimed_today,
     photoBonus:state.gift_photo_pieces!==undefined&&state.gift_photo_pieces<3&&state.gift_day===5&&!state.claimed_today,
     nextStep: state.claimed_today ? nextGiftDay(state.gift_day, 1) : null,
     slots: giftCoins.map((amount, i) => ({

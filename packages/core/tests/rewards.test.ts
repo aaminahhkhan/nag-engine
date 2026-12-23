@@ -6,7 +6,7 @@ describe('reward progression', () => {
     const receipt={owner_id:'A',coins:-10,level:2,tasks:3,best_streak:1,gift_day:2,claimed_today:false,room_open:true,owned:['plant'],claimed:[],equipped:'plant',outcome:'view'};
     expect(parseOwnedRewards(receipt,'A')?.coins).toBe(-10);
     expect(parseOwnedRewards(receipt,'B')).toBeNull();
-    for(const invalid of [{coins:null},{gift_photo_pieces:4},{gift_photo_pieces:-1},{gift_photo_pieces:'1'},{gift_day:8},{owned:null},{equipped:'lamp'},{claimed_today:'false'},{outfit_owned:['moonlit_vest']},{equipped_outfit:'moonlit_vest'}])
+    for(const invalid of [{coins:null},{gift_photo_pieces:4},{gift_note_pages:6},{gift_note_pages:-1},{gift_photo_pieces:-1},{gift_photo_pieces:'1'},{gift_day:8},{owned:null},{equipped:'lamp'},{claimed_today:'false'},{outfit_owned:['moonlit_vest']},{equipped_outfit:'moonlit_vest'}])
       expect(parseOwnedRewards({...receipt,...invalid},'A')).toBeNull();
   });
   it('advances on the next day but keeps one claim per day', () => {
