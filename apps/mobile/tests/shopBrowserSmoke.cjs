@@ -7,7 +7,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
 async function test(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
  const page=await ctx.newPage();const errors=[],purchases=[];let level=4,coins=120,owned=['lamp'],failed=false,equipped='lamp';
- let wrongReceipt=width===320;
+ let wrongReceipt=width===320,failVest=width===390;
  let outfitOwned=['starter_coat','blue_hour_cardigan'],equippedOutfit='starter_coat';
  page.on('pageerror',e=>errors.push(e.message));
  try {
@@ -32,6 +32,7 @@ async function test(browser,width,height){
              coins-=30;owned.push('plant');outcome='purchased';
            }else{
              assert.equal(args.p_item,'moonlit_vest');assert.ok(coins>=60&&!outfitOwned.includes(args.p_item));
+             if(failVest){failVest=false;return route.fulfill({status:503,headers,json:{message:'Synthetic outfit failure'}});}
              coins-=60;outfitOwned.push(args.p_item);outcome='purchased';
            }
          }
@@ -89,13 +90,28 @@ async function test(browser,width,height){
    await btn('Desk plant equipped').waitFor();await btn('Close').tap();
    await page.getByLabel('plant displayed',{exact:true}).waitFor();assert.equal(coins,90);
    if(shotRoot)await page.screenshot({path:shotRoot+'/room-equipped-plant-'+width+'.png'});
-   await page.goto(url+'#/shop');await btn('Try on Blue Hour cardigan').tap();
+   await page.goto(url+'#/shop');
+   const cardiganOpener=btn('Try on Blue Hour cardigan');await cardiganOpener.focus();await page.keyboard.press('Enter');
+   const keyboardVest=page.getByRole('dialog',{name:'Blue Hour cardigan try-on'});await keyboardVest.waitFor();
+   await page.waitForFunction(()=>document.querySelector('[role="dialog"][aria-label="Blue Hour cardigan try-on"]')?.contains(document.activeElement));
+   await page.keyboard.press('Tab');
+   assert.equal(await keyboardVest.evaluate(e=>e.contains(document.activeElement)),true,'Wardrobe traps keyboard focus');
+   await page.keyboard.press('Escape');await keyboardVest.waitFor({state:'hidden'});
+   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Try on Blue Hour cardigan');
+   await cardiganOpener.tap();
    const earned=page.getByLabel('Blue Hour cardigan try-on');await earned.getByTestId('wardrobe-physical-try-on').waitFor();
+   if(shotRoot)await page.screenshot({path:shotRoot+'/wardrobe-try-on-'+width+'.png'});
    await earned.getByRole('button',{name:'Equip Blue Hour cardigan',exact:true}).tap();
    await earned.getByText('X is wearing this now.',{exact:true}).waitFor();
    await earned.getByRole('button',{name:'Close try-on',exact:true}).tap();
    await btn('Try on Moonlit vest').tap();const vest=page.getByLabel('Moonlit vest try-on');
    await vest.getByTestId('wardrobe-physical-try-on').waitFor();await vest.getByRole('button',{name:'Confirm outfit purchase',exact:true}).tap();
+   if(width===390){
+     await vest.getByText(/Rewards couldn’t load or save/).waitFor();
+     assert.equal(coins,90);assert.equal(outfitOwned.includes('moonlit_vest'),false);
+     if(shotRoot)await page.screenshot({path:shotRoot+'/wardrobe-purchase-retry-'+width+'.png'});
+     await vest.getByRole('button',{name:'Confirm outfit purchase',exact:true}).tap();
+   }
    await btn('Try on Moonlit vest').tap();await page.getByLabel('Moonlit vest try-on').getByRole('button',{name:'Equip Moonlit vest',exact:true}).tap();
    await page.getByText('X is wearing this now.',{exact:true}).waitFor();assert.equal(equipped,'plant');assert.equal(coins,30);
    await page.goto(url+'#/room');await page.getByTestId('x-outfit-moonlit_vest').first().waitFor();

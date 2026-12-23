@@ -59,6 +59,9 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
   const [pending, setPending] = useState<(typeof shopItems)[number] | typeof paperStarJarItem | null>(null);
   const [pendingOutfit,setPendingOutfit]=useState<(typeof wardrobeItems)[number]|null>(null);
   const previewPanel=usePanelKeyboard(pending?'shop-item-preview':null,()=>{if(!busy)setPending(null);});
+  const outfitPhase=pendingOutfit&&state?pendingOutfit.id+':'+String(state.outfit_owned?.includes(pendingOutfit.id))+':'+state.equipped_outfit+':'+String(busy):undefined;
+  const outfitPanel=usePanelKeyboard(pendingOutfit?'shop-item-preview':null,()=>{if(!busy)setPendingOutfit(null);},outfitPhase);
+
   const [jarFirst,setJarFirst]=useState(false);
   const [celebration, setCelebration] = useState<RewardsState['outcome'] | null>(null);
   const nextJar=useRef(false);
@@ -100,7 +103,7 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
     const jar = page==='shop' && nextJar.current;
     nextJar.current=false;
     setJarFirst(jar);
-    setPending(null);
+    setPending(null);setPendingOutfit(null);
   }, [page]);
   useEffect(() => {
     if (page !== 'gift') return;
@@ -200,7 +203,7 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
                 <Text style={styles.shopLocation}>{item.detail}</Text>
                 <Text style={styles.price}>{owned?(equipped?'Wearing':'Owned'):earned?'Complete 3 tasks':item.cost+' Coins'}</Text>
                 <View style={styles.shopAction}><Pressable accessibilityRole="button" accessibilityLabel={'Try on '+item.name}
-                  onPress={()=>setPendingOutfit(item)} style={styles.shopPreviewButton}><Text style={styles.buttonText}>Try on</Text></Pressable></View>
+                  onPress={()=>{setError('');setPendingOutfit(item);}} style={styles.shopPreviewButton}><Text style={styles.buttonText}>Try on</Text></Pressable></View>
               </View>;
             })}
           </View>
@@ -252,11 +255,13 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
       </View>
     </Modal>}
     {page==='shop'&&state&&pendingOutfit&&<Modal visible transparent animationType="fade" onRequestClose={()=>{if(!busy)setPendingOutfit(null);}}>
-      <View style={styles.previewBackdrop}><View style={styles.previewDialog} accessibilityViewIsModal accessibilityLabel={pendingOutfit.name+' try-on'}>
+      <View style={styles.previewBackdrop}><View ref={outfitPanel} style={styles.previewDialog} accessibilityViewIsModal
+         role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined} accessibilityLabel={pendingOutfit.name+' try-on'}>
         <ScrollView contentContainerStyle={styles.previewContent}>
           <Text accessibilityRole="header" style={styles.heading}>{pendingOutfit.name}</Text>
           <WardrobeTryOn outfit={pendingOutfit.id}/>
           <Text style={styles.body}>{pendingOutfit.detail}</Text>
+          {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
           {outfitOwned.includes(pendingOutfit.id)?<>
             <Text style={styles.notice}>{equippedOutfit===pendingOutfit.id?'X is wearing this now.':'Owned forever on this account.'}</Text>
             {equippedOutfit!==pendingOutfit.id&&button('Equip '+pendingOutfit.name,()=>void apply('equip',pendingOutfit.id),busy)}

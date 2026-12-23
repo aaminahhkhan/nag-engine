@@ -8,3 +8,7 @@
 
 Rain-window robustness: the full browser run intermittently failed to save a real mouse trace immediately after zooming while multiple browser suites ran. Web drawing now captures the actual DOM pointer stream and painted bounds, including release/cancel; native touch continues using PanResponder and keyboard controls remain unchanged. The dedicated browser test repeats immediate zoom → mouse drawing → return, uses keyboard and real mobile touch, and checks persistence. Full room review and exact hosted regression remain release gates.
 
+
+## Wardrobe keyboard and failed-purchase follow-up
+
+The outfit try-on now uses the same modal focus containment and Escape/return focus behavior as furniture, clears the preview when leaving Shop, and displays any failed purchase inside the modal so the player can retry without guessing. Actual local signed-in Chromium at 320/390/430px verified Enter opens the cardigan, Tab stays inside, Escape closes and restores the exact opener, touch still equips the earned garment, and a synthetic failed Moonlit purchase leaves the wallet and ownership unchanged before successful retry. Existing placement, wardrobe/furniture independence, and room tea outfit checks passed unchanged. New screenshots queued. No production data or purchases.
