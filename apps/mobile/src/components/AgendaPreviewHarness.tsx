@@ -16,6 +16,8 @@ import PhoneFrame from './PhoneFrame';
 import AddTaskModal from './AddTaskModal';
 import ProjectCardsScreen from './ProjectCardsScreen';
 import StudyCardsQAHarness from './StudyCardsQAHarness';
+import GuestPlannerScreen from './GuestPlannerScreen';
+import {useGuestPlanner} from '../lib/useGuestPlanner';
 import type {CreateTaskInput} from '../lib/useLifeQuestData';
 import {useProjectCards} from '../lib/useProjectCards';
 import {useProtectedTime} from '../lib/useProtectedTime';
@@ -54,7 +56,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [fixtureCards,setFixtureCards]=useState(cards);
   const [cardId,setCardId]=useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline]=useState(false);
-  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'|'usage'|'study-qa'|'protected-qa'>('agenda');
+  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'|'usage'|'study-qa'|'protected-qa'|'guest-qa'>('agenda');
   const [protectedIndex,setProtectedIndex]=useState(0);
   const protectedOwner=protectedOwners[protectedIndex];
   const protectedPlan=useProtectedTime(protectedOwner);
@@ -100,6 +102,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
   if(androidReminderQA&&view==='protected-qa')return <PhoneFrame><AndroidProtectedQA plan={protectedPlan} owner={protectedOwner} index={protectedIndex} target={protectedTarget} status={protectedStatus}
     onSwitch={()=>{setProtectedTarget(undefined);setProtectedIndex(v=>1-v);}} onBack={()=>{setProtectedTarget(undefined);setView('reminders');}}/></PhoneFrame>;
+  if(androidReminderQA&&view==='guest-qa')return <PhoneFrame><AndroidGuestQA onBack={()=>setView('reminders')}/></PhoneFrame>;
   if(androidReminderQA&&view==='study-qa')return <StudyCardsQAHarness onBack={()=>setView('reminders')}/>;
   if(androidReminderQA&&view==='usage')return <PhoneFrame><AndroidSelectedUsageQA onBack={()=>setView('reminders')}/></PhoneFrame>;
   if(androidReminderQA&&view==='cooldown')return <PhoneFrame><CooldownLockoutOverlay remainingMs={1800000} shutdownsToday={4}
@@ -107,7 +110,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   if(androidReminderQA&&view==='medications')return <PhoneFrame><AndroidMedicationQA target={medicationOpen??undefined} onShowToday={()=>setMedicationOpen(null)} onHome={()=>setView('reminders')}/></PhoneFrame>;
   if (androidReminderQA && view === 'room') return <RoomPreviewHarness photoReview="earned" onQAHome={()=>setView('reminders')}/>;
   if (androidReminderQA && view === 'reminders') {
-    return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} onOpenUsage={()=>setView('usage')} onOpenStudy={()=>setView('study-qa')} onOpenProtected={()=>setView('protected-qa')}/></PhoneFrame>;
+    return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} onOpenUsage={()=>setView('usage')} onOpenStudy={()=>setView('study-qa')} onOpenProtected={()=>setView('protected-qa')} onOpenGuest={()=>setView('guest-qa')}/></PhoneFrame>;
   }
   return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
       onHome={()=>{setReturnToTimeline(false);setView('agenda');}} onAgenda={()=>setView('agenda')} /> :
@@ -209,4 +212,10 @@ function AndroidProtectedQA({plan,owner,index,target,status,onSwitch,onBack}:{pl
   <Text accessibilityLiveRegion="polite" style={{paddingVertical:4,paddingHorizontal:8,color:'#EDE2FA',backgroundColor:'#322A4B'}}>{evidence}</Text>
   <ProtectedTimeScreen key={owner} plan={plan} owner={owner} today={day} timeZone="UTC" notificationTarget={target} alertStatus={status} onBack={onBack}/>
  </View>;
+}
+
+/** Same real device-local guest storage and component, only accessible in the isolated QA build. */
+function AndroidGuestQA({onBack}:{onBack:()=>void}){
+ const guest=useGuestPlanner();
+ return <GuestPlannerScreen guest={guest} onAccount={onBack}/>;
 }

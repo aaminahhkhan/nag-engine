@@ -13,7 +13,7 @@ const studyPrefix = 'lq-study:android-qa:';
 const fixtureState = { trust: 20, level: 1, nags_enabled: true };
 
 /** Mounted only by the isolated Android QA build. All reminders use fictional data. */
-export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldown,onOpenUsage,onOpenStudy,onOpenProtected,openedMedication,responseDebug }: { onBack: () => void;onOpenRoom?:()=>void;onStartCooldown?:()=>void;onOpenUsage?:()=>void;onOpenStudy?:()=>void;onOpenProtected?:()=>void;openedMedication:MedicationNotificationTarget|null;responseDebug:string }) {
+export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldown,onOpenUsage,onOpenStudy,onOpenProtected,onOpenGuest,openedMedication,responseDebug }: { onBack: () => void;onOpenRoom?:()=>void;onStartCooldown?:()=>void;onOpenUsage?:()=>void;onOpenStudy?:()=>void;onOpenProtected?:()=>void;onOpenGuest?:()=>void;openedMedication:MedicationNotificationTarget|null;responseDebug:string }) {
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
   const [taskDebug,setTaskDebug]=useState('checking');
@@ -160,6 +160,7 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldo
       <Text style={button.label}>Open study cards QA</Text>
     </Pressable>}
     {!!onOpenProtected&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenProtected} style={styles.action}><Text style={button.label}>Open protected alerts QA</Text></Pressable>}
+    {!!onOpenGuest&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenGuest} style={styles.action}><Text style={button.label}>Open offline guest QA</Text></Pressable>}
     <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void profileZoneReplacement()} style={styles.action}>
       <Text style={button.label}>Test profile timezone replacement</Text>
     </Pressable>

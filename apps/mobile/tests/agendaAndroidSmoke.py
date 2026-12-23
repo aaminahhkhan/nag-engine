@@ -903,6 +903,64 @@ def protected_alert_native_smoke():
     tap("Agenda",exact=True)
 
 
+def offline_guest_native_smoke():
+    """Actual device-local guest UI, editing, dated routine history and reopen."""
+    def open_guest():
+        adb("shell", "am", "force-stop", PACKAGE)
+        adb("shell", "am", "start", "-W", "--activity-new-task", "--activity-clear-task", "-n", f"{PACKAGE}/.MainActivity")
+        if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
+            tap("Home", exact=False)
+        scroll_tap("Open offline guest QA")
+        find("Offline plan")
+    open_guest()
+    study_find("Add to your plan")
+    study_input("Offline task title", "Guest notes QA")
+    study_input("Offline task duration", "15")
+    study_tap("Effort 3")
+    study_tap("Priority")
+    study_tap("Add offline task")
+    study_find("Complete Guest notes QA")
+    study_tap("Edit Guest notes QA")
+    study_replace_input("Offline task duration", "25", 2)
+    study_find("Offline task duration")
+    assert study_find("Offline task duration").get("text") == "25"
+    study_tap("Save local changes")
+    study_tap("Edit Guest notes QA")
+    assert study_find("Offline task duration").get("text") == "25", "Edited guest duration did not persist"
+    study_tap("Cancel local edit")
+    study_tap("Complete Guest notes QA")
+    assert study_find("Complete Guest notes QA").get("checked") == "true"
+    study_find("Checked locally · 1")
+    capture("native-guest-checked")
+    study_tap("New task")
+    study_input("Offline task title", "Guest daily QA")
+    study_tap("Daily routine")
+    study_tap("Every day")
+    study_tap("Add offline task")
+    study_find("Complete Guest daily QA")
+    study_tap("Complete Guest daily QA")
+    assert study_find("Complete Guest daily QA").get("checked") == "true"
+    study_find("Checked locally · 2")
+    study_tap("History: Guest daily QA")
+    study_find("Local completion history · 1 dated check-ins")
+    capture("native-guest-routine-history")
+    open_guest()
+    study_find("Checked locally · 2")
+    assert study_find("Complete Guest notes QA").get("checked") == "true"
+    assert study_find("Complete Guest daily QA").get("checked") == "true"
+    study_tap("History: Guest daily QA")
+    study_find("Local completion history · 1 dated check-ins")
+    study_tap("Delete Guest daily QA")
+    study_tap("Keep local task")
+    assert study_find("Complete Guest daily QA").get("checked") == "true"
+    study_tap("Delete Guest daily QA")
+    study_tap("Confirm local removal")
+    study_find("Checked locally · 1")
+    assert matching_node(ui_tree(),"Complete Guest daily QA",exact=True,checkable=False) is None
+    capture("native-guest-reloaded")
+    print("PASS: actual native guest one-off/effort/priority/duration edit, dated routine history, process restart and reviewed removal")
+
+
 def profile_timezone_native_smoke():
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
@@ -948,6 +1006,7 @@ if __name__ == "__main__":
         study_card_smoke()
         protected_alert_native_smoke()
         profile_timezone_native_smoke()
+        offline_guest_native_smoke()
     except Exception:
         capture("failure")
         (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "5000"))
