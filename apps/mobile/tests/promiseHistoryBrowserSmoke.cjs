@@ -61,6 +61,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await history.scrollIntoViewIfNeeded();const listBounds=await page.getByTestId('promises-scroll').boundingBox(),xBounds=await page.getByRole('button',{name:'Poke X',exact:true}).boundingBox();assert(listBounds&&xBounds&&listBounds.y+listBounds.height<=xBounds.y+1,'X must not overlap saved history');await page.screenshot({path:out+'/history-'+w+'.png'});
   await history.getByRole('button',{name:'Correct today’s check-in'}).tap();
   await history.getByText('Change today’s result to Broken?',{exact:true}).waitFor();
+  await page.waitForFunction(()=>[...document.querySelectorAll('[aria-label]')].some(e=>e.getAttribute('aria-label')==='Review end promise: Finish my tasks'&&(e.getAttribute('aria-disabled')==='true'||e.disabled===true)));
   assert.equal(await b('Review end promise: Finish my tasks').isEnabled(),false);
   await history.getByRole('button',{name:'Keep original result'}).tap();assert.equal(correctionCalls.length,0);
   await history.getByRole('button',{name:'Correct today’s check-in'}).tap();

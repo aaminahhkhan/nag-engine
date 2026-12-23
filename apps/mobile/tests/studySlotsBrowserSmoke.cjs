@@ -125,6 +125,7 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  assert.equal((await saved()).find(s=>s.id==='future-b').plannedTime,undefined);
  await b('Review study times').tap();await review.waitFor();
  await review.getByRole('checkbox',{name:'Choose Networks at 09:00'}).tap();
+ await review.getByText('1 untimed session will remain on 24 Dec 2026 if you save the selected times. Nothing moves until you save.',{exact:true}).waitFor();
  await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
  assert.equal((await saved()).find(s=>s.id==='future-a').plannedTime,'07:30');
  assert.equal((await saved()).find(s=>s.id==='future-a').reminderTime,null);

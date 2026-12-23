@@ -10,12 +10,12 @@ type Review={row:PromiseHistoryRow;requestId:string};
 export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canCorrect=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;canCorrect?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
  const [open,setOpen]=useState(false),[result,setResult]=useState<PromiseHistory|null>(null),[corrections,setCorrections]=useState<VowCorrection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
  const [review,setReview]=useState<Review|null>(null),[correctionStatus,setCorrectionStatus]=useState('');
- const generation=useRef(0),locked=useRef(false);
- useEffect(()=>{onReviewChange?.(!!review);return()=>onReviewChange?.(false);},[!!review]);
- useEffect(()=>{++generation.current;locked.current=false;setOpen(false);setResult(null);setCorrections([]);setReview(null);setCorrectionStatus('');setStatus('');setBusy(false);return()=>{++generation.current};},[owner,promiseId,day,zone]);
+ const generation=useRef(0),locked=useRef(false),reviewChanged=useRef(onReviewChange);reviewChanged.current=onReviewChange;
+ const clearReview=()=>{setReview(null);reviewChanged.current?.(false);};
+ useEffect(()=>{++generation.current;locked.current=false;setOpen(false);setResult(null);setCorrections([]);clearReview();setCorrectionStatus('');setStatus('');setBusy(false);return()=>{++generation.current;reviewChanged.current?.(false);};},[owner,promiseId,day,zone]);
  async function load(){
   if(locked.current||!supabase)return;
-  const token=++generation.current;locked.current=true;setOpen(true);setBusy(true);setStatus('');setResult(null);setCorrections([]);setReview(null);setCorrectionStatus('');
+  const token=++generation.current;locked.current=true;setOpen(true);setBusy(true);setStatus('');setResult(null);setCorrections([]);clearReview();setCorrectionStatus('');
   try{
    const session=await supabase.auth.getSession();
    if(token!==generation.current)return;
@@ -52,12 +52,12 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canC
    if(after.error||after.data.session?.user.id!==owner){setCorrectionStatus('Account changed. No correction confirmed.');return;}
    const parsed=!error&&parseHistoryCorrections([data],owner,promiseId,[row]);
    if(!parsed||parsed.length!==1||parsed[0].id!==chosen.requestId){setCorrectionStatus('Could not confirm the correction. Retry this review or refresh saved results.');return;}
-   setCorrections(before=>[...before.filter(c=>c.resultId!==row.id),parsed[0]]);setReview(null);setCorrectionStatus('Correction saved. The original result is still recorded.');onCorrected?.();
+   setCorrections(before=>[...before.filter(c=>c.resultId!==row.id),parsed[0]]);clearReview();setCorrectionStatus('Correction saved. The original result is still recorded.');onCorrected?.();
   }catch{if(token===generation.current)setCorrectionStatus('Could not confirm the correction. Retry this review or refresh saved results.');}
   finally{if(token===generation.current){locked.current=false;setBusy(false);}}
  }
  return <View style={styles.root} testID={'promise-history-'+promiseId}>
-  <StudyAction label={open?'Hide saved results':'View saved results'} accessibilityLabel={(open?'Hide saved results for ':'View saved results for ')+title} disabled={busy} onPress={()=>{if(open){++generation.current;setOpen(false);setResult(null);setCorrections([]);setReview(null);setCorrectionStatus('');setStatus('');}else void load();}}/>
+  <StudyAction label={open?'Hide saved results':'View saved results'} accessibilityLabel={(open?'Hide saved results for ':'View saved results for ')+title} disabled={busy} onPress={()=>{if(open){++generation.current;setOpen(false);setResult(null);setCorrections([]);clearReview();setCorrectionStatus('');setStatus('');}else void load();}}/>
   {open&&<View style={styles.panel}>
    <Text accessibilityRole="header" style={styles.title}>Saved promise results</Text>
    <Text style={styles.copy}>These are recorded results, not a new evaluation. Missing dates are not assumed broken.</Text>
@@ -73,12 +73,12 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canC
       <Text style={styles.copy}>Recorded trust change: {row.trustDelta>0?'+':''}{row.trustDelta}</Text>
       {correction&&<View style={styles.corrected}><Text style={styles.title}>Corrected to {correction.result==='kept'?'Kept':'Broken'}</Text>
        <Text style={styles.copy}>Correction trust change: {correction.trustDelta}. Original result retained.</Text></View>}
-      {canCorrect&&row.day===day&&!correction&&row.trustDelta>=0&&row.trustDelta<=1&&!review&&<StudyAction label="Correct today’s check-in" disabled={busy} onPress={()=>{setReview({row,requestId:Crypto.randomUUID()});setCorrectionStatus('');}}/>}
+      {canCorrect&&row.day===day&&!correction&&row.trustDelta>=0&&row.trustDelta<=1&&!review&&<StudyAction label="Correct today’s check-in" disabled={busy} onPress={()=>{reviewChanged.current?.(true);setReview({row,requestId:Crypto.randomUUID()});setCorrectionStatus('');}}/>}
       {review?.row.id===row.id&&<View style={styles.corrected}>
        <Text style={styles.title}>Change today’s result to {row.result==='kept'?'Broken':'Kept'}?</Text>
        <Text style={styles.copy}>One correction is available today. It keeps the original result, never grants extra Trust, and can only undo a point this check-in already earned.</Text>
        <StudyAction label="Confirm correction" disabled={busy||!canCorrect} onPress={()=>void confirm()}/>
-       <StudyAction label="Keep original result" disabled={busy} onPress={()=>{setReview(null);setCorrectionStatus('');}}/>
+       <StudyAction label="Keep original result" disabled={busy} onPress={()=>{clearReview();setCorrectionStatus('');}}/>
       </View>}
      </View>;
     })}

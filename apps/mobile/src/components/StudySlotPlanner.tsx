@@ -74,7 +74,7 @@ export default function StudySlotPlanner(props:Props){
   {open&&<>
    <View style={styles.dateRow}>
     <Pressable accessibilityRole="button" accessibilityLabel="Previous study day" disabled={busy||offset===0} onPress={()=>{setOffset(v=>Math.max(0,v-1));setPlan(null);setSelected([]);setNotice('');}} style={[blueHourButtons.tile,styles.arrow,(busy||offset===0)&&styles.disabled]}><Text style={[blueHourButtons.label,styles.arrowLabel]}>‹</Text></Pressable>
-    <View style={styles.dateLabel}><Text accessibilityLiveRegion="polite" style={[review.heading,styles.center]}>{offset===0?'Today':offset===1?'Tomorrow':formatProjectDate(target)}</Text><Text style={[review.body,styles.center]}>{formatProjectDate(target)}</Text></View>
+    <View style={styles.dateLabel}><Text accessibilityLiveRegion="polite" style={[review.heading,styles.center]}>{offset===0?'Today':offset===1?'Tomorrow':('In '+offset+' days')}</Text><Text style={[review.body,styles.center]}>{formatProjectDate(target)}</Text></View>
     <Pressable accessibilityRole="button" accessibilityLabel="Next study day" disabled={busy||offset===6} onPress={()=>{setOffset(v=>Math.min(6,v+1));setPlan(null);setSelected([]);setNotice('');}} style={[blueHourButtons.tile,styles.arrow,(busy||offset===6)&&styles.disabled]}><Text style={[blueHourButtons.label,styles.arrowLabel]}>›</Text></Pressable>
    </View>
    <Text style={review.body}>{props.zone} · 24-hour time</Text>
@@ -86,7 +86,7 @@ export default function StudySlotPlanner(props:Props){
    {!!notice&&<Text accessibilityLiveRegion="polite" style={review.body}>{notice}</Text>}
    {plan&&<View style={[review.divider,styles.results]} testID="study-slot-review">
     <Text style={review.heading}>{plan.slots.length?'Your suggested study times':'No study session fits this window'}</Text>
-    <Text style={review.body}>{plan.left} untimed session{plan.left===1?' remains':'s remain'} on {plan.day===props.today?'today':formatProjectDate(plan.day)}. Nothing moves until you save.</Text>
+    <Text style={review.body}>{plan.left+plan.slots.length-selected.length} untimed session{plan.left+plan.slots.length-selected.length===1?' will remain':'s will remain'} on {plan.day===props.today?'this day':formatProjectDate(plan.day)} if you save the selected times. Nothing moves until you save.</Text>
     {plan.slots.map(s=>{const k=slotKey(s),on=selected.includes(k);return <Pressable key={k} accessibilityRole="checkbox" accessibilityLabel={'Choose '+s.title+' at '+s.time} accessibilityState={{checked:on}} aria-checked={on} disabled={busy}
       onPress={()=>setSelected(before=>on?before.filter(i=>i!==k):[...before,k])} style={[review.divider,styles.choice]}>
       <Text style={review.heading}>{on?'✓':'□'} {s.time} · {s.minutes} min</Text><Text style={review.body}>{s.title} · {s.exam}</Text>
