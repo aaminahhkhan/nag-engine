@@ -59,6 +59,7 @@ class SelectedUsageModule : Module() {
     val ops=ctx.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager?:return false
     val listener=AppOpsManager.OnOpChangedListener{op,name->
       if(op==AppOpsManager.OPSTR_GET_USAGE_STATS&&name==ctx.packageName)synchronized(lock){
+        SelectedUsageLiveNotifications.end(ctx,"Usage Access changed.",true)
         if(!prefs(ctx).edit().clear().commit())activeOwner=null
       }
     }
@@ -75,7 +76,7 @@ class SelectedUsageModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("LifeQuestSelectedUsage")
-    OnDestroy { synchronized(lock){activeOwner=null;stopPermissionWatch()} }
+    OnDestroy { synchronized(lock){context()?.let{SelectedUsageLiveNotifications.end(it,"LifeQuest closed.",true)};activeOwner=null;stopPermissionWatch()} }
     // Bind the native reader to the authenticated app owner before any
     // consent/read. No usage events are queried by binding or loading status.
     Function("bindOwner") { owner: String? ->
@@ -88,6 +89,9 @@ class SelectedUsageModule : Module() {
         // A native process restart creates an unobserved permission gap.
         // Do not revive a saved consent after a fresh native module instance.
         if(previousOwner!=owner||p.getString("owner",null)!=owner||owner==null){
+          // Stop the service before clearing the native consent or changing
+          // accounts. No new service or read may use that owner epoch.
+          if(previousOwner!=owner||owner==null)SelectedUsageLiveNotifications.end(ctx,"Account session changed.",true)
           if(!p.edit().clear().commit())return@synchronized false
         }
         if(owner==null){stopPermissionWatch();return@synchronized true}
@@ -99,7 +103,8 @@ class SelectedUsageModule : Module() {
     Function("status") {
       val ctx = context()
       mapOf("supported" to supported(), "configured" to (ctx!=null&&configured(ctx)),
-        "permissionGranted" to (ctx != null && permitted(ctx)))
+        "permissionGranted" to (ctx != null && permitted(ctx)),
+        "liveConfigured" to (ctx!=null&&SelectedUsageLiveNotifications.configured(ctx)))
     }
     AsyncFunction("getConsent") { owner: String ->
       synchronized(lock) {
@@ -108,6 +113,7 @@ class SelectedUsageModule : Module() {
         val p=prefs(ctx)
         if(p.getString("owner",null)!=owner)return@synchronized null
         if(!permitted(ctx)){
+          SelectedUsageLiveNotifications.end(ctx,"Usage Access is off.",true)
           if(!p.edit().clear().commit()){activeOwner=null;throw IllegalStateException("Could not clear revoked selection")}
           return@synchronized null
         }
@@ -154,7 +160,56 @@ class SelectedUsageModule : Module() {
         if(activeOwner!=owner)return@synchronized false
         if(p.getString("owner",null)!=owner)return@synchronized p.getString("owner",null)==null
         if(!epoch.isFinite()||epoch.toLong()!=p.getLong("epoch",-1L))return@synchronized false
+        SelectedUsageLiveNotifications.end(ctx,"Selection removed.",true)
         p.edit().clear().commit()
+      }
+    }
+    Function("liveStatus") { owner:String, epoch:Double ->
+      synchronized(lock){
+        if(activeOwner!=owner||!epoch.isFinite())mapOf("state" to "off")
+        else SelectedUsageLiveRuntime.status(owner,epoch.toLong())
+      }
+    }
+    AsyncFunction("startLive") { owner:String, epoch:Double ->
+      synchronized(lock) {
+        val ctx=context()?:return@synchronized mapOf("ok" to false,"reason" to "unsupported")
+        val activity=appContext.currentActivity
+        if(activeOwner!=owner||!epoch.isFinite()||!SelectedUsageLiveNotifications.configured(ctx))
+          return@synchronized mapOf("ok" to false,"reason" to "unsupported")
+        if(!permitted(ctx)||modeWatcher==null)return@synchronized mapOf("ok" to false,"reason" to "permission")
+        val power=ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val keyguard=ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if(activity==null||!activity.hasWindowFocus()||activity.isInMultiWindowMode||activity.isInPictureInPictureMode||
+          power?.isInteractive!=true||keyguard?.isKeyguardLocked!=false)
+          return@synchronized mapOf("ok" to false,"reason" to "boundary")
+        val p=prefs(ctx);val name=p.getString("package",null)?:return@synchronized mapOf("ok" to false,"reason" to "session")
+        val exactEpoch=epoch.toLong()
+        val start=System.currentTimeMillis()
+        if(p.getString("owner",null)!=owner||p.getLong("epoch",-1L)!=exactEpoch||
+          start<exactEpoch||start-exactEpoch>=maxWindow)
+          return@synchronized mapOf("ok" to false,"reason" to "session")
+        SelectedUsageLiveNotifications.createChannels(ctx)
+        if(!SelectedUsageLiveNotifications.allowed(ctx))return@synchronized mapOf("ok" to false,"reason" to "notifications")
+        val valid={synchronized(lock){activeOwner==owner&&permitted(ctx)&&prefs(ctx).getString("owner",null)==owner&&
+          prefs(ctx).getString("package",null)==name&&prefs(ctx).getLong("epoch",-1L)==exactEpoch}}
+        val grant=SelectedUsageLiveRuntime.Grant(owner,name,exactEpoch,start,
+          read={synchronized(lock){readWindow(owner,name)}},valid=valid)
+        if(!SelectedUsageLiveRuntime.begin(grant))return@synchronized mapOf("ok" to false,"reason" to "already-active")
+        try{
+          ctx.startForegroundService(Intent(ctx,SelectedUsageLiveService::class.java))
+          mapOf("ok" to true)
+        }catch(_:Exception){
+          SelectedUsageLiveNotifications.end(ctx,"Live warning service could not start.")
+          mapOf("ok" to false,"reason" to "failed")
+        }
+      }
+    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("stopLive") { owner:String, epoch:Double ->
+      synchronized(lock){
+        val ctx=context()?:return@synchronized false
+        if(activeOwner!=owner||!epoch.isFinite()||prefs(ctx).getLong("epoch",-1L)!=epoch.toLong())return@synchronized false
+        SelectedUsageLiveNotifications.end(ctx,"Stopped by you.")
+        true
       }
     }
     AsyncFunction("readSelectedWindow") { owner: String, name: String ->

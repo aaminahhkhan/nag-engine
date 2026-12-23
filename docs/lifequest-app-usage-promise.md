@@ -1,5 +1,5 @@
 # Selected-app promise — Android implementation checkpoint
-Status: selected-app policy and explicit private on-return review implemented; native QA build only, **not yet a verified live Android monitor**. Do not present it as enabled or grant trust based on it.
+Status: selected-app policy and explicit private on-return review implemented; native QA build only, **live warning implementation restricted to isolated QA, native service verification pending**. Do not present it as enabled or grant trust based on it.
 
 The catalog's G4/G5 requirement is a voluntarily selected app, not whole-device surveillance. At 20 minutes of actual selected-app foreground use X can warn once; second at 30 minutes, quiet for one hour. An absence shorter than 60 seconds does not reset the episode, but does not count as use. Sustained departure within three minutes of an actual warning can produce a response; a stale or unknown observation cannot. No force-closing other apps.
 
@@ -26,3 +26,14 @@ Primary platform references:
 - Android UsageEvents.Event: https://developer.android.com/reference/android/app/usage/UsageEvents.Event
 - Android foreground service types: https://developer.android.com/develop/background-work/services/fgs/service-types
 - Expo modules configuration: https://docs.expo.dev/modules/module-config/
+
+
+## Live break reminders — isolated Android QA candidate
+
+A separate explicit button starts a visible, non-sticky Android foreground service (API 35+, specialUse type, app's own notification permission and channels required). The specialUse manifest declaration, subtype reason and permissions exist only in the isolated QA variant; Expo config introspection confirms that normal internal-preview has neither usage permission nor the service. Distribution/Play Console eligibility is a separate real gate, not assumed. No accessibility service or overlay, no app blocking, no broader device usage retrieval.
+
+The service requires a focused full-screen LifeQuest start, checks the exact owner/package/consent epoch on each bounded 15-second poll, and verifies the ongoing notification is actually active before reading. It counts only observed selected-app intervals *after explicit live start*; an uncertain initial boundary or unverified notification stops the service. Confirmed active OS warning notification receipts deduplicate the 20/30-minute stages, one-hour quiet window and sustained departure response. No claim that a posted notification was seen. Stop action in persistent notification and manual Stop button cancel the service and notifications; Usage Access mode changes, owner change/sign-out/deletion, process restart, expired consent, clock discontinuity, lock/reboot, unavailable evidence or blocked notifications stop or invalidate it. Manual review can remain after stopping live, but no background restart. No rewards/trust writes, no remote data.
+
+The native policy is pure Kotlin corresponding to the core TypeScript policy; five standalone JUnit tests (2.2.21 compiler) passed for exact thresholds/receipt dedup, short/long departures, actual stop response, quiet across episodes, and malformed/incomplete evidence. The service/policy source also compiled against the official Android 36 SDK android.jar locally. Full Expo Android module linkage and actual isolated emulator service behavior remain hosted CI gates. The emulator smoke test uses real Settings activity, actual Usage Access, actual foreground notification and notification-tray Stop action, forbids early warning, and verifies revocation removes the active service. Exact thresholds are native unit-tested without fabricating OS device activity; real long-duration owner phone warning delivery and distribution review remain open.
+
+Synthetic offline UI tests at 360/390/430 verify separate notification consent, live status/start/stop, read count, permission revocation and owner isolation. Signed-in web tests still show unsupported, no Android permission controls. Latest signed-in and offline web exports locally passed, no live build deployed.

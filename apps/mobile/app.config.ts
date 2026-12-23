@@ -1,4 +1,5 @@
 import type { ExpoConfig } from 'expo/config';
+import {withAndroidManifest,type ConfigPlugin} from '@expo/config-plugins';
 
 // An internal APK uses a separate identity, so installing it cannot replace
 // another build or take over its session/storage.
@@ -7,6 +8,21 @@ const offlineAgenda = process.env.LIFEQUEST_BUILD_VARIANT === 'agenda-qa' &&
   process.env.EXPO_PUBLIC_LIFEQUEST_TEST_MODE === '1' &&
   process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
 const internalPreview = process.env.LIFEQUEST_BUILD_VARIANT === 'internal-preview';
+// This foreground-service type needs its own Android/Play review. It is
+// deliberately present only in the isolated native QA variant.
+const selectedUsageQaService:ConfigPlugin=config=>withAndroidManifest(config,result=>{
+  const application=result.modResults.manifest.application?.[0];
+  if(!application)throw Error('Android application manifest missing');
+  const serviceName='expo.modules.selectedusage.SelectedUsageLiveService';
+  application.service=application.service??[];
+  application.service=application.service.filter(s=>s.$['android:name']!==serviceName);
+  application.service.push({
+    $:{'android:name':serviceName,'android:exported':'false','android:foregroundServiceType':'specialUse'},
+    property:[{$:{'android:name':'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE',
+      'android:value':'Explicit user-started digital wellbeing session, selected-app activity break reminders with visible stop control, no other app monitoring'}}],
+  } as NonNullable<typeof application.service>[number]);
+  return result;
+});
 
 const config: ExpoConfig = {
   name: offlineAgenda ? 'LifeQuest Agenda QA' : internalPreview ? 'LifeQuest Preview' : 'Placeholder',
@@ -26,7 +42,7 @@ const config: ExpoConfig = {
       'RECEIVE_BOOT_COMPLETED',
       'SCHEDULE_EXACT_ALARM',
       'POST_NOTIFICATIONS',
-      ...(offlineAgenda ? ['PACKAGE_USAGE_STATS'] : [])
+      ...(offlineAgenda ? ['PACKAGE_USAGE_STATS','FOREGROUND_SERVICE','FOREGROUND_SERVICE_SPECIAL_USE'] : [])
     ]
   },
   plugins: [
@@ -45,4 +61,4 @@ const config: ExpoConfig = {
   },
 };
 
-export default config;
+export default offlineAgenda?selectedUsageQaService(config):config;

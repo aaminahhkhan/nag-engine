@@ -406,16 +406,60 @@ def hide_seek_round(labels, screenshot):
     tap("End game")
 
 
-def scroll_tap(label):
-    for _ in range(7):
-        tree = ui_tree()
-        node = matching_node(tree, label, exact=True, checkable=False)
-        if node is not None:
-            touch(node)
-            return
-        if not swipe_agenda_list(tree, down=True):
-            break
+def scroll_find(label, exact=True):
+    for down in [True, False]:
+        for _ in range(6):
+            tree = ui_tree()
+            node = matching_node(tree, label, exact=exact, checkable=False)
+            if node is not None:
+                return node
+            if not swipe_agenda_list(tree, down=down):
+                break
     raise AssertionError(f"Selected app QA did not find {label}")
+
+
+def scroll_tap(label):
+    touch(scroll_find(label))
+
+
+def wait_usage_service(active, timeout=25):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        records = active_notification_records()
+        if ("LifeQuest app-use check active" in records) == active:
+            return
+        time.sleep(.5)
+    raise AssertionError(f"Live selected-app foreground notification active={active} not observed")
+
+
+def stop_usage_from_tray():
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    # Expand the exact persistent notification if its Stop action is collapsed.
+    for _ in range(5):
+        tree = ui_tree()
+        stop = next((n for n in tree.iter("node")
+                     if n.get("package")=="com.android.systemui" and
+                     (n.get("text")=="Stop" or n.get("content-desc")=="Stop") and visible_bounds(n)), None)
+        if stop is not None:
+            touch(stop)
+            return
+        title=matching_node(tree,"LifeQuest app-use check active",exact=True,checkable=False)
+        parents={child:parent for parent in tree.iter("node") for child in parent}
+        row=title
+        while row is not None and not row.get("resource-id","").endswith(":id/expandableNotificationRow"):
+            row=parents.get(row)
+        if row is None:
+            break
+        exp=next((n for n in row.iter("node") if n.get("resource-id","").endswith(":id/expand_button")
+                  and n.get("clickable")=="true" and visible_bounds(n)),None)
+        if exp is not None:
+            touch(exp)
+        else:
+            box=visible_bounds(row)
+            x=(box[0]+box[2])//2
+            adb("shell","input","swipe",str(x),str(box[1]+8),str(x),str(box[3]+70),"300")
+        time.sleep(.5)
+    raise AssertionError("Stop action for visible selected-app notification not found")
 
 
 def selected_usage_smoke():
@@ -430,7 +474,7 @@ def selected_usage_smoke():
     scroll_tap("Open selected app QA")
     find("App-use promise")
     scroll_tap("Other app package")
-    tap("App package ID")
+    scroll_tap("App package ID")
     adb("shell", "input", "text", "com.android.settings")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     scroll_tap("Open Android Usage Access")
@@ -471,8 +515,31 @@ def selected_usage_smoke():
     assert re.search(r"Observed duration (?:[1-9]\d* min|[1-9]\d* sec)", value), value
     capture("selected-usage-observed")
 
+    # Separate explicit live-service consent, real OS ongoing notification,
+    # no premature break warning, and actual tray Stop action.
+    adb("shell","pm","grant",PACKAGE,"android.permission.POST_NOTIFICATIONS")
+    scroll_tap("Start live break reminders")
+    wait_usage_service(True)
+    scroll_find("Live status: active",exact=False)
+    capture("selected-usage-live-active")
+    adb("shell", "am", "start", "-W", "-a", "android.settings.SETTINGS")
+    time.sleep(17)  # allow a real polling cycle while the selected app is active
+    assert "LifeQuest · X" not in active_notification_records(), "Warned before observed 20-minute threshold"
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    stop_usage_from_tray()
+    wait_usage_service(False)
+    adb("shell","cmd","statusbar","collapse")
+    scroll_tap("Check live service status")
+    scroll_find("Live status: off",exact=False)
+    capture("selected-usage-live-stopped")
+    # Restart explicitly, then OS permission revocation must stop the service
+    # and invalidate previously displayed review evidence.
+    scroll_tap("Start live break reminders")
+    wait_usage_service(True)
+
     # Revocation invalidates consent and removes any visible old evidence.
     adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "ignore")
+    wait_usage_service(False)
     scroll_tap("Check selected app activity")
     find("Session or permission changed.", exact=False)
     assert not matching_node(ui_tree(), "Observed duration", exact=False, checkable=False)
@@ -499,7 +566,7 @@ def selected_usage_smoke():
     adb("shell", "cmd", "appops", "set", PACKAGE, "GET_USAGE_STATS", "ignore")
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-    print("PASS: selected-app native consent, real closed Settings activity, permission revocation, owner isolation and stop")
+    print("PASS: selected-app native consent, real closed Settings activity, actual foreground notification and tray Stop, permission revocation, owner isolation and stop")
 
 
 def room_smoke():

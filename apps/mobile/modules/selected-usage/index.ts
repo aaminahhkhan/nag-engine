@@ -2,7 +2,8 @@ import {requireOptionalNativeModule} from 'expo-modules-core';
 import {Platform} from 'react-native';
 import type {SelectedUsageWindow} from '@foundation/core';
 
-export type UsageStatus={supported:boolean;configured:boolean;permissionGranted:boolean};
+export type UsageStatus={supported:boolean;configured:boolean;permissionGranted:boolean;liveConfigured?:boolean};
+export type UsageLiveStatus={state:"off"|"starting"|"active";reason?:string|null};
 export type UsageConsent={packageId:string;enabledAtMs:number};
 type ConsentResult={ok:boolean;reason?:string;enabledAtMs?:number};
 export type SelectedUsageNative={
@@ -13,6 +14,9 @@ export type SelectedUsageNative={
   startConsent(owner:string,packageId:string):Promise<ConsentResult>;
   revokeConsent(owner:string,enabledAtMs:number):Promise<boolean>;
   readSelectedWindow(owner:string,packageId:string):Promise<SelectedUsageWindow|null>;
+  liveStatus?(owner:string,enabledAtMs:number):UsageLiveStatus;
+  startLive?(owner:string,enabledAtMs:number):Promise<{ok:boolean;reason?:string}>;
+  stopLive?(owner:string,enabledAtMs:number):Promise<boolean>;
 };
 export const selectedUsageNative=Platform.OS==='android'
   ?requireOptionalNativeModule<SelectedUsageNative>('LifeQuestSelectedUsage'):null;

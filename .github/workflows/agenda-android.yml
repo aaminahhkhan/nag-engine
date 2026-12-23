@@ -43,7 +43,7 @@ jobs:
           set -o pipefail
           mkdir -p /tmp/lifequest-agenda-android
           for attempt in 1 2; do
-            if ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon 2>&1 | tee "/tmp/lifequest-agenda-android/gradle-$attempt.log"; then
+            if ./gradlew :app:assembleRelease :lifequest-selected-usage:testReleaseUnitTest -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon 2>&1 | tee "/tmp/lifequest-agenda-android/gradle-$attempt.log"; then
               exit 0
             fi
             # A known intermittent Gradle Plugin Portal dependency resolution

@@ -11,11 +11,11 @@ export default function SelectedUsagePreviewHarness(){
   const [owner,setOwner]=useState('A');
   const [reads,setReads]=useState(0);
   const [settingsOpened,setSettingsOpened]=useState(false);
-  const state=useRef<{owner:string;allowed:boolean;consent:UsageConsent|null}>({owner:'A',allowed:false,consent:null});
+  const state=useRef<{owner:string;allowed:boolean;consent:UsageConsent|null;noticeAllowed:boolean;live:boolean}>({owner:'A',allowed:false,consent:null,noticeAllowed:false,live:false});
   const bridge=useMemo<SelectedUsageNative>(()=>({
-    bindOwner(next){state.current.owner=next??'';state.current.consent=null;return true;},
-    status(){return {supported:true,configured:true,permissionGranted:state.current.allowed};},
-    async getConsent(next){if(next!==state.current.owner)return null;if(!state.current.allowed)state.current.consent=null;return state.current.consent;},
+    bindOwner(next){state.current.owner=next??'';state.current.consent=null;state.current.live=false;return true;},
+    status(){return {supported:true,configured:true,permissionGranted:state.current.allowed,liveConfigured:true};},
+    async getConsent(next){if(next!==state.current.owner)return null;if(!state.current.allowed){state.current.consent=null;state.current.live=false;}return state.current.consent;},
     async openUsageAccessSettings(next){if(next!==state.current.owner)return false;setSettingsOpened(true);return true;},
     async startConsent(next,packageId){
       if(next!==state.current.owner||!state.current.allowed||state.current.consent)return {ok:false,reason:'permission'};
@@ -23,7 +23,16 @@ export default function SelectedUsagePreviewHarness(){
     },
     async revokeConsent(next,epoch){
       if(next!==state.current.owner||state.current.consent?.enabledAtMs!==epoch)return false;
-      state.current.consent=null;return true;
+      state.current.consent=null;state.current.live=false;return true;
+    },
+    liveStatus(next,epoch){return {state:state.current.owner===next&&state.current.consent?.enabledAtMs===epoch&&state.current.live?'active':'off'};},
+    async startLive(next,epoch){
+      if(next!==state.current.owner||!state.current.allowed||!state.current.noticeAllowed||state.current.consent?.enabledAtMs!==epoch)return {ok:false};
+      state.current.live=true;return {ok:true};
+    },
+    async stopLive(next,epoch){
+      if(next!==state.current.owner||state.current.consent?.enabledAtMs!==epoch)return false;
+      state.current.live=false;return true;
     },
     async readSelectedWindow(next,packageId){
       const consent=state.current.consent;
@@ -46,11 +55,14 @@ export default function SelectedUsagePreviewHarness(){
         <Pressable accessibilityRole="button" accessibilityLabel="Revoke fictional permission" style={buttons.tile} onPress={()=>{state.current.allowed=false;}}>
           <Text style={buttons.label}>Revoke QA</Text>
         </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Grant fictional notification permission" style={buttons.tile} onPress={()=>{state.current.noticeAllowed=true;}}>
+          <Text style={buttons.label}>Grant notice QA</Text>
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Switch fictional owner" style={buttons.tile} onPress={()=>{
           const next=owner==='A'?'B':'A';bridge.bindOwner(next);setOwner(next);
         }}><Text style={buttons.label}>Switch owner</Text></Pressable>
       </View>
     </View>
-    <SelectedUsageScreen key={owner} owner={owner} bridge={bridge} isAndroid onBack={()=>{}}/>
+    <SelectedUsageScreen key={owner} owner={owner} bridge={bridge} isAndroid requestNoticeAccess={async()=>state.current.noticeAllowed} onBack={()=>{}}/>
   </View></PhoneFrame>;
 }

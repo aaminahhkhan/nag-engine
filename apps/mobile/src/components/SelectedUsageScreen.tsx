@@ -1,8 +1,9 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {reviewSelectedAppUsage,type SelectedUsageReview} from '@foundation/core';
-import {selectedUsageNative,type SelectedUsageNative,type UsageConsent,type UsageStatus} from '../../modules/selected-usage';
+import {selectedUsageNative,type SelectedUsageNative,type UsageConsent,type UsageStatus,type UsageLiveStatus} from '../../modules/selected-usage';
 import BlueHourHeader from './BlueHourHeader';
+import {requestNotificationPermissions} from '../lib/notifications';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
@@ -24,14 +25,15 @@ const Action=({label,onPress,disabled=false,primary=false,danger=false}:{label:s
     <Text style={danger?buttons.dangerLabel:buttons.label}>{label}</Text>
   </Pressable>;
 
-export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNative,isAndroid=Platform.OS==='android'}:{
-  owner:string;onBack:()=>void;bridge?:SelectedUsageNative|null;isAndroid?:boolean;
+export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNative,isAndroid=Platform.OS==='android',requestNoticeAccess=requestNotificationPermissions}:{
+  owner:string;onBack:()=>void;bridge?:SelectedUsageNative|null;isAndroid?:boolean;requestNoticeAccess?:()=>Promise<boolean>;
 }){
   const [status,setStatus]=useState<UsageStatus|null>(null);
   const [consent,setConsent]=useState<UsageConsent|null>(null);
   const [selected,setSelected]=useState('');
   const [custom,setCustom]=useState('');
   const [review,setReview]=useState<SelectedUsageReview|null>(null);
+  const [live,setLive]=useState<UsageLiveStatus>({state:'off'});
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const pending=useRef<symbol|null>(null),liveness=useRef(0);
@@ -65,6 +67,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!next.permissionGranted)await bridge.getConsent(owner);
     if(!current())return;
     setStatus(next);setConsent(saved);setReview(null);
+    setLive(saved&&next.liveConfigured&&bridge.liveStatus?bridge.liveStatus(owner,saved.enabledAtMs):{state:'off'});
     if(!next.permissionGranted)setNotice('Usage access is off. No app activity is being checked.');
     else setNotice('');
   }),[bridge,owner,run]);
@@ -100,7 +103,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!current())return;
     setStatus(next);
     if(!next.permissionGranted||!saved||saved.enabledAtMs!==consent.enabledAtMs||saved.packageId!==consent.packageId){
-      setConsent(saved);setNotice('Session or permission changed. No activity result was displayed.');return;
+      setConsent(saved);setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
     }
     const window=await bridge.readSelectedWindow(owner,consent.packageId);
     if(!current())return;
@@ -108,10 +111,50 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!current())return;
     setStatus(latestStatus);setConsent(latest);
     if(!latestStatus.permissionGranted||latest?.enabledAtMs!==consent.enabledAtMs||latest?.packageId!==consent.packageId){
-      setNotice('Session or permission changed. No activity result was displayed.');return;
+      setLive({state:'off'});setNotice('Session or permission changed. No activity result was displayed.');return;
     }
     setReview(window?reviewSelectedAppUsage(consent,window,Date.now()):{kind:'unavailable',reason:'incomplete'});
     setNotice('');
+  });
+  const refreshLive=()=>void run(async current=>{
+    if(!bridge||!consent||!bridge.liveStatus)return;
+    const status=bridge.liveStatus(owner,consent.enabledAtMs);
+    if(current())setLive(status);
+  });
+  const startLive=()=>void run(async current=>{
+    if(!bridge?.startLive||!bridge.liveStatus||!consent||!status?.liveConfigured)return;
+    // An explicit user action is the only path to notification permission.
+    if(!await requestNoticeAccess()){
+      if(current())setNotice('Notifications are off. Enable them before starting live warnings.');
+      return;
+    }
+    if(!current())return;
+    const result=await bridge.startLive(owner,consent.enabledAtMs);
+    if(!current())return;
+    if(!result.ok){
+      setNotice(result.reason==='notifications'?'Enable both LifeQuest app-use notification channels in Android Settings.':
+        result.reason==='boundary'?'Return to full-screen LifeQuest and try again.':
+        'Could not start live warnings. No background check is running.');
+      setLive(bridge.liveStatus(owner,consent.enabledAtMs));return;
+    }
+    // Wait only on service status, never automatically read activity. A
+    // starting notification is not a confirmed live service.
+    for(let i=0;i<8&&current();i++){
+      const state=bridge.liveStatus(owner,consent.enabledAtMs);setLive(state);
+      if(state.state!=='starting'){
+        setNotice(state.state==='active'?'Live warnings active. Stop them anytime from this screen or the notification.':state.reason??'Live warnings stopped.');
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,250));
+    }
+    if(current())setNotice('Waiting for Android to confirm the service. Check its status.');
+  });
+  const stopLive=()=>void run(async current=>{
+    if(!bridge?.stopLive||!bridge.liveStatus||!consent)return;
+    const ok=await bridge.stopLive(owner,consent.enabledAtMs);
+    if(!current())return;
+    setLive(bridge.liveStatus(owner,consent.enabledAtMs));
+    setNotice(ok?'Live warnings stopped. Your private manual review remains available.':'Could not confirm live warnings stopped. Use Stop in the persistent notification or revoke Usage Access.');
   });
   const stop=()=>void run(async current=>{
     if(!bridge)return;
@@ -120,7 +163,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!current())return;
     setReview(null);
     if(!ok){setNotice('Could not confirm the selection was removed. Turn off Android Usage Access or try again.');return;}
-    setConsent(null);setSelected('');setCustom('');setNotice('Private session stopped. The saved selection is removed.');
+    setConsent(null);setLive({state:'off'});setSelected('');setCustom('');setNotice('Private session stopped. The saved selection is removed.');
   });
 
   const unsupported=!isAndroid||!bridge||status?.supported===false;
@@ -134,7 +177,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
         <Text style={styles.kicker}>OPTIONAL · PRIVATE DEVICE REVIEW</Text>
         <Text accessibilityRole="header" style={styles.title}>A little space from scrolling</Text>
         <Text style={styles.body}>Choose one app you want to step away from. Review its observed activity when you return to LifeQuest.</Text>
-        <View style={styles.pillRow}><Text style={styles.pill}>No Coins or Trust changes</Text><Text style={styles.pill}>No live warnings yet</Text></View>
+        <View style={styles.pillRow}><Text style={styles.pill}>No Coins or Trust changes</Text><Text style={styles.pill}>{live.state==='active'?'Live warnings active':live.state==='starting'?'Live warnings starting':'Live warnings off'}</Text></View>
       </View>
       {unsupported?<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Android 15 or newer required</Text>
@@ -157,6 +200,14 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
           </View>}
           {review?.kind==='no-events'&&<View style={styles.result}><Text accessibilityLiveRegion="polite" style={styles.body}>Android returned no closed activity events for this session. That does not prove there was no use.</Text></View>}
           {review?.kind==='unavailable'&&<View style={styles.result}><Text accessibilityLiveRegion="polite" style={styles.body}>Activity could not be verified. No estimate or penalty was created. Stop and start a new session if you want to try again.</Text></View>}
+          {status?.liveConfigured&&<View style={styles.liveCard}>
+            <Text accessibilityRole="header" style={styles.heading}>Optional live break reminders</Text>
+            <Text style={styles.body}>Turn on a visible Android service for this one app. X can post a break reminder after 20 and 30 observed minutes, then stay quiet for an hour. Stop from the ongoing notification anytime. A lock, restart or uncertain observation stops the service.</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.small}>Live status: {live.state}{live.reason?' · '+live.reason:''}</Text>
+            {live.state==='off'?<Action label="Start live break reminders" primary onPress={startLive} disabled={busy}/>:
+              <Action label="Stop live break reminders" danger onPress={stopLive} disabled={busy}/>}
+            <Action label="Check live service status" onPress={refreshLive} disabled={busy}/>
+          </View>}
           <Action label="Stop and remove selection" danger onPress={stop} disabled={busy}/>
         </>:<>
           <Text style={styles.body}>Select a package directly. LifeQuest does not scan your installed apps.</Text>
@@ -180,7 +231,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       <View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>You stay in control</Text>
-        <Text style={styles.body}>No automatic reads, background service, full-device survey, app blocking or cloud upload. Sign-out, account changes or removing the selection stop this local session. You can revoke Usage Access in Android Settings anytime.</Text>
+        <Text style={styles.body}>No automatic activity reads unless you explicitly start live break reminders. No full-device survey, app blocking or cloud upload. Sign-out, account changes or removing the selection stop this local session. You can revoke Usage Access in Android Settings anytime.</Text>
         {supported&&status?.permissionGranted&&<Action label="Manage Android Usage Access" onPress={openSettings} disabled={busy}/>}
       </View>
     </ScrollView>
@@ -204,6 +255,7 @@ const styles=StyleSheet.create({
   action:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:10,paddingVertical:7},
   disabled:{opacity:.5},
   input:{backgroundColor:blue.shadow,color:blue.paper,minHeight:44,borderRadius:7,borderColor:blue.tileBorder,borderWidth:1,paddingHorizontal:10},
+  liveCard:{gap:8,borderTopWidth:1,borderTopColor:blue.tileBorder,paddingTop:10},
   result:{backgroundColor:blue.shadow,borderColor:blue.gold,borderWidth:1,borderRadius:8,padding:10,gap:5},
   measure:{fontSize:24,fontWeight:'900',color:blue.paper},
   notice:{fontSize:13,lineHeight:18,color:'#efd7a7',backgroundColor:blue.shadow,padding:10,borderRadius:8},
