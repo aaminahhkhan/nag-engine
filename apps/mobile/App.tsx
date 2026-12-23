@@ -245,7 +245,7 @@ function SignedInShell({
         <XChatScreen active={route==='chat' && !appLocked} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
-          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.createChatTaskBatch} onToggleTask={data.toggleOccurrence}
+          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             let applied = false;
             const ok = await projects.write(before => {

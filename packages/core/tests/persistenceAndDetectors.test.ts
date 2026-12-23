@@ -55,7 +55,7 @@ describe('M8 Persistence Hydration, Auto-Unlock & Remaining v1 Detectors', () =>
     expect(nag?.rule_id).toBe('D2_bulk_mark');
     expect(nag?.beats).toHaveLength(2);
     expect(nag?.beats[0].text).toBe('that was fast.');
-    expect(nag?.beats[1].text).toBe('too fast.');
+    expect(nag?.beats[1].text).toBe('Catching up on earlier work?');
   });
 
   it('B2 taskOverdueDetector fires when 2+ scheduled tasks are >30m overdue', () => {
@@ -94,6 +94,6 @@ describe('M8 Persistence Hydration, Auto-Unlock & Remaining v1 Detectors', () =>
     });
 
     expect(nag?.rule_id).toBe('A3_idle_no_poking');
-    expect(nag?.beats[0].text).toContain('planning to do something');
+    expect(nag?.beats[0].text).toContain('Need a hand, or just looking?');
   });
 });

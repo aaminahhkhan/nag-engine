@@ -12,7 +12,12 @@
       "Okay, you have my attention. Now what?",
       "Ah? Hi. What are we up to?",
       "I noticed your very subtle hello.",
-      "Yes, yes. What’s the story?"
+      "Yes, yes. What’s the story?",
+      "Hm? What happened?",
+      "Hello to you too.",
+      "Oi. Need me?",
+      "Oh, you. Hi.",
+      "What’s going on over there?"
     ],
     "A1_taps_3_5": [
       "You doing this on purpose now?",
@@ -22,7 +27,12 @@
       "Wait. Do you want something, or is this the whole plan?",
       "Still me. No upgrades since the last tap.",
       "Okay, okay. What is it?",
-      "You can say hi, you know."
+      "You can say hi, you know.",
+      "That was a very thorough hello.",
+      "Pfft. Three taps. I get it.",
+      "Okay, I’m looking.",
+      "Was there a point to all that tapping?",
+      "Mm. You can stop now."
     ],
     "A1_taps_6_9": [
       "Hey. Not joking now. Give me a sec.",
@@ -31,14 +41,18 @@
       "I’m asking you to stop, not to leave.",
       "I heard you the first several times.",
       "Hey. Can I finish this page?",
-      "I’m going to need my elbow back."
+      "I’m going to need my elbow back.",
+      "Oi. Give it a rest.",
+      "Alright, could we not do that anymore?",
+      "I need a quiet minute.",
+      "That’s plenty."
     ],
     "A1_taps_10_up": [
       "STOP.",
       "ENOUGH.",
       "I SAID STOP POKING ME.",
-      "GET BACK TO YOUR TASKS.",
-      "UNBELIEVABLE.",
+      "STOP TAPPING. GIVE ME A MINUTE.",
+      "ALRIGHT, THAT’S ENOUGH.",
       "Enough. I need a bit of space.",
       "Okay, stop. Give me a minute.",
       "Take your hand off the poke button. Please."
@@ -50,49 +64,69 @@
       "pick one.",
       "you’re flipping {task}.",
       "Wait. Let {task} have the correct mark.",
-      "That checkbox is doing gymnastics. Which status is true?"
+      "That checkbox is doing gymnastics. Which status is true?",
+      "Hold on. Is {task} actually done?",
+      "Changing your mind? Leave {task} pending until you know.",
+      "You can correct it. Just leave the right mark."
     ],
     "D1_tier_2": [
       "again? pick a lane.",
       "still flipping {task}. why.",
       "stop playing with it.",
-      "i’m watching the flipping.",
+      "Still going back and forth on that mark.",
       "Okay, choose the real status for {task}.",
-      "The mark can wait until you know."
+      "The mark can wait until you know.",
+      "Okay, {task} again. Which one is it?",
+      "Let’s leave that checkbox alone for a second.",
+      "If you’re unsure about {task}, it can wait."
     ],
     "D1_lock": [
-      "locked. think about what you did.",
+      "Okay. Two-minute pause on {task}.",
       "that’s enough. {task} is locked.",
       "no more. locked for a while.",
-      "you did this to yourself.",
+      "Leave {task} for a moment.",
       "Two-minute pause on {task}. The rest of the list is fine.",
-      "Marking {task} is paused, not your day."
+      "Marking {task} is paused, not your day.",
+      "That’s enough flips for {task}. Give it two minutes.",
+      "You can still work while that mark is paused."
     ],
     "B1_beat_1": [
       "Hey, {task} was for now. Where are we starting?",
       "{task} is up. Open it first. We’ll figure out the rest.",
       "Right. {task}. Start anywhere that makes sense.",
       "Is now still good for {task}, or does the plan need a move?",
-      "{task}. Go make an ugly first draft if you have to.",
+      "Start {task} however you can. It doesn’t need a perfect beginning.",
       "There’s your cue. Time for {task}.",
       "Okay, {task}. Start with the part you can do.",
       "Your spot for {task} is open. Go on.",
-      "Right, {task}. Don’t negotiate with the whole list, just start.",
+      "Right, {task}. First part first.",
       "{task} is here. An honest first step is enough.",
-      "Hey. Is {task} still happening in this slot?"
+      "Hey. Is {task} still happening in this slot?",
+      "Time for {task}, if the plan still works.",
+      "Right. Open {task} and see where to begin.",
+      "Can we fit {task} in now?",
+      "There’s a spot for {task}. Try the easy bit first.",
+      "You had {task} down for now. Still doing it?",
+      "Okay, {task}. Nothing fancy needed."
     ],
     "B1_beat_2": [
       "So… {task}. Done, halfway, or did life happen?",
       "Still on {task}? I can wait. The checkbox can too.",
       "Quick check: did {task} happen, or are you still in it?",
-      "If {task} is done, mark it. If not, don’t fake it for me.",
+      "If {task} is done, mark it. Otherwise, leave it open.",
       "{task} still shows as open. Is that right?",
       "How’s {task} going? Done, stuck, or still at it?",
       "Checking in on {task}. Want more time?",
       "Time check. Where’d you get to with {task}?",
-      "I’m checking {task}, not pressuring you. Still working?",
+      "Still in the middle of {task}?",
       "{task}: how far did you get?",
-      "If {task} needs a different slot, say so."
+      "If {task} needs a different slot, say so.",
+      "How far did you get with {task}?",
+      "Time check. Still on {task}?",
+      "If {task} needs a little longer, that’s fine.",
+      "Done with {task}, or still in the middle?",
+      "How’s it going with {task}?",
+      "Give {task} a different slot if this one was too short."
     ],
     "B1_beat_3": [
       "if you’re done with {task}, mark it.",
@@ -104,12 +138,16 @@
     "B2": [
       "Okay, the plan slipped. Is {task} still worth doing today?",
       "{n} things are waiting. No, I’m not asking you to do them all right now.",
-      "{task} is still there. Keep it, move it, or admit today is full.",
+      "{task} is still there. Keep it or move it if today is full.",
       "Look at {task} first. What can realistically happen now?",
       "A few things got away from us. Which one actually matters?",
       "Want to pick one of those tasks and start there?",
       "{n} still open. Just pick the next one.",
-      "The list can wait its turn. What’s first?"
+      "The list can wait its turn. What’s first?",
+      "Some of that list is late. What’s still realistic?",
+      "We can leave a few things for later. Which matters now?",
+      "A few things slipped. Start with one.",
+      "Take a look at what’s left. Is the plan still doable?"
     ],
     "B3": [
       "{n} tasks. not done. i counted.",
@@ -117,125 +155,141 @@
     ],
     "B4": [
       "early. hm.",
-      "that was early. did you actually do it."
+      "That was early. Did you finish ahead of time?"
     ],
     "B5": [
       "you keep moving {task}. why.",
-      "admit you don’t want to do it."
+      "Would a different time or smaller step help?"
     ],
     "C2": [
-      "bro. brother. think again. can you actually do this.",
-      "that’s not happening today.",
-      "you didn’t finish this last time either. are you sure?",
-      "think again. you didn’t do this before.",
-      "*bot panel, not a notification, after a second failure:* look. take it easy and be consistent. even a small one counts."
+      "Hang on. Does that really fit into today?",
+      "That might be a bit much for today.",
+      "Can you make that smaller before starting?",
+      "Would giving it more time help?",
+      "Take it easy. Even a small step counts."
     ],
     "C3": [
-      "that’s a lot of tasks. i’ll believe it when i see it.",
+      "That’s a lot for one day. Which things actually matter most?",
       "{n} tasks. ambitious."
     ],
     "C4": [
       "adding. deleting. adding. decide.",
-      "You got it done. Good. Take a breath.",
-      "Look at that. You actually made it off the list.",
-      "Nice. I’ll leave you to enjoy that for a second."
+      "Wait, are we keeping this one or not?",
+      "The list keeps changing. Let’s settle on what you need.",
+      "Pause a second. There’s no need to perfect the list.",
+      "Okay, planning is allowed to be messy. Keep what you need.",
+      "Are those changes the ones you meant to make?",
+      "No rush to get every task title right."
     ],
     "C5": [
-      "no plan for today? that’s new.",
-      "you went quiet."
+      "Nothing on the list today. Fine by me.",
+      "Want to plan anything, or leave today open?"
     ],
     "D2_beat_1": [
       "that was fast.",
-      "all at once. sure.",
-      "{n} tasks in a few seconds."
+      "Quite a few marks in one go.",
+      "{n} tasks in a few seconds.",
+      "Whoa, a lot of marks together.",
+      "That was a quick catch-up.",
+      "Several things ticked off at once."
     ],
     "D2_beat_2": [
-      "too fast.",
-      "i’m not convinced.",
-      "did you actually do them.",
-      "i’m watching, you know."
+      "Catching up on earlier work?",
+      "Just make sure the marks match what you finished.",
+      "Earlier work counts too. Is that what you’re logging?",
+      "Keep the ones you actually finished.",
+      "If you finished earlier, just log it honestly.",
+      "Was that a catch-up?",
+      "No need to redo the work just to log it."
     ],
     "D2_late_catch_up__no_penalty_": [
       "late marking. i noticed.",
-      "marking the whole day at night. sure."
+      "Ah, logging earlier work. That’s fine."
     ],
     "D3": [
-      "you think this is funny.",
-      "that was a joke to you.",
-      "marking. unmarking. very mature.",
-      "done with the games?",
-      "i see what you’re doing."
+      "A few of those marks came back off.",
+      "Were those marked by mistake?",
+      "Lots of back and forth. Keep the correct marks.",
+      "Want to settle the actual status?",
+      "You can correct a mark without making a whole game of it."
     ],
     "D4": [
-      "i just said something. taking it back doesn’t count.",
+      "Oh, back to pending. Was the earlier mark a mistake?",
       "did you just take that back?",
       "wait. you unmarked that.",
       "so it wasn’t actually done.",
-      "undoing it now? after i noticed?"
+      "Checking the actual status again? That’s fine."
     ],
     "D5": [
-      "that counts as doing something?",
-      "it’s {time}."
+      "Small jobs count too.",
+      "Keep the estimate realistic."
     ],
     "A3_teasing__warning__5_min_": [
-      "you’re not here to work, are you.",
-      "poking me isn’t a task.",
-      "you’ve been here a while. nothing done."
+      "We’ve been fiddling with this for a while. Take a moment?",
+      "The poke button can rest for a bit.",
+      "Let’s pause all the tapping and flipping."
     ],
     "A3_teasing__app_closes__10_min_": [
-      "just go and do your work.",
-      "go. do your work.",
-      "i’m done with this. go work."
+      "Okay. I’m stepping away for a bit.",
+      "That’s enough for now. I need some quiet.",
+      "I’m taking a short break. Your plans are still open."
     ],
     "A3_idle__no_poking": [
-      "are you planning to do something, or just looking.",
-      "staring won’t finish anything.",
-      "the screen isn’t going to do your tasks."
+      "Been on this screen a while. Need a hand, or just looking?",
+      "We can leave the list alone if you’re thinking.",
+      "Want to leave the day open for a little longer?"
     ],
     "F1_shutdown": [
-      "get out.",
-      "GET OUT.",
-      "out. come back when you’re serious.",
-      "that’s enough. out."
+      "Enough. I’m taking a break.",
+      "Alright, I’m stepping away.",
+      "I’m going quiet for a while.",
+      "That’s enough taps for now."
     ],
     "F1_cooldown_screen": [
-      "still not talking to you.",
-      "ignoring you.",
-      "wait.",
-      "not yet."
+      "Give me a minute.",
+      "Taking a little space.",
+      "Timer’s running.",
+      "Not quite yet."
     ],
     "F1_back_too_soon": [
-      "already?",
-      "again. really.",
-      "you just came back."
+      "Already?",
+      "Hey, we just reset.",
+      "We only just came back. Easy."
     ],
     "F1_back_and_calm": [
-      "...fine. do your work.",
-      "ok. work.",
-      "better."
+      "Alright. Fresh start.",
+      "Okay, I’m back.",
+      "Hey. All good.",
+      "Right. Where were we?",
+      "Hey. We can start over.",
+      "Quiet enough now.",
+      "I’m back."
     ],
     "E_marked_before_its_time": [
-      "i see what you did.",
-      "nice try. wrong time.",
+      "That prayer window hasn’t opened yet.",
+      "It looks early. Check the prayer time.",
       "that prayer isn’t in yet. try again when it actually is.",
       "it hasn’t even started yet."
     ],
     "E_keeps_trying_early": [
-      "stop it.",
-      "i said stop."
+      "Wait for the actual prayer window.",
+      "The time hasn’t arrived. Leave it unmarked for now."
     ],
     "E_day_locked": [
-      "fine. do whatever you want."
+      "Prayer marking is paused. Check the timer; your other tools are open."
     ],
     "E_window_passed__unmarked": [
       "{prayer} time has passed. did you pray?",
       "{prayer} still shows unmarked. mark it only if you prayed.",
       "just checking on {prayer}. did you get to it?",
-      "{prayer} is unmarked. you can update it if you already prayed."
+      "{prayer} is unmarked. you can update it if you already prayed.",
+      "The {prayer} window passed. Did you get to it?",
+      "A quiet check on {prayer}.",
+      "If you prayed {prayer}, you can update the mark."
     ],
     "E_all_five_marked_together_at_night": [
-      "all five. at once. hm.",
-      "marking the whole day now. sure."
+      "Catching up on earlier prayer marks?",
+      "If you prayed earlier, record those prayers honestly."
     ],
     "G": [
       "so you promised {thing}. good luck.",
@@ -243,9 +297,9 @@
     ],
     "G_several_at_once": [
       "are you sure?",
-      "don’t make promises you can’t keep.",
+      "Make sure they fit your real day.",
       "promises are important.",
-      "you don’t even do your tasks. how will you keep all these promises?"
+      "Several promises can be hard to keep at once."
     ],
     "G_too_many__extras_refused_": [
       "no.",
@@ -256,25 +310,25 @@
       "you promised.",
       "this is what you promised not to do.",
       "{n} minutes. you promised.",
-      "(second warning) again.",
-      "(second warning) still here? you promised."
+      "Still on it? Your chosen limit is up.",
+      "You set this limit. Take a second and decide."
     ],
     "G_user_stops_within_a_few_minutes": [
-      "if you can’t keep this one, do you keep the others?",
-      "stopping now doesn’t undo it.",
-      "so you do hear me."
+      "You stopped. That follows the limit you set.",
+      "Good, you put it down.",
+      "Hey, you noticed and stopped."
     ],
     "G_new_promise_after_trust_dropped": [
-      "you break them. why make another.",
-      "another one? ok.",
-      "i’ll believe it when it’s kept."
+      "New promise? Let’s make it realistic.",
+      "Pick something you can actually keep.",
+      "Try a manageable one this time."
     ],
     "H": [
       "you went quiet. are you ok."
     ],
     "H_back_after_days_away": [
       "...you’re back.",
-      "where were you.",
+      "Hey. Hope you’ve been alright.",
       "{n} days. noted."
     ],
     "H_streak_milestone": [
@@ -284,9 +338,12 @@
       "{n} days. don’t get used to this."
     ],
     "H_streak_broken": [
-      "it ended.",
-      "and there it goes.",
-      "that streak meant something. apparently not today."
+      "Ah, the streak ended. Past work is still there.",
+      "There goes the streak, not your progress.",
+      "One missed day doesn’t erase the others.",
+      "Still counts that you showed up before.",
+      "It reset. Start again whenever you’re ready.",
+      "The little streak number changed. Your work didn’t."
     ],
     "H_daily_gift_handed_over": [
       "take it.",
@@ -300,27 +357,31 @@
       "Not bad. And yes, I mean it this time.",
       "Okay. I noticed how much you got done today.",
       "Okay, look at you finishing things. Go rest.",
-      "There it is. An actual finished list."
+      "There it is. An actual finished list.",
+      "Oh, nice! All checked off.",
+      "Look at that. A clear list.",
+      "You finished! Leave a bit of time for yourself.",
+      "One less pile to think about. Nice."
     ],
     "J": [
       "show me.",
-      "no proof, no card.",
-      "not everything is an achievement.",
-      "(accepted) ...fine. it counts."
+      "This claim needs a proof first.",
+      "You can keep a memory even without claiming an achievement.",
+      "Alright, that counts."
     ],
     "fatigue_tired_poke": [
       "again.",
-      "you do this every day.",
+      "Again with the taps.",
       "i’m tired, {title}.",
-      "yes. i’m here. unfortunately.",
+      "Yeah, I’m here.",
       "this again.",
-      "do you ever get bored of this.",
+      "Can we stop for a little while?",
       "I’m here. Just need it quiet for a bit.",
       "Can we leave it there for now?"
     ],
     "fatigue_tired_toggle": [
       "not again.",
-      "{task}. you do this every day.",
+      "{task}, back and forth again.",
       "i’m too tired for this."
     ],
     "fatigue_tired_shutdown": [
@@ -333,8 +394,8 @@
       "not today.",
       "i’m done.",
       "stop.",
-      "i have no energy for you.",
-      "every. single. day.",
+      "I need some quiet.",
+      "Not the tapping again.",
       "Not up for this right now.",
       "I’d rather sit quietly for a bit."
     ],
@@ -342,33 +403,33 @@
       "no.",
       "stop.",
       "i’m not even reacting anymore.",
-      "every day you- nvm."
+      "Let the mark settle."
     ],
     "fatigue_exhausted_shutdown": [
       "out.",
       "leave.",
-      "get out. every day it’s the same."
+      "I need a break from the repeated taps."
     ],
     "fatigue_done_poke": [
-      ".",
+      "…",
       "no.",
-      "GO.",
-      "ignoring you."
+      "Not now.",
+      "Quiet for a bit."
     ],
     "fatigue_done_toggle": [
-      ".",
+      "Leave it.",
       "no.",
-      "i’m not watching."
+      "Let it settle."
     ],
     "fatigue_done_shutdown": [
-      "OUT.",
-      "i’m done with you. out.",
-      "bye."
+      "Break time.",
+      "I’m going quiet for now.",
+      "See you after the break."
     ],
     "fatigue_recovery": [
-      "...you’ve been quiet. don’t ruin it.",
-      "hm. better.",
-      "{n} days without games. noted."
+      "It’s been calmer lately. Nice.",
+      "Mm. Better.",
+      "{n} calmer days. Good."
     ],
     "A1_taps_1_2_mild": [
       "Hey. I’m here. What’s up?",
@@ -418,7 +479,7 @@
       "Hey. This was the slot for {task}. Use it if you still can.",
       "{task} first. The rest can wait.",
       "Your {task} slot has started. Begin the first step.",
-      "Start {task}, or reschedule it deliberately."
+      "Start {task}, or give it a different time."
     ],
     "B1_beat_2_mild": [
       "How’s {task} going? You can mark it when it’s done.",
@@ -433,8 +494,8 @@
       "Is {task} finished? Update the plan either way.",
       "Still working on {task}? Leave it open until you’re done.",
       "Look at {task} now. Done, or does it need more time?",
-      "Check the current status of {task}.",
-      "Mark {task} only when finished; adjust if delayed."
+      "Where did you get with {task}?",
+      "Done with {task}? Mark it. Still working? Leave it open."
     ],
     "B2_mild": [
       "A few things are still open. What’s one you can actually fit?",
@@ -450,7 +511,7 @@
       "{n} things are late. Don’t add more until you pick what comes first.",
       "Make a call on {task} instead of leaving it hanging.",
       "Review the overdue list. Choose one priority.",
-      "Move the tasks that no longer fit instead of pretending."
+      "Move what no longer fits."
     ],
     "I2_mild": [
       "You showed up for yourself today. That counts.",
@@ -486,7 +547,11 @@
       "{task} still shows open. pick a realistic next step.",
       "looks like {task} needs a new plan.",
       "{task} slipped a bit. Smaller step or another slot?",
-      "Give {task} a real place in the plan, or leave it for later."
+      "Give {task} a real place in the plan, or leave it for later.",
+      "The time went by for {task}. Still doing it today?",
+      "Is {task} one to keep, or one to move?",
+      "Maybe {task} needs more room than we gave it.",
+      "We can revisit {task} later if now is too busy."
     ],
     "B2_single_mild": [
       "{task} is still open. want to give it a smaller slot?",
@@ -1225,7 +1290,7 @@
       "You can leave {task} pending if you’re still working."
     ],
     "D1_tier_1_strict": [
-      "Repeated toggles detected for {task}. Set the accurate status.",
+      "{task} again? Set the real status.",
       "Stop flipping {task}; check only finished work."
     ],
     "D1_tier_2_mild": [
@@ -1233,7 +1298,7 @@
       "Take a moment before marking {task} again."
     ],
     "D1_tier_2_strict": [
-      "Stop the repeated toggles on {task}.",
+      "Leave that checkbox alone for a bit.",
       "Leave {task} at the real status."
     ],
     "D1_lock_mild": [
@@ -1250,7 +1315,7 @@
     ],
     "A1_taps_10_up_strict": [
       "Enough. Stop tapping now.",
-      "The room interaction needs a break."
+      "Alright, stop. Taking a break."
     ],
     "C3_mild": [
       "That looks like a lot for one day. Want to make it smaller?",
@@ -1265,8 +1330,8 @@
       "Give me a moment. Come back when the timer ends."
     ],
     "F1_shutdown_strict": [
-      "X interaction is paused. Use your planner as needed.",
-      "Stop the repeated interaction. The break timer is running."
+      "I’m stepping away. Your other tools are open.",
+      "Stop tapping. The timer is running."
     ],
     "B1_beat_1_wary_mild": [
       "If now still works, try a little of {task}."

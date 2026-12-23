@@ -9,7 +9,7 @@ const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const wait=async check=>{for(let i=0;i<120;i++){if(check())return;await new Promise(r=>setTimeout(r,50));}throw new Error('Expected fixture action did not arrive');};
 (async()=>{
  const browser=await chromium.launch({headless:true});
- try{for(const [w,h,trust,intensity,greeting] of [[320,700,20,1,'Hi! Want to chat or plan something small?'],[390,844,60,2,'Oi, hello! Planning or procrastinating?'],[430,900,80,3,'Hello. What do you need to work on?']]){
+ try{for(const [w,h,trust,intensity,greeting] of [[320,700,20,1,'Hey.'],[390,844,60,2,'Oi, hello!'],[430,900,80,3,'There you are!']]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:'Asia/Karachi'});
   try{
    const page=await ctx.newPage(),errors=[],shown=[],rows=Array.from({length:4},(_,i)=>({id:'t'+i,occ:'o'+i,title:i===3?'Last QA chapter':'Already logged '+i,status:i===3?'pending':'done'}));
@@ -59,8 +59,19 @@ const wait=async check=>{for(let i=0;i<120;i++){if(check())return;await new Prom
    const message=page.getByRole('textbox',{name:'Message X',exact:true}),send=async s=>{await message.fill(s);await page.getByRole('button',{name:'Send message',exact:true}).tap();};
    await send('heyyy x');await page.getByText(greeting,{exact:true}).waitFor();
    await send('heyyy x');assert.equal(await page.getByText(greeting,{exact:true}).count(),1);
-   await send("I'm bored");await send('Motivate me');
+   await send("I'm bored");await send('Are you there?');await send('Motivate me');
    await page.screenshot({path:out+'/voice-'+w+'.png'});
+   const historyKey='@lifequest/chat-voice-history/v1/'+user.id;
+   await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)||'{}').lines?.length>=5,historyKey);
+   const stored=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).lines,historyKey);
+   assert(stored.includes(greeting));assert(!stored.includes('heyyy x'),'Only authored X lines are saved, never user text');
+   await Promise.all([page.waitForResponse(r=>r.url().includes('/rest/v1/user_state')),page.reload()]);await message.waitFor();
+   // The profile and bounded authored-line history are both restored.
+   await page.clock.fastForward(250);
+   await send('heyyy x');
+   const third=w===320?'Hello, hello.':w===390?'Hey. What’s the latest?':'Oh, hey, pal.';
+   await page.getByText(third,{exact:true}).waitFor();
+   assert.equal(await page.getByText(greeting,{exact:true}).count(),0,'Reload does not reset authored greeting rotation');
    assert.deepEqual(errors,[]);
    console.log('X voice '+w+'px: real bulk-mark dialogue, delivered/canceled beat receipt, trust + intensity chat and no repeated greeting PASS');
   }finally{await ctx.close();}

@@ -31,6 +31,7 @@ export * from './planner/dayCheckIn';
 export * from './game/roomNote';
 
 export * from './game/roomDialogue';
+export * from './game/roomFurnitureDialogue';
 
 export * from './planner/workloadCapture';
 
@@ -93,6 +94,8 @@ export * from './planner/medication';
 export * from './planner/routineDays';
 
 export * from './planner/chatConversation';
+export * from './planner/chatActionVoice';
+export * from './voice/chatVoiceHistory';
 
 export * from './planner/onboarding';
 

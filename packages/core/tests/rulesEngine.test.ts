@@ -215,7 +215,7 @@ describe('RulesEngine', () => {
       const nag = engine.evaluate({ events, state: baseState, now });
       expect(nag).not.toBeNull();
       expect(nag?.rule_id).toBe('D1_toggle_loop_lock');
-      expect(nag?.beats[0].text).toBe('locked. think about what you did.');
+      expect(nag?.beats[0].text).toBe('Okay. Two-minute pause on Reading.');
     });
   });
 

@@ -42,6 +42,7 @@ fs.mkdirSync(out,{recursive:true});
         if(action==='create_chat_task_batch'){
           const input=route.request().postDataJSON();attempts++;sent.push(input);
           assert.equal(input.p_expected_owner,user.id);
+          if(input.p_rows[0].title==='Expired review')return reply({code:'22023',message:'Choose a date from today through the next year.'},400);
           if(!receipt){
             assert.deepEqual(input.p_rows,[{title:'Read notes',day:today,effort:5,important:true,durationMinutes:25},{title:'Check tests and marks',day:tomorrow,effort:2,important:false,durationMinutes:null}]);
             canonical=input.p_rows.map((x,i)=>({...x,id:'task-'+i}));
@@ -105,8 +106,19 @@ fs.mkdirSync(out,{recursive:true});
     await send('Add tasks: One; Two');
     await review.getByRole('button',{name:'Discard task review',exact:true}).tap();
     await page.getByText('Discarded the review. Nothing was sent.',{exact:true}).waitFor();
-    assert.equal(attempts,2);assert.deepEqual(errors,[]);
-    console.log('Chat task review '+w+'px: date + effort + selection, no premature write, ambiguous response recovery, account isolation, exact retry, Agenda and discard PASS');
+    assert.equal(attempts,2);
+    // A definitive stale-date rejection proves no receipt exists. Unlock
+    // the review for correction instead of trapping the user in retries.
+    await send('Add tasks: Expired review; Another task');
+    await review.getByRole('button',{name:'Add 2 selected tasks',exact:true}).tap();
+    await review.getByText(/Those dates are no longer valid/).waitFor();
+    assert.equal(await review.getByRole('textbox',{name:'Task 1 date',exact:true}).isEditable(),true);
+    assert.equal(await review.getByRole('button',{name:'Retry same review',exact:true}).count(),0);
+    assert.equal(attempts,3);assert.equal(canonical.length,2);
+    await goChat();
+    assert.equal(await review.count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('Chat task review '+w+'px: date + effort + selection, no premature write, ambiguous response recovery, account isolation, exact retry, Agenda, discard and definitive stale rejection PASS');
    }finally{await ctx.close()}
   }
  }finally{await browser.close()}

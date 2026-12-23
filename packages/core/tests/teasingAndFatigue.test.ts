@@ -86,7 +86,7 @@ describe('M8b Teasing Detectors, Rolling 60s Tease Score, Fatigue Tiers & Cooldo
       context: { current_screen: 'home', tasks: [], rule_history: [] },
     });
     expect(nag?.rule_id).toBe('D3_mark_then_undo');
-    expect(nag?.beats[0].text).toBe('you think this is funny.');
+    expect(nag?.beats[0].text).toBe('A few of those marks came back off.');
   });
 
   it('D4 undo_after_praise: undo within 20s of I2 rare praise fires D4', () => {
@@ -126,7 +126,7 @@ describe('M8b Teasing Detectors, Rolling 60s Tease Score, Fatigue Tiers & Cooldo
       context: { current_screen: 'home', tasks: [{id:'t1',title:'Read',status:'pending'}], rule_history: [] },
     });
     expect(warnNag?.rule_id).toBe('A3_idle_teasing_warn');
-    expect(warnNag?.beats[0].text).toBe('you’re not here to work, are you.');
+    expect(warnNag?.beats[0].text).toBe('We’ve been fiddling with this for a while. Take a moment?');
 
     // At 10 min -> close
     const closeNag = engine.evaluate({
@@ -139,7 +139,7 @@ describe('M8b Teasing Detectors, Rolling 60s Tease Score, Fatigue Tiers & Cooldo
       context: { current_screen: 'home', tasks: [{id:'t1',title:'Read',status:'pending'}], rule_history: [] },
     });
     expect(closeNag?.rule_id).toBe('A3_idle_teasing_close');
-    expect(closeNag?.beats[0].text).toBe('just go and do your work.');
+    expect(closeNag?.beats[0].text).toBe('Okay. I’m stepping away for a bit.');
   });
 
   it('rolling 60s tease_score: poke past 6 = 1pt, toggle loop = 2pt, add/delete = 2pt, mark_then_undo = 3pt; locks at 6, shuts down at 10', () => {
@@ -193,7 +193,7 @@ describe('M8b Teasing Detectors, Rolling 60s Tease Score, Fatigue Tiers & Cooldo
       context: { current_screen: 'home', tasks: [], rule_history: [] },
     });
     expect(shutNag?.rule_id).toBe('F1_tease_shutdown');
-    expect(shutNag?.beats[0].text).toBe('get out.');
+    expect(shutNag?.beats[0].text).toBe('Enough. I’m taking a break.');
 
     // If tripped again within 10 minutes of returning from cooldown -> uses F1_back_too_soon ("already?")
     const backTooSoonNag = engine.evaluate({
@@ -208,7 +208,7 @@ describe('M8b Teasing Detectors, Rolling 60s Tease Score, Fatigue Tiers & Cooldo
       },
     });
     expect(backTooSoonNag?.rule_id).toBe('F1_tease_shutdown');
-    expect(backTooSoonNag?.beats[0].text).toBe('already?');
+    expect(backTooSoonNag?.beats[0].text).toBe('Already?');
   });
 
   it('fatigue tiers (fresh, tired, exhausted, done), 3-clean-day recovery, and fatigue pool routing', () => {
@@ -242,6 +242,6 @@ describe('M8b Teasing Detectors, Rolling 60s Tease Score, Fatigue Tiers & Cooldo
       tasks: [],
     });
     expect(recNag?.rule_id).toBe('Fatigue_recovery');
-    expect(recNag?.beats[0].text).toBe('...you’ve been quiet. don’t ruin it.');
+    expect(recNag?.beats[0].text).toBe('It’s been calmer lately. Nice.');
   });
 });

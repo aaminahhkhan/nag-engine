@@ -45,7 +45,7 @@ describe('X voice and actually delivered lines',()=>{
  });
  it('conversational choices vary with familiarity and intensity, no repetition before exhaustion',()=>{
   expect(conversationIntent('heyyy x')).toBe('greeting');
-  expect(conversationIntent("I'm bored")).toBe('small_talk');
+  expect(conversationIntent("I'm bored")).toBe('bored');
   expect(conversationIntent('I’m bored but add a task')).toBeNull();
   const mild=conversationalReply('encouragement',[],{trust:80,intensity:1});
   const strict=conversationalReply('encouragement',[],{trust:80,intensity:3});

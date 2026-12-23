@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -135,6 +135,9 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
   const {shown, enqueue, finish, clear} = useRoomSpeech();
   const furnitureSpeechId=useRef(0);
+  const roomVoiceRecent=useRef<string[]>([]);
+  const lastFurnitureSpeech=useRef(-Infinity);
+  useEffect(()=>{if(shown)roomVoiceRecent.current=[...roomVoiceRecent.current.slice(-29),shown.text];},[shown]);
   const [plantPour,setPlantPour]=useState(0);
   useEffect(()=>{
     if(!plantPour)return;
@@ -143,12 +146,25 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   },[plantPour]);
   function touchFurniture(action:RoomLivingAction) {
     noteRoomInteraction();
-    const feedback=roomLiving.interact(action);
+    const speakerAvailable=action==='arrive-cupboard'||(!sulking&&!leaving&&!closing.current&&(!crossFrom||cupboardXPresent));
+    const feedback=roomLiving.interact(action,speakerAvailable);
     if(!feedback?.line)return;
     if(action==='water-plant'&&feedback.changed)setPlantPour(furnitureSpeechId.current+1);
+    if(!speakerAvailable)return;
     furnitureSpeechId.current+=1;
-    clear();
-    enqueue({id:'furniture-'+furnitureSpeechId.current,text:feedback.line});
+    // A lamp toggling already communicates visually. Do not cut X off or
+    // narrate every rapid switch. Keep the no-more-water warning readable.
+    const at=Date.now(),important=!feedback.changed&&action==='water-plant';
+    // Retracting the same switch before its line has been read should not
+    // leave X describing the opposite of the actual room state.
+    if(feedback.changed&&shown?.id.startsWith('furniture-'+action+'-')&&at-lastFurnitureSpeech.current<2700){
+      clear();
+      return;
+    }
+    if(roomFurnitureShouldSpeak(at,lastFurnitureSpeech.current,!!shown,important)){
+      lastFurnitureSpeech.current=at;
+      enqueue({id:'furniture-'+action+'-'+furnitureSpeechId.current,text:feedback.line});
+    }
   }
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
@@ -365,11 +381,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     const next = pokeDuringRoomVisit(visit.current, now);
     visit.current = next.visit;
     const priorExits = recentRoomExits(exitMemory,now);
-    const copy = roomDialogueForVisit(priorExits,intensity);
+    const copy = roomDialogueForVisit(priorExits,intensity,trust??20,roomVoiceRecent.current);
     if (next.visit.taps === 1) {
       if (spot === 'chair' && !reduceMotion) setSideEye(true);
       onDismiss();
-      const line = roomFirstPoke(spot,priorExits,Math.random());
+      const line = roomFirstPoke(spot,priorExits,Math.random(),trust??20,roomVoiceRecent.current);
       enqueue({id:'poke-'+now,text:line});
     } else if (next.visit.taps === 3) {
       enqueue({id:'nudge-'+now,text:copy.nudge});

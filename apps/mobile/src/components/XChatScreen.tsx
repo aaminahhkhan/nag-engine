@@ -11,13 +11,14 @@ import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} fr
 import {dailyReviewIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInFollowUp, type CheckInValues, conversationIntent, conversationalReply, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
 import { askLocalPlannerAI, localAIConfig } from '../lib/localPlannerAI';
+import {useChatVoiceHistory} from '../lib/useChatVoiceHistory';
 const aiConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
 
 type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[] };
@@ -27,7 +28,7 @@ type ChatProps = {
   active?: boolean;
   ownerId: string;
   voice?:{trust:number;intensity:number};
-  onCreateBatch: (batch:ChatTaskBatch)=>Promise<boolean>;
+  onCreateBatch: (batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;
   onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
   restPreference:number;
@@ -70,6 +71,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
+  const chooseVoice=useChatVoiceHistory(ownerId);
   const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null}|null>(null);
   const [statusCheck,setStatusCheck]=useState<{id:string;title:string;desired:'done'|'pending';day:string}|null>(null);
   const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
@@ -102,12 +104,13 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
+  const sayAction=(reaction:ChatActionReaction)=>setMessages(previous=>[...previous,{from:'x',text:chatActionReply(reaction,previous.filter(m=>m.from==='x').map(m=>m.text),voice)}]);
   useEffect(()=>{
     if(!statusCheck||saving||busy||agendaLoading)return;
     const current=tasks.find(item=>item.id===statusCheck.id&&item.occurrence_date===statusCheck.day);
     if(current?.status===statusCheck.desired){
-      say(statusCheck.desired==='done'?'Nice, “'+statusCheck.title+'” is marked done in Agenda.':'“'+statusCheck.title+'” is back on your pending list.');
-    }else say('I couldn’t verify the change in Agenda. Refresh before trying again.');
+      sayAction({kind:statusCheck.desired==='done'?'task_done':'task_pending',title:statusCheck.title});
+    }else sayAction({kind:'status_unknown'});
     setStatusCheck(null);
   },[statusCheck,saving,busy,agendaLoading,tasks]);
   const cancelAI=()=>{
@@ -134,7 +137,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
   };
   const openMove = (move: ChatTaskMoveDraft) => {
     setMoveChoices([]);
-    onPreviewMove(move,notice=>say(notice ?? 'Kept the old time. Nothing moved.'));
+    onPreviewMove(move,notice=>{if(notice)say(notice);else sayAction({kind:'move_cancelled'});});
   };
   const suggestWork = (until: number,skipPreference=false) => {
     setRestOfferUntil(null);
@@ -156,9 +159,9 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
     });
     if(choice.reservedRestMinutes) setRestOfferUntil(until);
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
-    else if (choice.kind === 'task') say((choice.reservedRestMinutes?`After ${choice.reservedRestMinutes} minutes for rest, `:'')+`“${choice.task.title}” fits. About ${choice.task.duration_min} minutes. I haven’t moved anything.`);
+    else if (choice.kind === 'task') sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
     else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
-    else if (choice.kind === 'next_commitment') say('Nothing fits around your scheduled tasks and timed study sessions. You can leave that time free.');
+    else if (choice.kind === 'next_commitment') sayAction({kind:'no_fit'});
     else say('Nothing on today’s list fits. No need to fill the gap.');
   };
 
@@ -166,8 +169,8 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
     if (freeUntil === null) return;
     setFreeUntil(null);
     if (preference === 'work') suggestWork(freeUntil);
-    else if (preference === 'rest') say('Take the break. I haven’t moved anything or set a reminder.');
-    else say('Left it open. No task or reminder added.');
+    else if (preference === 'rest') sayAction({kind:'rest'});
+    else sayAction({kind:'leave_open'});
   };
 
   const submit = (message: string) => {
@@ -227,7 +230,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       if(matches.every(task=>task.status===taskStatus.desired)){say('That task is already '+(taskStatus.desired==='done'?'done':'pending')+'. Nothing changed.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       setStatusReview({request:taskStatus,day:today,choices:matches,selected:matches.length===1?matches[0].id:null});
-      say(matches.length>1?'I found more than one task with that name. Choose which one you mean.':'Let’s confirm the task first; I won’t mark it until you say so.');
+      if(matches.length>1)say('I found more than one task with that name. Choose which one you mean.');else sayAction({kind:'task_review',title:matches[0].title});
       return;
     }
     const daily=dailyReviewIntent(trimmed);
@@ -247,7 +250,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(conversational==='today_plan'||conversational==='today_progress'){
         say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies,voice));
-      }else say(conversationalReply(conversational,recentReplies,voice));
+      }else say(chooseVoice(conversational,recentReplies,voice));
       return;
     }
     if(statusReview||statusCheck){
@@ -356,12 +359,12 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
     } else if (intent.kind === 'free_time') {
       const until = Date.now() + intent.minutes * 60_000;
       if (intent.preference === 'rest') {
-        say('Take the break. I haven’t moved anything or set a reminder.');
+        sayAction({kind:'rest'});
       } else if (intent.preference === 'work') {
         suggestWork(until);
       } else {
         setFreeUntil(until);
-        say('Want to rest, see one thing you could do, or leave the time open?');
+        sayAction({kind:'choose_free_time'});
       }
     } else if (intent.kind === 'recall_memory') {
       if (!memoryReady) {say('I can’t open your saved memories right now.');return;}
@@ -408,7 +411,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       else if (!card) say(`No upcoming ${intent.examOnly ? 'exam' : 'deadline'} is saved in your cards on this device.`);
       else say(`“${card.title}” is on ${formatProjectDate(card.dueDate)}.${card.nextStep ? ' Next: ' + card.nextStep : ''}`);
     } else if (intent.kind === 'rest') {
-      say(conversationalReply('tired',recentReplies,voice)+' Your plan stays as it is.');
+      say(chooseVoice('tired',recentReplies,voice)+' Your plan stays as it is.');
     } else {
       const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
       const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
@@ -486,12 +489,17 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
         setFrozenBatch(batch);
         setBatchRows(batch.rows.map((row,index)=>({...row,key:String(index),selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
       }
-      const ok=await onCreateBatch(batch);
-      if(!ok){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');return;}
+      const result=await onCreateBatch(batch);
+      if(result==='stale'){
+        try{await AsyncStorage.removeItem(batchKey);}
+        catch{setBatchError('Nothing was added, but the retry copy could not be cleared. Retry to clear it safely.');return;}
+        setFrozenBatch(null);setBatchError('Those dates are no longer valid. Review the dates and send again. Nothing was added.');return;
+      }
+      if(result!=='saved'){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');return;}
       try{await AsyncStorage.removeItem(batchKey);}
       catch{setBatchError('The tasks were confirmed, but the recovery copy could not be cleared. Retry to confirm and clear it safely.');return;}
       setFrozenBatch(null);setBatchRows(null);
-      say('Saved '+batch.rows.length+' task'+(batch.rows.length===1?'':'s')+' to your Agenda. No reminders set.');
+      sayAction({kind:'batch_saved',count:batch.rows.length});
     }finally{sendLock.current=false;setSaving(false);}
   }
   async function discardBatch(){
@@ -521,7 +529,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       const ok = await onCreate({ title, kind: 'one_off', effort: 2, important: false, scheduleTime: '', durationMinutes: draft.durationMinutes });
       if (ok) {
         setDraft(null);
-        say(`Added “${title}” to today’s Agenda. No reminder set.`);
+        sayAction({kind:'task_created',title});
       } else {
         setShowError(true);
       }
@@ -653,7 +661,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
               <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Add to Agenda'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={saving} style={styles.link}
-              onPress={() => { setDraft(null); setShowError(false); say('Draft discarded. Nothing added.'); }}>
+              onPress={() => { setDraft(null); setShowError(false); sayAction({kind:'draft_discarded'}); }}>
               <Text style={styles.linkText}>Discard draft</Text>
             </Pressable>
           </View>

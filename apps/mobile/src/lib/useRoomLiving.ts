@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { interactWithRoom, roomLivingFromUnknown, ROOM_LIVING_DEFAULT,
+import { interactWithRoom, roomLivingFromUnknown, roomFurnitureReply, roomFurnitureStatus, ROOM_LIVING_DEFAULT,
   type RoomLivingAction, type RoomLivingState } from '@foundation/core';
 
 function todayLocal(today = new Date()): string {
@@ -28,17 +28,19 @@ export function useRoomLiving(ownerKey: string) {
   const current=useRef(ROOM_LIVING_DEFAULT);
   const [readyKey,setReadyKey]=useState<string|null>(null);
   const [error,setError]=useState('');
-  const [line,setLine]=useState('X: “There are little things to do around here.”');
+  const [line,setLine]=useState('Make yourself comfortable.');
+  const recent=useRef<string[]>([]);
   useEffect(()=>{
     let active=true;
     setReadyKey(null);
+    recent.current=[];
     setError('');
     void AsyncStorage.getItem(key).then(raw=>{
       if(!active)return;
       let parsed:unknown=null;
       if(raw) {
         try { parsed=JSON.parse(raw) as unknown; }
-        catch { setError('Some room settings could not be read. Defaults are displayed.'); }
+        catch { setError('Saved room settings could not be read. Nothing was overwritten. Reopen the room to retry.'); return; }
       }
       current.current=roomLivingFromUnknown(parsed);
       setState(current.current);
@@ -56,14 +58,15 @@ export function useRoomLiving(ownerKey: string) {
       setError('Could not save room changes on this device.');
     });
   },[key,readyKey,state]);
-  const interact=useCallback((action:RoomLivingAction)=>{
+  const interact=useCallback((action:RoomLivingAction,speakerAvailable=true)=>{
     if(readyKey!==key)return undefined;
     const localDay=todayLocal();
     setDay(localDay);
     const result=interactWithRoom(current.current,action,localDay);
     if(result.changed){current.current=result.state;setState(result.state);}
-    if(result.line)setLine(result.line);
-    return result;
+    const reply=result.line?(speakerAvailable?roomFurnitureReply(action,result,recent.current):roomFurnitureStatus(action,result)):'';
+    if(reply){if(speakerAvailable)recent.current=[...recent.current.slice(-39),reply];setLine(reply);}
+    return {...result,line:reply};
   },[key,readyKey]);
   const ready=readyKey===key;
   return {state:ready?state:ROOM_LIVING_DEFAULT,interact,line,error,ready,wateredToday:ready&&state.wateredOn===day};

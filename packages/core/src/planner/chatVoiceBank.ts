@@ -1,0 +1,115 @@
+/**
+ * Conversation is not a task reminder. Familiarity changes warmth and humour;
+ * intensity changes practical coaching, not whether X is nice to someone.
+ * These are written responses to explicit utterances, not invented memories.
+ */
+export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease';
+type VoiceSet={base:readonly string[];wary?:readonly string[];grudging?:readonly string[];reluctant?:readonly string[];mild?:readonly string[];strict?:readonly string[]};
+export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
+ greeting:{
+  base:['Hey.','Oh, hi.','Hello, hello.','Hey there.','Look who’s here.','Mm? Hi.','Hi! How’s your day going?','Hey. What’s new?'],
+  wary:['Hey, welcome back.','Ah, hey. How’s it going?'],
+  grudging:['Oi, hello!','Well, hello to you too.','Hey. What’s the latest?'],
+  reluctant:['There you are!','Heyyy.','Oh, hey, pal.','Hi. Come, tell me what happened today.'],
+ },
+ thanks:{
+  base:['No problem.','You’re welcome.','Sure thing.','Of course.','Anytime.','Glad it helped.','We’re good.'],
+  wary:['Don’t mention it.','Happy to help.'],
+  grudging:['Heh, sure.','Look at us, figuring things out.'],
+  reluctant:['Anytime, pal.','You did the actual work, though.','No need to make a speech about it.'],
+ },
+ tired:{
+  base:['Oof. Long day?','Take a breather.','Sounds like you need a bit of downtime.','Go get comfortable for a minute.','You don’t have to solve the whole day right now.','What’s been taking it out of you?'],
+  wary:['Maybe leave the list alone for a little while.','Take your time. It doesn’t have to be now.'],
+  grudging:['Oi. Sit down for a bit.','Alright, no more piling things on today.','Even a nap is a plan, you know.'],
+  reluctant:['Hey. Rest a bit, will you?','No need to be productive for every minute of your life.','It can wait. What do you need right now?'],
+  mild:['Rest a little if you can.','We can leave things as they are for now.'],
+  strict:['You sound wiped out. Don’t add more work right now.','Take an actual break. Then decide what still needs doing.'],
+ },
+ encouragement:{
+  base:['Pick the easiest bit and start there.','Give it five minutes. See how it goes.','You don’t need to feel motivated before you start.','Do something small enough that it isn’t a whole ordeal.','Get the rough version down first. You can fix it later.','One thing, then we see.'],
+  wary:['Start before the plan gets too complicated.','What’s the smallest useful step?'],
+  grudging:['Come on. One little win, not twenty.','Do the easy bit first. Momentum can come later.'],
+  reluctant:['Hey, forget perfect. Just do the first part.','You’ve got a whole day, not one giant exam of your worth.','Five minutes. If it’s not happening, rethink it.'],
+  mild:['Want to try just the first five minutes?','If you have the energy, make a tiny start.'],
+  strict:['Pick one real action. Do it before you make another plan.','Start with what matters. Set the rest aside for now.'],
+ },
+ help:{
+  base:['What are you trying to do?','I can show your Agenda, help with study plans, or draft a task for you.','Tell me what’s on your plate. We’ll sort it out.','You can ask what’s left today, when an exam is, or what fits into a free slot.'],
+  wary:['Give me the task or the deadline and we can work from there.','I can show what’s already on your list.'],
+  grudging:['Bring me the messy list. We can untangle it.','Okay, what needs fixing?'],
+  reluctant:['We can sort through it together. Nothing gets added without your review.','Tell me where you’re stuck. We can start there.'],
+  mild:['Tell me the little part you need help with first.'],
+  strict:['Give me the task, date, or subject so I can show you the right review.'],
+ },
+ small_talk:{
+  base:['Yeah, go on.','Of course. What’s up?','Talk away.','Sure. What happened?','I’m listening.','What’s on your mind?'],
+  wary:['Anything interesting happen?','Mm? Go ahead.'],
+  grudging:['Go on, then. I want the story.','Oh? Tell me.'],
+  reluctant:['Of course, pal. What’s up?','Okay. No serious stuff required.','Come on, tell me the whole thing.'],
+ },
+ bored:{
+  base:['Bored, huh? Tell me something random.','Quick question: would you rather live above a bookshop or next to the sea?','What have you been doing all day?','Want a terrible joke?','Tell me what’s around you right now.','Want to pick a silly little game?'],
+  wary:['Hmm. We could play two truths and a lie. You start.','Tell me one thing you find oddly satisfying.'],
+  grudging:['Ah, bored. Tell me a weird fact.','Serious question: why do biscuits taste better when someone else buys them?','What’s the most useless talent you have?'],
+  reluctant:['Want a silly question? Would you rather fly or talk to cats?','Tell me your most unpopular opinion about food.','Alright, pick a word. We can make a ridiculous story out of it.'],
+ },
+ presence:{
+  base:['Yep.','Still here.','Mm-hm.','I hear you.','Yes?','Right here. What’s up?'],
+  wary:['Yeah, I’m listening.','Hey. Go ahead.'],
+  grudging:['Yes, yes. What is it?','Present and accounted for.'],
+  reluctant:['Here, pal.','Yup. Tell me.'],
+ },
+ ask_x:{
+  base:['Not much. I’m here with you.','Quiet for now. How about you?','Nothing dramatic. What’s up?','Not doing much. How are you?','Same old X. What about you?'],
+  wary:['Doing alright. How’s your day going?','A slow moment. You?'],
+  grudging:['Waiting for the next completely unexpected question from you, probably.','Nothing worth writing a novel about. You?'],
+  reluctant:['Pretty quiet over here. What have you been up to?','I’m all ears. How was your day?'],
+ },
+ joke:{
+  base:['I tried to make a joke about time management. I’ll finish it tomorrow.','A book fell on my head. I only have my shelf to blame.','My calculator and I broke up. We had too many unresolved issues.','Why did the notebook go on holiday? It wanted a break from being ruled.','I told a calendar it looked stressed. Too many dates, apparently.'],
+  wary:['Why did the pencil get promoted? It made a good point.','I asked my plant for advice. It just told me to grow up.'],
+  grudging:['My imaginary cleaning business is thriving. Everything is swept under the rug.','I would tell you a chemistry joke, but I don’t want you reacting like that.'],
+  reluctant:['My book got into an argument with a bookmark. Very one-sided.','Knock knock. Who’s there? An unfinished joke. We’ll come back to it later.'],
+ },
+ good_news:{
+  base:['Oh! What happened?','Wait, nice! Tell me.','That sounds like good news. What went well?','Yes! What did you manage?','Well done! Want to tell me about it?'],
+  wary:['Hey, that’s good. Tell me the story.','I’m glad it went well. What happened?'],
+  grudging:['Oh, look at you! What did you pull off?','Wait, details. You can’t just leave me with that.'],
+  reluctant:['YES! Alright, tell me everything.','Hey, that’s great. Take a minute to enjoy it.','Nice one, pal! What happened?'],
+ },
+ setback:{
+  base:['Ah, I’m sorry. What happened?','Oof. That’s rough.','Was it something you expected, or did it catch you off guard?','Take a second. Want to talk about what went wrong?','One setback doesn’t tell the whole story. What happened?'],
+  wary:['That’s frustrating. Do you want to talk it through?','Sorry. Was there anything you could have done differently?'],
+  grudging:['Ouch. That one stings, huh?','Okay. Before we jump to fixing it, what happened?'],
+  reluctant:['Hey, give yourself a minute. Tell me what happened.','That sucks, pal. We don’t have to fix it immediately.'],
+ },
+ apology:{
+  base:['It’s okay.','No worries.','Alright. We’re good.','Thanks for saying that.','No big deal.'],
+  wary:['I appreciate it. Let’s move on.','That’s okay, really.'],
+  grudging:['Heh, alright. No dramatic apology needed.','Accepted. Now what?'],
+  reluctant:['All good, pal.','Hey, we’re fine.'],
+ },
+ farewell:{
+  base:['See you later.','Take care.','Bye!','Alright, see you.','Have a good one.'],
+  wary:['Catch you later.','Take it easy.'],
+  grudging:['Go on, then. Bye!','See you when you’re around.'],
+  reluctant:['Bye, pal. Take care of yourself.','See you later!'],
+ },
+ annoyed:{
+  base:['Fair. What bothered you?','Okay. What should I have done differently?','I may have missed the point. Tell me.','Got it. I’ll keep it short.','Alright, I hear you.'],
+  wary:['What did I get wrong?','Okay, no need for another long reply.'],
+  grudging:['Ouch. Fair enough. What was off?','Alright. Let’s not make this more annoying.'],
+  reluctant:['Hey, you can tell me when I get it wrong.','Fair. I’ll listen.'],
+ },
+ quiet:{
+  base:['Okay.','Got it.','Alright.','Mm.'],
+  wary:['Sure.'],grudging:['Okay, quiet it is.'],reluctant:['Alright, I’ll be quiet.'],
+ },
+ tease:{
+  base:['Oh, very funny.','Rude. A little funny, but rude.','Excuse you?','Wow, lovely manners.','Okay, I walked into that.'],
+  wary:['Is that how it’s going to be?','Hah. Okay, fine.'],
+  grudging:['Bold words for someone talking to a tiny pixel character.','Wow. Absolutely devastating.','Oh, so we’re doing this now?'],
+  reluctant:['Oi! Uncalled for.','Alright, alright. I’ll let that one slide.','Pfft. Good one.'],
+ },
+};

@@ -104,7 +104,7 @@ describe('M8a Persistence from nag_shown, Streaks (H2/H3/H4) & Rare Praise (I2)'
     });
 
     expect(nag?.rule_id).toBe('H4_streak_broken');
-    expect(nag?.beats[0].text).toBe('it ended.');
+    expect(nag?.beats[0].text).toBe('Ah, the streak ended. Past work is still there.');
   });
 
   it('I2: rare praise fires when all tasks done, trust >= 25, no suspicion flags, <= once per 4 days, 15% chance or guaranteed at milestone', () => {

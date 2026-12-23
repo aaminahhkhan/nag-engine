@@ -8,9 +8,20 @@ describe('natural local X chat',()=>{
   for(const input of ['I need to finish homework','I have 25 minutes free','I want to hurt myself','Add: Hello','I think I am tired but add a task'])expect(conversationIntent(input)).toBeNull();
  });
  it('rotates responses without pretending a new state or randomly repeating',()=>{
-  const history:string[]=[];for(let i=0;i<4;i++)history.push(conversationalReply('greeting',history));
-  expect(new Set(history).size).toBe(4);
+  const history:string[]=[];for(let i=0;i<8;i++)history.push(conversationalReply('greeting',history));
+  expect(new Set(history).size).toBe(8);
   expect(conversationalReply('greeting',history)).toBe(history[0]);
+ });
+ it('recognizes the actual social intent instead of turning everything into work',()=>{
+  expect(['I’m bored','Are you there?','What are you doing?','Tell me a joke','I passed!','I failed','Sorry','Bye','You are not listening','Shut up','you dummy','Guess what?'].map(conversationIntent))
+    .toEqual(['bored','presence','ask_x','joke','good_news','setback','apology','farewell','annoyed','quiet','tease','small_talk']);
+  for(const input of ['I’m bored but add read','I failed to finish my task','tell me a joke and cancel my reminder','I passed the time limit'])expect(conversationIntent(input)).toBeNull();
+  for(const intent of ['greeting','presence','quiet','farewell'] as const){
+    const strict=conversationalReply(intent,[],{trust:80,intensity:3}),mild=conversationalReply(intent,[],{trust:80,intensity:1});
+    expect(strict).toBe(mild);expect(strict).not.toMatch(/task|work|agenda|plan/i);
+  }
+  const replies:string[]=[];for(let i=0;i<8;i++)replies.push(conversationalReply('bored',replies,{trust:50,intensity:3}));
+  expect(new Set(replies).size).toBe(8);
  });
  it('uses explicit typed choice only; yes/negative ambiguous answers do not start work',()=>{
   expect(['Rest','suggest a task','give me one small task','one small thing please','leave it open'].map(freeWindowAnswer)).toEqual(['rest','work','work','work','leave']);
