@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -26,6 +26,7 @@ type AgendaScreenProps = {
   timeZone: string;
   restPreference:number;
   upcomingOccurrences: HomeTaskItem[];
+  routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
@@ -46,7 +47,7 @@ type AgendaScreenProps = {
   onOpenPrayer?:(id:string)=>void;
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
-  onEditTask: (task: HomeTaskItem) => void;
+  onEditTask: (task: EditableTask) => void;
   onOpenAddTask: () => void;
   onPokeX: () => void;
   onDismissBubbles: () => void;
@@ -63,7 +64,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today',
-  todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, prayers = [],
+  todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   onOpenCards,
   userState,
@@ -91,6 +92,7 @@ export default function AgendaScreen({
   const [plannerOpen,setPlannerOpen] = useState(false);
   const [moveNotice,setMoveNotice] = useState('');
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [deleteRoutine,setDeleteRoutine] = useState<string|null>(null);
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
 
@@ -190,7 +192,7 @@ export default function AgendaScreen({
           </View>}
           {!loading && showingPlan && freeTimeCard}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
-          {showUpcoming && !loading && upcomingOccurrences.length>0 && <View style={[styles.taskCard, blueHourReview && review.panel]} accessible={false}>
+          {showUpcoming && !loading && upcomingOccurrences.length>0 && <View style={[styles.taskCard, styles.seriesPanel, blueHourReview && review.panel]} accessible={false}>
             <View style={styles.taskInfo}>
               <Text accessibilityRole="header" style={[styles.taskTitle, blueHourReview && review.heading]}>Coming up</Text>
               {[...upcomingOccurrences].sort((a,b)=>a.occurrence_date.localeCompare(b.occurrence_date)
@@ -208,6 +210,24 @@ export default function AgendaScreen({
                 </View>
               ))}
             </View>
+          </View>}
+          {showUpcoming && !loading && routines.length>0 && <View style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
+            <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>Your routines</Text>
+            <Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days, even on a day off.</Text>
+            {routines.map(routine=><View key={routine.task_id} style={styles.seriesRow}>
+              <Text style={[styles.taskTitle,blueHourReview&&review.ink]}>{routine.title}</Text>
+              <Text style={[styles.metaText,blueHourReview&&review.body]}>{routineDaysLabel(routine.routineDays??[])} · {formatScheduleLabel(routine.schedule_time)??'No time set'}</Text>
+              {deleteRoutine===routine.task_id ? <>
+                <Text style={[styles.metaText,blueHourReview&&review.body]}>Stop repeating this routine? Completed history stays.</Text>
+                <View style={styles.metaRow}>
+                  <Pressable accessibilityRole="button" disabled={busy} onPress={()=>setDeleteRoutine(null)} style={[styles.editBtn,blueHourReview&&review.lightButton]}><Text style={[styles.editText,blueHourReview&&review.actionText]}>Keep routine</Text></Pressable>
+                  <Pressable accessibilityRole="button" disabled={busy} onPress={()=>{setDeleteRoutine(null);onDeleteTask(routine.task_id);}} style={[styles.deleteBtn,blueHourReview&&review.destructive]}><Text style={[styles.deleteText,blueHourReview&&review.destructiveText]}>Stop routine</Text></Pressable>
+                </View>
+              </>:<View style={styles.metaRow}>
+                <Pressable accessibilityRole="button" accessibilityLabel={'Edit routine '+routine.title} disabled={busy} onPress={()=>onEditTask(routine)} style={[styles.editBtn,blueHourReview&&review.lightButton]}><Text style={[styles.editText,blueHourReview&&review.actionText]}>Edit</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={'Stop routine '+routine.title} disabled={busy} onPress={()=>setDeleteRoutine(routine.task_id)} style={[styles.deleteBtn,blueHourReview&&review.destructive]}><Text style={[styles.deleteText,blueHourReview&&review.destructiveText]}>Stop</Text></Pressable>
+              </View>}
+            </View>)}
           </View>}
           {blueHourReview && section === 'Coming up' && !loading && upcomingOccurrences.length===0 &&
             <View style={review.panel}><Text accessibilityRole="header" style={review.heading}>Nothing coming up</Text>
@@ -237,6 +257,7 @@ export default function AgendaScreen({
               else {
                 const item=[...sortedTasks,...upcomingOccurrences].find(row=>row.id===entry.taskId);
                 if(item?.occurrence_date===todayDate && !busy)onEditTask(item);
+                else if(item?.kind==='routine'&&!busy)onEditTask(item);
                 else if(item?.kind==='one_off'&&item.status==='pending'&&!busy&&!isTaskLocked(item.task_id))
                   onPreviewMove(item,notice=>{if(notice)setMoveNotice(notice);});
                 else setSection('Coming up');
@@ -508,6 +529,8 @@ const styles = StyleSheet.create({
     padding: theme.spacing.sm,
     gap: theme.spacing.sm,
   },
+  seriesPanel: {flexDirection:'column', alignItems:'stretch'},
+  seriesRow: {gap:5,paddingTop:8,borderTopWidth:1,borderTopColor:theme.colors.border},
   taskCardDone: {
     backgroundColor: theme.colors.doneBg,
   },

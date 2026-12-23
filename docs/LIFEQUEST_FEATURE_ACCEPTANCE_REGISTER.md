@@ -13,7 +13,7 @@ Status: **I** = implementation located in the app/source, not necessarily final 
 | 5 | Account privacy/deletion | Auth/RLS, delete-account function — P | Two isolated users; private proof; deletion includes local/cloud data; no secrets in client. |
 | 6 | Canonical state and event queue | useLifeQuestData, events, server ledger — P | Refresh, reconciliation, interrupted write/retry and sign-in restore one state and idempotent event history. |
 | 7 | One-off tasks | AddTaskModal, occurrence RPC — I | Create/edit/delete, duration/effort/priority, task title validation and exact state in Home/Agenda. |
-| 8 | Routine habits | tasks/occurrences — P | Daily/selected-day recurrence, independent completion and future reminders, edit/delete correct series. |
+| 8 | Routine habits | AddTaskModal, Agenda routine manager, bounded week and edit RPC — P | Custom ISO repeat days, daily/weekday/weekend presets, real upcoming occurrences, off-day editing, future pending reconciliation and stop review. Isolated DB and signed-in synthetic phone browser checks. Native week reminders, actual account and owner acceptance remain open. |
 | 9 | Task time and schedule | taskTiming, timezone migrations — I | Profile day and wall time, DST/invalid date rejection, future records and no stale alarms. |
 | 10 | Move and reschedule | TaskMoveForm — I | Review before save; cancel leaves unchanged; repeated one-off move context; fixed/routine protection. |
 | 11 | Complete, undo and skipped history | occurrence RPC and core — I | One completion receipt; undo reverses values; missed history remains; no duplicate XP/Coins. |
@@ -44,7 +44,7 @@ Status: **I** = implementation located in the app/source, not necessarily final 
 | 36 | X rules and context | rulesEngine, XSessionController — P | Catalog global/situation rules, priority/cooldowns/variety, screen-aware speech and no fabricated context. |
 | 37 | X poke/escalation | pokeBurst, room visit/session — I | Every single poke reacts; accurate escalation/ejection; no poke reply after task toggles. |
 | 38 | Teasing lock/recovery | cooldown, detectors/RPC — P | Accurate flip-lock in unmarked state, mass-mark, combined ladder, timer and essential tool access as agreed. |
-| 39 | Chat rule-based intent | XChatScreen, chatIntent — P | Everyday phrasing, multi-item capture, date clarification, consented reviews, no AI dependency. |
+| 39 | Chat rule-based intent | XChatScreen, chatIntent, chatConversation — P | Local greetings, non-repeating conversational replies, fatigue support, actual task summary/progress and typed free-time choices; ambiguous yes asks instead of acting. Multi-item capture, date clarification, consented reviews and optional AI remain separate. Broader natural-language and owner acceptance remain open. |
 | 40 | Optional local AI | localPlannerAI, Chat — P | Private opt-in no paid key, validate structured intent, current-message-only, no automatic writes; live model tests. |
 | 41 | Local editable memory | MemoryScreen, usePlannerMemory — I | Current/expired/disabled notes and recap, no invented facts, delete/export and account isolation. |
 | 42 | Cross-device memory sync | MemoryCloudSync, memoryCloud, versioned usePlannerMemory, private migration — P | Explicit opt-in, server account guard, reviewed selection/import, revision conflicts, revocation and expiry purge with managed local copy removal on reconnect. Isolated DB and synthetic browser verification; production migration, actual multi-device signed-in verification and global retention remain pending. |

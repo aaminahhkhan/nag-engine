@@ -14,7 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type HomeTaskItem } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -94,7 +94,7 @@ function SignedInShell({
   const [roomSulkEndsAt, setRoomSulkEndsAt] = useState(0);
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [editedTask, setEditedTask] = useState<HomeTaskItem | null>(null);
+  const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
   const [returnToStudy, setReturnToStudy] = useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline] = useState(false);
@@ -267,6 +267,7 @@ function SignedInShell({
             task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,
           },reply)}
           upcomingOccurrences={data.upcomingOccurrences}
+          routines={data.routines}
           prayers={data.prayerOccurrences}
           onOpenPrayer={id=>{setSelectedPrayerId(id);setRoute('home');}}
           todayDate={data.todayDate}
@@ -374,14 +375,14 @@ function SignedInShell({
           return error;
         }}/>}
       <AddTaskModal
-        key={editedTask?.id ?? 'new'}
+        key={editedTask?.task_id ?? 'new'}
         task={editedTask}
         timeZone={data.timezone}
         visible={!appLocked && (addModalOpen || !!editedTask)}
         busy={data.busy}
         error={data.error}
         onClose={() => { setAddModalOpen(false); setEditedTask(null); }}
-        onSubmit={editedTask ? (input) => data.editTask(editedTask.task_id, input) : data.createTask}
+        onSubmit={editedTask ? (input) => data.editTask(editedTask, input) : data.createTask}
       />
 
       {data.needsOnboarding && <OnboardingModal

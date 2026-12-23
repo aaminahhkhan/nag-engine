@@ -3,7 +3,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { conversationIntent, conversationalReply, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
@@ -138,6 +138,28 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
     }
+    const recentReplies=messages.filter(message=>message.from==='x').map(message=>message.text);
+    const choice=freeUntil!==null ? freeWindowAnswer(trimmed) : null;
+    if(freeUntil!==null && /^(yes|yeah|sure|ok|okay|no)[.!?]*$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Rest, a task suggestion, or leave the time open? Your choice.');
+      return;
+    }
+    if(choice){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      resolveWindow(choice);
+      return;
+    }
+    // Small talk and read-only questions should not cancel a review or an open
+    // free-time choice. No task writes or AI requests on these intents.
+    const conversational=conversationIntent(trimmed);
+    if(conversational){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(conversational==='today_plan'||conversational==='today_progress'){
+        say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies));
+      }else say(conversationalReply(conversational,recentReplies));
+      return;
+    }
     setRestOfferUntil(null);
     setMoveChoices([]);
     setFreeUntil(null);
@@ -264,9 +286,11 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
       else if (!card) say(`No upcoming ${intent.examOnly ? 'exam' : 'deadline'} is saved in your cards on this device.`);
       else say(`“${card.title}” is on ${formatProjectDate(card.dueDate)}.${card.nextStep ? ' Next: ' + card.nextStep : ''}`);
     } else if (intent.kind === 'rest') {
-      say('Take a break. I’m not moving anything on your list.');
+      say(conversationalReply('tired',recentReplies)+' Your plan stays as it is.');
     } else {
-      say('I’m not sure what would help here. Want to make a plan, add something to your list, or leave it for now? I haven’t saved anything.');
+      const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
+      const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
+      say([...options].sort((a,b)=>replies.lastIndexOf(a)-replies.lastIndexOf(b))[0]);
       if(aiConfig && !draft && !workload && !catchUpOpen)setAIOffer(trimmed);
     }
   };
@@ -342,6 +366,9 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
           </Pressable>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
             <Text style={styles.linkText}>Draft a task</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('What’s left today?')}>
+            <Text style={styles.linkText}>What’s left today?</Text>
           </Pressable>
         </View>}
         {messages.map((message, index) => (

@@ -89,3 +89,7 @@ export * from './game/roomHideSeek';
 export * from './game/roomPhotos';
 
 export * from './planner/medication';
+
+export * from './planner/routineDays';
+
+export * from './planner/chatConversation';

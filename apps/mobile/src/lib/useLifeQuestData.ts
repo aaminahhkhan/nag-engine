@@ -10,6 +10,10 @@ import {
   formatDevClockBanner,
   PokeBurst,
   type HomeTaskItem,
+  type EditableTask,
+  ISO_WEEKDAYS,
+  normalizeRoutineDays,
+  readRoutineDays,
   type StudyBlock,
   type Nag,
   type PrayerOccurrenceItem,
@@ -74,6 +78,7 @@ export type CreateTaskInput = {
   important: boolean;
   scheduleTime: string;
   durationMinutes?: number | null;
+  routineDays?: number[];
 };
 
 type OccurrenceRow = {
@@ -94,6 +99,7 @@ type TaskRow = {
   important: boolean;
   schedule_time?: string | null;
   duration_min?: number | null;
+  recurrence?: unknown;
 };
 
 export function localDateForTimezone(timezone: string, now: Date = new Date()): string {
@@ -169,6 +175,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [userState, setUserState] = useState<UserStateData | null>(null);
   const [occurrences, setOccurrences] = useState<HomeTaskItem[]>([]);
+  const [routines,setRoutines] = useState<EditableTask[]>([]);
   const [upcomingOccurrences, setUpcomingOccurrences] = useState<HomeTaskItem[]>([]);
   const [prayerOccurrences, setPrayerOccurrences] = useState<PrayerOccurrenceItem[]>([]);
   const [prayerDayLocked, setPrayerDayLocked] = useState(false);
@@ -201,6 +208,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     return () => { refreshOwnerMounted.current = false; };
   }, []);
   const closedDaysCheckedDateRef = useRef<string | null>(null);
+  const loadedAgendaDateRef = useRef<string | null>(null);
   const latestRef = useRef({
     profile: null as ProfileData | null,
     userState: null as UserStateData | null,
@@ -402,25 +410,27 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at';
         const agendaDays = catchUpDays(occurrenceDate);
         const horizon = agendaDays.at(-1) ?? occurrenceDate;
-        // Prepare tomorrow's routines so they can alert even if the app stays closed overnight.
-        // If seeding fails, still load and reconcile the rows that are already saved.
-        const tomorrow = agendaDays[1];
-        const nextRoutineDay = Platform.OS !== 'web' && tomorrow
-          ? supabase.rpc('ensure_occurrences', {p_date: tomorrow}).then(
-              ({error}) => Boolean(error), () => true,
-            )
-          : Promise.resolve(false);
-        const [todayRows, futureRows, failedRoutinePrep] = await Promise.all([
+        // Seed the full bounded week with one call, including days the app is closed.
+        const routinePreparation = supabase.rpc('prepare_routine_week',{p_date:occurrenceDate})
+          .then(({error}) => Boolean(error), () => true);
+        const taskSelect = 'id, title, kind, effort, important, schedule_time, duration_min, recurrence';
+        const [todayRows, futureRows, failedRoutinePrep, routineRows] = await Promise.all([
           supabase.from('task_occurrences').select(occurrenceSelect)
             .eq('occurrence_date', occurrenceDate).order('scheduled_at',{ascending:true,nullsFirst:false}),
-          nextRoutineDay.then(() => supabase!.from('task_occurrences').select(occurrenceSelect)
+          routinePreparation.then(() => supabase!.from('task_occurrences').select(occurrenceSelect)
             .gt('occurrence_date', occurrenceDate).lte('occurrence_date',horizon).eq('status','pending')
             .order('occurrence_date',{ascending:true}).order('scheduled_at',{ascending:true,nullsFirst:false})),
-          nextRoutineDay,
+          routinePreparation,
+          supabase.from('tasks').select(taskSelect).eq('kind','routine').is('archived_at',null).order('title'),
         ]);
         if (!isCurrent()) return;
         if (todayRows.error) {setError(todayRows.error.message);return;}
-        if (futureRows.error) setError('Upcoming tasks couldn’t load. Refresh Agenda to try again.');
+        if (futureRows.error || failedRoutinePrep) setError('Upcoming tasks couldn’t be prepared. Refresh Agenda to try again.');
+        if (routineRows.error) setError('Routines couldn’t load. Refresh Agenda to try again.');
+        else setRoutines(((routineRows.data ?? []) as TaskRow[]).filter(t=>t.kind==='routine').map(t=>({
+          task_id:t.id,title:t.title,kind:t.kind,effort:t.effort,important:t.important,schedule_time:t.schedule_time,
+          duration_min:t.duration_min,routineDays:readRoutineDays(t.recurrence),
+        })));
         const occurrenceRows = [...(todayRows.data ?? []), ...(futureRows.data ?? [])] as OccurrenceRow[];
         const taskIds = [...new Set(occurrenceRows.map(row=>row.task_id))];
         let taskRows: TaskRow[] = [];
@@ -428,7 +438,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         if (taskIds.length > 0) {
           const { data: taskData, error: taskError } = await supabase
             .from('tasks')
-            .select('id, title, kind, effort, important, schedule_time, duration_min')
+            .select(taskSelect)
             .in('id', taskIds)
             .is('archived_at', null);
 
@@ -454,6 +464,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
                   important: task.important,
                   schedule_time: task.schedule_time,
                   duration_min: task.duration_min,
+                  routineDays: task.kind==='routine'?readRoutineDays(task.recurrence):undefined,
                   scheduled_at: occurrence.scheduled_at,
                   occurrence_date: occurrence.occurrence_date,
                   status: occurrence.status,
@@ -464,7 +475,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             : [];
         });
         const mergedOccurrences = mergedRows.filter(item=>item.occurrence_date===occurrenceDate);
-        const upcoming = mergedRows.filter(item=>item.occurrence_date>occurrenceDate&&item.kind==='one_off');
+        const upcoming = mergedRows.filter(item=>item.occurrence_date>occurrenceDate);
+        loadedAgendaDateRef.current = occurrenceDate;
         setOccurrences(mergedOccurrences);
         if (!futureRows.error) setUpcomingOccurrences(upcoming);
 
@@ -681,7 +693,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
         // Sync native reminders (no-op on web)
         try {
-          if (!futureRows.error) {
+          if (!futureRows.error && !failedRoutinePrep) {
             const reminderResult = await syncAllTaskReminders(
               toTaskContexts(mergedRows),
               toEngineState(nextProfile, nextState),
@@ -690,8 +702,6 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             );
             if (reminderResult === 'permission' && isCurrent()) {
               setError('Tasks are saved. To get phone reminders, allow LifeQuest notifications in your phone settings.');
-            } else if (failedRoutinePrep && isCurrent()) {
-              setError('Tomorrow’s routine reminders could not be prepared. Refresh Agenda to try again.');
             }
           }
         } catch (reminderError) {
@@ -720,12 +730,24 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
   // 30s tick + app/window focus check for task_due nags while app is open
   useEffect(() => {
+    const refreshOnDateChange=()=>{
+      const loadedDay=loadedAgendaDateRef.current;
+      const zone=latestRef.current.profile?.timezone;
+      if(loadedDay && zone && localDateForTimezone(zone,getNow())!==loadedDay){
+        // Never evaluate yesterday's occurrences as today's work. The regular
+        // refresh closes old days and prepares the new rolling week.
+        void refreshDataRef.current?.();
+        return true;
+      }
+      return false;
+    };
     const interval = setInterval(() => {
-      runDueTaskCheck();
+      if(!refreshOnDateChange())runDueTaskCheck();
     }, 30_000);
 
     const appSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
+        if(refreshOnDateChange())return;
         runDueTaskCheck();
         // Reconcile again after changes in OS Settings or work done on another device.
         if (Platform.OS !== 'web') void refreshDataRef.current?.({silent: true});
@@ -733,7 +755,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     });
 
     const handleWebFocus = () => {
-      runDueTaskCheck();
+      if(!refreshOnDateChange())runDueTaskCheck();
     };
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.addEventListener('focus', handleWebFocus);
@@ -746,7 +768,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         window.removeEventListener('focus', handleWebFocus);
       }
     };
-  }, [runDueTaskCheck]);
+  }, [runDueTaskCheck,getNow]);
 
   // 1-second ticker whenever any task lock or shutdown cooldown is active so
   // countdowns tick live and auto-unlock the instant the timer expires.
@@ -960,10 +982,12 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         return false;
       }
 
+      const days = input.kind==='routine' ? normalizeRoutineDays(input.routineDays ?? [...ISO_WEEKDAYS]) : null;
+      if (input.kind==='routine' && !days) {setError('Choose at least one valid repeat day.');return false;}
       setBusy(true);
       setError(null);
       try {
-        const today = localDateForTimezone(timezone);
+        const today = localDateForTimezone(timezone,getNow());
         const { error: rpcError } = await supabase.rpc('create_task', {
           p_title: trimmedTitle,
           p_kind: input.kind,
@@ -971,7 +995,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           p_important: input.important,
           p_schedule_time: input.scheduleTime.trim() || null,
           p_duration_min: input.durationMinutes ?? null,
-          p_recurrence: input.kind === 'routine' ? { days: [1, 2, 3, 4, 5, 6, 7] } : null,
+          p_recurrence: days ? { days } : null,
           p_occurrence_date: input.kind === 'one_off' ? today : null,
         });
 
@@ -994,7 +1018,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setBusy(false);
       }
     },
-    [refreshData, timezone]
+    [refreshData, timezone,getNow]
   );
 
   const moveTask = useCallback(async (task: HomeTaskItem, day: string, time: string, studyBlocks: StudyBlock[]) => {
@@ -1037,7 +1061,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   },[getNow,refreshData,timezone]);
 
   const editTask = useCallback(
-    async (taskId: string, input: CreateTaskInput): Promise<boolean> => {
+    async (task: EditableTask, input: CreateTaskInput): Promise<boolean> => {
+      const taskId=task.task_id;
       if (!supabase) return false;
       const title = input.title.trim();
       if (!title || !Number.isInteger(input.effort) || input.effort < 1 || input.effort > 5) {
@@ -1051,10 +1076,22 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           title, effort: input.effort, important: input.important,
           duration_min: input.durationMinutes ?? null,
         };
-        const { data, error: updateError } = await supabase.from('tasks')
-          .update(changes).eq('id', taskId).is('archived_at', null).select('id').maybeSingle();
-        if (updateError) throw updateError;
-        if (!data) throw new Error('This task is no longer available.');
+        if(task.kind==='routine'){
+          const days=normalizeRoutineDays(input.routineDays);
+          if(!days) throw new Error('Choose at least one valid repeat day.');
+          const {data,error:editError}=await supabase.rpc('edit_routine_task',{
+            p_task_id:taskId,p_expected:{title:task.title,effort:task.effort,important:task.important,
+              duration_min:task.duration_min??null,days:task.routineDays??null},
+            p_title:title,p_effort:input.effort,p_important:input.important,p_duration_min:input.durationMinutes??null,p_days:days,
+          });
+          if(editError) throw editError;
+          if(data!=='saved') throw new Error('This routine changed. Close the form, refresh Agenda, and try again.');
+        } else {
+          const { data, error: updateError } = await supabase.from('tasks')
+            .update(changes).eq('id', taskId).is('archived_at', null).select('id').maybeSingle();
+          if (updateError) throw updateError;
+          if (!data) throw new Error('This task is no longer available.');
+        }
         setOccurrences((existing) => existing.map((item) => item.task_id === taskId
           ? { ...item, ...changes } : item));
         void logEvent('task_edited', { task_id: taskId }, latestRef.current.screen).catch(() => {});
@@ -1738,6 +1775,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     editTask,
     moveTask,
     upcomingOccurrences,
+    routines,
     deleteTask,
     createPromise,
     recordPromiseResult,

@@ -9,13 +9,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { quickTaskTime, validReminderTime, type HomeTaskItem } from '@foundation/core';
+import { quickTaskTime, validReminderTime, ISO_WEEKDAYS, WEEKDAY_LABELS, normalizeRoutineDays, routineDaysLabel, type EditableTask } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
 type AddTaskModalProps = {
   visible: boolean;
-  task?: HomeTaskItem | null;
+  task?: EditableTask | null;
   timeZone: string;
   busy: boolean;
   error: string | null;
@@ -40,6 +40,7 @@ export default function AddTaskModal({
 }: AddTaskModalProps) {
   const [title, setTitle] = useState(task?.title ?? '');
   const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? 'one_off');
+  const [routineDays, setRoutineDays] = useState<number[]>(task?.routineDays ?? (task?.kind === 'routine' ? [] : [...ISO_WEEKDAYS]));
   const [effort, setEffort] = useState(String(task?.effort ?? 2));
   const [scheduleTime, setScheduleTime] = useState(task?.schedule_time?.slice(0, 5) ?? '');
   const [quickSelection, setQuickSelection] = useState<{ at: number; timeZone: string } | null>(null);
@@ -52,6 +53,7 @@ export default function AddTaskModal({
   function resetForm() {
     setTitle('');
     setKind('one_off');
+    setRoutineDays([...ISO_WEEKDAYS]);
     setEffort('2');
     setScheduleTime('');
     setQuickSelection(null);
@@ -109,6 +111,11 @@ export default function AddTaskModal({
       setLocalError('That quick reminder time has passed. Choose a fresh time.');
       return;
     }
+    const selectedDays = normalizeRoutineDays(routineDays);
+    if (kind === 'routine' && !selectedDays) {
+      setLocalError('Choose at least one day for this routine.');
+      return;
+    }
     const time = scheduleTime.trim();
     if ((template || time) && !validReminderTime(time)) {
       setLocalError('Enter a valid time in 24-hour format (e.g. 14:30).');
@@ -135,6 +142,7 @@ export default function AddTaskModal({
       important,
       scheduleTime: time,
       durationMinutes,
+      routineDays: kind === 'routine' ? selectedDays! : undefined,
     });
     if (ok) {
       resetForm();
@@ -176,8 +184,8 @@ export default function AddTaskModal({
             </View>}
             {template && <Text style={styles.hint}>
               {template.id === 'meal'
-                ? 'Choose a time and how long to keep free. Routine repeats daily, or choose One-off.'
-                : 'Choose a time for a short water break. Routine repeats daily, or choose One-off.'}
+                ? 'Choose a time and how long to keep free. Choose the days to repeat, or choose One-off.'
+                : 'Choose a time for a short water break. Choose the days to repeat, or choose One-off.'}
             </Text>}
           </View>}
 
@@ -232,6 +240,29 @@ export default function AddTaskModal({
               />
             </View>
           </View>
+
+          {kind === 'routine' && <View style={styles.repeatSection}>
+            <Text accessibilityRole="header" style={styles.label}>Repeat · {routineDaysLabel(routineDays)}</Text>
+            <View style={styles.presetRow}>
+              {([{name:'Every day',days:[...ISO_WEEKDAYS]}, {name:'Weekdays',days:[1,2,3,4,5]}, {name:'Weekends',days:[6,7]}]).map(preset=>
+                <Pressable key={preset.name} accessibilityRole="button" accessibilityState={{selected:routineDays.join(',')===preset.days.join(',')}} disabled={busy}
+                  onPress={()=>{setRoutineDays(preset.days);setLocalError(null);}}
+                  style={[styles.repeatPreset,routineDays.join(',')===preset.days.join(',')&&buttonArt.selected]}>
+                  <Text style={[buttonArt.label,routineDays.join(',')===preset.days.join(',')&&buttonArt.selectedLabel]}>{preset.name}</Text>
+                </Pressable>)}
+            </View>
+            <View style={styles.weekdays}>
+              {ISO_WEEKDAYS.map(day=>{
+                const checked=routineDays.includes(day);
+                return <Pressable key={day} accessibilityRole="checkbox" accessibilityLabel={WEEKDAY_LABELS[day-1]} accessibilityState={{checked}} aria-checked={checked} disabled={busy}
+                  onPress={()=>{setRoutineDays(before=>ISO_WEEKDAYS.filter(value=>value===day?!before.includes(day):before.includes(value)));setLocalError(null);}}
+                  style={[styles.weekday,checked&&buttonArt.selected]}>
+                  <Text style={[buttonArt.label,checked&&buttonArt.selectedLabel]}>{checked?"✓ ":""}{WEEKDAY_LABELS[day-1].slice(0,3)}</Text>
+                </Pressable>;
+              })}
+            </View>
+            <Text style={styles.hint}>{task?'Today’s existing entry stays. Future dates follow your chosen days.':'Each selected day gets its own task and reminder.'}</Text>
+          </View>}
 
           {!task && <>
           <View style={styles.scheduleHeader}>
@@ -391,6 +422,11 @@ const styles = StyleSheet.create({
   templateSection: { gap: theme.spacing.xxs },
   templateOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
   templateButton: { ...buttonArt.tile, minHeight: 44, justifyContent: 'center', paddingHorizontal: theme.spacing.sm },
+  repeatSection: {gap:theme.spacing.xs},
+  presetRow: {flexDirection:'row',flexWrap:'wrap',gap:theme.spacing.xs},
+  repeatPreset: {...buttonArt.tile,minHeight:44,paddingHorizontal:10,justifyContent:'center'},
+  weekdays: {flexDirection:'row',flexWrap:'wrap',gap:theme.spacing.xs},
+  weekday: {...buttonArt.tile,width:58, minHeight:44,paddingHorizontal:6,alignItems:'center',justifyContent:'center'},
   scheduleHeader: {
     flexDirection: 'row',
     alignItems: 'center',

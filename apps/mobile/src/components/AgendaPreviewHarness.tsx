@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import { listenForMedicationNotificationOpens, type MedicationNotificationTarget } from '../lib/notifications';
-import {activeStudyBlocks,checkAgendaSuggestion,updateStudySession,type AgendaSuggestion,type HomeTaskItem,type ProjectCard} from '@foundation/core';
+import {activeStudyBlocks,checkAgendaSuggestion,updateStudySession,type AgendaSuggestion,type HomeTaskItem,type EditableTask,type ProjectCard} from '@foundation/core';
 import AndroidReminderPreview from './AndroidReminderPreview';
 import RoomPreviewHarness from './RoomPreviewHarness';
 import AgendaScreen from './AgendaScreen';
@@ -50,7 +50,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
       setMedicationOpen(target);setView('reminders');
     },setResponseDebug);
   },[androidReminderQA]);
-  const [editor,setEditor]=useState<{task?: HomeTaskItem}|null>(null);
+  const [editor,setEditor]=useState<{task?: EditableTask}|null>(null);
   const [move,setMove]=useState<{task:HomeTaskItem;reply:(notice:string|null)=>void}|null>(null);
   const counter=useRef(0);
   const sampleProjects:typeof projects={...projects,ready:true,cards:fixtureCards,
@@ -59,10 +59,11 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   };
   const saveRow=(input:CreateTaskInput)=> {
     const selected=editor?.task;
-    const id=selected?.id ?? 'fixture-added-'+(++counter.current);
+    const old=rows.find(row=>row.task_id===selected?.task_id);
+    const id=old?.id ?? selected?.task_id ?? 'fixture-added-'+(++counter.current);
     const scheduled=input.scheduleTime || undefined;
     const edited={...task(id,input.title,input.durationMinutes??null,scheduled),
-      kind:input.kind,effort:input.effort,important:input.important,status:selected?.status??'pending' as const};
+      kind:input.kind,effort:input.effort,important:input.important,routineDays:input.routineDays,status:old?.status??'pending' as const};
     setRows(current=>selected?current.map(row=>row.id===id?edited:row):[...current,edited]);
     setEditor(null);
     return true;
@@ -86,7 +87,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     onDeleteTask={blueHourReview?id=>setRows(current=>current.filter(row=>row.task_id!==id)):noop}
     onEditTask={task=>setEditor({task})} onOpenAddTask={()=>setEditor({})}
     onPokeX={noop} onDismissBubbles={noop}/>}
-    {editor && <AddTaskModal key={editor.task?.id??'create'} visible task={editor.task} timeZone="Asia/Karachi" error={null} busy={false}
+    {editor && <AddTaskModal key={editor.task?.task_id??'create'} visible task={editor.task} timeZone="Asia/Karachi" error={null} busy={false}
       onClose={()=>setEditor(null)} onSubmit={async input=>saveRow(input)}/>}
     {move && <TaskMoveForm blueHourReview={blueHourReview} key={move.task.id} task={move.task} today={today} timezone="Asia/Karachi" busy={false}
       onClose={()=>setMove(null)}

@@ -1,5 +1,4 @@
-export interface HomeTaskItem {
-  id: string;
+export interface EditableTask {
   task_id: string;
   title: string;
   kind?: 'routine' | 'one_off';
@@ -7,6 +6,11 @@ export interface HomeTaskItem {
   important: boolean;
   schedule_time?: string | null;
   duration_min?: number | null;
+  routineDays?: number[] | null;
+}
+
+export interface HomeTaskItem extends EditableTask {
+  id: string;
   scheduled_at?: string | null;
   occurrence_date: string;
   status: 'pending' | 'done' | 'skipped';
