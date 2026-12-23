@@ -512,7 +512,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       initialGame={resumeActivity??undefined}
       onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={resume=>{setActivitiesOpen(false);setResumeActivity(resume??null);setReturnFromGame(true);}} />}
-    {playingHideSeek&&hideSeekOpen==='cupboard'&&<RoomHideAndSeek pose="cupboard" reduceMotion={reduceMotion}
+    {playingHideSeek&&hideSeekOpen==='cupboard'&&<RoomHideAndSeek pose="cupboard" reduceMotion={reduceMotion} outfit={outfit}
       onClose={()=>{setHideSeekOpen(null);noteRoomInteraction();}}/>}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready} wateredToday={roomLiving.wateredToday}
@@ -745,7 +745,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       initialGame={resumeActivity??undefined}
       onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
-    {playingHideSeek&&hideSeekOpen==='chair'&&<RoomHideAndSeek pose={spot} reduceMotion={reduceMotion}
+    {playingHideSeek&&hideSeekOpen==='chair'&&<RoomHideAndSeek pose={spot} reduceMotion={reduceMotion} outfit={outfit}
       onClose={()=>{setHideSeekOpen(null);setSpot('rug');noteRoomInteraction();}}/>}
     {open && !crossing && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       pose={spot} outfit={outfit} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}

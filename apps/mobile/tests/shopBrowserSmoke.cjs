@@ -127,6 +127,42 @@ async function test(browser,width,height){
    await tea.getByRole('button',{name:'Sit with X',exact:true}).waitFor();
    await tea.getByTestId('x-outfit-moonlit_vest').waitFor();
    await tea.getByRole('button',{name:'Back to room',exact:true}).tap();
+   const playHideAndSeek = async spots => {
+     const game = page.getByTestId('room-hide-seek');
+     const actor = game.getByTestId('hide-seek-actor');
+     const outfit = actor.getByTestId('x-outfit-moonlit_vest');
+     await btn('More room actions').tap();
+     await btn('Play with X').tap();
+     await btn('Hide and seek with X').tap();
+     await outfit.waitFor();
+     assert.equal(await page.getByTestId('x-outfit-moonlit_vest').count(), 1, 'Only the game actor wears the vest');
+     await btn('Hide, X').tap();
+     if (width !== 390) {
+       await game.getByText('No peeking…', {exact:true}).waitFor();
+       assert.equal(await outfit.count(), 1, 'X keeps the vest while walking to hide');
+     }
+     await game.getByTestId('hide-seek-search-'+spots[0]).waitFor();
+     assert.equal(await outfit.count(), 0, 'The vest does not expose X while he is hidden');
+     for (const spot of spots) {
+       const target = game.getByTestId('hide-seek-search-'+spot);
+       await target.tap();
+       if (await target.count() === 0) break;
+       assert.equal(await target.isDisabled(), true, 'A missed spot stays checked');
+     }
+     await btn('Play again').waitFor();
+     await outfit.waitFor();
+     assert.equal(await actor.count(), 1, 'The reveal keeps one outfitted actor');
+     if (shotRoot) await page.screenshot({path:shotRoot+'/wardrobe-hide-seek-'+spots[0]+'-'+width+'.png'});
+     await btn('End game').tap();
+     await game.waitFor({state:'hidden'});
+   };
+   await playHideAndSeek(['desk','chair','table-plant']);
+   await btn('Cupboard ›').tap();
+   const cupboardActor = page.getByRole('img',{name:'X is standing beside the cupboard.',exact:true});
+   await cupboardActor.waitFor();
+   await playHideAndSeek(['wardrobe','blanket-stool','book-stack']);
+   await cupboardActor.getByTestId('x-outfit-moonlit_vest').waitFor();
+   assert.equal(coins,30,'Playing hide-and-seek does not affect the wallet');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);
    console.log('Shop placement/consent browser PASS',width,height);

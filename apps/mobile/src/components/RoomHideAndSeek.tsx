@@ -1,9 +1,10 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Image,Pressable,StyleSheet,Text,View} from 'react-native';
-import {beginHideSeekRound,searchHideSeekSpot,hidingSpots,type HideSeekRound,type HideSeekSpot} from '@foundation/core';
+import {beginHideSeekRound,searchHideSeekSpot,hidingSpots,type HideSeekRound,type HideSeekSpot,type WardrobeItemId} from '@foundation/core';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {roomPoseLayout} from './roomPoseLayout';
 import WalkingRoomSprite from './WalkingRoomSprite';
+import OutfittedX from './XOutfitLayer';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 
 const standing=require('../../assets/room-props/x-attic-idle.png');
@@ -30,7 +31,9 @@ const places:Record<HideSeekSpot,Place>={
 /** This takes ownership of the room's single X sprite. No separate background
  * or guessing dialog: actual furniture is the search surface, and X returns
  * from his chosen world position before the everyday room resumes. */
-export default function RoomHideAndSeek({pose,reduceMotion,onClose}:{pose:'chair'|'rug'|'cupboard';reduceMotion:boolean;onClose:()=>void}){
+export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
+  pose:'chair'|'rug'|'cupboard';reduceMotion:boolean;outfit?:WardrobeItemId|null;onClose:()=>void;
+}){
   const [phase,setPhase]=useState<Phase>('ready');
   const [round,setRound]=useState<HideSeekRound|null>(null);
   const phaseRef=useRef<Phase>('ready');
@@ -99,7 +102,7 @@ export default function RoomHideAndSeek({pose,reduceMotion,onClose}:{pose:'chair
     setSize(old=>old.width===width&&old.height===height?old:{width,height});}}>
     <RoomInteractionBackdrop/>
     {w>0&&(phase==='ready'&&pose==='chair'?<View testID="hide-seek-actor" pointerEvents="none" style={[s.actor,roomPoseLayout.chair]}>
-      <Image accessible={false} source={seated} style={s.full} resizeMode="contain"/>
+      <OutfittedX source={seated} outfit={outfit} pose="seated" style={s.full}/>
     </View>:<Animated.View testID="hide-seek-actor" pointerEvents="none" style={[s.actor,{width:w,height:h,left:-w/2,top:-h,
       transform:[{translateX:x},{translateY:y}],opacity:phase==='hiding'?progress.interpolate({inputRange:[0,.65,1],outputRange:[1,1,0]}):1}]}>
       {phase==='searching'?
@@ -108,8 +111,8 @@ export default function RoomHideAndSeek({pose,reduceMotion,onClose}:{pose:'chair
         !!round?.checked.length&&<View testID="hide-seek-peek" style={{position:'absolute',top:h*.11,left:place?.peek==='left'?w*.22:w*.48,width:w*.18,height:h*.19,overflow:'hidden'}}>
           <Image accessible={false} source={standing} resizeMode="stretch" style={{position:'absolute',width:w,height:h,top:-h*.11,left:place?.peek==='left'?-w*.22:-w*.48}}/>
         </View>:
-        active&&!reduceMotion?<WalkingRoomSprite width={w} height={h} stride={stride} facing={facing}/>:
-        <Image accessible={false} source={standing} style={s.full} resizeMode="contain"/>}
+        active&&!reduceMotion?<WalkingRoomSprite width={w} height={h} stride={stride} facing={facing} outfit={outfit}/>:
+        <OutfittedX source={standing} outfit={outfit} style={s.full}/>}
     </Animated.View>)}
     {phase==='hiding'&&<View pointerEvents="none" style={s.eyes}><Text style={s.eyesText}>No peeking…</Text></View>}
     <View style={s.top}><Text accessibilityRole="header" style={s.title}>Hide and seek</Text>{button('End game',stop,active)}</View>
