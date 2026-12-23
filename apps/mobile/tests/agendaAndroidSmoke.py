@@ -75,6 +75,21 @@ def tap(label, *, exact=True, checkable=False):
     touch(find(label, exact=exact, checkable=checkable))
 
 
+def tap_clickable_ancestor(label):
+    tree = ui_tree()
+    node = matching_node(tree, label, exact=False, checkable=False)
+    if node is None:
+        raise AssertionError(f"Android notification shade did not show {label!r}")
+    parents = {child: parent for parent in tree.iter() for child in parent}
+    current = node
+    while current is not None:
+        if current.get("clickable") == "true" and visible_bounds(current):
+            touch(current)
+            return
+        current = parents.get(current)
+    raise AssertionError(f"Android notification {label!r} had no clickable row")
+
+
 def undo_completed_task(label):
     # Completing a task intentionally re-sorts it below pending work. On a
     # short screen its row is no longer in the accessibility tree until scrolled.
@@ -180,7 +195,7 @@ def reminder_smoke():
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
     adb("shell", "cmd", "statusbar", "expand-notifications")
-    tap("LifeQuest medication reminder", exact=False)
+    tap_clickable_ancestor("LifeQuest medication reminder")
     find("Opened medication reminder", exact=False)
     capture("medication-notification-opened")
     print("PASS: tapping the real medication tray notification opened its exact saved date/time target")
