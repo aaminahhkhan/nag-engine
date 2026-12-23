@@ -190,7 +190,7 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
                 <WardrobeTryOn outfit={item.id}/>
                 <Text accessibilityRole="header" style={styles.shopName}>{item.name}</Text>
                 <Text style={styles.shopLocation}>{item.detail}</Text>
-                <Text style={styles.price}>{owned?(equipped?'Equipped':'Owned'):earned?'Complete 3 tasks':item.cost+' Coins'}</Text>
+                <Text style={styles.price}>{owned?(equipped?'Wearing':'Owned'):earned?'Complete 3 tasks':item.cost+' Coins'}</Text>
                 <View style={styles.shopAction}><Pressable accessibilityRole="button" accessibilityLabel={'Try on '+item.name}
                   onPress={()=>setPendingOutfit(item)} style={styles.shopPreviewButton}><Text style={styles.buttonText}>Try on</Text></Pressable></View>
               </View>;
