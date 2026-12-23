@@ -6,24 +6,26 @@ import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import StudySessionForm, { StudyAction } from './StudySessionForm';
 
-export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards }: {
+export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, selectedStudy, onShowAll }: {
   blueHourReview?: boolean;
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onOpenCards: () => void;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onOpenCards: () => void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
 }) {
   const [editing, setEditing] = useState<StudySessionRef | null>(null);
   const {error, ready, saving, cards, changeStudy, retryLoad} = projects;
-  const rows = studyAgendaItems(cards, today);
+  const allRows = studyAgendaItems(cards, today);
+  const rows = selectedStudy ? allRows.filter(row=>row.cardId===selectedStudy.cardId&&row.sessionId===selectedStudy.sessionId) : allRows;
   return <View style={[styles.section, blueHourReview && review.panel]}>
     <View style={styles.header}>
       <Text accessibilityRole="header" style={[styles.title, blueHourReview && review.heading]}>Study sessions</Text>
       <StudyAction blueHourReview={blueHourReview} label="Open project cards" onPress={onOpenCards} disabled={saving} />
     </View>
+    {selectedStudy && <StudyAction blueHourReview={blueHourReview} label="All study sessions" disabled={saving} onPress={()=>{setEditing(null);onShowAll?.();}} />}
     {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     {!ready && (error
       ? <StudyAction blueHourReview={blueHourReview} label="Retry study plans" onPress={retryLoad} />
       : <Text style={[styles.muted, blueHourReview && review.body]}>Opening study plans…</Text>)}
-    {ready && rows.length === 0 && <Text style={[styles.muted, blueHourReview && review.body]}>No linked study sessions. You can add one from an exam card.</Text>}
+    {ready && rows.length === 0 && <Text style={[styles.muted, blueHourReview && review.body]}>{selectedStudy?'This study session is no longer linked to Agenda.':'No linked study sessions. You can add one from an exam card.'}</Text>}
     {ready && rows.map(row => {
       const { session, title, deadline, group } = row;
       const label = session.topic || title;

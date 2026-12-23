@@ -53,11 +53,73 @@ async function checkPlaneResize(browser, from, to) {
   }
 }
 
+// A real mouse drag immediately after the zoom switch must use the pane's
+// painted bounds even if the browser has not delivered the next onLayout.
+async function checkRainZoomLayout(browser,width,height) {
+  const page=await browser.newPage({viewport:{width,height}});
+  page.setDefaultTimeout(8000);
+  try{
+    await page.addInitScript(()=>{
+      let pending=[];
+      const Original=window.ResizeObserver;
+      window.holdGlassLayout=false;
+      window.releaseGlassLayout=()=>{
+        window.holdGlassLayout=false;
+        const callbacks=pending;pending=[];callbacks.forEach(callback=>callback());
+      };
+      window.ResizeObserver=class extends Original{
+        constructor(callback){
+          super((entries,observer)=>{
+            if(window.holdGlassLayout)pending.push(()=>callback(entries,observer));
+            else callback(entries,observer);
+          });
+        }
+      };
+    });
+    const button=name=>page.getByRole('button',{name,exact:true});
+    const empty=page.getByText('Trace the mist on the glass.',{exact:true});
+    const kept=page.getByText('1 stroke kept',{exact:true});
+    await page.goto(url);
+    await button('More room actions').click();
+    await button('Play with X').click();
+    await button('Draw on the rainy window').click();
+    const glass=page.getByTestId('room-rain-window-glass');
+    await empty.waitFor();
+    for(let i=0;i<3;i++){
+      await glass.focus();
+      await page.getByTestId('rain-keyboard-cursor').waitFor();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await kept.waitFor();
+      await button('Undo').click();
+      await empty.waitFor();
+      await page.evaluate(()=>window.holdGlassLayout=true);
+      await button('Zoom window').click();
+      await page.getByTestId('rain-illustrated-frame').waitFor();
+      const bounds=await glass.boundingBox();
+      await page.mouse.move(bounds.x+bounds.width*.22,bounds.y+bounds.height*.18);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x+bounds.width*.37,bounds.y+bounds.height*.30,{steps:8});
+      await page.mouse.up();
+      await page.evaluate(()=>window.releaseGlassLayout());
+      await kept.waitFor();
+      assert.ok(await page.getByTestId('rain-saved-marks').locator('div').count()>0);
+      await button('Return to window').click();
+      await button('Undo').click();
+      await empty.waitFor();
+    }
+    console.log(width+' px: repeated immediate zoom drags keep one real trace even during a delayed layout');
+  }finally{await page.close();}
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     await checkPlaneResize(browser, [360, 780], [430, 900]);
     await checkPlaneResize(browser, [430, 900], [360, 780]);
+    for(const [width,height] of [[320,640],[390,844],[430,900]])await checkRainZoomLayout(browser,width,height);
     for (const [width, height] of [[320, 640], [390, 844], [430, 900]]) {
       const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true });
       page.setDefaultTimeout(8000);

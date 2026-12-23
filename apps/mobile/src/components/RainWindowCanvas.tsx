@@ -1,6 +1,6 @@
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -58,6 +58,8 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
   const keyboardStroke = useRef<readonly RainPoint[]>([]);
   const [size, setSize] = useState<Size>({ width: 1, height: 1 });
   const sizeRef = useRef(size);
+  const glassRef = useRef<ComponentRef<typeof View>>(null);
+  const strokeSize = useRef(size);
   const pointsRef = useRef<RainPoint[]>([]);
   const startRef = useRef<RainPoint>({x:0,y:0});
   const readyRef = useRef(false);
@@ -155,8 +157,23 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     onStartShouldSetPanResponder: () => readyRef.current && !lockedRef.current,
     onMoveShouldSetPanResponder: () => readyRef.current && !lockedRef.current,
     onPanResponderGrant: event => {
-      const { width, height } = sizeRef.current;
-      const { locationX, locationY } = event.nativeEvent;
+      let { width, height } = sizeRef.current;
+      let { locationX, locationY } = event.nativeEvent;
+      // The web layout callback can arrive a frame after the zoomed element
+      // is painted. Read the actual glass bounds at the first pointer event
+      // so a fast mouse press doesn't use the pre-zoom pane dimensions.
+      if(Platform.OS==='web'&&typeof HTMLElement!=='undefined'&&glassRef.current instanceof HTMLElement){
+        const glass=glassRef.current as HTMLElement;
+        const bounds=glass.getBoundingClientRect();
+        const win=glass.ownerDocument.defaultView;
+        const {pageX,pageY}=event.nativeEvent;
+        if(bounds.width>0&&bounds.height>0&&Number.isFinite(pageX)&&Number.isFinite(pageY)){
+          width=bounds.width;height=bounds.height;
+          locationX=pageX-bounds.left-(win?.scrollX??0);
+          locationY=pageY-bounds.top-(win?.scrollY??0);
+        }
+      }
+      strokeSize.current={width,height};
       const point=tracePoint({x:0,y:0},locationX,locationY,width,height);
       startRef.current=point;
       pointsRef.current = [point];
@@ -164,7 +181,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     },
     onPanResponderMove: (_event,gesture) => {
       if (!pointsRef.current.length || pointsRef.current.length >= 180) return;
-      const { width, height } = sizeRef.current;
+      const { width, height } = strokeSize.current;
       const point=tracePoint(startRef.current,gesture.dx,gesture.dy,width,height);
       const last = pointsRef.current[pointsRef.current.length - 1];
       if (Math.hypot(point.x - last.x, point.y - last.y) < 0.009) return;
@@ -207,7 +224,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     <View testID={zoomed?"rain-illustrated-frame":undefined} style={[styles.windowFrame,zoomed?styles.windowZoomed:styles.windowNatural]}>
       {zoomed && <Image source={roomArt} resizeMode="stretch" pointerEvents="none"
         accessible={false} style={styles.zoomRoomArt}/>}
-      <View style={[styles.glass,zoomed&&{position:'absolute',...glassInsideZoom}]} testID="room-rain-window-glass"
+      <View ref={glassRef} style={[styles.glass,zoomed&&{position:'absolute',...glassInsideZoom}]} testID="room-rain-window-glass"
         accessibilityLabel={Platform.OS==='web'
           ? 'Rain on X’s window. Arrows move. Enter starts or keeps a trace. Escape cancels.'
           : 'Rain on X’s window. Draw with a finger.'} onLayout={event => {

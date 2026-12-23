@@ -235,7 +235,7 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Challenge X on the rug'}).click();
     // The last completed round should survive closing and reopening the game.
     await page.getByText(/You \d+ · X \d+ · Draws \d+/).waitFor({state:'visible'});
-    await page.getByRole('button',{name:'✕',exact:true}).click();
+    await page.getByRole('button',{name:'Close hand duel',exact:true}).click();
 
 
     // The airplane must visibly travel in the original room.
@@ -442,6 +442,20 @@ async function checkRoom(browser,width,height){
 
     await page.reload({waitUntil:'domcontentloaded'});
     await page.getByTestId('lifequest-room-offline-preview').waitFor({timeout:12000});
+    // These props must result from the real games played above, not a seeded
+    // inventory fixture. Confirm physical room placement and inspection after reload.
+    for(const id of ['brass-star','room-explorer','paper-plane'])
+      await page.getByTestId('room-shelf-item-'+id).waitFor({state:'visible'});
+    await page.getByRole('button',{name:'Keepsakes',exact:true}).click();
+    await page.getByRole('heading',{name:'Keepsake shelf',exact:true}).waitFor();
+    for(const [id,title] of [['brass-star','The brass star'],['room-explorer','Room explorer'],['paper-plane','Paper pilot']]){
+      assert.equal(await page.getByTestId('room-shelf-item-'+id).count(),1);
+      await page.getByRole('button',{name:'Inspect '+title,exact:true}).click();
+      await page.getByText(title,{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Back to shelf',exact:true}).click();
+    }
+    await page.screenshot({path:path.join(output,prefix+'-earned-physical-collection.png')});
+    await page.getByRole('button',{name:'Back to room',exact:true}).click();
     await page.getByRole('button',{name:'More room actions'}).click();
     await page.getByRole('button',{name:'Play with X',exact:true}).click();
     await page.getByRole('button',{name:'Open the keepsake collection on the shelf'}).click();

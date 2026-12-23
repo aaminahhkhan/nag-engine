@@ -14,8 +14,8 @@ const initialRoom: RewardsState = {
   room_open:true,owned:['star_jar'],claimed:[],equipped:null,outcome:'',
   star_jar_available:true,
 };
-export default function RoomPreviewHarness(){
-  const [state,setState]=useState<RewardsState>(initialRoom);
+export default function RoomPreviewHarness({photoReview,onQAHome}:{photoReview?:'earned'|'locked'|'other';onQAHome?:()=>void}={}){
+  const [state,setState]=useState<RewardsState>(()=>photoReview==='earned'?{...initialRoom,level:20}:initialRoom);
   const [message,setMessage]=useState('');
   const [inRoom,setInRoom]=useState(true);
   const [sulkEndsAt,setSulkEndsAt]=useState(0);
@@ -30,14 +30,14 @@ export default function RoomPreviewHarness(){
   return <PhoneFrame>
     <View style={styles.root} testID="lifequest-room-offline-preview">
       {inRoom ? <XRoomScene state={state} busy={false} error=""
-        onHome={()=>setMessage('Offline QA: Home navigation is disabled.')}
+        onHome={onQAHome??(()=>setMessage('Offline QA: Home navigation is disabled.'))}
         onShop={()=>setMessage('Offline QA: Shop does not use the backend.')}
         onChat={()=>setMessage('Offline QA: Chat is disabled without a test account.')}
         onPoke={()=>{}} onDismiss={()=>{}} onRefresh={()=>{}}
         onEquip={id=>setState(current=>({...current,equipped:id??null}))}
         sulkEndsAt={sulkEndsAt} onExit={exitRoom} onQuiet={()=>setSulkEndsAt(Date.now()+ROOM_SULK_MS)}
-        noteKey="offline-room-preview/2026-12-09"
-        noteRecipient="Visitor" exitMemory={exitMemory} trust={null}/>
+        noteKey={photoReview==='other'?'offline-room-photo-other/2026-12-09':photoReview?'offline-room-photo-review/2026-12-09':'offline-room-preview/2026-12-09'}
+        noteRecipient="Visitor" exitMemory={exitMemory} trust={photoReview==='earned'?75:photoReview?0:null}/>
         : <View style={styles.fixtureHome}>
           <Text style={styles.noticeText}>Back outside X’s room.</Text>
           <Pressable accessibilityRole="button" onPress={()=>setInRoom(true)} style={styles.noticeButton}>

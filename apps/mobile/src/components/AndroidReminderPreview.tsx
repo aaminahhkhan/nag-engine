@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncStudyReminders } from '../lib/notifications';
+import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, type MedicationNotificationTarget } from '../lib/notifications';
+import { notificationBackgroundTaskReady, readNotificationBackgroundTaskDebug } from '../lib/notificationBackgroundTask';
 import { blueHourButtons as button } from '../theme/blueHourButtons';
 import { theme } from '../theme/theme';
 
@@ -10,9 +11,10 @@ const studyPrefix = 'lq-study:android-qa:';
 const fixtureState = { trust: 20, level: 1, nags_enabled: true };
 
 /** Mounted only by the isolated Android QA build. All reminders use fictional data. */
-export default function AndroidReminderPreview({ onBack }: { onBack: () => void }) {
+export default function AndroidReminderPreview({ onBack,onOpenRoom,openedMedication,responseDebug }: { onBack: () => void;onOpenRoom?:()=>void;openedMedication:MedicationNotificationTarget|null;responseDebug:string }) {
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
+  const [taskDebug,setTaskDebug]=useState('checking');
   const lock = useRef(false);
 
   useEffect(() => {
@@ -22,6 +24,16 @@ export default function AndroidReminderPreview({ onBack }: { onBack: () => void 
     });
     return () => subscription.remove();
   }, []);
+
+  useEffect(()=>{
+    let active=true;
+    const poll=()=>{void readNotificationBackgroundTaskDebug().then(value=>{
+      if(active&&value)setTaskDebug(value);
+    });};
+    void notificationBackgroundTaskReady.then(poll);
+    const timer=setInterval(poll,500);
+    return()=>{active=false;clearInterval(timer);};
+  },[]);
 
   async function run(moved: boolean) {
     if (lock.current) return;
@@ -40,9 +52,19 @@ export default function AndroidReminderPreview({ onBack }: { onBack: () => void 
         const time = new Date(now.getTime() + 40_000);
         const study = await syncStudyReminders([{ id: studyPrefix + time.getTime(), at: time }]);
         if (study !== 'ok') throw new Error('Could not schedule the study control');
+        const medicationAt=new Date(now.getTime()+70_000);
+        medicationAt.setUTCSeconds(0,0);
+        if(medicationAt.getTime()-now.getTime()<35_000)medicationAt.setUTCMinutes(medicationAt.getUTCMinutes()+1);
+        const date=medicationAt.toISOString().slice(0,10),clock=medicationAt.toISOString().slice(11,16);
+        const medication=await syncMedicationReminders({version:1,records:[],reminders:[{
+          id:'android-qa-medication',name:'Fictional QA item',dose:'test',unit:'unit',instructions:'Fictional QA only.',
+          times:[clock],startDate:date,endDate:date,source:'Isolated Android QA fixture',active:true,createdAt:now.toISOString(),
+        }]},'UTC',now);
+        if(medication!=='ok')throw new Error('Could not schedule the medication control');
       }
       const queued = (await Notifications.getAllScheduledNotificationsAsync()).filter(request =>
-        request.content.data?.taskId === task.id || request.identifier.startsWith(studyPrefix));
+        request.content.data?.taskId === task.id || request.identifier.startsWith(studyPrefix) ||
+        request.content.data?.kind === 'medication-reminder');
       setResult(result === 'permission'
         ? `Notifications blocked · ${queued.length} queued`
         : `${moved ? 'Replacement' : 'Original'} scheduled · ${queued.length} queued`);
@@ -64,6 +86,12 @@ export default function AndroidReminderPreview({ onBack }: { onBack: () => void 
       <Text style={button.label}>Move reminder and add study control</Text>
     </Pressable>
     <Text accessibilityLiveRegion="polite" style={styles.body}>{result}</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.body}>Background task: {taskDebug}</Text>
+    <Text accessibilityLiveRegion="polite" style={styles.body}>Response: {responseDebug}</Text>
+    {!!openedMedication&&<Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{`Opened medication reminder · ${openedMedication.scheduledTime} · ${openedMedication.scheduledDate}`}</Text>}
+    {!!onOpenRoom&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenRoom} style={styles.action}>
+      <Text style={button.label}>Open X Room QA</Text>
+    </Pressable>}
     <Pressable accessibilityRole="button" disabled={busy} onPress={onBack} style={styles.action}>
       <Text style={button.label}>Back to Agenda QA</Text>
     </Pressable>

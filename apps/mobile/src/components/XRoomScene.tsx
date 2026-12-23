@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -10,7 +10,9 @@ import ConnectedRoomPreview from './ConnectedRoomPreview';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import { observeRoomForeground, readRoomForeground } from './roomForeground';
 import {RoomTea,TeaTableProp} from './RoomTea';
-import RoomActivities, { recordRoomAirplaneLanding } from './RoomActivities';
+import RoomActivities, { recordRoomAirplaneLanding, readRoomActivityKeepsakes } from './RoomActivities';
+import RoomHideAndSeek from './RoomHideAndSeek';
+import RoomShelfKeepsakes, {RoomKeepsakeArt} from './RoomShelfKeepsakes';
 import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
@@ -28,6 +30,8 @@ import { useRoomSpeech } from '../lib/useRoomSpeech';
 import ChairSideEye from './ChairSideEye';
 import FoldedRoomNote from './FoldedRoomNote';
 import RoomDrawerScene from './RoomDrawerScene';
+import RoomPhotoAlbum from './RoomPhotoAlbum';
+import {useRoomPhotos} from '../lib/useRoomPhotos';
 import { worldPalette } from '../theme/worldPalette';
 
 type Detail = 'desk' | 'shelf' | 'decor' | 'drawer' | null;
@@ -118,10 +122,32 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
   const [returnFromGame,setReturnFromGame]=useState(false);
   const [activitiesOpen,setActivitiesOpen] = useState(false);
+  const [hideSeekOpen,setHideSeekOpen]=useState<'chair'|'cupboard'|null>(null);
   const [resumeActivity,setResumeActivity]=useState<'hunt'|null>(null);
   const [lettersOpen,setLettersOpen] = useState(false);
   const [livingOpen,setLivingOpen] = useState(false);
   const [planeActive,setPlaneActive] = useState(false);
+  const activityOwner=noteKey.split('/')[0];
+  const photos=useRoomPhotos(activityOwner,state?.level??null,trust);
+  const [photoAlbumOpen,setPhotoAlbumOpen]=useState(false);
+  const [activityShelf,setActivityShelf]=useState<{owner:string;items:readonly Keepsake[];error:boolean}|null>(null);
+  const [activityShelfRetry,setActivityShelfRetry]=useState(0);
+  const activityKeepsakes=activityShelf?.owner===activityOwner?activityShelf.items:[];
+  const shelfReady=activityShelf?.owner===activityOwner;
+  const shelfError=shelfReady&&activityShelf?.error;
+  // Refresh after room activities or a plane landing, and on close-up open.
+  // The shared storage reader waits for queued game writes; no new inventory.
+  useEffect(()=>{
+    let live=true;
+    if(!activityOwner || activitiesOpen || planeActive)return;
+    void readRoomActivityKeepsakes(activityOwner).then(album=>{
+      if(live)setActivityShelf({owner:activityOwner,items:album.items,error:false});
+    }).catch(()=>{
+      if(live)setActivityShelf(before=>({owner:activityOwner,
+        items:before?.owner===activityOwner?before.items:[],error:true}));
+    });
+    return()=>{live=false;};
+  },[activityOwner,activitiesOpen,planeActive,detail,activityShelfRetry]);
   // Keep the scene free of permanent labels. Existing actions remain available
   // in a compact, accessible menu; labels can be revealed on demand.
   const [duel,setDuel]=useState<DuelPresentation>(null);
@@ -264,7 +290,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const jarSupported=state?.star_jar_available===true;
   const ownsJar=jarSupported && state?.owned.includes(paperStarJarItem.id)===true;
   const jar=usePaperStarJar(noteKey.split('/')[0]);
-  const surprise = useRoomSurprise(foreground && open && !crossFrom && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
+  const surprise = useRoomSurprise(foreground && open && !crossFrom && !hideSeekOpen && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
     noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust:trust ?? undefined});
   function noteRoomInteraction() {
     surprise.yieldToInteraction();
@@ -283,13 +309,21 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
   // An active scene owns X's only sprite. A cooldown takes precedence.
   const cornerOwnsX = sulking || leaving || !!exitLine;
+  const canHideSeek=open&&!cornerOwnsX&&!focusPresent&&!hasNote&&!detail&&!teaOpen&&!duel&&!livingOpen&&!lettersOpen&&!planeActive&&(!crossFrom||cupboardXPresent);
+  const playingHideSeek=!!hideSeekOpen&&canHideSeek&&((hideSeekOpen==='cupboard')===!!crossFrom);
+  useEffect(()=>{if(hideSeekOpen&&!playingHideSeek)setHideSeekOpen(null);},[hideSeekOpen,playingHideSeek]);
+  useEffect(()=>{setHideSeekOpen(null);},[activityOwner]);
+  function startHideSeek(side:'chair'|'cupboard'){
+    if(!canHideSeek||closing.current||((side==='cupboard')!==!!crossFrom))return;
+    noteRoomInteraction();surprise.stop();clear();setAside('');setSideEye(false);setActivitiesOpen(false);setResumeActivity(null);setHideSeekOpen(side);
+  }
   const canFoldPlane = open && !cornerOwnsX && !focusPresent && !hasNote && !detail &&
-    !teaOpen && !duel && !activitiesOpen && !livingOpen && !lettersOpen;
+    !teaOpen && !duel && !activitiesOpen && !hideSeekOpen && !livingOpen && !lettersOpen;
   const showPlane = planeActive && canFoldPlane;
   useEffect(()=>{
     if(planeActive&&!canFoldPlane)setPlaneActive(false);
   },[planeActive,canFoldPlane]);
-  const momentPlaying = activeMoment && !showPlane && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
+  const momentPlaying = activeMoment && !showPlane && !hideSeekOpen && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
@@ -321,7 +355,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }, [open, rain, reduceMotion]);
   const canIdle = foreground && open && !cornerOwnsX && !crossFrom && !detail &&
     !shown && !hasNote && !aside && !activeMoment && !focusPresent && !planeActive &&
-    !teaOpen && !duel && !activitiesOpen && !livingOpen && !lettersOpen && !roomToolsOpen;
+    !teaOpen && !duel && !activitiesOpen && !hideSeekOpen && !livingOpen && !lettersOpen && !roomToolsOpen;
   useEffect(() => {
     if (!canIdle) return;
     // Start a fresh quiet interval after every interaction, overlay or return
@@ -389,6 +423,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     noteRoomInteraction();
     setDetail(item);
     setDrawerPage(null);
+    setPhotoAlbumOpen(false);
     setKeepsakeId(null);
     clear();
     setAside('');
@@ -402,6 +437,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const shelfColors = ['#dca964','#a7beac','#d59d8d'];
   const keepsakes = achievementDefs.filter(item => state?.claimed.includes(item.id));
   const keepsake = keepsakes.find(item => item.id === keepsakeId);
+  const activityKeepsake=activityKeepsakes.find(item=>item.id===keepsakeId);
   const keepsakeLine: Record<string,string> = {
     first_steps: 'The first three count. That’s when it stopped being just a list.',
     showed_up: 'Five days. I’m keeping this even if you take tomorrow off.',
@@ -439,9 +475,10 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={styles.trophyStand} />
         </View> : null)}
       {ownsJar && shelfJar({position:'absolute',left:'75%',top:'28.6%',width:'6%',height:'5%'})}
+      <RoomShelfKeepsakes items={activityKeepsakes}/>
   </>;
 
-  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !lettersOpen && !livingOpen && !planeActive && !teaOpen;
+  const canCross = connectedRoom && open && !hasNote && !detail && !sulking && !focusPresent && !leaving && !momentPlaying && !activitiesOpen && !hideSeekOpen && !lettersOpen && !livingOpen && !planeActive && !teaOpen;
   function goAcross() {
     if(!canCross)return;
     surprise.stop();clear();setSideEye(false);setRoomToolsOpen(false);setCrossFrom(spot);
@@ -464,6 +501,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const crossingScene= crossing && crossFrom ? <View style={styles.crossingScene}>
 
     <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} reduceMotion={reduceMotion}
+      hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('rug');setCrossFrom(null);}}
       onArrive={()=>{touchFurniture('arrive-cupboard');if(resumeActivity==='hunt')setActivitiesOpen(true);}}
       requestReturn={returnFromGame} duel={duel} onPresence={setCupboardXPresent}
@@ -477,16 +515,19 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       living={roomLiving.state} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
+      onStartHideSeek={()=>startHideSeek('cupboard')}
       initialGame={resumeActivity??undefined}
       onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={resume=>{setActivitiesOpen(false);setResumeActivity(resume??null);setReturnFromGame(true);}} />}
+    {playingHideSeek&&hideSeekOpen==='cupboard'&&<RoomHideAndSeek pose="cupboard" reduceMotion={reduceMotion}
+      onClose={()=>{setHideSeekOpen(null);noteRoomInteraction();}}/>}
     {lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]} onClose={()=>setLettersOpen(false)}/>}
     {livingOpen && <RoomLivingPanel side="cupboard" state={roomLiving.state} ready={roomLiving.ready} wateredToday={roomLiving.wateredToday}
       error={roomLiving.error} line={roomLiving.line} onAction={touchFurniture}
       onClose={()=>setLivingOpen(false)}/>}
   </View> : null;
 
-  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || showPlane;
+  const hideWorldControls = !!panelKind || teaOpen || !!duel || livingOpen || showPlane || playingHideSeek;
   const chairSceneRef = useRef<ComponentRef<typeof View>>(null);
   const chairPropsRef = useRef<ComponentRef<typeof View>>(null);
   const previousSurface = useRef({crossing, closeUp});
@@ -526,7 +567,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!teaOpen && !duel && !activitiesOpen && !showPlane && <View style={styles.top}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
@@ -586,7 +627,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View> : focusPresent ? <View accessible accessibilityRole="image"
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
         <Image source={xChair} resizeMode="contain" style={styles.xSprite} accessible={false}/>
-      </View> : planeActive || teaOpen ? null : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
+      </View> : planeActive || teaOpen || playingHideSeek ? null : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
@@ -607,7 +648,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         onPress={()=>openDetail('desk')} style={styles.timerBadge}>
         <Text style={styles.timerText}>{focus.seconds===0?'Time’s up':(focus.state.kind==='paused'?'Paused · ':'')+deskClockText(focus.seconds)}</Text>
       </Pressable>}
-      {!detail && !momentPlaying && !deskReading && !activitiesOpen && !planeActive && !teaOpen && roomLine && <View pointerEvents="none" style={[styles.speechAnchor,
+      {!detail && !momentPlaying && !deskReading && !activitiesOpen && !playingHideSeek && !planeActive && !teaOpen && roomLine && <View pointerEvents="none" style={[styles.speechAnchor,
         speechSpot === 'chair' ? styles.chairSpeech : speechSpot === 'corner' ? styles.cornerSpeech : styles.rugSpeech]}>
         <View style={[styles.speech, leaving && styles.speechBoundary]}>
           <Text accessibilityLiveRegion="polite" style={styles.speechText}>{roomLine}</Text>
@@ -635,7 +676,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         pose={spot} onLanded={onFlightLanding}
         onClose={()=>setPlaneActive(false)}/>}
 
-    {!teaOpen && !duel && !activitiesOpen && !showPlane && <View style={styles.bottom}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && <View style={styles.bottom}>
       {!!error && <View style={styles.dialog}>
         <Text style={styles.subtitle}>Couldn’t load the room.</Text>{control('Try again',onRefresh,busy)}
       </View>}
@@ -705,10 +746,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </View>}</>}
     {open && !crossing && activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="chair"
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={!sulking&&!leaving&&!focusPresent&&!hasNote} xPose={spot}
+      onStartHideSeek={()=>startHideSeek('chair')}
       onOpenTea={()=>{noteRoomInteraction();clear();setActivitiesOpen(false);setTeaOpen(true);}}
       initialGame={resumeActivity??undefined}
       onClose={()=>{setDuel(null);setActivitiesOpen(false);setResumeActivity(null);}}
       onChangeSide={crossFromGame} />}
+    {playingHideSeek&&hideSeekOpen==='chair'&&<RoomHideAndSeek pose={spot} reduceMotion={reduceMotion}
+      onClose={()=>{setHideSeekOpen(null);setSpot('rug');noteRoomInteraction();}}/>}
     {open && !crossing && teaOpen && <RoomTea ownerKey={noteKey.split('/')[0]} reduceMotion={reduceMotion}
       pose={spot} onSeated={()=>setSpot('chair')} onClose={()=>setTeaOpen(false)}/>}
     {open && !crossing && lettersOpen && <FutureLettersPanel ownerKey={noteKey.split('/')[0]}
@@ -728,24 +772,30 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           <View style={[styles.trophyFace,{backgroundColor:shelfColors[index]}]}/><View style={styles.trophyStand}/>
         </View> : null)}
       {closeUp==='shelf' && ownsJar && shelfJar({position:'absolute',left:'42%',top:'39%',width:'15.6%',height:'13%'})}
+      {closeUp==='shelf' && <RoomShelfKeepsakes items={activityKeepsakes} zoom={zoom} onInspect={setKeepsakeId}/>}
       {closeUp==='drawer' && <RoomDrawerScene note={topDrawerTitle}
-        onOpen={()=>{if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}/>}
+        onOpen={()=>{setPhotoAlbumOpen(false);if(topDrawerNote)setDrawerPage(topDrawerNote.id);}}
+        hasPhotos={photos.album.earned.length>0} onPhotos={()=>{setDrawerPage(null);setPhotoAlbumOpen(true);}}/>}
       <View style={styles.zoomHeader}>
-        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);},false,undefined,'room-closeup-back')}
+        {control('Back to room',()=>{setDetail(null); setDrawerPage(null);setPhotoAlbumOpen(false);},false,undefined,'room-closeup-back')}
         <View style={styles.roomName}><Text style={styles.kicker}>X’S ROOM</Text>
           <Text accessibilityRole="header" style={styles.name}>{closeUp==='drawer' ? 'The drawer' : 'Keepsake shelf'}</Text>
         </View>
       </View>
-      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry) &&
+      {(closeUp==='shelf' || !notebook.pages.length || !!drawerEntry || photoAlbumOpen || !photos.album.earned.length) &&
       <ScrollView style={styles.zoomDetails} contentContainerStyle={styles.zoomContent}>
         {closeUp==='shelf' ? (
           keepsake ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{keepsake.name}</Text>
             <Text style={styles.objectPaperText}>“{keepsakeLine[keepsake.id]}” — X</Text>
             {control('Back to shelf',()=>setKeepsakeId(null))}
+          </View> : activityKeepsake ? <View style={styles.objectCard}>
+            <View style={styles.keepsakeArt}><RoomKeepsakeArt id={activityKeepsake.id}/></View>
+            <Text style={styles.objectTitle}>{activityKeepsake.title}</Text>
+            <Text style={styles.objectPaperText}>{activityKeepsake.note}</Text>
+            {control('Back to shelf',()=>setKeepsakeId(null))}
           </View> : <>
             {ownsJar && <View style={styles.objectCard}>
-              {shelfJar()}
               <Text style={styles.objectTitle}>Paper star jar</Text>
               <Text style={styles.objectPaperText}>{!jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
                 ? 'Empty for now. Fold one with X and keep it here.'
@@ -758,9 +808,19 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
               <Text style={styles.objectTitle}>{item.name}</Text>
               <Text style={styles.objectPaperText}>Look closer</Text>
             </Pressable>)}
-            {!ownsJar && !keepsakes.length && <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
+            {activityKeepsakes.map(item=><Pressable key={item.id} accessibilityRole="button"
+              accessibilityLabel={'View '+item.title} onPress={()=>setKeepsakeId(item.id)} style={[styles.objectCard,styles.keepsakeRow]}>
+              <View style={styles.keepsakeArt}><RoomKeepsakeArt id={item.id}/></View>
+              <View style={{flex:1}}><Text style={styles.objectTitle}>{item.title}</Text>
+                <Text style={styles.objectPaperText}>Look closer</Text></View>
+            </Pressable>)}
+            {!shelfReady && <Text style={styles.objectText}>Opening your collection…</Text>}
+            {shelfError && <><Text style={styles.objectText}>Could not read saved room keepsakes.</Text>
+              {control('Retry collection',()=>setActivityShelfRetry(n=>n+1))}</>}
+            {!ownsJar && !keepsakes.length && shelfReady && !shelfError && !activityKeepsakes.length &&
+              <Text style={styles.objectText}>Nothing on the shelf yet. Earned keepsakes appear here when you claim them.</Text>}
           </>
-        ) : !notebook.pages.length ? <Text style={styles.objectText}>Empty for now. Notes X puts away will stay here.</Text>
+        ) : photoAlbumOpen ? <RoomPhotoAlbum photos={photos} onBack={()=>setPhotoAlbumOpen(false)}/>
           : drawerEntry ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{drawerEntry.title}</Text>
             {notebook.pages.find(page => page.id === drawerEntry.id)?.read
@@ -775,7 +835,14 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
               return other ? control(`Look at ${other.title}`,()=>setDrawerPage(other.id),false,saved.id) : null;
             })}
             {control('Back to drawer',()=>setDrawerPage(null))}
-          </View> : null}
+          </View> : <>
+            {!notebook.pages.length&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
+            {!photos.album.earned.length&&<View style={styles.objectCard}>
+              <Text style={styles.objectTitle}>X’s photo album</Text>
+              <Text style={styles.objectPaperText}>Photos are earned through level and trust, never bought.</Text>
+              {control('View photo unlocks',()=>setPhotoAlbumOpen(true))}
+            </View>}
+          </>}
       </ScrollView>}
     </View>}
     </View>
@@ -879,6 +946,8 @@ const styles=StyleSheet.create({
   zoomDetails:{position:'absolute',bottom:0,left:0,right:0,maxHeight:'45%',backgroundColor:'#211b19ed',
     borderTopWidth:1,borderColor:'#91775a'},
   zoomContent:{padding:12,gap:8},
+  keepsakeRow:{flexDirection:'row',alignItems:'center',gap:10},
+  keepsakeArt:{width:33,height:33},
   objectCard:{padding:9,gap:5,minHeight:44,borderColor:'#8b7054',borderWidth:1,borderRadius:8,backgroundColor:'#e8d5af'},
   starJar:{width:65,height:72,alignSelf:'center',alignItems:'center',justifyContent:'center'},
   jarHotspot:{position:'absolute',left:'72.5%',top:'26.5%',width:'11%',height:'9%',minWidth:44,minHeight:44,zIndex:6},

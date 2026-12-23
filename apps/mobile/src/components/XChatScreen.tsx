@@ -1,7 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
@@ -9,11 +9,14 @@ import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
+import { askLocalPlannerAI, localAIConfig } from '../lib/localPlannerAI';
+const aiConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
 
 type Message = { from: 'you' | 'x'; text: string; recall?: MemoryEntry[] };
 type TaskDraft = { title: string; durationMinutes: number | null };
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
+  active?: boolean;
   tasks: HomeTaskItem[];
   restPreference:number;
   upcomingTasks: HomeTaskItem[];
@@ -38,9 +41,12 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
 };
 
-export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
+  const [aiOffer,setAIOffer]=useState<string|null>(null);
+  const [aiPending,setAIPending]=useState(false);
+  const aiRequest=useRef<AbortController|null>(null);
   const [catchUpOpen, setCatchUpOpen] = useState(false);
   const [moveChoices,setMoveChoices] = useState<ChatTaskMoveDraft[]>([]);
   const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number} | null>(null);
@@ -59,6 +65,28 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
+  const cancelAI=()=>{
+    aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);
+  };
+  useEffect(()=>{
+    if(!active){aiRequest.current?.abort();aiRequest.current=null;setAIPending(false);setAIOffer(null);}
+    return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
+  },[active]);
+  const useAI=async()=>{
+    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || catchUpOpen || saving)return;
+    const controller=new AbortController();
+    aiRequest.current=controller;setAIPending(true);
+    const message=aiOffer;setAIOffer(null);
+    const result=await askLocalPlannerAI(aiConfig,message,controller.signal);
+    if(aiRequest.current!==controller || controller.signal.aborted)return;
+    aiRequest.current=null;setAIPending(false);
+    if(result.kind==='draft'){
+      setDraft({title:result.title,durationMinutes:result.durationMinutes});setShowError(false);
+      say('Local AI suggested a task for today. Check the title and duration before saving. Nothing was added.');
+    }else if(result.kind==='unavailable'){
+      say('The local AI could not respond. You can still use every rule-based planner action without it. Nothing was saved.');
+    }else say('Local AI could not identify one unscheduled task for today. Try “Add: task name” or use Agenda. Nothing was saved.');
+  };
   const openMove = (move: ChatTaskMoveDraft) => {
     setMoveChoices([]);
     onPreviewMove(move,notice=>say(notice ?? 'Kept the old time. Nothing moved.'));
@@ -100,6 +128,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving) return;
+    cancelAI();
     setInput('');
     const support = detectChatSupport(trimmed);
     if (support) {
@@ -238,6 +267,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
       say('Take a break. I’m not moving anything on your list.');
     } else {
       say('I’m not sure what would help here. Want to make a plan, add something to your list, or leave it for now? I haven’t saved anything.');
+      if(aiConfig && !draft && !workload && !catchUpOpen)setAIOffer(trimmed);
     }
   };
 
@@ -292,7 +322,7 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
     <View style={styles.root}>
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
-        <Text style={styles.chatKicker}>A MOMENT WITH X</Text>
+        <Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text>
         <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
           <Text style={styles.linkText}>X’s memory</Text>
         </Pressable>
@@ -323,6 +353,17 @@ export default function XChatScreen({ tasks, restPreference, upcomingTasks, onPr
                 ? 'This reply used a note that is no longer available to chat.' : message.text}</Text>
           </View>
         ))}
+        {(aiOffer || aiPending) && <View style={styles.aiPanel} accessibilityLiveRegion="polite">
+          <Text style={styles.draftInfo}>{aiPending?'Waiting for local AI…':'Send only your last message to the configured local Ollama model? Saved memory and account data stay here.'}</Text>
+          <View style={styles.examples}>
+            {!aiPending && <Pressable accessibilityRole="button" onPress={()=>void useAI()} style={styles.primary}>
+              <Text style={styles.primaryText}>Ask local AI</Text>
+            </Pressable>}
+            <Pressable accessibilityRole="button" onPress={cancelAI} style={styles.link}>
+              <Text style={styles.linkText}>{aiPending?'Cancel AI request':'Stay rule-based'}</Text>
+            </Pressable>
+          </View>
+        </View>}
         {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
           <Pressable key={move.task.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>
             <Text style={styles.linkText}>{move.task.title} · {formatProjectDate(move.task.occurrence_date)} · {move.task.schedule_time?.slice(0,5) || 'No time set'}</Text>
@@ -414,6 +455,7 @@ const styles = StyleSheet.create({
   you: { alignSelf: 'flex-end', backgroundColor: blue.paper, borderWidth: 1, borderColor: blue.paperBorder, borderBottomRightRadius: 3 },
   xText: { color: blue.cream },
   x: { alignSelf: 'flex-start', backgroundColor: blue.tile, borderWidth: 1, borderColor: blue.tileBorder, borderBottomLeftRadius: 3 },
+  aiPanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},
   draft: { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
   flex: { flex: 1, minWidth: 0 },

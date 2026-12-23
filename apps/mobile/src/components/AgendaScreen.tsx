@@ -9,13 +9,14 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, type AgendaSuggestion, type HomeTaskItem, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import XCompanion from './XCompanion';
 import FreeTimeCard from './FreeTimeCard';
 import AgendaStudySection from './AgendaStudySection';
+import AgendaTimeline from './AgendaTimeline';
 import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
@@ -25,10 +26,11 @@ type AgendaScreenProps = {
   timeZone: string;
   restPreference:number;
   upcomingOccurrences: HomeTaskItem[];
+  prayers?: PrayerOccurrenceItem[];
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
-  onOpenCards: () => void;
+  onOpenCards: (cardId?: string) => void;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
   now: Date;
@@ -41,6 +43,7 @@ type AgendaScreenProps = {
   onClearError: () => void;
   onRefresh: () => void;
   onBackHome: () => void;
+  onOpenPrayer?:(id:string)=>void;
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
   onEditTask: (task: HomeTaskItem) => void;
@@ -49,7 +52,7 @@ type AgendaScreenProps = {
   onDismissBubbles: () => void;
 };
 
-const agendaSections = ['Today', 'Coming up', 'Study'] as const;
+const agendaSections = ['Today', 'Coming up', 'Study', 'Timeline'] as const;
 type AgendaSection = typeof agendaSections[number];
 
 function formatScheduleLabel(scheduleTime?: string | null): string | null {
@@ -60,7 +63,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today',
-  todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences,
+  todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, prayers = [],
   projects,
   onOpenCards,
   userState,
@@ -75,6 +78,7 @@ export default function AgendaScreen({
   onClearError,
   onRefresh,
   onBackHome,
+  onOpenPrayer,
   onToggleTask,
   onDeleteTask,
   onEditTask,
@@ -83,6 +87,7 @@ export default function AgendaScreen({
   onDismissBubbles,
 }: AgendaScreenProps) {
   const [section,setSection] = useState<AgendaSection>(initialSection);
+  const [selectedStudy,setSelectedStudy] = useState<StudySessionRef|null>(null);
   const [plannerOpen,setPlannerOpen] = useState(false);
   const [moveNotice,setMoveNotice] = useState('');
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -145,7 +150,7 @@ export default function AgendaScreen({
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);}}
+          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
@@ -195,11 +200,11 @@ export default function AgendaScreen({
                     <Text style={[styles.taskTitle, blueHourReview && review.ink]}>{task.title}</Text>
                     <Text style={[styles.metaText, blueHourReview && review.body]}>{formatProjectDate(task.occurrence_date)} · {formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
                   </View>
-                  <Pressable accessibilityLabel={`Move upcoming ${task.title}`} accessibilityRole="button"
-                    disabled={busy||isTaskLocked(task.task_id)} style={styles.editBtn}
+                  {task.kind==='one_off' && task.status==='pending' && <Pressable accessibilityLabel={`Move upcoming ${task.title}`} accessibilityRole="button"
+                    disabled={busy||isTaskLocked(task.task_id)} style={({pressed})=>[styles.editBtn,blueHourReview&&review.lightButton,pressed&&buttonArt.pressed]}
                     onPress={()=>{setTaskActionsId(null);setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}>
                     <Text style={[styles.editText, blueHourReview && review.actionText]}>Move</Text>
-                  </Pressable>
+                  </Pressable>}
                 </View>
               ))}
             </View>
@@ -207,8 +212,38 @@ export default function AgendaScreen({
           {blueHourReview && section === 'Coming up' && !loading && upcomingOccurrences.length===0 &&
             <View style={review.panel}><Text accessibilityRole="header" style={review.heading}>Nothing coming up</Text>
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
-          {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={onOpenCards} />}
-          {loading && (!blueHourReview || section!=='Study') ? <View style={styles.stateBox}>
+          {blueHourReview && section==='Timeline' && <AgendaTimeline
+            tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
+            today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error}
+            projectError={projects.error} onRetryProjects={projects.retryLoad}
+            getToggle={entry=>{
+              if(entry.day!==todayDate||entry.status==='skipped')return null;
+              if(entry.source==='task'){
+                const item=sortedTasks.find(row=>row.id===entry.taskId);
+                if(!item)return null;
+                return {disabled:loading||busy||!!error||isTaskLocked(item.task_id),onPress:()=>onToggleTask(item)};
+              }
+              if(entry.source==='study'&&entry.studyRef){
+                const ref=entry.studyRef;
+                return {disabled:!projects.ready||projects.saving||!!projects.error,onPress:()=>{void projects.changeStudy(ref,{kind:'complete',complete:entry.status!=='done'},todayDate);}};
+              }
+              return null;
+            }}
+            onOpen={entry=>{
+              setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);
+              if(entry.source==='study'&&entry.studyRef){setSelectedStudy(entry.studyRef);setSection('Study');}
+              else if(entry.source==='deadline'&&entry.cardId)onOpenCards(entry.cardId);
+              else if(entry.source==='prayer'){if(entry.prayerId&&onOpenPrayer)onOpenPrayer(entry.prayerId);else onBackHome();}
+              else {
+                const item=[...sortedTasks,...upcomingOccurrences].find(row=>row.id===entry.taskId);
+                if(item?.occurrence_date===todayDate && !busy)onEditTask(item);
+                else if(item?.kind==='one_off'&&item.status==='pending'&&!busy&&!isTaskLocked(item.task_id))
+                  onPreviewMove(item,notice=>{if(notice)setMoveNotice(notice);});
+                else setSection('Coming up');
+              }
+            }} />}
+          {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />}
+          {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />
             <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Loading today’s tasks…</Text>
           </View> : showToday && !showingPlan && !loading && <>
