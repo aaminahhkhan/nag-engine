@@ -725,6 +725,40 @@ def study_card_smoke():
     print("PASS: native actual exam/chapter, date-only study, authored graded quiz, exact persisted result/reload and local account isolation")
 
 
+
+def profile_timezone_native_smoke():
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
+        tap("Home", exact=False)
+    scroll_tap("Test profile timezone replacement")
+    result=scroll_find("Profile timezone replaced · 1 queued ·",exact=False)
+    raw=result.get("text","")+" "+result.get("content-desc","")
+    times=re.findall(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z",raw)
+    assert len(times)>=2, "Native old and new alarm instants were not both visible"
+    from datetime import datetime
+    old_time,new_time=[datetime.fromisoformat(v.replace("Z","+00:00")) for v in times[:2]]
+    assert (old_time-new_time).total_seconds()==3600
+    (OUTPUT/"profile-timezone-replacement.txt").write_text(raw,encoding="utf-8")
+    capture("profile-timezone-replaced-native")
+    adb("shell","input","keyevent","KEYCODE_HOME")
+    adb("shell","input","keyevent","KEYCODE_SLEEP")
+    try:
+        deadline=time.monotonic()+150
+        while time.monotonic()<deadline:
+            records=active_notification_records()
+            if "QA profile timezone task" in records:
+                power=adb("shell","dumpsys","power").decode("utf-8",errors="replace")
+                assert re.search(r"mWakefulness=(Asleep|Dozing)",power),"Timezone replacement did not post with device asleep"
+                (OUTPUT/"profile-timezone-posted-native.txt").write_text(power+"\n"+records,encoding="utf-8")
+                print("PASS: same task and unchanged wall clock under two profile zones; exact native alarm replaced and delivered while asleep")
+                return
+            time.sleep(.5)
+        raise AssertionError("The rescheduled profile-timezone alarm did not post")
+    finally:
+        adb("shell","input","keyevent","KEYCODE_WAKEUP")
+        adb("shell","wm","dismiss-keyguard")
+
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     try:
@@ -735,6 +769,7 @@ if __name__ == "__main__":
         reminder_smoke()
         room_smoke()
         study_card_smoke()
+        profile_timezone_native_smoke()
     except Exception:
         capture("failure")
         (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "5000"))

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type {MedicationStore} from '@foundation/core';
+import {uniqueWallTimeDate,type MedicationStore} from '@foundation/core';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, type MedicationNotificationTarget } from '../lib/notifications';
@@ -82,6 +82,33 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldo
     }
   }
 
+  async function profileZoneReplacement(){
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setResult('');
+    try{
+      await prepareTaskNotificationAccess();
+      const now=new Date(),newWall=new Date(Math.ceil((now.getTime()+65000)/60000)*60000);
+      const day=newWall.toISOString().slice(0,10),clock=newWall.toISOString().slice(11,16);
+      // The reviewed calendar operation preserves the wall clock and supplies
+      // a different canonical instant. Keep the task ID, title and occurrence
+      // the same: a text change must not hide a broken instant reconciliation.
+      const oldZone='Etc/GMT+1',newZone='UTC';
+      const oldAt=uniqueWallTimeDate(day,clock,oldZone),newAt=uniqueWallTimeDate(day,clock,newZone);
+      if(!oldAt||!newAt||oldAt.getTime()-newAt.getTime()!==3600000)throw Error('QA clock conversion failed');
+      const zoneTask={id:'android-qa-zone-task',occurrence_id:'android-qa-zone-occurrence',duration_min:null,title:'QA profile timezone task'};
+      const id='task_occurrence:android-qa-zone-occurrence_beat1';
+      const scheduled=async()=> (await Notifications.getAllScheduledNotificationsAsync()).filter(item=>item.identifier===id);
+      if(await syncAllTaskReminders([{...zoneTask,scheduled_at:oldAt}],{...fixtureState,timezone:oldZone},now)!=='ok')throw Error('Old profile alarm could not be scheduled');
+      const old=await scheduled();
+      if(old.length!==1||old[0].content.data?.lifeQuestAtMs!==oldAt.getTime())throw Error('Old profile alarm instant not verified');
+      if(await syncAllTaskReminders([{...zoneTask,scheduled_at:newAt}],{...fixtureState,timezone:newZone},new Date())!=='ok')throw Error('New profile alarm could not be scheduled');
+      const current=await scheduled();
+      if(current.length!==1||current[0].content.data?.lifeQuestAtMs!==newAt.getTime()||current[0].content.body!==old[0].content.body)throw Error('Profile alarm replacement was not exact');
+      setResult('Profile timezone replaced · 1 queued · '+oldAt.toISOString()+' → '+newAt.toISOString());
+    }catch(error){setResult(error instanceof Error?error.message:'Timezone QA failed');}
+    finally{lock.current=false;setBusy(false);}
+  }
+
   async function delayedMedication(){
     if(lock.current)return;
     lock.current=true;setBusy(true);setResult('');
@@ -132,6 +159,9 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldo
     {!!onOpenStudy&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenStudy} style={styles.action}>
       <Text style={button.label}>Open study cards QA</Text>
     </Pressable>}
+    <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void profileZoneReplacement()} style={styles.action}>
+      <Text style={button.label}>Test profile timezone replacement</Text>
+    </Pressable>
     <Pressable accessibilityRole="button" disabled={busy} onPress={onBack} style={styles.action}>
       <Text style={button.label}>Back to Agenda QA</Text>
     </Pressable>
