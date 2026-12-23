@@ -430,7 +430,7 @@ function SignedInShell({
           bubbles={data.bubbles}
           onClearError={data.clearError}
           onBackHome={() => setRoute('home')}
-          onCreatePromise={data.createPromise}
+          onCreatePromise={data.submitReviewedPromise}
           onOpenSelectedUsage={()=>setRoute('usage')}
           onEditingChange={editing=>setPromiseEditingSince(old=>editing?old??Date.now():null)}
           onVowCheckin={data.checkInVow}

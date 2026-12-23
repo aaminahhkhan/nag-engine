@@ -6,7 +6,7 @@ const root='@lifequest/';
 const kinds=new Set([
  'project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','chat-syllabus-review','desk-focus','onboarding-draft','protected-time','local-ai',
  'room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing',
- 'falling-stars','paper-star-jar','medications','daily-care','chat-voice-history','account-event-queue','shutdown-recovery','toggle-lock-recovery',
+ 'falling-stars','paper-star-jar','medications','daily-care','chat-voice-history','promise-creation-review','account-event-queue','shutdown-recovery','toggle-lock-recovery',
 ]);
 const receiptPrefix=root+'deleted-account/v1/';
 export function deletedAccountReceiptKey(owner:string){

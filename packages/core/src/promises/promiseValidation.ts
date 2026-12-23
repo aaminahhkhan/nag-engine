@@ -12,6 +12,7 @@ export interface PromiseItem {
   text: string;
   check_type: PromiseCheckType;
   weight: number;
+  params?:unknown;
   status: 'active' | 'kept' | 'broken' | 'ended';
   starts_at: string;
   ends_at: string | null;

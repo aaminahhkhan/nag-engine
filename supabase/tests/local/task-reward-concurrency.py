@@ -446,3 +446,27 @@ with psycopg.connect(DSN,autocommit=True) as control:
             assert control.execute("select count(*) from coin_ledger where user_id=%s and reason='player_style_purchase'",(STYLE_COMPETITOR,)).fetchone()[0]==0
         finally:gate.rollback()
 print("PASS: competing style purchases debit once and the room-wallet race rejects the stale review.")
+
+# A reviewed promise is a single, exact creation even when two devices retry
+# before the response arrives. A different request for the same check is
+# refused, not awarded as a second source of Trust.
+PROMISE_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'promise-review-race@example.invalid')",(PROMISE_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(PROMISE_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    request=uuid4()
+    def add_promise(conn,request=request):
+        return actor(conn,PROMISE_OWNER,"select create_reviewed_promise(%s,'UTC',%s,%s,'Finish two tasks','task_linked','{\"task_goal\":\"count\",\"min_tasks\":2}'::jsonb)",(PROMISE_OWNER,today,request))[0]
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(PROMISE_OWNER),))
+            f1=pool.submit(add_promise,a);wait_wallet(a,f1)
+            f2=pool.submit(add_promise,b);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert one['promise_id']==two['promise_id'] and sorted([one['replayed'],two['replayed']])==[False,True],(one,two)
+        finally:gate.rollback()
+    assert add_promise(control,uuid4())['reason']=='duplicate_check'
+    assert control.execute("select count(*) from promises where user_id=%s",(PROMISE_OWNER,)).fetchone()[0]==1
+    assert control.execute("select count(*) from lifequest_private.reviewed_promise_creation where user_id=%s",(PROMISE_OWNER,)).fetchone()[0]==1
+print("PASS: competing reviewed promise creation produces one exact receipt and one active task check.")

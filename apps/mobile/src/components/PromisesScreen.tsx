@@ -1,3 +1,7 @@
+import * as Crypto from 'expo-crypto';
+import {useReviewedPromise} from '../lib/useReviewedPromise';
+import {supabase} from '../lib/supabase';
+import {prepareReviewedPromise,promiseRuleLabel,parsePromiseCapacity,type ReviewedPromiseRequest,type ReviewedPromiseReceipt,type ReviewedPromiseType} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -37,7 +41,7 @@ type PromisesScreenProps = {
   bubbles: BubbleMessage[];
   onClearError: () => void;
   onBackHome: () => void;
-  onCreatePromise: (text: string, checkType: PromiseCheckType) => Promise<boolean>;
+  onCreatePromise: (request:ReviewedPromiseRequest)=>Promise<ReviewedPromiseReceipt|null>;
   onEditingChange?: (editing:boolean)=>void;
   onOpenSelectedUsage?:()=>void;
   onVowCheckin: (
@@ -49,7 +53,7 @@ type PromisesScreenProps = {
   onDismissBubbles: () => void;
 };
 
-const CHECK_TYPES: Array<{ value: PromiseCheckType; label: string }> = [
+const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
   { value: 'task_linked', label: 'Tasks' },
   { value: 'prayer_linked', label: 'Prayer' },
   { value: 'vow', label: 'Vow' },
@@ -79,13 +83,16 @@ export default function PromisesScreen({
   const styles=usePaletteStyles(paletteBase_styles);
 
   const [text, setText] = useState('');
-  const [checkType, setCheckType] = useState<PromiseCheckType>('task_linked');
+  const [checkType, setCheckType] = useState<ReviewedPromiseType>('task_linked');
+  const [taskGoal,setTaskGoal]=useState<'all'|'count'>('all'),[taskCount,setTaskCount]=useState('2'),[inputError,setInputError]=useState('');
+  const draft=useReviewedPromise(ownerId,onCreatePromise);
+  const [capacity,setCapacity]=useState<ReturnType<typeof parsePromiseCapacity>>(null);
   const [vowFeedback, setVowFeedback] = useState<Record<string, VowCheckinUiFeedback>>({});
   const currentDay=useRef(today);currentDay.current=today;
   const [ending,setEnding]=useState<{id:string;text:string}|null>(null);
   const [inputFocused,setInputFocused]=useState(false),[correctionReview,setCorrectionReview]=useState<string|null>(null);
-  const createLock=useRef(false);const [creating,setCreating]=useState(false);
-  const quiet= inputFocused||!!ending||!!correctionReview;
+  const creating=draft.busy;
+  const quiet= inputFocused||!!ending||!!correctionReview||!!draft.review;
   useEffect(()=>{onEditingChange?.(quiet);return()=>onEditingChange?.(false);},[quiet]);
   useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setInputFocused(false);},[ownerId,today]);
   useEffect(()=>{if(ending&&!promises.some(p=>p.id===ending.id&&p.status==='active'&&p.text===ending.text)){setEnding(null);}},[promises,ending]);
@@ -101,15 +108,27 @@ export default function PromisesScreen({
   const activePromises = promises.filter((p) => p.status === 'active');
   const pastPromises = promises.filter((p) => p.status !== 'active');
 
-  async function handleSubmit() {
-    const trimmed = text.trim();
-    if (!trimmed||createLock.current||busy||ending||correctionReview) return;
-    createLock.current=true;setCreating(true);
-    try {
-      const ok = await onCreatePromise(trimmed, checkType);
-      if (ok) {setText('');setInputFocused(false);}
-    } finally {createLock.current=false;setCreating(false);}
+  useEffect(()=>{
+    let live=true;setCapacity(null);
+    if(!supabase||loading)return;
+    void (async()=>{try{
+      const before=await supabase!.auth.getSession();if(!live||before.error||before.data.session?.user.id!==ownerId)return;
+      const {data,error}=await supabase!.rpc('get_lifequest_promise_capacity',{expected_owner:ownerId});
+      const after=await supabase!.auth.getSession();if(live&&!error&&!after.error&&after.data.session?.user.id===ownerId)setCapacity(parsePromiseCapacity(data,ownerId));
+    }catch{}})();
+    return()=>{live=false};
+  },[ownerId,loading,activePromises.length,userState?.title_level_reached]);
+  function handleSubmit(){
+    if(!text.trim()||busy||ending||correctionReview||draft.review||!draft.ready)return;
+    const result=prepareReviewedPromise(ownerId,zone,today,Crypto.randomUUID(),text,checkType,taskGoal,taskCount);
+    if('error'in result){setInputError(result.error);return;}
+    setInputError('');draft.start(result.request);setInputFocused(false);
   }
+  async function confirmPromise(){
+    const result=await draft.confirm();
+    if(result==='saved'){setText('');setInputFocused(false);}
+  }
+  const formLocked=busy||creating||!!correctionReview||!!ending||!!draft.review;
 
   return (
     <View style={styles.root}>
@@ -134,16 +153,17 @@ export default function PromisesScreen({
           Today: {tasksDoneToday}/{tasksTotalToday} tasks · {prayersDoneToday}/5 prayers
         </Text>
         <Text style={styles.summaryNote}>Make a promise you actually want to keep. Your saved results stay yours to review.</Text>
+        {capacity&&<View style={styles.capacity} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity.activeCount} / {capacity.maxActive} active promises</Text><Text style={styles.capacityNote}>{capacity.nextLevel?'Another slot unlocks at level '+capacity.nextLevel+'.':'All current slots unlocked.'} There’s no need to fill them.</Text></View>}
       </View>
 
       <View style={styles.formCard}>
         <Text accessibilityRole="header" style={styles.cardTitle}>Make a Promise</Text>
-        <Text style={styles.meta}>Choose how X checks it.</Text>
+        {!draft.review&&<><Text style={styles.meta}>Choose how X checks it.</Text>
         <TextInput
           accessibilityLabel="Promise text"
           onChangeText={setText}
-          onFocus={()=>setInputFocused(true)} onBlur={()=>setInputFocused(false)} editable={!correctionReview&&!ending&&!creating&&!busy}
-          placeholder="e.g. Finish 2 tasks today or no doomscrolling"
+          onFocus={()=>setInputFocused(true)} onBlur={()=>setInputFocused(false)} editable={!formLocked}
+          placeholder="e.g. Finish two tasks"
           placeholderTextColor={blue.secondary}
           style={styles.input}
           value={text}
@@ -153,8 +173,8 @@ export default function PromisesScreen({
             <Pressable
               key={opt.value}
               accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}}
-              disabled={busy||creating||!!correctionReview||!!ending}
-              onPress={() => setCheckType(opt.value)}
+              disabled={formLocked}
+              onPress={() => {setCheckType(opt.value);setInputError('');}}
               style={[styles.typeBtn, checkType === opt.value && styles.typeBtnActive,(busy||creating||!!correctionReview||!!ending)&&styles.disabled]}
             >
               <Text style={[styles.typeText, checkType === opt.value && styles.typeTextActive]}>
@@ -162,22 +182,33 @@ export default function PromisesScreen({
               </Text>
             </Pressable>
           ))}
-        </View>
-        <Text style={styles.meta}>{checkType==='task_linked'?'Checks your saved tasks for the day.':checkType==='prayer_linked'?'Checks saved prayer results after the prayer windows end.':'You decide whether you kept this personal vow and record it yourself.'}</Text>
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy || creating || !text.trim()||!!correctionReview||!!ending}
-          onPress={() => void handleSubmit()}
-          style={({pressed})=>[styles.submitBtn, (busy || creating || !text.trim()||!!correctionReview||!!ending) && styles.disabled,pressed&&buttonArt.pressed]}
-        >
-          <Text style={styles.submitText}>{busy||creating ? 'Saving…' : 'Log Promise'}</Text>
-        </Pressable>
+        </View></>}
+        {(draft.review?.checkType??checkType)==='task_linked'&&!draft.review&&<View style={styles.reviewBox}>
+          <Text style={styles.meta}>What should X check each day?</Text>
+          <View style={styles.typeRow}>
+            {([{id:'all',label:'All saved tasks'},{id:'count',label:'At least a number'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:taskGoal===rule.id}} disabled={formLocked}
+              onPress={()=>{setTaskGoal(rule.id);setInputError('');}} style={[styles.typeBtn,taskGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.typeText,taskGoal===rule.id&&styles.typeTextActive]}>{rule.label}</Text></Pressable>)}
+          </View>
+          {taskGoal==='count'&&<TextInput accessibilityLabel="Minimum tasks per day" keyboardType="number-pad" maxLength={2} editable={!formLocked} value={taskCount} onChangeText={setTaskCount} style={styles.input}/>}
+        </View>}
+        {!draft.review&&<Text style={styles.meta}>{checkType==='task_linked'?'Based on saved task records at the end of the profile day. Only completions after this promise was made count; an undone tick does not earn Trust.':checkType==='prayer_linked'?'Checks all five saved prayer marks after the prayer windows end.':'You decide whether you kept this personal vow and record it yourself.'}</Text>}
+        {!!inputError&&<Text accessibilityRole="alert" style={styles.errorText}>{inputError}</Text>}
+        {!!draft.notice&&<Text accessibilityLiveRegion="polite" style={styles.meta}>{draft.notice}</Text>}
+        {(!draft.ready||/reload/i.test(draft.notice))&&<Pressable accessibilityRole="button" onPress={draft.reload} style={styles.typeBtn}><Text style={styles.typeText}>Reload promise review</Text></Pressable>}
+        {draft.review?<View style={styles.reviewBox} testID="promise-creation-review">
+          <Text accessibilityRole="header" style={styles.cardTitle}>{draft.frozen?'Saved review':'Review your promise'}</Text>
+          <Text style={styles.promiseText}>{draft.review.text}</Text>
+          <Text style={styles.meta}>{promiseRuleLabel(draft.review.checkType,draft.review.params)}</Text>
+          <Text style={styles.meta}>{draft.review.checkType==='task_linked'?'Checks after the day ends. Only tasks finished after this promise count. No eligible tasks means no result.':draft.review.checkType==='prayer_linked'?'Only the saved prayer records are checked, not your intention.':'A voluntary daily check-in, not automatic proof.'}</Text>
+          <Pressable accessibilityRole="button" disabled={busy||creating} onPress={()=>void confirmPromise()} style={[styles.submitBtn,(busy||creating)&&styles.disabled]}><Text style={styles.submitText}>{creating?'Saving…':draft.frozen?'Retry exact promise':'Confirm promise'}</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={busy||creating} onPress={()=>void draft.cancel()} style={styles.typeBtn}><Text style={styles.typeText}>{draft.discardReview?'Close recovery copy':draft.frozen?'Review closing recovery copy':'Cancel promise review'}</Text></Pressable>
+        </View>:<Pressable accessibilityRole="button" disabled={formLocked||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||!draft.ready||!text.trim())&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.submitText}>Log Promise</Text></Pressable>}
       </View>
 
         {!!onOpenSelectedUsage&&<View style={styles.promiseCard}>
           <Text accessibilityRole="header" style={styles.cardTitle}>App-use promise</Text>
           <Text style={styles.meta}>Optional private Android activity review. No automatic Trust changes.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" disabled={busy||creating||!!ending||!!correctionReview} onPress={onOpenSelectedUsage} style={[styles.submitBtn,(busy||creating||!!ending||!!correctionReview)&&styles.disabled]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" disabled={busy||creating||!!ending||!!correctionReview||!!draft.review} onPress={onOpenSelectedUsage} style={[styles.submitBtn,(busy||creating||!!ending||!!correctionReview||!!draft.review)&&styles.disabled]}>
             <Text style={styles.submitText}>Review a selected app</Text>
           </Pressable>
         </View>}
@@ -201,10 +232,11 @@ export default function PromisesScreen({
                         <Text style={styles.meta}>
                           {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · Weight {p.weight}
                         </Text>
+                        {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
                       </View>
                       <Pressable
                         accessibilityRole="button"
-                        disabled={busy||!!correctionReview}
+                        disabled={busy||!!correctionReview||!!draft.review}
                         accessibilityLabel={'Review end promise: '+p.text}
                         onPress={() => {setEnding({id:p.id,text:p.text});}}
                         style={styles.endBtn}
@@ -223,7 +255,7 @@ export default function PromisesScreen({
                       <View style={styles.vowActionsRow}>
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy || checkedToday || p.today_result===undefined||!!correctionReview||!!ending}
+                          disabled={busy || checkedToday || p.today_result===undefined||!!correctionReview||!!ending||!!draft.review}
                           onPress={() => void handleVowCheckin(p.id, true)}
                           style={[
                             styles.vowKeptBtn,
@@ -234,7 +266,7 @@ export default function PromisesScreen({
                         </Pressable>
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy || checkedToday || p.today_result===undefined||!!correctionReview||!!ending}
+                          disabled={busy || checkedToday || p.today_result===undefined||!!correctionReview||!!ending||!!draft.review}
                           onPress={() => void handleVowCheckin(p.id, false)}
                           style={[
                             styles.vowBrokeBtn,
@@ -290,6 +322,7 @@ export default function PromisesScreen({
 }
 
 const styles = StyleSheet.create({
+  capacity:{backgroundColor:blue.paper,borderRadius:8,padding:8,gap:4},capacityTitle:{fontWeight:'800',fontSize:14,color:blue.ink},capacityNote:{fontSize:12,lineHeight:18,color:blue.secondary},
   reviewBox:{gap:8,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:8},
   root: {
     flex: 1,

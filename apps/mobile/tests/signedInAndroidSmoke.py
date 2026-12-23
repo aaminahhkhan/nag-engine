@@ -6,6 +6,7 @@ proven by the PostgreSQL workflow, not by this HTTP contract.
 """
 import os
 import sys
+import subprocess
 import time
 from pathlib import Path
 import agendaAndroidSmoke as ui
@@ -163,4 +164,8 @@ if __name__ == "__main__":
         ui.record_failure("signed-in-auth")
         raise
     finally:
-        ui.adb("reverse", "--remove", "tcp:18765")
+        try:ui.adb("reverse", "--remove", "tcp:18765")
+        except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as err:
+            # A vanished ephemeral emulator must not mask the original test
+            # failure (run 51428118333 lost all ADB transport during input).
+            print("QA reverse cleanup unavailable:",err,flush=True)

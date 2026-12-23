@@ -1,3 +1,4 @@
+import {parseReviewedPromiseReceipt,type ReviewedPromiseRequest,type ReviewedPromiseReceipt} from '@foundation/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
@@ -745,7 +746,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           fetchAccountEventHistory(supabase,session.user.id,now,historyScan.watermark,historyScan.nextBefore).then(result=>({result})).catch(()=>({result:null})),
           supabase
             .from('promises')
-            .select('id, text, check_type, weight, status, starts_at, ends_at, created_at')
+            .select('id, text, check_type, weight, status, starts_at, ends_at, created_at, params')
             .order('created_at', { ascending: false })
             .limit(50),
           supabase
@@ -1698,6 +1699,31 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     ? Math.max(0, activeCooldownUntil.getTime() - nowTick.getTime())
     : 0;
 
+  const submitReviewedPromise=useCallback(async (request:ReviewedPromiseRequest):Promise<ReviewedPromiseReceipt|null>=>{
+    if(!supabase||request.owner!==session.user.id)return null;
+    setBusy(true);setError(null);
+    try{
+      const before=await supabase.auth.getSession();
+      if(before.error||before.data.session?.user.id!==request.owner)return null;
+      const {data,error}=await supabase.rpc('create_reviewed_promise',{
+        expected_owner:request.owner,expected_zone:request.zone,expected_today:request.day,
+        p_request_id:request.requestId,p_text:request.text,p_check_type:request.checkType,p_params:request.params,
+      });
+      const receipt=parseReviewedPromiseReceipt(data,request);
+      const after=await supabase.auth.getSession();
+      if(error||!receipt||after.error||after.data.session?.user.id!==request.owner)return null;
+      if(receipt.kind==='saved'&&!receipt.replayed){
+        const nag=controllerRef.current.recordPromiseEvent({
+          type:'promise_created',text:request.text,recentCreatedCount:receipt.recentCreatedCount,afterTrustDrop:receipt.afterTrustDrop,
+          now:getNow(),screen:latestRef.current.screen,state:toEngineState(latestRef.current.profile,latestRef.current.userState),tasks:toTaskContexts(latestRef.current.occurrences)
+        });
+        presentNag(nag,latestRef.current.screen);
+      }
+      if(receipt.kind==='saved')await refreshData({silent:true});
+      return receipt;
+    }catch{return null;}finally{setBusy(false);}
+  },[session.user.id,getNow,presentNag,refreshData]);
+
   const createPromise = useCallback(
     async (text: string, checkType: PromiseCheckType): Promise<boolean> => {
       if (!supabase) {
@@ -1735,6 +1761,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           return false;
         }
 
+        if(!data||data.ok!==true){setError(data?.reason==='duplicate_check'?'That check is already active.':'Could not confirm this promise.');return false;}
         const nag = controllerRef.current.recordPromiseEvent({
           type: 'promise_created',
           text,
@@ -1991,8 +2018,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
   const seedSamplePromises = useCallback(async () => {
     const samples: Array<{ text: string; checkType: PromiseCheckType }> = [
-      { text: 'Finish at least 2 tasks today', checkType: 'task_linked' },
-      { text: 'Pray Fajr on time', checkType: 'prayer_linked' },
+      { text: 'Finish all saved tasks today', checkType: 'task_linked' },
+      { text: 'Record all five prayers', checkType: 'prayer_linked' },
       { text: 'No mindless scrolling before bed', checkType: 'vow' },
     ];
     for (const s of samples) {
@@ -2117,6 +2144,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     routines,
     deleteTask,
     createPromise,
+    submitReviewedPromise,
     recordPromiseResult,
     checkInVow,
     endPromise,
