@@ -1,0 +1,36 @@
+import {DEFAULT_RULES_CONFIG} from '../rules/config';
+import {isQuietHours} from '../rules/engine';
+import type {Nag,PrayerContext,TaskContext,UserState} from '../rules/types';
+import {taskReminderKey} from '../rules/detectors/taskDueDetector';
+import {getTaskReminderTimes} from '../notifications/taskTiming';
+import {profileDayKey} from '../clock/profileDay';
+
+/** Shared start/continuation gate: no firing into a hidden modal, a background
+ * app, a disabled/off-hours profile, or a protected screen. Direct pokes may
+ * still get a quiet-hours response; an unsolicited timed nag cannot. */
+export function canShowInAppNag(input:{state:UserState;screen:string;now:Date;foreground:boolean;suspended:boolean;cooldown:boolean;nag?:Nag}):boolean{
+ const {state,screen,now,foreground,suspended,cooldown,nag}=input;
+ if(!foreground||suspended||cooldown||state.nags_enabled===false||DEFAULT_RULES_CONFIG.silenced_screens.includes(screen.toLowerCase()))return false;
+ return !isQuietHours(now,state.quiet_hours,state.timezone)||!!nag?.rule_id.startsWith('A1_poke_');
+}
+
+/** Check the exact canonical occurrence/schedule before displaying an
+ * additional beat or keeping a reminder on-screen after a data refresh. */
+export function nagTargetStillRelevant(nag:Nag,tasks:TaskContext[],prayers:PrayerContext[],now:Date,timezone='UTC'):boolean{
+ if(nag.rule_id==='B1_task_due_at_time'||nag.rule_id==='B1_task_due_unmarked'){
+   if(!nag.reminder_key)return false;
+   return tasks.some(task=>{
+     if(task.status!=='pending'||!task.scheduled_at)return false;
+     if(task.occurrence_date&&task.occurrence_date!==profileDayKey(now,timezone))return false;
+     const timing=getTaskReminderTimes(task.scheduled_at,task.duration_min);
+     if(!timing||taskReminderKey(task,timing.startsAt)!==nag.reminder_key)return false;
+     const start=nag.rule_id==='B1_task_due_at_time'?timing.startsAt:timing.checkInAt;
+     return start!==null&&now.getTime()>=start&&now.getTime()<start+timing.windowMs;
+   });
+ }
+ if(nag.rule_id==='E3_prayer_window_passed'){
+   return !!nag.prayer&&prayers.some(p=>p.prayer===nag.prayer&&p.occurrence_date===nag.prayer_date&&
+     p.occurrence_date===profileDayKey(now,timezone)&&p.status==='pending'&&now.getTime()-new Date(p.window_end).getTime()>=15*60000);
+ }
+ return true;
+}

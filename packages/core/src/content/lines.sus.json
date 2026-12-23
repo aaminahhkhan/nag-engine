@@ -213,8 +213,10 @@
       "fine. do whatever you want."
     ],
     "E_window_passed__unmarked": [
-      "did you pray? mark it if you did.",
-      "{prayer} time passed. did you pray or not."
+      "{prayer} time has passed. did you pray?",
+      "{prayer} still shows unmarked. mark it only if you prayed.",
+      "just checking on {prayer}. did you get to it?",
+      "{prayer} is unmarked. you can update it if you already prayed."
     ],
     "E_all_five_marked_together_at_night": [
       "all five. at once. hm.",
@@ -432,6 +434,28 @@
       "You followed through. Good.",
       "That’s everything done. Take the win.",
       "You kept the plan. That’s what mattered."
+    ],
+    "E_window_passed__unmarked_mild": [
+      "checking on {prayer}. did you get a chance to pray?",
+      "{prayer} is still unmarked. no need to rush the checkbox."
+    ],
+    "E_window_passed__unmarked_strict": [
+      "{prayer} time passed. mark it only if you prayed.",
+      "check {prayer}. keep the record honest."
+    ],
+    "B2_single": [
+      "{task} is overdue. still doable, or should you move it?",
+      "the slot for {task} passed. what fits now?",
+      "{task} still shows open. pick a realistic next step.",
+      "looks like {task} needs a new plan."
+    ],
+    "B2_single_mild": [
+      "{task} is still open. want to give it a smaller slot?",
+      "time got away from {task}. it’s okay to move it."
+    ],
+    "B2_single_strict": [
+      "{task} is overdue. decide whether to do it or move it.",
+      "pick an honest time for {task}."
     ]
   },
   "metadata": {

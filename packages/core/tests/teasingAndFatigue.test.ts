@@ -122,17 +122,20 @@ describe('M8b Teasing Detectors, Rolling 60s Tease Score, Fatigue Tiers & Cooldo
       events: openEvents,
       state: baseState,
       now: new Date('2026-11-24T10:05:10Z'),
-      context: { current_screen: 'home', tasks: [], rule_history: [] },
+      context: { current_screen: 'home', tasks: [{id:'t1',title:'Read',status:'pending'}], rule_history: [] },
     });
     expect(warnNag?.rule_id).toBe('A3_idle_teasing_warn');
     expect(warnNag?.beats[0].text).toBe('you’re not here to work, are you.');
 
     // At 10 min -> close
     const closeNag = engine.evaluate({
-      events: openEvents,
+      events: [...openEvents,
+        {type:'x_poked',occurred_at:'2026-11-24T10:08:00Z'},
+        {type:'x_poked',occurred_at:'2026-11-24T10:09:00Z'},
+        {type:'x_poked',occurred_at:'2026-11-24T10:10:00Z'}],
       state: baseState,
       now: new Date('2026-11-24T10:10:10Z'),
-      context: { current_screen: 'home', tasks: [], rule_history: [] },
+      context: { current_screen: 'home', tasks: [{id:'t1',title:'Read',status:'pending'}], rule_history: [] },
     });
     expect(closeNag?.rule_id).toBe('A3_idle_teasing_close');
     expect(closeNag?.beats[0].text).toBe('just go and do your work.');

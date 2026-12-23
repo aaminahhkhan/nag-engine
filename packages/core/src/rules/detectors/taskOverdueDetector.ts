@@ -1,37 +1,25 @@
+import {profileDayKey} from '../../clock/profileDay';
 import { Detector, Signal } from '../types';
 
-/**
- * B2: Detects when 2+ pending scheduled tasks have piled up past their scheduled time
- * (more than 30 minutes overdue).
- */
-export const taskOverdueDetector: Detector = (_events, _state, now, _config, context) => {
-  const tasks = context?.tasks ?? [];
-  const OVERDUE_THRESHOLD_MS = 30 * 60 * 1000;
-
-  const overdueTasks = tasks.filter((task) => {
-    if (task.status !== 'pending') return false;
-    if (!task.scheduled_at) return false;
-    const schedMs = new Date(task.scheduled_at).getTime();
-    if (Number.isNaN(schedMs)) return false;
-    const plannedWorkMs = typeof task.duration_min === 'number' && task.duration_min > 0
-      ? task.duration_min * 60_000 : 0;
-    return now.getTime() - schedMs - plannedWorkMs >= OVERDUE_THRESHOLD_MS;
-  });
-
-  if (overdueTasks.length < 2) return [];
-
-  const signal: Signal = {
-    id: `task_overdue_${overdueTasks.length}`,
-    detector: 'task_overdue',
-    data: {
-      count: overdueTasks.length,
-      n: overdueTasks.length,
-      task_title: overdueTasks[0].title,
-      task_id: overdueTasks[0].id,
-    },
-    confidence: 0.9,
-    occurred_at: now,
-  };
-
-  return [signal];
+/** B2: several unfinished blocks, a single important one an hour late,
+ * or a single ordinary one 90 minutes late. Start measuring only after
+ * the estimated work block ends, not while X's user is still working. */
+export const taskOverdueDetector:Detector=(_events,state,now,_config,context)=>{
+ const minute=60000;
+ const overdue=(context?.tasks??[]).flatMap(task=>{
+   if(task.status!=='pending'||!task.scheduled_at||(task.occurrence_date&&task.occurrence_date!==profileDayKey(now,state.timezone)))return [];
+   const start=new Date(task.scheduled_at).getTime();
+   if(!Number.isFinite(start))return [];
+   const duration=typeof task.duration_min==='number'&&Number.isFinite(task.duration_min)&&task.duration_min>0?task.duration_min:0;
+   const late=now.getTime()-start-duration*minute;
+   return late>=30*minute?[{task,late}]:[];
+ }).sort((a,b)=>Number(!!b.task.important)-Number(!!a.task.important)||b.late-a.late||a.task.id.localeCompare(b.task.id));
+ if(!overdue.length)return [];
+ if(overdue.length===1&&overdue[0].late<(overdue[0].task.important?60:90)*minute)return [];
+ const first=overdue[0].task;
+ const signal:Signal={id:'task_overdue_'+overdue.length,detector:'task_overdue',data:{
+   count:overdue.length,n:overdue.length,task_title:first.title,task_id:first.id,
+   ...(overdue.length===1?{pool_key:'B2_single'}:{}),
+ },confidence:0.95,occurred_at:now};
+ return [signal];
 };

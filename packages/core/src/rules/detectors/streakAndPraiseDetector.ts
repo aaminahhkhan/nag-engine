@@ -1,4 +1,5 @@
 import { Detector, Event, Rule, Signal, UserState, EngineContext } from '../types';
+import {profileDayKey,profileDayOrdinal} from '../../clock/profileDay';
 
 const STREAK_MILESTONES = new Set([7, 14, 30]);
 
@@ -17,13 +18,13 @@ const SUSPICION_RULE_PREFIXES = [
 export function hasSuspicionFlagToday(
   events: Event[],
   ruleHistory: EngineContext['rule_history'],
-  now: Date
+  now: Date,timezone='UTC'
 ): boolean {
-  const todayStr = now.toISOString().slice(0, 10);
+  const todayStr = profileDayKey(now,timezone);
 
   for (const ev of events) {
-    const evDate = new Date(ev.occurred_at).toISOString().slice(0, 10);
-    if (evDate !== todayStr) continue;
+    const evDate = profileDayKey(ev.occurred_at,timezone);
+    if (evDate===null||evDate !== todayStr||new Date(ev.occurred_at)>now) continue;
 
     if (ev.type === 'prayer_marked' && ev.payload?.early === true) return true;
     if (ev.type === 'task_locked' || ev.type === 'shutdown_started') return true;
@@ -37,7 +38,7 @@ export function hasSuspicionFlagToday(
   }
 
   for (const h of ruleHistory ?? []) {
-    if (h.fired_at.toISOString().slice(0, 10) !== todayStr) continue;
+    if (profileDayKey(h.fired_at,timezone) !== todayStr || h.fired_at>now) continue;
     if (SUSPICION_RULE_PREFIXES.some((prefix) => h.rule_id.startsWith(prefix))) {
       return true;
     }
@@ -69,30 +70,29 @@ export const streakAndPraiseDetector: Detector = (events, state, now, _config, c
     let daysAway = Number(latestOpen.payload?.days_away ?? 0);
 
     if (!daysAway) {
-      const todayDayMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const todayOrdinal = profileDayOrdinal(now,state.timezone);
       const earlierDates: number[] = [];
 
       if (state.last_active_date) {
         const [y, m, d] = state.last_active_date.split('-').map(Number);
-        const lastMs = Date.UTC(y, m - 1, d);
-        if (lastMs < todayDayMs) earlierDates.push(lastMs);
+        const lastOrdinal = Math.floor(Date.UTC(y, m - 1, d)/MS_PER_DAY);
+        if (todayOrdinal!==null && lastOrdinal < todayOrdinal) earlierDates.push(lastOrdinal);
       }
 
       for (const ev of events) {
-        const dt = new Date(ev.occurred_at);
-        const dayMs = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
-        if (dayMs < todayDayMs) earlierDates.push(dayMs);
+        const ordinal=profileDayOrdinal(ev.occurred_at,state.timezone);
+        if (todayOrdinal!==null && ordinal!==null && ordinal<todayOrdinal) earlierDates.push(ordinal);
       }
 
       if (earlierDates.length > 0) {
         const mostRecentPriorMs = Math.max(...earlierDates);
-        daysAway = Math.round((todayDayMs - mostRecentPriorMs) / MS_PER_DAY);
+        daysAway = todayOrdinal===null ? 0 : todayOrdinal - mostRecentPriorMs;
       }
     }
 
     if (daysAway >= 3) {
       signals.push({
-        id: `h2_absence_return_${daysAway}_${ now.toISOString().slice(0, 10) }`,
+        id: `h2_absence_return_${daysAway}_${ profileDayKey(now,state.timezone) }`,
         detector: 'absence_return',
         data: {
           days_away: daysAway,
@@ -121,7 +121,7 @@ export const streakAndPraiseDetector: Detector = (events, state, now, _config, c
 
     if (streakBefore >= 1 && streakAfter === 0 && !goodDay) {
       signals.push({
-        id: `h4_streak_broken_${closure.payload?.date ?? now.toISOString().slice(0, 10)}`,
+        id: `h4_streak_broken_${closure.payload?.date ?? profileDayKey(now,state.timezone)}`,
         detector: 'streak_broken',
         data: {
           previous_streak: streakBefore,
@@ -157,7 +157,7 @@ export const streakAndPraiseDetector: Detector = (events, state, now, _config, c
     allTasksDone &&
     recentTaskCompletion &&
     state.trust >= 25 &&
-    !hasSuspicionFlagToday(events, context?.rule_history, now)
+    !hasSuspicionFlagToday(events, context?.rule_history, now,state.timezone)
   ) {
     const fourDaysMs = 4 * MS_PER_DAY;
     const firedRecently = (context?.rule_history ?? []).some(
@@ -169,7 +169,7 @@ export const streakAndPraiseDetector: Detector = (events, state, now, _config, c
       const isGuaranteedMilestone = STREAK_MILESTONES.has(currentStreak);
 
       signals.push({
-        id: `i2_all_tasks_done_${now.toISOString().slice(0, 10)}`,
+        id: `i2_all_tasks_done_${profileDayKey(now,state.timezone)}`,
         detector: 'all_tasks_done_praise',
         data: {
           guaranteed: isGuaranteedMilestone,

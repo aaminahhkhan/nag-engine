@@ -1,8 +1,11 @@
+import {toggleLoopDetector} from '../rules/detectors/toggleLoopDetector';
+import {profileDayKey} from '../clock/profileDay';
+import {mergeEventHistory} from './eventHistory';
 import { getTaskReminderTimes } from '../notifications/taskTiming';
 import { DEFAULT_RULES_CONFIG } from '../rules/config';
 import { isQuietHours, RulesEngine, type EvaluateParams } from '../rules/engine';
 import { idleDetector } from '../rules/detectors/idleDetector';
-import { prayerDetector } from '../rules/detectors/prayerDetector';
+import { prayerDetector,prayerWindowDetector } from '../rules/detectors/prayerDetector';
 import { taskDueDetector, taskReminderKey } from '../rules/detectors/taskDueDetector';
 import { taskOverdueDetector } from '../rules/detectors/taskOverdueDetector';
 import { computeTeaseScore, idleTeasingDetector } from '../rules/detectors/teasingDetectors';
@@ -18,6 +21,7 @@ export interface RuleHistoryEntry {
   task_id?: string;
   reminder_key?: string;
   prayer?: string;
+  prayer_date?: string;
 }
 
 /**
@@ -44,6 +48,7 @@ export function buildRuleHistoryFromEvents(events: Event[]): RuleHistoryEntry[] 
       task_id: typeof ev.payload?.task_id === 'string' ? ev.payload.task_id : undefined,
       reminder_key: typeof ev.payload?.reminder_key === 'string' ? ev.payload.reminder_key : undefined,
       prayer: typeof ev.payload?.prayer === 'string' ? ev.payload.prayer : undefined,
+      prayer_date:typeof ev.payload?.prayer_date==='string'?ev.payload.prayer_date:undefined,
     });
   }
   return history;
@@ -119,6 +124,7 @@ export class XSessionController {
   private events: Event[] = [];
   private roomPokeBoundary: number | undefined;
   private ruleHistory: RuleHistoryEntry[] = [];
+  private provisionalHistory = new WeakMap<Nag,RuleHistoryEntry>();
   private lockedTasks = new Map<string, Date>();
   private cooldownUntil: Date | null = null;
   private lastCooldownEndedAt: Date | null = null;
@@ -196,33 +202,20 @@ export class XSessionController {
   }): void {
     const { events, ruleHistory, taskLocks, cooldownUntil, now } = params;
 
-    if (events && events.length > 0) {
-      // Merge server events without duplicating already-recorded local events
-      const seen = new Set(
-        this.events.map((e) => `${e.type}:${new Date(e.occurred_at).getTime()}`)
-      );
-      for (const ev of events) {
-        const key = `${ev.type}:${new Date(ev.occurred_at).getTime()}`;
-        if (!seen.has(key)) {
-          this.events.push(ev);
-          seen.add(key);
-        }
-      }
-      this.events.sort(
-        (a, b) => new Date(a.occurred_at).getTime() - new Date(b.occurred_at).getTime()
-      );
-    }
+    if(events)this.events=mergeEventHistory(this.events,events,now);
 
     const mergedRuleHistory: RuleHistoryEntry[] = [
       ...(events ? buildRuleHistoryFromEvents(events) : []),
       ...(ruleHistory ?? []),
     ];
 
+    this.ruleHistory=this.ruleHistory.filter(entry=>entry.fired_at.getTime()>=now.getTime()-15*86400000);
     if (mergedRuleHistory.length > 0) {
       const seen = new Set(
         this.ruleHistory.map((h) => `${h.rule_id}:${h.reminder_key ?? h.fired_at.getTime()}`)
       );
       for (const h of mergedRuleHistory) {
+        if(!Number.isFinite(h.fired_at.getTime())||h.fired_at.getTime()<now.getTime()-15*86400000)continue;
         const key = `${h.rule_id}:${h.reminder_key ?? h.fired_at.getTime()}`;
         if (!seen.has(key)) {
           this.ruleHistory.push(h);
@@ -324,6 +317,10 @@ export class XSessionController {
     };
   }
 
+  public recordScreenViewed(screen:string,now:Date,clientEventId?:string):void {
+    this.events.push({type:'screen_viewed',client_event_id:clientEventId,screen,payload:{screen},occurred_at:now.toISOString()});
+  }
+
   public recordAppOpened(params: {
     daysAway?: number;
     now: Date;
@@ -414,6 +411,7 @@ export class XSessionController {
 
   public recordPokeBurst(params: {
     taps: Date[];
+    tapIds?:string[];
     reply?: boolean;
     now: Date;
     screen: string;
@@ -422,9 +420,9 @@ export class XSessionController {
   }): Nag | null {
     const { taps, now, screen, state, tasks } = params;
     if (!taps.length) return null;
-    for (const tap of taps) {
+    for (const [index,tap] of taps.entries()) {
       this.events.push({
-        type: 'x_poked',
+        type: 'x_poked',client_event_id:params.tapIds?.[index],
         payload: { count: 1 },
         screen,
         occurred_at: tap.toISOString(),
@@ -586,6 +584,8 @@ export class XSessionController {
     occurrenceId: string;
     taskTitle: string;
     nextStatus: 'done' | 'pending';
+    clientEventId?:string;
+    revertEventId?:string;
     now: Date;
     screen: string;
     state: UserState;
@@ -595,6 +595,7 @@ export class XSessionController {
 
     this.events.push({
       type: nextStatus === 'done' ? 'task_completed' : 'task_uncompleted',
+      client_event_id:params.clientEventId,
       payload: {
         task_id: taskId,
         occurrence_id: occurrenceId,
@@ -618,26 +619,20 @@ export class XSessionController {
     });
 
     let requiresUnmark = false;
-    if (nag) {
-      this.recordNagHistory(nag, now);
-      if (nag.rule_id === 'D1_toggle_loop_lock') {
-        this.lockedTasks.set(taskId, new Date(now.getTime() + TOGGLE_LOCK_DURATION_MS));
-        // 6-flip lock must end with the task UNMARKED and locked.
-        if (nextStatus === 'done') {
-          requiresUnmark = true;
-          this.events.push({
-            type: 'task_uncompleted',
-            payload: {
-              task_id: taskId,
-              occurrence_id: occurrenceId,
-              task_title: taskTitle,
-              title: taskTitle,
-              reason: 'flip_lock_revert',
-            },
-            screen,
-            occurred_at: now.toISOString(),
-          });
-        }
+    if(nag)this.recordNagHistory(nag,now);
+    const currentLoop=toggleLoopDetector(this.events,state,now,this.config,{tasks})[0];
+    // A six-flip lock is a marking safeguard, not a consequence of which
+    // dialogue happened to win. Quiet/off/silence must not bypass it.
+    const directLock=currentLoop?.data.task_id===taskId&&currentLoop.data.tier==='lock';
+    const combinedLock=currentLoop?.data.task_id===taskId&&state.nags_enabled!==false&&
+      computeTeaseScore(this.events,now,this.config,{tasks}).shouldLockMarking;
+    if((directLock||combinedLock)&&!this.isTaskLocked(taskId,now)){
+      this.lockedTasks.set(taskId,new Date(now.getTime()+TOGGLE_LOCK_DURATION_MS));
+      if(nextStatus==='done'){
+        requiresUnmark=true;
+        this.events.push({type:'task_uncompleted',client_event_id:params.revertEventId,payload:{
+          task_id:taskId,occurrence_id:occurrenceId,task_title:taskTitle,title:taskTitle,reason:'flip_lock_revert',
+        },screen,occurred_at:now.toISOString()});
       }
     }
 
@@ -658,6 +653,7 @@ export class XSessionController {
     state: UserState;
     tasks: TaskContext[];
     prayers?: PrayerContext[];
+    authoritativeTasks?:boolean;
   }): Nag | null {
     const { now, screen, state, tasks, prayers } = params;
 
@@ -665,39 +661,18 @@ export class XSessionController {
       events: this.events,
       state,
       now,
-      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerDetector],
+      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector],
       context: {
         current_screen: screen,
         tasks,
+        task_snapshot_authoritative:params.authoritativeTasks===true,
         prayers,
         last_cooldown_ended_at: this.lastCooldownEndedAt,
         rule_history: this.ruleHistory,
       },
     });
 
-    if (nag) {
-      if (nag.rule_id === 'E3_prayer_window_passed' && prayers) {
-        const passed = prayers.find(
-          (p) =>
-            p.status === 'pending' &&
-            now.getTime() - new Date(p.window_end).getTime() >= 15 * 60 * 1000 &&
-            !this.ruleHistory.some(
-              (h) =>
-                h.rule_id === 'E3_prayer_window_passed' &&
-                h.prayer === p.prayer &&
-                h.fired_at.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)
-            )
-        );
-        this.ruleHistory.push({
-          rule_id: nag.rule_id,
-          fired_at: now,
-          line: nag.beats[0]?.text,
-          prayer: passed?.prayer,
-        });
-      } else {
-        this.recordNagHistory(nag, now);
-      }
-    }
+    if(nag)this.recordNagHistory(nag,now);
 
     return nag;
   }
@@ -716,7 +691,7 @@ export class XSessionController {
     const { now, screen, state, tasks, activeNagRuleId = null, hasPendingBeats = false } = params;
     const atTimeRule = FIRST_THREE_RULES.find((r) => r.id === 'B1_task_due_at_time');
     const unmarkedRule = FIRST_THREE_RULES.find((r) => r.id === 'B1_task_due_unmarked');
-    const todayStr = now.toISOString().slice(0, 10);
+    const todayStr = profileDayKey(now,state.timezone);
 
     return tasks.flatMap((task) => {
       if (!task.scheduled_at) return [];
@@ -775,7 +750,7 @@ export class XSessionController {
           suppressedReason = `another nag active (${activeNagRuleId})`;
         } else if (elapsedMs >= 0 && targetRule) {
           const count = this.ruleHistory.filter(
-            (h) => h.rule_id === targetRule.id && h.fired_at.toISOString().slice(0, 10) === todayStr,
+            (h) => h.rule_id === targetRule.id && profileDayKey(h.fired_at,state.timezone) === todayStr && h.fired_at<=now,
           ).length;
           if (alreadyFired(targetRule.id)) suppressedReason = 'already shown for this reminder';
           else if (targetRule.daily_cap > 0 && count >= targetRule.daily_cap) {
@@ -798,14 +773,26 @@ export class XSessionController {
     });
   }
 
+  public confirmNagDelivered(nag:Nag):Date|undefined { const at=this.provisionalHistory.get(nag)?.fired_at;this.provisionalHistory.delete(nag);return at; }
+  public discardUndeliveredNag(nag:Nag):void {
+    const entry=this.provisionalHistory.get(nag);
+    if(!entry)return;
+    this.ruleHistory=this.ruleHistory.filter(value=>value!==entry);
+    this.provisionalHistory.delete(nag);
+  }
+
   private recordNagHistory(nag: Nag, now: Date) {
-    this.ruleHistory.push({
+    const entry:RuleHistoryEntry={
       rule_id: nag.rule_id,
       fired_at: now,
       line_id: nag.line_id,
       line: nag.beats[0]?.text,
       task_id: nag.task_id,
       reminder_key: nag.reminder_key,
-    });
+      prayer:nag.prayer,
+      prayer_date:nag.prayer_date,
+    };
+    this.ruleHistory.push(entry);
+    this.provisionalHistory.set(nag,entry);
   }
 }

@@ -41,7 +41,7 @@ export const taskDueDetector: Detector = (
     if (
       task.status === 'done' ||
       task.status === 'skipped' ||
-      latestCompletionByTask.get(task.occurrence_id ?? task.id) === 'task_completed'
+      ((!context.task_snapshot_authoritative||task.status===undefined) && latestCompletionByTask.get(task.occurrence_id ?? task.id) === 'task_completed')
     ) {
       continue;
     }

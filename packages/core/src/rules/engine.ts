@@ -1,4 +1,5 @@
 import linesData from '../content/lines.sus.json';
+import {profileDayKey} from '../clock/profileDay';
 import { DEFAULT_RULES_CONFIG } from './config';
 import { bulkMarkDetector } from './detectors/bulkMarkDetector';
 import { idleDetector } from './detectors/idleDetector';
@@ -92,35 +93,19 @@ export function interpolateText(
   data: { task?: string; title?: string; n?: string | number; thing?: string; prayer?: string }
 ): string {
   let text = template;
-
-  if (data.task !== undefined) {
-    text = text.replace(/\{task\}/g, data.task);
-  }
-  if (data.thing !== undefined) {
-    text = text.replace(/\{thing\}/g, data.thing);
-  }
-  if (data.prayer !== undefined) {
-    text = text.replace(/\{prayer\}/g, data.prayer);
-  }
-  if (data.n !== undefined) {
-    text = text.replace(/\{n\}/g, String(data.n));
-  }
-
-  const title = data.title || '';
-  if (title) {
-    text = text.replace(/\{title\}/g, title);
-  } else if (/\{title\}/i.test(text)) {
-    text = text
-      .replace(/,\s*\{title\}\s*,/gi, ',')
+  if (!data.title && /\{title\}/i.test(text)) {
+    text=text.replace(/,\s*\{title\}\s*,/gi, ',')
       .replace(/\{title\},\s*/gi, '')
       .replace(/,\s*\{title\}/gi, '')
       .replace(/\{title\}\.\s*/gi, '')
       .replace(/\s*\{title\}\s*/gi, ' ')
-      .replace(/\s+([.,!?])/g, '$1')
-      .replace(/^,\s*/, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
+      .replace(/\s+([.,!?])/g,'$1').replace(/^,\s*/,'').replace(/\s{2,}/g,' ').trim();
   }
+  // One pass over the authored template: a user's title may literally
+  // contain "$&", "{prayer}" or "(beat 2)" and must remain ordinary text.
+  text=text.replace(/\{(task|thing|prayer|n|title)\}/g,(match,key:keyof typeof data)=>{
+    const value=data[key];return value===undefined?match:String(value);
+  });
 
   return text;
 }
@@ -205,7 +190,8 @@ export class RulesEngine {
     const pools = params.linePools || this.linePools;
     const randomFn = params.randomFn || this.randomFn;
 
-    const { events, state, now, context } = params;
+    const { state, now, context } = params;
+    const events=params.events.filter(event=>{const t=new Date(event.occurred_at).getTime();return Number.isFinite(t)&&t<=now.getTime();});
 
     // G8: Off-switch check
     if (state.nags_enabled === false) {
@@ -223,7 +209,7 @@ export class RulesEngine {
 
     // Derived tiers
     const trustTier = getTrustTier(state.trust);
-    const teaseTier = getTeaseTier(events, now);
+    const teaseTier = getTeaseTier(events, now,state.timezone);
 
     // Run detectors to collect signals
     const signals: Signal[] = [];
@@ -261,8 +247,8 @@ export class RulesEngine {
 
       const ruleHistory = context?.rule_history?.filter((h) => h.rule_id === rule.id) ?? [];
       if (rule.daily_cap > 0) {
-        const today = now.toISOString().slice(0, 10);
-        const dailyCount = ruleHistory.filter((h) => h.fired_at.toISOString().slice(0, 10) === today).length;
+        const today = profileDayKey(now,state.timezone);
+        const dailyCount = ruleHistory.filter(h => profileDayKey(h.fired_at,state.timezone) === today && h.fired_at<=now).length;
         if (dailyCount >= rule.daily_cap) continue;
       }
 
@@ -275,10 +261,12 @@ export class RulesEngine {
         if (rule.detector === 'task_due' && signal.data?.reminder_key) {
           // Once per scheduled occurrence and phase, not a global cooldown
           // shared by all the user's tasks. Legacy records still count toward the cap.
-          return !ruleHistory.some((h) => h.reminder_key === signal.data.reminder_key);
+          return !ruleHistory.some((h) => h.fired_at<=now && h.reminder_key === signal.data.reminder_key);
         }
+        if(rule.detector==='prayer_window_passed' && signal.data?.reminder_key &&
+          ruleHistory.some(h=>h.fired_at<=now&&h.reminder_key===signal.data.reminder_key))return false;
         return rule.cooldown_s <= 0 || !ruleHistory.some(
-          (h) => (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
+          (h) => h.fired_at<=now && (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
         );
       });
       if (!matchingSignal) continue;
@@ -308,6 +296,14 @@ export class RulesEngine {
         ...(rule.detector === 'task_due' && matchingSignal.data?.reminder_key ? {
           task_id: matchingSignal.data.task_id,
           reminder_key: matchingSignal.data.reminder_key,
+        } : {}),
+        ...(rule.detector === 'prayer_window_passed' && matchingSignal.data?.prayer_key ? {
+          prayer: matchingSignal.data.prayer_key,
+          prayer_date: matchingSignal.data.prayer_date,
+          reminder_key: matchingSignal.data.reminder_key,
+        } : {}),
+        ...(rule.detector === 'toggle_loop' && matchingSignal.data?.task_id ? {
+          task_id: matchingSignal.data.task_id,
         } : {}),
       };
     }
@@ -381,8 +377,8 @@ export class RulesEngine {
     if (!picked) return { beats: [] };
 
     const formatted = interpolateText(picked.text, interpData);
-    if (formatted.includes('(beat 2)')) {
-      const parts = formatted.split(/\s*\(beat 2\)\s*/i).filter(Boolean);
+    if (picked.text.includes('(beat 2)')) {
+      const parts = picked.text.split(/\s*\(beat 2\)\s*/i).filter(Boolean).map(part=>interpolateText(part,interpData));
       return {
         line_id: picked.line_id,
         beats: parts.map((part, idx) => ({
@@ -429,7 +425,7 @@ export class RulesEngine {
 
     if (context?.rule_history) {
       for (const h of context.rule_history) {
-        if (now.getTime() - h.fired_at.getTime() <= cutoffMs) {
+        if (h.fired_at<=now && now.getTime() - h.fired_at.getTime() <= cutoffMs) {
           if (h.line) recentLines.add(h.line);
           if (h.line_id) recentLineIds.add(h.line_id);
         }

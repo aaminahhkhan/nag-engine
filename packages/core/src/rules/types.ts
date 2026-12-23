@@ -1,3 +1,4 @@
+import {profileDayOrdinal} from '../clock/profileDay';
 export type TrustTier = 'sus' | 'wary' | 'grudging' | 'reluctant';
 
 export type TeaseTier = 'fresh' | 'tired' | 'exhausted' | 'done';
@@ -63,6 +64,7 @@ export interface EngineContext {
   allow_poke_reply?: boolean;
   room_poke_boundary?: number;
   tasks?: TaskContext[];
+  task_snapshot_authoritative?: boolean;
   prayers?: PrayerContext[];
   random_roll?: number;
   last_cooldown_ended_at?: Date | string | null;
@@ -74,6 +76,7 @@ export interface EngineContext {
     task_id?: string;
     reminder_key?: string;
     prayer?: string;
+    prayer_date?: string;
   }>;
 }
 
@@ -155,6 +158,8 @@ export interface Nag {
   line_id?: string;
   task_id?: string;
   reminder_key?: string;
+  prayer?: string;
+  prayer_date?: string;
 }
 
 export interface Rule {
@@ -206,7 +211,8 @@ export function getTrustTier(trust: number): TrustTier {
  */
 export function inspectTeaseFatigue(
   events: Event[],
-  now: Date
+  now: Date,
+  timezone='UTC'
 ): {
   baseTier: TeaseTier;
   effectiveTier: TeaseTier;
@@ -214,15 +220,15 @@ export function inspectTeaseFatigue(
   cleanConsecutiveDays: number;
   recovered: boolean;
 } {
-  const MS_PER_DAY = 86400000;
-  const daysMap = new Map<string, { pokes: number; shutdown: boolean; flipLock: boolean }>();
-  const fourteenDaysAgo = new Date(now.getTime() - 14 * MS_PER_DAY);
+  const daysMap = new Map<number, { pokes: number; shutdown: boolean; flipLock: boolean }>();
+  const today=profileDayOrdinal(now,timezone);
+  const firstDay=(today??0)-13;
 
   for (const ev of events) {
     const evTime = new Date(ev.occurred_at);
-    if (evTime < fourteenDaysAgo || evTime > now) continue;
-
-    const dayKey = evTime.toISOString().slice(0, 10);
+    if (evTime > now || today===null) continue;
+    const dayKey=profileDayOrdinal(evTime,timezone);
+    if(dayKey===null||dayKey<firstDay||dayKey>today)continue;
     let entry = daysMap.get(dayKey);
     if (!entry) {
       entry = { pokes: 0, shutdown: false, flipLock: false };
@@ -265,8 +271,8 @@ export function inspectTeaseFatigue(
 
   let cleanConsecutiveDays = 0;
   for (let d = 1; d <= 14; d++) {
-    const dayDate = new Date(now.getTime() - d * MS_PER_DAY);
-    const dayKey = dayDate.toISOString().slice(0, 10);
+    if(today===null)break;
+    const dayKey=today-d;
     const entry = daysMap.get(dayKey);
     const isTeasing = entry ? entry.shutdown || entry.flipLock || entry.pokes >= 10 : false;
     if (!isTeasing) {
@@ -294,6 +300,6 @@ export function inspectTeaseFatigue(
   };
 }
 
-export function getTeaseTier(events: Event[], now: Date): TeaseTier {
-  return inspectTeaseFatigue(events, now).effectiveTier;
+export function getTeaseTier(events: Event[], now: Date, timezone='UTC'): TeaseTier {
+  return inspectTeaseFatigue(events, now,timezone).effectiveTier;
 }

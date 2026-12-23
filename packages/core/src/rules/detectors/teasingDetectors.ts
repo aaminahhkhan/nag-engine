@@ -1,3 +1,4 @@
+import {profileDayKey} from '../../clock/profileDay';
 import {
   Detector,
   EngineContext,
@@ -8,6 +9,7 @@ import {
   UserState,
 } from '../types';
 import { evaluateBulkMarkWindow } from './bulkMarkDetector';
+import {toggleLoopDetector} from './toggleLoopDetector';
 
 export interface TeaseScoreBreakdown {
   score: number;
@@ -183,10 +185,11 @@ export const undoAfterPraiseDetector: Detector = (events, _state, now, config, c
 export const idleTeasingDetector: Detector = (events, _state, now, config, context) => {
   const screen = context?.current_screen;
   if (screen !== 'home' && screen !== 'agenda') return [];
+  if(!(context?.tasks??[]).some(task=>task.status==='pending'))return [];
 
   const nowMs = now.getTime();
   const openEvents = events
-    .filter((ev) => ev.type === 'app_opened')
+    .filter((ev) => ev.type === 'app_opened'||ev.type==='screen_viewed')
     .sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime());
 
   if (openEvents.length === 0) return [];
@@ -195,27 +198,29 @@ export const idleTeasingDetector: Detector = (events, _state, now, config, conte
 
   if (openDurationSec < config.idle_teasing.warn_s) return [];
 
-  // Must have pokes or toggles during this session
-  const hasTeasingActivity = events.some((ev) => {
-    const t = new Date(ev.occurred_at).getTime();
-    if (t < sessionStartMs || t > nowMs) return false;
-    return ev.type === 'x_poked' || ev.type === 'task_uncompleted';
+  // A stray tap eight minutes ago is not ongoing teasing. A room poke
+  // belongs to that activity, and automatic lock reversals are not actions.
+  const recentTeases=events.filter(ev=>{
+    const at=new Date(ev.occurred_at).getTime();
+    return at>=Math.max(sessionStartMs,nowMs-config.idle_teasing.warn_s*1000)&&at<=nowMs&&
+      ((ev.type==='x_poked'&&ev.screen!=='room')||(ev.type==='task_uncompleted'&&ev.payload?.reason!=='flip_lock_revert'));
   });
-
-  if (!hasTeasingActivity) return [];
-
-  // Check if real work (net task completion that wasn't undone, or task creation) happened in last 5 min
-  const recentWorkWindowMs = config.idle_teasing.warn_s * 1000;
-  const hasRecentRealWork = events.some((ev) => {
-    const t = new Date(ev.occurred_at).getTime();
-    if (nowMs - t > recentWorkWindowMs || t > nowMs) return false;
-    return ev.type === 'task_created';
-  });
-
-  if (hasRecentRealWork) return [];
-
-  const phase: 'close' | 'warn' =
-    openDurationSec >= config.idle_teasing.close_s ? 'close' : 'warn';
+  if(!recentTeases.length)return [];
+  const workWindowMs=config.idle_teasing.warn_s*1000;
+  const recentWork=events.filter(ev=>{
+    const at=new Date(ev.occurred_at).getTime();
+    return at>=nowMs-workWindowMs&&at<=nowMs;
+  }).sort((a,b)=>new Date(a.occurred_at).getTime()-new Date(b.occurred_at).getTime());
+  const latestToggles=new Map<string,Event>();
+  for(const ev of recentWork){
+    if(ev.type==='task_completed'||ev.type==='task_uncompleted'){
+      const key=ev.payload?.occurrence_id||ev.payload?.task_id;
+      if(key)latestToggles.set(String(key),ev);
+    }
+  }
+  if(recentWork.some(ev=>ev.type==='task_created')||[...latestToggles.values()].some(ev=>ev.type==='task_completed'))return [];
+  const continuing=recentTeases.filter(ev=>ev.type==='x_poked').length>=3||recentTeases.filter(ev=>ev.type==='task_uncompleted').length>=2;
+  const phase:'close'|'warn'=openDurationSec>=config.idle_teasing.close_s&&continuing?'close':'warn';
 
   return [
     {
@@ -268,14 +273,16 @@ export function computeTeaseScore(
     return t >= cutoffMs && t <= nowMs;
   });
 
-  const flipsByTask = new Map<string, { count: number; title?: string; latestMs: number }>();
+  const flipsByTask = new Map<string, { count: number; taskId:string; title?: string; latestMs: number }>();
   for (const ev of togglesIn60s) {
-    const taskId = String(ev.payload?.task_id || ev.payload?.occurrence_id || 'unknown');
-    const prev = flipsByTask.get(taskId) ?? { count: 0, title: undefined, latestMs: 0 };
+    const taskId=ev.payload?.task_id||ev.payload?.occurrence_id;
+    if(!taskId)continue;
+    const key=String(ev.payload?.occurrence_id||taskId);
+    const prev=flipsByTask.get(key)??{count:0,taskId:String(taskId),title:undefined,latestMs:0};
     prev.count += 1;
     prev.title = ev.payload?.task_title || ev.payload?.title || prev.title;
     prev.latestMs = Math.max(prev.latestMs, new Date(ev.occurred_at).getTime());
-    flipsByTask.set(taskId, prev);
+    flipsByTask.set(key, prev);
   }
 
   let toggleLoopPoints = 0;
@@ -283,7 +290,7 @@ export function computeTeaseScore(
   let lockedTaskTitle: string | undefined;
   let highestFlipCount = 0;
 
-  for (const [taskId, info] of flipsByTask.entries()) {
+  for (const info of flipsByTask.values()) {
     let pts = 0;
     if (info.count >= config.toggle_loop.lock) {
       pts = config.tease_score.toggle_loop_points * 3; // 6 points (reaches marking lock threshold)
@@ -295,7 +302,7 @@ export function computeTeaseScore(
     toggleLoopPoints += pts;
     if (info.count > highestFlipCount) {
       highestFlipCount = info.count;
-      lockedTaskId = taskId;
+      lockedTaskId = info.taskId;
       lockedTaskTitle = info.title;
     }
   }
@@ -399,15 +406,17 @@ export const teaseScoreDetector: Detector = (events, _state, now, config, contex
     return [];
   }
 
+  const currentLoop=toggleLoopDetector(events,_state,now,config,context)[0];
+  if(!currentLoop)return [];
   return [
     {
-      id: `tease_lock_${breakdown.lockedTaskId ?? 'marking'}_${Math.floor(now.getTime() / 1000)}`,
+      id: `tease_lock_${currentLoop.data.task_id}_${Math.floor(now.getTime() / 1000)}`,
       detector: 'toggle_loop',
       data: {
         tier: 'lock',
         score: breakdown.score,
-        task_id: breakdown.lockedTaskId,
-        task_title: breakdown.lockedTaskTitle || 'task',
+        task_id: currentLoop.data.task_id,
+        task_title: currentLoop.data.task_title || 'task',
         pool_key: 'D1_lock',
         locked: true,
       },
@@ -421,7 +430,7 @@ export const teaseScoreDetector: Detector = (events, _state, now, config, contex
  * Fatigue recovery detector: fires on app_opened when 3+ consecutive clean days
  * have stepped X down one fatigue tier from a higher base tier.
  */
-export const fatigueRecoveryDetector: Detector = (events, _state, now) => {
+export const fatigueRecoveryDetector: Detector = (events, state, now) => {
   const nowMs = now.getTime();
   const recentOpen = events.some((ev) => {
     if (ev.type !== 'app_opened') return false;
@@ -430,12 +439,12 @@ export const fatigueRecoveryDetector: Detector = (events, _state, now) => {
   });
   if (!recentOpen) return [];
 
-  const info = inspectTeaseFatigue(events, now);
+  const info = inspectTeaseFatigue(events, now,state.timezone);
   if (!info.recovered) return [];
 
   return [
     {
-      id: `fatigue_recovery_${now.toISOString().slice(0, 10)}`,
+      id: `fatigue_recovery_${profileDayKey(now,state.timezone)}`,
       detector: 'fatigue_recovery',
       data: {
         n: info.cleanConsecutiveDays,

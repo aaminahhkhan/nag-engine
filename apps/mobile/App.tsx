@@ -36,6 +36,7 @@ import MemoryScreen from './src/components/MemoryScreen';
 import { usePlannerMemory } from './src/lib/usePlannerMemory';
 import { useMedicationLog } from './src/lib/useMedicationLog';
 import XChatScreen from './src/components/XChatScreen';
+import XNagStrip from './src/components/XNagStrip';
 import HomeScreen from './src/components/HomeScreen';
 import MedicationScreen from './src/components/MedicationScreen';
 import HelpScreen from './src/components/HelpScreen';
@@ -109,8 +110,11 @@ function SignedInShell({
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
   const [guestImportOpen,setGuestImportOpen]=useState(false);
-
-  const data = useLifeQuestData(session, route);
+  const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
+  const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
+  const suspendNags=settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
+  const data = useLifeQuestData(session, route,suspendNags);
+  useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const appLocked = data.cooldownRemainingMs > 0;
   const savedProjects = useProjectCards(session.user.id, data.timezone);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
@@ -133,7 +137,6 @@ function SignedInShell({
   useEffect(()=>{if(guest.ready&&guest.tasks.length>0)setGuestImportOpen(true);},[guest.ready]);
 
   useEffect(() => {
-    void logEvent(session.user.id,'screen_viewed', { screen: route }, route).catch(()=>{});
     syncWebHash(route);
   }, [route,session.user.id]);
 
@@ -223,7 +226,9 @@ function SignedInShell({
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
+      {!!data.nagHistoryNotice&&!appLocked&&<View style={styles.devClockBanner}><Text accessibilityLiveRegion="polite" style={styles.devClockBannerText}>{data.nagHistoryNotice}</Text></View>}
       {guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
+      {!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
         <XChatScreen active={route==='chat' && !appLocked} tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
@@ -314,6 +319,7 @@ function SignedInShell({
           onClearError={data.clearError}
           onBackHome={() => setRoute('home')}
           onCreatePromise={data.createPromise}
+          onEditingChange={editing=>setPromiseEditingSince(old=>editing?old??Date.now():null)}
           onVowCheckin={data.checkInVow}
           onEndPromise={(id) => void data.endPromise(id)}
           onPokeX={() => void data.pokeX()}

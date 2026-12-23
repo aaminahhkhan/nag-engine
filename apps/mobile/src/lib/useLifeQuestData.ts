@@ -4,12 +4,15 @@ import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
 import {
   buildBeatSchedule,
+  canShowInAppNag,
+  nagTargetStillRelevant,
   buildDefaultPrayerWindows,
   catchUpDays,
   DevClock,
   formatDevClockBanner,
   PokeBurst,
   type HomeTaskItem,
+  type HistoryCursor,
   type GuestPlanTask,
   type ChatTaskBatch,
   validateChatTaskBatch,
@@ -33,6 +36,7 @@ import {
 } from '@foundation/core';
 import { supabase } from './supabase';
 import { logEvent } from './events';
+import {fetchAccountEventHistory} from './eventHistory';
 import { cancelTaskReminders, isAppForeground, syncAllTaskReminders, requestNotificationPermissions } from './notifications';
 
 export type GenderOption = 'male' | 'female' | 'unset';
@@ -175,7 +179,7 @@ function toTaskContexts(items: HomeTaskItem[]): TaskContext[] {
   }));
 }
 
-export function useLifeQuestData(session: Session, currentScreen: string) {
+export function useLifeQuestData(session: Session, currentScreen: string, nagsSuspended=false) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [userState, setUserState] = useState<UserStateData | null>(null);
   const [occurrences, setOccurrences] = useState<HomeTaskItem[]>([]);
@@ -191,6 +195,12 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nagHistoryStatus,setNagHistoryStatus]=useState<'loading'|'ready'|'partial'|'error'>('loading');
+  const historyReadyRef=useRef(false);
+  const shutdownInFlightRef=useRef(false);
+  const applyShutdownRef=useRef<((reason:string)=>Promise<void>)|null>(null);
+  const prayerDataReadyRef=useRef(false);
+  const historyScanRef=useRef<{watermark:string|null;nextBefore:HistoryCursor|null;scanNewest:string|null;logicalMs:number}>({watermark:null,nextBefore:null,scanNewest:null,logicalMs:0});
   const [bubbles, setBubbles] = useState<BubbleMessage[]>([]);
   const [activeRuleId, setActiveRuleId] = useState<string | null>(null);
   const devClockRef = useRef<DevClock>(new DevClock(0));
@@ -203,6 +213,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   const beatTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
   const pendingBeatsCountRef = useRef(0);
   const activeRuleIdRef = useRef<string | null>(null);
+  const activeNagRef=useRef<{nag:Nag;screen:string}|null>(null);
   const refreshDataRef = useRef<((options?: { silent?: boolean }) => Promise<void>) | null>(null);
   const initialOpenLoggedRef = useRef(false);
   const refreshVersion = useRef(0);
@@ -218,7 +229,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     userState: null as UserStateData | null,
     occurrences: [] as HomeTaskItem[],
     prayerOccurrences: [] as PrayerOccurrenceItem[],
-    screen: currentScreen,
+    screen: currentScreen,nagsSuspended,loading,busy,
   });
 
   latestRef.current = {
@@ -226,7 +237,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     userState,
     occurrences,
     prayerOccurrences,
-    screen: currentScreen,
+    screen: currentScreen,nagsSuspended,loading,busy,
   };
 
   const clearBeatTimers = useCallback(() => {
@@ -254,84 +265,74 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const presentNag = useCallback(
-    (nag: Nag | null, screen: string) => {
-      if (!nag || nag.beats.length === 0) return;
+  const clearActiveNag=useCallback(()=>{
+    clearBeatTimers();activeNagRef.current=null;activeRuleIdRef.current=null;setActiveRuleId(null);setBubbles([]);
+  },[clearBeatTimers]);
 
-      // Never let a lower-priority nag (e.g. poke) cancel an in-flight higher-priority
-      // multi-beat nag (e.g. B1_task_due_unmarked waiting for Beat 3).
-      if (!shouldPreemptInFlightNag(activeRuleIdRef.current, nag.rule_id, pendingBeatsCountRef.current > 0)) {
-        return;
+  const presentNag = useCallback((nag:Nag|null,screen:string,overrideState?:EngineUserState)=>{
+    if(!nag)return false;
+    const now=getNow(),latest=latestRef.current,state=overrideState??toEngineState(latest.profile,latest.userState);
+    const visible=latest.screen===screen&&canShowInAppNag({state,screen,now,foreground:isAppForeground(),suspended:latest.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag});
+    if(!visible||(!historyReadyRef.current&&!nag.rule_id.startsWith('A1_poke_')&&!nag.rule_id.startsWith('D1_toggle_loop'))||!nag.beats.length||!shouldPreemptInFlightNag(activeRuleIdRef.current,nag.rule_id,pendingBeatsCountRef.current>0)){
+      controllerRef.current.discardUndeliveredNag(nag);
+      return false;
+    }
+    clearActiveNag();activeNagRef.current={nag,screen};activeRuleIdRef.current=nag.rule_id;setActiveRuleId(nag.rule_id);
+    const deliveredAt=controllerRef.current.confirmNagDelivered(nag)??now;
+    // The persisted receipt identifies the actual prayer or dated task; a
+    // reload must not treat a delivered prayer window as unreminded.
+    void logEvent(session.user.id,'nag_shown',{
+      rule_id:nag.rule_id,line_id:nag.line_id??null,line_text:nag.beats[0]?.text??null,
+      ...(nag.reminder_key?{reminder_key:nag.reminder_key}:{}),
+      ...(nag.task_id?{task_id:nag.task_id}:{}),
+      ...(nag.prayer?{prayer:nag.prayer,prayer_date:nag.prayer_date}:{}),
+    },screen,{clientEventId:Crypto.randomUUID(),occurredAt:deliveredAt.toISOString()}).catch(()=>{});
+    const schedule=buildBeatSchedule(nag);
+    const nonce=Crypto.randomUUID();
+    for(const beat of schedule){
+      const show=()=>setBubbles(prev=>[...prev,{id:nonce+'-'+beat.index,text:beat.text,ruleId:nag.rule_id}]);
+      if(beat.showAtOffsetMs===0)show();
+      else{
+        pendingBeatsCountRef.current++;
+        const timer=setTimeout(()=>{
+          if(activeNagRef.current?.nag!==nag)return;
+          const data=latestRef.current,at=getNow(),currentState=toEngineState(data.profile,data.userState);
+          if(data.screen!==screen||!canShowInAppNag({state:currentState,screen,now:at,foreground:isAppForeground(),suspended:data.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})||
+            !nagTargetStillRelevant(nag,toTaskContexts(data.occurrences),data.prayerOccurrences,at,currentState.timezone)){
+            clearActiveNag();return;
+          }
+          pendingBeatsCountRef.current=Math.max(0,pendingBeatsCountRef.current-1);show();
+        },beat.showAtOffsetMs);
+        beatTimersRef.current.push(timer);
       }
+    }
+    return true;
+  },[clearActiveNag,getNow,session.user.id]);
 
-      clearBeatTimers();
-      activeRuleIdRef.current = nag.rule_id;
-      setActiveRuleId(nag.rule_id);
-      setBubbles([]);
-
-      // Persist nag_shown with rule_id and line_id in public.events (single source of truth for X's memory)
-      void logEvent(
-        session.user.id,'nag_shown',
-        {
-          rule_id: nag.rule_id,
-          line_id: nag.line_id ?? null,
-          line_text: nag.beats[0]?.text ?? null,
-          ...(nag.reminder_key ? { task_id: nag.task_id, reminder_key: nag.reminder_key } : {}),
-        },
-        screen
-      ).catch(()=>{});
-
-      const schedule = buildBeatSchedule(nag);
-      const nagNonce = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-
-      for (const beat of schedule) {
-        if (beat.showAtOffsetMs === 0) {
-          setBubbles((prev) => [
-            ...prev,
-            { id: `${nagNonce}-${beat.index}`, text: beat.text, ruleId: nag.rule_id },
-          ]);
-        } else {
-          pendingBeatsCountRef.current += 1;
-          const timer = setTimeout(() => {
-            pendingBeatsCountRef.current = Math.max(0, pendingBeatsCountRef.current - 1);
-            setBubbles((prev) => [
-              ...prev,
-              { id: `${nagNonce}-${beat.index}`, text: beat.text, ruleId: nag.rule_id },
-            ]);
-          }, beat.showAtOffsetMs);
-          beatTimersRef.current.push(timer);
-        }
-      }
-    },
-    [clearBeatTimers,session.user.id]
-  );
+  // Navigation, profile/quiet changes, and canonical task/prayer changes can
+  // invalidate a bubble even if it has no delayed beats remaining.
+  useEffect(()=>{
+    const active=activeNagRef.current;
+    if(!active)return;
+    const now=getNow(),state=toEngineState(profile,userState);
+    if(active.screen!==currentScreen||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
+      !nagTargetStillRelevant(active.nag,toTaskContexts(occurrences),prayerOccurrences,now,state.timezone))clearActiveNag();
+  },[currentScreen,nagsSuspended,profile,userState,occurrences,prayerOccurrences,nowTick,getNow,clearActiveNag]);
 
   const runDueTaskCheck = useCallback(
-    (overrideOccurrences?: HomeTaskItem[], overrideProfile?: ProfileData | null, overrideState?: UserStateData | null) => {
-      const now = getNow();
-      setNowTick(now);
-
-      const activeOccurrences = overrideOccurrences ?? latestRef.current.occurrences;
-      const activeProfile = overrideProfile !== undefined ? overrideProfile : latestRef.current.profile;
-      const activeState = overrideState !== undefined ? overrideState : latestRef.current.userState;
-      const screen = latestRef.current.screen;
-
-      // Don't record a reminder we won't be able to show.
-      if (!isAppForeground() || pendingBeatsCountRef.current > 0 || activeOccurrences.length === 0) return;
-
-      const nag = controllerRef.current.evaluateDueTasks({
-        now,
-        screen,
-        state: toEngineState(activeProfile, activeState),
-        tasks: toTaskContexts(activeOccurrences),
-        prayers: latestRef.current.prayerOccurrences,
-      });
-
-      if (nag) {
-        presentNag(nag, screen);
-      }
-    },
-    [presentNag]
+    (overrideOccurrences?:HomeTaskItem[],overrideProfile?:ProfileData|null,overrideState?:UserStateData|null,overridePrayers?:PrayerOccurrenceItem[])=>{
+      const now=getNow();setNowTick(now);
+      const latest=latestRef.current;
+      const activeOccurrences=overrideOccurrences??latest.occurrences;
+      const activeProfile=overrideProfile!==undefined?overrideProfile:latest.profile;
+      const activeState=overrideState!==undefined?overrideState:latest.userState;
+      const state=toEngineState(activeProfile,activeState),screen=latest.screen;
+      if((!overrideOccurrences&&(latest.loading||latest.busy))||!historyReadyRef.current||!canShowInAppNag({state,screen,now,foreground:isAppForeground(),suspended:latest.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now)})||pendingBeatsCountRef.current>0)return;
+      // Prayers have an independent route; an empty Agenda does not suppress
+      // an opted-in user's missed prayer reminder.
+      const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks:toTaskContexts(activeOccurrences),authoritativeTasks:true,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[]});
+      if(nag&&presentNag(nag,screen,state)&&nag.rule_id==='A3_idle_teasing_close')void applyShutdownRef.current?.('idle_teasing');
+    },[presentNag,getNow]
   );
 
   const refreshData = useCallback(
@@ -484,6 +485,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setOccurrences(mergedOccurrences);
         if (!futureRows.error) setUpcomingOccurrences(upcoming);
 
+        let currentPrayerRows:PrayerOccurrenceItem[]=[];
+        prayerDataReadyRef.current=false;
         // Load today's prayers via Aladhan Edge Function + ensure_prayer_occurrences(p_date)
         const loc = nextProfile.prayer_location;
         const hasCoords =
@@ -521,7 +524,9 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
               if (prayerRowsRes.error) {
                 setError(prayerRowsRes.error.message);
               } else if (prayerRowsRes.data) {
-                setPrayerOccurrences(sortPrayersByOrder(prayerRowsRes.data as PrayerOccurrenceItem[]));
+                currentPrayerRows=sortPrayersByOrder(prayerRowsRes.data as PrayerOccurrenceItem[]);
+                setPrayerOccurrences(currentPrayerRows);
+                prayerDataReadyRef.current=true;
               }
 
               const untilStr = (lockRowRes.data?.locked_until as string | null) ?? null;
@@ -535,6 +540,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           }
         } else {
           setPrayerOccurrences([]);
+          prayerDataReadyRef.current=true;
           setPrayerEarlyAttempts(0);
           setPrayerDayLocked(false);
           setPrayerLockedUntil(null);
@@ -616,18 +622,13 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
         // Hydrate M8a rule_history directly from nag_shown events in public.events (single source of truth)
         const now = getNow();
-        const fourteenDaysAgoIso = new Date(now.getTime() - 14 * 86_400_000).toISOString();
-        const [locksRes, eventsRes, promisesRes, promiseResultsRes] = await Promise.all([
-          supabase
-            .from('task_locks')
-            .select('task_id, locked_until')
-            .gt('locked_until', now.toISOString()),
-          supabase
-            .from('events')
-            .select('type, payload, screen, occurred_at')
-            .gte('occurred_at', fourteenDaysAgoIso)
-            .order('occurred_at', { ascending: true })
-            .limit(400),
+        const previousHistory=historyScanRef.current;
+        const resetHistory=previousHistory.logicalMs!==0&&Math.abs(now.getTime()-previousHistory.logicalMs)>60*60*1000;
+        const historyScan=resetHistory?{watermark:null,nextBefore:null,scanNewest:null,logicalMs:now.getTime()}:previousHistory;
+        if(resetHistory){historyReadyRef.current=false;setNagHistoryStatus('loading');}
+        const [locksRes, historyResult, promisesRes, promiseResultsRes] = await Promise.all([
+          supabase.from('task_locks').select('task_id, locked_until').gt('locked_until',now.toISOString()),
+          fetchAccountEventHistory(supabase,session.user.id,now,historyScan.watermark,historyScan.nextBefore).then(result=>({result})).catch(()=>({result:null})),
           supabase
             .from('promises')
             .select('id, text, check_type, weight, status, starts_at, ends_at, created_at')
@@ -651,21 +652,26 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           }))
         );
 
+        const history=historyResult.result;
+        if(history){
+          const newest=historyScan.scanNewest??history.newestReceivedAt;
+          historyScanRef.current=history.complete?{
+            watermark:newest??historyScan.watermark,nextBefore:null,scanNewest:null,logicalMs:now.getTime(),
+          }:{...historyScan,nextBefore:history.nextBefore,scanNewest:newest,logicalMs:now.getTime()};
+          historyReadyRef.current=history.complete;setNagHistoryStatus(history.complete?'ready':'partial');
+        }else{
+          historyReadyRef.current=false;setNagHistoryStatus('error');
+        }
         controllerRef.current.hydrateFromServer({
           now,
-          cooldownUntil: nextState?.cooldown_until ?? null,
-          taskLocks: (locksRes.data ?? []) as Array<{ task_id: string; locked_until: string }>,
-          events: (eventsRes.data ?? []).map((ev) => ({
-            type: ev.type,
-            payload: ev.payload,
-            screen: ev.screen,
-            occurred_at: ev.occurred_at,
-          })),
+          cooldownUntil:nextState?.cooldown_until??null,
+          taskLocks:(locksRes.data??[]) as Array<{task_id:string;locked_until:string}>,
+          events:history?.rows,
         });
         setNowTick(now);
 
         // Fire H3/H4 if a past day closure just broke a streak or reached a milestone
-        if (latestDayCloseEvent) {
+        if (latestDayCloseEvent&&historyReadyRef.current) {
           const closeNag = controllerRef.current.recordDayClosed({
             date: latestDayCloseEvent.date,
             goodDay: latestDayCloseEvent.good_day,
@@ -677,12 +683,12 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             tasks: toTaskContexts(mergedOccurrences),
           });
           if (closeNag) {
-            presentNag(closeNag, latestRef.current.screen);
+            presentNag(closeNag, latestRef.current.screen,toEngineState(nextProfile,nextState));
           }
         }
 
         // Fire H2 on initial session open if user was away 3+ days
-        if (!initialOpenLoggedRef.current) {
+        if (!initialOpenLoggedRef.current&&historyReadyRef.current) {
           initialOpenLoggedRef.current = true;
           const openNag = controllerRef.current.recordAppOpened({
             now,
@@ -691,7 +697,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
             tasks: toTaskContexts(mergedOccurrences),
           });
           if (openNag) {
-            presentNag(openNag, latestRef.current.screen);
+            presentNag(openNag, latestRef.current.screen,toEngineState(nextProfile,nextState));
           }
         }
 
@@ -715,7 +721,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         }
 
         // Run task_due check after load/task change
-        if (isCurrent()) runDueTaskCheck(mergedOccurrences, nextProfile, nextState);
+        if (isCurrent()) runDueTaskCheck(mergedOccurrences, nextProfile, nextState,currentPrayerRows);
       } catch (err) {
         if (isCurrent()) setError(formatError(err, 'Failed to load your tasks.'));
       } finally {
@@ -731,6 +737,24 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
   useEffect(() => {
     void refreshData();
   }, [refreshData]);
+
+  useEffect(()=>{
+    if(nagHistoryStatus!=='partial'&&nagHistoryStatus!=='error')return;
+    let inFlight=false;
+    const timer=setInterval(()=>{
+      if(isAppForeground()&&!inFlight){
+        inFlight=true;void Promise.resolve(refreshDataRef.current?.({silent:true})).finally(()=>{inFlight=false;});
+      }
+    },nagHistoryStatus==='partial'?5000:60000);
+    return()=>clearInterval(timer);
+  },[nagHistoryStatus]);
+
+  const recordScreenSeen=useCallback((screen:string)=>{
+    const at=getNow(),id=Crypto.randomUUID();
+    controllerRef.current.recordScreenViewed(screen,at,id);
+    void logEvent(session.user.id,'screen_viewed',{screen},screen,{clientEventId:id,occurredAt:at.toISOString()}).catch(()=>{});
+  },[getNow,session.user.id]);
+  useEffect(()=>{recordScreenSeen(currentScreen);},[currentScreen,recordScreenSeen]);
 
   // 30s tick + app/window focus check for task_due nags while app is open
   useEffect(() => {
@@ -751,11 +775,12 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
 
     const appSub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
       if (nextState === 'active') {
+        recordScreenSeen(latestRef.current.screen);
         if(refreshOnDateChange())return;
         runDueTaskCheck();
         // Reconcile again after changes in OS Settings or work done on another device.
         if (Platform.OS !== 'web') void refreshDataRef.current?.({silent: true});
-      }
+      }else clearActiveNag();
     });
 
     const handleWebFocus = () => {
@@ -772,7 +797,9 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         window.removeEventListener('focus', handleWebFocus);
       }
     };
-  }, [runDueTaskCheck,getNow]);
+  }, [runDueTaskCheck,getNow,clearActiveNag,recordScreenSeen]);
+
+  useEffect(()=>{if(!nagsSuspended)runDueTaskCheck();},[currentScreen,nagsSuspended,runDueTaskCheck]);
 
   // 1-second ticker whenever any task lock or shutdown cooldown is active so
   // countdowns tick live and auto-unlock the instant the timer expires.
@@ -788,47 +815,41 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     return () => clearInterval(timer);
   }, [hasActiveLockOrCooldown]);
 
-  const applyServerShutdown = useCallback(
-    async (reason: string) => {
-      if (!supabase) return;
-      const { data, error: shutErr } = await supabase.rpc('apply_shutdown_cooldown', {
-        p_base_seconds: 30,
-        p_reason: reason,
-      });
-      if (!shutErr && data?.cooldown_until) {
-        const until = new Date(data.cooldown_until);
-        controllerRef.current.setCooldownUntil(until);
-        setUserState((prev) =>
-          prev
-            ? {
-                ...prev,
-                cooldown_until: data.cooldown_until,
-                shutdowns_today: data.shutdowns_today ?? (prev.shutdowns_today ?? 0) + 1,
-              }
-            : prev
-        );
-        setNowTick(getNow());
-      }
-    },
-    []
-  );
+  const applyServerShutdown=useCallback(async(reason:string)=>{
+    if(!supabase||shutdownInFlightRef.current||controllerRef.current.getCooldownUntil(getNow()))return;
+    shutdownInFlightRef.current=true;
+    try{
+      const {data,error:shutErr}=await supabase.rpc('apply_shutdown_cooldown',{p_base_seconds:30,p_reason:reason});
+      if(shutErr)throw shutErr;
+      if(!data?.cooldown_until)throw new Error('Cooldown receipt missing.');
+      const until=new Date(data.cooldown_until);
+      if(!Number.isFinite(until.getTime()))throw new Error('Invalid cooldown receipt.');
+      controllerRef.current.setCooldownUntil(until);
+      setUserState(prev=>prev?{...prev,cooldown_until:data.cooldown_until,shutdowns_today:data.shutdowns_today??(prev.shutdowns_today??0)+1}:prev);
+      clearActiveNag();setNowTick(getNow());
+    }catch(err){setError(formatError(err,'Could not update X’s cooldown.'));}
+    finally{shutdownInFlightRef.current=false;}
+  },[getNow,clearActiveNag]);
+  applyShutdownRef.current=applyServerShutdown;
 
-  const pokeBurstRef = useRef<PokeBurst<Date> | null>(null);
+  type CapturedPoke={at:Date;id:string;screen:string};
+  const pokeBurstRef = useRef<PokeBurst<CapturedPoke> | null>(null);
   useEffect(() => {
-    const burst = new PokeBurst<Date>((taps) => {
+    const silent=(taps:CapturedPoke[])=>{if(!taps.length)return;const latest=latestRef.current;controllerRef.current.recordPokeBurst({taps:taps.map(tap=>tap.at),tapIds:taps.map(tap=>tap.id),reply:false,now:getNow(),screen:taps[0].screen,state:toEngineState(latest.profile,latest.userState),tasks:toTaskContexts(latest.occurrences)});};
+    const burst = new PokeBurst<CapturedPoke>((taps) => {
       const latest = latestRef.current;
-      if (latest.screen !== currentScreen || !isAppForeground()) return;
+      if (latest.screen !== currentScreen || !isAppForeground()) {silent(taps);return;}
       const now = getNow();
       const controller = controllerRef.current;
       const nag = controller.recordPokeBurst({
-        taps,
+        taps:taps.map(tap=>tap.at),tapIds:taps.map(tap=>tap.id),
         now,
         screen: currentScreen,
         state: toEngineState(latest.profile, latest.userState),
         tasks: toTaskContexts(latest.occurrences),
       });
       presentNag(nag, currentScreen);
-      if (currentScreen !== 'room' && controller.shouldTriggerShutdown(now)) {
+      if (currentScreen !== 'room' && toEngineState(latest.profile,latest.userState).nags_enabled===true && controller.shouldTriggerShutdown(now)) {
         void applyServerShutdown('poke_spam').catch((err) => {
           setError(formatError(err, 'Could not update X’s cooldown.'));
         });
@@ -836,20 +857,21 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     });
     pokeBurstRef.current = burst;
     const appState = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') burst.cancel();
+      if (state !== 'active') silent(burst.takePending());
     });
     return () => {
       appState.remove();
-      burst.cancel();
+      silent(burst.takePending());
       pokeBurstRef.current = null;
     };
   }, [applyServerShutdown, currentScreen, getNow, presentNag]);
 
   const pokeX = useCallback(async () => {
     const { screen } = latestRef.current;
-    pokeBurstRef.current?.add(getNow());
+    const tap={at:getNow(),id:Crypto.randomUUID(),screen};
+    pokeBurstRef.current?.add(tap);
     try {
-      await logEvent(session.user.id,'x_poked', { count: 1 }, screen);
+      await logEvent(session.user.id,'x_poked', { count: 1 }, screen,{clientEventId:tap.id,occurredAt:tap.at.toISOString()});
     } catch (err) {
       setError(formatError(err, 'Failed to record the poke.'));
     }
@@ -874,21 +896,18 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
       if (taps.length) {
         const {screen, profile, userState, occurrences:active} = latestRef.current;
         controllerRef.current.recordPokeBurst({
-          taps, now, screen, reply:false, state:toEngineState(profile,userState),tasks:toTaskContexts(active),
+          taps:taps.map(tap=>tap.at),tapIds:taps.map(tap=>tap.id), now, screen:taps[0].screen, reply:false, state:toEngineState(profile,userState),tasks:toTaskContexts(active),
         });
       }
       if (activeRuleIdRef.current?.startsWith('A1_poke_')) {
-        clearBeatTimers();
-        activeRuleIdRef.current=null;
-        setActiveRuleId(null);
-        setBubbles([]);
+        clearActiveNag();
       }
 
       setBusy(true);
       setError(null);
       try {
         const nextStatus: 'done' | 'pending' = occurrence.status === 'done' ? 'pending' : 'done';
-        const clientEventId = Crypto.randomUUID();
+        const clientEventId = Crypto.randomUUID(),revertEventId=Crypto.randomUUID();
 
         // Server RPC transactionally logs task_completed / task_uncompleted once.
         const { error: rpcError } =
@@ -908,6 +927,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         }
 
         if (nextStatus === 'done') {
+          if(activeNagRef.current?.nag.task_id===occurrence.task_id)clearActiveNag();
           try {
             await cancelTaskReminders(occurrence.task_id, occurrence.id);
           } catch (reminderError) {
@@ -923,7 +943,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           taskId: occurrence.task_id,
           occurrenceId: occurrence.id,
           taskTitle: occurrence.title,
-          nextStatus,
+          nextStatus,clientEventId,revertEventId,
           now: getNow(),
           screen: latestRef.current.screen,
           state: toEngineState(latestRef.current.profile, latestRef.current.userState),
@@ -935,7 +955,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         if (requiresUnmark) {
           const { error: revertError } = await supabase.rpc('uncomplete_occurrence', {
             p_occurrence_id: occurrence.id,
-            p_client_event_id: Crypto.randomUUID(),
+            p_client_event_id: revertEventId,
           });
           if (revertError) {
             setError(`Flip lock triggered, but undo failed: ${revertError.message}`);
@@ -954,7 +974,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
           }
           setNowTick(getNow());
 
-          if (controllerRef.current.shouldTriggerShutdown(getNow())) {
+          if (toEngineState(latestRef.current.profile,latestRef.current.userState).nags_enabled===true&&controllerRef.current.shouldTriggerShutdown(getNow())) {
             await applyServerShutdown('repeat_flip_lock');
           }
         }
@@ -970,7 +990,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
         setBusy(false);
       }
     },
-    [applyServerShutdown, clearBeatTimers, getNow, presentNag, refreshData]
+    [applyServerShutdown, clearActiveNag, getNow, presentNag, refreshData]
   );
 
   const createTask = useCallback(
@@ -1380,10 +1400,8 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     if (activeRuleId) {
       void logEvent(session.user.id,'nag_dismissed', { rule_id: activeRuleId }, latestRef.current.screen).catch(()=>{});
     }
-    activeRuleIdRef.current = null;
-    setActiveRuleId(null);
-    setBubbles([]);
-  }, [activeRuleId, clearBeatTimers, session.user.id]);
+    clearActiveNag();
+  }, [activeRuleId, clearBeatTimers, clearActiveNag, session.user.id]);
 
   const isTaskLocked = useCallback(
     (taskId: string) => {
@@ -1794,6 +1812,7 @@ export function useLifeQuestData(session: Session, currentScreen: string) {
     loading,
     busy,
     error,
+    nagHistoryNotice:nagHistoryStatus==='partial'?'X is restoring recent activity. Automatic nags are held until history is ready.':nagHistoryStatus==='error'?'X could not restore recent activity. Automatic nags pause until reconnection; Agenda still works.':null,
     clearError: () => setError(null),
     bubbles,
     dismissBubbles,

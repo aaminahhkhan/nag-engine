@@ -23,10 +23,10 @@ async function sendEventToSupabase(owner:string,event:QueuedEvent):Promise<{logg
 // replay, relabel or delete those historical bytes as part of sign-in.
 const eventQueues=new AccountEventQueues(AsyncStorage,sendEventToSupabase);
 
-export async function logEvent(owner:string,type:EventType,payload:Record<string,unknown>={},screen='home'):Promise<QueuedEvent>{
+export async function logEvent(owner:string,type:EventType,payload:Record<string,unknown>={},screen='home',receipt?:{clientEventId:string;occurredAt:string}):Promise<QueuedEvent>{
   const queue=eventQueues.forOwner(owner);
   const queued=await queue.enqueue({
-    client_event_id:Crypto.randomUUID(),type,payload,screen,occurred_at:new Date().toISOString(),
+    client_event_id:receipt?.clientEventId??Crypto.randomUUID(),type,payload,screen,occurred_at:receipt?.occurredAt??new Date().toISOString(),
   });
   void queue.flush().catch(()=>{});
   return queued;

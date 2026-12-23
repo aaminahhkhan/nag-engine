@@ -233,19 +233,19 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.phase === 'warn'
   },
 
-  // 1d. Overdue tasks piling up (B2): 2+ scheduled tasks >30m overdue (Priority 65 > single-task B1)
+  // B2: multiple overdue blocks, one important >=60m, or one normal >=90m.
   {
     id: 'B2_tasks_piling_up',
     enabled: true,
     family: 'task',
     detector: 'task_overdue',
     priority: 65,
-    cooldown_s: 3600,
-    daily_cap: 3,
+    cooldown_s: 2700,
+    daily_cap: 4,
     speaker: 'X',
     pool_id: 'B2',
     delivery: 'bubble',
-    match: (signal: Signal) => (signal.data?.count ?? 0) >= 2
+    match: (signal: Signal) => (signal.data?.count ?? 0) >= 1
   },
 
   // 1e. Idle in app (A3): 5+ min idling on Home/Agenda with pending tasks (Priority 15)

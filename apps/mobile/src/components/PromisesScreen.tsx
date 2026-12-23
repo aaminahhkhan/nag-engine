@@ -35,6 +35,7 @@ type PromisesScreenProps = {
   onClearError: () => void;
   onBackHome: () => void;
   onCreatePromise: (text: string, checkType: PromiseCheckType) => Promise<boolean>;
+  onEditingChange?: (editing:boolean)=>void;
   onVowCheckin: (
     promiseId: string,
     kept: boolean
@@ -63,6 +64,7 @@ export default function PromisesScreen({
   onClearError,
   onBackHome,
   onCreatePromise,
+  onEditingChange,
   onVowCheckin,
   onEndPromise,
   onPokeX,
@@ -85,7 +87,7 @@ export default function PromisesScreen({
     const trimmed = text.trim();
     if (!trimmed) return;
     const ok = await onCreatePromise(trimmed, checkType);
-    if (ok) setText('');
+    if (ok) {setText('');onEditingChange?.(false);}
   }
 
   return (
@@ -113,6 +115,7 @@ export default function PromisesScreen({
         <TextInput
           accessibilityLabel="Promise text"
           onChangeText={setText}
+          onFocus={()=>onEditingChange?.(true)} onBlur={()=>onEditingChange?.(false)}
           placeholder="e.g. Finish 2 tasks today or no doomscrolling"
           placeholderTextColor="#d3c8dd"
           style={styles.input}
