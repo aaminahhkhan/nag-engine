@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {AppState,Platform,Pressable,Text,View} from 'react-native';
 import * as Notifications from 'expo-notifications';
-import {computeStudyReminderPlan,profileDayKey} from '@foundation/core';
+import {computeStudyReminderPlan,profileDayKey,studyCompanionCopy,type PlayerCompanionId} from '@foundation/core';
 import {useProjectCards} from '../lib/useProjectCards';
 import {useStudyReminders} from '../lib/useStudyReminders';
 import type {ProfileData} from '../lib/useLifeQuestData';
@@ -19,22 +19,28 @@ const qaProfile:ProfileData={display_name:'Fictional study owner',gender:'unset'
 function StudyOwner({owner,index,onSwitch,onBack}:{owner:string;index:number;onSwitch:()=>void;onBack:()=>void}){
  const projects=useProjectCards(owner,zone);
  const [day,setDay]=useState(currentDay);
- const reminderStatus=useStudyReminders(owner,projects,Platform.OS==='android'?qaProfile:null);
+ const [companion,setCompanion]=useState<PlayerCompanionId|null>(null);
+ const [senderEvidence,setSenderEvidence]=useState('');
+ const reminderStatus=useStudyReminders(owner,projects,Platform.OS==='android'?qaProfile:null,{companion,ready:true});
  const [alarmEvidence,setAlarmEvidence]=useState('Checking native study alarms…');
  useEffect(()=>{
   if(Platform.OS!=='android'||!projects.ready)return;
-  let active=true;setAlarmEvidence('Checking native study alarms…');
+  let active=true;setAlarmEvidence('Checking native study alarms…');setSenderEvidence('');
   const check=async()=>{
-   const expected=computeStudyReminderPlan(projects.cards,owner,new Date(),{enabled:true,timeZone:zone}).items.map(item=>item.id).sort();
+   const plan=computeStudyReminderPlan(projects.cards,owner,new Date(),{enabled:true,timeZone:zone,companion});
+   const expected=plan.items.map(item=>item.id).sort();
    try{
-    const actual=(await Notifications.getAllScheduledNotificationsAsync()).filter(item=>item.identifier.startsWith('lq-study:')).map(item=>item.identifier).sort();
+    const scheduled=(await Notifications.getAllScheduledNotificationsAsync()).filter(item=>item.identifier.startsWith('lq-study:'));
+    const actual=scheduled.map(item=>item.identifier).sort();
+    const copy=studyCompanionCopy(companion);
+    if(active)setSenderEvidence(expected.length>0&&JSON.stringify(actual)===JSON.stringify(expected)&&scheduled.every(item=>item.content.title===copy.title&&item.content.body===copy.body)?'Native study sender: '+copy.title+' verified':'');
     if(active)setAlarmEvidence(JSON.stringify(actual)===JSON.stringify(expected)?
       'Native study alarms: '+actual.length+' verified':'Checking native study alarms…');
    }catch{if(active)setAlarmEvidence('Could not inspect native study alarms.');}
   };
   void check();const timer=setInterval(()=>void check(),500);
   return()=>{active=false;clearInterval(timer);};
- },[owner,projects.cards,projects.ready,day]);
+ },[owner,projects.cards,projects.ready,day,companion]);
 
  useEffect(()=>{
   const refresh=()=>setDay(currentDay());
@@ -47,7 +53,7 @@ function StudyOwner({owner,index,onSwitch,onBack}:{owner:string;index:number;onS
    onPress={onSwitch} style={{...blueHourButtons.tile,minHeight:44,justifyContent:'center',alignItems:'center'}}>
     <Text style={blueHourButtons.label}>Fictional study owner {index===0?'A':'B'} · switch</Text>
   </Pressable>
-  {Platform.OS==='android'&&<Text accessibilityLiveRegion="polite" style={{paddingVertical:4,paddingHorizontal:8,color:'#EDE2FA',backgroundColor:'#322A4B'}}>{alarmEvidence}</Text>}
+  {Platform.OS==='android'&&<><Text accessibilityLiveRegion="polite" style={{paddingVertical:4,paddingHorizontal:8,color:'#EDE2FA',backgroundColor:'#322A4B'}}>{alarmEvidence}</Text>{!!senderEvidence&&<Text style={{color:'#EDE2FA',backgroundColor:'#322A4B'}}>{senderEvidence}</Text>}<Pressable accessibilityRole="button" onPress={()=>{setSenderEvidence('');setCompanion(c=>c?null:'mochi');}} style={{...blueHourButtons.tile,minHeight:44,justifyContent:'center',alignItems:'center'}}><Text style={blueHourButtons.label}>{companion?'Use default study sender QA':'Use Mochi study sender QA'}</Text></Pressable></>}
   <ProjectCardsScreen projects={{...projects,reminderStatus}} today={day} onHome={onBack} onAgenda={onBack}/>
  </View>;
 }

@@ -40,7 +40,7 @@ export default function PlayerCharacterShelf({owner,state,onChanged}:{owner:stri
   })}</View>
   {unlocked&&saved.character&&<Pressable accessibilityRole="button" disabled={busy} onPress={()=>void choose(null)} style={({pressed})=>[styles.button,busy&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.buttonText}>Hide character</Text></Pressable>}
   {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.body}>{notice}</Text>}
-  <Text style={styles.hint}>Starter looks don’t cost Coins or change trust. More companions and X’s name are separate future unlocks.</Text>
+  <Text style={styles.hint}>Starter looks don’t cost Coins or change trust. Study companions and X’s name are separate unlocks.</Text>
  </View>;
 }
 const styles=StyleSheet.create({

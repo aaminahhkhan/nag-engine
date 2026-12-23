@@ -1,3 +1,4 @@
+import {equippedPlayerCompanion} from '@foundation/core';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BlueHourReveal } from './src/components/BlueHourMotion';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
@@ -160,7 +161,7 @@ function SignedInShell({
   const appLocked = cooldownActive && (route==='room'||route==='chat');
   const savedProjects = useProjectCards(session.user.id, data.timezone);
   const localAI=useLocalAISettings(session.user.id);
-  const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.calendarChanging?null:data.profile);
+  const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.calendarChanging?null:data.profile,{companion:equippedPlayerCompanion(data.userState?.equipped_companion,data.userState?.title_level_reached)?.id??null,ready:!!data.userState});
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id,data.todayDate);
   const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile, data.profile?.legacy_medication_zone??data.profile?.timezone??data.timezone);

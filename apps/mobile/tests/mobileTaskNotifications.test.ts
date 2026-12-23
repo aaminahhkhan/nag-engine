@@ -147,6 +147,21 @@ describe('native study reminder recovery with a mocked OS', () => {
     expect([...phone.records.keys()]).toEqual([current]);
   });
 
+  it('switches the already scheduled study voice without an additional alarm or exposing topics', async () => {
+    const at=new Date('2026-12-08T13:30:00Z');
+    const original='lq-study:original', mochi='lq-study:mochi',moss='lq-study:moss';
+    await syncStudyReminders([{id:original,at}]);
+    await syncStudyReminders([{id:mochi,at,companion:'mochi'}]);
+    expect([...phone.records.keys()]).toEqual([mochi]);
+    expect(phone.records.get(mochi)?.content).toEqual({title:'Mochi · LifeQuest',body:'A small step is enough. Your study time is ready.',data:{kind:'study-reminder'}});
+    await syncStudyReminders([{id:moss,at,companion:'moss'}]);
+    expect([...phone.records.keys()]).toEqual([moss]);
+    expect(phone.records.get(moss)?.content.title).toBe('Moss · LifeQuest');
+    await syncStudyReminders([{id:original,at}]);
+    expect([...phone.records.keys()]).toEqual([original]);
+    await syncStudyReminders([]);expect(phone.records.size).toBe(0);
+  });
+
   it('stops canceling old entries once a newer study plan supersedes the running sync', async () => {
     const ids = ['lq-study:first', 'lq-study:retain'];
     for (const identifier of ids) {

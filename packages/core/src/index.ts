@@ -154,3 +154,5 @@ export * from './planner/progressHistory';
 export * from './game/playerCharacter';
 
 export * from './game/xNameEncounter';
+
+export * from './game/playerCompanion';

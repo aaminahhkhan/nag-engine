@@ -12,7 +12,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   try{
    const page=await ctx.newPage(),errors=[],writes=[];
    page.on('pageerror',e=>errors.push(e.message));
-   let state={user_id:owner,level:4,xp_total:499,coins:4,trust:3,streak_current:0,streak_best:0,shutdowns_today:0,title_level_reached:4,equipped_title:null,equipped_character:null},fail=false,characterFail=false,wrongOwner=false,characterWrites=[];
+   let state={user_id:owner,level:4,xp_total:499,coins:4,trust:3,streak_current:0,streak_best:0,shutdowns_today:0,title_level_reached:4,equipped_title:null,equipped_character:null},fail=false,characterFail=false,wrongOwner=false,characterWrites=[],competingTitle=false;
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},session);
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
     const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
@@ -28,6 +28,12 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
      else if(action==='equip_lifequest_title'){
       assert.equal(args.expected_owner,owner);writes.push(args);
       if(fail){fail=false;return reply({message:'Network failure'},503)}
+      if(competingTitle){
+       competingTitle=false;assert.equal(args.p_expected_title,'steady_steps');assert.equal(args.p_title,null);
+       // The other device writes after the user has issued the stale removal,
+       // not before an in-flight background refresh can legitimately see it.
+       state={...state,title_level_reached:20,equipped_title:'own_rhythm'};
+      }
       const outcome=args.p_expected_title!==state.equipped_title?'changed':'equipped';
       if(outcome==='equipped')state={...state,equipped_title:args.p_title};
       data={owner_id:owner,outcome,equipped_title:state.equipped_title,title_level_reached:state.title_level_reached};
@@ -66,13 +72,13 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    state={...state,level:2,title_level_reached:5};await b('Refresh').tap();await t('Steady Steps').waitFor();
    await b('Achievements').tap();await b('Remove title').waitFor();
    if(w===390){
-    state={...state,title_level_reached:20,equipped_title:'own_rhythm'};
+    competingTitle=true;
     await b('Remove title').tap();await t('Your title changed elsewhere. Choose again.').waitFor();
     assert.equal(state.equipped_title,'own_rhythm');
     await b('Equip title Quiet Resolve').tap();await t('Title equipped. It will appear on Home.').waitFor();
     assert.equal(state.equipped_title,'quiet_resolve');
    }
-   await b('Remove title').tap();await t('Title removed.').waitFor();assert.equal(state.equipped_title,null);
+   await b('Remove title').tap();try{await t('Title removed.').waitFor();}catch(e){console.error('title remove state',state.equipped_title,JSON.stringify(writes),(await page.getByTestId('player-title-shelf').innerText()));await page.screenshot({path:out+'/title-remove-failure-'+w+'.png'});throw e;}assert.equal(state.equipped_title,null);
    await b('Home').tap();await t('Steady Steps').waitFor({state:'hidden'});assert.equal(state.coins,4);assert.equal(state.trust,3);
    assert.deepEqual(errors,[]);console.log('Earned titles and character '+w+'px: locked, failure, confirmed equip, reload, level decrease, remove PASS');
   }finally{await ctx.close()}

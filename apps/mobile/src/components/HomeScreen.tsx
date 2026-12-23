@@ -12,6 +12,7 @@ import {
   selectHomeTasks,
   equippedPlayerTitle,
   equippedPlayerCharacter,
+  equippedPlayerCompanion,
   taskClockNeedsReview,
   type HomeTaskItem,
   type PrayerOccurrenceItem,
@@ -23,6 +24,7 @@ import PrayerStrip from './PrayerStrip';
 import TrustMeter from './TrustMeter';
 import XCompanion from './XCompanion';
 import PlayerCharacterArt from './PlayerCharacterArt';
+import PlayerCompanionArt from './PlayerCompanionArt';
 
 type HomeScreenProps = {
   displayName: string;
@@ -139,6 +141,7 @@ export default function HomeScreen({
 }: HomeScreenProps) {
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const totalCount = occurrences.length;
+  const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);
   const character=equippedPlayerCharacter(userState?.equipped_character,userState?.title_level_reached);
   const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
 
@@ -163,7 +166,10 @@ export default function HomeScreen({
             <Text numberOfLines={1} style={styles.userName}>
               {displayName}
             </Text>
-            {playerTitle && <Text style={styles.playerTitle} numberOfLines={1}>{playerTitle.name}</Text>}
+            {(playerTitle||companion)&&<View style={styles.identityExtras}>
+              {playerTitle&&<Text style={styles.playerTitle} numberOfLines={1}>{playerTitle.name}</Text>}
+              {companion&&<View testID="home-study-companion" accessible accessibilityLabel={"Study companion: "+companion.name} style={styles.companionRow}><PlayerCompanionArt id={companion.id} scale={1}/><Text style={styles.companionLabel} numberOfLines={1}>{companion.name}</Text></View>}
+            </View>}
             <View style={styles.statsRow}>
               <View style={styles.xpPill}>
                 <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
@@ -448,7 +454,8 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.bold,
   },
-  playerTitle: {color: '#e6c992',fontSize:11,fontWeight:'700',marginBottom:2},
+  identityExtras:{flexDirection:"row",alignItems:"center",gap:5,minWidth:0},companionRow:{flexDirection:"row",alignItems:"center",gap:2,flexShrink:0},companionLabel:{fontSize:10,color:"#e6c992",fontWeight:"700"},
+  playerTitle: {color: '#e6c992',fontSize:11,fontWeight:'700',flexShrink:1},
   nameColumn: {
     flex: 1,
     gap: theme.spacing.xxs,

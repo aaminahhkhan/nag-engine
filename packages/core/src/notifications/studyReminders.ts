@@ -1,4 +1,6 @@
 import { validProjectDate, type ProjectCard } from '../planner/projects';
+import {playerCompanion,type PlayerCompanionId} from '../game/playerCompanion';
+export type StudyReminderItem={id:string;at:Date;companion?:PlayerCompanionId};
 
 export function validReminderTime(time: string): boolean {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
@@ -78,11 +80,12 @@ export function quickTaskTime(now: Date, timeZone: string): QuickTaskTime {
 
 export function computeStudyReminderPlan(
   cards: readonly ProjectCard[], userId: string, now: Date,
-  settings: {enabled: boolean; timeZone: string; quietStart?: string | null; quietEnd?: string | null},
+  settings: {enabled: boolean; timeZone: string; quietStart?: string | null; quietEnd?: string | null;companion?: PlayerCompanionId|null},
 ) {
   const { enabled, timeZone, quietStart, quietEnd } = settings;
   const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-  const items: Array<{id: string; at: Date}> = [];
+  const items: StudyReminderItem[] = [];
+  const companion=playerCompanion(settings.companion)?.id;
   let quietCount = 0;
   for (const card of cards) {
     if (card.kind !== 'exam' || card.completed) continue;
@@ -98,7 +101,7 @@ export function computeStudyReminderPlan(
         if (quiet) { quietCount++; continue; }
       }
       // The time in the key replaces a moved alarm without re-registering unchanged alarms.
-      items.push({id: 'lq-study:' + JSON.stringify([userId, card.id, session.id, at.getTime()]), at});
+      items.push({id: 'lq-study:' + JSON.stringify([userId, card.id, session.id, at.getTime(),...(companion?[companion]:[])]), at,...(companion?{companion}:{})});
     }
   }
   return { items, quietCount };

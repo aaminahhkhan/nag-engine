@@ -3,7 +3,7 @@ import {
   computeAllNotificationSchedules,
   computeMedicationNotificationSchedules,
   diffMedicationNotificationSchedules,
-  diffStudyReminders, diffProtectedReminders, type ProtectedReminderItem, parseProtectedReminderTarget, type ProtectedReminderTarget,
+  diffStudyReminders, studyCompanionCopy, type StudyReminderItem, diffProtectedReminders, type ProtectedReminderItem, parseProtectedReminderTarget, type ProtectedReminderTarget,
   diffNotificationSchedules,
   resolveMedicationTargetAt,latestMedicationOutcome,
   type MedicationSlotTarget,
@@ -100,7 +100,7 @@ function hasNotificationPermission(status: Notifications.NotificationPermissions
 
 let studySync = Promise.resolve();
 export function syncStudyReminders(
-  items: Array<{id: string; at: Date}>, isCurrent: () => boolean = () => true,
+  items: StudyReminderItem[], isCurrent: () => boolean = () => true,
 ): Promise<'ok' | 'permission' | 'error'> {
   if (Platform.OS === 'web') return Promise.resolve('ok');
   const run = studySync.then(async () => {
@@ -120,7 +120,7 @@ export function syncStudyReminders(
       if (!isCurrent()) return 'ok' as const;
       if (item.at <= new Date()) continue;
       await scheduleLocalDateNotification(item.id, item.at, {
-        title: 'LifeQuest', body: 'Time for your study session.', data: {kind: 'study-reminder'},
+        ...studyCompanionCopy(item.companion), data: {kind: 'study-reminder'},
       });
       // An OS callback may finish after the user moved the study session or
       // left this account. Don't keep a reminder written by an obsolete plan.
