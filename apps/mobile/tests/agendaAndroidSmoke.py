@@ -429,6 +429,8 @@ def wait_usage_service(active, timeout=25):
         if ("LifeQuest app-use check active" in records) == active:
             return
         time.sleep(.5)
+    (OUTPUT / "selected-usage-notifications.txt").write_text(records)
+    (OUTPUT / "selected-usage-native-state.txt").write_bytes(adb("logcat", "-d", "-s", "LifeQuestUsage:I", "*:S"))
     raise AssertionError(f"Live selected-app foreground notification active={active} not observed")
 
 

@@ -139,7 +139,11 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
     if(!result.ok){
       setNotice(result.reason==='notifications'?'Enable both LifeQuest app-use notification channels in Android Settings.':
         result.reason==='boundary'?'Return to full-screen LifeQuest and try again.':
-        'Could not start live warnings. No background check is running.');
+        result.reason==='permission'?'Usage Access changed. Check permission again before starting.':
+        result.reason==='session'?'Your selection expired or changed. Start a new private session.':
+        result.reason==='unsupported'?'Live warnings are not available for this Android session.':
+        result.reason==='already-active'?'Android is still starting or stopping the previous service. Check the live status and retry.':
+        'Android could not start live warnings. No background check is running.');
       setLive(bridge.liveStatus(owner,consent.enabledAtMs));return;
     }
     // Wait only on service status, never automatically read activity. A

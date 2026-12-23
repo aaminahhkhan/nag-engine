@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -139,7 +140,7 @@ class SelectedUsageLiveService:Service(){
       startForeground(SelectedUsageLiveNotifications.ONGOING_ID,ongoing(),ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
       if(!SelectedUsageLiveRuntime.markActive(grant)){cease("The selected session ended.");return START_NOT_STICKY}
       executor.scheduleWithFixedDelay({poll(grant)},0,15,TimeUnit.SECONDS)
-    }catch(_:Exception){cease("Live warnings could not start.")}
+    }catch(error:Exception){Log.w("LifeQuestUsage","Foreground start failed: "+error.javaClass.simpleName);cease("Live warnings could not start.")}
     return START_NOT_STICKY
   }
 
@@ -243,6 +244,7 @@ class SelectedUsageLiveService:Service(){
 
   private fun cease(reason:String?){
     if(stopping)return
+    Log.i("LifeQuestUsage","Live service ending: "+reason)
     stopping=true
     executor.shutdownNow()
     synchronized(notificationLock){

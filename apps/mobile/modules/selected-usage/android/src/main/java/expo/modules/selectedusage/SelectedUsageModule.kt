@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.functions.Queues
@@ -172,33 +173,40 @@ class SelectedUsageModule : Module() {
     }
     AsyncFunction("startLive") { owner:String, epoch:Double ->
       synchronized(lock) {
-        val ctx=context()?:return@synchronized mapOf("ok" to false,"reason" to "unsupported")
+        fun reject(reason:String):Map<String,Any>{
+          // Diagnostics deliberately contain no package ID, user ID, activity or time.
+          Log.w("LifeQuestUsage","Live start rejected: "+reason)
+          return mapOf("ok" to false,"reason" to reason)
+        }
+        val ctx=context()?:return@synchronized reject("unsupported")
         val activity=appContext.currentActivity
         if(activeOwner!=owner||!epoch.isFinite()||!SelectedUsageLiveNotifications.configured(ctx))
-          return@synchronized mapOf("ok" to false,"reason" to "unsupported")
-        if(!permitted(ctx)||modeWatcher==null)return@synchronized mapOf("ok" to false,"reason" to "permission")
+          return@synchronized reject("unsupported")
+        if(!permitted(ctx)||modeWatcher==null)return@synchronized reject("permission")
         val power=ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val keyguard=ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if(activity==null||!activity.hasWindowFocus()||activity.isInMultiWindowMode||activity.isInPictureInPictureMode||
           power?.isInteractive!=true||keyguard?.isKeyguardLocked!=false)
-          return@synchronized mapOf("ok" to false,"reason" to "boundary")
-        val p=prefs(ctx);val name=p.getString("package",null)?:return@synchronized mapOf("ok" to false,"reason" to "session")
+          return@synchronized reject("boundary")
+        val p=prefs(ctx);val name=p.getString("package",null)?:return@synchronized reject("session")
         val exactEpoch=epoch.toLong()
         val start=System.currentTimeMillis()
         if(p.getString("owner",null)!=owner||p.getLong("epoch",-1L)!=exactEpoch||
           start<exactEpoch||start-exactEpoch>=maxWindow)
-          return@synchronized mapOf("ok" to false,"reason" to "session")
+          return@synchronized reject("session")
         SelectedUsageLiveNotifications.createChannels(ctx)
-        if(!SelectedUsageLiveNotifications.allowed(ctx))return@synchronized mapOf("ok" to false,"reason" to "notifications")
+        if(!SelectedUsageLiveNotifications.allowed(ctx))return@synchronized reject("notifications")
         val valid={synchronized(lock){activeOwner==owner&&permitted(ctx)&&prefs(ctx).getString("owner",null)==owner&&
           prefs(ctx).getString("package",null)==name&&prefs(ctx).getLong("epoch",-1L)==exactEpoch}}
         val grant=SelectedUsageLiveRuntime.Grant(owner,name,exactEpoch,start,
           read={synchronized(lock){readWindow(owner,name)}},valid=valid)
-        if(!SelectedUsageLiveRuntime.begin(grant))return@synchronized mapOf("ok" to false,"reason" to "already-active")
+        if(!SelectedUsageLiveRuntime.begin(grant))return@synchronized reject("already-active")
         try{
-          ctx.startForegroundService(Intent(ctx,SelectedUsageLiveService::class.java))
+          activity.startForegroundService(Intent(activity,SelectedUsageLiveService::class.java))
+          Log.i("LifeQuestUsage","Live service start requested")
           mapOf("ok" to true)
-        }catch(_:Exception){
+        }catch(error:Exception){
+          Log.w("LifeQuestUsage","Live service request failed: "+error.javaClass.simpleName)
           SelectedUsageLiveNotifications.end(ctx,"Live warning service could not start.")
           mapOf("ok" to false,"reason" to "failed")
         }
