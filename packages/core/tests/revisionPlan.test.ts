@@ -114,3 +114,22 @@ it('recognizes clear read-only revision questions and uses only active saved due
  expect(dueRevisionCards([card,{...card,id:'closed',completed:true},{...card,id:'later',dueDate:'2027-02-01',revisionQuestions:[{...a,schedule:{stage:1,dueOn:'2026-12-24',lastReviewedOn:today}}]}],today))
   .toEqual([{id:card.id,title:card.title,deadline:card.dueDate,due:2}]);
 });
+
+import {validRevisionChoices,validRevisionQuestion,validRevisionAnswer,revisionChoiceOrder} from '../src';
+it('grades authored multiple-choice questions by stable original option index, never by display order or self-reported recall',()=>{
+ const q:RevisionQuestion={...a,answer:'B',choices:['A','B','C','D'],correctChoice:1};
+ expect(validRevisionQuestion(q)).toBe(true);
+ expect(validRevisionChoices(['A','a','C','D'],0,'A')).toBe(false);
+ expect(validRevisionChoices(q.choices,9,'B')).toBe(false);
+ expect(validRevisionChoices(q.choices,1,'C')).toBe(false);
+ expect(revisionChoiceOrder(q,()=>0)).toEqual([1,2,3,0]);
+ expect(validRevisionAnswer({question:q,selectedChoice:1,recalled:true})).toBe(true);
+ expect(validRevisionAnswer({question:q,selectedChoice:0,recalled:true})).toBe(false);
+ expect(validRevisionAnswer({question:q,recalled:true})).toBe(false);
+ expect(validRevisionAnswer({question:q,selectedChoice:0,recalled:false})).toBe(true);
+ const mixed={...card,revisionQuestions:[q,b]};
+ const correct={...round,answers:[{question:q,selectedChoice:1,recalled:true},{question:b,recalled:false}]};
+ expect(saved(applyRevisionRound(mixed,correct,today,zone)).progress[0].revisionRound).toEqual(correct);
+ expect(applyRevisionRound(mixed,{...correct,answers:[{question:q,selectedChoice:0,recalled:true}]},today,zone)).toHaveProperty('error');
+ expect(applyRevisionRound({...mixed,revisionQuestions:[{...q,choices:['A','B','X','D']},b]},correct,today,zone)).toHaveProperty('error');
+});

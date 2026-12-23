@@ -8,7 +8,7 @@ export type ExamChapter = {
   difficulty: ChapterDifficulty; status: ChapterStatus;
 };
 export type RevisionSchedule = { stage: number; dueOn: string; lastReviewedOn: string };
-export type RevisionAnswer = { question: RevisionQuestion; recalled: boolean };
+export type RevisionAnswer = { question: RevisionQuestion; recalled: boolean; selectedChoice?:number };
 export type RevisionRound = {
   id: string; day: string; timeZone: string; answers: RevisionAnswer[];
 };
@@ -38,18 +38,32 @@ export function validRevisionSchedule(value:unknown):value is RevisionSchedule {
     typeof s.dueOn==='string' && validProjectDate(s.dueOn) && typeof s.lastReviewedOn==='string' &&
     validProjectDate(s.lastReviewedOn) && s.dueOn>s.lastReviewedOn;
 }
+export function validRevisionChoices(choices:unknown,correct:unknown,answer:unknown):boolean{
+  if(choices===undefined&&correct===undefined)return true; // legacy/manual recall
+  return Array.isArray(choices)&&choices.length>=2&&choices.length<=4&&
+    choices.every(c=>typeof c==='string'&&c.trim()===c&&!!c&&c.length<=200)&&
+    new Set(choices.map(c=>c.toLowerCase())).size===choices.length&&
+    typeof correct==='number'&&Number.isInteger(correct)&&correct>=0&&correct<choices.length&&choices[correct]===answer;
+}
+export function validRevisionAnswer(value:unknown):value is RevisionAnswer{
+  const a=value as RevisionAnswer;
+  if(!a||typeof a.recalled!=='boolean'||!validRevisionQuestion(a.question))return false;
+  if(!a.question.choices)return a.selectedChoice===undefined;
+  return typeof a.selectedChoice==='number'&&Number.isInteger(a.selectedChoice)&&a.selectedChoice>=0&&
+    a.selectedChoice<a.question.choices.length&&a.recalled===(a.selectedChoice===a.question.correctChoice);
+}
 export function validRevisionQuestion(value:unknown):value is RevisionQuestion {
   const q=value as RevisionQuestion;
   return !!q && typeof q.id==='string' && !!q.id && typeof q.prompt==='string' && !!q.prompt.trim() &&
     q.prompt.length<=200 && typeof q.answer==='string' && !!q.answer.trim() && q.answer.length<=600 &&
     (q.chapterId===undefined || typeof q.chapterId==='string' && !!q.chapterId) &&
-    (q.schedule===undefined || validRevisionSchedule(q.schedule));
+    (q.schedule===undefined || validRevisionSchedule(q.schedule))&&validRevisionChoices(q.choices,q.correctChoice,q.answer);
 }
 export function validRevisionRound(value:unknown):value is RevisionRound {
   const r=value as RevisionRound;
   return !!r && typeof r.id==='string' && !!r.id && typeof r.day==='string' && validProjectDate(r.day) &&
     typeof r.timeZone==='string' && !!r.timeZone && Array.isArray(r.answers) && r.answers.length>0 && r.answers.length<=500 &&
-    r.answers.every(a=>!!a && typeof a.recalled==='boolean' && validRevisionQuestion(a.question)) &&
+    r.answers.every(validRevisionAnswer) &&
     new Set(r.answers.map(a=>a.question.id)).size===r.answers.length;
 }
 export function revisionDue(question:RevisionQuestion, day:string):boolean {
@@ -70,7 +84,11 @@ export function nextRevisionSchedule(question:RevisionQuestion, recalled:boolean
 export function sameRevisionQuestion(a:RevisionQuestion,b:RevisionQuestion):boolean {
   return a.id===b.id && a.prompt===b.prompt && a.answer===b.answer && a.chapterId===b.chapterId &&
     a.schedule?.stage===b.schedule?.stage && a.schedule?.dueOn===b.schedule?.dueOn &&
-    a.schedule?.lastReviewedOn===b.schedule?.lastReviewedOn;
+    a.schedule?.lastReviewedOn===b.schedule?.lastReviewedOn && a.correctChoice===b.correctChoice && JSON.stringify(a.choices)===JSON.stringify(b.choices);
+}
+export function revisionResultLabel(answers:readonly RevisionAnswer[]):'correct'|'recalled'|'recalled/correct'{
+ const count=answers.filter(a=>!!a.question.choices).length;
+ return count===0?'recalled':count===answers.length?'correct':'recalled/correct';
 }
 export function applyRevisionRound(card:ProjectCard, round:RevisionRound, today:string, zone:string):{card:ProjectCard}|{error:string} {
   if(!round.id || !validProjectDate(round.day) || round.day!==today || round.timeZone!==zone)
@@ -78,7 +96,7 @@ export function applyRevisionRound(card:ProjectCard, round:RevisionRound, today:
   if(!validRevisionRound(round))return {error:'Finish a valid set of distinct questions first.'};
   const existing=card.progress.find(p=>p.id===round.id);
   const recalled=round.answers.filter(a=>a.recalled).length;
-  const note=`Revision practice: ${recalled} of ${round.answers.length} recalled.`;
+  const note=`Revision practice: ${recalled} of ${round.answers.length} ${revisionResultLabel(round.answers)}.`;
   if(existing)return existing.revisionRound && JSON.stringify(existing.revisionRound)===JSON.stringify(round)?{card}:{error:'This round ID is already used for another result.'};
   const questions=card.revisionQuestions??[];
   const byId=new Map(questions.map(q=>[q.id,q]));
@@ -197,4 +215,15 @@ export function dueRevisionCards(cards:readonly ProjectCard[],today:string) {
     .map(c=>({id:c.id,title:c.title,deadline:c.dueDate,due:(c.revisionQuestions??[]).filter(q=>revisionDue(q,today)).length}))
     .filter(c=>c.due>0)
     .sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||b.due-a.due||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
+}
+
+/** Shuffle presentation only; grading uses the original option identity. */
+export function revisionChoiceOrder(question:RevisionQuestion,random:()=>number=Math.random):number[]{
+  const order=Array.from({length:question.choices?.length??0},(_,i)=>i);
+  for(let i=order.length-1;i>0;i--){
+    const value=random();
+    const j=Number.isFinite(value)?Math.min(i,Math.max(0,Math.floor(value*(i+1)))):i;
+    [order[i],order[j]]=[order[j],order[i]];
+  }
+  return order;
 }

@@ -5,7 +5,7 @@ import type { StudyPlan, StudySession } from './studyWeek';
 
 export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string };
 export type ProjectProgress = { id: string; date: string; note: string; revisionRound?: RevisionRound };
-export type RevisionQuestion = { id: string; prompt: string; answer: string; chapterId?: string; schedule?: RevisionSchedule };
+export type RevisionQuestion = { id: string; prompt: string; answer: string; chapterId?: string; schedule?: RevisionSchedule; choices?: string[]; correctChoice?: number };
 export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; revisionQuestions?: RevisionQuestion[]; chapters?: ExamChapter[]; focusSession?: FocusSession };
 
 export function validProjectDate(value: string): boolean {

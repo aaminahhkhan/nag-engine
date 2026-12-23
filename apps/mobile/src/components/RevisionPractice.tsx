@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { formatProjectDate, revisionDue, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound } from '@foundation/core';
+import { formatProjectDate, revisionDue, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound } from '@foundation/core';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { theme } from '../theme/theme';
+import { blueHourButtons as art } from '../theme/blueHourButtons';
 import { StudyAction } from './StudySessionForm';
 
 type Round = {
@@ -11,6 +12,8 @@ type Round = {
   position: number;
   revealed: boolean;
   answers: RevisionAnswer[];
+  selectedChoice:number|null;
+  choiceOrders:Record<string,number[]>;
   id: string;
   day: string;
   timeZone: string;
@@ -43,18 +46,19 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   function start(items: readonly RevisionQuestion[]) {
     if(!items.length)return;
     setError('');
-    setRound({ questions: items.slice(0,500), position: 0, revealed: false, answers: [], logged: false,id:Crypto.randomUUID(),day:today,timeZone });
+    const selected=items.slice(0,500);
+    setRound({ questions:selected,position:0,revealed:false,selectedChoice:null,choiceOrders:Object.fromEntries(selected.filter(q=>q.choices).map(q=>[q.id,revisionChoiceOrder(q)])),answers:[],logged:false,id:Crypto.randomUUID(),day:today,timeZone });
   }
 
   function grade(recalled: boolean) {
     setRound(previous => {
       const question = previous?.questions[previous.position];
-      if (!previous || !previous.revealed || !question) return previous;
+      if (!previous || !previous.revealed || !question || (question.choices&&previous.selectedChoice===null)) return previous;
       return {
         ...previous,
         position: previous.position + 1,
-        revealed: false,
-        answers: [...previous.answers,{question,recalled}],
+        revealed: false,selectedChoice:null,
+        answers: [...previous.answers,question.choices?{question,recalled:previous.selectedChoice===question.correctChoice,selectedChoice:previous.selectedChoice!}:{question,recalled}],
       };
     });
   }
@@ -62,15 +66,18 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   async function save() {
     if (!editor || saving) return;
     const prompt = editor.prompt.trim();
-    const answer = editor.answer.trim();
-    if (!prompt || !answer) return;
+    const choices=editor.choices?.map(c=>c.trim());
+    const answer=choices?choices[editor.correctChoice??-1]??'':editor.answer.trim();
+    if(!prompt||!answer||!validRevisionChoices(choices,editor.correctChoice,answer)){
+      setError('Enter distinct answer options and choose the correct one.');return;
+    }
     const prior=questions.find(q=>q.id===editor.id);
-    const saved = { id: editor.id || Crypto.randomUUID(), prompt, answer, chapterId:editor.chapterId,
-      schedule:prior?.prompt===prompt&&prior?.answer===answer?prior.schedule:undefined };
+    const saved = { id: editor.id || Crypto.randomUUID(), prompt, answer, chapterId:editor.chapterId,choices,correctChoice:editor.correctChoice,
+      schedule:prior?.prompt===prompt&&prior?.answer===answer&&prior?.correctChoice===editor.correctChoice&&JSON.stringify(prior?.choices)===JSON.stringify(choices)?prior?.schedule:undefined };
     const ok = await onChange(before => before.some(q=>q.id===saved.id)
       ? before.map(item => item.id === saved.id ? saved : item)
       : [...before, saved]);
-    if (ok) setEditor(null);
+    if (ok) {setError('');setEditor(null);}
   }
 
   return <View style={styles.panel}>
@@ -92,7 +99,19 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
           <View style={[styles.fill,{width:`${round.position/round.questions.length*100}%`}]}/>
         </View>
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{current.prompt}</Text>
-        {round.revealed ? <>
+        {current.choices?<View style={styles.question}>
+          <Text style={styles.muted}>Choose one answer.</Text>
+          {(round.choiceOrders[current.id]??[]).map((i,position)=><Pressable key={i} accessibilityRole="radio" accessibilityState={{checked:round.selectedChoice===i,disabled:round.revealed}}
+            accessibilityLabel={'Answer '+String.fromCharCode(65+position)+': '+current.choices![i]} disabled={round.revealed} onPress={()=>setRound(p=>p&&p.position===round.position&&!p.revealed?{...p,selectedChoice:i}:p)}
+            style={[styles.choice,round.selectedChoice===i&&styles.chosen,round.revealed&&i===current.correctChoice&&styles.correct]}>
+            <Text style={styles.choiceText}>{String.fromCharCode(65+position)}. {current.choices![i]}{round.revealed&&i===current.correctChoice?' ✓ Correct':round.revealed&&round.selectedChoice===i?' · Your choice':''}</Text>
+          </Pressable>)}
+          {round.revealed?<>
+            <Text accessibilityLiveRegion="polite" style={styles.title}>{round.selectedChoice===current.correctChoice?'Correct!':'Not quite.'}</Text>
+            <Text style={styles.copy}>Answer: {current.answer}</Text>
+            <StudyAction label="Next question" onPress={()=>grade(false)}/>
+          </>:<StudyAction label="Check answer" disabled={round.selectedChoice===null} onPress={()=>setRound(p=>p&&p.position===round.position&&p.selectedChoice!==null?{...p,revealed:true}:p)}/>}
+        </View>:round.revealed ? <>
           <Text accessibilityLiveRegion="polite" style={styles.copy}>{current.answer}</Text>
           <View style={styles.actions}>
             <StudyAction label="I remembered" onPress={() => grade(true)} />
@@ -102,7 +121,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
         <StudyAction label="End round" onPress={() => setRound(null)} />
       </> : <>
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>
-          {round.questions.length - missed.length} of {round.questions.length} recalled
+          {round.questions.length - missed.length} of {round.questions.length} {revisionResultLabel(round.answers)}
         </Text>
         <Text style={styles.muted}>{round.logged?'Saved. Due cards now have their next review date.':'Save to log the result and set the next review dates for cards that were due. Early practice does not advance a date.'}</Text>
         <StudyAction label={round.logged ? 'Revision result saved' : 'Log revision result'}
@@ -121,9 +140,25 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
         <Text style={styles.muted}>Question</Text>
         <TextInput accessibilityLabel="Revision question" value={editor.prompt} editable={!saving} multiline
           maxLength={200} style={styles.input} onChangeText={prompt => setEditor({ ...editor, prompt })} />
-        <Text style={styles.muted}>Answer</Text>
-        <TextInput accessibilityLabel="Revision answer" value={editor.answer} editable={!saving} multiline
-          maxLength={600} style={styles.input} onChangeText={answer => setEditor({ ...editor, answer })} />
+        <Text style={styles.muted}>Question type</Text>
+        <View style={styles.actions}>
+          <StudyAction label={editor.choices?'Flashcard':'✓ Flashcard'} accessibilityLabel="Flashcard type" disabled={saving} onPress={()=>{setError('');setEditor({...editor,choices:undefined,correctChoice:undefined})}}/>
+          <StudyAction label={editor.choices?'✓ Multiple choice':'Multiple choice'} accessibilityLabel="Multiple choice type" disabled={saving} onPress={()=>{if(editor.choices)return;setError('');setEditor({...editor,choices:['','','',''],correctChoice:undefined})}}/>
+        </View>
+        {editor.choices?<><Text style={styles.muted}>Write four distinct options and select the correct answer.</Text>
+          {editor.choices.map((choice,i)=><View key={i} style={styles.optionRow}>
+            <TextInput accessibilityLabel={'Option '+String.fromCharCode(65+i)} value={choice} editable={!saving} multiline maxLength={200} style={[styles.input,styles.optionInput]}
+              onChangeText={text=>setEditor(p=>p?.choices?{...p,choices:p.choices.map((c,j)=>j===i?text:c)}:p)}/>
+            <Pressable accessibilityRole="radio" accessibilityLabel={'Correct option '+String.fromCharCode(65+i)} accessibilityState={{checked:editor.correctChoice===i,disabled:saving}} disabled={saving}
+              onPress={()=>setEditor(p=>p?{...p,correctChoice:i}:p)} style={[styles.choice,editor.correctChoice===i&&styles.chosen]}>
+              <Text style={styles.choiceText}>{editor.correctChoice===i?'✓ Correct':'Correct?'}</Text>
+            </Pressable>
+          </View>)}
+        </>:<>
+          <Text style={styles.muted}>Answer</Text>
+          <TextInput accessibilityLabel="Revision answer" value={editor.answer} editable={!saving} multiline
+            maxLength={600} style={styles.input} onChangeText={answer => setEditor({ ...editor, answer })} />
+        </>}
         {!!chapters.length&&<>
           <Text style={styles.muted}>Link to a chapter (optional)</Text>
           <View style={styles.actions}>
@@ -133,7 +168,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
         </>}
         {editor.schedule&&<Text style={styles.muted}>Changing the question or answer resets its review schedule. Past results are retained.</Text>}
         <View style={styles.actions}>
-          <StudyAction label="Save question" disabled={saving || !editor.prompt.trim() || !editor.answer.trim()}
+          <StudyAction label="Save question" disabled={saving || !editor.prompt.trim() || (editor.choices?editor.correctChoice===undefined||editor.choices.some(c=>!c.trim()):!editor.answer.trim())}
             onPress={() => void save()} />
           <StudyAction label="Cancel question edit" disabled={saving} onPress={() => setEditor(null)} />
         </View>
@@ -160,6 +195,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
         {scoped.map(question => <View style={styles.question} key={question.id}>
           {!!question.chapterId&&<Text style={styles.muted}>{chapters.find(c=>c.id===question.chapterId)?.title}</Text>}
           <Text style={styles.copy}>{question.prompt}</Text>
+          {question.choices&&<Text style={styles.muted}>Multiple choice · {question.choices.length} options</Text>}
           <Text style={styles.muted}>{revisionDue(question,today)?'Due for review':question.schedule?'Next review: '+formatProjectDate(question.schedule.dueOn):'New card'}</Text>
           <View style={styles.actions}>
             {removeId === question.id ? <>
@@ -191,5 +227,10 @@ const styles = StyleSheet.create({
   copy: { fontSize: 15, color: blue.ink, lineHeight: 21 },
   input: { minHeight: 44, padding: 8, borderWidth: 1, borderColor: blue.paperBorder, borderRadius: 8, color: blue.ink, backgroundColor: theme.colors.surface },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  question: { borderTopWidth: 1, borderTopColor: blue.paperBorder, paddingTop: 6 },
+  question: { borderTopWidth: 1, borderTopColor: blue.paperBorder, paddingTop: 6,gap:6 },
+  choice:{...art.tile,minHeight:44,justifyContent:'center',paddingHorizontal:8,paddingVertical:6},
+  chosen:{...art.primary},
+  correct:{borderColor:'#749b84',borderWidth:2},
+  choiceText:{...art.label,textAlign:'left'},
+  optionRow:{flexDirection:'row',gap:6,alignItems:'center'},optionInput:{flex:1,minWidth:80},
 });

@@ -137,6 +137,33 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
     assert.equal((await exam()).revisionQuestions[0].schedule,undefined);assert.equal((await exam()).progress.length,3);
     assert.equal((await exam()).progress[2].revisionRound.answers[0].question.answer,'Check unchanged behavior.');
    }
+   // Author a real four-option quiz and blend it with a normal recall card.
+   await button('New card').tap();await field('Card name').fill('Quiz exam');await button('Save card').tap();
+   const quiz=page.getByRole('heading',{name:'Quiz exam',exact:true}).locator('..');
+   await quiz.getByRole('button',{name:'Open revision practice',exact:true}).tap();
+   const qb=name=>quiz.getByRole('button',{name,exact:true}),qf=name=>quiz.getByRole('textbox',{name,exact:true});
+   await qb('Add question').tap();await qf('Revision question').fill('Which test checks existing behavior?');
+   await qb('Multiple choice type').tap();
+   for(const [letter,value] of [['A','Regression'],['B','Acceptance'],['C','Load'],['D','Usability']])await qf('Option '+letter).fill(value);
+   await quiz.getByRole('radio',{name:'Correct option A',exact:true}).tap();
+   // Duplicate options cannot be authored, even with a selected correct answer.
+   await qf('Option D').fill('REGRESSION');await qb('Save question').tap();await quiz.getByText('Enter distinct answer options and choose the correct one.',{exact:true}).waitFor();
+   await qf('Option D').fill('Usability');await qb('Save question').tap();await qb('Edit question: Which test checks existing behavior?').waitFor();
+   await qb('Add question').tap();await qf('Revision question').fill('What is a test case?');await qf('Revision answer').fill('An input and expected result.');await qb('Save question').tap();
+   await qb('Review due cards').tap();await quiz.getByRole('heading',{name:'Which test checks existing behavior?',exact:true}).waitFor();
+   assert.equal(await qb('Check answer').isEnabled(),false);
+   await quiz.getByRole('radio',{name:/Answer [A-D]: Acceptance/}).tap();await qb('Check answer').tap();
+   await quiz.getByText('Not quite.',{exact:true}).waitFor();await quiz.getByText('Answer: Regression',{exact:true}).waitFor();
+   assert.equal(await quiz.getByRole('radio',{name:/Answer [A-D]: Regression/}).isEnabled(),false);
+   await page.screenshot({path:out+'/quiz-choice-'+w+'.png'});
+   await qb('Next question').tap();await qb('Reveal answer').tap();await qb('I remembered').tap();
+   await quiz.getByRole('heading',{name:'1 of 2 recalled/correct',exact:true}).waitFor();await qb('Log revision result').tap();await qb('Revision result saved').waitFor();
+   let quizCard=(await saved()).find(c=>c.title==='Quiz exam');assert.equal(quizCard.progress[0].revisionRound.answers[0].selectedChoice,1);
+   assert.equal(quizCard.progress[0].revisionRound.answers[0].recalled,false);assert.equal(quizCard.revisionQuestions[0].schedule.stage,0);
+   await qb('Retry missed questions').tap();await quiz.getByRole('radio',{name:/Answer [A-D]: Regression/}).tap();await qb('Check answer').tap();await quiz.getByText('Correct!',{exact:true}).waitFor();
+   await qb('Next question').tap();await qb('Log revision result').tap();await qb('Revision result saved').waitFor();
+   assert.equal((await saved()).find(c=>c.title==='Quiz exam').revisionQuestions[0].schedule.stage,0,'Early MCQ rehearsal cannot advance the due date');
+   await go('cards');await quiz.getByRole('button',{name:'View recall details',exact:true}).first().tap();await quiz.getByText('Chose: Regression · Correct: Regression',{exact:true}).waitFor();
    // Another account cannot see or mutate the local syllabus/revision history.
    if(w===430){
     owner=B;await page.evaluate(({authKey,s})=>localStorage.setItem(authKey,JSON.stringify(s)),{authKey,s:session(B)});

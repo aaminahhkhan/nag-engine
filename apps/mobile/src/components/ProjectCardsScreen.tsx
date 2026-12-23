@@ -236,7 +236,8 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             <Action label={recallDetails===entry.id?'Hide recall details':'View recall details'} disabled={saving} onPress={()=>setRecallDetails(previous=>previous===entry.id?null:entry.id)}/>
             {recallDetails===entry.id&&entry.revisionRound.answers.map(a=><View key={a.question.id} style={styles.entry}>
               <Text style={styles.copy}>{a.question.prompt}</Text>
-              <Text style={styles.muted}>{a.recalled?'Remembered':'Needs another look'}</Text>
+              <Text style={styles.muted}>{a.question.choices?(a.recalled?'Correct choice':'Incorrect choice'):(a.recalled?'Remembered':'Needs another look')}</Text>
+              {a.question.choices&&a.selectedChoice!==undefined&&<Text style={styles.muted}>Chose: {a.question.choices[a.selectedChoice]} · Correct: {a.question.answer}</Text>}
             </View>)}
           </>}
         </View>)}
