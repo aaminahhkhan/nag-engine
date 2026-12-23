@@ -1,5 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
+import XNameEncounterPanel from './XNameEncounterPanel';
+import {xNameIntent} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
@@ -71,6 +73,7 @@ type ChatProps = {
 export default function XChatScreen({ active=true, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
+  const [nameMoment,setNameMoment]=useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -212,7 +215,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving) return;
-    cancelAI();
+    cancelAI();setNameMoment(false);
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);
     setInput('');
     const support = detectChatSupport(trimmed);
@@ -222,6 +225,11 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    if(xNameIntent(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      setNameMoment(true);return;
     }
     if(/^(?:open|show|view) (?:my |the )?progress journal[.?!]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -747,6 +755,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
           {!!onRecovery&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Review yesterday')}>
             <Text style={styles.linkText}>Review yesterday</Text>
           </Pressable>}
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('What’s your real name?')}><Text style={styles.linkText}>X’s real name</Text></Pressable>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
             <Text style={styles.linkText}>Draft a task</Text>
           </Pressable>
@@ -853,6 +862,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
+        {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
         {weekContext&&<WeeklyOverviewPanel days={weekRows}
           zone={weekContext.zone} stale={weekStale}
           onClose={()=>setWeekContext(null)} onTimeline={()=>{setWeekContext(null);(onWeeklyTimeline??onAgenda)();}} onCards={()=>{setWeekContext(null);onCards();}}/>}

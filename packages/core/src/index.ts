@@ -152,3 +152,5 @@ export * from './planner/learningPath';
 export * from './planner/progressHistory';
 
 export * from './game/playerCharacter';
+
+export * from './game/xNameEncounter';
