@@ -12,6 +12,7 @@ import RevisionPractice from './RevisionPractice';
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
+import FolderEvidenceReview from './FolderEvidenceReview';
 import StudySessionForm from './StudySessionForm';
 
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
@@ -25,8 +26,8 @@ function Action({ label, onPress, primary, disabled }: {
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;
+export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,initialFolderReview=false }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;
 }) {
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
   const [focusCard,setFocusCard] = useState(selectedCardId);
@@ -83,6 +84,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!ready && <Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
       {!ready && !!error && <Action label="Try again" onPress={retryLoad} />}
+      {ready&&!focusCard&&!editing&&!progress&&<FolderEvidenceReview projects={projects} today={today} initialOpen={initialFolderReview}/>}
       {editing && <View style={styles.card}>
         <Text style={styles.heading}>{editing.id ? 'Edit card' : 'New card'}</Text>
         <Text style={styles.label}>Card type: {editing.form.kind === 'exam' ? 'Exam' : 'Project'}</Text>

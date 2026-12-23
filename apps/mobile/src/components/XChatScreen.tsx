@@ -53,6 +53,7 @@ type ChatProps = {
   onAgenda: () => void;
   onRecovery?:()=>void;
   onStudySlots?:(window?:StudySlotWindow)=>void;
+  onFolderReview?:()=>void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
@@ -60,7 +61,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -291,6 +292,15 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       return;
     }
     const studySlots=interpretPlannerMessage(trimmed);
+    if(studySlots.kind==='file_folder_review'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
+        say('Finish your open review first. I haven’t touched any files.');return;
+      }
+      if(!onFolderReview){say('Open your project cards to review file clues. Nothing has been checked.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      sayAction({kind:'folder_evidence_review'});onFolderReview();return;
+    }
     if(studySlots.kind==='study_slots'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){

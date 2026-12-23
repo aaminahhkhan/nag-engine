@@ -67,3 +67,22 @@ describe('confirmed account deletion and device isolation',()=>{
   expect(values.get(key('medications',B))).toBe('B health');
  });
 });
+
+describe('reviewed local card replacement',()=>{
+ it('only one concurrent stale snapshot wins and unrelated account data stays intact',async()=>{
+  const {storage,values}=fixture(),k=key('project-cards',A);
+  const replies=await Promise.all([storage.compareAndSetItem(k,'private A','first'),storage.compareAndSetItem(k,'private A','second')]);
+  expect(replies).toEqual([true,false]);expect(values.get(k)).toBe('first');expect(values.get(key('project-cards',B))).toBe('private B');
+  expect(await storage.compareAndSetItem(k,'first','late',()=>false)).toBe(false);
+  expect(values.get(k)).toBe('first');
+ });
+ it('blocks an update overtaken by confirmed deletion between compare and write',async()=>{
+  const {storage,values,raw}=fixture(),k=key('project-cards',A);
+  let start!:()=>void,release!:()=>void;
+  const began=new Promise<void>(resolve=>start=resolve),wait=new Promise<void>(resolve=>release=resolve);
+  raw.getItem.mockImplementationOnce(async()=>{start();await wait;return 'private A'});
+  const pending=storage.compareAndSetItem(k,'private A','unwanted');
+  await began;const retired=storage.confirmRemoteDeletion(A);release();
+  await expect(pending).rejects.toThrow(/deleted/);expect((await retired).failed).toBe(false);expect(values.has(k)).toBe(false);
+ });
+});

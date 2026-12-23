@@ -72,6 +72,19 @@ export class AccountLocalStorage {
     await this.raw.setItem(key,value);
   });
  }
+ /** Compare inside the same account queue as normal writes/deletion. No
+  * stale project-card snapshot can overwrite a newer write in this runtime. */
+ async compareAndSetItem(key:string,expected:string|null,value:string,isCurrent:()=>boolean=()=>true):Promise<boolean>{
+  const owner=accountOwnerForStorageKey(key);
+  if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
+  return this.serial(owner??'unowned:'+key,async()=>{
+   if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
+   if(!isCurrent()||await this.raw.getItem(key)!==expected)return false;
+   if(owner&&this.blocked(owner))throw Error('Account records are unavailable or deleted.');
+   if(!isCurrent())return false;
+   await this.raw.setItem(key,value);return true;
+  });
+ }
  async removeItem(key:string){
   const owner=accountOwnerForStorageKey(key);
   if(!owner)return this.raw.removeItem(key);

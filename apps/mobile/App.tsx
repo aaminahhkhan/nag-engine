@@ -132,6 +132,7 @@ function SignedInShell({
   const onStudySlotsActive=useCallback((active:boolean)=>{setStudySlotsQuiet(active);if(!active)setStudySlotsDraft(undefined);},[]);
   const onRecoveryActive=useCallback((active:boolean)=>{setRecoveryQuiet(active);if(!active)setInitialRecovery(false);},[]);
   const [returnToStudy, setReturnToStudy] = useState(false);
+  const [folderReviewRequested,setFolderReviewRequested]=useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline] = useState(false);
   const [selectedPrayerId,setSelectedPrayerId] = useState<string|undefined>();
@@ -145,6 +146,7 @@ function SignedInShell({
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
   const suspendNags=route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
+  useEffect(()=>{if(route!=='cards')setFolderReviewRequested(false);},[route]);
   useEffect(()=>{if(route!=='agenda'){setRecoveryQuiet(false);setInitialRecovery(false);setStudySlotsQuiet(false);setStudySlotsDraft(undefined);}},[route]);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
@@ -279,7 +281,7 @@ function SignedInShell({
         <XChatScreen active={route==='chat' && !appLocked} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
-          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
+          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={(cardId) => {setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             if(!protectedReady)return 'protected';
             const blocks=protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone);
@@ -353,7 +355,7 @@ function SignedInShell({
       ) : route === 'help' ? (
         <HelpScreen onHome={() => setRoute('home')} onOpen={page=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute(page);}} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route === 'cards' ? (
-        <ProjectCardsScreen projects={projects} today={data.todayDate} selectedCardId={timelineCardId} returnToTimeline={returnToTimeline} onHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}} onAgenda={() => {setTimelineCardId(undefined);setRoute('agenda');}} />
+        <ProjectCardsScreen projects={projects} today={data.todayDate} initialFolderReview={folderReviewRequested} selectedCardId={timelineCardId} returnToTimeline={returnToTimeline} onHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}} onAgenda={() => {setTimelineCardId(undefined);setRoute('agenda');}} />
       ) : route === 'agenda' ? (
         <AgendaScreen
           recoveryOwner={session.user.id} initialRecovery={initialRecovery} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}

@@ -1,6 +1,6 @@
 import { createElement, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
-import { checkSavedFilename, type FileClue, type SavedFileCheck, FILE_SCAN_LIMIT, findFileClues, normalizeFileClue, type ProjectFileEvidence } from '@foundation/core';
+import { checkSavedFilename, type FileClue, type SavedFileCheck, folderFileMetadata, findFileClues, normalizeFileClue, type ProjectFileEvidence } from '@foundation/core';
 import { theme } from '../theme/theme';
 import { StudyAction } from './StudySessionForm';
 
@@ -35,20 +35,10 @@ export default function ProjectEvidence({saved, title, disabled, onChange}: {
     });
   }
 
-  function metadata(files: FileList): ArrayLike<FileClue> {
-    // Keep the FileList only within this synchronous call. Do not touch the optional
-    // relative path, read bytes, upload anything, or keep a file or directory handle.
-    return {
-      length:files.length,
-      ...Object.fromEntries(Array.from({length:Math.min(files.length,FILE_SCAN_LIMIT)},(_,i)=>[
-        i,{name:files[i].name,modifiedAt:files[i].lastModified},
-      ])),
-    };
-  }
 
   function inspect(files: FileList) {
     setCheckedAt(Date.now());
-    setResult(findFileClues(metadata(files),phrase));
+    setResult(findFileClues(folderFileMetadata(files),phrase));
     setStatus('');
     setRecheck(null);
   }
@@ -84,7 +74,7 @@ export default function ProjectEvidence({saved, title, disabled, onChange}: {
           <Text style={styles.note}>Select a folder to check whether this filename is still there. LifeQuest reads names only.</Text>
           {folderChooser('Choose folder to recheck saved filename',files=>{
             setStatus('');setResult(null);
-            setRecheck({result:checkSavedFilename(metadata(files),saved.name),at:Date.now(),name:saved.name});
+            setRecheck({result:checkSavedFilename(folderFileMetadata(files),saved.name),at:Date.now(),name:saved.name});
           })}
           {recheck?.name===saved.name && <>
             <Text accessibilityLiveRegion="polite" style={styles.note}>

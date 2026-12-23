@@ -4,6 +4,8 @@ import { checkSavedFilename, restoreFileEvidence, FILE_SCAN_LIMIT, findFileClues
 describe('local project file evidence', () => {
   it('only interprets an explicit named file clue request', () => {
     expect(interpretPlannerMessage('File clue for Grade 10 test?')).toEqual({kind:'file_clue',project:'Grade 10 test'});
+    expect(interpretPlannerMessage('Check my project files')).toEqual({kind:'file_folder_review'});
+    expect(interpretPlannerMessage('Do not check my project files')).toEqual({kind:'clarify'});
     expect(interpretPlannerMessage('Scan all my folders')).toEqual({kind:'clarify'});
   });
 

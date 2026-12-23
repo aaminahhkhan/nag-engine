@@ -19,6 +19,7 @@ export type PlannerChatIntent =
   | { kind: 'move_task'; request: ChatTaskMoveRequest }
   | { kind: 'day_check_in'; stage: CheckInStage }
   | { kind: 'file_clue'; project: string }
+  | { kind:'file_folder_review' }
   | { kind: 'clarify' };
 
 export function interpretPlannerMessage(text: string): PlannerChatIntent {
@@ -57,6 +58,7 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if(studyWindow && validReminderTime(studyWindow[1]) && validReminderTime(studyWindow[2]))return {kind:'study_slots',window:{start:studyWindow[1],end:studyWindow[2]}};
   const move = parseTaskMoveRequest(message);
   if (move) return {kind:'move_task',request:move};
+  if(/^(?:please )?(?:check (?:my )?project files|review (?:my )?folder evidence|check (?:my )?work in a folder|review project files)[.!?]?$/i.test(message))return {kind:'file_folder_review'};
   const fileClue = /^(?:show (?:me )?(?:the )?)?file clue for\s+(.+?)\??$/i.exec(message);
   if (fileClue && fileClue[1].trim()) return {kind:'file_clue', project:fileClue[1].trim()};
   const recall = /^what do you remember about (?:my )?(study|routine|rest)[.?!]?$/i.exec(message);

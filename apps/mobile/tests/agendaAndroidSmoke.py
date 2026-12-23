@@ -1,4 +1,5 @@
 """Exercise the isolated Agenda fixture through the Android accessibility tree."""
+from datetime import datetime, timedelta, timezone
 import re
 import subprocess
 import sys
@@ -644,6 +645,16 @@ def study_input(label, value):
         adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 
+def study_replace_input(label, value, old_length):
+    study_tap(label)
+    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
+    adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * old_length))
+    adb("shell", "input", "text", value.replace(" ", "%s"))
+    ime = adb("shell", "dumpsys", "input_method").decode(errors="replace")
+    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+
+
 def open_native_study():
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
@@ -684,6 +695,7 @@ def study_card_smoke():
     for letter, option in [("A", "WrongQA"), ("B", "CorrectQA"), ("C", "OtherQA"), ("D", "LastQA")]:
         study_input("Option " + letter, option)
     study_tap("Correct option B")
+    study_input("Revision explanation", "CorrectQA follows the recorded rule.")
     study_tap("Link question to Regression")
     study_tap("Save question")
     study_find("1 due · 1 total")
@@ -692,6 +704,7 @@ def study_card_smoke():
     study_tap("Check answer")
     study_find("Not quite.")
     study_find("Answer: CorrectQA")
+    study_find("CorrectQA follows the recorded rule.")
     capture("native-study-quiz-graded")
     study_tap("Next question")
     study_find("0 of 1 correct")
@@ -716,6 +729,7 @@ def study_card_smoke():
     study_find("Revision practice: 0 of 1 correct.")
     study_tap("View recall details")
     study_find("Chose: WrongQA · Correct: CorrectQA")
+    study_find("Explanation: CorrectQA follows the recorded rule.")
     capture("native-study-reload-history")
     tap("Switch fictional study owner")
     study_find("No cards yet. Add an exam or ongoing project when you’re ready.")
@@ -723,6 +737,45 @@ def study_card_smoke():
     tap("Switch fictional study owner")
     study_find("Native QA exam")
     print("PASS: native actual exam/chapter, date-only study, authored graded quiz, exact persisted result/reload and local account isolation")
+
+    # Author a future quiet clock in the actual ProjectCardsScreen. Its
+    # normal useStudyReminders hook is bound to the OS scheduler in this QA
+    # build; the evidence label compares actual Expo scheduled IDs, not a
+    # mocked count or the planner's desired list alone.
+    find("Native study alarms: 0 verified")
+    study_tap("Weekly study plan")
+    epoch = int(adb("shell", "date", "+%s").decode().strip())
+    tomorrow = (datetime.fromtimestamp(epoch, timezone(timedelta(hours=5))) + timedelta(days=1)).date().isoformat()
+    study_replace_input("Study day", tomorrow, 10)
+    study_input("Study topic", "Quiet QA")
+    study_tap("Choose a study start time")
+    study_input("Study start time", "20:00")
+    study_tap("Add study session")
+    study_find("Study time: 20:00 · No alert")
+    find("Native study alarms: 0 verified")
+    capture("native-quiet-study-clock")
+    study_tap("Edit study session Quiet QA")
+    study_tap("Set a reminder")
+    study_tap("Save study changes")
+    study_find("Reminder time: 20:00")
+    find("Native study alarms: 1 verified")
+    capture("native-study-alert-enabled")
+    tap("Switch fictional study owner")
+    find("Native study alarms: 0 verified")
+    tap("Switch fictional study owner")
+    find("Native study alarms: 1 verified")
+    study_tap("Weekly study plan")
+    study_tap("Edit study session Quiet QA")
+    study_tap("Set a reminder")
+    study_tap("Save study changes")
+    study_find("Study time: 20:00 · No alert")
+    find("Native study alarms: 0 verified")
+    open_native_study()
+    study_tap("Weekly study plan")
+    study_find("Study time: 20:00 · No alert")
+    find("Native study alarms: 0 verified")
+    capture("native-quiet-study-restored")
+    print("PASS: actual quiet study clock, optional OS alarm registration, exact owner switch cleanup and reload without a quiet alarm")
 
 
 

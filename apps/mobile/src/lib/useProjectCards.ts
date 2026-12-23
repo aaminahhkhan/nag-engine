@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
+import {Platform} from 'react-native';
 import { isFocusSession, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
 function checkStudyDetails(card: ProjectCard) {
@@ -26,9 +27,15 @@ export function useProjectCards(userId: string, timeZone: string) {
   const [retry, setRetry] = useState(0);
   const latest = useRef<ProjectCard[]>([]);
   const locked = useRef(false);
+  const savedBytes=useRef<string|null>(null);
+  const openedKey=useRef<string|null>(null);
+  const generation=useRef(0);
+  const mounted=useRef(false);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
 
   useEffect(() => {
     let active = true;
+    ++generation.current;openedKey.current=null;
     setReady(false);
     setError('');
     void AsyncStorage.getItem(key).then(raw => {
@@ -51,33 +58,48 @@ export function useProjectCards(userId: string, timeZone: string) {
         fileEvidence: restoreFileEvidence(card.fileEvidence),
         focusSession: isFocusSession(card.focusSession) ? card.focusSession : undefined,
       }));
-      latest.current = cards;
+      savedBytes.current=raw;openedKey.current=key;latest.current = cards;
       setCards(cards);
       setReady(true);
     }).catch(() => {
       if (active) setError('Could not open saved cards. Try again; nothing was overwritten.');
     });
-    return () => { active = false; };
+    return () => { active = false; ++generation.current;openedKey.current=null; };
   }, [key, retry]);
 
-  const write = useCallback(async (change: (before: ProjectCard[]) => ProjectCard[]) => {
-    if (!ready || locked.current) return false;
+  const write = useCallback(async (change: (before: ProjectCard[]) => ProjectCard[], guard:()=>boolean=()=>true) => {
+    if (!ready || locked.current || openedKey.current!==key || !guard()) return false;
+    const version=generation.current;
+    const current=()=>generation.current===version&&openedKey.current===key&&guard();
     locked.current = true;
     setSaving(true);
     setError('');
     try {
       const next = change(latest.current);
-      if (next === latest.current) return true;
-      await AsyncStorage.setItem(key, JSON.stringify(next));
-      latest.current = next;
-      setCards(next);
+      if(next===latest.current)return true;
+      const bytes=JSON.stringify(next);
+      const commit=()=>AsyncStorage.compareAndSetItem(key,savedBytes.current,bytes,current);
+      // Compatible LifeQuest browser tabs cooperate on the same document lock;
+      // native uses the shared account-storage queue, not a separate writer.
+      const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
+        await navigator.locks.request('lifequest:'+key,commit):await commit();
+      if(!saved){
+        if(generation.current===version&&openedKey.current===key){
+          setError('Saved cards or the review changed. Reload the cards before retrying; nothing was overwritten.');
+          setReady(false);openedKey.current=null;
+        }
+        return false;
+      }
+      if(generation.current===version&&openedKey.current===key){
+        savedBytes.current=bytes;latest.current=next;setCards(next);
+      }
       return true;
     } catch {
-      setError('Could not save. Your changes are still here to retry.');
+      if(generation.current===version)setError('Could not save. Your changes are still here to retry.');
       return false;
     } finally {
       locked.current = false;
-      setSaving(false);
+      if(mounted.current)setSaving(false);
     }
   }, [key, ready]);
   const retryLoad = useCallback(() => setRetry(value => value + 1), []);
@@ -91,5 +113,5 @@ export function useProjectCards(userId: string, timeZone: string) {
     if(ok&&!changed)setError('The study session is no longer editable as requested. Reopen its current plan.');
     return ok&&changed;
   }, [write, timeZone]);
-  return { cards, ready, timeZone, saving, error, write, retryLoad, changeStudy };
+  return { ownerId:userId,cards, ready, timeZone, saving, error, write, retryLoad, changeStudy };
 }
