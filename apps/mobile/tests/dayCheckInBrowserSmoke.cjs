@@ -35,7 +35,13 @@ async function checkDayCheckIn(browser,width,height) {
 
     await leave();
     const composer=page.getByRole('textbox',{name:'Message X'});
-    async function send(text){await composer.fill(text);await composer.press('Enter');}
+    async function send(text){
+      await composer.fill(text);
+      await composer.press('Enter');
+      // Rapid consecutive keyboard submissions must retain focus. React Native
+      // Web otherwise schedules an asynchronous blur of the previous submit.
+      assert.equal(await composer.evaluate(node=>document.activeElement===node),true,'Composer keeps focus after Enter');
+    }
     await send('25');
     await page.getByText('Which minutes are for travel, rest, or free time after rest? I’m keeping your estimates until you tell me.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('textbox',{name:'Travel minutes'}).inputValue(),'');
@@ -56,6 +62,9 @@ async function checkDayCheckIn(browser,width,height) {
     assert.deepEqual(errors,[]);
     assert.deepEqual(external,[]);
     console.log('PASS '+width+'x'+height+': typed check-in follow-up, travel/rest, cutoff before study, overlap, Just rest; no page errors or external requests');
+  } catch(error) {
+    console.error("Day check-in failure at "+width+"px:",await page.locator("body").innerText().catch(()=>"unavailable"));
+    throw error;
   } finally {
     await context.close();
   }

@@ -676,7 +676,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       <View style={styles.composer}>
         <TextInput accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
-          value={input} onChangeText={setInput} maxLength={1500} returnKeyType="send"
+          value={input} onChangeText={setInput} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving}
           style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
