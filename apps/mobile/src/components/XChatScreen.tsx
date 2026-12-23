@@ -11,7 +11,7 @@ import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchRevi
 import DailyReviewPanel from './DailyReviewPanel';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
-import {dailyReviewIntent,type DailyReviewStage} from '@foundation/core';
+import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
@@ -51,6 +51,7 @@ type ChatProps = {
   taskError: string | null;
   onHome: () => void;
   onAgenda: () => void;
+  onRecovery?:()=>void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
@@ -58,7 +59,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -287,6 +288,14 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       setStatusReview({request:taskStatus,day:today,choices:matches,selected:matches.length===1?matches[0].id:null});
       if(matches.length>1)say('I found more than one task with that name. Choose which one you mean.');else sayAction({kind:'task_review',title:matches[0].title});
       return;
+    }
+    if(onRecovery&&previousDayRecoveryIntent(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
+        say('Close your open review first. Your saved plan is unchanged.');return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      onRecovery();return;
     }
     const daily=dailyReviewIntent(trimmed);
     if(daily){
@@ -635,6 +644,9 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Help me catch up on study')}>
             <Text style={styles.linkText}>Catch up on study</Text>
           </Pressable>
+          {!!onRecovery&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Review yesterday')}>
+            <Text style={styles.linkText}>Review yesterday</Text>
+          </Pressable>}
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
             <Text style={styles.linkText}>Draft a task</Text>
           </Pressable>

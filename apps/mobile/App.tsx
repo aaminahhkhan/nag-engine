@@ -1,7 +1,7 @@
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BlueHourReveal } from './src/components/BlueHourMotion';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -125,6 +125,9 @@ function SignedInShell({
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
+  const [initialRecovery,setInitialRecovery]=useState(false);
+  const [recoveryQuiet,setRecoveryQuiet]=useState(false);
+  const onRecoveryActive=useCallback((active:boolean)=>{setRecoveryQuiet(active);if(!active)setInitialRecovery(false);},[]);
   const [returnToStudy, setReturnToStudy] = useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline] = useState(false);
@@ -137,8 +140,9 @@ function SignedInShell({
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
+  const suspendNags=route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
+  useEffect(()=>{if(route!=='agenda'){setRecoveryQuiet(false);setInitialRecovery(false);}},[route]);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
   // A game character can step away from its room/chat, never from the user's
@@ -271,7 +275,7 @@ function SignedInShell({
         <XChatScreen active={route==='chat' && !appLocked} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
-          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
+          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={(cardId) => {setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             if(!protectedReady)return 'protected';
             const blocks=protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone);
@@ -348,6 +352,7 @@ function SignedInShell({
         <ProjectCardsScreen projects={projects} today={data.todayDate} selectedCardId={timelineCardId} returnToTimeline={returnToTimeline} onHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}} onAgenda={() => {setTimelineCardId(undefined);setRoute('agenda');}} />
       ) : route === 'agenda' ? (
         <AgendaScreen
+          recoveryOwner={session.user.id} initialRecovery={initialRecovery} onRecoveryActive={onRecoveryActive}
           blueHourReview
           initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'}
           timeZone={data.timezone}

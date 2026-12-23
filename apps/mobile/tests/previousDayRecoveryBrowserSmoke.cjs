@@ -1,0 +1,83 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-recovery-shots';
+fs.mkdirSync(out,{recursive:true});
+const owner='00000000-0000-4000-8000-000000000461',other='00000000-0000-4000-8000-000000000462',today='2026-12-23',yesterday='2026-12-22',earlier='2026-12-21',zone='Asia/Karachi';
+const user={id:owner,aud:'authenticated',role:'authenticated',email:'recovery-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'};
+const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+const card={id:'exam',kind:'exam',title:'January exam',dueDate:'2027-01-29',nextStep:'',progress:[],studyPlan:{targetMinutes:90,sessions:[
+ {id:'missed',day:yesterday,minutes:30,topic:'Regression catchup',complete:false,onAgenda:true},
+ {id:'done',day:earlier,minutes:40,topic:'Already done study',complete:true,completedOn:yesterday,onAgenda:true},
+ {id:'today',day:today,minutes:20,topic:'Today study',complete:false,onAgenda:true}
+]}};
+const rows=[
+ {id:'past-pending',task_id:'past-t1',status:'pending',title:'A pending historical task',kind:'one_off',unavailable:false},
+ {id:'past-done',task_id:'past-t2',status:'done',title:'A completed historical task',kind:'routine',unavailable:false},
+ {id:'past-archived',task_id:'past-t3',status:'skipped',title:'A historical archived task',kind:'one_off',unavailable:true}
+];
+async function until(test){for(let i=0;i<100;i++){if(test())return;await new Promise(r=>setTimeout(r,50));}throw Error('Expected recovery request did not arrive')}
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
+ const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
+ let releaseOlder;
+ try{
+ const page=await ctx.newPage(),errors=[],reads=[],mutations=[];
+ let wrongOwner=false,delayOlder=false;
+ page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
+ await page.addInitScript(({session,owner,card})=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));const k='@lifequest/project-cards/v1/'+owner;if(!localStorage.getItem(k))localStorage.setItem(k,JSON.stringify([card]));},{session,owner,card});
+ await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+ const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+ const reply=(data,status=200)=>route.fulfill({status,headers,json:data});
+ if(method==='OPTIONS')return route.fulfill({status:200,headers});
+ let data=[];
+ if(u.pathname==='/auth/v1/user')data=user;
+ if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+ if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+ if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=[{id:'today-task',title:'Today task',kind:'one_off',effort:2,important:false,schedule_time:null,duration_min:20}];
+ if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today)data=[{id:'today-occ',task_id:'today-task',occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,planned_clock:null,scheduled_at:null}];
+ if(u.pathname.includes('/rpc/')){
+ const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
+ if(action==='recovery_day_snapshot'){
+  reads.push(args.requested_day);assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);
+  if(delayOlder&&args.requested_day===earlier){await new Promise(r=>{releaseOlder=r});delayOlder=false;}
+  data={owner_id:wrongOwner?other:owner,profile_day:today,profile_timezone:zone,day:args.requested_day,closed:args.requested_day===yesterday,rows:args.requested_day===yesterday?rows:[]};
+ }else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
+ else if(/(complete_occurrence|uncomplete_occurrence|create_task|move_reviewed|adjust_trust|award|purchase)/.test(action))mutations.push(action);
+ }
+ return reply(data);
+ });
+ const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
+ await page.goto(site+'#/chat');await page.getByRole('textbox',{name:'Message X'}).waitFor();assert.equal(reads.length,0);
+ if(w===320)await b('Review yesterday').tap();else{await page.getByRole('textbox',{name:'Message X'}).fill('Review yesterday');await b('Send message').tap();}
+ const panel=page.getByTestId('previous-day-recovery');await panel.waitFor();await panel.getByText('A pending historical task',{exact:true}).waitFor();
+ assert.deepEqual(reads,[yesterday]);
+ const top=await panel.boundingBox();assert(top&&top.y<350,'direct X route should open the prior-day section above the day planner');
+ await page.screenshot({path:out+'/recovery-opening-'+w+'.png'});
+ await t('This day is closed. Its history stays as saved.').waitFor();
+ await t('A historical archived task').waitFor();await t('Skipped · One-off · Archived/unavailable').waitFor();
+ await t('40 min credited · 1 unfinished study block').waitFor();
+ await panel.getByText('Saved Agenda history',{exact:true}).scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.screenshot({path:out+'/recovery-'+w+'.png'});
+ if(w===320){
+  delayOlder=true;await b('Earlier day').tap();await until(()=>!!releaseOlder);
+  assert.equal(await t('A pending historical task').count(),0,'old day hidden while new request pending');
+  await b('Later day').tap();await t('A pending historical task').waitFor();releaseOlder();await page.waitForTimeout(100);
+  assert.equal(await t('A pending historical task').count(),1,'late response cannot replace selected day');
+ }
+ if(w===430){
+  await b('Plan or rest today').tap();await t('Plan your day').waitFor();assert.equal(await t('A pending historical task').count(),0);
+  await b('Review a previous day').tap();await t('A pending historical task').waitFor();
+ }
+ await b('Earlier day').tap();await t('No saved task entries for this date. That does not mean you had nothing to do.').waitFor();
+ wrongOwner=true;await b('Refresh previous day').tap();await panel.getByRole('alert').getByText(/Couldn’t confirm/).waitFor();
+ assert.equal(await t('No saved task entries for this date. That does not mean you had nothing to do.').count(),0);
+ wrongOwner=false;await b('Later day').tap();await t('A pending historical task').waitFor();
+ await b('Review study: Regression catchup').tap();await t('Regression catchup').waitFor();
+ assert.equal(await t('Today study').count(),0,'opens exact missed study only');await b('Edit study: Regression catchup').tap();
+ await page.getByRole('textbox',{name:'Study day',exact:true}).waitFor();
+ assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)), '@lifequest/project-cards/v1/'+owner),[card],'read/review does not alter study plan');
+ assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);console.log('Previous day '+w+'px: typed or tapped X recovery, correct history, stale response, wrong owner, exact study review and no mutation PASS');
+ }finally{if(releaseOlder)releaseOlder();await ctx.close()}
+ }}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

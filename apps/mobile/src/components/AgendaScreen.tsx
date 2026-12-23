@@ -18,10 +18,12 @@ import XCompanion from './XCompanion';
 import FreeTimeCard from './FreeTimeCard';
 import AgendaStudySection from './AgendaStudySection';
 import AgendaTimeline from './AgendaTimeline';
+import PreviousDayRecovery from './PreviousDayRecovery';
 import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
   blueHourReview?: boolean;
+  recoveryOwner?:string;initialRecovery?:boolean;onRecoveryActive?:(active:boolean)=>void;
   initialSection?: AgendaSection;
   todayDate: string;
   timeZone: string;
@@ -66,6 +68,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today',
+  recoveryOwner,initialRecovery=false,onRecoveryActive,
   todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,
@@ -92,7 +95,7 @@ export default function AgendaScreen({
 }: AgendaScreenProps) {
   const [section,setSection] = useState<AgendaSection>(initialSection);
   const [selectedStudy,setSelectedStudy] = useState<StudySessionRef|null>(null);
-  const [plannerOpen,setPlannerOpen] = useState(false);
+  const [plannerOpen,setPlannerOpen] = useState(initialRecovery);
   const [moveNotice,setMoveNotice] = useState('');
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const [deleteRoutine,setDeleteRoutine] = useState<string|null>(null);
@@ -193,7 +196,11 @@ export default function AgendaScreen({
               Next · {nextTime} {nextCommitment.title}
             </Text>}
           </View>}
-          {!loading && showingPlan && freeTimeCard}
+          {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
+          {recoveryOwner&&<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} onActiveChange={onRecoveryActive}
+            onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
+            onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}
+          {initialRecovery&&freeTimeCard}</>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
           {showUpcoming && !loading && upcomingOccurrences.length>0 && <View style={[styles.taskCard, styles.seriesPanel, blueHourReview && review.panel]} accessible={false}>
             <View style={styles.taskInfo}>
