@@ -21,7 +21,9 @@ import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
 import { clearTaskReminders, listenForMedicationNotificationOpens, initNotifications, setAppForeground,
   syncStudyReminders, type MedicationNotificationTarget } from './src/lib/notifications';
-import { useLifeQuestData } from './src/lib/useLifeQuestData';
+import { useLifeQuestData,localDateForTimezone } from './src/lib/useLifeQuestData';
+import {useStarterPlan} from './src/lib/useStarterPlan';
+import StarterPlanScreen,{StarterInvite} from './src/components/StarterPlanScreen';
 import { useGuestPlanner, type GuestPlannerState } from './src/lib/useGuestPlanner';
 import PhoneFrame from './src/components/PhoneFrame';
 import CardPreviewHarness from './src/components/CardPreviewHarness';
@@ -57,7 +59,7 @@ import {blueHourHome as blue} from './src/theme/blueHourHome';
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'help' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'help' | 'starter' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -68,6 +70,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/memory') return 'memory';
   if (hash === '#/medications') return 'medications';
   if (hash === '#/help') return 'help';
+  if (hash === '#/starter') return 'starter';
   if (hash === '#/cards' || path === '/cards') return 'cards';
   if (hash === '#/chat' || path === '/chat') return 'chat';
   if (hash === '#/agenda' || path === '/agenda') return 'agenda';
@@ -112,7 +115,7 @@ function SignedInShell({
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
+  const suspendNags=route==='starter'||settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
@@ -124,6 +127,7 @@ function SignedInShell({
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id,data.todayDate);
   const medications = useMedicationLog(session.user.id, data.timezone);
+  const starter=useStarterPlan(session.user.id);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
@@ -232,6 +236,9 @@ function SignedInShell({
       {cooldownActive&&!appLocked&&<CooldownNotice remainingMs={data.cooldownRemainingMs}/> }
       {!!data.nagHistoryNotice&&!appLocked&&<View style={styles.devClockBanner}><Text accessibilityLiveRegion="polite" style={styles.devClockBannerText}>{data.nagHistoryNotice}</Text></View>}
       {guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
+      {route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
+        <StarterInvite pending={starter.state.stage==='pending'} onOpen={()=>setRoute('starter')} onSkip={()=>{if(starter.state&&starter.state.stage!=='pending')
+          void starter.save({...starter.state,stage:'skipped'},starter.state.stage);}}/>}
       {!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
@@ -269,6 +276,11 @@ function SignedInShell({
           roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute('home')} onPage={setRoute}
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
+      ) : route==='starter' ? (
+        <StarterPlanScreen plan={starter} today={data.todayDate} projects={projects} onSubmit={data.submitReviewedTaskBatch}
+          taskError={data.error} dataReady={!!data.profile?.onboarded_at&&!data.loading} onHome={()=>setRoute('home')}
+          onAgenda={()=>{setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
+          onCards={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}/>
       ) : route === 'help' ? (
         <HelpScreen onHome={() => setRoute('home')} onOpen={page=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute(page);}} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route === 'cards' ? (
@@ -412,7 +424,12 @@ function SignedInShell({
         draftOwner={session.user.id}
         busy={data.busy}
         error={data.error}
-        onSubmit={data.completeOnboarding}
+        onSubmit={async input=>{
+          // This marker is account-local and harmless if profile save is
+          // interrupted: the invitation is only shown after confirmed setup.
+          await starter.invite(localDateForTimezone(input.timezone,data.now));
+          return data.completeOnboarding(input);
+        }}
       />}
 
       <GuestImportModal visible={!appLocked&&guestImportOpen} tasks={guest.tasks} busy={data.busy} onClose={()=>setGuestImportOpen(false)} onImport={data.importGuestTask} onImported={guest.removeTask}/>

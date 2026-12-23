@@ -1,7 +1,8 @@
 import { validProjectDate } from './projects';
+import { normalizeRoutineDays } from './routineDays';
 
 export type ChatTaskLine = { title: string; durationMinutes: number | null };
-export type ChatTaskBatchRow = ChatTaskLine & { effort: number; important: boolean; day: string };
+export type ChatTaskBatchRow = ChatTaskLine & { effort: number; important: boolean; day: string; kind?:'one_off'|'routine'; routineDays?:number[] };
 export type ChatTaskBatch = { id: string; rows: ChatTaskBatchRow[] };
 const MAX_ROWS = 8;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -32,5 +33,7 @@ export function validateChatTaskBatch(value: unknown): value is ChatTaskBatch {
   return typeof batch.id==='string' && uuid.test(batch.id) && Array.isArray(batch.rows) && batch.rows.length>=1 && batch.rows.length<=MAX_ROWS &&
     batch.rows.every(row=>row && typeof row.title==='string' && row.title.trim().length>0 && row.title===row.title.trim() && row.title.length<=120 &&
       (row.durationMinutes===null || (Number.isInteger(row.durationMinutes) && row.durationMinutes!>=1 && row.durationMinutes!<=1440)) &&
-      Number.isInteger(row.effort) && row.effort>=1 && row.effort<=5 && typeof row.important==='boolean' && typeof row.day==='string' && validProjectDate(row.day) && row.day.length===10);
+      Number.isInteger(row.effort) && row.effort>=1 && row.effort<=5 && typeof row.important==='boolean' && typeof row.day==='string' && validProjectDate(row.day) && row.day.length===10 &&
+      (row.kind==='routine'?!!normalizeRoutineDays(row.routineDays)&&normalizeRoutineDays(row.routineDays)!.length===row.routineDays!.length:
+        (row.kind===undefined||row.kind==='one_off')&&row.routineDays===undefined));
 }

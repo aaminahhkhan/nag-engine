@@ -3,10 +3,10 @@ import BlueHourHeader from './BlueHourHeader';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 
-export type HelpDestination = 'agenda' | 'chat' | 'gift' | 'shop' | 'room';
+export type HelpDestination = 'agenda' | 'chat' | 'gift' | 'shop' | 'room' | 'starter';
 
 const sections: ReadonlyArray<{title:string;body:string;links:readonly {label:string;route:HelpDestination}[]}> = [
-  {title:'Plan today',body:'See today’s tasks and study sessions in Agenda. If you have a little time, ask X for an idea. You can choose to rest or leave the time open.',links:[{label:'Agenda',route:'agenda'},{label:'Chat with X',route:'chat'}]},
+  {title:'Plan today',body:'See today’s tasks and study sessions in Agenda. If you have a little time, ask X for an idea. You can choose to rest or leave the time open.',links:[{label:'Agenda',route:'agenda'},{label:'Chat with X',route:'chat'},{label:'First plan',route:'starter'}]},
   {title:'Daily Gift and Coins',body:'You can open one gift a day. Skipping a day doesn’t reset your place. Spend earned Coins in the Shop; checking an item never spends Coins.',links:[{label:'Daily Gift',route:'gift'},{label:'Shop',route:'shop'}]},
   {title:'X’s room and keepsakes',body:'If the room or a purchase is locked, its screen tells you when it opens. Use the Keepsake shelf to see what you’ve earned.',links:[{label:'X’s room',route:'room'}]},
 ];

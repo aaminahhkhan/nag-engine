@@ -120,7 +120,7 @@ it('never uses already-served teasing to start another X cooldown',()=>{
   c.recordPokeBurst({taps:Array.from({length:17},(_,i)=>new Date(after.getTime()+100+i*100)),now:later,screen:'home',state,tasks:[]});
   expect(c.shouldTriggerShutdown(later)).toBe(true);
   const reload=new XSessionController({randomFn:()=>0});
-  reload.hydrateFromServer({now:after,events:c.getEvents(),cooldownUntil:null});
+  reload.hydrateFromServer({now:after,events:[...c.getEvents()],cooldownUntil:null});
   expect(reload.shouldTriggerShutdown(after)).toBe(false);
 });
 it('clears a locally stale X countdown after an authoritative unlock',()=>{

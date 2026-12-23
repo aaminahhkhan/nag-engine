@@ -99,6 +99,7 @@ export * from './planner/onboarding';
 export * from './planner/guestPlan';
 
 export * from './planner/chatTaskBatch';
+export * from './planner/starterPlan';
 
 export * from './events/accountEventQueue';
 

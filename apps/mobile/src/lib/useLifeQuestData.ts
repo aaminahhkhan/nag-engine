@@ -1055,24 +1055,34 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     [refreshData, timezone,getNow,session.user.id]
   );
 
-  const createChatTaskBatch=useCallback(async(batch:ChatTaskBatch)=>{
-    if(!supabase || !validateChatTaskBatch(batch)) {setError('The task review is invalid.');return false;}
+  const submitReviewedTaskBatch=useCallback(async(batch:ChatTaskBatch):Promise<'saved'|'stale'|'unconfirmed'>=>{
+    if(!supabase || !validateChatTaskBatch(batch)) {setError('The task review is invalid.');return 'unconfirmed';}
     setBusy(true);setError(null);
     try {
       const {data,error:rpcError}=await supabase.rpc('create_chat_task_batch',{
         p_expected_owner:session.user.id,p_request_id:batch.id,p_rows:batch.rows,
       });
-      if(rpcError)throw rpcError;
+      if(rpcError){
+        // The canonical RPC checks an existing receipt before rejecting
+        // outdated dates. This exact rejection therefore proves no batch
+        // was committed, even after a lost response and midnight rollover.
+        if(rpcError.code==='22023'&&(/Choose a date from today|starter routine begins on the current profile date/i.test(rpcError.message))){
+          setError(rpcError.message);return 'stale';
+        }
+        throw rpcError;
+      }
       if(!Array.isArray(data?.task_ids) || data.task_ids.length!==batch.rows.length ||
         new Set(data.task_ids).size!==batch.rows.length || data.task_ids.some((id:unknown)=>typeof id!=='string'))
         throw new Error('The server did not confirm every task.');
       await refreshData({silent:true});
-      return true;
+      return 'saved';
     } catch(err) {
       setError(formatError(err,'Could not confirm the reviewed tasks. Retry the same review.'));
-      return false;
+      return 'unconfirmed';
     } finally {setBusy(false);}
   },[refreshData,session.user.id]);
+  const createChatTaskBatch=useCallback(async(batch:ChatTaskBatch)=>
+    (await submitReviewedTaskBatch(batch))==='saved',[submitReviewedTaskBatch]);
 
   const importGuestTask=useCallback(async(task:GuestPlanTask):Promise<boolean>=>{if(!supabase){setError('Supabase client is not configured.');return false}setBusy(true);setError(null);try{const days=task.kind==='routine'?normalizeRoutineDays(task.routineDays):null;if(task.kind==='routine'&&!days)throw new Error('The local routine has no valid repeat days.');const{error:rpcError}=await supabase.rpc('import_guest_task',{p_import_id:task.id,p_title:task.title,p_kind:task.kind,p_effort:task.effort,p_important:task.important,p_schedule_time:task.scheduleTime||null,p_duration_min:task.durationMinutes,p_recurrence:days?{days}:null,p_occurrence_date:task.kind==='one_off'?task.occurrenceDate:null});if(rpcError)throw rpcError;await refreshData({silent:true});return true}catch(err){setError(formatError(err,'Failed to import the offline task. The local copy was kept.'));return false}finally{setBusy(false)}},[refreshData]);
 
@@ -1836,6 +1846,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     createTask,
     importGuestTask,
     createChatTaskBatch,
+    submitReviewedTaskBatch,
     editTask,
     moveTask,
     upcomingOccurrences,
