@@ -10,7 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, taskClockNeedsReview, type AgendaSuggestion, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, unresolvedStudySessions, taskClockNeedsReview, type AgendaSuggestion, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -103,6 +103,7 @@ export default function AgendaScreen({
   const [deleteRoutine,setDeleteRoutine] = useState<string|null>(null);
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
+  const studyClockIssues=projects.ready?unresolvedStudySessions(projects.cards,todayDate,timeZone):[];
 
   const completedCount = sortedTasks.filter(task => task.status === 'done').length;
   const pendingCount = sortedTasks.filter(task => task.status === 'pending').length;
@@ -181,6 +182,15 @@ export default function AgendaScreen({
       {/* Full Task List */}
       <BlueHourReveal trigger={section} still={!blueHourReview} style={styles.listContainer} testID="agenda-panel-motion">
         <ScrollView ref={list} key={blueHourReview?section:'legacy'} contentContainerStyle={[styles.listContent, blueHourReview && review.stream]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {!!studyClockIssues.length&&<View style={review.panel}>
+            <Text accessibilityLiveRegion="polite" style={review.heading}>Study clock needs review</Text>
+            <Text style={review.body}>I can’t safely plan around {studyClockIssues[0].title} yet. Choose a valid study time or leave it untimed.</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Review study clock" style={review.lightButton} onPress={()=>{
+              const item=studyClockIssues[0];
+              const saved=projects.cards.find(c=>c.id===item.cardId)?.studyPlan?.sessions.find(s=>s.id===item.sessionId);
+              if(saved?.onAgenda){setSection('Study');setSelectedStudy(item);setPlannerOpen(false);}else onOpenCards(item.cardId);
+            }}><Text style={review.actionText}>Review study clock</Text></Pressable>
+          </View>}
           {!loading && !blueHourReview && freeTimeCard}
           {!loading && blueHourReview && showToday && <View style={review.todayBanner}>
             <View style={review.taskHeader}>

@@ -3,7 +3,7 @@ import type { ProjectCard } from './projects';
 import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSchedule';
 import {profileDayKey} from '../clock/profileDay';
 import {protectedLabels,protectedTimelineOccurrences,type ProtectedTime} from './protectedTime';
-import { studySessionClock, type StudySessionRef } from './studyWeek';
+import { studySessionClock, studyClockNeedsReview,type StudySessionRef } from './studyWeek';
 
 export type TimelineEntry = {
   key: string;
@@ -63,9 +63,10 @@ export function agendaTimeline(
     for (const session of card.studyPlan?.sessions ?? []) {
       if (!session.onAgenda || session.day < today) continue;
       const key=JSON.stringify(['study',card.id,session.id]);
+      const clockNeedsReview=studyClockNeedsReview(session,timeZone);
       rows.set(key,{
-        key, source:'study', title:session.topic || card.title, detail:'Study · '+card.title,
-        day:session.day, time:clock(studySessionClock(session)), duration:session.minutes,
+        key, source:'study', title:session.topic || card.title, detail:'Study · '+card.title+(clockNeedsReview?' · Time needs review; no alarm':''),
+        day:session.day, time:clockNeedsReview?null:clock(studySessionClock(session)),clockNeedsReview, duration:session.minutes,
         status:session.complete ? 'done' : 'pending',studyRef:{cardId:card.id,sessionId:session.id},
       });
     }

@@ -18,6 +18,19 @@ export interface StudySession {
 export function studySessionClock(session: Pick<StudySession,'plannedTime'|'reminderTime'>): string | null {
   return session.plannedTime ?? session.reminderTime ?? null;
 }
+export function studyClockNeedsReview(session:StudySession,timeZone:string):boolean{
+  const clock=studySessionClock(session);
+  return !session.complete&&!!clock&&Boolean(
+    (session.plannedTime&&session.reminderTime&&session.plannedTime!==session.reminderTime) ||
+    !(session.plannedTime?uniqueWallTimeDate:studyReminderDate)(session.day,clock,timeZone)
+  );
+}
+export function unresolvedStudySessions(cards:readonly ProjectCard[],today:string,timeZone:string){
+  if(!validProjectDate(today))return [];
+  const base=Date.parse(today+'T00:00:00Z'),limit=new Date(base+8*86400000).toISOString().slice(0,10);
+  return cards.flatMap(card=>card.kind==='exam'&&!card.completed?(card.studyPlan?.sessions??[]).filter(session=>
+    session.day>=today&&session.day<=limit&&studyClockNeedsReview(session,timeZone)).map(session=>({cardId:card.id,sessionId:session.id,title:session.topic||card.title})) : []);
+}
 export interface StudyPlan {
   targetMinutes: number;
   sessions: StudySession[];

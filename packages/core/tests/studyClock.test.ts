@@ -39,3 +39,18 @@ describe('independent study clock and optional alarm',()=>{
    expect(after[0].studyPlan!.sessions[0]).toMatchObject({day,plannedTime:null,reminderTime:null});
  });
 });
+
+import {studyClockNeedsReview,unresolvedStudySessions} from '../src';
+it('holds planning and alarms for newly saved ambiguous clocks instead of inventing an instant',()=>{
+ const day='2026-11-01',zone='America/Los_Angeles',now=new Date('2026-11-01T07:00Z');
+ const ambiguous={...session,day,plannedTime:'01:30',reminderTime:'01:30'};
+ const cards=[card(ambiguous)];
+ expect(studyClockNeedsReview(ambiguous,zone)).toBe(true);
+ expect(unresolvedStudySessions(cards,day,zone)).toMatchObject([{sessionId:'quiet'}]);
+ expect(agendaTimeline([],cards,[],day,zone).find(r=>r.source==='study')).toMatchObject({clockNeedsReview:true,time:null});
+ expect(computeStudyReminderPlan(cards,'test',now,{enabled:true,timeZone:zone}).items).toEqual([]);
+ // Legacy repeated alarms retain previous scheduling semantics.
+ const legacy={...ambiguous,plannedTime:undefined};
+ expect(studyClockNeedsReview(legacy,zone)).toBe(false);
+ expect(computeStudyReminderPlan([card(legacy)],'test',now,{enabled:true,timeZone:zone}).items).toHaveLength(1);
+});

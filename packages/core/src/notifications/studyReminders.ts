@@ -88,7 +88,8 @@ export function computeStudyReminderPlan(
     if (card.kind !== 'exam' || card.completed) continue;
     for (const session of card.studyPlan?.sessions ?? []) {
       if (session.complete || !session.reminderTime) continue;
-      const at = studyReminderDate(session.day, session.reminderTime, timeZone);
+      if(session.plannedTime&&session.plannedTime!==session.reminderTime)continue;
+      const at = (session.plannedTime?uniqueWallTimeDate:studyReminderDate)(session.day, session.reminderTime, timeZone);
       if (!at || at <= now) continue;
       if (!enabled) continue;
       if (quietStart && quietEnd && validReminderTime(quietStart) && validReminderTime(quietEnd)) {
