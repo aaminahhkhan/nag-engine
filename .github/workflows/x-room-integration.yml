@@ -67,6 +67,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/calendar-mutation-guard-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-reward-effort-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-wall-clock-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/server-owned-events-smoke.mjs
       - name: Test combined timeline and optional local AI adapter
         run: npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs
       - name: Bundle Expo web without deployment
