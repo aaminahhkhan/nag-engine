@@ -29,7 +29,7 @@ export function conversationIntent(message:string):ConversationIntent|null {
 export function freeWindowAnswer(message:string):'rest'|'work'|'leave'|null{
  const s=clean(message);
  if(/^(rest|take a break|i (want|need) to rest|i want a break|let me rest)$/.test(s))return 'rest';
- if(/^(work|suggest (a task|something)|show me (a task|something)|let'?s work|i want to work)$/.test(s))return 'work';
+ if(/^(work|suggest (a task|something|one small task)|(?:show|give) me (a task|something|one small task|one task)|one small (?:task|thing)(?: please)?|let'?s work|i want to work)$/.test(s))return 'work';
  if(/^(leave (it )?(open|free)|nothing|not now|neither|skip)$/.test(s))return 'leave';
  return null;
 }

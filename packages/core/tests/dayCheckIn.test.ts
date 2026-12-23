@@ -91,3 +91,27 @@ describe('leaving-early check-in',()=>{
     expect(planDayCheckIn([task],{...profile,timeZone:'Not/A_Zone'})).toEqual({kind:'invalid'});
   });
 });
+
+describe('typed check-in follow-up',()=>{
+ it('captures multiple explicitly labeled estimates, without rescheduling',async()=>{
+   const {parseCheckInFollowUp}=await import('../src');
+   expect(parseCheckInFollowUp('20 minutes to get home, 15 minutes rest and 30 minutes free','leaving'))
+    .toEqual({kind:'values',values:{travel:'20',rest:'15',window:'30'}});
+   expect(parseCheckInFollowUp('It takes 20 min to get home and I need 15 min rest and I have 30 min free','leaving'))
+    .toEqual({kind:'values',values:{travel:'20',rest:'15',window:'30'}});
+   expect(parseCheckInFollowUp('15 minutes to get home, then I need half an hour to rest','leaving'))
+    .toEqual({kind:'values',values:{travel:'15',rest:'30'}});
+   expect(parseCheckInFollowUp('Rest for 10 minutes, then 45 minutes free after rest','home'))
+    .toEqual({kind:'values',values:{rest:'10',window:'45'}});
+ });
+ it('does not guess, accept invalid estimates, or partially change unknown clauses',async()=>{
+   const {parseCheckInFollowUp}=await import('../src');
+   for(const text of ['20','20 min','rest 241','rest 20 and rest 30','travel 15 and maybe an hour free','travel 20']) {
+     expect(parseCheckInFollowUp(text,text==='travel 20'?'home':'leaving')).toEqual({kind:'clarify'});
+   }
+   expect(parseCheckInFollowUp('travel 20','tentative')).toBeNull();
+   expect(parseCheckInFollowUp('I need to make a test','leaving')).toBeNull();
+   expect(parseCheckInFollowUp('see what fits','leaving')).toEqual({kind:'preview'});
+   expect(parseCheckInFollowUp('just rest','home')).toEqual({kind:'rest'});
+ });
+});

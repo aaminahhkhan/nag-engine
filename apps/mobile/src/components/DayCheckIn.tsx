@@ -1,18 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInMinutes, planDayCheckIn, type CheckInStage, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
+import { parseCheckInMinutes, planDayCheckIn, type CheckInStage, type CheckInValues, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
 import { StudyAction } from './StudySessionForm';
 import { theme } from '../theme/theme';
 
-export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, timeZone, ready, onLeaving, onClose, onResult, excluded, restPreference=0}: {
+export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, timeZone, ready, onLeaving, onClose, onResult, excluded, restPreference=0, values, onValues, previewNonce=0}: {
   stage: CheckInStage; checkedInAt: number; tasks: HomeTaskItem[];
   studyBlocks: readonly NamedStudyBlock[]; timeZone: string; ready: boolean;
   onLeaving: () => void; onClose: () => void; onResult: (text: string, suggestedId?: string) => void;
   excluded: ReadonlySet<string>; restPreference?:number;
+  values:CheckInValues;onValues:(values:Partial<CheckInValues>)=>void;previewNonce?:number;
 }) {
-  const [travel, setTravel] = useState('');
-  const [rest, setRest] = useState(restPreference?String(restPreference):'');
-  const [window, setWindow] = useState('');
+  const {travel,rest,window}=values;
+  const handledPreview=useRef(0);
   const [error, setError] = useState('');
   function preview() {
     if (!ready) {
@@ -54,6 +54,9 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, time
       plan.choice.task.title+'” fits ('+plan.choice.task.duration_min+' min). No tasks or reminders changed.', plan.choice.task.id);
   }
 
+  useEffect(()=>{if(previewNonce>handledPreview.current){handledPreview.current=previewNonce;preview();}},[previewNonce]);
+  useEffect(()=>setError(''),[travel,rest,window]);
+
   if (stage === 'tentative') return <View style={styles.box}>
     <Text style={styles.note}>Nothing moves for a maybe. Tell X when you actually leave.</Text>
     <View style={styles.row}>
@@ -65,12 +68,12 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, time
     <Text accessibilityRole="header" style={styles.title}>{stage === 'home' ? 'Home check-in' : 'Leaving check-in'}</Text>
     <Text style={styles.note}>Protect travel and rest first. X only suggests work if you ask.</Text>
     {stage === 'leaving' && <TextInput accessibilityLabel="Travel minutes" placeholder="Travel minutes" value={travel}
-      onChangeText={setTravel} keyboardType="number-pad" maxLength={3} style={styles.input}/>}
+      onChangeText={travel=>onValues({travel})} keyboardType="number-pad" maxLength={3} style={styles.input}/>}
     {!!restPreference && <Text style={styles.note}>Your usual rest time is filled in. Change it if today is different.</Text>}
     <TextInput accessibilityLabel="Rest minutes" placeholder="Rest minutes" value={rest}
-      onChangeText={setRest} keyboardType="number-pad" maxLength={3} style={styles.input}/>
+      onChangeText={rest=>onValues({rest})} keyboardType="number-pad" maxLength={3} style={styles.input}/>
     <TextInput accessibilityLabel="Free minutes after rest" placeholder="Free minutes after rest" value={window}
-      onChangeText={setWindow} keyboardType="number-pad" maxLength={3} style={styles.input}/>
+      onChangeText={window=>onValues({window})} keyboardType="number-pad" maxLength={3} style={styles.input}/>
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     <View style={styles.row}>
       <StudyAction label="See what fits" onPress={preview}/>

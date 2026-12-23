@@ -3,7 +3,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { conversationIntent, conversationalReply, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues, conversationIntent, conversationalReply, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
@@ -49,7 +49,7 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
   const aiRequest=useRef<AbortController|null>(null);
   const [catchUpOpen, setCatchUpOpen] = useState(false);
   const [moveChoices,setMoveChoices] = useState<ChatTaskMoveDraft[]>([]);
-  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number} | null>(null);
+  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;values:CheckInValues;previewNonce:number} | null>(null);
   const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
     () => ({ day: today, ids: new Set() }),
   );
@@ -139,6 +139,26 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
       return;
     }
     const recentReplies=messages.filter(message=>message.from==='x').map(message=>message.text);
+    if(checkIn){
+      const followUp=parseCheckInFollowUp(trimmed,checkIn.stage);
+      if(followUp){
+        setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+        if(followUp.kind==='values'){
+          const values={...checkIn.values,...followUp.values};
+          setCheckIn(current=>current?{...current,values}:null);
+          const missing=[...(checkIn.stage==='leaving'&&!values.travel?['travel']:[]),...(!values.rest?['rest']:[]),...(!values.window?['free time after rest']:[])];
+          say(missing.length?'Got it. I still need '+missing.join(' and ')+'.':'Got it. Check the estimates below, then ask me to see what fits.');
+        }else if(followUp.kind==='preview'){
+          setCheckIn(current=>current?{...current,previewNonce:current.previewNonce+1}:null);
+        }else if(followUp.kind==='rest'){
+          setCheckIn(null);say('Take the time to rest. Nothing moved and no reminder was added.');
+        }else if(followUp.kind==='cancel'){
+          setCheckIn(null);say('Kept your plan as it is.');
+        }else say('Which minutes are for travel, rest, or free time after rest? I’m keeping your estimates until you tell me.');
+        return;
+      }
+    }
+
     const choice=freeUntil!==null ? freeWindowAnswer(trimmed) : null;
     if(freeUntil!==null && /^(yes|yeah|sure|ok|okay|no)[.!?]*$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -163,8 +183,13 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
     setRestOfferUntil(null);
     setMoveChoices([]);
     setFreeUntil(null);
-    setCheckIn(null);
     const intent = interpretPlannerMessage(trimmed);
+    if(checkIn && intent.kind==='clarify'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('The check-in is still open. Tell me your travel, rest or free minutes, or say cancel.');
+      return;
+    }
+    setCheckIn(null);
     setMessages(previous=>[...previous,{from:'you',text:intent.kind==='draft_memory'?'Review a memory':trimmed}]);
     if (catchUpOpen && (intent.kind === 'draft' || intent.kind === 'clarify')) { say('Finish or close the catch-up review first. Nothing has moved.'); return; }
     if (workload?.some(row=>row.kind==='exam')) {
@@ -220,7 +245,7 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
         say('Let’s move only what fits. How much time can you spare over the next few days? I’ll show you the moves before saving anything.');
       }
     } else if (intent.kind === 'day_check_in') {
-      setCheckIn({stage:intent.stage, at:Date.now()});
+      setCheckIn({stage:intent.stage, at:Date.now(),values:{travel:intent.stage==='home'?'0':'',rest:restPreference?String(restPreference):'',window:''},previewNonce:0});
       say(intent.stage === 'tentative' ? 'Let’s keep your plan until you know.' :
         intent.stage === 'home' ? 'You’re home. Want to leave room to rest first?' : 'How long to get home, and how much time do you want to rest?');
     } else if (intent.kind === 'draft') {
@@ -409,7 +434,8 @@ export default function XChatScreen({ active=true, tasks, restPreference, upcomi
             <Text style={styles.linkText}>Leave it open</Text>
           </Pressable>
         </View>}
-        {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference}
+        {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
+          onValues={patch=>setCheckIn(current=>current?{...current,values:{...current.values,...patch}}:null)}
           tasks={tasks} timeZone={timeZone} ready={projectsReady && !agendaLoading && !busy && !taskError}
           studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at),timeZone)} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
           onLeaving={() => submit('Leaving now')}

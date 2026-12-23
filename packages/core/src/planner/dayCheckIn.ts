@@ -62,3 +62,48 @@ export function planDayCheckIn<T extends Task>(tasks: readonly T[], input: {
   const choice = chooseFreeTimeTask(tasks.filter(task => !task.scheduled_at && !task.schedule_time), startsAt, endsAt, {excludedIds:exclude});
   return {kind:'proposal' as const, arrival, startsAt, endsAt, next:next?.task, choice};
 }
+
+export type CheckInValues = {travel:string;rest:string;window:string};
+export type CheckInFollowUp = {kind:'values';values:Partial<CheckInValues>}
+  | {kind:'preview'|'rest'|'cancel'|'clarify'};
+
+/** Parse only labeled estimates. Never invent which number means travel or rest. */
+export function parseCheckInFollowUp(text:string,stage:CheckInStage):CheckInFollowUp|null {
+ if(stage==='tentative')return null;
+ const s=text.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/[.!?]+$/,'')
+   .replace(/\bhalf an hour\b/g,'30 minutes').replace(/\b(?:an|one) hour\b/g,'60 minutes')
+   .replace(/\b(\d{1,2})\s+hours?\b/g,(_,hours)=>String(Number(hours)*60)+' minutes');
+ if(/^(see what fits|what fits|show (me )?(a|the) plan|suggest a task|what can i do)$/.test(s))return {kind:'preview'};
+ if(/^(just rest|i (want|need) to rest|i just want to rest|take a break|rest)$/.test(s))return {kind:'rest'};
+ if(/^(cancel( check-in)?|keep my plan|not now|leave it open)$/.test(s))return {kind:'cancel'};
+ if(/^\d{1,3}(?:\s*(?:min(?:ute)?s?))?$/.test(s))return {kind:'clarify'};
+ const unit='(?:\\s*(?:min(?:ute)?s?))?';
+ const number='(\\d{1,3})';
+ const pattern=(before:string,after:string)=>[new RegExp('^'+before+number+unit+'$'),new RegExp('^'+number+unit+after+'$')];
+ const rules:[keyof CheckInValues,RegExp[]][]=[
+  ['travel',pattern('(?:travel|trip|getting home|(?:it )?takes?)\\s*(?:for\\s+|:\\s*)?', '\\s+(?:travel|to (?:get|go) home|home|for travel)')],
+  ['rest',pattern('(?:rest|break|(?:i )?(?:need|want) (?:to rest|a break))\\s*(?:for\\s+|:\\s*)?', '\\s+(?:rest|break|to rest|for rest)')],
+  ['window',pattern('(?:free(?: time)?|work(?: window)?)\\s*(?:for\\s+|:\\s*)?', '\\s+(?:free(?: time)?(?: after rest)?|to spare|for work|work)')],
+ ];
+ // Each clause must be understood independently; no partial silent changes.
+ const parts=s.split(/\s*[,;]\s*|\s+(?:and|then)\s+/).map(c=>c.replace(/^(?:then\s+|and\s+)/,'').trim());
+ const values:Partial<CheckInValues>={};
+ for(let part of parts){
+   // Common natural wrappers; keep actual field labels.
+   part=part.replace(/^(?:i(?:'ll| will) |i am going to |i(?:'d| would) like to )/,'')
+     .replace(/^(?:i )?(?:have|will have|need|want|(?:it )?takes?) (?=\d+\s*(?:min(?:ute)?s?)?\s+(?:free|to spare|rest|break|to rest|to (?:get|go) home))/, '');
+   let matched=false;
+   for(const [field,patterns] of rules){
+     if(stage==='home'&&field==='travel')continue;
+     for(const p of patterns){
+       const found=p.exec(part);
+       if(!found)continue;
+       if(values[field]!==undefined||parseCheckInMinutes(found[1],240)===null)return {kind:'clarify'};
+       values[field]=String(Number(found[1]));matched=true;break;
+     }
+     if(matched)break;
+   }
+   if(!matched)return /\d/.test(s)&&/\b(?:minutes?|mins?|travel|rest|free|home|break)\b/.test(s)?{kind:'clarify'}:null;
+ }
+ return Object.keys(values).length?{kind:'values',values}:null;
+}
