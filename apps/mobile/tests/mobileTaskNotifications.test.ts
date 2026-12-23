@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { UserState } from '@foundation/core';
+import {computeProtectedReminderPlan,type UserState} from '@foundation/core';
 import { clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  initNotifications,requestNotificationPermissions,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../src/lib/notifications';
+  initNotifications,requestNotificationPermissions,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData } from '../src/lib/notifications';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
@@ -284,3 +284,19 @@ it('cleans future and visible notifications on deletion only while no newer acco
   await expect(clearDeletedAccountAlerts(()=>true)).resolves.toBe(true);
   expect(phone.records.size).toBe(0);expect(phone.dismiss).toHaveBeenCalledTimes(1);
 });
+
+it('schedules only explicit protected meal/water alerts, replaces owner queue and preserves other kinds',async()=>{
+ const row={id:'water',kind:'hydration' as const,title:'Private hydration note',day:'2026-12-08',time:'17:15',minutes:5,reminderEnabled:true};
+ const plan=computeProtectedReminderPlan([row],'owner-a',now,{enabled:true,timeZone:'Asia/Karachi'});
+ phone.records.set('lq-study:keep',{identifier:'lq-study:keep',content:{title:'',body:'',data:{}}});
+ assertProtected(plan.items.length===1);
+ await syncProtectedReminders(plan.items);await syncProtectedReminders(plan.items);
+ expect(phone.schedule).toHaveBeenCalledTimes(1);
+ const record=phone.records.get(plan.items[0].id)!;
+ expect(record.content.body).not.toContain(row.title);
+ expect(protectedNotificationResponseData({actionIdentifier:'default',notification:{request:record,date:now.getTime()}})?.target).toEqual(plan.items[0].target);
+ phone.permissions.mockResolvedValue({granted:false});
+ expect(await syncProtectedReminders(plan.items)).toBe('permission');
+ expect([...phone.records.keys()]).toEqual(['lq-study:keep']);
+});
+function assertProtected(value:boolean){expect(value).toBe(true);}

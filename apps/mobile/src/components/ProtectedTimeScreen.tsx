@@ -1,34 +1,42 @@
-import {useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {useEffect,useRef,useState} from 'react';
+import {Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {protectedKinds,protectedLabels,protectedOccurrence,applyReviewedProtectedTime,unresolvedProtectedTimes,validProtectedTime,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,routineDaysLabel,type ProtectedKind,type ProtectedTime} from '@foundation/core';
+import {protectedKinds,protectedLabels,protectedOccurrence,applyReviewedProtectedTime,unresolvedProtectedTimes,validProtectedTime,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,routineDaysLabel,type ProtectedKind,type ProtectedTime,resolveProtectedReminder,type ProtectedReminderTarget} from '@foundation/core';
 import type {useProtectedTime} from '../lib/useProtectedTime';
+import {requestNotificationPermissions} from '../lib/notifications';
 import BlueHourHeader from './BlueHourHeader';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
-export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialId}:{
- plan:ReturnType<typeof useProtectedTime>;today:string;timeZone:string;onBack:()=>void;initialId?:string;
+export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialId,owner,notificationTarget,alertStatus='',profileReady=true}:{
+ plan:ReturnType<typeof useProtectedTime>;today:string;timeZone:string;onBack:()=>void;initialId?:string;owner?:string;notificationTarget?:ProtectedReminderTarget;alertStatus?:string;profileReady?:boolean;
 }){
  const initial=plan.rows.find(x=>x.id===initialId);
  const [editing,setEditing]=useState<ProtectedTime|null>(initial??null),[kind,setKind]=useState<ProtectedKind>(initial?.kind??'rest'),
  [title,setTitle]=useState(initial?.title??''),[day,setDay]=useState(initial?.day??today),[time,setTime]=useState(initial?.time??''),[minutes,setMinutes]=useState(initial?String(initial.minutes):''),
- [days,setDays]=useState<number[]|undefined>(initial?.days),[open,setOpen]=useState(!!initial),[error,setError]=useState(''),[remove,setRemove]=useState<ProtectedTime|null>(null);
+ [reminderEnabled,setReminderEnabled]=useState(initial?.reminderEnabled===true),[days,setDays]=useState<number[]|undefined>(initial?.days),[open,setOpen]=useState(!!initial),[error,setError]=useState(''),[remove,setRemove]=useState<ProtectedTime|null>(null);
  const start=(row?:ProtectedTime)=>{
-   setEditing(row??null);setDays(row?.days);setKind(row?.kind??'rest');setTitle(row?.title??'');setDay(row?.day??today);setTime(row?.time??'');setMinutes(row?String(row.minutes):'');setRemove(null);setError('');setOpen(true);
+   setEditing(row??null);setReminderEnabled(row?.reminderEnabled===true);setDays(row?.days);setKind(row?.kind??'rest');setTitle(row?.title??'');setDay(row?.day??today);setTime(row?.time??'');setMinutes(row?String(row.minutes):'');setRemove(null);setError('');setOpen(true);
  };
+ const processedTarget=useRef(''),saveLock=useRef(false);const [permissionPending,setPermissionPending]=useState(false);
+ useEffect(()=>{if(!notificationTarget||!owner||!plan.ready||!profileReady)return;const id=JSON.stringify(notificationTarget);if(processedTarget.current===id)return;processedTarget.current=id;const row=resolveProtectedReminder(plan.rows,notificationTarget,owner,timeZone,new Date());if(row)start(row);else{setOpen(false);setError('This alert no longer matches a saved meal or water window.');}},[notificationTarget,owner,plan.ready,profileReady,timeZone]);
  const save=async()=>{
-   const entry={id:editing?.id??Crypto.randomUUID(),kind,title:title.trim()||protectedLabels[kind],day:day.trim(),time:time.trim(),minutes:Number(minutes),...(days!==undefined?{days:[...days].sort((a,b)=>a-b)}:{})};
+   if(saveLock.current)return;
+   const entry:ProtectedTime={id:editing?.id??Crypto.randomUUID(),kind,title:title.trim()||protectedLabels[kind],day:day.trim(),time:time.trim(),minutes:Number(minutes),...((kind==='meal'||kind==='hydration')&&reminderEnabled?{reminderEnabled:true}:{}),...(days!==undefined?{days:[...days].sort((a,b)=>a-b)}:{})};
    if(days!==undefined&&!days.length){setError('Choose at least one weekday, or choose One time.');return;}
    if(!/^\d+$/.test(minutes.trim())||!validProtectedTime(entry)){setError('Enter a valid date, 24-hour time and duration from 1 to 1440 minutes.');return;}
    if(!protectedOccurrence(entry,timeZone)){setError('That clock time is missing or repeated in your time zone. Choose an unambiguous time.');return;}
    if(entry.day<today&&!editing){setError('Choose today or a future date for a new window.');return;}
+   saveLock.current=true;setPermissionPending(true);
+   try{
+   if(entry.reminderEnabled&&!editing?.reminderEnabled&&Platform.OS!=='web')await requestNotificationPermissions().catch(()=>false);
    let changed=false;
    const ok=await plan.write(rows=>{
     const next=applyReviewedProtectedTime(rows,editing,entry);if(!next)return rows;changed=true;return next;
    });
    if(ok&&!changed){setError('This saved window changed. Cancel, then reopen it before editing.');return;}
    if(ok){setOpen(false);setEditing(null);setError('');}
+   }finally{saveLock.current=false;setPermissionPending(false);}
  };
  const clear=async(reviewed:ProtectedTime)=>{let removed=false;const ok=await plan.write(rows=>{const next=applyReviewedProtectedTime(rows,reviewed,null);if(!next)return rows;removed=true;return next;});if(ok){setRemove(null);if(!removed)setError('That window changed. Nothing was removed. Open a new removal review.');}};
  const format=(date:Date)=>new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
@@ -36,14 +44,15 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
  const display=(row:ProtectedTime)=>{const occurrence=protectedOccurrence(row,timeZone);if(!occurrence)return 'Time needs review';const ends=new Date(occurrence.endsAt);return row.days?row.time+' · '+row.minutes+' min':row.time+' – '+format(ends)+' · '+row.minutes+' min';};
  const action=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,disabled&&styles.disabled,pressed&&buttons.pressed]} onPress={onPress}><Text style={buttons.label}>{label}</Text></Pressable>;
  return <View style={styles.root} testID="protected-time-screen">
-   <BlueHourHeader title="Protected time" back={{label:'Agenda',onPress:onBack,disabled:plan.saving}} action={{label:'Add window',onPress:()=>start(),disabled:!plan.ready||plan.saving||open}}/>
+   <BlueHourHeader title="Protected time" back={{label:'Agenda',onPress:onBack,disabled:plan.saving||permissionPending}} action={{label:'Add window',onPress:()=>start(),disabled:!plan.ready||plan.saving||permissionPending||open}}/>
    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-     <View style={styles.card}><Text style={styles.heading}>Make room for life</Text><Text style={styles.copy}>Set aside time for a meal, rest, sleep, water or an appointment. X won’t fill these fixed windows with other work. No XP, Coins, checkmarks or new phone alerts.</Text><Text style={styles.hint}>Times use {timeZone}. Your windows are saved on this device.</Text></View>
+     <View style={styles.card}><Text style={styles.heading}>Make room for life</Text><Text style={styles.copy}>Set aside time for a meal, rest, sleep, water or an appointment. X won’t fill these fixed windows with other work. No XP, Coins or checkmarks. Meal and water windows can optionally have a phone alert, off by default.</Text><Text style={styles.hint}>Times use {timeZone}. Your windows are saved on this device.</Text></View>
+     {!!alertStatus&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.hint}>{alertStatus}</Text></View>}
      {!!error&&!open&&<Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
      {!!plan.error&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.warning}>{plan.error}</Text>{!plan.ready&&action('Retry',plan.retry)}</View>}
      {open&&plan.ready&&<View style={styles.card} testID="protected-time-editor">
        <Text accessibilityRole="header" style={styles.heading}>{editing?'Edit window':'New window'}</Text>
-       <View style={styles.options}>{protectedKinds.map(value=><Pressable key={value} accessibilityRole="radio" aria-checked={kind===value} accessibilityState={{checked:kind===value}} onPress={()=>{setKind(value);setError('');}} style={[styles.kind,kind===value&&styles.selected]}><Text style={styles.kindText}>{protectedLabels[value]}</Text></Pressable>)}</View>
+       <View style={styles.options}>{protectedKinds.map(value=><Pressable key={value} accessibilityRole="radio" aria-checked={kind===value} accessibilityState={{checked:kind===value}} onPress={()=>{setKind(value);if(value!=='meal'&&value!=='hydration')setReminderEnabled(false);setError('');}} style={[styles.kind,kind===value&&styles.selected]}><Text style={styles.kindText}>{protectedLabels[value]}</Text></Pressable>)}</View>
        <Text style={styles.hint}>Name (optional)</Text><TextInput accessibilityLabel="Window name" style={styles.input} value={title} maxLength={80} onChangeText={setTitle} placeholder={protectedLabels[kind]}/>
        <Text style={styles.hint}>Repeat</Text>
        <View style={styles.options}>
@@ -54,13 +63,14 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
        {days!==undefined&&<View style={styles.options}>{ISO_WEEKDAYS.map(value=><Pressable key={value} accessibilityRole="checkbox" accessibilityLabel={'Repeat '+WEEKDAY_LABELS[value-1]} aria-checked={days.includes(value)} accessibilityState={{checked:days.includes(value)}} onPress={()=>setDays(current=>current?.includes(value)?current.filter(day=>day!==value):[...(current??[]),value].sort((a,b)=>a-b))} style={[styles.kind,days.includes(value)&&styles.selected]}><Text style={styles.kindText}>{WEEKDAY_LABELS[value-1]}</Text></Pressable>)}</View>}
        <Text style={styles.hint}>{days?'Starts on':'Date'} (YYYY-MM-DD)</Text><TextInput accessibilityLabel="Window date" style={styles.input} value={day} maxLength={10} onChangeText={setDay}/>
        <View style={styles.options}><View style={styles.field}><Text style={styles.hint}>Start (HH:MM)</Text><TextInput accessibilityLabel="Window start" style={styles.input} value={time} maxLength={5} onChangeText={setTime} placeholder="15:00"/></View><View style={styles.field}><Text style={styles.hint}>Minutes</Text><TextInput accessibilityLabel="Window minutes" style={styles.input} value={minutes} maxLength={4} keyboardType="number-pad" onChangeText={setMinutes} placeholder="30"/></View></View>
+       {(kind==='meal'||kind==='hydration')&&<Pressable accessibilityRole="checkbox" accessibilityLabel="Remind me when this window starts" accessibilityState={{checked:reminderEnabled}} aria-checked={reminderEnabled} onPress={()=>setReminderEnabled(v=>!v)} style={[styles.kind,reminderEnabled&&styles.selected]}><Text style={styles.kindText}>{reminderEnabled?'✓':'□'} Remind me when this window starts</Text><Text style={styles.hint}>Optional phone alert only. No automatic water log. X reminder settings and quiet hours apply.</Text></Pressable>}
        {!!error&&<Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
-       <View style={styles.options}>{action('Save window',()=>void save(),true,plan.saving)}{action('Cancel',()=>{setOpen(false);setError('');},false,plan.saving)}</View>
+       <View style={styles.options}>{action('Save window',()=>void save(),true,plan.saving||permissionPending)}{action('Cancel',()=>{setOpen(false);setError('');},false,plan.saving||permissionPending)}</View>
      </View>}
      {plan.ready&&!plan.rows.length&&!open&&<View style={styles.card}><Text style={styles.heading}>No protected windows yet</Text><Text style={styles.copy}>Add one when you want X to leave time alone.</Text></View>}
      {[...plan.rows].sort((a,b)=>(a.day+a.time).localeCompare(b.day+b.time)).map(row=><View key={row.id} style={styles.card}>
        <Text style={styles.heading}>{row.title}</Text><Text style={styles.copy}>{protectedLabels[row.kind]} · {row.days?'From ':''}{formatProjectDate(row.day)}{row.days?' · '+routineDaysLabel(row.days):''}</Text>
-       <Text style={styles.hint}>{display(row)}</Text>{unresolved.has(row.id)&&<Text style={styles.warning}>An upcoming clock time needs review. X will hold planning suggestions until this is corrected.</Text>}
+       <Text style={styles.hint}>{display(row)}{row.reminderEnabled?' · Phone alert requested':''}</Text>{unresolved.has(row.id)&&<Text style={styles.warning}>An upcoming clock time needs review. X will hold planning suggestions until this is corrected.</Text>}
        {remove?.id===row.id?<><Text style={styles.warning}>{row.days?'Remove this repeating window and its future occurrences?':'Remove this protected window?'} Other plans remain unchanged.</Text><View style={styles.options}>{action('Confirm remove window',()=>void clear(remove!),true,plan.saving)}{action('Keep window',()=>setRemove(null),false,plan.saving)}</View></>:
         <View style={styles.options}>{action('Edit '+row.title,()=>start(row),false,plan.saving||open)}{action('Remove '+row.title,()=>{setError('');setRemove(row);},false,plan.saving||open)}</View>}
      </View>)}

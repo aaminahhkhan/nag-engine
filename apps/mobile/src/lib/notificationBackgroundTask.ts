@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { MEDICATION_NOTIFICATION_OPEN_KEY, medicationNotificationResponseData } from './notifications';
+import { MEDICATION_NOTIFICATION_OPEN_KEY, medicationNotificationResponseData, PROTECTED_NOTIFICATION_OPEN_KEY, protectedNotificationResponseData } from './notifications';
 
 const TASK_NAME='lifequest-notification-actions';
 const DEBUG_KEY='@lifequest/qa-notification-task/v1';
@@ -33,7 +33,7 @@ if(Platform.OS==='android'&&!TaskManager.isTaskDefined(TASK_NAME)){
   TaskManager.defineTask<Notifications.NotificationTaskPayload>(TASK_NAME,async({data,error})=>{
     if(error){await writeDebug('task-error');return;}
     const parsed=medicationNotificationResponseData(data);
-    if(!parsed){await writeDebug(`task-invalid:${payloadShape(data)}`);return;}
+    if(!parsed){const protectedResponse=protectedNotificationResponseData(data);if(protectedResponse){await AsyncStorage.setItem(PROTECTED_NOTIFICATION_OPEN_KEY,JSON.stringify({...protectedResponse,openedAt:Date.now()}));await writeDebug('protected-task-parsed');return;}await writeDebug(`task-invalid:${payloadShape(data)}`);return;}
     await AsyncStorage.setItem(MEDICATION_NOTIFICATION_OPEN_KEY,JSON.stringify({
       target:parsed.target,key:parsed.key,openedAt:Date.now(),
     }));

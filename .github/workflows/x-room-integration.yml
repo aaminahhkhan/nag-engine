@@ -25,7 +25,7 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -143,45 +143,73 @@ jobs:
           python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-qa >/tmp/lifequest-signed-in-server.log 2>&1 &
           server_pid=$!
           trap 'kill $server_pid' EXIT
-          LIFEQUEST_EXPECT_LOCAL_AI=1 LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/blueHourScreensBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/achievementProofBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/achievementBackupBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/promiseHistoryBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/localAISettingsBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/memoryCloudBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/routineWeekBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingAccountBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/guestOfflineBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/shopBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/chatTaskBatchBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/accountEventQueueBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/accountArchiveBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/accountDeletionBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/protectedTimeBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/prayerLocationBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/prayerCarryoverBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dailyCareBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/medicationTimezoneBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/profileTimezoneReviewBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/profileTimezoneApplyBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/taskClockReviewBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dailyReviewBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/previousDayRecoveryBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/carryForwardBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/studySlotsBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/studyClockReviewBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/folderEvidenceBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/chatTaskStatusBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/nagCorrectnessBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/deferredReminderBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/safeCooldownBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/starterPlanBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/examSyllabusBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/chatSyllabusBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/confirmedMoveNagBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/eveningReviewBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/playerTitlesBrowserSmoke.cjs
-          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/xVoiceBrowserSmoke.cjs
+          curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:8766/ >/dev/null
+          export LIFEQUEST_QA_URL=http://127.0.0.1:8766/
+          export LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots
+          export NODE_PATH=/tmp/lifequest-browser-qa/node_modules
+          export LIFEQUEST_EXPECT_LOCAL_AI=1
+          mkdir -p "$LIFEQUEST_QA_SHOTS"
+          failures=()
+          printf 'script\tstatus\n' > "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
+          # Each smoke opens its own browser and fictional account. Preserve
+          # all independent results even if an earlier test exposes a bug;
+          # the overall step remains failed until every test passes.
+          for script in \
+            blueHourScreensBrowserSmoke.cjs \
+            achievementProofBrowserSmoke.cjs \
+            achievementBackupBrowserSmoke.cjs \
+            promiseHistoryBrowserSmoke.cjs \
+            localAISettingsBrowserSmoke.cjs \
+            memoryCloudBrowserSmoke.cjs \
+            routineWeekBrowserSmoke.cjs \
+            onboardingAccountBrowserSmoke.cjs \
+            guestOfflineBrowserSmoke.cjs \
+            shopBrowserSmoke.cjs \
+            chatTaskBatchBrowserSmoke.cjs \
+            accountEventQueueBrowserSmoke.cjs \
+            accountArchiveBrowserSmoke.cjs \
+            accountDeletionBrowserSmoke.cjs \
+            protectedTimeBrowserSmoke.cjs \
+            prayerLocationBrowserSmoke.cjs \
+            prayerCarryoverBrowserSmoke.cjs \
+            dailyCareBrowserSmoke.cjs \
+            medicationTimezoneBrowserSmoke.cjs \
+            profileTimezoneReviewBrowserSmoke.cjs \
+            profileTimezoneApplyBrowserSmoke.cjs \
+            taskClockReviewBrowserSmoke.cjs \
+            dailyReviewBrowserSmoke.cjs \
+            previousDayRecoveryBrowserSmoke.cjs \
+            carryForwardBrowserSmoke.cjs \
+            studySlotsBrowserSmoke.cjs \
+            studyClockReviewBrowserSmoke.cjs \
+            folderEvidenceBrowserSmoke.cjs \
+            chatTaskStatusBrowserSmoke.cjs \
+            nagCorrectnessBrowserSmoke.cjs \
+            deferredReminderBrowserSmoke.cjs \
+            safeCooldownBrowserSmoke.cjs \
+            starterPlanBrowserSmoke.cjs \
+            examSyllabusBrowserSmoke.cjs \
+            chatSyllabusBrowserSmoke.cjs \
+            confirmedMoveNagBrowserSmoke.cjs \
+            eveningReviewBrowserSmoke.cjs \
+            playerTitlesBrowserSmoke.cjs \
+            xVoiceBrowserSmoke.cjs \
+          ; do
+            echo "::group::Signed-in QA: $script"
+            if timeout 180s node "apps/mobile/tests/$script"; then
+              printf '%s\tPASS\n' "$script" >> "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
+            else
+              rc=$?
+              failures+=("$script ($rc)")
+              printf '%s\tFAIL (%s)\n' "$script" "$rc" >> "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
+            fi
+            echo "::endgroup::"
+          done
+          cat "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
+          if (( ${#failures[@]} )); then
+            printf 'Failed signed-in QA: %s\n' "${failures[@]}"
+            exit 1
+          fi
       - name: Upload room QA screenshots
         if: always()
         uses: actions/upload-artifact@v4

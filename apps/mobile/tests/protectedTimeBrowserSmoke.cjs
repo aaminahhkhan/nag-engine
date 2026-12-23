@@ -98,6 +98,17 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await recurring.first().waitFor();assert.equal(await recurring.count(),5);
    await recurring.first().tap();await btn('Cancel').tap();await btn('Remove Dinner break').tap();await btn('Confirm remove window').tap();
    await page.getByText('No protected windows yet',{exact:true}).waitFor();
+   await btn('Add window').tap();await screen.getByRole('radio',{name:'Water break',exact:true}).tap();
+   await field('Window name').fill('Water window');await field('Window start').fill('19:00');await field('Window minutes').fill('5');
+   const reminder=screen.getByRole('checkbox',{name:'Remind me when this window starts',exact:true});
+   assert.equal(await reminder.getAttribute('aria-checked'),'false');await reminder.tap();await btn('Save window').tap();
+   await page.getByText('19:00 – 19:05 · 5 min · Phone alert requested',{exact:true}).waitFor();
+   await page.getByText('Phone alerts require the installed mobile app. Your protected window is saved.',{exact:true}).waitFor();
+   assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries[0].reminderEnabled,true);
+   await page.reload();await btn('Edit Water window').tap();assert.equal(await reminder.getAttribute('aria-checked'),'true');await reminder.tap();await btn('Save window').tap();
+   await page.getByText('19:00 – 19:05 · 5 min',{exact:true}).waitFor();
+   assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries[0].reminderEnabled,undefined);
+   await btn('Remove Water window').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
    assert.deepEqual(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries,[]);
    assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(B))).entries[0].title,'Other account private');
    assert.deepEqual(writes,[],'No task/reward mutation allowed for personal windows');

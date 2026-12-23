@@ -8,7 +8,7 @@ export const protectedKinds=['meal','rest','sleep','appointment','hydration'] as
 export type ProtectedKind=typeof protectedKinds[number];
 export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break'};
 /** `day` is the start date, and optional ISO weekdays repeat from that date. */
-export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[]};
+export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean};
 export type ProtectedOccurrence={entry:ProtectedTime;date:string;startsAt:string;endsAt:string};
 const DAY=86400000;
 const dayShift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*DAY).toISOString().slice(0,10);
@@ -20,7 +20,8 @@ export function validProtectedTime(value:unknown):value is ProtectedTime{
  return typeof row.id==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(row.id)&&protectedKinds.includes(row.kind)
   &&typeof row.title==='string'&&row.title===row.title.trim()&&row.title.length>=1&&row.title.length<=80&&typeof row.day==='string'&&validProjectDate(row.day)&&
   typeof row.time==='string'&&validReminderTime(row.time)&&Number.isInteger(row.minutes)&&row.minutes>=1&&row.minutes<=1440&&
-  (row.days===undefined||!!normalized&&normalized.length===row.days.length);
+  (row.days===undefined||!!normalized&&normalized.length===row.days.length)&&
+  (row.reminderEnabled===undefined||typeof row.reminderEnabled==='boolean'&&(!row.reminderEnabled||row.kind==='meal'||row.kind==='hydration'));
 }
 export function decodeProtectedTimes(raw:string|null):ProtectedTime[]{
  if(raw===null)return [];

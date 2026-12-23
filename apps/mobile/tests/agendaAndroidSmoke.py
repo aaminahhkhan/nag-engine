@@ -76,7 +76,7 @@ def tap(label, *, exact=True, checkable=False):
     touch(find(label, exact=exact, checkable=checkable))
 
 
-def tap_clickable_ancestor(label):
+def tap_clickable_ancestor(label, capture_prefix='medication'):
     # API 36 groups the three alerts. A collapsed preview contains child
     # title text, but its child row is NOT clickable. The clickable ancestor
     # is the group summary, which does not carry the medication payload.
@@ -84,8 +84,8 @@ def tap_clickable_ancestor(label):
     expanded = False
     for attempt in range(6):
         tree = ui_tree()
-        capture(f"medication-shade-{attempt}")
-        (OUTPUT / f"medication-shade-{attempt}.xml").write_bytes(ET.tostring(tree))
+        capture(f"{capture_prefix}-shade-{attempt}")
+        (OUTPUT / f"{capture_prefix}-shade-{attempt}.xml").write_bytes(ET.tostring(tree))
         parents = {child: parent for parent in tree.iter("node") for child in parent}
         node = next((n for n in tree.iter("node")
                      if n.get("package") == "com.android.systemui"
@@ -779,6 +779,98 @@ def study_card_smoke():
 
 
 
+def protected_alert_native_smoke():
+    """Real protected-window controls, owner-scoped native alarms and exact
+    tray response. No task XP, no automatic water log, no simulated alert."""
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+    if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
+        tap("Home", exact=False)
+    scroll_tap("Open protected alerts QA")
+    find("Protected time")
+    find("Native protected alarms: 0 verified")
+    tap("Add window")
+    study_tap("Water break")
+    study_input("Window name", "Fictional water QA")
+    study_input("Window minutes", "5")
+    # Use the emulator's UTC clock, not the runner clock or a pre-fixed day.
+    epoch=int(adb("shell","date","+%s").decode().strip())
+    at=datetime.fromtimestamp(((epoch+135+59)//60)*60,timezone.utc)
+    current=datetime.fromtimestamp(epoch,timezone.utc)
+    if at.date()!=current.date():
+        study_replace_input("Window date",at.strftime("%Y-%m-%d"),10)
+    study_input("Window start",at.strftime("%H:%M"))
+    checkbox=study_find("Remind me when this window starts")
+    assert checkbox.get("checked")=="false","Meal/water alerts must be opt-in"
+    touch(checkbox)
+    assert study_find("Remind me when this window starts").get("checked")=="true"
+    study_tap("Save window")
+    find("Native protected alarms: 1 verified")
+    study_find("Fictional water QA")
+    capture("protected-water-alarm-native")
+    tap("Switch fictional protected owner A")
+    find("Switch fictional protected owner B")
+    find("Native protected alarms: 0 verified")
+    study_find("No protected windows yet")
+    tap("Switch fictional protected owner B")
+    find("Switch fictional protected owner A")
+    find("Native protected alarms: 1 verified")
+    study_find("Fictional water QA")
+    capture("protected-owner-isolation-native")
+    adb("shell","input","keyevent","KEYCODE_HOME")
+    adb("shell","input","keyevent","KEYCODE_SLEEP")
+    label="A protected meal or water window is starting."
+    try:
+        deadline=time.monotonic()+230
+        while time.monotonic()<deadline:
+            records=active_notification_records()
+            if label in records:
+                power=adb("shell","dumpsys","power").decode("utf-8",errors="replace")
+                assert re.search(r"mWakefulness=(Asleep|Dozing)",power),"Protected alert did not post with device asleep"
+                # Private title must not appear in the system tray.
+                assert "Fictional water QA" not in records
+                (OUTPUT/"protected-alert-posted-native.txt").write_text(power+"\n"+records,encoding="utf-8")
+                break
+            time.sleep(.5)
+        else:
+            raise AssertionError("Protected water alert did not post")
+    finally:
+        adb("shell","input","keyevent","KEYCODE_WAKEUP")
+        adb("shell","wm","dismiss-keyguard")
+    adb("shell","cmd","statusbar","expand-notifications")
+    tap_clickable_ancestor(label,capture_prefix="protected")
+    deadline=time.monotonic()+10
+    while label in active_notification_records() and time.monotonic()<deadline:time.sleep(.3)
+    assert label not in active_notification_records(),"Protected notification child was not opened"
+    find("Protected time")
+    study_find("Edit window")
+    name=study_find("Window name")
+    assert name.get("text")=="Fictional water QA","Tray tap did not open the exact saved water window"
+    clock=study_find("Window start")
+    assert clock.get("text")==at.strftime("%H:%M"),"Tray tap lost its exact wall clock"
+    capture("protected-alert-opened-native")
+    # Move to a future clock, then turn off the alert while leaving the window.
+    epoch=int(adb("shell","date","+%s").decode().strip())
+    replacement=datetime.fromtimestamp(((epoch+300+59)//60)*60,timezone.utc)
+    if replacement.date()!=at.date():study_replace_input("Window date",replacement.strftime("%Y-%m-%d"),10)
+    study_replace_input("Window start",replacement.strftime("%H:%M"),5)
+    study_tap("Save window")
+    find("Native protected alarms: 1 verified")
+    study_tap("Edit Fictional water QA")
+    checkbox=study_find("Remind me when this window starts")
+    assert checkbox.get("checked")=="true"
+    touch(checkbox)
+    study_tap("Save window")
+    find("Native protected alarms: 0 verified")
+    study_find("Fictional water QA")
+    study_tap("Remove Fictional water QA")
+    study_tap("Confirm remove window")
+    study_find("No protected windows yet")
+    capture("protected-alert-disabled-native")
+    print("PASS: native protected water window default-off, exact armed alarm, account switch cancel/restore, asleep private tray delivery, exact editor navigation, disable and removal")
+    tap("Agenda",exact=True)
+
+
 def profile_timezone_native_smoke():
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
@@ -822,6 +914,7 @@ if __name__ == "__main__":
         reminder_smoke()
         room_smoke()
         study_card_smoke()
+        protected_alert_native_smoke()
         profile_timezone_native_smoke()
     except Exception:
         capture("failure")

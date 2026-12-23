@@ -14,12 +14,12 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type StudySlotWindow, unresolvedStudySessions } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type StudySlotWindow, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
-import { clearDeletedAccountAlerts, listenForMedicationNotificationOpens, initNotifications, setAppForeground,
+import { clearDeletedAccountAlerts, listenForMedicationNotificationOpens, listenForProtectedReminderOpens, initNotifications, setAppForeground,
   type MedicationNotificationTarget } from './src/lib/notifications';
 import { useLifeQuestData,localDateForTimezone } from './src/lib/useLifeQuestData';
 import {useStarterPlan} from './src/lib/useStarterPlan';
@@ -62,6 +62,7 @@ import PrayerLocationModal from './src/components/PrayerLocationModal';
 import DailyCareScreen from './src/components/DailyCareScreen';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
+import {useProtectedReminders} from './src/lib/useProtectedReminders';
 import {useProtectedTime} from './src/lib/useProtectedTime';
 import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
@@ -162,11 +163,15 @@ function SignedInShell({
   const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile, data.profile?.legacy_medication_zone??data.profile?.timezone??data.timezone);
   const starter=useStarterPlan(session.user.id);
   const protectedPlan=useProtectedTime(session.user.id);
+  const protectedAlertStatus=useProtectedReminders(session.user.id,protectedPlan,data.calendarChanging?null:data.profile);
   const protectedBlocks=useMemo(()=>protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone),[protectedPlan.rows,data.now,data.timezone]);
   const protectedUnresolved=useMemo(()=>unresolvedProtectedTimes(protectedPlan.rows,data.todayDate,data.timezone),[protectedPlan.rows,data.todayDate,data.timezone]);
   const studyClockIssues=useMemo(()=>unresolvedStudySessions(projects.cards,data.todayDate,data.timezone),[projects.cards,data.todayDate,data.timezone]);
   const protectedReady=protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&!protectedUnresolved.length&&!studyClockIssues.length&&!data.calendarChanging;
   const [protectedId,setProtectedId]=useState<string|undefined>();
+  const [protectedTarget,setProtectedTarget]=useState<ProtectedReminderTarget|undefined>();
+  useEffect(()=>listenForProtectedReminderOpens(session.user.id,target=>{setProtectedTarget(target);setProtectedId(undefined);setReturnToTimeline(false);setRoute('protected');}),[session.user.id]);
+  useEffect(()=>{if(route!=='protected')setProtectedTarget(undefined);},[route]);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
@@ -323,7 +328,7 @@ function SignedInShell({
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'protected' ? (
-        <ProtectedTimeScreen key={protectedId??'all'} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} onBack={()=>{setProtectedId(undefined);setRoute('agenda');}}/>
+        <ProtectedTimeScreen key={protectedId??'all'} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} owner={session.user.id} notificationTarget={protectedTarget} alertStatus={protectedAlertStatus} profileReady={!!data.profile} onBack={()=>{setProtectedId(undefined);setRoute('agenda');}}/>
       ) : route === 'timezone-review' ? (
         <ProfileTimezoneReviewScreen key={session.user.id} owner={session.user.id} currentZone={data.profile?.timezone??data.timezone} eveningReviewTime={data.profile?.evening_review_time}
           projects={projects.cards} protectedTimes={protectedPlan.rows} medication={medications.store} transitioning={data.calendarChanging}
@@ -366,7 +371,7 @@ function SignedInShell({
           timeZone={data.timezone}
           restPreference={restPreference}
           protectedTimes={protectedPlan.rows} protectedBlocks={protectedBlocks} protectedReady={protectedReady}
-          onProtectedTime={(id,fromTimeline)=>{setProtectedId(id);setReturnToTimeline(!!id||!!fromTimeline);setRoute('protected');}}
+          onProtectedTime={(id,fromTimeline)=>{setProtectedTarget(undefined);setProtectedId(id);setReturnToTimeline(!!id||!!fromTimeline);setRoute('protected');}}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
           onReviewSuggestion={(suggestion,reply)=>previewMove({
             task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,

@@ -3,7 +3,7 @@ import {
   computeAllNotificationSchedules,
   computeMedicationNotificationSchedules,
   diffMedicationNotificationSchedules,
-  diffStudyReminders,
+  diffStudyReminders, diffProtectedReminders, type ProtectedReminderItem, parseProtectedReminderTarget, type ProtectedReminderTarget,
   diffNotificationSchedules,
   resolveMedicationTargetAt,latestMedicationOutcome,
   type MedicationSlotTarget,
@@ -40,7 +40,7 @@ export async function initNotifications() {
   Notifications.setNotificationHandler({
     handleNotification: async (notification) => {
       const kind=notification.request.content.data?.kind;
-      const visible = !isForeground || kind === 'study-reminder' || kind === 'medication-reminder' || kind === 'medication-snooze';
+      const visible = !isForeground || kind === 'study-reminder' || kind === 'medication-reminder' || kind === 'medication-snooze' || kind === 'protected-reminder';
       return {shouldShowAlert: visible, shouldPlaySound: visible, shouldSetBadge: false,
         shouldShowBanner: visible, shouldShowList: visible};
     },
@@ -447,11 +447,75 @@ export function scheduleMedicationSnooze(target:MedicationSlotTarget,now:Date=ne
 /** Clear queued and visible app notifications only when no new signed-in
  * account owns the device's current reminder queues. */
 export async function clearDeletedAccountAlerts(isCurrent:()=>boolean){
- const results=await Promise.allSettled([clearTaskReminders(isCurrent),syncStudyReminders([],isCurrent),clearMedicationReminders(isCurrent)]);
+ const results=await Promise.allSettled([clearTaskReminders(isCurrent),syncStudyReminders([],isCurrent),clearMedicationReminders(isCurrent),syncProtectedReminders([],isCurrent)]);
  let ok=results.every(result=>result.status==='fulfilled'&&result.value!=='error'&&result.value!=='permission');
  if(Platform.OS!=='web'&&isCurrent()){
-   try{await Notifications.dismissAllNotificationsAsync();if(isCurrent())await AsyncStorage.removeItem(MEDICATION_NOTIFICATION_OPEN_KEY);}
+   try{await Notifications.dismissAllNotificationsAsync();if(isCurrent()){await AsyncStorage.removeItem(MEDICATION_NOTIFICATION_OPEN_KEY);await AsyncStorage.removeItem(PROTECTED_NOTIFICATION_OPEN_KEY);}}
    catch{ok=false;}
  }
  return ok;
+}
+
+
+let protectedSync:Promise<void>=Promise.resolve();
+export function syncProtectedReminders(items:readonly ProtectedReminderItem[],isCurrent:()=>boolean=()=>true):Promise<'ok'|'permission'|'error'|'queue-full'>{
+ if(Platform.OS==='web')return Promise.resolve('ok');
+ const run=protectedSync.then(async()=>{
+  if(!isCurrent())return 'ok' as const;
+  const existing=await Notifications.getAllScheduledNotificationsAsync();
+  if(items.length)await notificationStartup;
+  const permitted=!items.length||hasNotificationPermission(await Notifications.getPermissionsAsync());
+  if(!isCurrent())return 'ok' as const;
+  // On iOS keep space for existing task, study and medication requests.
+  const remaining=Platform.OS==='ios'?Math.max(0,64-existing.filter(n=>!n.identifier.startsWith('lq-protected:')).length):items.length;
+  const desired=permitted?items.slice(0,remaining):[];
+  const diff=diffProtectedReminders(existing.map(n=>n.identifier),desired);
+  for(const id of diff.cancel){if(!isCurrent())return 'ok' as const;await Notifications.cancelScheduledNotificationAsync(id);}
+  for(const item of diff.schedule){
+   if(!isCurrent())return 'ok' as const;
+   if(item.at<=new Date())continue;
+   await scheduleLocalDateNotification(item.id,item.at,{title:'LifeQuest',body:'A protected meal or water window is starting.',data:{kind:'protected-reminder',...item.target}});
+   if(!isCurrent()){await Notifications.cancelScheduledNotificationAsync(item.id);return 'ok' as const;}
+  }
+  return !permitted?'permission' as const:remaining<items.length?'queue-full' as const:'ok' as const;
+ }).catch(()=>'error' as const);
+ protectedSync=run.then(()=>{});return run;
+}
+export const PROTECTED_NOTIFICATION_OPEN_KEY='@lifequest/protected-notification-open/v1';
+export function protectedNotificationResponseData(raw:unknown):{target:ProtectedReminderTarget;key:string}|null{
+ if(!raw||typeof raw!=='object')return null;
+ const r=raw as Record<string,unknown>,n=r.notification as Record<string,unknown>|undefined,request=n?.request as Record<string,unknown>|undefined,content=request?.content as Record<string,unknown>|undefined;
+ if(typeof r.actionIdentifier!=='string'||typeof request?.identifier!=='string'||!content)return null;
+ let target=parseProtectedReminderTarget(content.data);
+ if(!target&&typeof content.dataString==='string'){try{target=parseProtectedReminderTarget(JSON.parse(content.dataString));}catch{return null;}}
+ if(!target)return null;
+ return {target,key:request.identifier+':'+String(n?.date??'unknown')+':'+r.actionIdentifier};
+}
+const handledProtectedResponses=new Set<string>();
+export function listenForProtectedReminderOpens(owner:string,onOpen:(target:ProtectedReminderTarget)=>void){
+ if(Platform.OS==='web')return ()=>{};
+ let active=true;const timers=new Set<ReturnType<typeof setTimeout>>();
+ const deliver=(parsed:{target:ProtectedReminderTarget;key:string}|null)=>{
+  if(!active||!parsed||parsed.target.owner!==owner||handledProtectedResponses.has(parsed.key))return;
+  handledProtectedResponses.add(parsed.key);onOpen(parsed.target);
+ };
+ const readResponse=(response:Notifications.NotificationResponse|null|undefined)=>{
+  const parsed=protectedNotificationResponseData(response);
+  if(!active||!parsed)return;
+  if(parsed.target.owner!==owner){void Notifications.clearLastNotificationResponseAsync().catch(()=>{});return;}
+  deliver(parsed);void Notifications.clearLastNotificationResponseAsync().catch(()=>{});
+ };
+ const read=()=>{
+  void Notifications.getLastNotificationResponseAsync().then(readResponse).catch(()=>{});
+  void AsyncStorage.getItem(PROTECTED_NOTIFICATION_OPEN_KEY).then(async raw=>{
+   if(!active||!raw)return;
+   const value=JSON.parse(raw);
+   const target=parseProtectedReminderTarget({...value.target,kind:'protected-reminder'});
+   if(!target||target.owner!==owner||typeof value.key!=='string'||typeof value.openedAt!=='number'||value.openedAt>Date.now()+60000||Date.now()-value.openedAt>10*60000){await AsyncStorage.removeItem(PROTECTED_NOTIFICATION_OPEN_KEY);return;}
+   await AsyncStorage.removeItem(PROTECTED_NOTIFICATION_OPEN_KEY);deliver({target,key:value.key});
+  }).catch(()=>{});
+ };
+ const sub=Notifications.addNotificationResponseReceivedListener(readResponse);
+ const app=AppState.addEventListener('change',state=>{if(state==='active'){read();for(const delay of [250,1000,3000,5000]){const timer=setTimeout(()=>{timers.delete(timer);read();},delay);timers.add(timer);}}});
+ read();return()=>{active=false;sub.remove();app.remove();for(const t of timers)clearTimeout(t);};
 }
