@@ -621,3 +621,40 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from day_closures where user_id=%s",(CLOSURE_OWNER,)).fetchone()[0]==7
     assert control.execute("select count(*),sum(delta) from trust_ledger where user_id=%s and ref_type='day_closure'",(CLOSURE_OWNER,)).fetchone()==(3,1)
 print("PASS: competing newest-first day closures settle actual missed days in order and cannot double-credit progression.")
+
+# A full reviewed streak goal may be completed in only one transaction,
+# even when two devices reopen after the last day closes.
+GOAL_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'streak-goal-race@example.invalid')",(GOAL_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(GOAL_OWNER,))
+    control.execute("update user_state set level=10 where user_id=%s",(GOAL_OWNER,))
+    control.execute("update config set value='true'::jsonb where key='dev_tools_enabled';update config set value='-5760'::jsonb where key='dev_clock_offset_minutes'")
+    try:
+        day=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+        from datetime import timedelta
+        rule={"streak_goal":"consecutive_good_days","target_days":3,"start_day":str(day+timedelta(days=1)),"streak_zone":"UTC"}
+        from psycopg.types.json import Jsonb
+        result=actor(control,GOAL_OWNER,"select create_reviewed_promise(%s,'UTC',%s,%s,'Build a real streak','streak',%s)",(GOAL_OWNER,day,uuid4(),Jsonb(rule)))[0]
+        assert result['ok'],result
+        promise=result['promise_id']
+    finally:
+        control.execute("update config set value='false'::jsonb where key='dev_tools_enabled';update config set value='0'::jsonb where key='dev_clock_offset_minutes'")
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    for offset in (3,2,1):
+        ident=control.execute("insert into tasks(user_id,title,kind,important) values(%s,'Good day','one_off',false) returning id",(GOAL_OWNER,)).fetchone()[0]
+        control.execute("insert into task_occurrences(user_id,task_id,occurrence_date,status,completed_at) values(%s,%s,%s::date-%s,'done',now())",(GOAL_OWNER,ident,today,offset))
+    def goal_evaluate(conn):
+        return actor(conn,GOAL_OWNER,"select evaluate_promises(%s,%s,'UTC',%s)",(today,GOAL_OWNER,today))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(GOAL_OWNER),))
+            f1=pool.submit(goal_evaluate,a);wait_wallet(a,f1)
+            f2=pool.submit(goal_evaluate,b);wait_wallet(b,f2)
+            gate.commit()
+            assert sorted([f1.result(timeout=10)['kept_count'],f2.result(timeout=10)['kept_count']])==[0,1]
+        finally:gate.rollback()
+    assert control.execute("select status from promises where id=%s",(promise,)).fetchone()[0]=='kept'
+    assert control.execute("select count(*),sum(trust_delta) from promise_results where user_id=%s and promise_id=%s",(GOAL_OWNER,promise)).fetchone()==(1,2)
+    assert control.execute("select count(*),sum(delta) from trust_ledger where user_id=%s and reason='promise_kept_auto'",(GOAL_OWNER,)).fetchone()==(1,2)
+print("PASS: competing streak-goal evaluations use saved consecutive days and finish exactly once.")

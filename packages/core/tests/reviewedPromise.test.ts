@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,selectedPrayerPromiseRule,parseWeeklyPromiseProgress,parseProofPromiseLink,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
+import {prepareReviewedPromise,parseReviewedPromiseReceipt,decodeReviewedPromise,taskPromiseRule,promiseRuleLabel,selectedPrayerPromiseRule,parseWeeklyPromiseProgress,streakPromiseRule,parseStreakPromiseProgress,parseProofPromiseLink,parsePromiseCapacity,accountKeysForDeletion,archiveDeviceKeys} from '../src';
 const owner='00000000-0000-4000-8000-000000000081',id='00000000-0000-4000-8000-000000000082';
 const prepare=(count='2')=>prepareReviewedPromise(owner,'UTC','2026-12-23',id,' Finish study today ','task_linked','count',count);
 describe('reviewed promises',()=>{
@@ -86,6 +86,21 @@ describe('reviewed promises',()=>{
   expect(parseProofPromiseLink(raw,owner,id)?.cardId).toBe('memory-1');
   expect(parseProofPromiseLink({...raw,user_id:id},owner,id)).toBeNull();
   expect(parseProofPromiseLink({...raw,source:'backup'},owner,id)).toBeNull();
+ });
+ it('reviews a new consecutive streak goal and validates its exact progress and receipt',()=>{
+  const create=(target:number)=>prepareReviewedPromise(owner,'Asia/Karachi','2026-12-31',id,'Build a good-day streak','streak','all','',undefined,undefined,undefined,undefined,target);
+  for(const target of [0,2,5,31,3.5])expect(create(target)).toHaveProperty('error');
+  const made=create(7);if(!('request'in made))throw Error();
+  const request=made.request,rule=streakPromiseRule(request.params)!;
+  expect(rule).toEqual({streak_goal:'consecutive_good_days',target_days:7,start_day:'2027-01-01',streak_zone:'Asia/Karachi'});
+  expect(decodeReviewedPromise(JSON.stringify(request),owner)).toEqual(request);
+  const receipt={owner_id:owner,request_id:id,ok:true,promise_id:id,text:request.text,check_type:'streak',params:request.params,replayed:false};
+  expect(parseReviewedPromiseReceipt(receipt,request)?.kind).toBe('saved');
+  expect(parseReviewedPromiseReceipt({...receipt,params:{...rule,target_days:3}},request)).toBeNull();
+  const progress={owner_id:owner,promise_id:id,profile_day:'2027-01-04',status:'active',target:7,start_day:rule.start_day,current_run:2,best_run:2};
+  expect(parseStreakPromiseProgress(progress,owner,id,'2027-01-04',rule)).toEqual({status:'active',current:2,best:2,target:7,start:'2027-01-01'});
+  expect(parseStreakPromiseProgress({...progress,owner_id:id},owner,id,'2027-01-04',rule)).toBeNull();
+  expect(parseStreakPromiseProgress({...progress,current_run:3},owner,id,'2027-01-04',rule)).toBeNull();
  });
  it('reads only exact server capacity and recognizes account-local review ownership',()=>{
   expect(parsePromiseCapacity({owner_id:owner,max_active:6,active_count:2,next_level:10},owner)).toEqual({maxActive:6,activeCount:2,nextLevel:10});

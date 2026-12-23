@@ -12,7 +12,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
   try{
    const records=[],requests=[],receipts=new Map(),errors=[];
-   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false,prayerOn=false,deadlineUnavailable=false,profileZone='UTC',wrongWeekly=false,weeklyHistory=false;
+   let current=owner,level=4,reached=4,lost=false,wrong=false,changed=false,prayerOn=false,deadlineUnavailable=false,profileZone='UTC',wrongWeekly=false,weeklyHistory=false,wrongStreak=false,streakHistory=false;
    page.on('pageerror',e=>errors.push(e.message));
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},ses(owner));
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
@@ -29,6 +29,10 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
     if(u.pathname.endsWith('/rest/v1/task_occurrences')&&current===other&&u.searchParams.get('occurrence_date')?.startsWith('eq.')){
       return reply([{id:'00000000-0000-4000-8000-000000000477',task_id:oneOff,occurrence_date:u.searchParams.get('occurrence_date').slice(3),status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}]);
     }
+    if(u.pathname.endsWith('/rest/v1/promise_results')&&streakHistory&&u.searchParams.get('promise_id')){
+      const record=records.find(r=>'eq.'+r.id===u.searchParams.get('promise_id')&&r.user_id===current&&r.check_type==='streak');
+      if(record){const end=new Date(record.params.start_day+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+record.params.target_days-1);return reply([{id:crypto.randomUUID(),user_id:current,promise_id:record.id,result_date:end.toISOString().slice(0,10),result:'kept',trust_delta:2}]);}
+    }
     if(u.pathname.endsWith('/rest/v1/promise_results')&&weeklyHistory&&u.searchParams.get('promise_id')){
       const record=records.find(r=>'eq.'+r.id===u.searchParams.get('promise_id')&&r.user_id===current&&r.params.task_goal==='weekly');
       if(record){const end=new Date(record.params.start_day+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+6);
@@ -40,6 +44,13 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
      const a=route.request().postDataJSON(),name=u.pathname.split('/').at(-1);
      if(name==='get_lifequest_promise_capacity'){
       if(a.expected_owner!==current)return reply({message:'account_changed'},403);return reply({owner_id:current,max_active:current===owner&&reached>=5?6:5,active_count:records.filter(r=>r.user_id===current&&r.status==='active').length,next_level:current===owner&&reached>=5?10:5});
+     }
+     if(name==='get_streak_promise_progress'){
+      assert.equal(a.expected_owner,current);const record=records.find(r=>r.id===a.expected_promise&&r.user_id===current);assert(record);
+      const rule=record.params,day=a.expected_today,base={owner_id:wrongStreak?owner:current,promise_id:record.id,profile_day:day,target:rule.target_days,start_day:rule.start_day};wrongStreak=false;
+      if(a.expected_zone!==rule.streak_zone)return reply({...base,status:'paused',current_run:0,best_run:0});
+      if(day<rule.start_day)return reply({...base,status:'scheduled',current_run:0,best_run:0});
+      return reply({...base,status:'active',current_run:2,best_run:2});
      }
      if(name==='get_weekly_promise_progress'){
       assert.equal(a.expected_owner,current);const record=records.find(r=>r.id===a.expected_promise&&r.user_id===current);assert(record);
@@ -147,6 +158,26 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await weeklyPanel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/weekly-progress-'+w+'.png'});
    const followingWeek=new Date(week.params.start_day+'T12:00:00Z');followingWeek.setUTCDate(followingWeek.getUTCDate()+7);weeklyHistory=true;await page.clock.setFixedTime(followingWeek);await page.reload();
    await b('View saved results for Read notes three times a week').tap();await page.getByText(/Week ending .* · Kept/).waitFor();
+   await form.fill('Build a new good-day streak');await page.getByRole('radio',{name:'Streak goal',exact:true}).tap();
+   await page.getByRole('radio',{name:'7 good days',exact:true}).tap();
+   await b('Log Promise').tap();await review.getByText(/7 consecutive good days · starts/).waitFor();
+   await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/streak-goal-review-'+w+'.png'});
+   const savedBefore=records.length;
+   await b('Cancel promise review').tap();assert.equal(records.length,savedBefore);
+   await b('Log Promise').tap();await b('Confirm promise').tap();await t('Promise saved.').waitFor();
+   const streak=records.at(-1),rule=streak.params;assert.equal(streak.check_type,'streak');assert.equal(rule.target_days,7);assert.equal(rule.streak_zone,'UTC');
+   const panel=page.getByTestId('streak-promise-progress-'+streak.id);
+   await panel.getByText(/Your streak goal starts/).waitFor();
+   const activeDate=new Date(rule.start_day+'T12:00:00Z');activeDate.setUTCDate(activeDate.getUTCDate()+2);
+   await page.clock.setFixedTime(activeDate);wrongStreak=true;await page.reload();
+   await panel.getByText('Could not verify the saved streak progress.').waitFor();
+   await panel.getByRole('button',{name:'Retry streak progress'}).tap();await panel.getByText('2 / 7 consecutive good days').waitFor();
+   await panel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/streak-goal-progress-'+w+'.png'});
+   profileZone='Asia/Karachi';await page.reload();await panel.getByText(/Paused after a time-zone change/).waitFor();
+   profileZone='UTC';const finalDate=new Date(rule.start_day+'T12:00:00Z');finalDate.setUTCDate(finalDate.getUTCDate()+7);
+   await page.clock.setFixedTime(finalDate);streak.status='kept';streakHistory=true;await page.reload();
+   await b('View saved results for Build a new good-day streak').tap();await page.getByText(/ · Kept/).last().waitFor();
+   assert.equal(await panel.count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);console.log('Reviewed promises '+w+'px: exact target, cancel, owner error, durable retry after lost save and account change, one receipt, capacity and duplicate refusal PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}

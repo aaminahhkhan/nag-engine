@@ -2,21 +2,23 @@ import {normalizeRoutineDays} from '../planner/routineDays';
 import {validProjectDate} from '../planner/projects';
 import {PRAYER_ORDER,PRAYER_LABELS,type PrayerName} from '../prayers/prayerSchedule';
 import {validatePromiseInput,type PromiseCheckType} from './promiseValidation';
-export type ReviewedPromiseType=Extract<PromiseCheckType,'task_linked'|'prayer_linked'|'vow'|'proof'>;
+export type ReviewedPromiseType=Extract<PromiseCheckType,'task_linked'|'prayer_linked'|'vow'|'proof'|'streak'>;
 export type SelectedPromiseTask={task_id:string;task_title:string;task_kind:'routine'|'one_off'};
 export type WeeklyPromiseRule={task_goal:'weekly';task_id:string;task_title:string;task_kind:'routine';week_days:number[];min_tasks:number;start_day:string;week_zone:string};
 export type WeeklyPromiseInput={days:readonly number[];start:'today'|'next_week'};
 export type TaskPromiseRule={task_goal:'all'}|{task_goal:'count';min_tasks:number}|({task_goal:'selected'} & SelectedPromiseTask)|({task_goal:'deadline';deadline_clock:string;deadline_zone:string} & SelectedPromiseTask)|WeeklyPromiseRule;
 export type PrayerPromiseRule={prayer_goal:'selected';prayer:PrayerName;timing:'marked'|'in_window'};
+export const STREAK_PROMISE_TARGETS=[3,7,14,30] as const;
+export type StreakPromiseRule={streak_goal:'consecutive_good_days';target_days:typeof STREAK_PROMISE_TARGETS[number];start_day:string;streak_zone:string};
 export type PhotoNotePromiseRule={proof_goal:'photo_note'};
-export type ReviewedPromiseRequest={owner:string;zone:string;day:string;requestId:string;text:string;checkType:ReviewedPromiseType;params:TaskPromiseRule|PrayerPromiseRule|PhotoNotePromiseRule|Record<string,never>};
+export type ReviewedPromiseRequest={owner:string;zone:string;day:string;requestId:string;text:string;checkType:ReviewedPromiseType;params:TaskPromiseRule|PrayerPromiseRule|PhotoNotePromiseRule|StreakPromiseRule|Record<string,never>};
 const validDeadlineClock=(clock:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(clock);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function prepareReviewedPromise(owner:string,zone:string,day:string,requestId:string,text:string,checkType:ReviewedPromiseType,goal:'all'|'count'|'selected'|'deadline'|'weekly',count:string,selected?:SelectedPromiseTask,prayerRule?:PrayerPromiseRule,deadlineClock?:string,weekly?:WeeklyPromiseInput):{request:ReviewedPromiseRequest}|{error:string}{
+export function prepareReviewedPromise(owner:string,zone:string,day:string,requestId:string,text:string,checkType:ReviewedPromiseType,goal:'all'|'count'|'selected'|'deadline'|'weekly',count:string,selected?:SelectedPromiseTask,prayerRule?:PrayerPromiseRule,deadlineClock?:string,weekly?:WeeklyPromiseInput,streakTarget?:number):{request:ReviewedPromiseRequest}|{error:string}{
  const result=validatePromiseInput(text);
  if(!result.valid)return {error:result.error??'Write a promise to review.'};
  if(!uuid.test(owner)||!uuid.test(requestId)||!validProjectDate(day)||!zone||zone.length>100)return {error:'The saved profile calendar is not ready.'};
- if(!['task_linked','prayer_linked','vow','proof'].includes(checkType))return {error:'Choose a supported check.'};
+ if(!['task_linked','prayer_linked','vow','proof','streak'].includes(checkType))return {error:'Choose a supported check.'};
  let params:ReviewedPromiseRequest['params']={};
  if(checkType==='task_linked'){
   if(goal==='count'){
@@ -38,6 +40,11 @@ export function prepareReviewedPromise(owner:string,zone:string,day:string,reque
  }else if(checkType==='prayer_linked'&&prayerRule){
   const parsed=selectedPrayerPromiseRule(prayerRule);if(!parsed)return {error:'Choose a prayer and its check.'};params=parsed;
  }else if(checkType==='proof')params={proof_goal:'photo_note'};
+ else if(checkType==='streak'){
+  if(!STREAK_PROMISE_TARGETS.includes(streakTarget as StreakPromiseRule['target_days']))return {error:'Choose a streak goal of 3, 7, 14 or 30 good days.'};
+  const start=new Date(day+'T00:00:00Z');start.setUTCDate(start.getUTCDate()+1);
+  params={streak_goal:'consecutive_good_days',target_days:streakTarget as StreakPromiseRule['target_days'],start_day:start.toISOString().slice(0,10),streak_zone:zone};
+ }
  return {request:{owner,zone,day,requestId,text:text.trim(),checkType,params}};
 }
 export function weeklyStartDay(day:string,start:'today'|'next_week'):string|null{
@@ -71,9 +78,16 @@ export function selectedPrayerPromiseRule(params:unknown):PrayerPromiseRule|null
  if(p.prayer_goal!=='selected'||!PRAYER_ORDER.includes(p.prayer as PrayerName)||(p.timing!=='marked'&&p.timing!=='in_window')||Object.keys(p).length!==3)return null;
  return {prayer_goal:'selected',prayer:p.prayer as PrayerName,timing:p.timing};
 }
+export function streakPromiseRule(params:unknown):StreakPromiseRule|null{
+ if(!params||typeof params!=='object')return null;
+ const p=params as Record<string,unknown>;
+ if(p.streak_goal!=='consecutive_good_days'||!STREAK_PROMISE_TARGETS.includes(p.target_days as StreakPromiseRule['target_days'])||typeof p.start_day!=='string'||!validProjectDate(p.start_day)||typeof p.streak_zone!=='string'||!p.streak_zone||p.streak_zone.length>100||Object.keys(p).length!==4)return null;
+ return {streak_goal:'consecutive_good_days',target_days:p.target_days as StreakPromiseRule['target_days'],start_day:p.start_day,streak_zone:p.streak_zone};
+}
 export function promiseRuleLabel(type:PromiseCheckType,params:unknown){
  if(type==='task_linked'){const p=taskPromiseRule(params);return p.task_goal==='weekly'?p.task_title+' · '+p.min_tasks+' times per Mon–Sun week':p.task_goal==='deadline'?'Finish '+p.task_title+' by '+p.deadline_clock+' ('+p.deadline_zone+')':p.task_goal==='selected'?'Selected '+(p.task_kind==='routine'?'routine':'task')+': '+p.task_title:p.task_goal==='count'?'At least '+p.min_tasks+' tasks marked done each day':'All saved tasks marked done each day';}
  if(type==='prayer_linked'){const p=selectedPrayerPromiseRule(params);return p?PRAYER_LABELS[p.prayer]+(p.timing==='in_window'?' · Mark within saved prayer window':' · Saved prayer mark'):'All five saved prayer marks after their windows end';}
+ if(type==='streak'){const p=streakPromiseRule(params);return p?p.target_days+' consecutive good days · starts '+p.start_day:'Legacy streak check';}
  if(type==='vow')return 'Your own daily check-in';
  if(type==='proof')return 'One reviewed photo and note';
  return null;
@@ -83,7 +97,7 @@ export function decodeReviewedPromise(raw:string|null,owner:string):ReviewedProm
  try{
   const v=JSON.parse(raw) as ReviewedPromiseRequest;
   if(!v||v.owner!==owner||typeof v.text!=='string'||typeof v.zone!=='string'||typeof v.day!=='string'||typeof v.requestId!=='string'||typeof v.params!=='object'||!v.params)throw Error();
-  const goal=taskPromiseRule(v.params);const p=prepareReviewedPromise(owner,v.zone,v.day,v.requestId,v.text,v.checkType,goal.task_goal,goal.task_goal==='count'||goal.task_goal==='weekly'?String(goal.min_tasks):'',goal.task_goal==='selected'||goal.task_goal==='deadline'||goal.task_goal==='weekly'?goal:undefined,selectedPrayerPromiseRule(v.params)??undefined,goal.task_goal==='deadline'?goal.deadline_clock:undefined,goal.task_goal==='weekly'?{days:goal.week_days,start:goal.start_day===v.day?'today':'next_week'}:undefined);
+  const goal=taskPromiseRule(v.params);const p=prepareReviewedPromise(owner,v.zone,v.day,v.requestId,v.text,v.checkType,goal.task_goal,goal.task_goal==='count'||goal.task_goal==='weekly'?String(goal.min_tasks):'',goal.task_goal==='selected'||goal.task_goal==='deadline'||goal.task_goal==='weekly'?goal:undefined,selectedPrayerPromiseRule(v.params)??undefined,goal.task_goal==='deadline'?goal.deadline_clock:undefined,goal.task_goal==='weekly'?{days:goal.week_days,start:goal.start_day===v.day?'today':'next_week'}:undefined,streakPromiseRule(v.params)?.target_days);
   if(!('request'in p)||JSON.stringify(p.request)!==JSON.stringify(v))throw Error();
   return p.request;
  }catch{throw Error('The saved promise review could not be read safely. It was not erased.');}
@@ -104,6 +118,7 @@ export function parseReviewedPromiseReceipt(input:unknown,request:ReviewedPromis
  }else if(request.checkType==='prayer_linked'){
   const expected=selectedPrayerPromiseRule(request.params),actual=selectedPrayerPromiseRule(p);
   if(JSON.stringify(expected)!==JSON.stringify(actual)||(!expected&&Object.keys(p).length!==0))return null;
+ }else if(request.checkType==='streak'){const actual=streakPromiseRule(p),expected=streakPromiseRule(request.params);if(!actual||!expected||JSON.stringify(actual)!==JSON.stringify(expected))return null;
  }else if(request.checkType==='proof'){if(p.proof_goal!=='photo_note'||Object.keys(p).length!==1)return null;}else if(Object.keys(p).length!==0)return null;
  return {kind:'saved',id:r.promise_id,replayed:r.replayed,recentCreatedCount:typeof r.recent_created_count==='number'?r.recent_created_count:1,afterTrustDrop:r.after_trust_drop===true};
 }
@@ -141,4 +156,15 @@ export function parseProofPromiseLink(raw:unknown,owner:string,promiseId:string)
   typeof r.card_created_at!=='string'||!Number.isFinite(Date.parse(r.card_created_at))||typeof r.review_day!=='string'||!validProjectDate(r.review_day)||
   typeof r.review_zone!=='string'||!r.review_zone||(r.source==='device'&&r.backup_token!==null)||(r.source==='backup'&&(typeof r.backup_token!=='string'||!uuid.test(r.backup_token))))return null;
  return {id:r.id,owner,promiseId,resultId:r.result_id,source:r.source,cardId:r.card_id,cardCreatedAt:new Date(r.card_created_at).toISOString(),reviewDay:r.review_day,reviewZone:r.review_zone,backupToken:r.backup_token as string|null};
+}
+
+export type StreakPromiseProgress={status:'scheduled'|'active'|'paused';current:number;best:number;target:number;start:string};
+export function parseStreakPromiseProgress(value:unknown,owner:string,promiseId:string,day:string,rule:StreakPromiseRule):StreakPromiseProgress|null{
+ if(!value||typeof value!=='object')return null;const r=value as Record<string,unknown>;
+ if(r.owner_id!==owner||r.promise_id!==promiseId||r.profile_day!==day||r.start_day!==rule.start_day||r.target!==rule.target_days||!['scheduled','active','paused'].includes(String(r.status)))return null;
+ if(typeof r.current_run!=='number'||!Number.isSafeInteger(r.current_run)||r.current_run<0||typeof r.best_run!=='number'||!Number.isSafeInteger(r.best_run)||r.best_run<r.current_run)return null;
+ if(r.status==='scheduled'&&(day>=rule.start_day||r.current_run!==0||r.best_run!==0))return null;
+ if(r.status==='active'&&(day<rule.start_day||r.best_run>(Date.parse(day+'T00:00:00Z')-Date.parse(rule.start_day+'T00:00:00Z'))/86_400_000))return null;
+ if(r.status==='paused'&&(r.current_run!==0||r.best_run!==0))return null;
+ return {status:r.status as StreakPromiseProgress['status'],current:r.current_run,best:r.best_run,target:rule.target_days,start:rule.start_day};
 }
