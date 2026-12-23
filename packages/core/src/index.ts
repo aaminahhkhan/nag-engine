@@ -21,6 +21,7 @@ export * from './planner/projects';
 export * from './planner/focusSession';
 export * from './planner/studyWeek';
 export * from './game/rewards';
+export * from './game/walletHistory';
 export * from './game/roomVisit';
 export * from './planner/memory';
 
