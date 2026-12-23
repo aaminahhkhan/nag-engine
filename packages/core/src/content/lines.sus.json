@@ -109,6 +109,92 @@
       "You had {task} down for now. Still doing it?",
       "Okay, {task}. Nothing fancy needed."
     ],
+    "B1_deferred_start": [
+      "I held off earlier. {task} was due. Still planning to start?",
+      "Your time for {task} came up while you were busy. What works now?",
+      "Quick check: {task} was scheduled earlier. Want to get to it now?"
+    ],
+    "B1_deferred_start_mild": [
+      "{task} came up earlier. No rush; is it still on your plan?",
+      "I waited. Do you still want to work on {task}?"
+    ],
+    "B1_deferred_start_strict": [
+      "{task} was due earlier. Start it or make a new plan.",
+      "The scheduled time for {task} passed. What’s the next step?"
+    ],
+    "B1_deferred_start_wary": [
+      "I didn't interrupt you earlier. Is {task} still on?",
+      "{task} was scheduled a little while ago."
+    ],
+    "B1_deferred_start_grudging": [
+      "Hey, {task} was due earlier. Still up for it?",
+      "I waited till you were free. What about {task}?"
+    ],
+    "B1_deferred_start_reluctant": [
+      "{task} came up while you were busy. You can leave it for later.",
+      "I held the reminder. Does {task} still fit?"
+    ],
+    "B1_deferred_start_wary_mild": [
+      "{task} came up earlier, when you were busy."
+    ],
+    "B1_deferred_start_wary_strict": [
+      "The time for {task} passed. Keep or change the plan."
+    ],
+    "B1_deferred_start_grudging_mild": [
+      "Still want to do {task}? I waited to ask."
+    ],
+    "B1_deferred_start_grudging_strict": [
+      "{task} was due earlier. Decide what fits now."
+    ],
+    "B1_deferred_start_reluctant_mild": [
+      "I waited to ask about {task}. It’s okay to reschedule."
+    ],
+    "B1_deferred_start_reluctant_strict": [
+      "Give {task} a realistic next step. Its time passed."
+    ],
+    "B1_deferred_checkin": [
+      "I held the check-in for {task}. How did it go?",
+      "Your planned time for {task} ended earlier. Done, or still working?",
+      "I waited until you were free. Is {task} done?"
+    ],
+    "B1_deferred_checkin_mild": [
+      "Just checking in on {task} now. How did it go?",
+      "I didn’t want to interrupt. Are you finished with {task}?"
+    ],
+    "B1_deferred_checkin_strict": [
+      "{task}’s planned block ended earlier. Mark it only if done.",
+      "Time to check the real status of {task}."
+    ],
+    "B1_deferred_checkin_wary": [
+      "I held the reminder for {task}. Is it finished?",
+      "The planned {task} block ended earlier."
+    ],
+    "B1_deferred_checkin_grudging": [
+      "Hey. How did {task} go? I waited to ask.",
+      "Still working on {task}, or did you finish?"
+    ],
+    "B1_deferred_checkin_reluctant": [
+      "{task}’s time passed while you were busy. How did it go?",
+      "I saved the check-in for later. You can leave {task} open."
+    ],
+    "B1_deferred_checkin_wary_mild": [
+      "Checking in on {task} now that you’re free."
+    ],
+    "B1_deferred_checkin_wary_strict": [
+      "Update {task} only if you actually finished."
+    ],
+    "B1_deferred_checkin_grudging_mild": [
+      "How did {task} go? I held the check-in."
+    ],
+    "B1_deferred_checkin_grudging_strict": [
+      "{task}’s work block ended earlier. What’s its status?"
+    ],
+    "B1_deferred_checkin_reluctant_mild": [
+      "How’s {task}? No need to rush the mark."
+    ],
+    "B1_deferred_checkin_reluctant_strict": [
+      "Record {task} accurately, or keep it open."
+    ],
     "B1_beat_2": [
       "So… {task}. Done, halfway, or did life happen?",
       "Still on {task}? I can wait. The checkbox can too.",

@@ -1,7 +1,7 @@
 import {DEFAULT_RULES_CONFIG} from '../rules/config';
 import {isQuietHours} from '../rules/engine';
 import type {Nag,PrayerContext,TaskContext,UserState} from '../rules/types';
-import {taskReminderKey} from '../rules/detectors/taskDueDetector';
+import {taskReminderKey,deferredReminderRelevant} from '../rules/detectors/taskDueDetector';
 import {getTaskReminderTimes} from '../notifications/taskTiming';
 import {profileDayKey} from '../clock/profileDay';
 import {prayerVisibleOnDay} from '../prayers/prayerSchedule';
@@ -20,6 +20,7 @@ export function canShowInAppNag(input:{state:UserState;screen:string;now:Date;fo
 export function nagTargetStillRelevant(nag:Nag,tasks:TaskContext[],prayers:PrayerContext[],now:Date,timezone='UTC'):boolean{
  if(nag.rule_id==='B1_task_due_at_time'||nag.rule_id==='B1_task_due_unmarked'){
    if(!nag.reminder_key)return false;
+   if(nag.deferred_task_reminder)return tasks.some(task=>deferredReminderRelevant(nag.deferred_task_reminder!,task,now,timezone));
    return tasks.some(task=>{
      if(task.status!=='pending'||!task.scheduled_at)return false;
      if(task.occurrence_date&&task.occurrence_date!==profileDayKey(now,timezone))return false;

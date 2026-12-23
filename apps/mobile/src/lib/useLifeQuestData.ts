@@ -32,6 +32,7 @@ import {
   shouldPreemptInFlightNag,
   sortPrayersByOrder,
   type TaskContext,
+  type DeferredTaskReminder,reconcileDeferredReminders,
   type TaskDueDebugStatus,
   type UserState as EngineUserState,
   type VowCheckinRpcResult,
@@ -203,6 +204,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const [error, setError] = useState<string | null>(null);
   const [nagHistoryStatus,setNagHistoryStatus]=useState<'loading'|'ready'|'partial'|'error'>('loading');
   const historyReadyRef=useRef(false);
+  const taskSnapshotReadyRef=useRef(false);
+  const heldTaskReminders=useRef<DeferredTaskReminder[]>([]);
+  const heldRequireRefresh=useRef(false);
   const shutdownInFlightRef=useRef(false);
   const applyShutdownRef=useRef<((reason:string)=>Promise<void>)|null>(null);
   const prayerDataReadyRef=useRef(false);
@@ -294,6 +298,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         rule_id:nag.rule_id,line_id:beat.line_id??nag.line_id??null,line_text:beat.text,
         sequence_id:nonce,sequence_started_at:deliveredAt.toISOString(),beat_index:index,
         ...(nag.reminder_key?{reminder_key:nag.reminder_key}:{}),
+        ...(nag.deferred_task_reminder?{deferred_from_protected_moment:true,phase_due_at:new Date(nag.deferred_task_reminder.dueAt).toISOString()}:{}),
         ...(nag.task_id?{task_id:nag.task_id}:{}),
         ...(nag.prayer?{prayer:nag.prayer,prayer_date:nag.prayer_date}:{}),
       },screen,{clientEventId:Crypto.randomUUID(),occurredAt:at.toISOString()}).catch(()=>{});
@@ -341,11 +346,33 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       const activeProfile=overrideProfile!==undefined?overrideProfile:latest.profile;
       const activeState=overrideState!==undefined?overrideState:latest.userState;
       const state=toEngineState(activeProfile,activeState),screen=latest.screen;
-      if((!overrideOccurrences&&(latest.loading||latest.busy))||!historyReadyRef.current||!canShowInAppNag({state,screen,now,foreground:isAppForeground(),suspended:latest.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now)})||pendingBeatsCountRef.current>0)return;
-      // Prayers have an independent route; an empty Agenda does not suppress
-      // an opted-in user's missed prayer reminder.
-      const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks:toTaskContexts(activeOccurrences),authoritativeTasks:true,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[]});
-      if(nag&&presentNag(nag,screen,state)&&nag.rule_id==='A3_idle_teasing_close')void applyShutdownRef.current?.('idle_teasing');
+      const foreground=isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden');
+      const cooldown=!!controllerRef.current.getCooldownUntil(now);
+      // G11: an in-app task reminder is temporarily held only while this
+      // same signed-in foreground session is otherwise allowed to remind.
+      // Off, quiet time, cooldown and background discard held phases.
+      if(!activeProfile?.onboarded_at||!canShowInAppNag({state,screen:'home',now,foreground,suspended:false,cooldown})){
+        heldTaskReminders.current=[];heldRequireRefresh.current=false;return;
+      }
+      if(!taskSnapshotReadyRef.current||(!overrideOccurrences&&(latest.loading||latest.busy))||!historyReadyRef.current)return;
+      const tasks=toTaskContexts(activeOccurrences),zone=state.timezone??'UTC';
+      const protectedMoment=!canShowInAppNag({state,screen,now,foreground,suspended:latest.nagsSuspended,cooldown})||pendingBeatsCountRef.current>0;
+      const history=controllerRef.current.getRuleHistory();
+      heldTaskReminders.current=reconcileDeferredReminders(heldTaskReminders.current,tasks,now,zone,protectedMoment,history);
+      if(protectedMoment){if(heldTaskReminders.current.length)heldRequireRefresh.current=true;return;}
+      // A completion or move from another device may have happened while
+      // the modal was open. Read a fresh canonical snapshot before showing
+      // anything held by that modal, not just the old local row.
+      if(heldTaskReminders.current.length&&heldRequireRefresh.current&&!overrideOccurrences){
+        void refreshDataRef.current?.({silent:true});return;
+      }
+      heldRequireRefresh.current=false;
+      const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks,authoritativeTasks:true,
+        deferredTaskReminders:heldTaskReminders.current,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[]});
+      if(nag&&presentNag(nag,screen,state)){
+        heldTaskReminders.current=reconcileDeferredReminders(heldTaskReminders.current,tasks,now,zone,false,controllerRef.current.getRuleHistory());
+        if(nag.rule_id==='A3_idle_teasing_close')void applyShutdownRef.current?.('idle_teasing');
+      }
     },[presentNag,getNow]
   );
 
@@ -357,6 +384,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const refreshData = useCallback(
     async (options?: { silent?: boolean }) => {
       const version = ++refreshVersion.current;
+      taskSnapshotReadyRef.current=false;
       // Resume, manual refresh and task mutations can fetch at the same time.
       const isCurrent = () => refreshOwnerMounted.current && version === refreshVersion.current;
       if (!supabase) {
@@ -748,7 +776,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }
 
         // Run task_due check after load/task change
-        if (isCurrent()) runDueTaskCheck(mergedOccurrences, nextProfile, nextState,currentPrayerRows);
+        if (isCurrent()){taskSnapshotReadyRef.current=true;runDueTaskCheck(mergedOccurrences,nextProfile,nextState,currentPrayerRows);}
       } catch (err) {
         if (isCurrent()) setError(formatError(err, 'Failed to load your tasks.'));
       } finally {
@@ -807,14 +835,18 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         runDueTaskCheck();
         // Reconcile again after changes in OS Settings or work done on another device.
         if (Platform.OS !== 'web') void refreshDataRef.current?.({silent: true});
-      }else clearActiveNag();
+      }else {heldTaskReminders.current=[];heldRequireRefresh.current=false;clearActiveNag();}
     });
 
     const handleWebFocus = () => {
       if(!refreshOnDateChange())runDueTaskCheck();
     };
+    const handleWebVisibility=()=>{
+      if(document.visibilityState==='hidden'){heldTaskReminders.current=[];heldRequireRefresh.current=false;clearActiveNag();}
+    };
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.addEventListener('focus', handleWebFocus);
+      document.addEventListener('visibilitychange',handleWebVisibility);
     }
 
     return () => {
@@ -822,11 +854,12 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       appSub.remove();
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.removeEventListener('focus', handleWebFocus);
+        document.removeEventListener('visibilitychange',handleWebVisibility);
       }
     };
   }, [runDueTaskCheck,getNow,clearActiveNag,recordScreenSeen]);
 
-  useEffect(()=>{if(!nagsSuspended)runDueTaskCheck();},[currentScreen,nagsSuspended,runDueTaskCheck]);
+  useEffect(()=>{runDueTaskCheck();},[currentScreen,nagsSuspended,runDueTaskCheck]);
 
   // 1-second ticker whenever any task lock or shutdown cooldown is active so
   // countdowns tick live and auto-unlock the instant the timer expires.

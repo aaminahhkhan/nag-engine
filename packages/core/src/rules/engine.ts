@@ -297,6 +297,7 @@ export class RulesEngine {
         ...(rule.detector === 'task_due' && matchingSignal.data?.reminder_key ? {
           task_id: matchingSignal.data.task_id,
           reminder_key: matchingSignal.data.reminder_key,
+          ...(matchingSignal.data.deferred_task_reminder?{deferred_task_reminder:matchingSignal.data.deferred_task_reminder}:{}),
         } : {}),
         ...(rule.detector === 'prayer_window_passed' && matchingSignal.data?.prayer_key ? {
           prayer: matchingSignal.data.prayer_key,
@@ -360,7 +361,7 @@ export class RulesEngine {
       let primaryLineId: string | undefined;
       const reserved=new Set<string>();
       for (const beatConfig of rule.beats) {
-        const poolKey = fatigueOverridePool || beatConfig.pool_key || rule.pool_id;
+        const poolKey = fatigueOverridePool || (signal.data?.deferred_task_reminder?signal.data.pool_key:undefined) || beatConfig.pool_key || rule.pool_id;
         const picked = this.pickLine(poolKey, trustTier, pools, config, context, now, randomFn, Boolean(title), state.intensity,interpData,reserved);
         if (picked) {
           if (!primaryLineId) primaryLineId = picked.line_id;

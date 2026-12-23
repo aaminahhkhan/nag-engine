@@ -679,6 +679,7 @@ export class XSessionController {
     tasks: TaskContext[];
     prayers?: PrayerContext[];
     authoritativeTasks?:boolean;
+    deferredTaskReminders?:readonly import('../rules/types').DeferredTaskReminder[];
   }): Nag | null {
     const { now, screen, state, tasks, prayers } = params;
 
@@ -691,6 +692,7 @@ export class XSessionController {
         current_screen: screen,
         tasks,
         task_snapshot_authoritative:params.authoritativeTasks===true,
+        deferred_task_reminders:params.deferredTaskReminders,
         prayers,
         last_cooldown_ended_at: this.lastCooldownEndedAt,
         rule_history: this.ruleHistory,
