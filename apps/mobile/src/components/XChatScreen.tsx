@@ -1,7 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
 import * as Crypto from 'expo-crypto';
 import ChatSyllabusReview from './ChatSyllabusReview';
@@ -9,6 +9,8 @@ import {useChatSyllabusReview} from '../lib/useChatSyllabusReview';
 import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabusStatusQuery,syllabusTargets,chapterStudySummary,type ChapterImport,type ChapterImportOutcome} from '@foundation/core';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import DailyReviewPanel from './DailyReviewPanel';
+import WeeklyOverviewPanel from './WeeklyOverviewPanel';
+import {weeklyOverview,weeklyOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,learningChatIntent,learningForChat,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
@@ -36,7 +38,7 @@ type ChatProps = {
   onCreateBatch: (batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;
   onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
-  restPreference:number;protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;
+  restPreference:number;protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];
   upcomingTasks: HomeTaskItem[];
   onPreviewMove: (draft:ChatTaskMoveDraft,onResult:(notice:string|null)=>void) => void;
   projects: ProjectCard[];
@@ -57,6 +59,7 @@ type ChatProps = {
   onStudySlots?:(window?:StudySlotWindow)=>void;
   onFolderReview?:()=>void;
   onProgress?:()=>void;
+  onWeeklyTimeline?:()=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
@@ -65,7 +68,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [messages, setMessages] = useState<Message[]>([]);
@@ -114,6 +117,10 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
   const [workload, setWorkload] = useState<WorkloadRow[] | null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
+  const [weekContext,setWeekContext]=useState<{day:string;zone:string}|null>(null);
+  const weekStale=!!weekContext&&(weekContext.day!==today||weekContext.zone!==timeZone||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
+  const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone):[],
+    [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone]);
   const [revisionTarget,setRevisionTarget]=useState<{id:string;day:string}|null>(null);
   const [showError, setShowError] = useState(false);
   const sendLock = useRef(false);
@@ -206,7 +213,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving) return;
     cancelAI();
-    setRevisionTarget(null);setChapterTarget(null);
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);
     setInput('');
     const support = detectChatSupport(trimmed);
     if (support) {
@@ -222,6 +229,15 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
       if(onProgress){say('Here’s your saved progress history. It doesn’t change tasks or rewards.');onProgress();}
       else say('Open the Progress journal from Home.');
       return;
+    }
+    if(weeklyOverviewIntent(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close the current review first. Nothing changed.');return;
+      }
+      if(!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify the whole week yet. Refresh your Agenda or cards, then ask again.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      setWeekContext({day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
     }
     const studyRequest=localStudyRequest(trimmed);
     if(studyRequest){
@@ -837,6 +853,9 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
+        {weekContext&&<WeeklyOverviewPanel days={weekRows}
+          zone={weekContext.zone} stale={weekStale}
+          onClose={()=>setWeekContext(null)} onTimeline={()=>{setWeekContext(null);(onWeeklyTimeline??onAgenda)();}} onCards={()=>{setWeekContext(null);onCards();}}/>}
         {dailyReview&&<DailyReviewPanel key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           onClose={()=>{setDailyReview(null);say('Closed the check-in. Your Agenda stays as it is.');}} onAgenda={onAgenda} onCards={onCards}

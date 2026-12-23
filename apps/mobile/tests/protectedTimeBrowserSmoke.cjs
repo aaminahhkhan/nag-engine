@@ -153,9 +153,27 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    assert.equal(await field('Window name').inputValue(),'University');assert.equal(await field('Window minutes').inputValue(),'360');assert.equal(await reminder.count(),0);
    await btn('Save window').tap();await page.getByText('University',{exact:true}).waitFor();
    const university=(await savedRows())[0];assert.equal(university.kind,'class');assert.deepEqual(university.days,[1,2,3,4,5]);assert.equal(university.reminderEnabled,undefined);
+   await screen.getByRole('button',{name:'Chat',exact:true}).tap();
+   await send("What's on my plate this week?");
+   const week=page.getByTestId('weekly-life-overview');await week.waitFor();
+   assert.equal(await week.locator('[data-testid^="week-day-"]').count(),7);
+   const first=week.getByTestId('week-day-2026-12-23'),tomorrow=week.getByTestId('week-day-2026-12-24');
+   await first.getByText('1 open task · 0 checked',{exact:true}).waitFor();
+   await first.getByRole('button',{name:'Details for 23 Dec 2026',exact:true}).tap();
+   await first.getByText('09:00 · University',{exact:true}).waitFor();
+   await first.getByText('No time chosen · Review lecture',{exact:true}).waitFor();
+   await tomorrow.getByText('0 study blocks · 0 min left · 1 protected · 0 deadlines',{exact:true}).waitFor();
+   await week.getByTestId('week-day-2026-12-26').getByText('No saved entries',{exact:true}).waitFor();
+   assert.equal(await week.getByText('Other account private',{exact:true}).count(),0);
+   assert.deepEqual(await savedRows(),[university]);
+   await first.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/weekly-life-overview-'+w+'.png'});
+   await btn('Open Agenda timeline').tap();await page.getByTestId('agenda-timeline').waitFor();
+   await page.getByRole('button',{name:'Open University · Protected · Class / university',exact:true}).first().waitFor();
+   await page.evaluate(()=>location.hash='#/protected');
+   await screen.waitFor();
    await btn('Remove University').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
    if(w===430){
-    await screen.getByRole('button',{name:'Chat',exact:true}).tap();
+    await page.evaluate(()=>location.hash='#/chat');
     await send('Protect time for rest today at 20:00 for 10 min');
     await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
     await page.clock.setSystemTime(new Date('2026-12-24T00:01:00+05:00'));
