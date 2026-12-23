@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
-type HeaderAction = {label:string; onPress:()=>void; disabled?:boolean};
+type HeaderAction = {label:string; visibleLabel?:string; onPress:()=>void; disabled?:boolean};
 
 export default function BlueHourHeader({title,back,action,aside}:{
   title:string; back:HeaderAction; action?:HeaderAction; aside?:ReactNode;
@@ -11,7 +11,7 @@ export default function BlueHourHeader({title,back,action,aside}:{
   const renderAction=(item:HeaderAction)=><Pressable accessibilityRole="button"
     accessibilityLabel={item.label} accessibilityState={{disabled:!!item.disabled}} disabled={item.disabled}
     onPress={item.onPress} style={({pressed})=>[styles.control,!!item.disabled&&styles.disabled,pressed&&buttonArt.pressed]}>
-    <Text style={styles.controlText}>{item.label}</Text>
+    <Text style={styles.controlText}>{item.visibleLabel??item.label}</Text>
   </Pressable>;
   return <View style={styles.header} testID="blue-hour-screen-header">
     {renderAction(back)}

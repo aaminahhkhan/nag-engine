@@ -1,6 +1,7 @@
 import {useState} from 'react';
-import {Image,Platform,StyleSheet,View,useWindowDimensions,type ImageSourcePropType,type ImageStyle,type ViewStyle} from 'react-native';
+import {Image,StyleSheet,View,useWindowDimensions,type ImageSourcePropType,type ViewStyle} from 'react-native';
 import {crossingArtWidth} from './roomCrossing';
+import {pixelRendering} from '../theme/pixelArt';
 
 type Percent=`${number}%`;
 type Placement={left:Percent;top:Percent;width:Percent;height:Percent};
@@ -13,7 +14,6 @@ export const roomShopDecor={
   star_jar:{art:require('../../assets/room-props/paper-star-jar.png'),position:{left:'74%',top:'27.1%',width:'8%',height:'6.5%'},location:'Keepsake shelf'},
 } satisfies Record<string,{art:ImageSourcePropType;position:Placement;location:string}>;
 export type RoomShopItem=keyof typeof roomShopDecor;
-export const pixelRendering:ImageStyle|undefined=Platform.OS==='web'?{imageRendering:'pixelated'} as ImageStyle:undefined;
 const paperStarArt=require('../../assets/room-moments/paper-star.png');
 const panorama=require('../../assets/room-props/x-room-crossing-panorama.webp');
 

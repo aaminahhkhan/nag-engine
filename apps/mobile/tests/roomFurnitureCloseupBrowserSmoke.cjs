@@ -62,6 +62,7 @@ async function checkFurniture(browser, width, height) {
     await page.getByRole('heading',{name:'The drawer'}).waitFor();
     await drawerArt.waitFor();
     const emptyGeometry = await artSource();
+    assert.equal(await drawerArt.evaluate(e=>getComputedStyle(e).imageRendering),'pixelated','Drawers use crisp pixel-art scaling');
     assert.equal(await note.count(),0);
     await button('Back to room').tap();
     await button('Pick up the folded note').tap();
@@ -86,6 +87,7 @@ async function checkFurniture(browser, width, height) {
     await button('Cupboard ›').tap();
     await button("Open X's cupboard doors").tap();
     await page.getByTestId('room-cupboard-open-art').waitFor();
+    assert.equal(await page.getByTestId('room-cupboard-open-art').evaluate(e=>getComputedStyle(e).imageRendering),'pixelated','Cupboard frames use crisp pixel-art scaling');
     assert.equal(await page.getByText('Starter coat · Free',{exact:true}).count(),0,'No shop price printed into the scene');
     for(const [name, response] of [
       ['Old olive coat, free starter outfit',/Free starter outfit/],

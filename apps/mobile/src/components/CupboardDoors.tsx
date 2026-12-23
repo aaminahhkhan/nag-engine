@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {Image, Pressable, StyleSheet, View} from 'react-native';
+import {pixelRendering} from '../theme/pixelArt';
 
 // One image is kept mounted so every stage is decoded before the doors move.
 const cupboardSwing = require('../../assets/room-cupboard-open.png');
@@ -48,7 +49,7 @@ export default function CupboardDoors({width,height,left,open,reduceMotion,onOpe
   return <View style={[styles.frame,{left,width,height}]} pointerEvents="none">
     <Image testID={frame>0?'room-cupboard-open-art':undefined} source={cupboardSwing} resizeMode="stretch"
       onLoad={()=>setReady(true)} fadeDuration={0} accessible={false} pointerEvents="none"
-      style={[styles.art,{width:width*columns,height:height*rows,left:-width*(frame%columns),top:-height*Math.floor(frame/columns)}]}/>
+      style={[styles.art,pixelRendering,{width:width*columns,height:height*rows,left:-width*(frame%columns),top:-height*Math.floor(frame/columns)}]}/>
   </View>;
 }
 

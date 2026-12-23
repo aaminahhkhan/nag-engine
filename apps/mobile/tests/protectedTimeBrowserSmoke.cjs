@@ -40,8 +40,12 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await btn('Plan or rest').tap();await btn('Manage protected time').tap();
    const screen=page.getByTestId('protected-time-screen');await screen.waitFor();
    assert.equal(await page.getByText('Other account private',{exact:true}).count(),0);
+   const header=screen.getByTestId('blue-hour-screen-header');
+   const backBox=await header.getByRole('button',{name:'Agenda',exact:true}).boundingBox(),addBox=await header.getByRole('button',{name:'Add window',exact:true}).boundingBox();
+   assert.ok(Math.abs(backBox.y-addBox.y)<3,'Header actions stay on one row at narrow widths');
    await btn('Add window').tap();
    await screen.getByRole('radio',{name:'Meal break',exact:true}).tap();
+   assert.equal(await screen.getByRole('radio',{name:'Meal break',exact:true}).evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(89, 75, 113)','Selected choice uses the Home purple');
    await field('Window name').fill('Tea and rest');await field('Window start').fill('25:00');await field('Window minutes').fill('55');
    await btn('Save window').tap();await page.getByText(/Enter a valid date/).waitFor();
    await field('Window start').fill('16:05');await btn('Save window').tap();
@@ -145,6 +149,7 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
    assert.equal(await screen.getByRole('radio',{name:'Class / university',exact:true}).getAttribute('aria-checked'),'true');
    assert.equal(await screen.getByRole('radio',{name:'Weekdays',exact:true}).getAttribute('aria-checked'),'true');
+   await page.screenshot({path:out+'/protected-university-'+w+'.png'});
    assert.equal(await field('Window name').inputValue(),'University');assert.equal(await field('Window minutes').inputValue(),'360');assert.equal(await reminder.count(),0);
    await btn('Save window').tap();await page.getByText('University',{exact:true}).waitFor();
    const university=(await savedRows())[0];assert.equal(university.kind,'class');assert.deepEqual(university.days,[1,2,3,4,5]);assert.equal(university.reminderEnabled,undefined);

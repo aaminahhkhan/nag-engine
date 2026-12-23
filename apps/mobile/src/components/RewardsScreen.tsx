@@ -12,7 +12,8 @@ import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import XRoomScene from './XRoomScene';
-import RoomShopPreview,{roomShopDecor,pixelRendering} from './RoomShopPreview';
+import RoomShopPreview,{roomShopDecor} from './RoomShopPreview';
+import {pixelRendering} from '../theme/pixelArt';
 import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import WardrobeTryOn from './WardrobeTryOn';
 

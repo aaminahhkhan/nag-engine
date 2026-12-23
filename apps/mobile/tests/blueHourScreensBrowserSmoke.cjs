@@ -107,6 +107,9 @@ fs.mkdirSync(out,{recursive:true});
      await page.getByRole('heading',{name:title,exact:true}).waitFor();
      if(header) await page.getByTestId('blue-hour-screen-header').filter({hasText:title}).waitFor();
      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,key+' must not overflow horizontally');
+     // Inspect the final frame, not the intentionally translucent route transition.
+     await page.clock.runFor(220);
+     await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('[data-testid="lifequest-route-stage"]')).opacity)>=.99);
      await page.screenshot({path:out+'/'+w+'x'+h+'-'+key+'.png'});
    };
    const chrome=button=>button.evaluate(node=>{

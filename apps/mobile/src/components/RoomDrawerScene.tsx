@@ -1,13 +1,14 @@
 import {Image, Pressable, StyleSheet, View} from 'react-native';
+import {pixelRendering} from '../theme/pixelArt';
 
 const openDrawer = require('../../assets/room-drawer-open.png');
 const foldedNote = require('../../assets/room-drawer-note.png');
 
 export default function RoomDrawerScene({note, onOpen,hasPhotos=false,onPhotos}: {note?: string; onOpen: () => void;hasPhotos?:boolean;onPhotos?:()=>void}) {
   return <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-    <Image source={openDrawer} testID="room-drawer-open-art" accessible={false} resizeMode="stretch" style={styles.art}/>
+    <Image source={openDrawer} testID="room-drawer-open-art" accessible={false} resizeMode="stretch" style={[styles.art,pixelRendering]}/>
     {note && <>
-      <Image source={foldedNote} testID="room-drawer-note-art" accessible={false} resizeMode="stretch" style={styles.art}/>
+      <Image source={foldedNote} testID="room-drawer-note-art" accessible={false} resizeMode="stretch" style={[styles.art,pixelRendering]}/>
       <Pressable
         accessibilityRole="button" accessibilityLabel={`Inspect note in the drawer: ${note}`}
         onPress={onOpen} style={styles.note}/>
