@@ -33,6 +33,28 @@ export interface RewardsState {
   outcome: string;
   star_jar_available?: boolean;
 }
+/** Refuse wrong-owner or incomplete wallet receipts before changing the UI.
+ * A negative balance may be genuine after undoing an already spent credit. */
+export function parseOwnedRewards(value:unknown,owner:string):RewardsState|null {
+  if(!owner||!value||typeof value!=='object')return null;
+  const v=value as Record<string,unknown>;
+  const int=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n);
+  const list=(rows:unknown):rows is string[]=>Array.isArray(rows)&&rows.length<=500&&
+    rows.every(r=>typeof r==='string'&&r.length>0&&r.length<=100)&&new Set(rows).size===rows.length;
+  if(v.owner_id!==owner||!int(v.coins)||!int(v.level)||v.level<1||!int(v.tasks)||v.tasks<0||
+    !int(v.best_streak)||v.best_streak<0||!int(v.gift_day)||v.gift_day<1||v.gift_day>7||
+    typeof v.claimed_today!=='boolean'||typeof v.room_open!=='boolean'||
+    !list(v.owned)||!list(v.claimed)||(v.equipped!==null&&(typeof v.equipped!=='string'||!v.owned.includes(v.equipped)))||
+    typeof v.outcome!=='string'||!v.outcome||v.outcome.length>100||
+    (v.star_jar_available!==undefined&&typeof v.star_jar_available!=='boolean'))return null;
+  const outfit=v.outfit_owned??[starterOutfit],equippedOutfit=v.equipped_outfit??starterOutfit;
+  if(!list(outfit)||!outfit.includes(starterOutfit)||outfit.some(o=>!wardrobeItems.some(w=>w.id===o))||
+    typeof equippedOutfit!=='string'||!outfit.includes(equippedOutfit))return null;
+  return {coins:v.coins,level:v.level,tasks:v.tasks,best_streak:v.best_streak,gift_day:v.gift_day,
+    claimed_today:v.claimed_today,room_open:v.room_open,owned:v.owned,claimed:v.claimed,equipped:v.equipped as string|null,
+    outfit_owned:outfit as WardrobeItemId[],equipped_outfit:equippedOutfit as WardrobeItemId,outcome:v.outcome,
+    star_jar_available:v.star_jar_available as boolean|undefined};
+}
 export function nextGiftDay(lastStep: number, daysSince: number | null): number {
   if (daysSince === null || lastStep < 1 || lastStep > 7) return 1;
   if (daysSince <= 0) return lastStep;

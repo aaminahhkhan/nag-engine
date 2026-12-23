@@ -36,9 +36,9 @@ async function run(browser,width,height){
         const rpc=u.pathname.split('/').at(-1);
         data={};
         if(rpc==='x_rewards_action'){
-          const args=route.request().postDataJSON();
+          const args=route.request().postDataJSON();assert.equal(args.expected_owner,user.id);
           if(args.p_action!=='view')writes.push(args.p_action);
-          data={coins:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:false,
+          data={owner_id:user.id,coins:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:false,
             room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome:'view'};
         }
       }

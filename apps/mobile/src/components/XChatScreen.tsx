@@ -707,7 +707,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
         <Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text>
-        {!!aiConfig&&<Text style={styles.draftInfo}>Try “Explain with local AI: recursion” or “Quiz me with local AI: databases”.</Text>}
+        {!!aiConfig&&<Text style={styles.railHint}>Try “Explain with local AI: recursion” or “Quiz me with local AI: databases”.</Text>}
         <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
           <Text style={styles.linkText}>X’s memory</Text>
         </Pressable>
@@ -879,6 +879,7 @@ const styles = StyleSheet.create({
   memoryRail:{minHeight:54,flexDirection:'row',alignItems:'center',justifyContent:'space-between',
     flexWrap:'wrap',gap:8,paddingVertical:5,paddingHorizontal:14,borderBottomWidth:1,borderBottomColor:blue.tileBorder},
   chatKicker:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},
+  railHint:{color:blue.cream,fontSize:13,lineHeight:19,flexBasis:'100%'},
   heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
   feed: { flex: 1 },
   feedContent: { padding: 14, gap: 10 },

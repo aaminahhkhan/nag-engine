@@ -24,7 +24,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
     if(u.pathname.endsWith('/rest/v1/user_state'))data=state;
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
-     if(action==='x_rewards_action')data={coins:4,level:state.level,tasks:0,best_streak:0,gift_day:1,claimed_today:false,room_open:true,owned:[],claimed:[],equipped:null,outcome:'view'};
+     if(action==='x_rewards_action'){assert.equal(args.expected_owner,owner);data={owner_id:owner,coins:4,level:state.level,tasks:0,best_streak:0,gift_day:1,claimed_today:false,room_open:true,owned:[],claimed:[],equipped:null,outcome:'view'};}
      else if(action==='equip_lifequest_title'){
       writes.push(args);
       if(fail){fail=false;return reply({message:'Network failure'},503)}

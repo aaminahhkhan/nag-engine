@@ -7,6 +7,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
 async function test(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
  const page=await ctx.newPage();const errors=[],purchases=[];let level=4,coins=120,owned=['lamp'],failed=false,equipped='lamp';
+ let wrongReceipt=width===320;
  let outfitOwned=['starter_coat','blue_hour_cardigan'],equippedOutfit='starter_coat';
  page.on('pageerror',e=>errors.push(e.message));
  try {
@@ -22,7 +23,7 @@ async function test(browser,width,height){
      if(u.pathname.includes('/rpc/')){
        data={};
        if(u.pathname.endsWith('/x_rewards_action')){
-         const args=route.request().postDataJSON();let outcome='view';
+         const args=route.request().postDataJSON();assert.equal(args.expected_owner,user.id);let outcome='view';
          if(args.p_action==='buy'){
            purchases.push(args.p_item);
            if(args.p_item==='plant'){
@@ -39,8 +40,8 @@ async function test(browser,width,height){
            else {assert.equal(args.p_item,'plant');assert.ok(owned.includes(args.p_item));equipped=args.p_item;}
            outcome='equipped';
          }
-         data={coins,level,tasks:3,best_streak:1,gift_day:2,claimed_today:false,room_open:true,owned,claimed:[],equipped,
-           outfit_owned:outfitOwned,equipped_outfit:equippedOutfit,star_jar_available:true,outcome};
+         data={owner_id:wrongReceipt?'00000000-0000-4000-8000-000000000099':user.id,coins,level,tasks:3,best_streak:1,gift_day:2,claimed_today:false,room_open:true,owned,claimed:[],equipped,
+           outfit_owned:outfitOwned,equipped_outfit:equippedOutfit,star_jar_available:true,outcome};wrongReceipt=false;
        }
      }
      await route.fulfill({status:200,headers,json:data});
@@ -48,6 +49,11 @@ async function test(browser,width,height){
    const btn=name=>page.getByRole('button',{name,exact:true});
    const panel=page.getByRole('dialog',{name:'Desk plant preview'});
    await page.goto(url+'#/shop');
+   if(width===320){
+     await page.getByText(/Rewards couldn’t load or save/).waitFor();
+     assert.equal(await btn('Preview Desk plant').count(),0,'Wrong-account receipt must not paint shop data');
+     await btn('Try again').tap();
+   }
    await btn('Preview Desk plant').tap();
    await panel.waitFor();await panel.getByTestId('shop-room-placement-preview').waitFor();
    assert.equal(await btn('Confirm purchase').isDisabled(),true);

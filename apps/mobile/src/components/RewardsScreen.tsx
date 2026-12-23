@@ -7,7 +7,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { achievementDefs, describeDailyGift, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
+import { achievementDefs, describeDailyGift, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -62,17 +62,24 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
   const [celebration, setCelebration] = useState<RewardsState['outcome'] | null>(null);
   const nextJar=useRef(false);
   const locked = useRef(false);
+  const owner=roomNoteKey.split('/')[0];
+  const active=useRef(false);
+  useEffect(()=>{active.current=true;return()=>{active.current=false;};},[owner]);
   const changed = useRef(onWalletChanged);
   changed.current = onWalletChanged;
   const apply = useCallback(async (action: RewardAction, item?: string) => {
-    if (locked.current || !supabase) return;
+    if (locked.current || !supabase || !active.current) return;
     locked.current = true;
     setBusy(true);
     setError('');
     try {
-      const { data, error: rpcError } = await supabase.rpc('x_rewards_action', { p_action: action, p_item: item ?? null });
-      if (rpcError || !data) throw new Error('Rewards unavailable');
-      const next: RewardsState = data;
+      const before=await supabase.auth.getSession();
+      if(!active.current||before.error||before.data.session?.user.id!==owner)throw Error('Account changed');
+      const { data, error: rpcError } = await supabase.rpc('x_rewards_action', { p_action: action, p_item: item ?? null, expected_owner:owner });
+      const next=parseOwnedRewards(data,owner);
+      if (rpcError || !next) throw new Error('Rewards unavailable');
+      const after=await supabase.auth.getSession();
+      if(!active.current||after.error||after.data.session?.user.id!==owner)throw Error('Account changed');
       setState(next);
       setCelebration((action === 'gift' && next.outcome === 'gift_claimed') ||
         (action === 'claim' && next.outcome === 'achievement_claimed') ||
@@ -80,12 +87,12 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
       if (action === 'buy' && ['purchased', 'already_owned'].includes(next.outcome)) {setPending(null);setPendingOutfit(null);}
       if (['purchased','gift_claimed','achievement_claimed'].includes(next.outcome)) changed.current();
     } catch {
-      setError('Rewards couldn’t load or save. No change is shown until it’s confirmed. Try again.');
+      if(active.current)setError('Rewards couldn’t load or save. No change is shown until it’s confirmed. Try again.');
     } finally {
       locked.current = false;
-      setBusy(false);
+      if(active.current)setBusy(false);
     }
-  }, []);
+  }, [owner]);
 
   useEffect(() => { void apply('view'); }, [apply]);
   useEffect(() => {

@@ -33,7 +33,7 @@ const key=(owner,id)=>'@lifequest/achievement-proof/v1/'+owner+'/'+id;
   if(u.pathname.endsWith('/rest/v1/user_state'))data={level:6,xp_total:20,coins:45,trust:30,streak_current:0,streak_best:0,shutdowns_today:0};
   if(u.pathname.includes('/rpc/')){
    const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
-   if(action==='x_rewards_action'){if(args.p_action!=='view')unexpected.push(action);data={coins:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:false,room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome:'view'};}
+   if(action==='x_rewards_action'){assert.equal(args.expected_owner,owner);if(args.p_action!=='view')unexpected.push(action);data={owner_id:owner,coins:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:false,room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome:'view'};}
    else if(action==='lifequest_achievement_backups'){
     assert.equal(args.expected_owner,owner);reads.push(action);
     data={owner_id:owner,revision:owner===A?revision:0,used_bytes:owner===A&&stored?JSON.stringify(stored).length:0,rows:owner===A&&stored?[meta()]:[]};

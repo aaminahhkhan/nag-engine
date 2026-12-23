@@ -66,7 +66,7 @@ fs.mkdirSync(out,{recursive:true});
        const action=u.pathname.split('/').at(-1);
        data={};
        if(action==='x_rewards_action'){
-         const args=route.request().postDataJSON();
+         const args=route.request().postDataJSON();assert.equal(args.expected_owner,user.id);
          let outcome='view';
          if(args.p_action==='gift'){
            giftAttempts++;
@@ -74,7 +74,7 @@ fs.mkdirSync(out,{recursive:true});
            outcome=giftClaimed?'already_claimed':'gift_claimed';
            if(!giftClaimed){giftClaimed=true;giftWrites++;}
          }
-         data={coins:giftClaimed?55:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:giftClaimed,
+         data={owner_id:user.id,coins:giftClaimed?55:45,level:6,tasks:2,best_streak:1,gift_day:2,claimed_today:giftClaimed,
            room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',star_jar_available:true,outcome};
        }
        if(action==='mark_prayer'||action==='unmark_prayer'){

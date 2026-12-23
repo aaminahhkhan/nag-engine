@@ -55,6 +55,8 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   await b('Enable local AI on this device').tap();await t('Local AI configured. Each message still needs approval.').waitFor();
   assert.deepEqual(await saved(A),{version:1,enabled:true,origin,model});assert.deepEqual(await saved(B),{version:1,enabled:false});
   await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · Local AI optional').waitFor();
+  const hint=page.getByText(/Try “Explain with local AI: recursion”/);await hint.waitFor();
+  assert.equal(await hint.evaluate(e=>getComputedStyle(e).color),'rgb(255, 240, 206)','AI help must be readable on the dark chat header');
   await f('Message X').fill('Today please help me prepare the slides for 20 minutes');await b('Send message').tap();await b('Ask local AI').waitFor();
   assert.equal(network.length,2);await b('Ask local AI').tap();await f('Draft task title').waitFor();
   assert.equal(await f('Draft task title').inputValue(),'Prepare the slides');await b('Discard draft').tap();assert.equal(network.length,3);
