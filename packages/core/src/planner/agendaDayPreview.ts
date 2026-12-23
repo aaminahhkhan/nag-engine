@@ -58,7 +58,7 @@ export function previewAgendaDay(
   for (const block of studyBlocks) {
     const at = Date.parse(block.starts_at), until = Date.parse(block.ends_at);
     if (!Number.isFinite(at) || !Number.isFinite(until) || until <= Math.max(at, start) || at >= end) continue;
-    items.push({ id: block.id, title: block.title, domain: 'study', priority: 5, flexibility: 'fixed',
+    items.push({ id: block.id, title: block.title, domain: block.domain??'study', priority: 5, flexibility: 'fixed',
       startAt: block.starts_at, durationMinutes: (until - at) / MINUTE });
   }
 

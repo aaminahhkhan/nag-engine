@@ -46,6 +46,14 @@ export function studyReminderDate(day: string, time: string, timeZone: string): 
   }
 }
 
+export function uniqueWallTimeDate(day:string,time:string,timeZone:string):Date|null{
+  if(!validProjectDate(day)||!validReminderTime(time)||!timeZone)return null;
+  try{
+    const candidates=wallInstants(Date.parse(day+'T'+time+':00Z'),wallFormatter(timeZone));
+    return candidates.length===1?new Date(candidates[0]):null;
+  }catch{return null;}
+}
+
 export type QuickTaskTime =
   | { time: string; at: number; day: string }
   | { error: 'tomorrow' | 'ambiguous' | 'invalid' };

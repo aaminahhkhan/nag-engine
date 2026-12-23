@@ -1,0 +1,85 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
+const today='2026-12-23',A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072',key=id=>'@lifequest/protected-time/v1/'+id;
+const user={id:A,aud:'authenticated',role:'authenticated',email:'time-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
+const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':'Asia/Karachi'});
+  try{
+   const page=await ctx.newPage(),errors=[],writes=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
+   await page.addInitScript(({fixture,otherKey,today})=>{
+    if(localStorage.getItem('protected-fixture'))return;
+    localStorage.setItem('protected-fixture','yes');localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(fixture));
+    localStorage.setItem(otherKey,JSON.stringify({version:1,entries:[{id:'other-private',kind:'rest',title:'Other account private',day:today,time:'16:00',minutes:120}]}));
+   },{fixture,otherKey:key(B),today});
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+    const u=new URL(route.request().url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+    let data=[];
+    if(u.pathname==='/auth/v1/user')data=user;
+    if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:20,coins:5,trust:20,streak_current:0,streak_best:0,shutdowns_today:0};
+    if(u.pathname.endsWith('/rest/v1/tasks'))data=[{id:'fictional-task',title:'Review lecture',kind:'one_off',effort:2,important:false,schedule_time:null,duration_min:15}];
+    if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today)data=[{id:'fictional-occurrence',task_id:'fictional-task',occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}];
+    if(u.pathname.includes('/rpc/')){
+     const action=u.pathname.split('/').at(-1),req=route.request().postDataJSON();data={};
+     if(action==='log_owned_event')data={client_event_id:req.p_client_event_id,logged:true};
+     if(/complete_occurrence|create_task|create_chat_task_batch|move_task|x_rewards_action/.test(action))writes.push(action);
+    }
+    return route.fulfill({status:200,headers,json:data});
+   });
+   const btn=name=>page.getByRole('button',{name,exact:true});
+   const field=name=>page.getByRole('textbox',{name,exact:true});
+   await page.goto(site+'#/agenda');await page.getByRole('checkbox',{name:/Review lecture/}).waitFor();
+   await btn('Plan or rest').tap();await btn('Manage protected time').tap();
+   const screen=page.getByTestId('protected-time-screen');await screen.waitFor();
+   assert.equal(await page.getByText('Other account private',{exact:true}).count(),0);
+   await btn('Add window').tap();
+   await screen.getByRole('radio',{name:'Meal break',exact:true}).tap();
+   await field('Window name').fill('Tea and rest');await field('Window start').fill('25:00');await field('Window minutes').fill('55');
+   await btn('Save window').tap();await page.getByText(/Enter a valid date/).waitFor();
+   await field('Window start').fill('16:05');await btn('Save window').tap();
+   await page.getByText('Tea and rest',{exact:true}).waitFor();await page.getByText('16:05 – 17:00 · 55 min',{exact:true}).waitFor();
+   await page.screenshot({path:'/tmp/lifequest-protected-'+w+'.png'});
+   await btn('Agenda').tap();await btn('Plan or rest').tap();await btn('Suggest work for 25 minutes').tap();
+   await page.getByText('Time is set aside for Tea and rest. Keep the gap free.',{exact:true}).waitFor();
+   await btn('Plan the rest of today').tap();await page.getByTestId('agenda-day-preview').getByText(/Tea and rest/).waitFor();
+   await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
+   const entry=page.getByRole('button',{name:'Open Tea and rest · Protected · Meal break',exact:true});
+   await entry.waitFor();assert.equal(await page.getByRole('checkbox',{name:/Tea and rest/}).count(),0,'No reward-bearing mark control');
+   await page.evaluate(()=>location.hash='#/chat');await btn('I have 25 minutes free').tap();await btn('Suggest a task').tap();
+   await page.getByText('You’ve set aside time for “Tea and rest”. Nothing else fits around it right now.',{exact:true}).waitFor();
+   await page.evaluate(()=>location.hash='#/agenda');await page.getByRole('tab',{name:'Timeline',exact:true}).tap();await entry.tap();
+   await field('Window start').fill('18:00');await btn('Save window').tap();
+   await page.getByText('18:00 – 18:55 · 55 min',{exact:true}).waitFor();
+   await page.reload();await page.getByText('18:00 – 18:55 · 55 min',{exact:true}).waitFor();
+   await btn('Agenda').tap();await btn('Plan or rest').tap();await btn('Suggest work for 25 minutes').tap();
+   await page.getByText('Review lecture · about 15 min',{exact:true}).waitFor();
+   await btn('Manage protected time').tap();await btn('Remove Tea and rest').tap();
+   await btn('Keep window').tap();assert.equal(await page.getByText('Tea and rest',{exact:true}).count(),1);
+   await btn('Remove Tea and rest').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
+   await btn('Add window').tap();
+   await screen.getByRole('radio',{name:'Meal break',exact:true}).tap();
+   await screen.getByRole('radio',{name:'Weekdays',exact:true}).tap();
+   assert.equal(await screen.getByRole('checkbox',{name:'Repeat Monday',exact:true}).getAttribute('aria-checked'),'true');
+   assert.equal(await screen.getByRole('checkbox',{name:'Repeat Sunday',exact:true}).getAttribute('aria-checked'),'false');
+   await field('Window name').fill('Dinner break');await field('Window start').fill('18:30');await field('Window minutes').fill('30');await btn('Save window').tap();
+   await page.getByText('Dinner break',{exact:true}).waitFor();
+   await btn('Agenda').tap();await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
+   const recurring=page.getByRole('button',{name:'Open Dinner break · Protected · Meal break',exact:true});
+   await recurring.first().waitFor();assert.equal(await recurring.count(),5);
+   await recurring.first().tap();await btn('Cancel').tap();await btn('Remove Dinner break').tap();await btn('Confirm remove window').tap();
+   await page.getByText('No protected windows yet',{exact:true}).waitFor();
+   assert.deepEqual(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries,[]);
+   assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(B))).entries[0].title,'Other account private');
+   assert.deepEqual(writes,[],'No task/reward mutation allowed for personal windows');
+   assert.deepEqual(errors,[]);
+   console.log(w+'px protected time: actual create, invalid time, Agenda and X conflict, timeline edit, reload, explicit removal and no task/reward writes PASS');
+  }finally{await ctx.close()}
+ }}finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

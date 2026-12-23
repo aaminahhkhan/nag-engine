@@ -4,7 +4,7 @@ import { studyReminderDate } from '../notifications/studyReminders';
 import type { ProjectCard } from './projects';
 
 export type StudyBlock = { starts_at: string; ends_at: string };
-export type NamedStudyBlock = StudyBlock & { id: string; title: string };
+export type NamedStudyBlock = StudyBlock & { id: string; title: string; domain?:'study'|'food'|'rest'|'hydration'|'personal' };
 
 export function activeStudyBlocks(cards: readonly ProjectCard[], now: Date, timeZone: string): NamedStudyBlock[] {
   const from = now.getTime();

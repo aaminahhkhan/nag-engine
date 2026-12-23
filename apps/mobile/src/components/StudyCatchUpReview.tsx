@@ -10,7 +10,7 @@ const key = (move: CatchUpMove) => JSON.stringify([move.cardId,move.sessionId]);
 export default function StudyCatchUpReview({ today, cards, onSave, onClose }: {
   today: string;
   cards: ProjectCard[];
-  onSave: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
+  onSave: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
   onClose: () => void;
 }) {
   const [values,setValues] = useState<Record<string,string>>({});
@@ -53,6 +53,7 @@ export default function StudyCatchUpReview({ today, cards, onSave, onClose }: {
     try {
       const result = await onSave(review.availability,selected,review.horizon);
       if (result === 'changed') setError('Your study plan changed. Go back and review a fresh draft. Nothing moved.');
+      if(result==='protected')setError('A protected personal window conflicts with this move or needs review. Review your protected time in Agenda and try again. Nothing moved.');
       if (result === 'error') setError('Couldn’t save the moves. Your review is still here.');
     } finally {
       setBusy(false);

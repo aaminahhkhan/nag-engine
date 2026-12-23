@@ -11,7 +11,7 @@ import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} fr
 import {dailyReviewIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInFollowUp, type CheckInValues, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
@@ -31,7 +31,7 @@ type ChatProps = {
   onCreateBatch: (batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;
   onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
-  restPreference:number;
+  restPreference:number;protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;
   upcomingTasks: HomeTaskItem[];
   onPreviewMove: (draft:ChatTaskMoveDraft,onResult:(notice:string|null)=>void) => void;
   projects: ProjectCard[];
@@ -51,10 +51,10 @@ type ChatProps = {
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
   onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
   onCards: () => void;
-  onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
+  onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -148,21 +148,25 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
     }
     // A timed study session can be just as fixed as an Agenda entry.
     // Don't offer work when either source is unavailable or mid-save.
-    if (!projectsReady || agendaLoading || busy || taskError) {
-      say('I can’t check both your Agenda and study plans yet. Try again after they load. Nothing moved.');
+    if (!projectsReady || !protectedReady || agendaLoading || busy || taskError) {
+      say('I can’t check all your commitments yet. Try again after they load. Nothing moved.');
       return;
     }
     const remaining = until - current.getTime();
     const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + remaining), {
       reserveFirstMinutes: skipPreference ? 0 : restPreference,
-      commitments: activeStudyBlocks(projects, now, timeZone),timeZone,
+      commitments: [...activeStudyBlocks(projects, now, timeZone),...protectedBlocks],timeZone,
     });
     if(choice.reservedRestMinutes) setRestOfferUntil(until);
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
     else if (choice.kind === 'task') sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
     else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
     else if(choice.kind==='unknown_commitment')say(choice.reason==='time'?'I can’t confirm the time for “'+choice.task.title+'”. Let’s leave the gap free.':'I don’t know when “'+choice.task.title+'” ends. I won’t squeeze anything else in.');
-    else if (choice.kind === 'next_commitment') sayAction({kind:'no_fit'});
+    else if (choice.kind === 'next_commitment'){
+      const protectedConflict=protectedBlocks.find(block=>Date.parse(block.starts_at)<now.getTime()+remaining&&Date.parse(block.ends_at)>now.getTime());
+      if(protectedConflict)say('You’ve set aside time for “'+protectedConflict.title+'”. Nothing else fits around it right now.');
+      else sayAction({kind:'no_fit'});
+    }
     else say('Nothing on today’s list fits. No need to fill the gap.');
   };
 
@@ -615,8 +619,8 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
         </View>}
         {checkIn && <DayCheckIn key={checkIn.stage + checkIn.at} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
           onValues={patch=>setCheckIn(current=>current?{...current,values:{...current.values,...patch}}:null)}
-          tasks={tasks} timeZone={timeZone} ready={projectsReady && !agendaLoading && !busy && !taskError}
-          studyBlocks={activeStudyBlocks(projects,new Date(checkIn.at),timeZone)} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
+          tasks={tasks} timeZone={timeZone} ready={projectsReady && protectedReady && !agendaLoading && !busy && !taskError}
+          studyBlocks={[...activeStudyBlocks(projects,new Date(checkIn.at),timeZone),...protectedBlocks]} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
           onLeaving={() => submit('Leaving now')}
           onClose={() => {setCheckIn(null); say('Kept your plan as it is.');}}
           onResult={(text, id) => {

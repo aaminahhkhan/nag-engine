@@ -1,11 +1,13 @@
 import type { HomeTaskItem } from '../home/taskOrdering';
 import type { ProjectCard } from './projects';
 import type { PrayerOccurrenceItem } from '../prayers/prayerSchedule';
+import {profileDayKey} from '../clock/profileDay';
+import {protectedLabels,protectedTimelineOccurrences,type ProtectedTime} from './protectedTime';
 import type { StudySessionRef } from './studyWeek';
 
 export type TimelineEntry = {
   key: string;
-  source: 'task' | 'study' | 'prayer' | 'deadline';
+  source: 'task' | 'study' | 'prayer' | 'deadline' | 'personal';
   title: string;
   detail: string;
   day: string;
@@ -17,6 +19,7 @@ export type TimelineEntry = {
   prayerId?:string;
   studyRef?: StudySessionRef;
   cardId?: string;
+  protectedId?:string;
 };
 
 const clock = (value: string | null | undefined): string | null =>
@@ -29,6 +32,7 @@ export function agendaTimeline(
   prayers: readonly PrayerOccurrenceItem[],
   today: string,
   timeZone: string,
+  protectedTimes:readonly ProtectedTime[]=[],
 ): TimelineEntry[] {
   const format = new Intl.DateTimeFormat('en-GB', {
     timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -71,6 +75,14 @@ export function agendaTimeline(
       detail:'Prayer window', day:prayer.occurrence_date,
       time:at(prayer.window_start), endTime:at(prayer.window_end), status:prayer.status,prayerId:prayer.id,
     });
+  }
+  for(const {entry,date,startsAt,endsAt} of protectedTimelineOccurrences(protectedTimes,today,timeZone)){
+    const day=date<today?today:date;
+    const endDay=profileDayKey(endsAt,timeZone);
+    rows.set('personal:'+entry.id+':'+date,{key:'personal:'+entry.id+':'+date,source:'personal',title:entry.title,
+      detail:'Protected · '+protectedLabels[entry.kind]+(date<today?' (continues today)':'')+(endDay!==day?' · ends '+endDay:''),
+      day,time:date<today?'00:00':at(startsAt),endTime:at(endsAt),duration:entry.minutes,
+      status:'pending',protectedId:entry.id});
   }
   return [...rows.values()].sort((a,b)=>a.day.localeCompare(b.day)
     || (a.time ?? '99:99').localeCompare(b.time ?? '99:99')

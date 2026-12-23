@@ -1,7 +1,7 @@
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BlueHourReveal } from './src/components/BlueHourMotion';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -52,6 +52,9 @@ import GuestPlannerScreen from './src/components/GuestPlannerScreen';
 import GuestImportModal from './src/components/GuestImportModal';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
+import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
+import {useProtectedTime} from './src/lib/useProtectedTime';
+import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
 import {requestAccountDeletion} from './src/lib/deleteAccount';
 import CooldownLockoutOverlay, {CooldownNotice} from './src/components/CooldownLockoutOverlay';
@@ -62,7 +65,7 @@ import {blueHourHome as blue} from './src/theme/blueHourHome';
 type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
-type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'privacy' | 'help' | 'starter' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'agenda' | 'promises' | 'chat' | 'cards' | 'memory' | 'medications' | 'privacy' | 'protected' | 'help' | 'starter' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -73,6 +76,7 @@ function readInitialWebRoute(): AppRoute {
   if (hash === '#/memory') return 'memory';
   if (hash === '#/medications') return 'medications';
   if (hash === '#/privacy') return 'privacy';
+  if (hash === '#/protected') return 'protected';
   if (hash === '#/help') return 'help';
   if (hash === '#/starter') return 'starter';
   if (hash === '#/cards' || path === '/cards') return 'cards';
@@ -121,7 +125,7 @@ function SignedInShell({
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='starter'||route==='privacy'||settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
+  const suspendNags=route==='starter'||route==='privacy'||route==='protected'||settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
@@ -134,6 +138,11 @@ function SignedInShell({
   const memory = usePlannerMemory(session.user.id,data.todayDate);
   const medications = useMedicationLog(session.user.id, data.timezone, !!data.profile);
   const starter=useStarterPlan(session.user.id);
+  const protectedPlan=useProtectedTime(session.user.id);
+  const protectedBlocks=useMemo(()=>protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone),[protectedPlan.rows,data.now,data.timezone]);
+  const protectedUnresolved=useMemo(()=>unresolvedProtectedTimes(protectedPlan.rows,data.todayDate,data.timezone),[protectedPlan.rows,data.todayDate,data.timezone]);
+  const protectedReady=protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&!protectedUnresolved.length;
+  const [protectedId,setProtectedId]=useState<string|undefined>();
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
@@ -248,11 +257,20 @@ function SignedInShell({
       {!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
-        <XChatScreen active={route==='chat' && !appLocked} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
+        <XChatScreen active={route==='chat' && !appLocked} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
           onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={() => {setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
+            if(!protectedReady)return 'protected';
+            const blocks=protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone);
+            // Timed study proposals may not silently overwrite personal windows.
+            if(moves.some(move=>{
+              if(!move.reminderTime)return false;
+              const at=studyReminderDate(move.to,move.reminderTime,data.timezone);
+              if(!at)return true;
+              return blocks.some(block=>Date.parse(block.starts_at)<at.getTime()+move.minutes*60000&&Date.parse(block.ends_at)>at.getTime());
+            }))return 'protected';
             let applied = false;
             const ok = await projects.write(before => {
               const next = applyStudyCatchUp(before,data.todayDate,availability,moves,horizon);
@@ -273,6 +291,8 @@ function SignedInShell({
       {route === 'chat' || appLocked ? null : route === 'memory' ? (
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
+      ) : route === 'protected' ? (
+        <ProtectedTimeScreen key={protectedId??'all'} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} onBack={()=>{setProtectedId(undefined);setRoute('agenda');}}/>
       ) : route === 'privacy' ? (
         <AccountPrivacyScreen key={session.user.id} owner={session.user.id} onDeleteAccount={onDeleteAccount} onBack={()=>{setRoute('home');setSettingsOpen(true);}}/>
       ) : route === 'medications' ? (
@@ -299,6 +319,8 @@ function SignedInShell({
           initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'}
           timeZone={data.timezone}
           restPreference={restPreference}
+          protectedTimes={protectedPlan.rows} protectedBlocks={protectedBlocks} protectedReady={protectedReady}
+          onProtectedTime={(id,fromTimeline)=>{setProtectedId(id);setReturnToTimeline(!!id||!!fromTimeline);setRoute('protected');}}
           onPreviewMove={(task,reply)=>previewMove({task},reply)}
           onReviewSuggestion={(suggestion,reply)=>previewMove({
             task:suggestion.task,initialDay:suggestion.day,initialTime:suggestion.time,suggestion,
@@ -398,9 +420,9 @@ function SignedInShell({
         reviewOnly={!!moving.draft.suggestion} initialDay={moving.draft.initialDay} initialTime={moving.draft.initialTime}
         onClose={()=>{setMoving(null);moving.reply(null);}}
         onSave={async (day,time)=>{
-          if (!projects.ready) return 'Study plans haven’t loaded. Try again after they open.';
+          if (!projects.ready||!protectedReady) return 'Study or protected-time plans aren’t available. Try again after they open.';
           const now=new Date();
-          const study=activeStudyBlocks(projects.cards,now,data.timezone);
+          const study=[...activeStudyBlocks(projects.cards,now,data.timezone),...protectedTimeBlocks(protectedPlan.rows,now,data.timezone)];
           if(moving.draft.suggestion){
             const stale=checkAgendaSuggestion(moving.draft.suggestion,data.occurrences,now,data.timezone,study);
             if(stale) return stale;

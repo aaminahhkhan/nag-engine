@@ -1,0 +1,52 @@
+import {describe,it,expect} from 'vitest';
+import {protectedTimeBlocks,protectedOccurrence,decodeProtectedTimes,validProtectedTime,unresolvedProtectedTimes,type ProtectedTime,agendaTimeline,chooseFreeTimeTask,previewAgendaDay,archiveDeviceKeys,accountKeysForDeletion} from '../src';
+const zone='Asia/Karachi',now=new Date('2026-12-23T11:00Z'),today='2026-12-23';
+const rest:ProtectedTime={id:'rest-1',kind:'rest',title:'Rest after class',day:today,time:'16:05',minutes:55};
+describe('protected personal time',()=>{
+ it('uses exact profile wall time and refuses invalid/repeated times instead of inventing them',()=>{
+  expect(protectedOccurrence(rest,zone)).toMatchObject({startsAt:'2026-12-23T11:05:00.000Z',endsAt:'2026-12-23T12:00:00.000Z'});
+  expect(protectedOccurrence({...rest,day:'2026-11-01',time:'01:30'},'America/New_York')).toBeNull();
+  expect(protectedOccurrence({...rest,day:'2026-03-08',time:'02:30'},'America/New_York')).toBeNull();
+  expect(validProtectedTime({...rest,minutes:0})).toBe(false);
+  expect(unresolvedProtectedTimes([{...rest,day:'2026-11-01',time:'01:30'}],'2026-11-01','America/New_York')).toHaveLength(1);
+ });
+ it('protects free-time, full day and timeline without converting windows into tasks or rewards',()=>{
+  const task={id:'task',task_id:'task',title:'Review lecture',kind:'one_off' as const,status:'pending' as const,important:false,effort:2,duration_min:15,scheduled_at:null,occurrence_date:today,xp_awarded:0,coins_awarded:0};
+  const blocks=protectedTimeBlocks([rest],now,zone);
+  expect(chooseFreeTimeTask([task],now,new Date('2026-12-23T11:25Z'),{commitments:blocks,timeZone:zone}).kind).toBe('next_commitment');
+  const preview=previewAgendaDay([task],now,zone,0,blocks);
+  expect(preview.slots.find(slot=>slot.fixed)).toMatchObject({title:rest.title,domain:'rest'});
+  expect(preview.slots.find(slot=>slot.id==='task')?.startAt).toBe('2026-12-23T12:10:00.000Z');
+  const timeline=agendaTimeline([task],[],[],today,zone,[rest]);
+  expect(timeline.find(row=>row.source==='personal')).toMatchObject({title:rest.title,time:'16:05',endTime:'17:00',protectedId:rest.id});
+  expect(task.xp_awarded).toBe(0);
+ });
+ it('retains windows crossing midnight and excludes fully ended previous-day slots',()=>{
+  const night={...rest,day:'2026-12-22',time:'23:30',minutes:480,kind:'sleep' as const,title:'Sleep'};
+  const query=new Date('2026-12-22T20:00Z');
+  expect(protectedTimeBlocks([night],query,zone)).toHaveLength(1);
+  const timeline=agendaTimeline([],[],[],'2026-12-23',zone,[night]);
+  expect(timeline[0]).toMatchObject({day:'2026-12-23',time:'00:00',endTime:'07:30'});
+  expect(protectedTimeBlocks([night],now,zone)).toEqual([]);
+ });
+ it('projects a selected weekday series into the rolling horizon, only from its start date',()=>{
+   const recurring={...rest,days:[1,3,5]};
+   const blocks=protectedTimeBlocks([recurring],now,zone);
+   expect(blocks.map(b=>b.starts_at.slice(0,10))).toEqual(['2026-12-23','2026-12-25','2026-12-28','2026-12-30']);
+   const rows=agendaTimeline([],[],[],today,zone,[recurring]);
+   expect(rows.map(row=>row.day)).toEqual(['2026-12-23','2026-12-25','2026-12-28']);
+   expect(new Set(rows.map(row=>row.key)).size).toBe(rows.length);
+   expect(validProtectedTime({...recurring,days:[]})).toBe(false);
+   expect(validProtectedTime({...recurring,days:[1,1]})).toBe(false);
+   expect(protectedOccurrence({...recurring,day:'2026-12-24'},zone)?.date).toBe('2026-12-25');
+ });
+ it('preserves malformed storage and registers records for both privacy export and deletion',()=>{
+  expect(decodeProtectedTimes(null)).toEqual([]);
+  expect(decodeProtectedTimes(JSON.stringify({version:1,entries:[rest]}))).toEqual([rest]);
+  expect(()=>decodeProtectedTimes('{broken')).toThrow();
+  expect(()=>decodeProtectedTimes(JSON.stringify({version:1,entries:[rest,rest]}))).toThrow();
+  const owner='00000000-0000-4000-8000-000000000071',key='@lifequest/protected-time/v1/'+owner;
+  expect(archiveDeviceKeys(owner,'device-plans',[key])).toEqual([key]);
+  expect(accountKeysForDeletion(owner,[key])).toEqual([key]);
+ });
+});

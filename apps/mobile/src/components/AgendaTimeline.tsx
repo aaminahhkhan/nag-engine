@@ -1,20 +1,21 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatProjectDate } from '@foundation/core';
 import { agendaTimeline, type TimelineEntry } from '@foundation/core';
-import type { HomeTaskItem, PrayerOccurrenceItem, ProjectCard } from '@foundation/core';
+import type { HomeTaskItem, PrayerOccurrenceItem, ProjectCard,ProtectedTime } from '@foundation/core';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttons } from '../theme/blueHourButtons';
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],onProtectedTime}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
-  projectError?:string; onRetryProjects?:()=>void;
+  projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];onProtectedTime?:()=>void;
 }) {
-  const entries=agendaTimeline(tasks,cards,prayers,today,timeZone);
+  const entries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes);
   return <View testID="agenda-timeline" style={styles.root}>
+    {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.retry]}><Text style={review.actionText}>Manage protected time</Text></Pressable>}
     {!!projectError&&<View style={review.panel}>
       <Text accessibilityLiveRegion="polite" style={review.body}>{projectError}</Text>
       {!!onRetryProjects&&<Pressable accessibilityRole="button" onPress={onRetryProjects} style={({pressed})=>[review.lightButton,styles.retry,pressed&&buttons.pressed]}>

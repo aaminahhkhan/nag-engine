@@ -119,3 +119,5 @@ export * from './home/eventHistory';
 export * from './planner/accountArchive';
 
 export * from './planner/accountLocalStorage';
+
+export * from './planner/protectedTime';

@@ -1,0 +1,75 @@
+import {useState} from 'react';
+import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import * as Crypto from 'expo-crypto';
+import {protectedKinds,protectedLabels,protectedOccurrence,unresolvedProtectedTimes,validProtectedTime,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,routineDaysLabel,type ProtectedKind,type ProtectedTime} from '@foundation/core';
+import type {useProtectedTime} from '../lib/useProtectedTime';
+import BlueHourHeader from './BlueHourHeader';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+
+export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialId}:{
+ plan:ReturnType<typeof useProtectedTime>;today:string;timeZone:string;onBack:()=>void;initialId?:string;
+}){
+ const initial=plan.rows.find(x=>x.id===initialId);
+ const [editing,setEditing]=useState<ProtectedTime|null>(initial??null),[kind,setKind]=useState<ProtectedKind>(initial?.kind??'rest'),
+ [title,setTitle]=useState(initial?.title??''),[day,setDay]=useState(initial?.day??today),[time,setTime]=useState(initial?.time??''),[minutes,setMinutes]=useState(initial?String(initial.minutes):''),
+ [days,setDays]=useState<number[]|undefined>(initial?.days),[open,setOpen]=useState(!!initial),[error,setError]=useState(''),[remove,setRemove]=useState<string|null>(null);
+ const start=(row?:ProtectedTime)=>{
+   setEditing(row??null);setDays(row?.days);setKind(row?.kind??'rest');setTitle(row?.title??'');setDay(row?.day??today);setTime(row?.time??'');setMinutes(row?String(row.minutes):'');setRemove(null);setError('');setOpen(true);
+ };
+ const save=async()=>{
+   const entry={id:editing?.id??Crypto.randomUUID(),kind,title:title.trim()||protectedLabels[kind],day:day.trim(),time:time.trim(),minutes:Number(minutes),...(days!==undefined?{days:[...days].sort((a,b)=>a-b)}:{})};
+   if(days!==undefined&&!days.length){setError('Choose at least one weekday, or choose One time.');return;}
+   if(!/^\d+$/.test(minutes.trim())||!validProtectedTime(entry)){setError('Enter a valid date, 24-hour time and duration from 1 to 1440 minutes.');return;}
+   if(!protectedOccurrence(entry,timeZone)){setError('That clock time is missing or repeated in your time zone. Choose an unambiguous time.');return;}
+   if(entry.day<today&&!editing){setError('Choose today or a future date for a new window.');return;}
+   const ok=await plan.write(rows=>editing?rows.map(r=>r.id===editing.id?entry:r):[...rows,entry]);
+   if(ok){setOpen(false);setEditing(null);setError('');}
+ };
+ const clear=async(id:string)=>{if(await plan.write(rows=>rows.filter(row=>row.id!==id)))setRemove(null);};
+ const format=(date:Date)=>new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
+ const unresolved=new Set(unresolvedProtectedTimes(plan.rows,today,timeZone).map(row=>row.id));
+ const display=(row:ProtectedTime)=>{const occurrence=protectedOccurrence(row,timeZone);if(!occurrence)return 'Time needs review';const ends=new Date(occurrence.endsAt);return row.days?row.time+' · '+row.minutes+' min':row.time+' – '+format(ends)+' · '+row.minutes+' min';};
+ const action=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,disabled&&styles.disabled,pressed&&buttons.pressed]} onPress={onPress}><Text style={buttons.label}>{label}</Text></Pressable>;
+ return <View style={styles.root} testID="protected-time-screen">
+   <BlueHourHeader title="Protected time" back={{label:'Agenda',onPress:onBack,disabled:plan.saving}} action={{label:'Add window',onPress:()=>start(),disabled:!plan.ready||plan.saving||open}}/>
+   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+     <View style={styles.card}><Text style={styles.heading}>Make room for life</Text><Text style={styles.copy}>Set aside time for a meal, rest, sleep, water or an appointment. X won’t fill these fixed windows with other work. No XP, Coins, checkmarks or new phone alerts.</Text><Text style={styles.hint}>Times use {timeZone}. Your windows are saved on this device.</Text></View>
+     {!!plan.error&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.warning}>{plan.error}</Text>{!plan.ready&&action('Retry',plan.retry)}</View>}
+     {open&&plan.ready&&<View style={styles.card} testID="protected-time-editor">
+       <Text accessibilityRole="header" style={styles.heading}>{editing?'Edit window':'New window'}</Text>
+       <View style={styles.options}>{protectedKinds.map(value=><Pressable key={value} accessibilityRole="radio" aria-checked={kind===value} accessibilityState={{checked:kind===value}} onPress={()=>{setKind(value);setError('');}} style={[styles.kind,kind===value&&styles.selected]}><Text style={styles.kindText}>{protectedLabels[value]}</Text></Pressable>)}</View>
+       <Text style={styles.hint}>Name (optional)</Text><TextInput accessibilityLabel="Window name" style={styles.input} value={title} maxLength={80} onChangeText={setTitle} placeholder={protectedLabels[kind]}/>
+       <Text style={styles.hint}>Repeat</Text>
+       <View style={styles.options}>
+        {([{label:'One time',value:undefined,checked:days===undefined},{label:'Every day',value:[...ISO_WEEKDAYS],checked:days?.length===7},
+          {label:'Weekdays',value:[1,2,3,4,5],checked:days?.join(',')==='1,2,3,4,5'},{label:'Custom days',value:[],checked:days!==undefined&&days.length!==7&&days.join(',')!=='1,2,3,4,5'}]).map(item=>
+           <Pressable key={item.label} accessibilityRole="radio" aria-checked={!!item.checked} accessibilityState={{checked:!!item.checked}} style={[styles.kind,item.checked&&styles.selected]} onPress={()=>{setDays(item.value);setError('');}}><Text style={styles.kindText}>{item.label}</Text></Pressable>)}
+       </View>
+       {days!==undefined&&<View style={styles.options}>{ISO_WEEKDAYS.map(value=><Pressable key={value} accessibilityRole="checkbox" accessibilityLabel={'Repeat '+WEEKDAY_LABELS[value-1]} aria-checked={days.includes(value)} accessibilityState={{checked:days.includes(value)}} onPress={()=>setDays(current=>current?.includes(value)?current.filter(day=>day!==value):[...(current??[]),value].sort((a,b)=>a-b))} style={[styles.kind,days.includes(value)&&styles.selected]}><Text style={styles.kindText}>{WEEKDAY_LABELS[value-1]}</Text></Pressable>)}</View>}
+       <Text style={styles.hint}>{days?'Starts on':'Date'} (YYYY-MM-DD)</Text><TextInput accessibilityLabel="Window date" style={styles.input} value={day} maxLength={10} onChangeText={setDay}/>
+       <View style={styles.options}><View style={styles.field}><Text style={styles.hint}>Start (HH:MM)</Text><TextInput accessibilityLabel="Window start" style={styles.input} value={time} maxLength={5} onChangeText={setTime} placeholder="15:00"/></View><View style={styles.field}><Text style={styles.hint}>Minutes</Text><TextInput accessibilityLabel="Window minutes" style={styles.input} value={minutes} maxLength={4} keyboardType="number-pad" onChangeText={setMinutes} placeholder="30"/></View></View>
+       {!!error&&<Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
+       <View style={styles.options}>{action('Save window',()=>void save(),true,plan.saving)}{action('Cancel',()=>{setOpen(false);setError('');},false,plan.saving)}</View>
+     </View>}
+     {plan.ready&&!plan.rows.length&&!open&&<View style={styles.card}><Text style={styles.heading}>No protected windows yet</Text><Text style={styles.copy}>Add one when you want X to leave time alone.</Text></View>}
+     {[...plan.rows].sort((a,b)=>(a.day+a.time).localeCompare(b.day+b.time)).map(row=><View key={row.id} style={styles.card}>
+       <Text style={styles.heading}>{row.title}</Text><Text style={styles.copy}>{protectedLabels[row.kind]} · {row.days?'From ':''}{formatProjectDate(row.day)}{row.days?' · '+routineDaysLabel(row.days):''}</Text>
+       <Text style={styles.hint}>{display(row)}</Text>{unresolved.has(row.id)&&<Text style={styles.warning}>An upcoming clock time needs review. X will hold planning suggestions until this is corrected.</Text>}
+       {remove===row.id?<><Text style={styles.warning}>{row.days?'Remove this repeating window and its future occurrences?':'Remove this protected window?'} Other plans remain unchanged.</Text><View style={styles.options}>{action('Confirm remove window',()=>void clear(row.id),true,plan.saving)}{action('Keep window',()=>setRemove(null),false,plan.saving)}</View></>:
+        <View style={styles.options}>{action('Edit '+row.title,()=>start(row),false,plan.saving||open)}{action('Remove '+row.title,()=>setRemove(row.id),false,plan.saving||open)}</View>}
+     </View>)}
+   </ScrollView>
+ </View>;
+}
+const styles=StyleSheet.create({
+ root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:10,paddingBottom:24},
+ card:{backgroundColor:blue.paper,borderRadius:10,padding:12,gap:8,borderWidth:1,borderColor:blue.paperBorder},
+ heading:{fontSize:18,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.ink},
+ hint:{fontSize:12,color:blue.ink,opacity:.85},warning:{fontSize:14,lineHeight:20,fontWeight:'700',color:blue.ember},
+ options:{flexDirection:'row',gap:6,flexWrap:'wrap'},field:{flex:1,minWidth:100,gap:4},
+ input:{minHeight:44,borderColor:blue.paperBorder,borderWidth:1,borderRadius:6,padding:8,backgroundColor:'#fffaf0',color:blue.ink},
+ kind:{borderWidth:1,borderColor:blue.paperBorder,padding:8,borderRadius:6,minHeight:44,justifyContent:'center'},
+ selected:{borderColor:blue.violet,backgroundColor:'#eeddf6',borderWidth:2,padding:7},kindText:{color:blue.ink,fontSize:13,fontWeight:'700'},
+ primary:{...buttons.primary,minHeight:44,padding:8,justifyContent:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center'},disabled:{opacity:.5}
+});

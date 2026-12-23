@@ -1,3 +1,4 @@
+import type {ProtectedTime,NamedStudyBlock} from '@foundation/core';
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -25,6 +26,7 @@ type AgendaScreenProps = {
   todayDate: string;
   timeZone: string;
   restPreference:number;
+  protectedTimes?:ProtectedTime[];protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;onProtectedTime?:(id?:string,fromTimeline?:boolean)=>void;
   upcomingOccurrences: HomeTaskItem[];
   routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];
@@ -66,6 +68,7 @@ export default function AgendaScreen({
   initialSection = 'Today',
   todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
+  protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,
   onOpenCards,
   userState,
   occurrences,
@@ -113,7 +116,7 @@ export default function AgendaScreen({
   }).format(new Date(nextCommitment.scheduled_at));
   const displayDate = blueHourReview ? new Intl.DateTimeFormat(undefined, {weekday:'short',day:'numeric',month:'long',timeZone}).format(now) : todayDate;
 
-  const freeTimeCard = <FreeTimeCard blueHourReview={blueHourReview} tasks={sortedTasks} now={now} restPreference={restPreference} timeZone={timeZone} ready={projects.ready&&!loading&&!busy&&!error}
+  const freeTimeCard = <FreeTimeCard blueHourReview={blueHourReview} tasks={sortedTasks} now={now} restPreference={restPreference} timeZone={timeZone} ready={projects.ready&&protectedReady&&!loading&&!busy&&!error&&!projects.error} protectedBlocks={protectedBlocks} onProtectedTime={onProtectedTime?()=>onProtectedTime():undefined}
             dayPlanner={projects.ready ? { timeZone, cards: projects.cards } : undefined}
             onReviewSuggestion={suggestion=>{
               setMoveNotice('');
@@ -234,7 +237,7 @@ export default function AgendaScreen({
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
-            today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error}
+            today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
             projectError={projects.error} onRetryProjects={projects.retryLoad}
             getToggle={entry=>{
               if(entry.day!==todayDate||entry.status==='skipped')return null;
@@ -253,6 +256,7 @@ export default function AgendaScreen({
               setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);
               if(entry.source==='study'&&entry.studyRef){setSelectedStudy(entry.studyRef);setSection('Study');}
               else if(entry.source==='deadline'&&entry.cardId)onOpenCards(entry.cardId);
+              else if(entry.source==='personal'&&entry.protectedId){onProtectedTime?.(entry.protectedId,true);}
               else if(entry.source==='prayer'){if(entry.prayerId&&onOpenPrayer)onOpenPrayer(entry.prayerId);else onBackHome();}
               else {
                 const item=[...sortedTasks,...upcomingOccurrences].find(row=>row.id===entry.taskId);
