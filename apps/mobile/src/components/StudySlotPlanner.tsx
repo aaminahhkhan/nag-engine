@@ -6,17 +6,18 @@ import {supabase} from '../lib/supabase';
 import {agendaReview as review} from '../theme/blueHourAgendaReview';
 import {blueHourButtons} from '../theme/blueHourButtons';
 
-type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;projects:ReturnType<typeof useProjectCards>;protectedBlocks:NamedStudyBlock[]};
+type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;projects:ReturnType<typeof useProjectCards>;protectedBlocks:NamedStudyBlock[];initialOpen?:boolean;initialWindow?:StudySlotWindow;onActiveChange?:(active:boolean)=>void};
 const slotKey=(s:StudySlot)=>JSON.stringify([s.cardId,s.sessionId]);
 
 /** An explicit review of local time reservations; never creates task or alarm. */
 export default function StudySlotPlanner(props:Props){
- const [open,setOpen]=useState(false),[start,setStart]=useState(''),[end,setEnd]=useState('');
+ const [open,setOpen]=useState(props.initialOpen===true),[start,setStart]=useState(props.initialWindow?.start??''),[end,setEnd]=useState(props.initialWindow?.end??'');
  const [plan,setPlan]=useState<{window:StudySlotWindow;slots:StudySlot[];left:number}|null>(null);
  const [selected,setSelected]=useState<string[]>([]),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const latest=useRef(props);latest.current=props;
  const live=useRef(true),lock=useRef(false);
  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
+ useEffect(()=>{props.onActiveChange?.(open);return()=>props.onActiveChange?.(false)},[open,props.onActiveChange]);
  useEffect(()=>{setPlan(null);setSelected([]);setNotice('');},[props.owner,props.today,props.zone]);
  function validOrigin(origin:Props){
   const p=latest.current;

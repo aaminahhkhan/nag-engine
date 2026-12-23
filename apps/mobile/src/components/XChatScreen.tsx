@@ -14,7 +14,7 @@ import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} fr
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
@@ -52,6 +52,7 @@ type ChatProps = {
   onHome: () => void;
   onAgenda: () => void;
   onRecovery?:()=>void;
+  onStudySlots?:(window?:StudySlotWindow)=>void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
@@ -59,7 +60,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -289,6 +290,16 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       if(matches.length>1)say('I found more than one task with that name. Choose which one you mean.');else sayAction({kind:'task_review',title:matches[0].title});
       return;
     }
+    const studySlots=interpretPlannerMessage(trimmed);
+    if(studySlots.kind==='study_slots'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
+        say('Finish your open review first. Your study plan is unchanged.');return;
+      }
+      if(!onStudySlots){say('Open Agenda’s Study tab to choose a study window. Nothing was saved.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      sayAction({kind:'study_slots_review'});onStudySlots(studySlots.window);return;
+    }
     if(onRecovery&&previousDayRecoveryIntent(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
@@ -474,7 +485,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       else {
         const { next, missed } = nextStudyForChat(projects, today);
         const primary = next ? 'Next up: ' + (next.session.topic ? next.session.topic + ' for ' : '') + next.title
-          + ' · ' + next.session.minutes + ' min · ' + (next.session.day === today ? 'today.' : formatProjectDate(next.session.day) + '.')
+          + ' · ' + next.session.minutes + ' min · ' + (next.session.day === today ? 'today' : formatProjectDate(next.session.day)) + (studySessionClock(next.session) ? ' at '+studySessionClock(next.session)+'.' : ', no time chosen yet.')
           : 'No upcoming study sessions are planned.';
         const followup = missed ? ' ' + missed + (missed === 1 ? ' older session was missed' : ' older sessions were missed') +
           '. You can move them if they still matter.' : '';
@@ -644,6 +655,9 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Help me catch up on study')}>
             <Text style={styles.linkText}>Catch up on study</Text>
           </Pressable>
+          {!!onStudySlots&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Plan quiet study time')}>
+            <Text style={styles.linkText}>Plan quiet study time</Text>
+          </Pressable>}
           {!!onRecovery&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Review yesterday')}>
             <Text style={styles.linkText}>Review yesterday</Text>
           </Pressable>}

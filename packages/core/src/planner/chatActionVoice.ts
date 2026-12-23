@@ -6,6 +6,7 @@ export type ChatActionReaction=
  | {kind:'batch_saved';count:number}
  | {kind:'task_review';title:string}
  | {kind:'work_suggestion';title:string;minutes:number;restMinutes:number}
+ | {kind:'study_slots_review'}
  | {kind:'no_fit'|'choose_free_time'|'rest'|'leave_open'|'move_cancelled'|'status_unknown'|'no_date'|'draft_discarded'};
 
 /**
@@ -75,6 +76,12 @@ export function chatActionReply(reaction:ChatActionReaction,previous:readonly st
     'How about '+t+'? It’s about '+m+(r?', after '+r+' minutes to rest.':'.')+' I haven’t changed your plan.',
    ];break;
   }
+  case 'study_slots_review': lines=[
+   'Let’s find room for study without eating up your breaks. Check the times before saving.',
+   'Okay, let’s see what fits around the rest of your day. Nothing is booked yet.',
+   'Choose a quiet window. We’ll leave the rest of your plan alone.',
+   'We can find a study slot without turning on another alarm. Have a look first.',
+  ];break;
   case 'no_fit': lines=[
    'Nothing fits around your scheduled tasks and timed study sessions. You can leave that time free.',
    'That gap is too tight for the things on your list. Leave it free if you like.',

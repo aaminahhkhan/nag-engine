@@ -14,7 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type StudySlotWindow } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -127,6 +127,9 @@ function SignedInShell({
   const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
   const [initialRecovery,setInitialRecovery]=useState(false);
   const [recoveryQuiet,setRecoveryQuiet]=useState(false);
+  const [studySlotsDraft,setStudySlotsDraft]=useState<{window?:StudySlotWindow}|undefined>();
+  const [studySlotsQuiet,setStudySlotsQuiet]=useState(false);
+  const onStudySlotsActive=useCallback((active:boolean)=>{setStudySlotsQuiet(active);if(!active)setStudySlotsDraft(undefined);},[]);
   const onRecoveryActive=useCallback((active:boolean)=>{setRecoveryQuiet(active);if(!active)setInitialRecovery(false);},[]);
   const [returnToStudy, setReturnToStudy] = useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
@@ -140,9 +143,9 @@ function SignedInShell({
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet;
+  const suspendNags=route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
-  useEffect(()=>{if(route!=='agenda'){setRecoveryQuiet(false);setInitialRecovery(false);}},[route]);
+  useEffect(()=>{if(route!=='agenda'){setRecoveryQuiet(false);setInitialRecovery(false);setStudySlotsQuiet(false);setStudySlotsDraft(undefined);}},[route]);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
   // A game character can step away from its room/chat, never from the user's
@@ -275,7 +278,7 @@ function SignedInShell({
         <XChatScreen active={route==='chat' && !appLocked} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
-          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
+          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={(cardId) => {setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             if(!protectedReady)return 'protected';
             const blocks=protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone);
@@ -354,7 +357,7 @@ function SignedInShell({
         <AgendaScreen
           recoveryOwner={session.user.id} initialRecovery={initialRecovery} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}
           blueHourReview
-          initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'}
+          initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'} initialStudySlots={studySlotsDraft} onStudySlotsActive={onStudySlotsActive}
           timeZone={data.timezone}
           restPreference={restPreference}
           protectedTimes={protectedPlan.rows} protectedBlocks={protectedBlocks} protectedReady={protectedReady}

@@ -242,6 +242,8 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
               <Text style={styles.copy}>{a.question.prompt}</Text>
               <Text style={styles.muted}>{a.question.choices?(a.recalled?'Correct choice':'Incorrect choice'):(a.recalled?'Remembered':'Needs another look')}</Text>
               {a.question.choices&&a.selectedChoice!==undefined&&<Text style={styles.muted}>Chose: {a.question.choices[a.selectedChoice]} · Correct: {a.question.answer}</Text>}
+              {!a.question.choices&&<Text style={styles.muted}>Answer: {a.question.answer}</Text>}
+              {!!a.question.explanation&&<Text style={styles.copy}>Explanation: {a.question.explanation}</Text>}
             </View>)}
           </>}
         </View>)}

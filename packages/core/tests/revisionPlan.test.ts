@@ -133,3 +133,16 @@ it('grades authored multiple-choice questions by stable original option index, n
  expect(applyRevisionRound(mixed,{...correct,answers:[{question:q,selectedChoice:0,recalled:true}]},today,zone)).toHaveProperty('error');
  expect(applyRevisionRound({...mixed,revisionQuestions:[{...q,choices:['A','B','X','D']},b]},correct,today,zone)).toHaveProperty('error');
 });
+
+it('keeps authored explanation with the review evidence, rejects changed or malformed explanations and preserves legacy cards',()=>{
+ const explained={...a,explanation:'Regression checks earlier behavior after a change.'};
+ expect(validRevisionQuestion(a)).toBe(true);
+ expect(validRevisionQuestion({...a,explanation:' '})).toBe(false);
+ expect(validRevisionQuestion({...a,explanation:'x'.repeat(801)})).toBe(false);
+ const input={...card,revisionQuestions:[explained,b]};
+ const submitted={...round,answers:[{question:explained,recalled:true},{question:b,recalled:false}]};
+ const output=saved(applyRevisionRound(input,submitted,today,zone));
+ expect(output.progress[0].revisionRound?.answers[0].question.explanation).toBe(explained.explanation);
+ expect(applyRevisionRound({...input,revisionQuestions:[{...explained,explanation:'Changed reason'},b]},submitted,today,zone)).toHaveProperty('error');
+ expect(saved(applyRevisionRound(JSON.parse(JSON.stringify(output)),submitted,today,zone))).toEqual(output);
+});

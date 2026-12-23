@@ -50,8 +50,23 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  });
  const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
  const saved=()=>page.evaluate(owner=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/'+owner))[0].studyPlan.sessions,owner);
- await page.goto(site+'#/agenda');await page.getByRole('tab',{name:'Study',exact:true}).tap();
- await b('Plan quiet study time').tap();await f('Free window start').fill('16:30');await f('Free window end').fill('19:40');
+
+ await page.goto(site+'#/chat');const composer=f('Message X');await composer.waitFor();
+ const send=async value=>{await composer.fill(value);await b('Send message').tap()};
+ if(w===390){
+  await send('Add: Keep this draft');await t('Task draft').waitFor();
+  await send('Plan my study today from 16:30 to 19:40');await t('Finish your open review first. Your study plan is unchanged.').waitFor();
+  assert.equal(await f('Draft task title').inputValue(),'Keep this draft');assert.equal(reads.length,0);
+  await b('Discard draft').tap();
+ }
+ if(w===430){
+  await b('Plan quiet study time').tap();await f('Free window start').fill('16:30');await f('Free window end').fill('19:40');
+ }else{
+  await send('Plan my study today from 16:30 to 19:40');
+  await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'16:30');assert.equal(await f('Free window end').inputValue(),'19:40');
+ }
+ assert.equal(reads.length,0);assert.equal((await saved())[0].plannedTime,undefined);
+
  if(w===430){wrongOwner=true;await b('Review study times').tap();await t('Couldn’t confirm today’s schedule. No changes saved. Refresh Agenda and try again.').waitFor();wrongOwner=false;}
  await b('Review study times').tap();
  const review=page.getByTestId('study-slot-review');await review.waitFor();
@@ -83,7 +98,7 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  const timeline=page.getByTestId('agenda-timeline');await timeline.getByRole('button',{name:/Open Arrays/}).getByText('16:30',{exact:true}).waitFor();
  await page.screenshot({path:out+'/timeline-'+w+'.png'});
  assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);assert(reads.length>=3);
- console.log('Quiet study slots '+w+'px: exact review/cancel, selective save, optional alarm, reload/timeline, owner/stale refusal and no server mutations PASS');
+ console.log('Quiet study slots '+w+'px: exact review/cancel, selective save, optional alarm, reload/timeline, chat handoff/open-review guard, owner/stale refusal and no server mutations PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

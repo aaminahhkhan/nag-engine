@@ -87,7 +87,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    assert.equal(await syllabus.getByRole('button',{name:'Remove chapter: Regression',exact:true}).count(),0);
    await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
    await shell.getByRole('button',{name:'Add question',exact:true}).tap();
-   await field('Revision question').fill('What is regression?');await field('Revision answer').fill('Check unchanged behavior.');
+   await field('Revision question').fill('What is regression?');await field('Revision answer').fill('Check unchanged behavior.');await field('Revision explanation').fill('A change can break an existing feature.');
    await button('Link question to Regression').tap();await button('Save question').tap();
    await button('Edit question: What is regression?').waitFor();
    await shell.getByRole('button',{name:'Add question',exact:true}).tap();
@@ -101,14 +101,14 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
    await button('Revision chapter Regression').tap();await shell.getByText('1 due · 1 total',{exact:true}).waitFor();
    await button('Review due cards').tap();await page.getByRole('heading',{name:'What is regression?',exact:true}).waitFor();
-   assert.equal(await page.getByText('Check unchanged behavior.',{exact:true}).count(),0);
-   await button('Reveal answer').tap();await button('I remembered').tap();
+   assert.equal(await page.getByText('Check unchanged behavior.',{exact:true}).count(),0);assert.equal(await page.getByText('A change can break an existing feature.',{exact:true}).count(),0);
+   await button('Reveal answer').tap();await page.getByText('A change can break an existing feature.',{exact:true}).waitFor();await button('I remembered').tap();
    if(w===390){await failNextWrite();await button('Log revision result').tap();await shell.getByText('Could not save the result. Try again.',{exact:true}).waitFor();assert.equal((await exam()).progress.length,0);}
    await button('Log revision result').tap();await button('Revision result saved').waitFor();
    await button('Back to questions').tap();await shell.getByText('0 due · 1 total',{exact:true}).waitFor();
    await shell.getByText('Next review: 24 Dec 2026',{exact:true}).waitFor();
    await page.screenshot({path:out+'/revision-due-'+w+'.png'});
-   card=await exam();assert.equal(card.progress.length,1);assert.equal(card.revisionQuestions[0].schedule.stage,1);
+   card=await exam();assert.equal(card.progress.length,1);assert.equal(card.revisionQuestions[0].schedule.stage,1);assert.equal(card.progress[0].revisionRound.answers[0].question.explanation,'A change can break an existing feature.');
    // Early (same day) recall must not move the schedule further forward.
    await shell.getByRole('button',{name:'Start revision',exact:true}).tap();await button('Reveal answer').tap();await button('I remembered').tap();await button('Log revision result').tap();await button('Revision result saved').waitFor();
    assert.deepEqual((await exam()).revisionQuestions[0].schedule,card.revisionQuestions[0].schedule);

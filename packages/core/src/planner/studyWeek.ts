@@ -125,6 +125,6 @@ export function nextStudyForChat(cards: ProjectCard[], today: string) {
     .flatMap(card => (card.studyPlan?.sessions ?? []).filter(session => !session.complete)
       .map(session => ({ title: card.title, session })));
   const next = sessions.filter(({session}) => session.day >= today).sort((a,b) =>
-    a.session.day.localeCompare(b.session.day) || a.title.localeCompare(b.title))[0] ?? null;
+    a.session.day.localeCompare(b.session.day) || (studySessionClock(a.session)??'99:99').localeCompare(studySessionClock(b.session)??'99:99') || a.title.localeCompare(b.title))[0] ?? null;
   return { next, missed: sessions.filter(({session}) => session.day < today).length };
 }

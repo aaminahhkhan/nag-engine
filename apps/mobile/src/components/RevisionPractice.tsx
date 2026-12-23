@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { formatProjectDate, revisionDue, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound } from '@foundation/core';
+import { formatProjectDate, revisionDue, validRevisionQuestion, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound } from '@foundation/core';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { theme } from '../theme/theme';
 import { blueHourButtons as art } from '../theme/blueHourButtons';
@@ -71,9 +71,11 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
     if(!prompt||!answer||!validRevisionChoices(choices,editor.correctChoice,answer)){
       setError('Enter distinct answer options and choose the correct one.');return;
     }
+    const explanation=editor.explanation?.trim()||undefined;
     const prior=questions.find(q=>q.id===editor.id);
-    const saved = { id: editor.id || Crypto.randomUUID(), prompt, answer, chapterId:editor.chapterId,choices,correctChoice:editor.correctChoice,
+    const saved = { id: editor.id || Crypto.randomUUID(), prompt, answer, explanation, chapterId:editor.chapterId,choices,correctChoice:editor.correctChoice,
       schedule:prior?.prompt===prompt&&prior?.answer===answer&&prior?.correctChoice===editor.correctChoice&&JSON.stringify(prior?.choices)===JSON.stringify(choices)?prior?.schedule:undefined };
+    if(!validRevisionQuestion(saved)){setError('Check the question, answer and explanation lengths. Nothing was saved.');return;}
     const ok = await onChange(before => before.some(q=>q.id===saved.id)
       ? before.map(item => item.id === saved.id ? saved : item)
       : [...before, saved]);
@@ -109,10 +111,12 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
           {round.revealed?<>
             <Text accessibilityLiveRegion="polite" style={styles.title}>{round.selectedChoice===current.correctChoice?'Correct!':'Not quite.'}</Text>
             <Text style={styles.copy}>Answer: {current.answer}</Text>
+            {!!current.explanation&&<Explanation text={current.explanation}/>}
             <StudyAction label="Next question" onPress={()=>grade(false)}/>
           </>:<StudyAction label="Check answer" disabled={round.selectedChoice===null} onPress={()=>setRound(p=>p&&p.position===round.position&&p.selectedChoice!==null?{...p,revealed:true}:p)}/>}
         </View>:round.revealed ? <>
           <Text accessibilityLiveRegion="polite" style={styles.copy}>{current.answer}</Text>
+          {!!current.explanation&&<Explanation text={current.explanation}/>}
           <View style={styles.actions}>
             <StudyAction label="I remembered" onPress={() => grade(true)} />
             <StudyAction label="Practise again" onPress={() => grade(false)} />
@@ -159,6 +163,9 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
           <TextInput accessibilityLabel="Revision answer" value={editor.answer} editable={!saving} multiline
             maxLength={600} style={styles.input} onChangeText={answer => setEditor({ ...editor, answer })} />
         </>}
+        <Text style={styles.muted}>Explanation (optional, shown after answering)</Text>
+        <TextInput accessibilityLabel="Revision explanation" value={editor.explanation??''} editable={!saving} multiline
+          maxLength={800} placeholder="Why is this correct? Add a short reason or example." style={[styles.input,styles.explanationInput]} onChangeText={explanation=>setEditor({...editor,explanation})}/>
         {!!chapters.length&&<>
           <Text style={styles.muted}>Link to a chapter (optional)</Text>
           <View style={styles.actions}>
@@ -193,6 +200,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
           }} />}
         </View>
         {scoped.map(question => <View style={styles.question} key={question.id}>
+          {!!question.explanation&&<Text style={styles.muted}>Explanation saved · revealed after answering</Text>}
           {!!question.chapterId&&<Text style={styles.muted}>{chapters.find(c=>c.id===question.chapterId)?.title}</Text>}
           <Text style={styles.copy}>{question.prompt}</Text>
           {question.choices&&<Text style={styles.muted}>Multiple choice · {question.choices.length} options</Text>}
@@ -217,6 +225,8 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   </View>;
 }
 
+function Explanation({text}:{text:string}){return <View style={styles.explanation}><Text style={styles.title}>Why?</Text><Text accessibilityLiveRegion="polite" style={styles.copy}>{text}</Text></View>}
+
 const styles = StyleSheet.create({
   panel: { padding: 10, gap: 8, backgroundColor: blue.paper, borderWidth: 1, borderColor: blue.paperBorder, borderRadius: 12 },
   error:{fontSize:14,color:theme.colors.errorText},
@@ -226,6 +236,8 @@ const styles = StyleSheet.create({
   muted: { fontSize: 13, color: blue.secondary },
   copy: { fontSize: 15, color: blue.ink, lineHeight: 21 },
   input: { minHeight: 44, padding: 8, borderWidth: 1, borderColor: blue.paperBorder, borderRadius: 8, color: blue.ink, backgroundColor: theme.colors.surface },
+  explanation:{backgroundColor:'#E9E0F6',borderRadius:8,padding:10,gap:4,borderWidth:1,borderColor:blue.paperBorder},
+  explanationInput:{minHeight:76,textAlignVertical:'top'},
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   question: { borderTopWidth: 1, borderTopColor: blue.paperBorder, paddingTop: 6,gap:6 },
   choice:{...art.tile,minHeight:44,justifyContent:'center',paddingHorizontal:8,paddingVertical:6},

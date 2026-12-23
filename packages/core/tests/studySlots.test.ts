@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,computeStudyReminderPlan,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
+import {proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',now=new Date(day+'T10:00Z');
 const snapshot:StudySlotSnapshot={day,zone,at:now.toISOString(),tasks:[{id:'tuition',day,clock:'16:00',at:day+'T11:00Z',minutes:30}]};
 const window={start:'15:30',end:'18:10'};
@@ -40,5 +40,20 @@ describe('reviewed quiet study slots',()=>{
   expect(parseStudySlotSnapshot(raw,'a',day,zone)).toEqual(snapshot);
   expect(parseStudySlotSnapshot(raw,'b',day,zone)).toBeNull();
   expect(parseStudySlotSnapshot({...raw,tasks:[snapshot.tasks[0],snapshot.tasks[0]]},'a',day,zone)).toBeNull();
+ });
+});
+
+
+describe('X routes explicit quiet study requests without scheduling',()=>{
+ it('pre-fills only valid today 24-hour windows and leaves negation or multi-day requests alone',()=>{
+  expect(interpretPlannerMessage('Plan quiet study time')).toEqual({kind:'study_slots'});
+  expect(interpretPlannerMessage('Please plan my study today from 16:30 to 19:40.')).toEqual({kind:'study_slots',window:{start:'16:30',end:'19:40'}});
+  for(const input of ['Do not plan study','Plan study tomorrow from 16:30 to 19:40','Plan study from 25:00 to 19:40','Plan study from 4 to 7'])expect(interpretPlannerMessage(input).kind).not.toBe('study_slots');
+  const first=chatActionReply({kind:'study_slots_review'},[]);
+  expect(chatActionReply({kind:'study_slots_review'},[first])).not.toBe(first);
+ });
+ it('orders timed study before untimed sessions on the same day',()=>{
+  const c=[card('exam','2027-01-01',[item('Z',30,{plannedTime:'17:00'}),item('A',30),item('B',25,{plannedTime:'15:00'})])];
+  expect(nextStudyForChat(c,day).next?.session.id).toBe('B');
  });
 });

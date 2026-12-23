@@ -56,6 +56,7 @@ export function validRevisionQuestion(value:unknown):value is RevisionQuestion {
   const q=value as RevisionQuestion;
   return !!q && typeof q.id==='string' && !!q.id && typeof q.prompt==='string' && !!q.prompt.trim() &&
     q.prompt.length<=200 && typeof q.answer==='string' && !!q.answer.trim() && q.answer.length<=600 &&
+    (q.explanation===undefined||typeof q.explanation==='string'&&q.explanation.trim()===q.explanation&&q.explanation.length>0&&q.explanation.length<=800) &&
     (q.chapterId===undefined || typeof q.chapterId==='string' && !!q.chapterId) &&
     (q.schedule===undefined || validRevisionSchedule(q.schedule))&&validRevisionChoices(q.choices,q.correctChoice,q.answer);
 }
@@ -82,7 +83,7 @@ export function nextRevisionSchedule(question:RevisionQuestion, recalled:boolean
   return {stage,lastReviewedOn:day,dueOn:daysAfter(day,recalled?intervals[stage-1]:1)};
 }
 export function sameRevisionQuestion(a:RevisionQuestion,b:RevisionQuestion):boolean {
-  return a.id===b.id && a.prompt===b.prompt && a.answer===b.answer && a.chapterId===b.chapterId &&
+  return a.id===b.id && a.prompt===b.prompt && a.answer===b.answer && a.explanation===b.explanation && a.chapterId===b.chapterId &&
     a.schedule?.stage===b.schedule?.stage && a.schedule?.dueOn===b.schedule?.dueOn &&
     a.schedule?.lastReviewedOn===b.schedule?.lastReviewedOn && a.correctChoice===b.correctChoice && JSON.stringify(a.choices)===JSON.stringify(b.choices);
 }

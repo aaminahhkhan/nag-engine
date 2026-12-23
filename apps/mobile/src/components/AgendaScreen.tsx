@@ -1,4 +1,4 @@
-import type {ProtectedTime,NamedStudyBlock} from '@foundation/core';
+import type {ProtectedTime,NamedStudyBlock,StudySlotWindow} from '@foundation/core';
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -26,6 +26,7 @@ type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   initialSection?: AgendaSection;
+  initialStudySlots?:{window?:StudySlotWindow};onStudySlotsActive?:(active:boolean)=>void;
   todayDate: string;
   timeZone: string;
   restPreference:number;
@@ -68,7 +69,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today',
+  initialSection = 'Today', initialStudySlots,onStudySlotsActive,
   recoveryOwner,initialRecovery=false,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
@@ -278,7 +279,7 @@ export default function AgendaScreen({
                 else setSection('Coming up');
               }
             }} />}
-          {showStudy && recoveryOwner && <StudySlotPlanner key={recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks}/>}
+          {showStudy && recoveryOwner && <StudySlotPlanner key={recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} onActiveChange={onStudySlotsActive}/>}
           {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />}
           {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />

@@ -1,3 +1,5 @@
+import {validReminderTime} from '../notifications/studyReminders';
+import type {StudySlotWindow} from './studySlots';
 import { parseTaskMoveRequest, type ChatTaskMoveRequest } from './taskMove';
 import type { CheckInStage } from './dayCheckIn';
 import { draftMemoryFromChat, type MemoryDraft, type MemoryScope } from './memory';
@@ -13,6 +15,7 @@ export type PlannerChatIntent =
   | { kind: 'study_next' }
   | { kind: 'revision_due' }
   | { kind: 'study_catch_up' }
+  | { kind:'study_slots'; window?:StudySlotWindow }
   | { kind: 'move_task'; request: ChatTaskMoveRequest }
   | { kind: 'day_check_in'; stage: CheckInStage }
   | { kind: 'file_clue'; project: string }
@@ -46,6 +49,12 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (/^(?:help me catch up(?: on (?:my )?(?:study|studying|missed study sessions))?|catch up on (?:my )?study|reschedule (?:my )?missed study(?: sessions)?|i(?: am|'m|’m) behind on (?:my )?(?:study|studying))[.!?]?$/i.test(message)) {
     return {kind:'study_catch_up'};
   }
+  // A clock request opens a review, never silently enables reminders or
+  // invents AM/PM. Tomorrow/multi-day requests stay out of this today flow.
+  if (/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)(?: today)?[.!?]?$/i.test(message))
+    return {kind:'study_slots'};
+  const studyWindow=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)(?: today)? from (\d{2}:\d{2}) to (\d{2}:\d{2})(?: today)?[.!?]?$/i.exec(message);
+  if(studyWindow && validReminderTime(studyWindow[1]) && validReminderTime(studyWindow[2]))return {kind:'study_slots',window:{start:studyWindow[1],end:studyWindow[2]}};
   const move = parseTaskMoveRequest(message);
   if (move) return {kind:'move_task',request:move};
   const fileClue = /^(?:show (?:me )?(?:the )?)?file clue for\s+(.+?)\??$/i.exec(message);
