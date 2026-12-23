@@ -1,5 +1,6 @@
 import DailyGift from './DailyGift';
 import PlayerTitleShelf from './PlayerTitleShelf';
+import PlayerCharacterShelf from './PlayerCharacterShelf';
 import type {UserStateData} from '../lib/useLifeQuestData';
 import AchievementProofShelf from './AchievementProofShelf';
 import { RewardGlint } from './BlueHourMotion';
@@ -163,7 +164,8 @@ export default function RewardsScreen({ playerState, page, onHome, onPage, onCha
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
         notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpen={() => void apply('gift')}/>}
-      {page==='achievements' && <PlayerTitleShelf key={roomNoteKey.split('/')[0]+'-titles'} state={playerState} onChanged={onWalletChanged}/>}
+      {page==='achievements' && <PlayerTitleShelf owner={owner} key={owner+'-titles'} state={playerState} onChanged={onWalletChanged}/>}
+      {page==='achievements' && <PlayerCharacterShelf key={owner+'-character'} owner={owner} state={playerState} onChanged={onWalletChanged}/>}
       {page==='achievements' && <AchievementProofShelf key={roomNoteKey.split('/')[0]} owner={roomNoteKey.split('/')[0]}/>}
       {state && <>
         {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>

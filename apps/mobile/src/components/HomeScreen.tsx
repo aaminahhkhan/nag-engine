@@ -11,6 +11,7 @@ import {
 import {
   selectHomeTasks,
   equippedPlayerTitle,
+  equippedPlayerCharacter,
   taskClockNeedsReview,
   type HomeTaskItem,
   type PrayerOccurrenceItem,
@@ -21,6 +22,7 @@ import { blueHourHome as blue } from '../theme/blueHourHome';
 import PrayerStrip from './PrayerStrip';
 import TrustMeter from './TrustMeter';
 import XCompanion from './XCompanion';
+import PlayerCharacterArt from './PlayerCharacterArt';
 
 type HomeScreenProps = {
   displayName: string;
@@ -137,6 +139,7 @@ export default function HomeScreen({
 }: HomeScreenProps) {
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const totalCount = occurrences.length;
+  const character=equippedPlayerCharacter(userState?.equipped_character,userState?.title_level_reached);
   const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
 
   return (
@@ -153,6 +156,7 @@ export default function HomeScreen({
             onLongPress={SHOW_DEV_TOOLS ? onOpenDev : undefined}
             style={styles.levelBadge}
           >
+            {character&&<View testID="home-player-character"><PlayerCharacterArt character={character} scale={2}/></View>}
             <Text style={styles.levelBadgeText}>Lv.{userState?.level ?? 1}</Text>
           </Pressable>
           <View style={styles.nameColumn}>

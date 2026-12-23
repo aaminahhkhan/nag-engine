@@ -1,0 +1,10 @@
+# Earned starter character — review build
+
+The user requested an own character unlocked through level, with future character looks and extra companions separate from X. This is the first functional slice, not the full companion system.
+
+- Achievements → Your character shows both original pixel traveler looks before unlock; they are free starter palette choices after reaching level 5 (provisional level milestone for owner balancing, not a final approved gate).
+- Selecting a look displays that character in the Home level badge. Hiding it restores the ordinary badge without changing ownership; X stays a separate actor. The two looks share the same body geometry; no need to select a gender or supply personal artwork.
+- Saved level high-water mark preserves the earned milestone if XP is undone. Account row holds only the selected look; the reviewed owner-bound RPC serializes writes, accepts exact retries, reports conflicting previous selections, refuses unknown/locked IDs, and never alters XP, Coins, trust, titles, or room inventory. Account export includes the same owner-scoped state row; account deletion already removes it.
+- The existing title-selection RPC now also accepts an expected owner and returns a bound receipt; the compatible legacy signature stays intact. UI refuses another-account or malformed receipts and checks auth both before and after.
+- Not yet implemented/approved: character movement in room, additional companions and their notification roles, user-character paid outfits/prices, final balancing, real X name and exact dual-key reveal gate. The new shelf explicitly labels those as future unlocks rather than awarding imaginary content.
+- Verification: core and mobile types, 568 core tests, full isolated migrations and earned title/character SQL smoke pass. Real synthetic signed-in Chromium at 320/390/430px (two rounds) passed locked preview, failure and wrong-owner receipt, choice/switch, Home, reload, hide and the previous full title flow; screenshots of both the shelf and Home inspected. No native or owner approval claimed.

@@ -16,11 +16,23 @@ try{
  const initialCoins=await val('select count(*)::int from coin_ledger where user_id=$1',[A]),initialTrust=await val('select count(*)::int from trust_ledger where user_id=$1',[A]);
  const equip=async(title,expected=null)=>(await db.query('select equip_lifequest_title($1,$2) as r',[title,expected])).rows[0].r;
  assert.equal((await equip('steady_steps')).outcome,'locked');
+ const equipCharacter=async(character,expected=null,owner=A)=>(await db.query('select equip_lifequest_character($1,$2,$3) as r',[character,expected,owner])).rows[0].r;
+ assert.equal((await equipCharacter('violet_traveler')).outcome,'locked');
+ await assert.rejects(equipCharacter('moon_traveler',null,B),/account_changed/);
+ await assert.rejects(db.query('select equip_lifequest_title($1,$2,$3)',['steady_steps',null,B]),/account_changed/);
+ await assert.rejects(db.query('update user_state set equipped_character=$1 where user_id=$2',['moon_traveler',A]),/permission denied/i);
+
  await assert.rejects(db.query("update user_state set title_level_reached=25 where user_id=$1",[A]),/permission denied/i);
  await db.exec('reset role');
  await db.query('update user_state set level=5 where user_id=$1',[A]);
  await actor(A);
  assert.equal((await equip('steady_steps')).outcome,'equipped');
+ assert.equal((await equipCharacter('violet_traveler')).equipped_character,'violet_traveler');
+ assert.equal((await equipCharacter('violet_traveler')).outcome,'equipped');
+ assert.equal((await equipCharacter('unknown','violet_traveler')).outcome,'locked');
+ assert.equal((await equipCharacter('moon_traveler')).outcome,'changed');
+ assert.equal((await equipCharacter('moon_traveler','violet_traveler')).equipped_character,'moon_traveler');
+
  assert.equal((await equip('steady_steps')).outcome,'equipped');
  assert.equal((await equip('own_rhythm','steady_steps')).outcome,'locked');
  await db.exec('reset role');
@@ -32,12 +44,20 @@ try{
  await db.query('update user_state set level=2 where user_id=$1',[A]);
  await actor(A);
  assert.equal(await val('select title_level_reached from user_state where user_id=$1',[A]),20);
+ assert.equal(await val('select equipped_character from user_state where user_id=$1',[A]),'moon_traveler');
+ assert.equal((await equipCharacter(null,'moon_traveler')).equipped_character,null);
+ assert.equal((await equipCharacter('violet_traveler')).outcome,'equipped');
+
  assert.equal((await equip(null,'own_rhythm')).outcome,'equipped');
  assert.equal((await equip('quiet_resolve')).equipped_title,'quiet_resolve');
  assert.equal(await val('select count(*)::int from coin_ledger where user_id=$1',[A]),initialCoins);
  assert.equal(await val('select count(*)::int from trust_ledger where user_id=$1',[A]),initialTrust);
  await actor(B);
  assert.equal((await equip('quiet_resolve')).outcome,'locked');
+ await assert.rejects(equipCharacter(null,'violet_traveler',A),/account_changed/);
+ assert.equal((await equipCharacter('violet_traveler',null,B)).outcome,'locked');
+ assert.equal((await db.query('select equipped_character from user_state where user_id=$1',[A])).rows.length,0);
+
  assert.equal((await db.query('select equipped_title from user_state where user_id=$1',[A])).rows.length,0);
  // Exercise the actual task reward path crossing level five and undoing it.
  await db.exec('reset role');
@@ -55,5 +75,6 @@ try{
  assert.equal(await val('select equipped_title from user_state where user_id=$1',[B]),'steady_steps');
  await db.exec('reset role;set role anon');
  await assert.rejects(db.query("select equip_lifequest_title('steady_steps',null)"),/permission denied/i);
- console.log('Earned titles PASS: exact unlocks, stale selection, retry, durable level history, no wallet/trust effect, owner isolation.');
+ await assert.rejects(db.query("select equip_lifequest_character('violet_traveler',null,$1)",[A]),/permission denied/i);
+ console.log('Earned titles and characters PASS: exact unlocks, stale selection, retry, durable level history, no wallet/trust effect, owner isolation.');
 }finally{await db.close();}

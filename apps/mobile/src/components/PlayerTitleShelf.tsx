@@ -5,7 +5,7 @@ import type {UserStateData} from '../lib/useLifeQuestData';
 import {supabase} from '../lib/supabase';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 
-export default function PlayerTitleShelf({state,onChanged}:{state:UserStateData|null;onChanged:()=>void}) {
+export default function PlayerTitleShelf({owner,state,onChanged}:{owner:string;state:UserStateData|null;onChanged:()=>void}) {
  const [saved,setSaved]=useState({level:state?.title_level_reached,title:state?.equipped_title??null});
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const lock=useRef(false),mounted=useRef(true);
@@ -15,13 +15,16 @@ export default function PlayerTitleShelf({state,onChanged}:{state:UserStateData|
   if(lock.current||!supabase||saved.level===undefined)return;
   lock.current=true;setBusy(true);setNotice('');
   try{
-   const {data,error}=await supabase.rpc('equip_lifequest_title',{p_title:id,p_expected_title:saved.title});
-   if(error||!data||typeof data.title_level_reached!=='number'||!['equipped','changed','locked'].includes(data.outcome))throw Error();
-   if(!mounted.current)return;
+   const before=await supabase.auth.getSession();
+   if(!mounted.current||before.error||before.data.session?.user.id!==owner)throw Error('Account changed');
+   const {data,error}=await supabase.rpc('equip_lifequest_title',{p_title:id,p_expected_title:saved.title,expected_owner:owner});
+   if(error||!data||data.owner_id!==owner||!Number.isSafeInteger(data.title_level_reached)||data.title_level_reached<1||!['equipped','changed','locked'].includes(data.outcome)||(data.equipped_title!==null&&!equippedPlayerTitle(data.equipped_title,data.title_level_reached))||(data.outcome==='equipped'&&data.equipped_title!==id))throw Error();
+   const after=await supabase.auth.getSession();
+   if(!mounted.current||after.error||after.data.session?.user.id!==owner)throw Error('Account changed');
    setSaved({level:data.title_level_reached,title:data.equipped_title??null});
    setNotice(data.outcome==='equipped'?(id?'Title equipped. It will appear on Home.':'Title removed.'):data.outcome==='changed'?'Your title changed elsewhere. Choose again.':'That title hasn’t been earned yet.');
   }catch{if(mounted.current)setNotice('Couldn’t confirm the title change. Refresh and try again.');}
-  finally{lock.current=false;if(mounted.current)setBusy(false);onChanged();}
+  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();}}
  };
  const active=equippedPlayerTitle(saved.title,saved.level);
  const owned=ownedPlayerTitles(saved.level);
