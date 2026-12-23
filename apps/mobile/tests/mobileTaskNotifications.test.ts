@@ -209,21 +209,36 @@ describe('native medication reminder adapter with a mocked OS',()=>{
   });
 
   it('reconciles snoozes on pause, date rollover, missing record, and final acknowledgement',async()=>{
+    const afterBoth=new Date('2026-12-08T16:05:00Z');
+    vi.setSystemTime(afterBoth);
     const am={reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'09:00'};
     const pm={...am,scheduledTime:'21:00'};
     const store={...medication,reminders:[{...medication.reminders[0],times:['09:00','21:00']}],
-      records:[{id:'am',...am,outcome:'snoozed' as const,recordedAt:now.toISOString(),correctionOf:null},
-        {id:'pm',...pm,outcome:'snoozed' as const,recordedAt:now.toISOString(),correctionOf:null}]};
-    await scheduleMedicationSnooze(am,now);await scheduleMedicationSnooze(pm,now);
-    await syncMedicationReminders(store,'Asia/Karachi',now);
+      records:[{id:'am',...am,outcome:'snoozed' as const,recordedAt:afterBoth.toISOString(),correctionOf:null},
+        {id:'pm',...pm,outcome:'snoozed' as const,recordedAt:afterBoth.toISOString(),correctionOf:null}]};
+    await scheduleMedicationSnooze(am,afterBoth);await scheduleMedicationSnooze(pm,afterBoth);
+    await syncMedicationReminders(store,'Asia/Karachi',afterBoth);
     expect([...phone.records.keys()].filter(id=>id.startsWith('lq-med-snooze:'))).toHaveLength(2);
-    const final={...store,records:[...store.records,{id:'final',...am,outcome:'not_sure' as const,recordedAt:now.toISOString(),correctionOf:'am'}]};
-    await syncMedicationReminders(final,'Asia/Karachi',now);
+    const final={...store,records:[...store.records,{id:'final',...am,outcome:'not_sure' as const,recordedAt:afterBoth.toISOString(),correctionOf:'am'}]};
+    await syncMedicationReminders(final,'Asia/Karachi',afterBoth);
     expect([...phone.records.keys()].filter(id=>id.startsWith('lq-med-snooze:'))).toEqual(['lq-med-snooze:iron:2026-12-08:2100']);
-    await syncMedicationReminders({...final,reminders:[{...store.reminders[0],active:false}]},'Asia/Karachi',now);
+    await syncMedicationReminders({...final,reminders:[{...store.reminders[0],active:false}]},'Asia/Karachi',afterBoth);
     expect(phone.records.size).toBe(0);
-    await scheduleMedicationSnooze(pm,now);
+    await scheduleMedicationSnooze(pm,afterBoth);
     await syncMedicationReminders(store,'Asia/Karachi',new Date('2026-12-08T19:01:00Z'));
+    expect([...phone.records.keys()].filter(id=>id.startsWith('lq-med-snooze:'))).toEqual([]);
+  });
+
+  it('does not move existing pinned alerts after a profile timezone change',async()=>{
+    const pinned={...medication,reminders:[{...medication.reminders[0],timeZone:'Asia/Karachi'}]};
+    await syncMedicationReminders(pinned,'Asia/Karachi',now);
+    await syncMedicationReminders(pinned,'America/Los_Angeles',now);
+    expect(phone.schedule).toHaveBeenCalledTimes(14);
+    expect(phone.cancel).not.toHaveBeenCalled();
+    const future={reminderId:'iron',scheduledDate:'2026-12-08',scheduledTime:'21:00'};
+    await scheduleMedicationSnooze(future,now);
+    const impossible={...pinned,records:[{id:'future',...future,outcome:'snoozed' as const,recordedAt:now.toISOString(),correctionOf:null}]};
+    await syncMedicationReminders(impossible,'America/Los_Angeles',now);
     expect([...phone.records.keys()].filter(id=>id.startsWith('lq-med-snooze:'))).toEqual([]);
   });
 

@@ -5,7 +5,7 @@ import {
   diffMedicationNotificationSchedules,
   diffStudyReminders,
   diffNotificationSchedules,
-  medicationDateInZone,resolveMedicationTarget,latestMedicationOutcome,
+  resolveMedicationTargetAt,latestMedicationOutcome,
   type MedicationSlotTarget,
   type MedicationNotificationItem,
   type MedicationStore,
@@ -244,13 +244,12 @@ export function syncMedicationReminders(store:MedicationStore,timeZone:string,no
     if(desired.length)await notificationStartup;
     const permitted=!desired.length||hasNotificationPermission(await Notifications.getPermissionsAsync());
     if(!isCurrent())return 'ok' as const;
-    const today=medicationDateInZone(now,timeZone);
     // Reconcile snoozes as well as regular alerts. A paused, removed,
     // expired, acknowledged or malformed slot must not keep alerting.
     for(const request of scheduled){
       if(!isMedicationSnooze(request))continue;
       const target=medicationNotificationTarget(request.content.data);
-      const slot=target&&today?resolveMedicationTarget(store,target,today):null;
+      const slot=target?resolveMedicationTargetAt(store,target,now,timeZone):null;
       const latest=target?latestMedicationOutcome(store,target.reminderId,target.scheduledDate,target.scheduledTime):null;
       if(!slot?.canSnooze||latest?.outcome!=='snoozed'){
         if(!isCurrent())return 'ok' as const;

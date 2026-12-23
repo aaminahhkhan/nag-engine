@@ -1,9 +1,10 @@
-import {useEffect,useRef,useState,type ComponentRef} from 'react';
-import {Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {useEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
+import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
-  activeMedicationReminders,createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTarget,medicationReminderStatus,setMedicationReminderActive,
-  validateMedicationInput,type MedicationInput,type MedicationOutcome,
+  createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTargetAt,medicationReminderStatus,setMedicationReminderActive,
+  medicationDateForReminder,medicationDateInZone,medicationZone,reviewMedicationSchedule,validLifeQuestTimezone,
+  validateMedicationInput,type MedicationInput,type MedicationOutcome,type MedicationReminder,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
 import {cancelMedicationSnooze,scheduleMedicationSnooze,requestNotificationPermissions,type MedicationNotificationTarget} from '../lib/notifications';
@@ -31,6 +32,9 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
 }){
   const [editing,setEditing]=useState(false);
   const [form,setForm]=useState<MedicationInput>(()=>blank(today));
+  const [formZone,setFormZone]=useState(timeZone);
+  const [now,setNow]=useState(()=>new Date());
+  useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),30000);const sub=AppState.addEventListener('change',state=>{if(state==='active')setNow(new Date());});return()=>{clearInterval(timer);sub.remove();};},[]);
   const [validation,setValidation]=useState('');
   const [actionNotice,setActionNotice]=useState('');
   const askAlerts=async()=>{
@@ -43,12 +47,20 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const selected=target??historyTarget;
   useEffect(()=>{if(selected){scroll.current?.scrollTo({y:0,animated:false});setActionNotice('');}},[selected?.reminderId,selected?.scheduledDate,selected?.scheduledTime]);
   useEffect(()=>{if(target)setHistoryTarget(undefined);},[target]);
-  const slot=log.ready&&profileReady&&selected?resolveMedicationTarget(log.store,selected,today):null;
-  const other=log.ready&&profileReady&&!selected?log.store.reminders.filter(item=>medicationReminderStatus(item,today)!=='active'):[];
-  const active=!profileReady?[]:selected?(slot?[slot.reminder]:[]):activeMedicationReminders(log.store,today);
+  const localDay=(reminder:MedicationReminder)=>medicationDateForReminder(reminder,now,timeZone);
+  const statusFor=(reminder:MedicationReminder)=>{const day=localDay(reminder);return day?medicationReminderStatus(reminder,day):'unavailable';};
+  const slot=log.ready&&profileReady&&selected?resolveMedicationTargetAt(log.store,selected,now,timeZone):null;
+  const other=log.ready&&profileReady&&!selected?log.store.reminders.filter(item=>statusFor(item)!=='active'):[];
+  const active=!profileReady||!log.ready?[]:selected?(slot?[slot.reminder]:[]):log.store.reminders.filter(item=>statusFor(item)==='active');
+  const review=useMemo(()=>log.ready&&profileReady?reviewMedicationSchedule(log.store,timeZone,now):null,[log.store,log.ready,profileReady,timeZone,now]);
   const showToday=()=>{setHistoryTarget(undefined);setActionNotice('');onShowToday?.();};
   const changeReminder=async(id:string,enabled:boolean)=>{
-    const ok=await log.write(store=>setMedicationReminderActive(store,id,enabled,today));
+    const ok=await log.write(store=>{
+      const reminder=store.reminders.find(r=>r.id===id);
+      const date=reminder&&medicationDateForReminder(reminder,new Date(),timeZone);
+      if(!date)throw Error('Medication schedule unavailable.');
+      return setMedicationReminderActive(store,id,enabled,date);
+    });
     if(!ok)return;
     setActionNotice(enabled?'Reminder resumed using your saved times.':'Reminder paused. Your records are unchanged.');
     if(enabled)await askAlerts();
@@ -57,7 +69,9 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const save=async()=>{
     const checked=validateMedicationInput(form);
     if('error' in checked){setValidation(checked.error);return;}
-    const reminder=createMedicationReminder(checked.value,Crypto.randomUUID(),new Date().toISOString());
+    const savedZone=formZone.trim();
+    if(!validLifeQuestTimezone(savedZone)){setValidation('Enter a valid timezone, for example Asia/Karachi or UTC.');return;}
+    const reminder=createMedicationReminder(checked.value,Crypto.randomUUID(),new Date().toISOString(),savedZone);
     if(await log.write(store=>({...store,reminders:[...store.reminders,reminder]}))){
       setEditing(false);setForm(blank(today));setValidation('');
       await askAlerts();
@@ -66,7 +80,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const record=async(reminderId:string,scheduledDate:string,scheduledTime:string,outcome:MedicationOutcome)=>{
     const exact={reminderId,scheduledDate,scheduledTime};
     const saved=await log.write(store=>{
-      const resolved=resolveMedicationTarget(store,exact,today);
+      const resolved=resolveMedicationTargetAt(store,exact,new Date(),timeZone);
       if(!resolved||outcome==='snoozed'&&!resolved.canSnooze)throw new Error('This reminder is unavailable.');
       const previous=latestMedicationOutcome(store,reminderId,scheduledDate,scheduledTime);
       if(previous?.outcome===outcome&&outcome!=='snoozed')return store;
@@ -95,20 +109,26 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       </View>;
   return <View style={styles.root}>
     <BlueHourHeader title="Medication & supplements" back={{label:'Home',onPress:onHome,disabled:log.saving}}
-      action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(today));setValidation('');},disabled:!log.ready||!profileReady||log.saving||!!selected}}/>
+      action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(medicationDateInZone(new Date(),timeZone)??today));setFormZone(timeZone);setValidation('');},disabled:!log.ready||!profileReady||log.saving||!!selected}}/>
     <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {!selected&&!!onOpenCare&&<View style={styles.card}><Text style={styles.heading}>Daily care</Text><Text style={styles.copy}>Keep a private record of water and sleep, separate from medication reminders.</Text><Action label="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/></View>}
       {!selected&&safetyPanel}
-      <Text style={styles.meta}>Times below use {timeZone}. Medication actions give no XP, Coins or trust.</Text>
+      <Text style={styles.meta}>Every reminder keeps its saved timezone, even if your profile timezone changes. Medication actions give no XP, Coins or trust.</Text>
       {selected&&<View accessibilityLabel={'Opened medication reminder for '+selected.scheduledTime+' on '+selected.scheduledDate}
         style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>
-        <Text style={styles.copy}>{selected.scheduledTime} · {selected.scheduledDate}</Text><Text style={styles.copy}>{slot?'Record only what you did for this scheduled time. If unsure, choose Not sure.':log.ready&&profileReady?'This reminder is not available in these records. Nothing can be recorded here.':'Opening the saved reminder…'}</Text>
-        {!!slot&&!slot.canSnooze&&<Text style={styles.copy}>This is a past or paused reminder. No new snooze can be set here.</Text>}
+        <Text style={styles.copy}>{selected.scheduledTime} · {selected.scheduledDate}</Text>{!!slot&&<Text style={styles.cardMeta}>Original schedule timezone: {slot.zone}</Text>}<Text style={styles.copy}>{slot?'Record only what you did for this scheduled time. If unsure, choose Not sure.':log.ready&&profileReady?'This reminder is not available in these records. Nothing can be recorded here.':'Opening the saved reminder…'}</Text>
+        {!!slot&&!slot.canSnooze&&<Text style={styles.copy}>This slot is not available for a new snooze.</Text>}
         <Action label="Show today’s reminders" onPress={showToday} disabled={log.saving}/></View>}
       {!!actionNotice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{actionNotice}</Text>}
       {!!log.error&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.error}>{log.error}</Text>
         {!log.ready&&<Action label="Retry records" onPress={log.retry}/>}</View>}
       {(!log.ready||!profileReady)&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.meta}>Opening private records…</Text>}
+      {!selected&&!!review&&(review.clockGaps.length>0||review.omittedCount>0)&&<View style={styles.safety}>
+        <Text accessibilityRole="header" style={styles.safetyTitle}>Reminder coverage needs review</Text>
+        {!!review.clockGaps.length&&<Text style={styles.copy}>These scheduled clock times are missing or repeated in their saved timezone. LifeQuest cannot safely guess an alert time. Check your original instructions.</Text>}
+        {review.clockGaps.map(gap=><Text key={gap.reminderId+gap.scheduledDate+gap.scheduledTime} style={styles.cardMeta}>{log.store.reminders.find(r=>r.id===gap.reminderId)?.name} · {gap.scheduledDate} {gap.scheduledTime} · {gap.timeZone}</Text>)}
+        {!!review.omittedCount&&<Text style={styles.copy}>Only the next 50 device alerts fit in the rolling queue; {review.omittedCount} additional upcoming slots are outside it. Return to LifeQuest to refresh the queue.</Text>}
+      </View>}
       {editing&&!selected&&profileReady&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>New reminder</Text>
         <Text style={styles.label}>Name</Text>
@@ -122,7 +142,10 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         <Text style={styles.label}>Instructions (optional)</Text>
         <TextInput accessibilityLabel="Saved instructions" value={form.instructions} onChangeText={instructions=>update({instructions})}
           style={[styles.input,styles.multiline]} multiline/>
-        <Text style={styles.label}>Reminder times in your LifeQuest timezone</Text>
+        <Text style={styles.label}>Reminder timezone</Text>
+        <TextInput accessibilityLabel="Medication reminder timezone" value={formZone} onChangeText={value=>{setValidation('');setFormZone(value);}} autoCapitalize="none" maxLength={100} style={styles.input}/>
+        <Text style={styles.cardMeta}>The saved timezone stays fixed. LifeQuest does not change medication timing when you travel.</Text>
+        <Text style={styles.label}>Reminder times in this timezone</Text>
         <TextInput accessibilityLabel="Medication reminder time" value={form.times.join(', ')}
           onChangeText={value=>update({times:value.split(',').map(time=>time.trim())})}
           placeholder="09:00, 21:00" style={styles.input}/>
@@ -149,15 +172,18 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         <Text style={styles.copy}>{reminder.dose} {reminder.unit}</Text>
         {!!reminder.instructions&&<Text style={styles.copy}>{reminder.instructions}</Text>}
         <Text style={styles.cardMeta}>Source: {reminder.source}</Text>
+        <Text style={styles.cardMeta}>Schedule timezone: {medicationZone(reminder,timeZone)} · {localDay(reminder)}</Text>
         {(slot?[slot.time]:reminder.times).map(time=>{
-          const date=slot?.date??today;
+          const date=slot?.date??localDay(reminder);
+          if(!date)return null;
+          const targetForSlot=resolveMedicationTargetAt(log.store,{reminderId:reminder.id,scheduledDate:date,scheduledTime:time},now,timeZone);
           const latest=latestMedicationOutcome(log.store,reminder.id,date,time);
           const opened=!!slot;
           return <View key={time} accessibilityLabel={opened?'Opened medication slot '+time:undefined}
             style={[styles.slot,opened&&styles.openedSlot]}>
             <Text accessibilityLiveRegion="polite" style={styles.today}>{time+' · '+(latest
               ? outcomeLabel(latest.outcome)+(latest.correctionOf?' · corrected':''):'no entry')}</Text>
-            <View style={styles.actions}>{outcomes.filter(item=>item.value!=='snoozed'||!slot||slot.canSnooze).map(item=><Action key={item.value}
+            <View style={styles.actions}>{outcomes.filter(item=>item.value!=='snoozed'||targetForSlot?.canSnooze).map(item=><Action key={item.value}
               label={item.label+': '+reminder.name+' at '+time} displayLabel={item.label} disabled={log.saving}
               onPress={()=>void record(reminder.id,date,time,item.value)}/>)}</View>
           </View>;
@@ -168,25 +194,25 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         <Text accessibilityRole="header" style={styles.heading}>Other saved reminders</Text>
         <Text style={styles.cardMeta}>Paused and future schedules stay here. Your past entries are kept.</Text>
         {other.map(reminder=>{
-          const status=medicationReminderStatus(reminder,today);
+          const status=statusFor(reminder);
           return <View key={reminder.id} style={styles.slot}>
-            <Text style={styles.today}>{reminder.name} · {status==='scheduled'?'Scheduled':status==='paused'?'Paused':'Ended'}</Text>
+            <Text style={styles.today}>{reminder.name} · {status==='scheduled'?'Scheduled':status==='paused'?'Paused':status==='ended'?'Ended':'Unavailable'}</Text>
             <Text style={styles.copy}>{reminder.dose} {reminder.unit} · {reminder.times.join(', ')}</Text>
-            <Text style={styles.cardMeta}>{reminder.startDate}{reminder.endDate?' to '+reminder.endDate:' · no end date'} · {reminder.source}</Text>
+            <Text style={styles.cardMeta}>{reminder.startDate}{reminder.endDate?' to '+reminder.endDate:' · no end date'} · {reminder.source} · {medicationZone(reminder,timeZone)}</Text>
             {status==='paused'&&<Action label={'Resume reminder: '+reminder.name} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,true)}/>}
             {status==='scheduled'&&<Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,false)}/>}
           </View>;
         })}
       </View>}
       {selected&&safetyPanel}
-      {!!log.store.records.length&&<View style={styles.card}>
+      {log.ready&&profileReady&&!!log.store.records.length&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Correction history</Text>
         {[...log.store.records].reverse().slice(0,20).map(record=>{
           const reminder=log.store.reminders.find(item=>item.id===record.reminderId);
           return <View key={record.id} style={styles.history}>
             <Text style={styles.copy}>{reminder?.name??'Saved item'} · {outcomeLabel(record.outcome)}{record.correctionOf?' · correction':''}</Text>
-            <Text style={styles.cardMeta}>{record.scheduledDate}{record.scheduledTime?' · '+record.scheduledTime:' · legacy entry'} · {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone}).format(new Date(record.recordedAt))}</Text>
-            {!selected&&profileReady&&record.scheduledTime&&latestMedicationOutcome(log.store,record.reminderId,record.scheduledDate,record.scheduledTime)?.id===record.id&&resolveMedicationTarget(log.store,{reminderId:record.reminderId,scheduledDate:record.scheduledDate,scheduledTime:record.scheduledTime},today)&&
+            <Text style={styles.cardMeta}>{record.scheduledDate}{record.scheduledTime?' · '+record.scheduledTime:' · legacy entry'} · {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:reminder?medicationZone(reminder,timeZone):timeZone}).format(new Date(record.recordedAt))}</Text>
+            {!selected&&profileReady&&record.scheduledTime&&latestMedicationOutcome(log.store,record.reminderId,record.scheduledDate,record.scheduledTime)?.id===record.id&&resolveMedicationTargetAt(log.store,{reminderId:record.reminderId,scheduledDate:record.scheduledDate,scheduledTime:record.scheduledTime},now,timeZone)&&
               <Action label={'Review '+(reminder?.name??'saved item')+' on '+record.scheduledDate+' at '+record.scheduledTime}
                displayLabel="Review entry" disabled={log.saving} onPress={()=>{setActionNotice('');setHistoryTarget({reminderId:record.reminderId,scheduledDate:record.scheduledDate,scheduledTime:record.scheduledTime!});}}/>}
           </View>;

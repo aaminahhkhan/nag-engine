@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {AppState} from 'react-native';
 import AsyncStorage from './accountStorage';
-import {decodeMedicationStore,emptyMedicationStore,type MedicationStore} from '@foundation/core';
+import {decodeMedicationStore,emptyMedicationStore,pinLegacyMedicationZones,type MedicationStore} from '@foundation/core';
 import {clearMedicationReminders,syncMedicationReminders} from './notifications';
 
 export function useMedicationLog(userId:string,timeZone:string,profileReady=true){
@@ -18,17 +19,25 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
 
   useEffect(()=>{
     let active=true;setReady(false);setError('');
-    void AsyncStorage.getItem(key).then(raw=>{
+    if(!profileReady)return ()=>{active=false;};
+    // Read and pin legacy implicit profile-clock schedules once, before
+    // any future profile timezone editing. Do not adjust recorded doses.
+    void AsyncStorage.getItem(key).then(async raw=>{
       if(!active)return;
       const restored=decodeMedicationStore(raw);
-      latest.current=restored;setStore(restored);setReady(true);
+      const pinned=pinLegacyMedicationZones(restored,timeZone);
+      if(pinned!==restored){
+        try{await AsyncStorage.setItem(key,JSON.stringify(pinned));}
+        catch{if(active){setError('Could not confirm saved reminder timezones. Device alerts were not changed; retry before adjusting the profile timezone.');setNotificationStatus('error');}return;}
+      }
+      if(!active)return;
+      latest.current=pinned;setStore(pinned);setReady(true);
     }).catch(()=>{
       if(active){setError('Could not open saved medication records. Nothing was overwritten.');
         setNotificationStatus('error');void clearMedicationReminders();}
     });
     return()=>{active=false;};
-  },[key,retry]);
-
+  },[key,retry,profileReady]);
 
   useEffect(()=>{
     if(!ready||!profileReady)return;
@@ -39,6 +48,13 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
     return()=>{syncGeneration.current++;};
   },[ready,store,timeZone,permissionRevision,profileReady]);
 
+  // The rolling 14-day queue is refreshed on returning to the app and
+  // periodically while it stays open, without asking for new permissions.
+  useEffect(()=>{
+    const subscription=AppState.addEventListener('change',state=>{if(state==='active')setPermissionRevision(v=>v+1);});
+    const timer=setInterval(()=>{if(AppState.currentState==='active')setPermissionRevision(v=>v+1);},60*60_000);
+    return()=>{subscription.remove();clearInterval(timer);};
+  },[]);
   useEffect(()=>()=>{syncGeneration.current++;void clearMedicationReminders();},[]);
 
   const write=useCallback(async(change:(before:MedicationStore)=>MedicationStore)=>{

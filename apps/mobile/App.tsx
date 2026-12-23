@@ -140,7 +140,7 @@ function SignedInShell({
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id,data.todayDate);
-  const medications = useMedicationLog(session.user.id, data.timezone, !!data.profile);
+  const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile);
   const starter=useStarterPlan(session.user.id);
   const protectedPlan=useProtectedTime(session.user.id);
   const protectedBlocks=useMemo(()=>protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone),[protectedPlan.rows,data.now,data.timezone]);

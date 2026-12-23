@@ -1,3 +1,5 @@
+import {uniqueWallTimeDate} from '../notifications/studyReminders';
+import {validLifeQuestTimezone} from './onboarding';
 export type MedicationOutcome = 'taken'|'skipped'|'snoozed'|'not_sure';
 
 export type MedicationInput = {
@@ -15,6 +17,8 @@ export type MedicationReminder = MedicationInput & {
   id:string;
   active:boolean;
   createdAt:string;
+  /** Pinned wall timezone, independent of later profile timezone changes. Legacy v1 rows may omit it. */
+  timeZone?:string;
 };
 
 export type MedicationRecord = {
@@ -61,11 +65,12 @@ export function validateMedicationInput(input:MedicationInput):
   return {value:{name,dose,unit,instructions,times,startDate,endDate,source}};
 }
 
-export function createMedicationReminder(input:MedicationInput,id:string,createdAt:string):MedicationReminder{
+export function createMedicationReminder(input:MedicationInput,id:string,createdAt:string,timeZone?:string):MedicationReminder{
   const checked=validateMedicationInput(input);
   if('error' in checked)throw new Error(checked.error);
   if(!id.trim()||!Number.isFinite(Date.parse(createdAt)))throw new Error('Invalid medication reminder identity.');
-  return {...checked.value,id:id.trim(),active:true,createdAt};
+  if(timeZone!==undefined&&!validLifeQuestTimezone(timeZone))throw new Error('Enter a valid medication reminder timezone.');
+  return {...checked.value,id:id.trim(),active:true,createdAt,...(timeZone?{timeZone}:{})};
 }
 
 export type MedicationSlotTarget={reminderId:string;scheduledDate:string;scheduledTime:string};
@@ -79,6 +84,26 @@ export function resolveMedicationTarget(store:MedicationStore,target:MedicationS
   return {reminder,date,time,canSnooze:reminder.active&&date===today};
 }
 export function medicationDateInZone(now:Date,timeZone:string){return dateInZone(now,timeZone);}
+export function medicationZone(reminder:MedicationReminder,profileZone:string){return reminder.timeZone??profileZone;}
+export function medicationDateForReminder(reminder:MedicationReminder,now:Date,profileZone:string){
+  return dateInZone(now,medicationZone(reminder,profileZone));
+}
+/** Legacy reminders had the current saved profile zone implicitly. Pin it
+ * before any timezone editing is enabled, then preserve it on every reload. */
+export function pinLegacyMedicationZones(store:MedicationStore,verifiedProfileZone:string):MedicationStore{
+  if(!validLifeQuestTimezone(verifiedProfileZone))throw Error('Medication timezone unavailable.');
+  if(store.reminders.every(reminder=>reminder.timeZone!==undefined))return store;
+  return {...store,reminders:store.reminders.map(reminder=>reminder.timeZone===undefined?{...reminder,timeZone:verifiedProfileZone}:reminder)};
+}
+/** Use the reminder's own day, and never snooze a future or ambiguous slot. */
+export function resolveMedicationTargetAt(store:MedicationStore,target:MedicationSlotTarget,now:Date,profileZone:string){
+  const reminder=store.reminders.find(r=>r.id===target.reminderId);if(!reminder)return null;
+  const zone=medicationZone(reminder,profileZone),today=medicationDateForReminder(reminder,now,profileZone);
+  if(!today)return null;
+  const slot=resolveMedicationTarget(store,target,today);if(!slot)return null;
+  const due=uniqueWallTimeDate(slot.date,slot.time,zone);
+  return {...slot,zone,today,canSnooze:slot.canSnooze&&!!due&&due<=now};
+}
 const outcomes:MedicationOutcome[]=['taken','skipped','snoozed','not_sure'];
 export function recordMedicationOutcome(store:MedicationStore,input:{
   id:string;reminderId:string;scheduledDate:string;scheduledTime:string;outcome:MedicationOutcome;recordedAt:string;correctionOf?:string|null;
@@ -134,10 +159,14 @@ export type MedicationNotificationItem = {
 
 export type ExistingMedicationNotification = {id:string;triggerMs:number|null};
 
+const zoneFormatters=new Map<string,Intl.DateTimeFormat>();
 const zoneParts=(date:Date,timeZone:string)=>{
   try{
-    const parts=new Intl.DateTimeFormat('en-US-u-ca-iso8601',{timeZone,year:'numeric',month:'2-digit',
-      day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date);
+    let formatter=zoneFormatters.get(timeZone);
+    if(!formatter){if(zoneFormatters.size>=32)zoneFormatters.delete(zoneFormatters.keys().next().value!);
+      formatter=new Intl.DateTimeFormat('en-US-u-ca-iso8601',{timeZone,year:'numeric',month:'2-digit',
+      day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});zoneFormatters.set(timeZone,formatter);}
+    const parts=formatter.formatToParts(date);
     const read=(type:Intl.DateTimeFormatPartTypes)=>Number(parts.find(part=>part.type===type)?.value);
     const value={year:read('year'),month:read('month'),day:read('day'),hour:read('hour'),minute:read('minute'),second:read('second')};
     return Object.values(value).every(Number.isFinite)?value:null;
@@ -155,43 +184,39 @@ const dateInZone=(date:Date,timeZone:string)=>{
   return parts?`${parts.year.toString().padStart(4,'0')}-${parts.month.toString().padStart(2,'0')}-${parts.day.toString().padStart(2,'0')}`:null;
 };
 
-const medicationWallTime=(date:string,time:string,timeZone:string)=>{
-  const [year,month,day]=date.split('-').map(Number),[hour,minute]=time.split(':').map(Number);
-  const desired=Date.UTC(year,month-1,day,hour,minute,0);
-  let guess=desired;
-  for(let attempt=0;attempt<4;attempt++){
-    const parts=zoneParts(new Date(guess),timeZone);
-    if(!parts)return null;
-    const observed=Date.UTC(parts.year,parts.month-1,parts.day,parts.hour,parts.minute,parts.second);
-    const delta=desired-observed;
-    if(delta===0)return new Date(guess);
-    guess+=delta;
-  }
-  const parts=zoneParts(new Date(guess),timeZone);
-  return parts&&Date.UTC(parts.year,parts.month-1,parts.day,parts.hour,parts.minute,0)===desired?new Date(guess):null;
-};
-
-/** Builds a bounded rolling window so iOS/Android queues are refreshed without unbounded alerts. */
-export function computeMedicationNotificationSchedules(store:MedicationStore,timeZone:string,now:Date=new Date(),
-  horizonDays=14,maxItems=50):MedicationNotificationItem[]{
-  if(!Number.isFinite(now.getTime())||horizonDays<1||maxItems<1)return [];
-  const first=dateInZone(now,timeZone);
-  if(!first)return [];
-  const result:MedicationNotificationItem[]=[];
+export type MedicationClockGap={reminderId:string;scheduledDate:string;scheduledTime:string;timeZone:string};
+export type MedicationScheduleReview={items:MedicationNotificationItem[];clockGaps:MedicationClockGap[];omittedCount:number};
+/** Each reminder's own calendar and timezone stays pinned. Missing or
+ * repeated DST hours are not guessed. Review reports gaps and queue limits. */
+export function reviewMedicationSchedule(store:MedicationStore,profileZone:string,now:Date=new Date(),
+  horizonDays=14,maxItems=50):MedicationScheduleReview{
+  const empty={items:[],clockGaps:[],omittedCount:0};
+  if(!Number.isFinite(now.getTime())||horizonDays<1||maxItems<1)return empty;
+  const result:MedicationNotificationItem[]=[],clockGaps:MedicationClockGap[]=[];
   const recorded=new Set(store.records.filter(item=>item.scheduledTime!==null).map(item=>JSON.stringify([item.reminderId,item.scheduledDate,item.scheduledTime])));
-  for(let offset=0;offset<horizonDays;offset++){
-    const date=addMedicationDays(first,offset);
-    for(const reminder of activeMedicationReminders(store,date)){
+  for(const reminder of store.reminders){
+    if(!reminder.active)continue;
+    const zone=medicationZone(reminder,profileZone),first=dateInZone(now,zone);
+    if(!first)continue;
+    for(let offset=0;offset<horizonDays;offset++){
+      const date=addMedicationDays(first,offset);
+      if(medicationReminderStatus(reminder,date)!=='active')continue;
       for(const time of reminder.times){
         if(recorded.has(JSON.stringify([reminder.id,date,time])))continue;
-        const triggerTime=medicationWallTime(date,time,timeZone);
-        if(!triggerTime||triggerTime<=now)continue;
+        const triggerTime=uniqueWallTimeDate(date,time,zone);
+        if(!triggerTime){clockGaps.push({reminderId:reminder.id,scheduledDate:date,scheduledTime:time,timeZone:zone});continue;}
+        if(triggerTime<=now)continue;
         result.push({id:`lq-med:${encodeURIComponent(reminder.id)}:${date}:${time.replace(':','')}`,
           reminderId:reminder.id,scheduledDate:date,scheduledTime:time,triggerTime});
       }
     }
   }
-  return result.sort((left,right)=>left.triggerTime.getTime()-right.triggerTime.getTime()||left.id.localeCompare(right.id)).slice(0,maxItems);
+  result.sort((left,right)=>left.triggerTime.getTime()-right.triggerTime.getTime()||left.id.localeCompare(right.id));
+  return {items:result.slice(0,maxItems),clockGaps,omittedCount:Math.max(0,result.length-maxItems)};
+}
+export function computeMedicationNotificationSchedules(store:MedicationStore,timeZone:string,now:Date=new Date(),
+  horizonDays=14,maxItems=50):MedicationNotificationItem[]{
+  return reviewMedicationSchedule(store,timeZone,now,horizonDays,maxItems).items;
 }
 
 export function diffMedicationNotificationSchedules(existing:ExistingMedicationNotification[],
@@ -221,7 +246,8 @@ export function decodeMedicationStore(raw:string|null):MedicationStore{
     const checked=validateMedicationInput(reminder);
     if('error' in checked||typeof reminder.id!=='string'||!reminder.id||reminderIds.has(reminder.id)||
       typeof reminder.active!=='boolean'||typeof reminder.createdAt!=='string'||
-      !Number.isFinite(Date.parse(reminder.createdAt)))throw new Error('Invalid medication reminder.');
+      !Number.isFinite(Date.parse(reminder.createdAt))||
+      (reminder.timeZone!==undefined&&(typeof reminder.timeZone!=='string'||!validLifeQuestTimezone(reminder.timeZone))))throw new Error('Invalid medication reminder.');
     reminderIds.add(reminder.id);
   }
   const recordIds=new Set<string>();
