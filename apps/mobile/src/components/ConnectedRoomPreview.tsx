@@ -2,12 +2,13 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Animated, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { worldPalette } from '../theme/worldPalette';
-import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction} from '@foundation/core';
+import {starterWardrobeOutfit,type RoomLivingState,type RoomLivingAction,type WardrobeItemId} from '@foundation/core';
 import CupboardDoors, {CupboardItems} from './CupboardDoors';
 import {RoomDuelGesture,type DuelPresentation} from './RoomHandDuel';
 import RoomAtmosphereOverlay, {RoomDusk,roomDuskColor,roomDuskOpacity} from './RoomAtmosphereOverlay';
 import {TravelingKettle} from './RoomTea';
 import WalkingRoomSprite from './WalkingRoomSprite';
+import OutfittedX from './XOutfitLayer';
 import {cupboardOrigin,foregroundArtCrop,roomCrossingRoute} from './roomCrossing';
 import {observeRoomForeground,readRoomForeground} from './roomForeground';
 
@@ -25,8 +26,9 @@ const cupboardIdleMs=38_000;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, outfit, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
+  outfit?:WardrobeItemId|null;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
   onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; wateredToday:boolean; livingReady:boolean;
   chairSideProps:ReactNode;
@@ -186,6 +188,8 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
     aria-hidden={!sceneReady||hideSeekActive} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...(!hideSeekActive?swipe.panHandlers:{})}>
     <Image source={standing} style={styles.preload} accessible={false}
       onLoad={()=>markLoaded('standing')} onError={onArtFailure}/>
+    {start==='chair'&&<Image source={startChairArt} style={styles.preload} accessible={false}
+      onLoad={()=>markLoaded('chair')} onError={onArtFailure}/>}
     {W>0&&<Animated.View testID="room-crossing-world" pointerEvents="none"
       style={{position:'absolute',top:0,left:0,width:(1+cupboardOrigin)*W,height:H,transform:[{translateX:camera}]}}>
       <Image source={panorama} testID="room-crossing-panorama" style={styles.full} resizeMode="stretch" accessible={false}
@@ -197,26 +201,25 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, redu
         <RoomAtmosphereOverlay side="chair" state={living} wateredToday={wateredToday} includeDusk={false}/>
         {chairSideProps}
       </View>
-      {scene==='rising'&&!reduceMotion&&<Animated.Image testID="room-crossing-rise" source={startChairArt} resizeMode="stretch" accessible={false}
-        onLoad={()=>markLoaded('chair')} onError={onArtFailure}
+      {scene==='rising'&&!reduceMotion&&<Animated.View testID="room-crossing-rise"
         style={{position:'absolute',zIndex:2,left:chairLeft,top:chairTop,width:chairW,height:chairH,
           opacity:progress.interpolate({inputRange:[0,.56,.561,1],outputRange:[1,1,0,0]}),
           transform:[
             {translateX:progress.interpolate({inputRange:[0,1],outputRange:[0,-chairW*.08]})},
             {translateY:progress.interpolate({inputRange:[0,.35,1],outputRange:[0,chairH*.04,chairH*.10]})},
             {rotate:progress.interpolate({inputRange:[0,1],outputRange:['0deg','-8deg']})},
-          ]}}/>}
-      {scene==='rising'&&!reduceMotion&&<Animated.Image testID="room-crossing-plant-feet" source={standing} resizeMode="contain" accessible={false}
+          ]}}><OutfittedX source={startChairArt} outfit={outfit} pose="seated" resizeMode="stretch" style={styles.full}/></Animated.View>}
+      {scene==='rising'&&!reduceMotion&&<Animated.View testID="room-crossing-plant-feet"
         style={{position:'absolute',zIndex:2,left:W*.825-width/2,top:H*.688-height,width,height,
           opacity:progress.interpolate({inputRange:[0,.56,.561,1],outputRange:[0,0,1,1]}),
           transform:[{scaleY:progress.interpolate({inputRange:[0,.56,1],outputRange:[.91,.91,1]})},
             {translateY:progress.interpolate({inputRange:[0,.56,1],outputRange:[height*.045,height*.045,0]})}],
-        }}/>}
+        }}><OutfittedX source={standing} outfit={outfit} style={styles.full}/></Animated.View>}
       {scene!=='empty'&&scene!=='rising'&&!hideSeekActive&&<Animated.View testID="room-crossing-x" accessible accessibilityRole="image"
         accessibilityLabel={status} pointerEvents="none" style={{position:'absolute',zIndex:2,width,height,left:-width/2,top:-height,
           transform:[{translateX:stepX},{translateY:stepY}]}}>
-        {moving?<WalkingRoomSprite width={width} height={height} stride={stride} facing={direction}/>:
-          <Image source={standing} resizeMode="contain" style={styles.full} accessible={false}/>}
+        {moving?<WalkingRoomSprite width={width} height={height} stride={stride} facing={direction} outfit={outfit}/>:
+          <OutfittedX source={standing} outfit={outfit} style={styles.full}/>}
         {scene==='beside'&&duel&&<RoomDuelGesture pose="cupboard" presentation={duel}/>}
       </Animated.View>}
       <Image source={foreground} testID="room-crossing-foreground" resizeMode="stretch" accessible={false}
@@ -303,3 +306,4 @@ const styles=StyleSheet.create({
   item:{padding:7,borderRadius:5,backgroundColor:'#241a14'},
   note:{color:'#e4c7a2',fontSize:14},
 });
+

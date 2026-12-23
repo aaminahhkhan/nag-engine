@@ -17,6 +17,7 @@ import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
 import RoomAtmosphereOverlay, {PlantWatering} from './RoomAtmosphereOverlay';
+import OutfittedX from './XOutfitLayer';
 import { useRoomLiving } from '../lib/useRoomLiving';
 import { crossingArtWidth } from './roomCrossing';
 import {RoomShopDecoration,PaperStarJarArt,roomShopDecor,type RoomShopItem} from './RoomShopPreview';
@@ -437,6 +438,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     getting_there: 'Level five looked a long way off at first, didn’t it?',
   };
   const decor = state?.equipped&&state.equipped!=='star_jar'&&Object.hasOwn(roomShopDecor,state.equipped)?state.equipped as Exclude<RoomShopItem,'star_jar'>:undefined;
+  const outfit=state?.equipped_outfit;
 
   function control(label: string, onPress: () => void, disabled = false, key?: string, testID?: string) {
     return <Pressable key={key} testID={testID} accessibilityRole="button" disabled={disabled} onPress={()=>{noteRoomInteraction();onPress();}}
@@ -491,7 +493,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const crossing = connectedRoom && !!crossFrom && open && !sulking && !leaving;
   const crossingScene= crossing && crossFrom ? <View style={styles.crossingScene}>
 
-    <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} reduceMotion={reduceMotion}
+    <ConnectedRoomPreview start={crossFrom} startChairArt={note==='read'||warning?xChairAngry:xChair} outfit={outfit} reduceMotion={reduceMotion}
       hideSeekActive={playingHideSeek&&hideSeekOpen==='cupboard'}
       onBack={()=>{setReturnFromGame(false);setActivitiesOpen(resumeActivity==='hunt');setLettersOpen(false);setLivingOpen(false);setSpot('rug');setCrossFrom(null);}}
       onArrive={()=>{touchFurniture('arrive-cupboard');if(resumeActivity==='hunt')setActivitiesOpen(true);}}
@@ -603,27 +605,28 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
-      {momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} onEnd={surprise.stop} />
-        : activeMoment === 'star' ? <RoomStarMoment mode={starMode} isReplay={starOrigin.kind==='replay'} onEnd={endJarFold}
+      {momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} outfit={outfit} onEnd={surprise.stop} />
+        : activeMoment === 'star' ? <RoomStarMoment outfit={outfit} mode={starMode} isReplay={starOrigin.kind==='replay'} onEnd={endJarFold}
           onShop={()=>{endJarFold();onShop(true);}}
           onTeaserShown={()=>{void jar.markTeaser(starOrigin).catch(()=>{});}}
           onKeep={async()=>{
             const memory=await jar.keep(ownsJar,starOrigin);
             if(starOrigin.kind==='replay'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
           }} />
-        : activeMoment === 'nap' ? <RoomNapMoment reduceMotion={reduceMotion} onEnd={finishNap} />
-        : <RoomMicMoment reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : cornerOwnsX ? <View accessible accessibilityRole="image"
+        : activeMoment === 'nap' ? <RoomNapMoment outfit={outfit} reduceMotion={reduceMotion} onEnd={finishNap} />
+        : <RoomMicMoment outfit={outfit} reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : cornerOwnsX ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
-        <Image source={xSulk} style={styles.xSprite} resizeMode="contain" accessible={false} />
+        <OutfittedX source={xSulk} outfit={outfit} pose="seated" style={styles.xSprite} />
       </View> : focusPresent ? <View accessible accessibilityRole="image"
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
-        <Image source={xChair} resizeMode="contain" style={styles.xSprite} accessible={false}/>
+        <OutfittedX source={xChair} outfit={outfit} pose="seated" style={styles.xSprite}/>
       </View> : planeActive || teaOpen || playingHideSeek ? null : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>
         <Animated.View pointerEvents="none" style={[styles.xSprite,{transform:[{translateY:step}]}]}>
-          <Image source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle} style={styles.xSprite} resizeMode="contain" accessible={false} />
+          <OutfittedX source={spot === 'chair' ? (note === 'read' || warning ? xChairAngry : xChair) : warning ? xWarning : xIdle}
+            outfit={outfit} pose={spot==='chair'?'seated':'standing'} style={styles.xSprite}/>
           {duel&&<RoomDuelGesture pose={spot} presentation={duel}/>}
           {!duel && spot === 'chair' && sideEye && !reduceMotion && !warning && !hasNote && <ChairSideEye />}
         </Animated.View>
@@ -663,7 +666,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     </>}
     </View>
 
-      {showPlane && <InRoomPaperAirplane reduceMotion={reduceMotion}
+      {showPlane && <InRoomPaperAirplane reduceMotion={reduceMotion} outfit={outfit}
         pose={spot} onLanded={onFlightLanding}
         onClose={()=>setPlaneActive(false)}/>}
 
@@ -945,3 +948,4 @@ const styles=StyleSheet.create({
   objectPaperText:{color:'#3d2a23',fontSize:14,lineHeight:20},
   collectionContent:{flexDirection:'row',flexWrap:'wrap',gap:5},
 });
+

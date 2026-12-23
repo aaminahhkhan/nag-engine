@@ -2,6 +2,8 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomPoseLayout } from './roomPoseLayout';
+import type {WardrobeItemId} from '@foundation/core';
+import OutfittedX from './XOutfitLayer';
 
 const sleepingX = require('../../assets/room-moments/nap-back.webp');
 const sittingX = require('../../assets/room-moments/nap-sit-up.webp');
@@ -11,7 +13,7 @@ type Reply = 'comfy' | 'nothing';
 const naturalNapMs = 3800;
 const stirringMs = 1050;
 
-export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean;onEnd:()=>void}) {
+export default function RoomNapMoment({reduceMotion,onEnd,outfit}:{reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null}) {
   const [phase, setPhase] = useState<Phase>('asleep');
   const [nudged, setNudged] = useState(false);
   const [letSleep, setLetSleep] = useState(false);
@@ -59,9 +61,9 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
 
   return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">
     {phase !== 'awake' && <View pointerEvents="none" style={styles.groundShadow}/>}
-    {phase === 'awake' ? <Animated.Image source={awakeX} style={[styles.awake,
+    {phase === 'awake' ? <Animated.View style={[styles.awake,
       !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.7,1]})}]}
-      resizeMode="contain" accessible accessibilityLabel="X is awake and standing on the rug"/>
+      accessible accessibilityLabel="X is awake and standing on the rug"><OutfittedX source={awakeX} outfit={outfit} style={styles.full}/></Animated.View>
       : <Pressable style={styles.figure} accessibilityRole="button"
         accessibilityLabel={phase === 'asleep' ? (letSleep ? 'X is asleep on his back' : 'X is asleep on his back. Wake X gently') : 'X is sitting up on the rug'}
         disabled={phase !== 'asleep' || letSleep} onPress={nudge}>
@@ -94,6 +96,7 @@ export default function RoomNapMoment({reduceMotion,onEnd}:{reduceMotion:boolean
 }
 
 const styles=StyleSheet.create({
+  full:{width:'100%',height:'100%'},
   layer:{position:'absolute',top:0,right:0,bottom:0,left:0,zIndex:4},
   figure:{position:'absolute',...roomPoseLayout.nap},
   sprite:{width:'100%',height:'100%',transform:[{scaleX:-1}]},
@@ -114,3 +117,4 @@ const styles=StyleSheet.create({
   exit:{ ...buttonArt.primary },
   label:{ ...buttonArt.label, fontSize:13 },
 });
+

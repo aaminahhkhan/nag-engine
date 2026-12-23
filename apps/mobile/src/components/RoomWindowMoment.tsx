@@ -2,11 +2,12 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import {windowMomentLine} from '@foundation/core';
+import {windowMomentLine,type WardrobeItemId} from '@foundation/core';
+import OutfittedX from './XOutfitLayer';
 
 const figure = require('../../assets/room-props/x-attic-idle.png');
 
-export default function RoomWindowMoment({trust,onEnd}:{trust:number;onEnd:()=>void}) {
+export default function RoomWindowMoment({trust,onEnd,outfit}:{trust:number;onEnd:()=>void;outfit?:WardrobeItemId|null}) {
   const end=useRef(onEnd);
   end.current=onEnd;
   useEffect(()=>{
@@ -15,7 +16,7 @@ export default function RoomWindowMoment({trust,onEnd}:{trust:number;onEnd:()=>v
   },[]);
   return <View pointerEvents="box-none" style={styles.layer} testID="window-moment">
     <View style={styles.figure} accessible accessibilityRole="image" accessibilityLabel="X turns toward the rainy window">
-      <Image source={figure} resizeMode="stretch" style={styles.sprite} accessible={false}/>
+      <OutfittedX source={figure} outfit={outfit} resizeMode="stretch" style={styles.sprite}/>
     </View>
     <Text style={styles.speech} accessibilityLiveRegion="polite">{windowMomentLine(trust)}</Text>
     <Pressable accessibilityRole="button" onPress={()=>end.current()} style={styles.stay}>
@@ -34,3 +35,4 @@ const styles=StyleSheet.create({
   },
   label:{ ...buttonArt.label, fontSize:14 },
 });
+

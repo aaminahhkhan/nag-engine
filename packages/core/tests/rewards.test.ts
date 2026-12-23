@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { giftCoins, nextGiftDay, shopItems, achievementDefs } from '../src';
+import { giftCoins, nextGiftDay, shopItems, achievementDefs, wardrobeItems, starterOutfit } from '../src';
 
 describe('reward progression', () => {
   it('advances on the next day but keeps one claim per day', () => {
@@ -19,4 +19,11 @@ describe('reward progression', () => {
     expect(shopItems.every(item => item.cost > 0)).toBe(true);
     expect(achievementDefs.map(item => item.id).some(id => shopItems.some(item => item.id === (id as string)))).toBe(false);
   });
+  it('keeps starter, earned and purchased outfits distinct', () => {
+    expect(starterOutfit).toBe('starter_coat');
+    expect(wardrobeItems.map(item => item.source)).toEqual(['starter','earned','shop']);
+    expect(wardrobeItems.find(item => item.id === 'moonlit_vest')?.cost).toBeGreaterThan(0);
+    expect(wardrobeItems.find(item => item.id === 'blue_hour_cardigan')?.cost).toBe(0);
+  });
 });
+

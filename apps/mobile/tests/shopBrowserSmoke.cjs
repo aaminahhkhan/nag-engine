@@ -6,7 +6,8 @@ const user={id:'00000000-0000-4000-8000-000000000061',aud:'authenticated',role:'
 const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
 async function test(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
- const page=await ctx.newPage();const errors=[],purchases=[];let level=4,coins=45,owned=['lamp'],failed=false,equipped='lamp';
+ const page=await ctx.newPage();const errors=[],purchases=[];let level=4,coins=120,owned=['lamp'],failed=false,equipped='lamp';
+ let outfitOwned=['starter_coat','blue_hour_cardigan'],equippedOutfit='starter_coat';
  page.on('pageerror',e=>errors.push(e.message));
  try {
    await page.addInitScript(session=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session)),session);
@@ -24,13 +25,22 @@ async function test(browser,width,height){
          const args=route.request().postDataJSON();let outcome='view';
          if(args.p_action==='buy'){
            purchases.push(args.p_item);
-           assert.equal(args.p_item,'plant');
-           if(!failed){failed=true;return route.fulfill({status:503,headers,json:{message:'Synthetic purchase failure'}});}
-           assert.equal(level,6);assert.ok(coins>=30&&!owned.includes('plant'));
-           coins-=30;owned.push('plant');outcome='purchased';
+           if(args.p_item==='plant'){
+             if(!failed){failed=true;return route.fulfill({status:503,headers,json:{message:'Synthetic purchase failure'}});}
+             assert.equal(level,6);assert.ok(coins>=30&&!owned.includes('plant'));
+             coins-=30;owned.push('plant');outcome='purchased';
+           }else{
+             assert.equal(args.p_item,'moonlit_vest');assert.ok(coins>=60&&!outfitOwned.includes(args.p_item));
+             coins-=60;outfitOwned.push(args.p_item);outcome='purchased';
+           }
          }
-         if(args.p_action==='equip'){assert.equal(args.p_item,'plant');assert.ok(owned.includes(args.p_item));equipped=args.p_item;outcome='equipped';}
-         data={coins,level,tasks:2,best_streak:1,gift_day:2,claimed_today:false,room_open:true,owned,claimed:[],equipped,star_jar_available:true,outcome};
+         if(args.p_action==='equip'){
+           if(outfitOwned.includes(args.p_item))equippedOutfit=args.p_item;
+           else {assert.equal(args.p_item,'plant');assert.ok(owned.includes(args.p_item));equipped=args.p_item;}
+           outcome='equipped';
+         }
+         data={coins,level,tasks:3,best_streak:1,gift_day:2,claimed_today:false,room_open:true,owned,claimed:[],equipped,
+           outfit_owned:outfitOwned,equipped_outfit:equippedOutfit,star_jar_available:true,outcome};
        }
      }
      await route.fulfill({status:200,headers,json:data});
@@ -44,7 +54,7 @@ async function test(browser,width,height){
    assert.equal(purchases.length,0);
    await page.keyboard.press('Escape');await panel.waitFor({state:'hidden'});
    level=6;await page.reload();await btn('Preview Desk plant').tap();
-   await panel.getByText(/15 Coins left/).waitFor();
+   await panel.getByText(/90 Coins left/).waitFor();
    const shotRoot=process.env.LIFEQUEST_QA_SHOTS;
    if(shotRoot){fs.mkdirSync(shotRoot,{recursive:true});await page.waitForTimeout(350);await page.screenshot({path:shotRoot+'/shop-placement-'+width+'.png'});}
    await btn('Cancel purchase').tap();assert.equal(purchases.length,0);
@@ -57,25 +67,36 @@ async function test(browser,width,height){
    }
    await btn('Preview Desk plant').tap();
    await btn('Confirm purchase').tap();await panel.getByText(/Rewards couldn’t load or save/).waitFor();
-   assert.equal(coins,45);
+   assert.equal(coins,120);
    await btn('Confirm purchase').tap();await panel.waitFor({state:'hidden'});
-   await page.getByText('15 Coins · Lv. 6',{exact:true}).waitFor();
+   await page.getByText('90 Coins · Lv. 6',{exact:true}).waitFor();
    await btn('Preview Desk plant').tap();await panel.getByText('Already in your collection.',{exact:true}).waitFor();
    assert.equal(await btn('Confirm purchase').count(),0);
    await btn('Close preview').tap();
    await btn('Preview Paper star jar').tap();
-   await page.getByRole('dialog').getByText('You need 15 more Coins.',{exact:true}).waitFor();
-   assert.equal(await btn('Confirm purchase').isDisabled(),true);
+   assert.equal(await btn('Confirm purchase').isDisabled(),false);
    await btn('Cancel purchase').tap();
    assert.deepEqual(purchases,['plant','plant']);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.goto(url+'#/room');await page.getByLabel('lamp displayed',{exact:true}).waitFor();
    await btn('More room actions').tap();await btn('Decorate the room').tap();await btn('Equip Desk plant').tap();
    await btn('Desk plant equipped').waitFor();await btn('Close').tap();
-   await page.getByLabel('plant displayed',{exact:true}).waitFor();assert.equal(coins,15);
+   await page.getByLabel('plant displayed',{exact:true}).waitFor();assert.equal(coins,90);
    if(shotRoot)await page.screenshot({path:shotRoot+'/room-equipped-plant-'+width+'.png'});
+   await page.goto(url+'#/shop');await btn('Try on Blue Hour cardigan').tap();
+   const earned=page.getByLabel('Blue Hour cardigan try-on');await earned.getByTestId('wardrobe-physical-try-on').waitFor();
+   await earned.getByRole('button',{name:'Equip Blue Hour cardigan',exact:true}).tap();
+   await earned.getByText('X is wearing this now.',{exact:true}).waitFor();
+   await earned.getByRole('button',{name:'Close try-on',exact:true}).tap();
+   await btn('Try on Moonlit vest').tap();const vest=page.getByLabel('Moonlit vest try-on');
+   await vest.getByTestId('wardrobe-physical-try-on').waitFor();await vest.getByRole('button',{name:'Confirm outfit purchase',exact:true}).tap();
+   await btn('Try on Moonlit vest').tap();await page.getByLabel('Moonlit vest try-on').getByRole('button',{name:'Equip Moonlit vest',exact:true}).tap();
+   await page.getByText('X is wearing this now.',{exact:true}).waitFor();assert.equal(equipped,'plant');assert.equal(coins,30);
+   await page.goto(url+'#/room');await page.getByTestId('x-outfit-moonlit_vest').first().waitFor();
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);
    console.log('Shop placement/consent browser PASS',width,height);
  }finally{await ctx.close();}
 }
 (async()=>{const browser=await chromium.launch({headless:true});try{for(const [w,h] of [[320,700],[390,844],[430,932]])await test(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
+

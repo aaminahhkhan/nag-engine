@@ -11,7 +11,7 @@ import XRoomScene from './XRoomScene';
  */
 const initialRoom: RewardsState = {
   coins:0,level:1,tasks:0,best_streak:0,gift_day:1,claimed_today:false,
-  room_open:true,owned:['star_jar'],claimed:[],equipped:null,outcome:'',
+  room_open:true,owned:['star_jar'],claimed:[],equipped:null,outfit_owned:['starter_coat'],equipped_outfit:'starter_coat',outcome:'',
   star_jar_available:true,
 };
 export default function RoomPreviewHarness({photoReview,onQAHome}:{photoReview?:'earned'|'locked'|'other';onQAHome?:()=>void}={}){
@@ -56,3 +56,4 @@ const styles=StyleSheet.create({
   noticeButton:{padding:10,borderRadius:6,backgroundColor:'#dfbf90'},
   noticeText:{fontSize:12,color:'#2a2118',fontWeight:'700',textAlign:'center'},
 });
+

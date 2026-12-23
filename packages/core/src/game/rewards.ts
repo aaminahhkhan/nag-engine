@@ -4,6 +4,13 @@ export const shopItems = [
   { id: 'plant', name: 'Desk plant', icon: '✿', cost: 30, detail: 'X insists it can keep this alive.' },
   { id: 'books', name: 'Book stack', icon: '▤', cost: 45, detail: 'A place for the notes X won’t show you yet.' },
 ] as const;
+export const wardrobeItems = [
+  { id: 'starter_coat', name: 'Everyday coat', cost: 0, source: 'starter', detail: 'X’s original coat. Always available.' },
+  { id: 'blue_hour_cardigan', name: 'Blue Hour cardigan', cost: 0, source: 'earned', detail: 'Earned after three completed tasks. A midnight-blue cardigan with gold stitching.' },
+  { id: 'moonlit_vest', name: 'Moonlit vest', cost: 60, source: 'shop', detail: 'A fitted plum vest and soft scarf, tailored for every room pose.' },
+] as const;
+export type WardrobeItemId = typeof wardrobeItems[number]['id'];
+export const starterOutfit: WardrobeItemId = 'starter_coat';
 export const achievementDefs = [
   { id: 'first_steps', name: 'First steps', metric: 'tasks', target: 3, coins: 10, detail: 'Complete three tasks.' },
   { id: 'showed_up', name: 'Showed up', metric: 'best_streak', target: 5, coins: 15, detail: 'Reach a five-day best streak.' },
@@ -21,6 +28,8 @@ export interface RewardsState {
   owned: string[];
   claimed: string[];
   equipped: string | null;
+  outfit_owned: WardrobeItemId[];
+  equipped_outfit: WardrobeItemId;
   outcome: string;
   star_jar_available?: boolean;
 }
@@ -49,3 +58,4 @@ export function describeDailyGift(state: Pick<RewardsState, 'gift_day' | 'claime
     })),
   };
 }
+

@@ -2,7 +2,8 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
-import { MIC_MOMENT_TIMING, micMomentBeatAt, micMomentLines } from '@foundation/core';
+import { MIC_MOMENT_TIMING, micMomentBeatAt, micMomentLines, type WardrobeItemId } from '@foundation/core';
+import OutfittedX from './XOutfitLayer';
 
 const dancing = require('../../assets/room-props/x-attic-mic.png');
 const caught = require('../../assets/room-props/x-attic-mic-caught.png');
@@ -32,7 +33,7 @@ function BehindChair() {
   </View>;
 }
 
-export default function RoomMicMoment({reduceMotion, onEnd}: {reduceMotion:boolean;onEnd:()=>void}) {
+export default function RoomMicMoment({reduceMotion, onEnd, outfit}: {reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null}) {
   const [lines] = useState(() => micMomentLines(Math.random()));
   const [elapsed,setElapsed] = useState(0);
   const [stageSize,setStageSize] = useState({width:0,height:0});
@@ -79,7 +80,7 @@ export default function RoomMicMoment({reduceMotion, onEnd}: {reduceMotion:boole
       accessible accessibilityRole="image"
       accessibilityLabel={beat==='dance'?'X sways with a microphone':beat==='caught'?'X freezes and lowers the microphone':'X darts right behind the chair'}
       testID={beat==='dance'?'mic-dancing-x':beat==='caught'?'mic-caught-x':'mic-dashing-x'}>
-      <Image source={beat==='dance'?dancing:caught} resizeMode="stretch" style={styles.sprite} accessible={false}/>
+      <OutfittedX source={beat==='dance'?dancing:caught} outfit={outfit} pose="mic" resizeMode="stretch" style={styles.sprite}/>
     </Animated.View>}
     {isDashing && <>
       <View pointerEvents="none" aria-hidden style={styles.chairOcclusion}>
@@ -129,3 +130,4 @@ const styles=StyleSheet.create({
   },
   skipText:{ ...buttonArt.label, fontSize:13 },
 });
+

@@ -3,9 +3,10 @@ import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Image, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS } from '@foundation/core';
+import { roomAirplanePose, roomAirplaneLandingScore, ROOM_AIRPLANE_DURATION_MS, type WardrobeItemId } from '@foundation/core';
 
 import WalkingRoomSprite from './WalkingRoomSprite';
+import OutfittedX from './XOutfitLayer';
 import { roomPoseLayout } from './roomPoseLayout';
 
 type Phase = 'paper' | 'approach' | 'folding' | 'folded' | 'release' | 'flying' | 'landed' | 'retrieve' | 'carry';
@@ -34,8 +35,8 @@ function PaperPlane() {
     resizeMode="contain" accessible={false}/>;
 }
 /** The airplane is drawn in world space above the actual room, not on a score card. */
-export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}:{
-  reduceMotion:boolean;onClose:()=>void;pose:'chair'|'rug';onLanded?:(score:number)=>void;
+export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose,outfit}:{
+  reduceMotion:boolean;onClose:()=>void;pose:'chair'|'rug';onLanded?:(score:number)=>void;outfit?:WardrobeItemId|null;
 }) {
   const panel = usePanelKeyboard('paper-airplane', onClose);
   const [phase,setPhase]=useState<Phase>('paper');
@@ -197,23 +198,23 @@ export default function InRoomPaperAirplane({reduceMotion,onClose,onLanded,pose}
     }}>
     <RoomInteractionBackdrop/>
     {size.width>0&&size.height>0&&<>
-      {phase==='paper' && <Image pointerEvents="none" source={startingPose==='chair'?chairArt:idleArt} accessible={false}
-        resizeMode="contain" style={[styles.actor,startingPose==='chair'?roomPoseLayout.chair:roomPoseLayout.rug]}/>}
+      {phase==='paper' && <OutfittedX source={startingPose==='chair'?chairArt:idleArt} outfit={outfit}
+        pose={startingPose==='chair'?'seated':'standing'} style={[styles.actor,startingPose==='chair'?roomPoseLayout.chair:roomPoseLayout.rug]}/>}
       {walking && <Animated.View
         testID={phase==='approach'?'x-walks-to-paper':phase==='retrieve'?'x-walks-to-landed-plane':'x-carries-plane-back'}
         pointerEvents="none" style={[styles.actor,routeStart,{transform:[
         {translateX:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.left-routeStart.left]})},
         {translateY:routeProgress.interpolate({inputRange:[0,1],outputRange:[0,routeEnd.top-routeStart.top]})},
       ]}]}>
-        <WalkingRoomSprite width={width} height={height} stride={stride}
+        <WalkingRoomSprite width={width} height={height} stride={stride} outfit={outfit}
           facing={phase==='retrieve'?1:-1} sprite={phase==='carry'?holdArt:undefined}/>
         {phase==='carry'&&<View pointerEvents="none" style={[styles.animatedPlane,
           {left:width*(1-holdWrist.x)-planeWidth/2,top:height*holdWrist.y-planeHeight/2}]}><PaperPlane/></View>}
       </Animated.View>}
-      {phase!=='paper'&&!walking&&<Image pointerEvents="none"
+      {phase!=='paper'&&!walking&&<OutfittedX
         testID={phase==='release'||phase==='flying'?'x-releases-plane':'x-holds-plane'}
         source={phase==='landed'?idleArt:phase==='release'||phase==='flying'?releaseArt:holdArt}
-        accessible={false} resizeMode="stretch" style={[styles.actor,atDesk]}/>}
+        outfit={outfit} pose={phase==='landed'?'standing':'plane'} resizeMode="stretch" style={[styles.actor,atDesk]}/>}
       {phase==='paper' && <Pressable accessibilityRole="button" accessibilityLabel="Fold paper on X's desk"
         onPress={()=>setPhase('approach')} style={styles.deskPaper}>
         <View style={styles.flatPaper}><View style={styles.paperStripe}/></View>
@@ -298,3 +299,4 @@ const styles=StyleSheet.create({
   floorShadow:{position:'absolute',width:32,height:7,borderRadius:9,bottom:7,
     backgroundColor:'#211a20a0'},
 });
+
