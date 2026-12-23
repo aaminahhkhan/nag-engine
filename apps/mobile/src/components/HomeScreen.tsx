@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import {
   selectHomeTasks,
+  equippedPlayerTitle,
   taskClockNeedsReview,
   type HomeTaskItem,
   type PrayerOccurrenceItem,
@@ -134,6 +135,7 @@ export default function HomeScreen({
 }: HomeScreenProps) {
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const totalCount = occurrences.length;
+  const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
 
   return (
     <View style={styles.root}>
@@ -155,6 +157,7 @@ export default function HomeScreen({
             <Text numberOfLines={1} style={styles.userName}>
               {displayName}
             </Text>
+            {playerTitle && <Text style={styles.playerTitle} numberOfLines={1}>{playerTitle.name}</Text>}
             <View style={styles.statsRow}>
               <View style={styles.xpPill}>
                 <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
@@ -438,6 +441,7 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.bold,
   },
+  playerTitle: {color: '#e6c992',fontSize:11,fontWeight:'700',marginBottom:2},
   nameColumn: {
     flex: 1,
     gap: theme.spacing.xxs,

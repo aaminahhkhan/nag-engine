@@ -1,4 +1,6 @@
 import DailyGift from './DailyGift';
+import PlayerTitleShelf from './PlayerTitleShelf';
+import type {UserStateData} from '../lib/useLifeQuestData';
 import AchievementProofShelf from './AchievementProofShelf';
 import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
@@ -32,8 +34,9 @@ const notices: Record<string, string> = {
   achievement_locked: 'This achievement is not ready to claim.',
 };
 
-export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
+export default function RewardsScreen({ playerState, page, onHome, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
   page: RewardsPage;
+  playerState: UserStateData|null;
   onHome: () => void;
   onPage: (page: RewardsPage) => void;
   onChat: () => void;
@@ -149,6 +152,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
         notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpen={() => void apply('gift')}/>}
+      {page==='achievements' && <PlayerTitleShelf key={roomNoteKey.split('/')[0]+'-titles'} state={playerState} onChanged={onWalletChanged}/>}
       {page==='achievements' && <AchievementProofShelf key={roomNoteKey.split('/')[0]} owner={roomNoteKey.split('/')[0]}/>}
       {state && <>
         {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>

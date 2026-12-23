@@ -331,7 +331,7 @@ function SignedInShell({
       ) : route==='care'? (
         <DailyCareScreen owner={session.user.id} today={data.todayDate} zone={data.timezone} now={data.now} profileReady={!!data.profile} onBack={()=>setRoute('medications')}/>
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
-        <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
+        <RewardsScreen page={route} playerState={data.userState} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
           roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute('home')} onPage={setRoute}
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
