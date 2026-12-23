@@ -376,3 +376,25 @@ with psycopg.connect(DSN,autocommit=True) as control:
     after=control.execute("select xp_total,coins,trust,earned_room_photos,viewed_room_photos from user_state where user_id=%s",(PHOTO_OWNER,)).fetchone()
     assert after==(*before[:4],['nap']),after
 print("PASS: photo milestone survives unopened-room progression drop; concurrent devices get one first-view receipt.")
+
+# Gift photo progress is a consequence of the canonical fifth-day gift, not a
+# second claim endpoint. Concurrent legacy and reviewed clients earn once.
+GIFT_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'gift-photo-race@example.invalid')",(GIFT_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(GIFT_OWNER,))
+    control.execute("insert into x_rewards(user_id,gift_day,last_gift_date,gift_timezone) values(%s,4,(statement_timestamp() at time zone 'UTC')::date-1,'UTC')",(GIFT_OWNER,))
+    def gift_photo(conn,legacy=False):
+        if legacy:return actor(conn,GIFT_OWNER,"select x_rewards_action('gift',null)")[0]
+        return actor(conn,GIFT_OWNER,"select x_rewards_action('gift',null,%s)",(GIFT_OWNER,))[0]
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select user_id from user_state where user_id=%s for update",(GIFT_OWNER,))
+            f1=pool.submit(gift_photo,a,True);wait_wallet(a,f1)
+            f2=pool.submit(gift_photo,b);wait_wallet(b,f2)
+            gate.commit();one,two=f1.result(timeout=10),f2.result(timeout=10)
+            assert sorted([one['outcome'],two['outcome']])==['already_claimed','gift_claimed'],(one,two)
+            assert control.execute("select gift_day,gift_photo_pieces from x_rewards where user_id=%s",(GIFT_OWNER,)).fetchone()==(5,1)
+            assert control.execute("select count(*),sum(delta) from coin_ledger where user_id=%s and reason='x_daily_gift'",(GIFT_OWNER,)).fetchone()==(1,15)
+        finally:gate.rollback()
+print("PASS: simultaneous legacy and owner-bound fifth gift earns one fragment and one original Coin receipt.")

@@ -17,6 +17,13 @@ describe('Daily Gift visible progress', () => {
     expect(gift?.slots.every(slot => slot.status === 'collected')).toBe(true);
     expect(describeDailyGift({gift_day: 1, claimed_today: false})?.slots[0].status).toBe('ready');
   });
+  it('shows a photo bonus only on an unclaimed fifth step with a known incomplete collection',()=>{
+    expect(describeDailyGift({gift_day:5,claimed_today:false,gift_photo_pieces:1})?.photoBonus).toBe(true);
+    expect(describeDailyGift({gift_day:5,claimed_today:true,gift_photo_pieces:2})?.photoBonus).toBe(false);
+    expect(describeDailyGift({gift_day:5,claimed_today:false,gift_photo_pieces:3})?.photoBonus).toBe(false);
+    expect(describeDailyGift({gift_day:4,claimed_today:false,gift_photo_pieces:1})?.photoBonus).toBe(false);
+    expect(describeDailyGift({gift_day:5,claimed_today:false})?.photoPieces).toBeUndefined();
+  });
   it.each([-1,0,1.5,8,NaN])('does not show an actionable claim for invalid gift %s', gift_day => {
     expect(describeDailyGift({gift_day, claimed_today:false})).toBeNull();
   });

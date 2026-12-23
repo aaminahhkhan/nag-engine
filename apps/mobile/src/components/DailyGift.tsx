@@ -5,6 +5,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { RewardGlint } from './BlueHourMotion';
 import GiftPost, { CoinMark } from './GiftPost';
+import GiftPhotoFragments from './GiftPhotoFragments';
 
 type Gift = NonNullable<ReturnType<typeof describeDailyGift>>;
 
@@ -45,6 +46,7 @@ export default function DailyGift({ gift, busy, unavailable, confirmed, notice, 
 
     {confirmed && notice ? <RewardGlint label={notice}/> : !!notice && <Text accessibilityLiveRegion="polite" style={styles.support}>{notice}</Text>}
 
+    {gift.photoPieces!==undefined&&<GiftPhotoFragments pieces={gift.photoPieces} nextBonus={gift.photoBonus}/>}
     <View style={styles.trail}>
       <View style={styles.trailHead}>
         <Text accessibilityRole="header" style={styles.trailTitle}>Gift log</Text>
