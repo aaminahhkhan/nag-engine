@@ -5,24 +5,25 @@ import {formatProjectDate,type WeeklyOverviewDay} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
-export default function WeeklyOverviewPanel({days,zone,stale,onClose,onTimeline,onCards}:{
- days:WeeklyOverviewDay[];zone:string;stale:boolean;onClose:()=>void;onTimeline:()=>void;onCards:()=>void;
+export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,onClose,onTimeline,onCards}:{
+ days:WeeklyOverviewDay[];zone:string;stale:boolean;selectedDay?:string;onClose:()=>void;onTimeline:()=>void;onCards:()=>void;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [expanded,setExpanded]=useState<string|null>(null);
+ const [expanded,setExpanded]=useState<string|null>(selectedDay??null);
+ const shown=selectedDay?days.filter(d=>d.day===selectedDay):days;
  const action=(label:string,onPress:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label}
   onPress={onPress} style={({pressed})=>[styles.button,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
- return <View style={styles.panel} testID="weekly-life-overview">
-  <Text accessibilityRole="header" style={styles.title}>Your next seven days</Text>
-  {stale||days.length!==7?<Text style={styles.copy}>Your saved calendar changed or couldn’t load. Close this and ask again after refreshing.</Text>:<>
-   <Text style={styles.copy}>{formatProjectDate(days[0].day)} – {formatProjectDate(days[6].day)} · {zone}</Text>
-   <Text style={styles.copy}>Saved Agenda tasks, study blocks (including unlinked ones), protected time and deadlines. Prayer tracking stays separate. No plan or reminder changes here.</Text>
-   {days.map((day,i)=><View key={day.day} style={styles.day} testID={'week-day-'+day.day}>
+ return <View style={styles.panel} testID={selectedDay?"dated-life-overview":"weekly-life-overview"}>
+  <Text accessibilityRole="header" style={styles.title}>{selectedDay?"Your plan for "+formatProjectDate(selectedDay):"Your next seven days"}</Text>
+  {stale||days.length!==7||!shown.length?<Text style={styles.copy}>Your saved calendar changed or couldn’t load. Close this and ask again after refreshing.</Text>:<>
+   <Text style={styles.copy}>{selectedDay?'Saved times · '+zone:formatProjectDate(days[0].day)+' – '+formatProjectDate(days[6].day)+' · '+zone}</Text>
+   <Text style={styles.copy}>{selectedDay?'Saved tasks, study, protected time and deadlines. Prayer tracking is separate.':'Saved Agenda tasks, study blocks (including unlinked ones), protected time and deadlines. Prayer tracking stays separate. No plan or reminder changes here.'}</Text>
+   {shown.map(day=><View key={day.day} style={styles.day} testID={'week-day-'+day.day}>
     <Pressable accessibilityRole="button" accessibilityLabel={'Details for '+formatProjectDate(day.day)} accessibilityState={{expanded:expanded===day.day}}
      onPress={()=>setExpanded(v=>v===day.day?null:day.day)} style={styles.dayHead}>
-      <Text style={styles.date}>{formatProjectDate(day.day)}{i===0?' · Today':''}</Text><Text style={styles.date}>{expanded===day.day?'−':'+'}</Text>
+      <Text style={styles.date}>{formatProjectDate(day.day)}{day.day===days[0].day?' · Today':''}</Text><Text style={styles.date}>{expanded===day.day?'−':'+'}</Text>
     </Pressable>
     {day.entries.length===0?<Text style={styles.copy}>No saved entries</Text>:<>
      <Text style={styles.copy}>{day.openTasks} open task{day.openTasks===1?'':'s'} · {day.checkedTasks} checked{day.skippedTasks?' · '+day.skippedTasks+' skipped':''}</Text>
@@ -36,7 +37,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,onClose,onTimeline,
    {action('Open Agenda timeline',onTimeline)}
    {action('Open study and project cards',onCards)}
   </>}
-  {action('Close weekly overview',onClose)}
+  {action(selectedDay?'Close day overview':'Close weekly overview',onClose)}
  </View>;
 }
 const styles=StyleSheet.create({

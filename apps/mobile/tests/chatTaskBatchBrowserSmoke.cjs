@@ -42,6 +42,12 @@ fs.mkdirSync(out,{recursive:true});
         if(action==='create_chat_task_batch'){
           const input=route.request().postDataJSON();attempts++;sent.push(input);
           assert.equal(input.p_expected_owner,user.id);
+          if(input.p_rows[0].title==='Prepare notes'){
+            assert.deepEqual(input.p_rows,[{title:'Prepare notes',day:tomorrow,effort:2,important:false,durationMinutes:25}]);
+            assert(!canonical.some(x=>x.id==='dated-task'));
+            canonical.push({...input.p_rows[0],id:'dated-task'});
+            return reply({task_ids:['dated-task'],created:true});
+          }
           if(input.p_rows[0].title==='Expired review')return reply({code:'22023',message:'Choose a date from today through the next year.'},400);
           if(!receipt){
             assert.deepEqual(input.p_rows,[{title:'Read notes',day:today,effort:5,important:true,durationMinutes:25},{title:'Check tests and marks',day:tomorrow,effort:2,important:false,durationMinutes:null}]);
@@ -117,6 +123,17 @@ fs.mkdirSync(out,{recursive:true});
     assert.equal(attempts,3);assert.equal(canonical.length,2);
     await goChat();
     assert.equal(await review.count(),0);
+    await send('Add task: Read tomorrow at 15:00');
+    await page.getByText(/Give one exact date/).waitFor();assert.equal(await review.count(),0);assert.equal(attempts,3);
+    await send('Add task: Prepare notes tomorrow for 25 minutes');await review.waitFor();
+    assert.equal(await review.getByRole('textbox',{name:'Task 1 title',exact:true}).inputValue(),'Prepare notes');
+    assert.equal(await review.getByRole('textbox',{name:'Task 1 date',exact:true}).inputValue(),tomorrow);
+    assert.equal(await review.getByRole('textbox',{name:'Task 1 minutes',exact:true}).inputValue(),'25');
+    assert.equal(attempts,3);await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/dated-task-review-'+w+'.png'});
+    await review.getByRole('button',{name:'Add 1 selected task',exact:true}).tap();await page.getByText(/Saved 1 task/).waitFor();
+    assert.equal(attempts,4);assert.equal(canonical.length,3);
+    await page.getByRole('button',{name:'Agenda',exact:true}).tap();await agenda.getByRole('tab',{name:'Coming up',exact:true}).tap();
+    await agenda.getByText('Prepare notes',{exact:true}).waitFor();
     assert.deepEqual(errors,[]);
     console.log('Chat task review '+w+'px: date + effort + selection, no premature write, ambiguous response recovery, account isolation, exact retry, Agenda, discard and definitive stale rejection PASS');
    }finally{await ctx.close()}

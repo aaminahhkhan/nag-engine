@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseChatTaskList,validateChatTaskBatch} from '../src';
+import {parseChatTaskList,parseDatedChatTask,validateChatTaskBatch} from '../src';
 describe('explicit multi-task X review',()=>{
   it('preserves compound titles and separates explicit rows and estimates',()=>{
     expect(parseChatTaskList('Add tasks: Read notes for 20 minutes; Check tests and marks; Sketch UI')).toEqual([
@@ -12,6 +12,15 @@ describe('explicit multi-task X review',()=>{
       'Add tasks: Read at 5; Study','Add tasks: Read for 0 minutes; Study',
       'Add tasks: Read for 1 hour; Study','Add tasks: Study daily; Read','I need to read; study',
       'Add tasks: '+Array.from({length:9},(_,i)=>'Task '+i).join(';')])expect(parseChatTaskList(text),text).toBeNull();
+  });
+  it('drafts an exact future profile day without silently converting times or recurrence',()=>{
+    const today='2026-12-31';
+    const row={title:'Prepare notes',durationMinutes:25,effort:2,important:false,day:'2027-01-01'};
+    expect(parseDatedChatTask('Add task: Prepare notes tomorrow for 25 minutes',today)).toEqual({kind:'draft',row});
+    expect(parseDatedChatTask('I need to Prepare notes for 25 minutes tomorrow',today)).toEqual({kind:'draft',row});
+    expect(parseDatedChatTask('Add task: Prepare notes on 2027-01-01 for 25 minutes',today)).toEqual({kind:'draft',row});
+    for(const text of ['Add task: Read tomorrow at 15:00','Add task: Read tomorrow and study today','I need to read tonight','Add task: Read on 2026-12-30','Add task: Read on 2027-02-30','Add task: Read every day tomorrow','Add task: Read next Monday','Add task: Read by tomorrow','Add task: Read Friday','Add task: Read tomorrow for 0 minutes'])expect(parseDatedChatTask(text,today),text).toEqual({kind:'clarify'});
+    expect(parseDatedChatTask('What do I have tomorrow?',today)).toBeNull();
   });
   it('validates the exact durable payload and rejects corrupt storage',()=>{
     const row={title:'Read',durationMinutes:30,effort:2,important:false,day:'2026-12-23'};

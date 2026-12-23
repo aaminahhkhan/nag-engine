@@ -27,6 +27,8 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
     if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:20,coins:5,trust:20,streak_current:0,streak_best:0,shutdowns_today:0};
     if(u.pathname.endsWith('/rest/v1/tasks'))data=[{id:'fictional-task',title:'Review lecture',kind:'one_off',effort:2,important:false,schedule_time:null,duration_min:15}];
     if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today)data=[{id:'fictional-occurrence',task_id:'fictional-task',occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}];
+    if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')?.startsWith('gt.'))data=[{id:'tomorrow-occurrence',task_id:'tomorrow-task',occurrence_date:'2026-12-24',status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}];
+    if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('id')?.includes('tomorrow-task'))data.push({id:'tomorrow-task',title:'Prepare tomorrow’s lesson',kind:'one_off',effort:2,important:false,schedule_time:null,duration_min:25});
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),req=route.request().postDataJSON();data={};
      if(action==='log_owned_event')data={client_event_id:req.p_client_event_id,logged:true};
@@ -167,6 +169,18 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    assert.equal(await week.getByText('Other account private',{exact:true}).count(),0);
    assert.deepEqual(await savedRows(),[university]);
    await first.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/weekly-life-overview-'+w+'.png'});
+   await send("What do I have tomorrow?");
+   const overview=page.getByTestId('dated-life-overview');await overview.getByRole('heading',{name:'Your plan for 24 Dec 2026',exact:true}).waitFor();
+   assert.equal(await overview.locator('[data-testid^="week-day-"]').count(),1);
+   await overview.getByText('09:00 · University',{exact:true}).waitFor();
+   await overview.getByText('No time chosen · Prepare tomorrow’s lesson',{exact:true}).waitFor();
+   assert.equal(await overview.getByText('No time chosen · Review lecture',{exact:true}).count(),0);
+   assert.equal(await overview.getByText('Other account private',{exact:true}).count(),0);
+   await overview.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/dated-life-overview-'+w+'.png'});
+   await send('What do I have on Saturday?');await overview.getByRole('heading',{name:'Your plan for 26 Dec 2026',exact:true}).waitFor();await overview.getByText('No saved entries',{exact:true}).waitFor();
+   await send('Show my schedule on 2026-12-30');await page.getByText(/That date is beyond the seven days I can verify/).waitFor();assert.equal(await overview.count(),0);
+   await send('What do I have next Friday?');await page.getByText(/Which exact date do you mean/).waitFor();assert.equal(await overview.count(),0);
+   await send('Show my schedule on 2026-12-24');await overview.getByRole('heading',{name:'Your plan for 24 Dec 2026',exact:true}).waitFor();
    await btn('Open Agenda timeline').tap();await page.getByTestId('agenda-timeline').waitFor();
    await page.getByRole('button',{name:'Open University · Protected · Class / university',exact:true}).first().waitFor();
    await page.evaluate(()=>location.hash='#/protected');

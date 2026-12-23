@@ -8,6 +8,27 @@ export function weeklyOverviewIntent(message:string):boolean{
  const normalized=message.trim().toLowerCase().replace(/’/g,"'").replace(/[.?!]+$/,'').replace(/\s+/g,' ');
  return /^(?:(?:show|open|review) (?:my |the )?(?:week|weekly (?:overview|schedule|agenda)|next (?:seven|7) days)|what(?:'s| is) (?:on my plate|my schedule|my plan) (?:this week|(?:in )?the next (?:seven|7) days)|what (?:do i have|am i doing) this week)$/.test(normalized);
 }
+export type DatedOverviewIntent={kind:'day';day:string}|{kind:'outside';day:string}|{kind:'clarify'};
+const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+/** A dated read reuses the exact Agenda horizon. No loose date extraction
+ * from task commands and no interpretation of ambiguous "next Friday". */
+export function datedOverviewIntent(message:string,today:string):DatedOverviewIntent|null{
+ if(!validProjectDate(today))return null;
+ const n=message.trim().toLowerCase().replace(/’/g,"'").replace(/[.?!]+$/,'').replace(/\s+/g,' ');
+ const m=/^(?:what (?:do i have|am i doing|should i do|can i do)|what(?:'s| is) (?:on my plate|my schedule|my plan|on my agenda)|(?:show|open|review) (?:me )?(?:my |the )?(?:schedule|agenda|plan)(?: for)?) (?:on |for )?(tomorrow|today|(?:next |this )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})$/.exec(n);
+ if(!m)return null;
+ const requested=m[1];if(requested==='today'&&/^(what (?:should|can) i do|show (?:me )?(?:my |the )?(?:agenda|plan)) today$/.test(n))return null;
+ if(requested.startsWith('next ')||requested.startsWith('this '))return {kind:'clarify'};
+ const date=new Date(today+'T00:00:00Z');
+ let day:string;
+ if(requested==='today'||requested==='tomorrow'){
+  date.setUTCDate(date.getUTCDate()+(requested==='tomorrow'?1:0));day=date.toISOString().slice(0,10);
+ }else if(weekdays.includes(requested)){
+  date.setUTCDate(date.getUTCDate()+(weekdays.indexOf(requested)-date.getUTCDay()+7)%7);day=date.toISOString().slice(0,10);
+ }else if(validProjectDate(requested)){day=requested;}else return {kind:'clarify'};
+ const distance=(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
+ return distance>=0&&distance<7?{kind:'day',day}:{kind:'outside',day};
+}
 export type WeeklyOverviewDay={day:string;entries:TimelineEntry[];openTasks:number;checkedTasks:number;skippedTasks:number;studyBlocks:number;studyMinutes:number;protectedWindows:number;deadlines:number};
 export function weeklyOverview(tasks:readonly HomeTaskItem[],cards:readonly ProjectCard[],personal:readonly ProtectedTime[],today:string,zone:string):WeeklyOverviewDay[]{
  if(!validProjectDate(today))return [];

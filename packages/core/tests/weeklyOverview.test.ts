@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {weeklyOverview,weeklyOverviewIntent,type HomeTaskItem,type ProjectCard,type ProtectedTime} from '../src';
+import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type HomeTaskItem,type ProjectCard,type ProtectedTime} from '../src';
 const today='2026-12-23',zone='Asia/Karachi';
 const task=(id:string,day:string,status:HomeTaskItem['status']='pending'):HomeTaskItem=>({id,task_id:id,title:id,kind:'one_off',effort:2,important:false,occurrence_date:day,status,xp_awarded:0,coins_awarded:0});
 const plan:ProjectCard={id:'course',kind:'project',title:'Kotlin',dueDate:'2026-12-25',nextStep:'Learn basics',progress:[],studyPlan:{targetMinutes:30,sessions:[
@@ -11,6 +11,17 @@ describe('whole-life weekly recap',()=>{
  it('recognizes only explicit reads and does not confuse plan requests',()=>{
   for(const s of ["What's on my plate this week?","What do I have this week","Show my week","Show next seven days","What is my schedule this week"])expect(weeklyOverviewIntent(s)).toBe(true);
   for(const s of ['Plan my week','Add my week of tasks','Move my schedule this week','I had a busy week'])expect(weeklyOverviewIntent(s)).toBe(false);
+ });
+ it('resolves exact next-seven-day reads without treating task commands or vague weekdays as a plan',()=>{
+  for(const text of ["What do I have tomorrow?", "Show my schedule for tomorrow.", "What's on my plate tomorrow", "What should I do tomorrow"])expect(datedOverviewIntent(text,today)).toEqual({kind:'day',day:'2026-12-24'});
+  expect(datedOverviewIntent('What do I have on Friday?',today)).toEqual({kind:'day',day:'2026-12-25'});
+  expect(datedOverviewIntent('What is my schedule on 2026-12-29?',today)).toEqual({kind:'day',day:'2026-12-29'});
+  expect(datedOverviewIntent('Show my plan on 2026-12-30',today)).toEqual({kind:'outside',day:'2026-12-30'});
+  expect(datedOverviewIntent('Show my agenda on 2026-12-22',today)).toEqual({kind:'outside',day:'2026-12-22'});
+  expect(datedOverviewIntent('What do I have next Friday',today)).toEqual({kind:'clarify'});
+  expect(datedOverviewIntent('Show my schedule on 2026-02-30',today)).toEqual({kind:'clarify'});
+  for(const s of ['Add a task tomorrow','Move my schedule tomorrow','Do I have to plan tomorrow','What should I do today','Show my week'])expect(datedOverviewIntent(s,today)).toBeNull();
+  expect(datedOverviewIntent('Show my schedule tomorrow','2026-12-31')).toEqual({kind:'day',day:'2027-01-01'});
  });
  it('includes only exact seven profile days, unlinked study, recurring protected windows and deadlines without mutation',()=>{
   const tasks=[task('Read',today),task('Checked',today,'done'),task('Skipped',today,'skipped'),task('Yesterday','2026-12-22'),task('Next week','2026-12-30')];

@@ -27,6 +27,30 @@ export function parseChatTaskList(message: string): ChatTaskLine[] | null {
   return rows;
 }
 
+export type DatedChatTask={kind:'draft';row:ChatTaskBatchRow}|{kind:'clarify'};
+/** Explicit dated task requests preserve their reviewed profile date. A
+ * deadline, recurring task or timed reminder cannot be flattened into a
+ * date-only task by this parser. */
+export function parseDatedChatTask(message:string,today:string):DatedChatTask|null{
+ const n=message.trim().replace(/’/g,"'").replace(/\s+/g,' ').replace(/[.!?]+$/,'');
+ const explicit=/^(?:please )?(?:add(?: a)? task\s*[:–-]\s*|add\s*:\s*|i need to |i have to )(.+)$/i.exec(n);
+ if(!explicit||!validProjectDate(today))return null;
+ let body=explicit[1].trim(),minutes:number|null=null;
+ const dateWords=/\b(?:today|tomorrow|tonight|(?:this|next) (?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i;
+ if(!dateWords.test(body))return null;
+ // Allow one duration either before or after the exact date.
+ const duration=/\s+for\s+(\d{1,4})\s*(?:minutes?|mins?)(?=\s+(?:today|tomorrow|on \d{4}-\d{2}-\d{2})$|$)/i.exec(body);
+ if(duration){minutes=Number(duration[1]);body=(body.slice(0,duration.index)+body.slice(duration.index+duration[0].length)).trim();}
+ const match=/^(.+?)\s+(today|tomorrow|on \d{4}-\d{2}-\d{2})$/i.exec(body);
+ if(!match||minutes!==null&&(minutes<1||minutes>1440))return {kind:'clarify'};
+ const title=match[1].trim(),date=match[2].toLowerCase();
+ if(!title||title.length>120||dateWords.test(title)||/\b(?:by|before|after|until|at|on|for)$/.test(title.toLowerCase())||/[;\n]|\b(?:every|daily|weekly|monthly|repeat|remind|(?:at|by|before|after)\s+(?:\d|noon|midnight|lunch|dinner)|\d+\s*(?:am|pm|hours?|minutes?|mins?)|and (?:i )?(?:need|have|want) to)\b/i.test(title))return {kind:'clarify'};
+ let day=today;
+ if(date==='tomorrow'){const next=new Date(today+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);day=next.toISOString().slice(0,10);}
+ else if(date!=='today')day=date.slice(3);
+ if(!validProjectDate(day)||day<today||(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000>365)return {kind:'clarify'};
+ return {kind:'draft',row:{title,durationMinutes:minutes,effort:2,important:false,day}};
+}
 export function validateChatTaskBatch(value: unknown): value is ChatTaskBatch {
   if(!value || typeof value!=='object')return false;
   const batch=value as ChatTaskBatch;

@@ -13,12 +13,12 @@ import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabu
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import DailyReviewPanel from './DailyReviewPanel';
 import WeeklyOverviewPanel from './WeeklyOverviewPanel';
-import {weeklyOverview,weeklyOverviewIntent,type ProtectedTime} from '@foundation/core';
+import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,learningChatIntent,learningForChat,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
-import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
+import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
@@ -124,8 +124,8 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
   const [workload, setWorkload] = useState<WorkloadRow[] | null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
-  const [weekContext,setWeekContext]=useState<{day:string;zone:string}|null>(null);
-  const weekStale=!!weekContext&&(weekContext.day!==today||weekContext.zone!==timeZone||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
+  const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string}|null>(null);
+  const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone):[],
     [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone]);
   const [revisionTarget,setRevisionTarget]=useState<{id:string;day:string}|null>(null);
@@ -242,6 +242,21 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
       else say('Open the Progress journal from Home.');
       return;
     }
+    const datedRead=datedOverviewIntent(trimmed,today);
+    if(datedRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(datedRead.kind==='clarify'){say('Which exact date do you mean? Try “What do I have on '+today+'?” Nothing moved.');return;}
+      if(datedRead.kind==='outside'){
+        say(datedRead.day<today?'That date is in the past. Open saved day history to see what actually happened.':'That date is beyond the seven days I can verify here. I won’t guess whether it’s free.');return;
+      }
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close the current review first. Nothing changed.');return;
+      }
+      if(!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify that day yet. Refresh Agenda or Cards and ask again.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      setWeekContext({owner:ownerId,day:today,zone:timeZone,selectedDay:datedRead.day});
+      say('Here’s what you have saved for '+formatProjectDate(datedRead.day)+'. Take a look before deciding what else fits.');return;
+    }
     if(weeklyOverviewIntent(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
@@ -249,7 +264,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
       }
       if(!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify the whole week yet. Refresh your Agenda or cards, then ask again.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
-      setWeekContext({day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
+      setWeekContext({owner:ownerId,day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
     }
     const studyRequest=localStudyRequest(trimmed);
     if(studyRequest){
@@ -458,6 +473,17 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       say('Your task review is still open. Check or close it first; I won’t add another draft on top.');
       return;
+    }
+    const datedTask=parseDatedChatTask(trimmed,today);
+    if(datedTask){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
+      if(datedTask.kind==='clarify'){say('Give one exact date, like “Add task: Review notes tomorrow for 25 minutes”. For a timed or repeating reminder, use Agenda. Nothing was added.');return;}
+      if(!batchReady||agendaLoading||busy||taskError){say('I can’t verify your profile calendar yet. Refresh Agenda and ask again.');return;}
+      const row=datedTask.row;setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
+      setBatchDismissConfirm(false);setBatchError('');
+      setBatchRows([{...row,key:'0',selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}]);
+      say('I drafted “'+row.title+'” for '+formatProjectDate(row.day)+'. Check the date and effort before saving. No reminder was scheduled.'+((Date.parse(row.day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000>=7?' That date is beyond the current seven-day view.':''));return;
     }
     if(/^add\s+(?:these\s+)?tasks\b/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -867,7 +893,7 @@ export default function XChatScreen({ active=true, localAI=defaultAIConfig, owne
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
-        {weekContext&&<WeeklyOverviewPanel days={weekRows}
+        {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
           zone={weekContext.zone} stale={weekStale}
           onClose={()=>setWeekContext(null)} onTimeline={()=>{setWeekContext(null);(onWeeklyTimeline??onAgenda)();}} onCards={()=>{setWeekContext(null);onCards();}}/>}
         {dailyReview&&<DailyReviewPanel key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
