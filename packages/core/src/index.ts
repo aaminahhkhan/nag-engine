@@ -137,3 +137,5 @@ export * from './planner/previousDayRecovery';
 export * from './planner/studySlots';
 
 export * from './planner/folderEvidenceReview';
+
+export * from './game/achievementBackup';

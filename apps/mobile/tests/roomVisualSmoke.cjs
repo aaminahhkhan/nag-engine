@@ -695,6 +695,12 @@ async function checkRevision(browser, width, height) {
     await saveQuestion(first, 'Generate cellular ATP.');
     await button('Remove question: ' + second).click();
     await button('Confirm remove question').click();
+    // The edit button is already hidden while removal is being reviewed;
+    // wait for the actual queued device write, not that premature condition.
+    await button('Confirm remove question').waitFor({ state: 'detached' });
+    await page.waitForFunction(({first,second})=>{const raw=localStorage.getItem('@lifequest/project-cards/v1/offline-revision-preview');
+      const card=raw&&JSON.parse(raw).find(c=>c.title==='Cell biology exam');
+      return card?.revisionQuestions?.length===1&&card.revisionQuestions[0].prompt===first&&card.revisionQuestions[0].answer==='Generate cellular ATP.'&&!card.revisionQuestions.some(q=>q.prompt===second);},{first,second});
     await button('Edit question: ' + second).waitFor({ state: 'detached' });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await button('Open revision practice').click();

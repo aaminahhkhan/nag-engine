@@ -85,6 +85,15 @@ export class AccountLocalStorage {
    await this.raw.setItem(key,value);return true;
   });
  }
+ async compareAndRemoveItem(key:string,expected:string,isCurrent:()=>boolean=()=>true):Promise<boolean>{
+  const owner=accountOwnerForStorageKey(key);
+  if(owner&&this.blocked(owner))return false;
+  return this.serial(owner??'unowned:'+key,async()=>{
+   if(owner&&this.blocked(owner)||!isCurrent())return false;
+   if(await this.raw.getItem(key)!==expected||owner&&this.blocked(owner)||!isCurrent())return false;
+   await this.raw.removeItem(key);return true;
+  });
+ }
  async removeItem(key:string){
   const owner=accountOwnerForStorageKey(key);
   if(!owner)return this.raw.removeItem(key);

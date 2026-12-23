@@ -7,6 +7,7 @@ import { normalizeAchievementPhoto } from '../lib/normalizeAchievementPhoto';
 import { useAchievementProof } from '../lib/useAchievementProof';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import AchievementBackupPanel from './AchievementBackupPanel';
 import { BlueHourReveal, RewardGlint } from './BlueHourMotion';
 
 const blank=():AchievementDraft=>({title:'',note:'',photo:null});
@@ -20,11 +21,12 @@ export default function AchievementProofShelf({owner}:{owner:string}){
   const [celebrate,setCelebrate]=useState<string|null>(null);
   const [removing,setRemoving]=useState<string|null>(null);
   const [picking,setPicking]=useState(false);
+  const [backupBusy,setBackupBusy]=useState(false);
   const [photoReady,setPhotoReady]=useState(false);
   const picker=useRef(false);
   const live=useRef(true);
   useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
-  const blocked=archive.busy||picking;
+  const blocked=archive.busy||picking||backupBusy;
   const action=(label:string,onPress:()=>void,disabled=blocked,primary=false)=>
     <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
       style={({pressed})=>[styles.button,primary&&buttonArt.primary,disabled&&styles.disabled,pressed&&buttonArt.pressed]}>
@@ -79,10 +81,11 @@ export default function AchievementProofShelf({owner}:{owner:string}){
       <Text style={styles.eyebrow}>MY MEMORIES</Text>
       <Text accessibilityRole="header" style={styles.heading}>Personal achievements</Text>
       <Text style={styles.introCopy}>Keep the things that mattered to you. Give X a photo and a few words about what you did.</Text>
-      <Text style={styles.introPrivacy}>Private to this account on this device. A smaller copy is kept without photo metadata; nothing is uploaded or sent to AI. These cards don’t grant Coins, XP or trust.</Text>
+      <Text style={styles.introPrivacy}>Private on this device by default. Photos added here are reduced before saving. No automatic uploads or AI sharing. These cards don’t grant Coins, XP or trust.</Text>
     </View>
     {!!archive.error&&<Text style={styles.alert} accessibilityLiveRegion="polite">{archive.error}</Text>}
     {!archive.ready?(archive.error?action('Retry memories',()=>void archive.reload(),archive.busy):<ActivityIndicator color={blue.gold}/>):<>
+      {!draft&&!removing&&<AchievementBackupPanel owner={owner} archive={archive} onBusyChange={setBackupBusy}/>}
       {!draft&&action('New achievement',()=>{setPhotoReady(false);setDraft(blank());setReview(null);setMessage('');setCelebrate(null);},blocked,true)}
       {celebrate&&<RewardGlint label="X: “…fine. That deserves a card.”"/>}
       {draft&&<BlueHourReveal trigger={review?'review':'draft'} enter style={styles.card}>
@@ -119,7 +122,7 @@ export default function AchievementProofShelf({owner}:{owner:string}){
         <Text style={styles.cardTitle}>{card.title}</Text><Text style={styles.copy}>{card.note}</Text>
         <Text style={styles.privacy}>{new Date(card.createdAt).toLocaleDateString()}</Text>
         {removing===card.id?<View style={styles.row}>
-          <Text style={styles.problem}>Remove this photo and note from this device?</Text>
+          <Text style={styles.problem}>Remove this photo and note from this device? Any private account backup is managed separately.</Text>
           {action('Confirm remove memory',()=>void archive.remove(card.id).then(ok=>{if(ok)setRemoving(null);}))}
           {action('Keep memory',()=>setRemoving(null))}
         </View>:action('Remove memory',()=>setRemoving(card.id))}

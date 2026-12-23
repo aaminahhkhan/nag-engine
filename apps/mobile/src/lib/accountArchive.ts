@@ -1,5 +1,5 @@
 import AsyncStorage from './accountStorage';
-import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateArchivePage,validateArchiveMemory,makeAccountArchive,checkArchiveSize,
+import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateArchivePage,validateArchiveMemory,validateProofArchive,makeAccountArchive,checkArchiveSize,
  type ArchiveRow,type ArchiveSection,type ArchiveGroup,type ArchiveCloudTable} from '@foundation/core';
 import {supabase} from './supabase';
 
@@ -69,6 +69,14 @@ export async function prepareAccountArchive(owner:string,selection:readonly Arch
     await assertOwner(owner,stillCurrent);
     tables.memory_notes=validateArchiveMemory(data,owner);
     estimated+=JSON.stringify(tables.memory_notes).length;
+    if(estimated*3>24*1024*1024)throw Error('The selected export is too large. Choose fewer categories.');
+   }
+   if(group.id==='cloud-proofs'){
+    const {data,error}=await supabase!.rpc('lifequest_achievement_backup_archive',{expected_owner:owner});
+    if(error)throw Error('Private cloud photos could not be read. No partial file was prepared.');
+    await assertOwner(owner,stillCurrent);
+    tables.achievement_backups=validateProofArchive(data,owner);
+    estimated+=JSON.stringify(tables.achievement_backups).length;
     if(estimated*3>24*1024*1024)throw Error('The selected export is too large. Choose fewer categories.');
    }
    for(const spec of archiveCloudTables[group.id as CloudGroup]){

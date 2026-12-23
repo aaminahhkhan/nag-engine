@@ -195,3 +195,48 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from tasks where user_id=%s and archived_at is null",(RECOVERY_RETRY,)).fetchone()[0]==1
     assert control.execute("select count(*) from xp_ledger where user_id=%s",(RECOVERY_RETRY,)).fetchone()[0]==0
 print("PASS: competing carry-forward versus source completion gives one reward, exact concurrent recovery gives one successor, no history rewrite, unrelated owner proceeds.")
+
+# Real competing proof operations exercise the private owner revision lock.
+# This is not production data or a real uploaded photo.
+import json
+PROOF_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'proof-race@example.invalid')",(PROOF_OWNER,))
+    def proof(name):
+        return {"id":name,"title":"Fictional "+name,"note":"test only","createdAt":"2026-12-23T10:15:00.000Z","photo":{"mime":"image/png","base64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX9sAAAAASUVORK5CYII="}}
+    def save_proof(conn,rev,card):
+        return actor(conn,PROOF_OWNER,"select lifequest_save_achievement_backup(%s,%s,%s::jsonb)",(PROOF_OWNER,rev,json.dumps(card)))[0]
+    def delete_proof(conn,rev,receipt):
+        return actor(conn,PROOF_OWNER,"select lifequest_remove_achievement_backup(%s,%s,%s,%s)",(PROOF_OWNER,rev,receipt["id"],UUID(receipt["token"])))[0]
+    def wait_proof(conn,future):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            if control.execute("select cardinality(pg_blocking_pids(%s))",(conn.info.backend_pid,)).fetchone()[0]:return
+            assert not future.done(),"Proof write bypassed private owner revision lock"
+            time.sleep(.025)
+        raise AssertionError("Proof request did not wait on owner lock")
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,
+          psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('achievement-backup:'||%s,0))",(str(PROOF_OWNER),))
+            f1=pool.submit(save_proof,a,0,proof("first"));wait_proof(a,f1)
+            f2=pool.submit(save_proof,b,0,proof("second"));wait_proof(b,f2)
+            assert actor(control,OTHER,"select lifequest_achievement_backups(%s)",(OTHER,))[0]["rows"]==[]
+            gate.commit()
+            responses=[f1.result(timeout=10),f2.result(timeout=10)]
+            assert sorted(r["outcome"] for r in responses)==["saved","stale"],responses
+            winner=next(r for r in responses if r["outcome"]=="saved")
+        finally:gate.rollback()
+    assert save_proof(control,0,proof(winner["id"]))["outcome"]=="already_saved"
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,
+          psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('achievement-backup:'||%s,0))",(str(PROOF_OWNER),))
+            f1=pool.submit(delete_proof,a,1,winner);wait_proof(a,f1)
+            f2=pool.submit(save_proof,b,0,proof(winner["id"]));wait_proof(b,f2)
+            gate.commit()
+            assert f1.result(timeout=10)["outcome"]=="removed"
+            assert f2.result(timeout=10)["outcome"] in ("already_saved","stale")
+        finally:gate.rollback()
+    assert actor(control,PROOF_OWNER,"select lifequest_achievement_backups(%s)",(PROOF_OWNER,))[0]["rows"]==[]
+print("PASS: real competing proof saves serialize; old retry cannot resurrect a deleted backup; unrelated owner proceeds.")

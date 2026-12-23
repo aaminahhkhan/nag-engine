@@ -79,6 +79,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/previous-day-recovery-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/carry-forward-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/study-slot-snapshot-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/achievement-backups-smoke.mjs
       - name: Test combined timeline and optional local AI adapter
         run: npm exec --workspace mobile -- vitest run tests/localPlannerAndTimeline.test.mjs
       - name: Bundle Expo web without deployment
@@ -143,6 +144,7 @@ jobs:
           trap 'kill $server_pid' EXIT
           LIFEQUEST_EXPECT_LOCAL_AI=1 LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/blueHourScreensBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/achievementProofBrowserSmoke.cjs
+          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/achievementBackupBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/memoryCloudBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/routineWeekBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingAccountBrowserSmoke.cjs

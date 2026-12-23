@@ -10,6 +10,7 @@ export const archiveGroups = [
   {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence and carry-forward history, prayers, promises and results.',source:'cloud'},
   {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, titles, room purchases, wardrobe, gifts and daily closures.',source:'cloud'},
   {id:'cloud-memory',label:'Cloud synced memory notes',detail:'Only currently shared, unexpired notes. Includes notes not yet imported onto this device; no transcripts.',source:'cloud'},
+  {id:'cloud-proofs',label:'Private cloud achievement backups',detail:'Only memories explicitly backed up to your account; includes private photos and notes.',source:'cloud'},
   {id:'cloud-activity',label:'Cloud X interaction history',detail:'Activity events and delivered nag history; may contain personal task titles.',source:'cloud'},
 ] as const;
 export type ArchiveGroup=(typeof archiveGroups)[number]['id'];
@@ -44,6 +45,7 @@ export const archiveCloudTables={
   {table:'trust_ledger',key:'id'},{table:'user_unlocks',key:'unlock_id'},{table:'day_closures',key:'date'},
  ],
  'cloud-memory':[], // owner-checked read-only RPC, not a public table
+ 'cloud-proofs':[], // separately selected, owner-checked private RPC
  'cloud-activity':[{table:'events',key:'id'},{table:'nag_log',key:'id'}],
 } as const satisfies Record<CloudGroup,readonly {table:string;key:string}[]>;
 export type ArchiveCloudTable=(typeof archiveCloudTables)[CloudGroup][number];

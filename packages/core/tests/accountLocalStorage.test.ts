@@ -86,3 +86,13 @@ describe('reviewed local card replacement',()=>{
   await expect(pending).rejects.toThrow(/deleted/);expect((await retired).failed).toBe(false);expect(values.has(k)).toBe(false);
  });
 });
+
+it('removes only exact reviewed local proof bytes',async()=>{
+ const {storage,values}=fixture(),k=key('achievement-proof',A)+'/exact';
+ await storage.setItem(k,'before');
+ await storage.setItem(k,'newer');
+ expect(await storage.compareAndRemoveItem(k,'before')).toBe(false);
+ expect(values.get(k)).toBe('newer');
+ expect(await storage.compareAndRemoveItem(k,'newer')).toBe(true);
+ expect(values.has(k)).toBe(false);
+});
