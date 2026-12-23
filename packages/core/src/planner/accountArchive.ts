@@ -4,7 +4,7 @@
 export const archiveGroups = [
   {id:'device-plans',label:'Plans and notes on this device',detail:'Project cards, memory, daily reviews, first-plan and task review drafts, protected personal time and focus progress.',source:'device'},
   {id:'device-room',label:'X Room memories on this device',detail:'Room settings, notes, activities, paper stars, future letters, photos and drawings.',source:'device'},
-  {id:'device-health',label:'Medication and supplement records',detail:'Private saved instructions and correction history. Only include if you want them in the file.',source:'device'},
+  {id:'device-health',label:'Health and daily care records',detail:'Medication instructions, corrections, water and sleep history. Only include if you want them in the file.',source:'device'},
   {id:'device-photos',label:'Achievement proof photos and notes',detail:'Includes your saved images and descriptions. These can be large or sensitive.',source:'device'},
   {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence history, prayers, promises and results.',source:'cloud'},
   {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, earned unlocks and daily closures.',source:'cloud'},
@@ -17,7 +17,7 @@ type CloudGroup=Extract<ArchiveGroup,`cloud-${string}`>;
 const devicePrefixes:Record<Exclude<DeviceGroup,'device-photos'>,readonly string[]>={
  'device-plans':['project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','desk-focus','onboarding-draft','protected-time'],
  'device-room':['room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing','falling-stars','paper-star-jar'],
- 'device-health':['medications'],
+ 'device-health':['medications','daily-care'],
 };
 const root='@lifequest/';
 export function archiveDeviceKeys(owner:string,group:DeviceGroup,available:readonly string[]):string[]{

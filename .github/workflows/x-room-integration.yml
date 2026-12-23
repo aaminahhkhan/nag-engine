@@ -135,6 +135,7 @@ jobs:
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/accountDeletionBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/protectedTimeBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/prayerLocationBrowserSmoke.cjs
+          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dailyCareBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/dailyReviewBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/chatTaskStatusBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/nagCorrectnessBrowserSmoke.cjs

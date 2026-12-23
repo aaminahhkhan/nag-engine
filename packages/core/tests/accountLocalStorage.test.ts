@@ -4,9 +4,9 @@ const A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000
 const key=(kind:string,owner:string)=>`@lifequest/${kind}/v1/${owner}`;
 function fixture(){
  const values=new Map<string,string>([
-  [key('project-cards',A),'private A'],[key('planner-memory',A),'damaged A'],[key('medications',A),'A health'],
+  [key('project-cards',A),'private A'],[key('planner-memory',A),'damaged A'],[key('medications',A),'A health'],[key('daily-care',A),'A care'],
   [key('account-event-queue',A),'A queued events'],[key('achievement-proof',A)+'/corrupt/nested','A proof'],
-  [key('project-cards',B),'private B'],[key('medications',B),'B health'],
+  [key('project-cards',B),'private B'],[key('medications',B),'B health'],[key('daily-care',B),'B care'],
   ['@lifequest/event_queue','legacy unknown'],['@lifequest/guest-installation/v1','guest'],['sb-auth-token','credentials'],
  ]);
  const raw={getAllKeys:vi.fn(async()=>[...values.keys()]),getItem:vi.fn(async(k:string)=>values.get(k)??null),
@@ -16,7 +16,7 @@ function fixture(){
 describe('confirmed account deletion and device isolation',()=>{
  it('identifies precise known account keys, including unreadable proofs, never shared or unknown ownership',()=>{
   const {values}=fixture();
-  expect(accountKeysForDeletion(A,[...values.keys()])).toHaveLength(5);
+  expect(accountKeysForDeletion(A,[...values.keys()])).toHaveLength(6);
   expect(accountOwnerForStorageKey(key('unknown',A))).toBeNull();
   expect(accountOwnerForStorageKey(key('project-cards',A)+'/extra')).toBeNull();
   expect(accountOwnerForStorageKey(deletedAccountReceiptKey(A))).toBeNull();
@@ -37,7 +37,7 @@ describe('confirmed account deletion and device isolation',()=>{
   expect(await cleanup).toMatchObject({receiptSaved:true,remaining:0,failed:false});
   expect(accountKeysForDeletion(A,[...values.keys()])).toEqual([]);
   expect(values.get(deletedAccountReceiptKey(A))).toBe('confirmed');
-  expect(values.get(key('project-cards',B))).toBe('updated B');
+  expect(values.get(key('project-cards',B))).toBe('updated B');expect(values.get(key('daily-care',B))).toBe('B care');
   expect(values.get('sb-auth-token')).toBe('credentials');expect(values.get('@lifequest/event_queue')).toBe('legacy unknown');
  });
  it('retries failed cleanup and late leftovers on restart, never deleting other accounts',async()=>{

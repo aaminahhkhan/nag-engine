@@ -5,10 +5,10 @@ describe('account privacy archive',()=>{
  const a='owner-a',b='owner-ab',key=(kind:string,owner:string)=>`@lifequest/${kind}/v1/${owner}`;
  it('allows only selected exact current-account keys, never auth or similarly named owners',()=>{
   const available=[key('project-cards',a),key('project-cards',b),key('planner-memory',a),
-   key('medications',a),key('project-cards',a)+'/extra',
+   key('medications',a),key('daily-care',a),key('daily-care',b),key('project-cards',a)+'/extra',
    'sb-credentials-auth-token','@lifequest/event_queue',key('account-event-queue',a),key('unknown',a)];
   expect(archiveDeviceKeys(a,'device-plans',available)).toEqual([key('planner-memory',a),key('project-cards',a)]);
-  expect(archiveDeviceKeys(a,'device-health',available)).toEqual([key('medications',a)]);
+  expect(archiveDeviceKeys(a,'device-health',available)).toEqual([key('daily-care',a),key('medications',a)]);
   expect(archiveDeviceKeys(a,'device-room',available)).toEqual([]);
   expect(()=>archiveDeviceKeys('','device-health',available)).toThrow();
  });

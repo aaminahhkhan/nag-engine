@@ -1,0 +1,98 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
+const A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072',today='2026-12-23',zone='Asia/Karachi';
+const session=id=>({access_token:'offline-test-'+id,refresh_token:'fictional-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:{id,aud:'authenticated',role:'authenticated',email:id.slice(-2)+'@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'}});
+const key=id=>'@lifequest/daily-care/v1/'+id;
+const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:today,time:'12:00',zone,at:today+'T07:00:00.000Z',ml:777,recordedAt:today+'T08:00:00.000Z'}]});
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.LIFEQUEST_QA_CHROMIUM?{executablePath:process.env.LIFEQUEST_QA_CHROMIUM}:{})});
+ try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,acceptDownloads:true});
+  try{
+   const page=await ctx.newPage(),errors=[],writes=[],external=[];let owner=A;
+   page.on('pageerror',error=>errors.push(error.message));
+   await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
+   await page.addInitScript(({first,otherKey,other})=>{
+     if(localStorage.getItem('care-fixture-seeded'))return;
+     localStorage.setItem('care-fixture-seeded','yes');
+     localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(first));
+     localStorage.setItem(otherKey,other);
+   },{first:session(A),otherKey:key(B),other});
+   await ctx.route('**/*',async route=>{
+    const u=new URL(route.request().url());
+    if(u.origin===new URL(site).origin)return route.continue();
+    if(u.host!=='lifequest-demo.invalid'){external.push(u.host);return route.abort();}
+    const method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    const reply=(json,status=200)=>route.fulfill({json,status,headers});
+    if(method==='OPTIONS')return route.fulfill({status:200,headers});
+    if(u.pathname==='/auth/v1/logout')return route.fulfill({status:204,headers});
+    if(u.pathname==='/auth/v1/token'){
+      const email=route.request().postDataJSON().email;owner=[A,B].find(id=>session(id).user.email===email);assert(owner);return reply(session(owner));
+    }
+    if(u.pathname==='/auth/v1/user')return reply(session(owner).user);
+    let data=[];
+    if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:owner===A?'Nora':'Lina',gender:'unset',timezone:zone,onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:5,trust:20,streak_current:0,streak_best:0,shutdowns_today:0};
+    if(u.pathname.includes('/rpc/')){
+     const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON()??{};data={};
+     if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
+     if(/complete_occurrence|create_task|create_chat_task_batch|move_task|x_rewards_action|mark_prayer/.test(action))writes.push(action);
+    }
+    return reply(data);
+   });
+   const btn=name=>page.getByRole('button',{name,exact:true});
+   const field=name=>page.getByRole('textbox',{name,exact:true});
+   const screen=page.getByTestId('daily-care-screen');
+   const water=page.getByTestId('water-total'),sleep=page.getByTestId('sleep-total');
+   async function open(){await btn('Health log').tap();await btn('Water & sleep log').tap();await screen.waitFor();}
+   async function recordWater(ml,time){
+     await btn('Record water').tap();await field('Water time').fill(time);await field('Amount (mL)').fill(ml);await btn('Save care record').tap();
+   }
+   await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();await open();
+   await water.getByText('0 mL',{exact:true}).waitFor();assert.equal(await page.getByText(/777 mL/).count(),0);
+   await recordWater('250','17:00');await page.getByText(/Record water you actually drank/).waitFor();
+   await field('Water time').fill('15:00');await btn('250 mL').tap();
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null,'preset is not a record');
+   await btn('Save care record').tap();await water.getByText('250 mL',{exact:true}).waitFor();
+   await recordWater('500','15:10');await water.getByText('750 mL',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Edit water record',exact:true}).first().tap();
+   await field('Amount (mL)').fill('300');await btn('Save care record').tap();await water.getByText('800 mL',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Remove water record',exact:true}).last().tap();await btn('Keep care record').tap();
+   await water.getByText('800 mL',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Remove water record',exact:true}).last().tap();await btn('Confirm remove care record').tap();
+   await water.getByText('300 mL',{exact:true}).waitFor();
+   await btn('Record sleep').tap();await field('Sleep start time').fill('23:00');await field('Wake time').fill('07:30');
+   await page.getByText('8h 30m',{exact:true}).waitFor();await btn('Save care record').tap();await sleep.getByText('8h 30m',{exact:true}).waitFor();
+   await btn('Record sleep').tap();await field('Sleep start time').fill('23:30');await field('Wake time').fill('07:00');
+   await btn('Save care record').tap();await page.getByText(/overlaps another saved sleep interval/).waitFor();await btn('Cancel care record').tap();
+   await sleep.getByText('8h 30m',{exact:true}).waitFor();
+   await btn('Previous day').tap();await sleep.getByText('Not logged',{exact:true}).waitFor();
+   await btn('Today').tap();await sleep.getByText('8h 30m',{exact:true}).waitFor();
+   await page.reload();await water.getByText('300 mL',{exact:true}).waitFor();await sleep.getByText('8h 30m',{exact:true}).waitFor();
+   await btn('Edit sleep record').tap();await field('Sleep start time').fill('22:30');await btn('Save care record').tap();await sleep.getByText('9h 0m',{exact:true}).waitFor();
+   const real=JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A)));
+   assert.equal(real.entries.length,2);assert.equal(real.entries.find(e=>e.kind==='water').at,today+'T10:00:00.000Z');
+   assert(real.entries.every(e=>e.zone===zone));assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(B)),other);
+   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/care-'+w+'.png'});
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await btn('Health log').tap();await btn('Home').tap();await btn('Settings').tap();await btn('Your data & privacy').tap();
+   await page.getByRole('checkbox',{name:'Health and daily care records',exact:true}).tap();await btn('Prepare export').tap();
+   await page.getByTestId('account-archive-review').waitFor();const download=page.waitForEvent('download');await btn('Save export file').tap();
+   const file=JSON.parse(await fs.readFile(await (await download).path(),'utf8')),health=file.sections.find(s=>s.id==='device-health');
+   assert.deepEqual(JSON.parse(health.device.find(d=>d.key===key(A)).value),real);assert(!JSON.stringify(file).includes('b-water'));
+   await btn('Settings').tap();await btn('Sign out').tap();await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
+   await field('Email').fill(session(B).user.email);await page.getByLabel('Password',{exact:true}).fill('test-only');await btn('Sign in').tap();
+   await page.getByText('Lina',{exact:true}).waitFor();await open();await water.getByText('777 mL',{exact:true}).waitFor();await sleep.getByText('Not logged',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),JSON.stringify(real));
+   // A malformed owned store is left untouched and cannot be replaced by an empty log.
+   await page.evaluate(k=>localStorage.setItem(k,'{unreadable-care'),key(B));await page.reload();
+   await page.getByText(/Daily care records could not load/).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Record water',exact:true}).count(),0);
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(B)),'{unreadable-care');
+   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+   console.log(w+'px Daily care: actual water rounds, overnight sleep, overlap, future, edit/remove, reload, private export, account switch and damaged data PASS');
+  }finally{await ctx.close();}
+ }}finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

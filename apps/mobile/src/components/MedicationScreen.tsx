@@ -26,8 +26,8 @@ function Action({label,displayLabel,onPress,disabled=false,primary=false}:{label
   </Pressable>;
 }
 
-export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,profileReady=true}:{
-  log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;onShowToday?:()=>void;profileReady?:boolean;
+export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,onOpenCare,profileReady=true}:{
+  log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;onShowToday?:()=>void;onOpenCare?:()=>void;profileReady?:boolean;
 }){
   const [editing,setEditing]=useState(false);
   const [form,setForm]=useState<MedicationInput>(()=>blank(today));
@@ -97,6 +97,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     <BlueHourHeader title="Medication & supplements" back={{label:'Home',onPress:onHome,disabled:log.saving}}
       action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(today));setValidation('');},disabled:!log.ready||!profileReady||log.saving||!!selected}}/>
     <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {!selected&&!!onOpenCare&&<View style={styles.card}><Text style={styles.heading}>Daily care</Text><Text style={styles.copy}>Keep a private record of water and sleep, separate from medication reminders.</Text><Action label="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/></View>}
       {!selected&&safetyPanel}
       <Text style={styles.meta}>Times below use {timeZone}. Medication actions give no XP, Coins or trust.</Text>
       {selected&&<View accessibilityLabel={'Opened medication reminder for '+selected.scheduledTime+' on '+selected.scheduledDate}
