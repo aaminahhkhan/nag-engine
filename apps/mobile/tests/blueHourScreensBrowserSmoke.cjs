@@ -521,8 +521,12 @@ fs.mkdirSync(out,{recursive:true});
    const asr=prayerTimeline.getByRole('button',{name:/Open Asr/});
    await asr.getByText('15:45',{exact:true}).waitFor();
    assert.equal(await prayerTimeline.getByRole('checkbox',{name:/Asr/}).count(),0);
+   await page.getByText('Some plans are still loading or unavailable. This is not the complete timeline yet.',{exact:true}).waitFor({state:'hidden'});
+   // The card appears while the tab is still loading / its entry transition moves.
+   // Test the actual tap once both readiness and the animated target are settled.
+   await page.waitForFunction(()=>{const panel=document.querySelector('[data-testid="agenda-panel-motion"]');return panel&&Number(getComputedStyle(panel).opacity)>=.999;});
    await asr.tap();
-   await page.getByTestId('selected-prayer-window').waitFor();
+   try{await page.getByTestId('selected-prayer-window').waitFor();}catch(error){await page.screenshot({path:out+'/prayer-route-failure-'+w+'.png'});console.error('Prayer route after tap',page.url(),(await page.locator('body').innerText()).slice(0,800));throw error;}
    assert.equal(await page.getByTestId('selected-prayer-window').textContent(),'Asr · 15:45–18:00');
    const selected=page.getByTestId('selected-prayer-chip');
    await selected.getByText('15:45',{exact:true}).waitFor();
