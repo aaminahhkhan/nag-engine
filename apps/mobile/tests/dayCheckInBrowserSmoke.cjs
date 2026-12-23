@@ -40,9 +40,11 @@ async function checkDayCheckIn(browser,width,height) {
     await page.getByText('Which minutes are for travel, rest, or free time after rest? I’m keeping your estimates until you tell me.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('textbox',{name:'Travel minutes'}).inputValue(),'');
     await send('25 minutes to get home, then I need half an hour to rest');
+    await page.getByText('Got it. I still need free time after rest.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('textbox',{name:'Travel minutes'}).inputValue(),'25');
     assert.equal(await page.getByRole('textbox',{name:'Rest minutes'}).inputValue(),'30');
     await send('60 minutes free after rest');
+    await page.getByText('Got it. Check the estimates below, then ask me to see what fits.',{exact:true}).waitFor();
     assert.equal(await page.getByRole('textbox',{name:'Free minutes after rest'}).inputValue(),'60');
     await send('see what fits');
     await page.getByText(/Estimated home at 16:25.*“Sample exam prep” conflicts.*won’t move it or add another task/).waitFor();
