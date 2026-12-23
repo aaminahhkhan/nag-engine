@@ -38,7 +38,7 @@ export function archiveDeviceKeys(owner:string,group:DeviceGroup,available:reado
 export const archiveCloudTables={
  'cloud-plans':[
   {table:'profiles',key:'user_id'},{table:'tasks',key:'id'},{table:'task_occurrences',key:'id'},{table:'task_carry_forward_receipts',key:'source_occurrence_id'},
-  {table:'prayer_occurrences',key:'id'},{table:'promises',key:'id'},{table:'promise_results',key:'id'},
+  {table:'prayer_occurrences',key:'id'},{table:'promises',key:'id'},{table:'promise_results',key:'id'},{table:'vow_result_corrections',key:'id'},
  ],
  'cloud-progress':[
   {table:'user_state',key:'user_id'},{table:'x_rewards',key:'user_id'},{table:'xp_ledger',key:'id'},{table:'coin_ledger',key:'id'},

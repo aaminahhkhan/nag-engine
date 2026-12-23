@@ -30,7 +30,7 @@ import {
   type Nag,
   type PrayerOccurrenceItem,
   type PromiseCheckType,
-  type PromiseItem,
+  type PromiseItem, parseVowCorrection,
   shouldPreemptInFlightNag,
   sortPrayersByOrder,
   type TaskContext, eveningReviewSlot,
@@ -726,7 +726,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const resetHistory=previousHistory.logicalMs!==0&&Math.abs(now.getTime()-previousHistory.logicalMs)>60*60*1000;
         const historyScan=resetHistory?{watermark:null,nextBefore:null,scanNewest:null,logicalMs:now.getTime()}:previousHistory;
         if(resetHistory){historyReadyRef.current=false;setNagHistoryStatus('loading');}
-        const [locksRes, historyResult, promisesRes, promiseResultsRes] = await Promise.all([
+        const [locksRes, historyResult, promisesRes, promiseResultsRes, vowCorrectionsRes] = await Promise.all([
           supabase.from('task_locks').select('task_id, locked_until').gt('locked_until',now.toISOString()),
           fetchAccountEventHistory(supabase,session.user.id,now,historyScan.watermark,historyScan.nextBefore).then(result=>({result})).catch(()=>({result:null})),
           supabase
@@ -738,6 +738,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             .from('promise_results')
             .select('promise_id, result')
             .eq('result_date', occurrenceDate),
+          supabase.from('vow_result_corrections').select('id,user_id,promise_id,result_id,result_date,original_result,original_trust_delta,result,trust_delta').eq('user_id',session.user.id).eq('result_date',occurrenceDate),
         ]);
 
         if (!isCurrent()) return;
@@ -745,11 +746,18 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         for (const r of (promiseResultsRes.data ?? []) as Array<{ promise_id: string; result: 'kept' | 'broken' }>) {
           resultsByPromise.set(r.promise_id, r.result);
         }
+        const corrected = new Set<string>();let correctionReadFailed=!!vowCorrectionsRes.error;
+        if(!correctionReadFailed)for(const row of vowCorrectionsRes.data??[]){
+          const c=parseVowCorrection(row,session.user.id,row.promise_id);
+          if(c&&c.day===occurrenceDate&&!corrected.has(row.promise_id)&&resultsByPromise.get(row.promise_id)===c.originalResult){resultsByPromise.set(row.promise_id,c.result);corrected.add(row.promise_id);}
+          else correctionReadFailed=true;
+        }
         if(promisesRes.error)setError('Could not load saved promises. Refresh before making changes.');
         else setPromises(
           ((promisesRes.data ?? []) as Omit<PromiseItem, 'today_result'>[]).map((p) => ({
             ...p,
-            today_result: promiseResultsRes.error?undefined:resultsByPromise.get(p.id) ?? null,
+            today_result: promiseResultsRes.error||(p.check_type==='vow'&&correctionReadFailed)?undefined:resultsByPromise.get(p.id) ?? null,
+            today_corrected:corrected.has(p.id),
           }))
         );
 
@@ -1768,8 +1776,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       setBusy(true);
       setError(null);
       try {
-        const clientEventId = Crypto.randomUUID();
-        const { data, error: rpcError } = await supabase.rpc('vow_checkin', {
+        const clientEventId = Crypto.randomUUID(),expectedDay=localDateForTimezone(timezone,nowTick);
+        const { data, error: rpcError } = await supabase.rpc('reviewed_vow_checkin', {
+          expected_owner:session.user.id,expected_zone:timezone,expected_day:expectedDay,
           p_promise_id: promiseId,
           p_kept: kept,
           p_client_event_id: clientEventId,
@@ -1781,6 +1790,10 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }
 
         const parsed = (data ?? null) as VowCheckinRpcResult | null;
+        const auth=await supabase.auth.getSession();
+        if(!refreshOwnerMounted.current||auth.error||auth.data.session?.user.id!==session.user.id||!parsed?.ok||parsed.promise_id!==promiseId||parsed.result_date!==expectedDay){
+          return {data:null,error:'Could not confirm this check-in. Refresh saved results.'};
+        }
         if (parsed && typeof parsed.trust === 'number') {
           setUserState((prev) => (prev ? { ...prev, trust: parsed.trust! } : prev));
         }
@@ -1794,7 +1807,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         setBusy(false);
       }
     },
-    [refreshData]
+    [refreshData,session.user.id,timezone,nowTick]
   );
 
   const endPromise = useCallback(

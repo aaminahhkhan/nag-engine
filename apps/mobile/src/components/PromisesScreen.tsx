@@ -24,7 +24,7 @@ import XCompanion from './XCompanion';
 import PromiseHistoryPanel from './PromiseHistoryPanel';
 
 type PromisesScreenProps = {
-  ownerId:string; today:string;
+  ownerId:string; today:string;zone:string;onReloadPromises?:()=>void;
   userState: UserStateData | null;
   promises: PromiseItem[];
   tasksDoneToday: number;
@@ -55,7 +55,7 @@ const CHECK_TYPES: Array<{ value: PromiseCheckType; label: string }> = [
 ];
 
 export default function PromisesScreen({
-  ownerId,today,userState,
+  ownerId,today,zone,onReloadPromises,userState,
   promises,
   tasksDoneToday,
   tasksTotalToday,
@@ -79,8 +79,11 @@ export default function PromisesScreen({
   const [vowFeedback, setVowFeedback] = useState<Record<string, VowCheckinUiFeedback>>({});
   const currentDay=useRef(today);currentDay.current=today;
   const [ending,setEnding]=useState<{id:string;text:string}|null>(null);
-  useEffect(()=>{setVowFeedback({});setEnding(null);onEditingChange?.(false);},[ownerId,today]);
-  useEffect(()=>{if(ending&&!promises.some(p=>p.id===ending.id&&p.status==='active'&&p.text===ending.text)){setEnding(null);onEditingChange?.(false);}},[promises,ending]);
+  const [inputFocused,setInputFocused]=useState(false),[correctionReview,setCorrectionReview]=useState<string|null>(null);
+  const quiet= inputFocused||!!ending||!!correctionReview;
+  useEffect(()=>{onEditingChange?.(quiet);return()=>onEditingChange?.(false);},[quiet]);
+  useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setInputFocused(false);},[ownerId,today]);
+  useEffect(()=>{if(ending&&!promises.some(p=>p.id===ending.id&&p.status==='active'&&p.text===ending.text)){setEnding(null);}},[promises,ending]);
 
   async function handleVowCheckin(promiseId: string, kept: boolean) {
     const reviewedDay=today;
@@ -97,7 +100,7 @@ export default function PromisesScreen({
     const trimmed = text.trim();
     if (!trimmed) return;
     const ok = await onCreatePromise(trimmed, checkType);
-    if (ok) {setText('');onEditingChange?.(false);}
+    if (ok) {setText('');setInputFocused(false);}
   }
 
   return (
@@ -125,7 +128,7 @@ export default function PromisesScreen({
         <TextInput
           accessibilityLabel="Promise text"
           onChangeText={setText}
-          onFocus={()=>onEditingChange?.(true)} onBlur={()=>onEditingChange?.(false)}
+          onFocus={()=>setInputFocused(true)} onBlur={()=>setInputFocused(false)} editable={!correctionReview&&!ending}
           placeholder="e.g. Finish 2 tasks today or no doomscrolling"
           placeholderTextColor="#d3c8dd"
           style={styles.input}
@@ -148,7 +151,7 @@ export default function PromisesScreen({
         <Text style={styles.meta}>{checkType==='task_linked'?'Checks your saved tasks for the day.':checkType==='prayer_linked'?'Checks saved prayer results after the prayer windows end.':'You decide whether you kept this personal vow and record it yourself.'}</Text>
         <Pressable
           accessibilityRole="button"
-          disabled={busy || !text.trim()}
+          disabled={busy || !text.trim()||!!correctionReview||!!ending}
           onPress={() => void handleSubmit()}
           style={[styles.submitBtn, (busy || !text.trim()) && styles.disabled]}
         >
@@ -187,9 +190,9 @@ export default function PromisesScreen({
                       </View>
                       <Pressable
                         accessibilityRole="button"
-                        disabled={busy}
+                        disabled={busy||!!correctionReview}
                         accessibilityLabel={'Review end promise: '+p.text}
-                        onPress={() => {setEnding({id:p.id,text:p.text});onEditingChange?.(true);}}
+                        onPress={() => {setEnding({id:p.id,text:p.text});}}
                         style={styles.endBtn}
                       >
                         <Text style={styles.endBtnText}>End</Text>
@@ -198,15 +201,15 @@ export default function PromisesScreen({
                     {ending?.id===p.id&&<View style={styles.reviewBox}>
                       <Text style={styles.meta}>End this promise? Future checks stop; past results and trust changes stay recorded.</Text>
                       <Pressable accessibilityRole="button" accessibilityLabel="Confirm end promise" disabled={busy} onPress={()=>onEndPromise(p.id)} style={styles.endBtn}><Text style={styles.endBtnText}>Confirm end</Text></Pressable>
-                      <Pressable accessibilityRole="button" accessibilityLabel="Keep promise active" disabled={busy} onPress={()=>{setEnding(null);onEditingChange?.(false);}} style={styles.typeBtn}><Text style={styles.typeText}>Keep active</Text></Pressable>
+                      <Pressable accessibilityRole="button" accessibilityLabel="Keep promise active" disabled={busy} onPress={()=>{setEnding(null);}} style={styles.typeBtn}><Text style={styles.typeText}>Keep active</Text></Pressable>
                     </View>}
-                    {!!p.today_result&&<Text style={styles.meta}>Saved result today: {p.today_result==='kept'?'Kept':'Broken'}</Text>}
+                    {!!p.today_result&&<Text style={styles.meta}>{p.today_corrected?'Corrected':'Saved'} result today: {p.today_result==='kept'?'Kept':'Broken'}</Text>}
                     {p.today_result===undefined&&<Text style={styles.meta}>Today's result couldn't be checked.</Text>}
                     {isVow && (
                       <View style={styles.vowActionsRow}>
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy || checkedToday || p.today_result===undefined}
+                          disabled={busy || checkedToday || p.today_result===undefined||!!correctionReview||!!ending}
                           onPress={() => void handleVowCheckin(p.id, true)}
                           style={[
                             styles.vowKeptBtn,
@@ -217,7 +220,7 @@ export default function PromisesScreen({
                         </Pressable>
                         <Pressable
                           accessibilityRole="button"
-                          disabled={busy || checkedToday || p.today_result===undefined}
+                          disabled={busy || checkedToday || p.today_result===undefined||!!correctionReview||!!ending}
                           onPress={() => void handleVowCheckin(p.id, false)}
                           style={[
                             styles.vowBrokeBtn,
@@ -228,8 +231,8 @@ export default function PromisesScreen({
                         </Pressable>
                       </View>
                     )}
-                    <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today}/>
-                    {!!feedback && (
+                    <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} canCorrect={isVow&&!ending&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                    {!!feedback && !p.today_corrected && (
                       <Text
                         style={[
                           styles.vowFeedbackText,
@@ -257,7 +260,7 @@ export default function PromisesScreen({
                       <Text style={styles.meta}>
                         {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · {p.status}
                       </Text>
-                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today}/>
+                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone}/>
                     </View>
                   </View>
                 ))}

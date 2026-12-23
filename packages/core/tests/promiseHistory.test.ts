@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parsePromiseHistory} from '../src';
+import {parsePromiseHistory,parseHistoryCorrections} from '../src';
 const row={id:'a',user_id:'owner',promise_id:'p',result_date:'2026-12-23',result:'kept',trust_delta:0};
 describe('saved promise result receipts',()=>{
  it('displays actual capped trust, not fabricated absent days',()=>{
@@ -14,4 +14,11 @@ describe('saved promise result receipts',()=>{
   expect(parsePromiseHistory(rows,'owner','p')?.rows.length).toBe(30);
   expect(parsePromiseHistory([...rows,row],'owner','p')).toBeNull();
  });
+});
+
+it('matches a separate correction to the immutable original and refuses extra Trust',()=>{
+ const original=parsePromiseHistory([{...row,trust_delta:1}],'owner','p')!.rows;
+ const correction={id:'request',user_id:'owner',promise_id:'p',result_id:'a',result_date:row.result_date,original_result:'kept',original_trust_delta:1,result:'broken',trust_delta:-1};
+ expect(parseHistoryCorrections([correction],'owner','p',original)).toMatchObject([{resultId:'a',result:'broken',trustDelta:-1}]);
+ for(const raw of [[{...correction,trust_delta:1}],[{...correction,user_id:'other'}],[{...correction,result_id:'missing'}],[{...correction,original_trust_delta:0}],[correction,correction]])expect(parseHistoryCorrections(raw,'owner','p',original)).toBeNull();
 });

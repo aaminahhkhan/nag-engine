@@ -240,3 +240,43 @@ with psycopg.connect(DSN,autocommit=True) as control:
         finally:gate.rollback()
     assert actor(control,PROOF_OWNER,"select lifequest_achievement_backups(%s)",(PROOF_OWNER,))[0]["rows"]==[]
 print("PASS: real competing proof saves serialize; old retry cannot resurrect a deleted backup; unrelated owner proceeds.")
+
+# The daily vow cap and an immutable correction share the calendar lock.
+# Two connections replaying the same reviewed correction cannot debit twice.
+VOW_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'vow-race@example.invalid')",(VOW_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(VOW_OWNER,))
+    day=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    first,second=[control.execute("insert into promises(user_id,text,check_type) values(%s,'Fictional vow','vow') returning id",(VOW_OWNER,)).fetchone()[0] for _ in range(2)]
+    def check_vow(conn,p,request):
+        return actor(conn,VOW_OWNER,"select reviewed_vow_checkin(%s,'UTC',%s,%s,true,%s)",(VOW_OWNER,day,p,request))[0]
+    paid=check_vow(control,first,uuid4())
+    assert paid["trust_delta"]==1,paid
+    result=control.execute("select id from promise_results where user_id=%s and promise_id=%s and result_date=%s",(VOW_OWNER,first,day)).fetchone()[0]
+    request=uuid4()
+    def correct_vow(conn,req):
+        return actor(conn,VOW_OWNER,"select correct_vow_result(%s,'UTC',%s,%s,%s,'kept',1,%s)",(VOW_OWNER,day,first,result,req))[0]
+    def wait_vow(conn,future):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            if control.execute("select cardinality(pg_blocking_pids(%s))",(conn.info.backend_pid,)).fetchone()[0]:return
+            assert not future.done(),"A vow operation bypassed the calendar lock"
+            time.sleep(.025)
+        raise AssertionError("Vow operation did not reach the owner calendar lock")
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,
+          psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(VOW_OWNER),))
+            f1=pool.submit(correct_vow,a,request);wait_vow(a,f1)
+            f2=pool.submit(correct_vow,b,request);wait_vow(b,f2)
+            assert actor(control,OTHER,"select count(*) from vow_result_corrections")[0]==0
+            gate.commit()
+            c1,c2=f1.result(timeout=10),f2.result(timeout=10)
+            assert c1==c2 and c1["trust_delta"]==-1 and c1["result"]=="broken",(c1,c2)
+        finally:gate.rollback()
+    assert check_vow(control,second,uuid4())["trust_delta"]==0
+    assert control.execute("select count(*) from vow_result_corrections where user_id=%s",(VOW_OWNER,)).fetchone()[0]==1
+    assert control.execute("select result,trust_delta from promise_results where id=%s",(result,)).fetchone()==("kept",1)
+    assert control.execute("select sum(delta) from trust_ledger where user_id=%s and reason in ('vow_checkin','vow_correction')",(VOW_OWNER,)).fetchone()[0]==0
+print("PASS: real concurrent vow correction replay yields one compensating receipt; original and daily gain cap preserved.")

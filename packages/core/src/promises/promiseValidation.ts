@@ -17,6 +17,7 @@ export interface PromiseItem {
   ends_at: string | null;
   created_at: string;
   today_result?: 'kept' | 'broken' | null;
+  today_corrected?:boolean;
 }
 
 export interface PromiseValidationResult {

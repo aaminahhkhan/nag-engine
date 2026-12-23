@@ -11,7 +11,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
  try{
   const page=await ctx.newPage(),errors=[],reads=[],writes=[],unexpected=[];
-  let ended=false,wrong=w===390;
+  let ended=false,wrong=w===390,correction=null;const correctionCalls=[];
   const vow={id:'vow',text:'Read quietly',check_type:'vow',weight:1,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const task={id:'task',text:'Finish my tasks',check_type:'task_linked',weight:2,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const result=(id,promise_id,result_date,result,trust_delta,user_id=owner)=>({id,user_id,promise_id,result_date,result,trust_delta});
@@ -33,9 +33,18 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
      else data=id==='eq.vow'?[result('r1','vow',today,'kept',0),result('r2','vow','2026-12-21','broken',-2)]:[result('r3','task','2026-12-22','kept',2)];
     }else data=[{promise_id:'vow',result:'kept'}];
    }
+   if(u.pathname.endsWith('/rest/v1/vow_result_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=correction&&u.searchParams.get('promise_id')!=='eq.task'?[correction]:[];}
    if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
-    if(action==='end_promise'){assert.deepEqual(args,{p_promise_id:'task'});writes.push(args);ended=true;data={ok:true,promise_id:'task'};}
+    if(action==='correct_vow_result'){
+     assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.expected_day,today);
+     assert.equal(args.expected_promise,'vow');assert.equal(args.expected_result_id,'r1');assert.equal(args.expected_result,'kept');assert.equal(args.expected_delta,0);
+     correctionCalls.push(args);
+     if(!correction)correction={id:args.request_id,user_id:owner,promise_id:'vow',result_id:'r1',result_date:today,original_result:'kept',original_trust_delta:0,result:'broken',trust_delta:0};
+     else assert.equal(args.request_id,correction.id);
+     if(w===390&&correctionCalls.length===1)return reply({message:'Lost response'},503);
+     data=correction;
+    }else if(action==='end_promise'){assert.deepEqual(args,{p_promise_id:'task'});writes.push(args);ended=true;data={ok:true,promise_id:'task'};}
     else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
     else if(/checkin_vow|adjust_trust|complete_occurrence|create_task|award|purchase/.test(action))unexpected.push(action);
    }
@@ -50,13 +59,24 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await history.getByText('23 Dec 2026 · Kept',{exact:true}).waitFor();await history.getByText('Recorded trust change: 0',{exact:true}).waitFor();
   await history.getByText('21 Dec 2026 · Broken',{exact:true}).waitFor();await history.getByText('Recorded trust change: -2',{exact:true}).waitFor();
   await history.scrollIntoViewIfNeeded();const listBounds=await page.getByTestId('promises-scroll').boundingBox(),xBounds=await page.getByRole('button',{name:'Poke X',exact:true}).boundingBox();assert(listBounds&&xBounds&&listBounds.y+listBounds.height<=xBounds.y+1,'X must not overlap saved history');await page.screenshot({path:out+'/history-'+w+'.png'});
+  await history.getByRole('button',{name:'Correct today’s check-in'}).tap();
+  await history.getByText('Change today’s result to Broken?',{exact:true}).waitFor();
+  assert.equal(await b('Review end promise: Finish my tasks').isEnabled(),false);
+  await history.getByRole('button',{name:'Keep original result'}).tap();assert.equal(correctionCalls.length,0);
+  await history.getByRole('button',{name:'Correct today’s check-in'}).tap();
+  await page.screenshot({path:out+'/correction-review-'+w+'.png'});
+  await history.getByRole('button',{name:'Confirm correction'}).tap();
+  if(w===390){await history.getByText('Could not confirm the correction. Retry this review or refresh saved results.',{exact:true}).waitFor();await history.getByRole('button',{name:'Confirm correction'}).tap();}
+  await history.getByText('Corrected to Broken',{exact:true}).waitFor();await t('Corrected result today: Broken').waitFor();
+  await history.getByText('23 Dec 2026 · Kept',{exact:true}).waitFor();
+  assert.equal(await history.getByRole('button',{name:'Correct today’s check-in'}).count(),0);
   await b('Review end promise: Finish my tasks').tap();await t('End this promise? Future checks stop; past results and trust changes stay recorded.').waitFor();
   await b('Keep promise active').tap();assert.equal(writes.length,0);await b('Review end promise: Finish my tasks').tap();await b('Confirm end promise').tap();
   await t('Past (1)').waitFor();assert.equal(writes.length,1);
   const past=page.getByTestId('promise-history-task');await past.getByRole('button',{name:'View saved results for Finish my tasks',exact:true}).tap();await past.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();
   await past.getByText('Recorded trust change: +2',{exact:true}).waitFor();assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
-  await page.reload();await t('Saved result today: Kept').waitFor();assert.equal(await b('Kept today').isEnabled(),false);await t('Past (1)').waitFor();
-  console.log('Promise history '+w+'px: exact saved result/trust, reload lock, wrong-owner refusal, end review/cancel/confirm and past history PASS');
+  await page.reload();await t('Corrected result today: Broken').waitFor();assert.equal(await b('Kept today').isEnabled(),false);await t('Past (1)').waitFor();
+  console.log('Promise history '+w+'px: exact saved result/trust, reload lock, wrong-owner refusal, correction review/cancel/lost receipt retry, original preserved, end review and past history PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

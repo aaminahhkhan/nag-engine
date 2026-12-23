@@ -399,7 +399,7 @@ function SignedInShell({
         <SelectedUsageScreen key={session.user.id} owner={session.user.id} onBack={()=>setRoute('promises')} />
       ) : route === 'promises' ? (
         <PromisesScreen
-          ownerId={session.user.id} today={data.todayDate}
+          ownerId={session.user.id} today={data.todayDate} zone={data.timezone} onReloadPromises={()=>void data.refreshData({silent:true})}
           userState={data.userState}
           promises={data.promises}
           tasksDoneToday={data.occurrences.filter((o) => o.status === 'done').length}

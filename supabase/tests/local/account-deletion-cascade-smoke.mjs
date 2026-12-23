@@ -18,7 +18,8 @@ try{
   const occ=(await db.query("insert into task_occurrences(user_id,task_id,occurrence_date) values($1,$2,'2026-12-23') returning id",[owner,task])).rows[0].id;
   const prayer=(await db.query("insert into prayer_occurrences(user_id,prayer,occurrence_date,window_start,window_end) values($1,'fajr','2026-12-23','2026-12-23 01:00Z','2026-12-23 02:00Z') returning id",[owner])).rows[0].id;
   const promise=(await db.query("insert into promises(user_id,text,check_type) values($1,'fictional promise','vow') returning id",[owner])).rows[0].id;
-  await db.query("insert into promise_results(user_id,promise_id,result_date,result) values($1,$2,'2026-12-23','kept')",[owner,promise]);
+  const result=(await db.query("insert into promise_results(user_id,promise_id,result_date,result) values($1,$2,'2026-12-23','kept') returning id",[owner,promise])).rows[0].id;
+  await db.query("insert into vow_result_corrections(id,user_id,promise_id,result_id,result_date,review_zone,original_result,original_trust_delta,result,trust_delta,created_at) values(gen_random_uuid(),$1,$2,$3,'2026-12-23','UTC','kept',0,'broken',0,now())",[owner,promise,result]);
   for(const table of ['xp_ledger','coin_ledger','trust_ledger'])await db.query(`insert into ${table}(user_id,delta,reason) values($1,1,'fictional')`,[owner]);
   await db.query("insert into events(user_id,client_event_id,type,screen,occurred_at) values($1,gen_random_uuid(),'task_created','home',now())",[owner]);
   await db.query("insert into nag_log(user_id,rule_id,line_text) values($1,'fictional','fictional')",[owner]);
