@@ -3,13 +3,19 @@ import type {WardrobeItemId} from '@foundation/core';
 
 export type XOutfitPose='standing'|'seated'|'plane'|'mic'|'nap';
 
+export function outfitSleeveColor(outfit?:WardrobeItemId|null) {
+  if (outfit === 'moonlit_vest') return '#6f3c62';
+  if (outfit === 'blue_hour_cardigan') return '#314f78';
+  return '#686647';
+}
+
 /** Separate garment art lets one owned outfit follow each canonical body pose without tinting X. */
 export function XOutfitLayer({outfit,pose='standing'}:{outfit?:WardrobeItemId|null;pose?:XOutfitPose}){
   if(!outfit||outfit==='starter_coat'||pose==='nap')return null;
   const seated=pose==='seated', action=pose==='plane'||pose==='mic', vest=outfit==='moonlit_vest';
   return <View pointerEvents="none" testID={'x-outfit-'+outfit} style={StyleSheet.absoluteFill}>
-    <View style={[styles.sleeve,styles.leftSleeve,seated&&styles.seatedLeft,action&&styles.actionLeft,{backgroundColor:vest?'#6f3c62':'#314f78'}]}/>
-    <View style={[styles.sleeve,styles.rightSleeve,seated&&styles.seatedRight,action&&styles.actionRight,{backgroundColor:vest?'#6f3c62':'#314f78'}]}/>
+    <View style={[styles.sleeve,styles.leftSleeve,seated&&styles.seatedLeft,action&&styles.actionLeft,{backgroundColor:outfitSleeveColor(outfit)}]}/>
+    <View style={[styles.sleeve,styles.rightSleeve,seated&&styles.seatedRight,action&&styles.actionRight,{backgroundColor:outfitSleeveColor(outfit)}]}/>
     <View style={[styles.body,seated&&styles.seatedBody,action&&styles.actionBody,{backgroundColor:vest?'#744469':'#365a86',borderColor:vest?'#d7a36c':'#d2ad67'}]}>
       <View style={[styles.lapel,styles.lapelLeft]}/><View style={[styles.lapel,styles.lapelRight]}/>
       <View style={styles.stitch}/><View style={[styles.button,{top:'38%'}]}/><View style={[styles.button,{top:'61%'}]}/>

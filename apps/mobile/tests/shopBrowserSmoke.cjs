@@ -127,6 +127,41 @@ async function test(browser,width,height){
    await tea.getByRole('button',{name:'Sit with X',exact:true}).waitFor();
    await tea.getByTestId('x-outfit-moonlit_vest').waitFor();
    await tea.getByRole('button',{name:'Back to room',exact:true}).tap();
+   await btn('More room actions').tap();
+   await btn('Replay moment').tap();
+   const dancing=page.getByTestId('mic-dancing-x');
+   await dancing.getByTestId('x-outfit-moonlit_vest').waitFor();
+   if(width===390){
+     const setVisibility=state=>page.evaluate(value=>{
+       if(value) Object.defineProperty(document,'visibilityState',{configurable:true,value});
+       else delete document.visibilityState;
+       document.dispatchEvent(new Event('visibilitychange'));
+     },state);
+     await setVisibility('hidden');
+     await page.waitForTimeout(2500);
+     assert.equal(await dancing.isVisible(),true,'The microphone scene holds its pose without foreground time');
+     await page.evaluate(()=>{
+       const dashFrames=[];
+       const observer=new MutationObserver(()=>{
+         if(document.querySelector('[data-testid="mic-dashing-x"]'))dashFrames.push(1);
+       });
+       observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-testid']});
+       window.finishMicMotionObservation=()=>{observer.disconnect();return dashFrames.length;};
+     });
+     await setVisibility(null);
+   }
+   await page.getByTestId('mic-caught-x').getByTestId('x-outfit-moonlit_vest').waitFor();
+   if(width!==390){
+     await page.getByTestId('mic-dashing-x').getByTestId('x-outfit-moonlit_vest').waitFor();
+   }
+   const hands=page.getByTestId('mic-hiding-hands');
+   await hands.waitFor();
+   if(width===390)assert.equal(await page.evaluate(()=>window.finishMicMotionObservation()),0,'Reduced motion skips the dash');
+   assert.deepEqual(await hands.getByTestId('mic-chair-cuff').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor)),
+     ['rgb(111, 60, 98)','rgb(111, 60, 98)'],'Both chair grips keep the equipped vest cuffs');
+   if(shotRoot)await page.screenshot({path:shotRoot+'/wardrobe-mic-cuffs-'+width+'.png'});
+   await btn('Skip moment').tap();
+   await hands.waitFor({state:'hidden'});
    const playHideAndSeek = async spots => {
      const game = page.getByTestId('room-hide-seek');
      const actor = game.getByTestId('hide-seek-actor');
