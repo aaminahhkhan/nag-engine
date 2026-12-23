@@ -494,8 +494,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         setNowTick(effectiveNow);
 
         const occurrenceDate = localDateForTimezone(activeTimezone, effectiveNow);
+        const calendarGuard={expected_owner:session.user.id,expected_zone:activeTimezone,expected_today:occurrenceDate};
         const { error: ensureError } = await supabase.rpc('ensure_occurrences', {
-          p_date: occurrenceDate,
+          p_date: occurrenceDate,...calendarGuard,
         });
         if (!isCurrent()) return;
         if (ensureError) {
@@ -507,7 +508,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const agendaDays = catchUpDays(occurrenceDate);
         const horizon = agendaDays.at(-1) ?? occurrenceDate;
         // Seed the full bounded week with one call, including days the app is closed.
-        const routinePreparation = supabase.rpc('prepare_routine_week',{p_date:occurrenceDate})
+        const routinePreparation = supabase.rpc('prepare_routine_week',{p_date:occurrenceDate,...calendarGuard})
           .then(({error}) => Boolean(error), () => true);
         const taskSelect = 'id, title, kind, effort, important, schedule_time, duration_min, recurrence';
         const [todayRows, futureRows, failedRoutinePrep, routineRows] = await Promise.all([
@@ -605,11 +606,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           let result=initial;
           if(!isCurrent())return;
           if(!result.error&&Array.isArray(result.data)&&result.data.length===0&&(!loc.effective_date||loc.effective_date<=occurrenceDate)){
-            const {error:fnErr}=await supabase.functions.invoke('prayer-times',{body:{date:occurrenceDate}});
+            const {error:fnErr}=await supabase.functions.invoke('prayer-times',{body:{date:occurrenceDate,expected_owner:session.user.id,expected_zone:activeTimezone}});
             if(!isCurrent())return;
             if(fnErr)setError('Verified prayer times are unavailable. Check your location and profile timezone or try again.');
             else{
-              const {error:ensureErr}=await supabase.rpc('ensure_prayer_occurrences',{p_date:occurrenceDate});
+              const {error:ensureErr}=await supabase.rpc('ensure_prayer_occurrences',{p_date:occurrenceDate,...calendarGuard});
               if(!isCurrent())return;
               if(ensureErr)setError('Prayer schedule could not be confirmed. '+ensureErr.message);
               else result=await readPrayerRows();
@@ -643,8 +644,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
 
         // Auto-verify active checkable promises (tasks, prayers, streak) on the server
         const { data: evalData } = await supabase.rpc('evaluate_promises', {
-          p_date: occurrenceDate,
+          p_date: occurrenceDate,...calendarGuard,
         });
+        if (!isCurrent()) return;
         if (evalData && Number(evalData.trust_delta ?? 0) !== 0) {
           setLastTrustDelta({ delta: Number(evalData.trust_delta), nonce: Date.now() });
           if (Number(evalData.broken_count ?? 0) > 0) {
@@ -668,8 +670,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           streak_current: number;
         } | null = null;
 
-        if (closedDaysCheckedDateRef.current !== occurrenceDate) {
-          closedDaysCheckedDateRef.current = occurrenceDate;
+        const closureCalendar=activeTimezone+'/'+occurrenceDate;
+        if (closedDaysCheckedDateRef.current !== closureCalendar) {
           const [y, m, d] = occurrenceDate.split('-').map(Number);
           const todayUtcMs = Date.UTC(y, m - 1, d);
           const pastDates: string[] = [];
@@ -677,17 +679,22 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             pastDates.push(new Date(todayUtcMs - i * 86_400_000).toISOString().slice(0, 10));
           }
 
-          const { data: existingClosures } = await supabase
+          const { data: existingClosures,error:closureReadError } = await supabase
             .from('day_closures')
             .select('date')
-            .in('date', pastDates);
+            .eq('user_id',session.user.id).in('date', pastDates);
+          if(!isCurrent())return;
 
-          const closedSet = new Set((existingClosures ?? []).map((row) => String(row.date)));
-          for (const pastDate of pastDates) {
+          let closureComplete=!closureReadError&&Array.isArray(existingClosures)&&existingClosures.every(row=>typeof row?.date==='string'&&pastDates.includes(row.date));
+          const closedSet = new Set(closureComplete?(existingClosures??[]).map((row) => String(row.date)):[]);
+          for (const pastDate of closureComplete?pastDates:[]) {
+            if(!isCurrent())return;
             if (!closedSet.has(pastDate)) {
-              const { data: closeRes } = await supabase.rpc('close_day', {
-                p_date: pastDate,
+              const { data: closeRes,error:closeError } = await supabase.rpc('close_day', {
+                p_date: pastDate,...calendarGuard,
               });
+              if(!isCurrent())return;
+              if(closeError||closeRes?.date!==pastDate||typeof closeRes?.already_closed!=='boolean'){closureComplete=false;break;}
               if (closeRes && closeRes.already_closed === false && Number(closeRes.tasks_total ?? 0) > 0) {
                 latestDayCloseEvent = {
                   date: pastDate,
@@ -698,6 +705,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
               }
             }
           }
+          if(closureComplete)closedDaysCheckedDateRef.current=closureCalendar;
         }
 
         const { data: stateRow, error: stateError } = await supabase
@@ -1530,7 +1538,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       (review.location!==null&&(typeof review.location!=='object'||Array.isArray(review.location)))){
       throw Error('Your profile or prayer schedule changed. Refresh it and review again.');
     }
-    const result=await supabase.functions.invoke('prayer-times',{body:{date:review.day,...choice}});
+    const result=await supabase.functions.invoke('prayer-times',{body:{date:review.day,...choice,expected_owner:session.user.id,expected_zone:review.timezone}});
     if(result.error)throw Error('Could not verify prayer times. Check that the location is in your profile timezone, and try again.');
     const data=result.data;
     const times=checkedPrayerTimings(data?.times,review.day,review.timezone);
@@ -1991,9 +1999,9 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     setBusy(true);
     setError(null);
     try {
-      const today = localDateForTimezone(timezone);
+      const today = localDateForTimezone(timezone,getNow());
       const { data, error: rpcError } = await supabase.rpc('evaluate_promises', {
-        p_date: today,
+        p_date: today,expected_owner:session.user.id,expected_zone:timezone,expected_today:today,
       });
       if (rpcError) {
         setError(rpcError.message);
@@ -2007,16 +2015,16 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     } finally {
       setBusy(false);
     }
-  }, [refreshData, timezone]);
+  }, [refreshData, timezone,getNow,session.user.id]);
 
   const closeTodayNow = useCallback(async (): Promise<Record<string, unknown> | null> => {
     if (!supabase) return null;
     setBusy(true);
     setError(null);
     try {
-      const today = localDateForTimezone(timezone);
+      const today = localDateForTimezone(timezone,getNow());
       const { data, error: rpcError } = await supabase.rpc('close_day', {
-        p_date: today,
+        p_date: today,expected_owner:session.user.id,expected_zone:timezone,expected_today:today,
       });
       if (rpcError) {
         setError(rpcError.message);
@@ -2030,7 +2038,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     } finally {
       setBusy(false);
     }
-  }, [refreshData, timezone]);
+  }, [refreshData, timezone,getNow,session.user.id]);
 
   const taskDueDebug: TaskDueDebugStatus[] = controllerRef.current.inspectTaskDueStatuses({
     now: nowTick,

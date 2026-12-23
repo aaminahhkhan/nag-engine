@@ -39,7 +39,7 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
      }
      if(u.pathname.endsWith('/rest/v1/prayer_daily_locks'))data={locked:false,early_attempts:0,locked_until:null};
      if(u.pathname.endsWith('/functions/v1/prayer-times')){
-       const args=route.request().postDataJSON();previews.push(args);
+       const args=route.request().postDataJSON();assert.equal(args.expected_owner,user.id);assert.equal(args.expected_zone,zone);previews.push(args);
        if(outage)return reply({error:'Synthetic provider outage'},503);
        const choice=args.lat===undefined?profile.prayer_location:args;
        const t={...timings,Asr:choice.lat===31.52?'15:30':'15:25'};

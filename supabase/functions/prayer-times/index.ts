@@ -69,6 +69,8 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: 'Invalid JSON body' }, 400);
   }
 
+  if (Object.hasOwn(body,'expected_owner') && body.expected_owner!==user.id) return jsonResponse({error:'Account changed'},409);
+
   const date = typeof body.date === 'string' ? body.date.trim() : '';
   if (!validDate(date)) {
     return jsonResponse({ error: 'date must be YYYY-MM-DD' }, 400);
@@ -82,6 +84,7 @@ Deno.serve(async (req) => {
   const {data:profileRow,error:profileErr}=await adminClient.from('profiles').select('timezone,prayer_location').eq('user_id',user.id).single();
   if(profileErr||!profileRow?.timezone)return jsonResponse({error:'Profile timezone is not available'},400);
   const timezone=String(profileRow.timezone);
+  if(Object.hasOwn(body,'expected_zone')&&body.expected_zone!==timezone)return jsonResponse({error:'Profile timezone changed'},409);
   const fields=['lat','lng','method','school'];
   const preview=fields.some(key=>Object.hasOwn(body,key));
   const loc=preview?body:{method:1,school:1,...profileRow.prayer_location};

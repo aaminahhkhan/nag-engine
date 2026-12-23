@@ -22,6 +22,33 @@ try{
  await assert.rejects(db.exec("delete from profiles where user_id=auth.uid()"),/permission denied/i);
  await assert.rejects(db.exec("insert into profiles(user_id,timezone) values(auth.uid(),'UTC')"),/permission denied/i);
  const day=await val("select (public._now() at time zone 'Asia/Karachi')::date::text");
+ // A stale refresh cannot act on the current user's calendar. Verify this
+ // for every mutation used by automatic app startup, not only close_day.
+ const ownershipState=async()=>val(`select jsonb_build_object(
+  'occurrences',(select count(*) from task_occurrences),
+  'prayers',(select count(*) from prayer_occurrences),
+  'promises',(select count(*) from promise_results),
+  'closures',(select count(*) from day_closures),
+  'wallet',(select to_jsonb(s) from user_state s where s.user_id=auth.uid()))`);
+ const beforeGuard=await ownershipState();
+ const yesterday=new Date(Date.parse(day+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+ for(const fn of ['ensure_occurrences','prepare_routine_week','ensure_prayer_occurrences','evaluate_promises','close_day']){
+  const date=fn==='close_day'?yesterday:day;
+  const query='select '+fn+'($1::date,$2::uuid,$3,$4::date)';
+  await assert.rejects(val(query,[date,B,'Asia/Karachi',day]),/account_changed/);
+  await assert.rejects(val(query,[date,A,'UTC',day]),/calendar_changed/);
+  await assert.rejects(val(query,[date,A,'Asia/Karachi',yesterday]),/calendar_changed/);
+  await assert.rejects(val(query,[fn==='close_day'?day:yesterday,A,'Asia/Karachi',day]),/calendar_changed/);
+ }
+ assert.deepEqual(await ownershipState(),beforeGuard);
+ await val('select ensure_occurrences($1::date,$2::uuid,$3,$4::date)',[day,A,'Asia/Karachi',day]);
+ await val('select prepare_routine_week($1::date,$2::uuid,$3,$4::date)',[day,A,'Asia/Karachi',day]);
+ await val('select evaluate_promises($1::date,$2::uuid,$3,$4::date)',[day,A,'Asia/Karachi',day]);
+ const close=await val('select close_day($1::date,$2::uuid,$3,$4::date)',[yesterday,A,'Asia/Karachi',day]);
+ assert.equal(close.date,yesterday);assert.equal(close.already_closed,false);
+ const repeat=await val('select close_day($1::date,$2::uuid,$3,$4::date)',[yesterday,A,'Asia/Karachi',day]);
+ assert.equal(repeat.already_closed,true);
+
  const task=(await db.query("select * from create_task('Example','one_off',1::smallint,false,null,10,null,$1::date)",[day])).rows[0];
  assert(task.task_id&&task.occurrence_id);
  await db.query("update tasks set title='Edited',effort=2 where id=$1",[task.task_id]);
@@ -38,6 +65,7 @@ try{
  await actor(B);
  assert.equal(await val("select count(*)::integer from tasks"),0);
  // Legacy account with tasks but no onboarding cannot silently change clock.
+ await assert.rejects(val('select close_day($1::date,$2::uuid,$3,$4::date)',[yesterday,A,'Asia/Karachi',day]),/account_changed/);
  const dayB=await val("select (public._now() at time zone 'UTC')::date::text");
  await db.query("select * from create_task('Legacy','one_off',1::smallint,false,null,10,null,$1::date)",[dayB]);
  await assert.rejects(db.exec("update profiles set timezone='Europe/London',onboarded_at=now() where user_id=auth.uid()"),/already has calendar/i);

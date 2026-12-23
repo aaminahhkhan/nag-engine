@@ -12,7 +12,7 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
  const browser=await chromium.launch({headless:true});
  try{for(const [w,h]of[[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
-  const errors=[],requests=[],mutations=[],walletReads=[];let owner=A,wrong=w===390,wrongWallet=w===390;
+  const errors=[],requests=[],mutations=[],walletReads=[];let owner=A,wrong=w===390,wrongWallet=w===390,failClosureRead=w===430;
   page.on('pageerror',e=>errors.push(e.message));
   try{
    await page.clock.install({time:new Date(today+'T12:00:00+05:00')});
@@ -27,6 +27,13 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
     let data=[];
     if(u.pathname==='/auth/v1/user')data=user(owner);
     if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:owner===A?'Journal A':'Journal B',gender:'unset',timezone:zone,onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+    // This fixture explicitly has all seven past days already closed. The
+    // app's normal startup recovery must not manufacture closure writes here.
+    if(u.pathname.endsWith('/rest/v1/day_closures')){
+     assert.equal(u.searchParams.get('user_id'),'eq.'+owner);
+     if(failClosureRead){failClosureRead=false;return route.fulfill({status:503,headers,json:{message:'Synthetic closure read outage'}});}
+     data=Array.from({length:7},(_,i)=>({date:new Date(Date.parse(today+'T00:00:00Z')-(i+1)*86400000).toISOString().slice(0,10)}));
+    }
     if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:owner===A?123:9,coins:owner===A?17:2,trust:20,streak_current:2,streak_best:5,shutdowns_today:0};
     if(u.pathname.endsWith('/rest/v1/coin_ledger')){
      walletReads.push(owner);assert.equal(method,'GET');assert.equal(u.searchParams.get('user_id'),'eq.'+owner);
@@ -38,6 +45,8 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
     }
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
+     if(['ensure_occurrences','prepare_routine_week','ensure_prayer_occurrences','evaluate_promises','close_day'].includes(action))
+      assert.deepEqual(args,{p_date:args.p_date,expected_owner:owner,expected_zone:zone,expected_today:today});
      if(action==='progress_history_snapshot'){
       requests.push(args);assert.deepEqual(args,{expected_owner:owner,expected_zone:zone,expected_today:today,window_days:args.window_days});assert.ok([7,14,30].includes(args.window_days));
       const days=Array.from({length:args.window_days},(_,i)=>{
