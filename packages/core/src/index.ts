@@ -142,3 +142,5 @@ export * from './planner/folderEvidenceReview';
 export * from './game/achievementBackup';
 
 export * from './promises/promiseHistory';
+
+export * from './planner/chatProtectedTime';

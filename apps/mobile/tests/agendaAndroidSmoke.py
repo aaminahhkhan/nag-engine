@@ -200,9 +200,14 @@ def reminder_smoke():
     permission = "android.permission.POST_NOTIFICATIONS"
     adb("shell", "pm", "revoke", PACKAGE, permission)
     adb("shell", "pm", "set-permission-flags", PACKAGE, permission, "user-set", "user-fixed")
-    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-    find("Agenda")
-    tap("Home", exact=False)
+    # The preceding real usage test opened Android Settings. A plain start
+    # can restore that external activity's task on top (2a9ca12 evidence).
+    # Start the app's own clean activity; never treat Settings as Agenda.
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "--activity-new-task", "--activity-clear-task", "-n", f"{PACKAGE}/.MainActivity")
+    if wait_either(["Agenda", "Android reminder QA"]) == "Agenda":
+        tap("Home", exact=False)
     find("Android reminder QA")
     find("Background task: registered", exact=False)
     tap("Schedule original reminder")

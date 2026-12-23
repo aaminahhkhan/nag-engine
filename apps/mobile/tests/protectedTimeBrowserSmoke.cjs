@@ -110,6 +110,35 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await page.getByText('19:00 – 19:05 · 5 min',{exact:true}).waitFor();
    assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries[0].reminderEnabled,undefined);
    await btn('Remove Water window').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
+   // The typed request must use the same protected-window editor, never
+   // a task/reward draft or silent write. Dates follow the profile zone.
+   const savedRows=async()=>JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries;
+   await page.evaluate(()=>location.hash='#/chat');
+   const send=async(message)=>{await field('Message X').fill(message);await btn('Send message').tap();};
+   await send('Remind me to eat lunch at 1pm');
+   await page.getByText(/Use an exact date and 24-hour time/).waitFor();
+   assert.deepEqual(await savedRows(),[]);
+   await send('Remind me to eat lunch tomorrow at 13:00 for 30 min');
+   await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
+   assert.equal(await field('Window name').inputValue(),'Lunch');
+   assert.equal(await field('Window date').inputValue(),'2026-12-24');
+   assert.equal(await field('Window start').inputValue(),'13:00');
+   assert.equal(await field('Window minutes').inputValue(),'30');
+   assert.equal(await reminder.getAttribute('aria-checked'),'true');
+   assert.deepEqual(await savedRows(),[]);
+   await btn('Cancel').tap();await screen.getByRole('button',{name:'Chat',exact:true}).tap();
+   await send('Protect time for rest today');
+   await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
+   assert.equal(await field('Window start').inputValue(),'');assert.equal(await field('Window minutes').inputValue(),'');
+   assert.equal(await reminder.count(),0);
+   await btn('Cancel').tap();await screen.getByRole('button',{name:'Chat',exact:true}).tap();
+   await send('Protect time for water tomorrow at 15:00 for 10 min');
+   await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
+   assert.equal(await reminder.getAttribute('aria-checked'),'false');
+   await page.screenshot({path:'/tmp/lifequest-protected-chat-'+w+'.png'});
+   await btn('Save window').tap();await page.getByText('15:00 – 15:10 · 10 min',{exact:true}).waitFor();
+   const saved=await savedRows();assert.equal(saved.length,1);assert.equal(saved[0].kind,'hydration');assert.equal(saved[0].day,'2026-12-24');assert.equal(saved[0].reminderEnabled,undefined);
+   await btn('Remove Water break').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
    assert.deepEqual(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries,[]);
    assert.equal(JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(B))).entries[0].title,'Other account private');
    assert.deepEqual(writes,[],'No task/reward mutation allowed for personal windows');
