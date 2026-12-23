@@ -38,6 +38,7 @@ import { supabase } from './supabase';
 import { logEvent } from './events';
 import {fetchAccountEventHistory} from './eventHistory';
 import {confirmToggleLock,recoverToggleLocks,type ToggleLockResult} from './toggleLockRecovery';
+import {confirmShutdown,recoverShutdown} from './shutdownRecovery';
 import { cancelTaskReminders, isAppForeground, syncAllTaskReminders, requestNotificationPermissions } from './notifications';
 
 export type GenderOption = 'male' | 'female' | 'unset';
@@ -358,6 +359,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       setError(null);
 
       try {
+        try{await recoverShutdown(session.user.id);}
+        catch{if(isCurrent())setError('A previous X cooldown could not be confirmed. The planner is still available.');}
         try{
           const recovery=await recoverToggleLocks(session.user.id);
           if(isCurrent())for(const result of recovery)applyConfirmedLockResult(result);
@@ -674,7 +677,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         }
         controllerRef.current.hydrateFromServer({
           now,
-          cooldownUntil:nextState?.cooldown_until??null,
+          cooldownUntil:nextState ? nextState.cooldown_until??null : undefined,
           taskLocks:(locksRes.data??[]) as Array<{task_id:string;locked_until:string}>,
           events:history?.rows,
         });
@@ -826,20 +829,27 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   }, [hasActiveLockOrCooldown]);
 
   const applyServerShutdown=useCallback(async(reason:string)=>{
-    if(!supabase||shutdownInFlightRef.current||controllerRef.current.getCooldownUntil(getNow()))return;
+    if(!supabase||shutdownInFlightRef.current||controllerRef.current.getCooldownUntil(getNow())||
+      (reason!=='dev_test'&&!toEngineState(latestRef.current.profile,latestRef.current.userState).nags_enabled))return;
     shutdownInFlightRef.current=true;
     try{
-      const {data,error:shutErr}=await supabase.rpc('apply_shutdown_cooldown',{p_base_seconds:30,p_reason:reason});
-      if(shutErr)throw shutErr;
-      if(!data?.cooldown_until)throw new Error('Cooldown receipt missing.');
-      const until=new Date(data.cooldown_until);
-      if(!Number.isFinite(until.getTime()))throw new Error('Invalid cooldown receipt.');
-      controllerRef.current.setCooldownUntil(until);
-      setUserState(prev=>prev?{...prev,cooldown_until:data.cooldown_until,shutdowns_today:data.shutdowns_today??(prev.shutdowns_today??0)+1}:prev);
-      clearActiveNag();setNowTick(getNow());
-    }catch(err){setError(formatError(err,'Could not update X’s cooldown.'));}
+      const receipt=await confirmShutdown(session.user.id,{id:Crypto.randomUUID(),reason,requestedAt:getNow().toISOString()});
+      if(!refreshOwnerMounted.current)return;
+      if((receipt.outcome==='started'||receipt.outcome==='active')&&receipt.cooldown_until){
+        const until=new Date(receipt.cooldown_until);
+        if(until>getNow()){
+          controllerRef.current.setCooldownUntil(until);
+          if(receipt.outcome==='started')controllerRef.current.recordShutdownReceipt(receipt.request_id,receipt.server_now,receipt.cooldown_until);
+          setUserState(prev=>prev?{...prev,cooldown_until:receipt.cooldown_until,shutdowns_today:receipt.shutdowns_today}:prev);
+          clearActiveNag();setNowTick(getNow());
+        }
+      }
+      // A recovered receipt can precede another device's later state. Fetch
+      // the current authoritative countdown rather than extending an old one.
+      await refreshData({silent:true});
+    }catch(err){if(refreshOwnerMounted.current)setError(formatError(err,'Could not confirm X’s cooldown. The planner is still available.'));}
     finally{shutdownInFlightRef.current=false;}
-  },[getNow,clearActiveNag]);
+  },[getNow,clearActiveNag,refreshData,session.user.id]);
   applyShutdownRef.current=applyServerShutdown;
 
   type CapturedPoke={at:Date;id:string;screen:string};
@@ -877,6 +887,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   }, [applyServerShutdown, currentScreen, getNow, presentNag]);
 
   const pokeX = useCallback(async () => {
+    if(controllerRef.current.getCooldownUntil(getNow()))return;
     const { screen } = latestRef.current;
     const tap={at:getNow(),id:Crypto.randomUUID(),screen};
     pokeBurstRef.current?.add(tap);
@@ -1417,7 +1428,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   );
 
   const activeCooldownUntil = controllerRef.current.getCooldownUntil(nowTick);
-  const cooldownRemainingMs = activeCooldownUntil
+  const cooldownRemainingMs = activeCooldownUntil && profile?.nags_enabled !== false
     ? Math.max(0, activeCooldownUntil.getTime() - nowTick.getTime())
     : 0;
 

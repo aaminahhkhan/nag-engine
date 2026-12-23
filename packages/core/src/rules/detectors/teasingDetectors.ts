@@ -186,6 +186,7 @@ export const idleTeasingDetector: Detector = (events, _state, now, config, conte
   const screen = context?.current_screen;
   if (screen !== 'home' && screen !== 'agenda') return [];
   if(!(context?.tasks??[]).some(task=>task.status==='pending'))return [];
+  events=freshShutdownEvidence(events,now);
 
   const nowMs = now.getTime();
   const openEvents = events
@@ -336,12 +337,30 @@ export function computeTeaseScore(
   };
 }
 
+/** Ignore already-served teasing when considering another shutdown. Keep
+ * the original event history for fatigue, rewards and per-task flip locks. */
+export function freshShutdownEvidence(events:Event[],now:Date):Event[]{
+  const at=now.getTime();
+  let boundary=-Infinity;
+  for(const e of events){
+    if(e.type!=='shutdown_started'&&!(e.type==='app_closed'&&e.payload?.reason==='shutdown'))continue;
+    const occurred=new Date(e.occurred_at).getTime();
+    if(!Number.isFinite(occurred)||occurred>at)continue;
+    const explicit=typeof e.payload?.cooldown_until==='string'?Date.parse(e.payload.cooldown_until):NaN;
+    const duration=Number(e.payload?.duration_seconds);
+    const end=Number.isFinite(explicit)?explicit:Number.isFinite(duration)&&duration>=0?occurred+duration*1000:occurred;
+    boundary=Math.max(boundary,occurred,end);
+  }
+  return events.filter(e=>new Date(e.occurred_at).getTime()>boundary&&new Date(e.occurred_at).getTime()<=at);
+}
+
 export const teaseScoreDetector: Detector = (events, _state, now, config, context) => {
-  const breakdown = computeTeaseScore(events, now, config, context);
+  const fresh=freshShutdownEvidence(events,now);
+  const breakdown = computeTeaseScore(fresh, now, config, context);
   if (breakdown.score < config.tease_score.lock_threshold) return [];
 
   // Only emit when a teasing event happened within the last 10s
-  const latestTeaseEvent = events
+  const latestTeaseEvent = fresh
     .filter((ev) =>
       ['x_poked', 'task_completed', 'task_uncompleted', 'task_created', 'task_deleted'].includes(
         ev.type

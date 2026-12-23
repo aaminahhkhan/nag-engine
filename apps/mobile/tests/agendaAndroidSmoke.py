@@ -217,6 +217,12 @@ def reminder_smoke():
     tap("Move reminder and add study control")
     find("Replacement scheduled · 3 queued")
     capture("notifications-replacement")
+    # The new game-only break must not trap a real OS health notification.
+    tap("Start X break QA")
+    find("Give me a minute.")
+    find("Open Agenda")
+    find("Open health log")
+    capture("cooldown-before-medication-tray")
 
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
@@ -238,9 +244,17 @@ def reminder_smoke():
     remaining=active_notification_records()
     (OUTPUT / "medication-after-tap.txt").write_text(remaining, encoding="utf-8")
     assert "LifeQuest medication reminder" not in remaining, "The exact AUTO_CANCEL medication alert was not opened"
+    find("Medication & supplements")
     find("Opened medication reminder", exact=False)
+    find("Fictional QA item")
     capture("medication-notification-opened")
-    print("PASS: tapping the real medication tray notification opened its exact saved date/time target")
+    tap("Not sure: Fictional QA item", exact=False)
+    find("· Not sure", exact=False)
+    find("Correction history")
+    capture("medication-outcome-during-break")
+    print("PASS: actual medication tray notification bypassed the isolated X break and opened the saved item for recording")
+    tap("Home", exact=True)
+    find("Android reminder QA")
 
 
 def smoke():

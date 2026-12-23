@@ -49,7 +49,7 @@ import OnboardingPreviewHarness from './src/components/OnboardingPreviewHarness'
 import GuestPlannerScreen from './src/components/GuestPlannerScreen';
 import GuestImportModal from './src/components/GuestImportModal';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
-import CooldownLockoutOverlay from './src/components/CooldownLockoutOverlay';
+import CooldownLockoutOverlay, {CooldownNotice} from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
 import {blueHourHome as blue} from './src/theme/blueHourHome';
@@ -115,7 +115,10 @@ function SignedInShell({
   const suspendNags=settingsOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
-  const appLocked = data.cooldownRemainingMs > 0;
+  const cooldownActive = data.cooldownRemainingMs > 0;
+  // A game character can step away from its room/chat, never from the user's
+  // agenda, medication records, settings, prayers or other core tools.
+  const appLocked = cooldownActive && (route==='room'||route==='chat');
   const savedProjects = useProjectCards(session.user.id, data.timezone);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
@@ -226,6 +229,7 @@ function SignedInShell({
           <Text style={styles.devClockBannerText}>{data.devClockBanner}</Text>
         </View>
       )}
+      {cooldownActive&&!appLocked&&<CooldownNotice remainingMs={data.cooldownRemainingMs}/> }
       {!!data.nagHistoryNotice&&!appLocked&&<View style={styles.devClockBanner}><Text accessibilityLiveRegion="polite" style={styles.devClockBannerText}>{data.nagHistoryNotice}</Text></View>}
       {guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
       {!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
@@ -253,7 +257,7 @@ function SignedInShell({
             return ok ? result : null;
           }} />
       </View>
-      {route === 'chat' ? null : route === 'memory' ? (
+      {route === 'chat' || appLocked ? null : route === 'memory' ? (
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'medications' ? (
@@ -302,7 +306,7 @@ function SignedInShell({
           onDeleteTask={(taskId) => void data.deleteTask(taskId)}
           onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
           onOpenAddTask={() => setAddModalOpen(true)}
-          onPokeX={() => void data.pokeX()}
+          onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
         />
       ) : route === 'promises' ? (
@@ -322,7 +326,7 @@ function SignedInShell({
           onEditingChange={editing=>setPromiseEditingSince(old=>editing?old??Date.now():null)}
           onVowCheckin={data.checkInVow}
           onEndPromise={(id) => void data.endPromise(id)}
-          onPokeX={() => void data.pokeX()}
+          onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
         />
       ) : (
@@ -362,7 +366,7 @@ function SignedInShell({
           onOpenAddTask={() => setAddModalOpen(true)}
           onOpenSettings={() => { data.clearError(); setSettingsOpen(true); }}
           onOpenDev={() => setRoute('dev')}
-          onPokeX={() => void data.pokeX()}
+          onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles}
         />
       )}
@@ -426,10 +430,13 @@ function SignedInShell({
 
       </View>
 
-      <CooldownLockoutOverlay
+      {appLocked&&<CooldownLockoutOverlay
         remainingMs={data.cooldownRemainingMs}
         shutdownsToday={data.shutdownsToday}
-      />
+        onHome={()=>setRoute('home')}
+        onAgenda={()=>{setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
+        onHealth={()=>{setMedicationTarget(undefined);setRoute('medications');}}
+      />}
     </PhoneFrame>
   );
 }

@@ -103,3 +103,31 @@ it('trusts a freshly reconciled pending occurrence over an older completion even
  expect(engine.evaluate({events,state,now,context:{tasks:[task]}})).toBeNull();
  expect(engine.evaluate({events,state,now,context:{tasks:[task],task_snapshot_authoritative:true}})?.rule_id).toBe('B1_task_due_at_time');
 });
+
+it('never uses already-served teasing to start another X cooldown',()=>{
+  const now=new Date('2026-12-23T10:00:00Z'),c=new XSessionController({randomFn:()=>0});
+  for(let i=0;i<17;i++)c.recordPokeBurst({taps:[new Date(now.getTime()+i*100)],now:new Date(now.getTime()+i*100),screen:'home',state,tasks:[]});
+  const start=new Date(now.getTime()+2000),end=new Date(start.getTime()+30000);
+  expect(c.shouldTriggerShutdown(start)).toBe(true);
+  c.recordShutdownReceipt('receipt',start.toISOString(),end.toISOString());c.setCooldownUntil(end);
+  const after=new Date(end.getTime()+1000);
+  expect(c.getCooldownUntil(after)).toBeNull();
+  expect(c.shouldTriggerShutdown(after)).toBe(false);
+  c.recordPokeBurst({taps:[after],now:after,screen:'home',state,tasks:[]});
+  expect(c.shouldTriggerShutdown(after)).toBe(false);
+  // Genuine new repeated teasing can trigger a later tier.
+  const later=new Date(after.getTime()+2000);
+  c.recordPokeBurst({taps:Array.from({length:17},(_,i)=>new Date(after.getTime()+100+i*100)),now:later,screen:'home',state,tasks:[]});
+  expect(c.shouldTriggerShutdown(later)).toBe(true);
+  const reload=new XSessionController({randomFn:()=>0});
+  reload.hydrateFromServer({now:after,events:c.getEvents(),cooldownUntil:null});
+  expect(reload.shouldTriggerShutdown(after)).toBe(false);
+});
+it('clears a locally stale X countdown after an authoritative unlock',()=>{
+ const now=new Date('2026-12-23T10:00:00Z'),c=new XSessionController();
+ c.setCooldownUntil(new Date(now.getTime()+60000));
+ c.hydrateFromServer({now,cooldownUntil:undefined});
+ expect(c.getCooldownUntil(now)).not.toBeNull();
+ c.hydrateFromServer({now,cooldownUntil:null});
+ expect(c.getCooldownUntil(now)).toBeNull();
+});

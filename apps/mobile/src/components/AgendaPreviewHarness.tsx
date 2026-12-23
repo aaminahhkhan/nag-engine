@@ -1,5 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
-import { listenForMedicationNotificationOpens, type MedicationNotificationTarget } from '../lib/notifications';
+import {AppState} from 'react-native';
+import CooldownLockoutOverlay from './CooldownLockoutOverlay';
+import MedicationScreen from './MedicationScreen';
+import {useMedicationLog} from '../lib/useMedicationLog';
+import { listenForMedicationNotificationOpens, setAppForeground, type MedicationNotificationTarget } from '../lib/notifications';
 import {activeStudyBlocks,checkAgendaSuggestion,updateStudySession,type AgendaSuggestion,type HomeTaskItem,type EditableTask,type ProjectCard} from '@foundation/core';
 import AndroidReminderPreview from './AndroidReminderPreview';
 import RoomPreviewHarness from './RoomPreviewHarness';
@@ -39,16 +43,19 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [fixtureCards,setFixtureCards]=useState(cards);
   const [cardId,setCardId]=useState<string|undefined>();
   const [returnToTimeline,setReturnToTimeline]=useState(false);
-  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'>('agenda');
+  const [view,setView]=useState<'agenda'|'cards'|'reminders'|'room'|'cooldown'|'medications'>('agenda');
   const [medicationOpen,setMedicationOpen]=useState<MedicationNotificationTarget|null>(null);
   const [responseDebug,setResponseDebug]=useState('No response yet');
   // Match the authenticated app's root-level listener. A real tray tap may
   // recreate the Android activity, before the reminder QA panel is mounted.
   useEffect(()=>{
     if(!androidReminderQA)return;
-    return listenForMedicationNotificationOpens(target=>{
-      setMedicationOpen(target);setView('reminders');
+    setAppForeground(AppState.currentState==='active');
+    const sub=AppState.addEventListener('change',state=>setAppForeground(state==='active'));
+    const unsubscribe=listenForMedicationNotificationOpens(target=>{
+      setMedicationOpen(target);setView('medications');
     },setResponseDebug);
+    return()=>{sub.remove();unsubscribe();};
   },[androidReminderQA]);
   const [editor,setEditor]=useState<{task?: EditableTask}|null>(null);
   const [move,setMove]=useState<{task:HomeTaskItem;reply:(notice:string|null)=>void}|null>(null);
@@ -69,9 +76,12 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
     return true;
   };
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
+  if(androidReminderQA&&view==='cooldown')return <PhoneFrame><CooldownLockoutOverlay remainingMs={1800000} shutdownsToday={4}
+      onHome={()=>setView('reminders')} onAgenda={()=>setView('agenda')} onHealth={()=>setView('medications')}/></PhoneFrame>;
+  if(androidReminderQA&&view==='medications')return <PhoneFrame><AndroidMedicationQA target={medicationOpen??undefined} onHome={()=>setView('reminders')}/></PhoneFrame>;
   if (androidReminderQA && view === 'room') return <RoomPreviewHarness photoReview="earned" onQAHome={()=>setView('reminders')}/>;
   if (androidReminderQA && view === 'reminders') {
-    return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} /></PhoneFrame>;
+    return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} /></PhoneFrame>;
   }
   return <PhoneFrame>{view==='cards' ? <ProjectCardsScreen projects={sampleProjects} today={today} selectedCardId={cardId} returnToTimeline={returnToTimeline}
       onHome={()=>{setReturnToTimeline(false);setView('agenda');}} onAgenda={()=>setView('agenda')} /> :
@@ -114,4 +124,10 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
         return null;
       }}/>}
   </PhoneFrame>;
+}
+
+/** Only the isolated .invalid Android QA route can mount this fixture. */
+function AndroidMedicationQA({target,onHome}:{target?:MedicationNotificationTarget;onHome:()=>void}){
+ const log=useMedicationLog('offline-android-medication-fixture','UTC');
+ return <MedicationScreen log={log} today={target?.scheduledDate??new Date().toISOString().slice(0,10)} timeZone="UTC" target={target} onHome={onHome}/>;
 }

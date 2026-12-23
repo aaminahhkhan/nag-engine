@@ -49,7 +49,7 @@ type AgendaScreenProps = {
   onDeleteTask: (taskId: string) => void;
   onEditTask: (task: EditableTask) => void;
   onOpenAddTask: () => void;
-  onPokeX: () => void;
+  onPokeX?: () => void;
   onDismissBubbles: () => void;
 };
 

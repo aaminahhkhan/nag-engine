@@ -8,7 +8,7 @@ import { idleDetector } from '../rules/detectors/idleDetector';
 import { prayerDetector,prayerWindowDetector } from '../rules/detectors/prayerDetector';
 import { taskDueDetector, taskReminderKey } from '../rules/detectors/taskDueDetector';
 import { taskOverdueDetector } from '../rules/detectors/taskOverdueDetector';
-import { computeTeaseScore, idleTeasingDetector } from '../rules/detectors/teasingDetectors';
+import { computeTeaseScore, freshShutdownEvidence, idleTeasingDetector } from '../rules/detectors/teasingDetectors';
 import { FIRST_THREE_RULES } from '../rules/rules';
 import { Event, Nag, PrayerContext, RulesConfig, TaskContext, UserState } from '../rules/types';
 import linesData from '../content/lines.sus.json';
@@ -185,6 +185,7 @@ export class XSessionController {
   public getCooldownUntil(now: Date): Date | null {
     if (!this.cooldownUntil) return null;
     if (now.getTime() >= this.cooldownUntil.getTime()) {
+      this.lastCooldownEndedAt=this.cooldownUntil;
       this.cooldownUntil = null;
       return null;
     }
@@ -193,6 +194,12 @@ export class XSessionController {
 
   public setCooldownUntil(until: Date | null): void {
     this.cooldownUntil = until;
+  }
+
+  public recordShutdownReceipt(id:string,occurredAt:string,until:string):void{
+    if(!this.events.some(e=>e.client_event_id===id))this.events.push({
+      type:'shutdown_started',client_event_id:id,screen:'home',occurred_at:occurredAt,payload:{cooldown_until:until},
+    });
   }
 
   /**
@@ -239,12 +246,12 @@ export class XSessionController {
       }
     }
 
-    if (cooldownUntil) {
-      const until = new Date(cooldownUntil);
-      if (!Number.isNaN(until.getTime()) && until.getTime() > now.getTime()) {
-        this.cooldownUntil = until;
-      } else {
-        this.cooldownUntil = null;
+    if (cooldownUntil!==undefined) {
+      const until = cooldownUntil?new Date(cooldownUntil):null;
+      if (until&&Number.isFinite(until.getTime())&&until>now) this.cooldownUntil=until;
+      else{
+        if(until&&Number.isFinite(until.getTime()))this.lastCooldownEndedAt=until;
+        this.cooldownUntil=null;
       }
     }
   }
@@ -253,7 +260,7 @@ export class XSessionController {
    * Returns true when rolling 60s tease_score reaches the shutdown threshold (10 points).
    */
   public shouldTriggerShutdown(now: Date, tasks?: TaskContext[]): boolean {
-    const breakdown = computeTeaseScore(this.events, now, this.config, { tasks });
+    const breakdown = computeTeaseScore(freshShutdownEvidence(this.events,now), now, this.config, { tasks });
     return breakdown.shouldShutdown;
   }
 

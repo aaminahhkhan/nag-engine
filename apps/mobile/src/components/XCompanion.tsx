@@ -5,7 +5,7 @@ import { blueHourHome as blue } from '../theme/blueHourHome';
 
 type XCompanionProps = {
   bubbles: BubbleMessage[];
-  onPoke: () => void;
+  onPoke?: () => void;
   onDismissBubbles: () => void;
   /** Optional image source so final X art can be swapped in later without changing callers. */
   avatarSource?: ImageSourcePropType;
@@ -54,8 +54,10 @@ export default function XCompanion({
       )}
 
       <Pressable
-        accessibilityLabel="Poke X"
+        accessibilityLabel={onPoke?'Poke X':'X is taking a break'}
         accessibilityRole="button"
+        disabled={!onPoke}
+        accessibilityState={{disabled:!onPoke}}
         onPress={onPoke}
         style={({ pressed }) => [styles.avatarButton, homeBlueHour && styles.homeAvatar, pressed && styles.avatarPressed]}
       >

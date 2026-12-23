@@ -41,7 +41,7 @@ type PromisesScreenProps = {
     kept: boolean
   ) => Promise<{ data: VowCheckinRpcResult | null; error: string | null }>;
   onEndPromise: (promiseId: string) => void;
-  onPokeX: () => void;
+  onPokeX?: () => void;
   onDismissBubbles: () => void;
 };
 

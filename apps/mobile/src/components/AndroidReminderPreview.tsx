@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import type {MedicationStore} from '@foundation/core';
 import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, type MedicationNotificationTarget } from '../lib/notifications';
@@ -11,7 +13,7 @@ const studyPrefix = 'lq-study:android-qa:';
 const fixtureState = { trust: 20, level: 1, nags_enabled: true };
 
 /** Mounted only by the isolated Android QA build. All reminders use fictional data. */
-export default function AndroidReminderPreview({ onBack,onOpenRoom,openedMedication,responseDebug }: { onBack: () => void;onOpenRoom?:()=>void;openedMedication:MedicationNotificationTarget|null;responseDebug:string }) {
+export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldown,openedMedication,responseDebug }: { onBack: () => void;onOpenRoom?:()=>void;onStartCooldown?:()=>void;openedMedication:MedicationNotificationTarget|null;responseDebug:string }) {
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
   const [taskDebug,setTaskDebug]=useState('checking');
@@ -56,10 +58,14 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,openedMedicat
         medicationAt.setUTCSeconds(0,0);
         if(medicationAt.getTime()-now.getTime()<35_000)medicationAt.setUTCMinutes(medicationAt.getUTCMinutes()+1);
         const date=medicationAt.toISOString().slice(0,10),clock=medicationAt.toISOString().slice(11,16);
-        const medication=await syncMedicationReminders({version:1,records:[],reminders:[{
+        const sample:MedicationStore={version:1,records:[],reminders:[{
           id:'android-qa-medication',name:'Fictional QA item',dose:'test',unit:'unit',instructions:'Fictional QA only.',
           times:[clock],startDate:date,endDate:date,source:'Isolated Android QA fixture',active:true,createdAt:now.toISOString(),
-        }]},'UTC',now);
+        }]};
+        // Isolated QA only: the real health screen opens the same saved item
+        // after a tray notification, not a synthetic success message.
+        await AsyncStorage.setItem('@lifequest/medications/v1/offline-android-medication-fixture',JSON.stringify(sample));
+        const medication=await syncMedicationReminders(sample,'UTC',now);
         if(medication!=='ok')throw new Error('Could not schedule the medication control');
       }
       const queued = (await Notifications.getAllScheduledNotificationsAsync()).filter(request =>
@@ -89,6 +95,9 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,openedMedicat
     <Text accessibilityLiveRegion="polite" style={styles.body}>Background task: {taskDebug}</Text>
     <Text accessibilityLiveRegion="polite" style={styles.body}>Response: {responseDebug}</Text>
     {!!openedMedication&&<Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{`Opened medication reminder · ${openedMedication.scheduledTime} · ${openedMedication.scheduledDate}`}</Text>}
+    {!!onStartCooldown&&<Pressable accessibilityRole="button" disabled={busy} onPress={onStartCooldown} style={styles.action}>
+      <Text style={button.label}>Start X break QA</Text>
+    </Pressable>}
     {!!onOpenRoom&&<Pressable accessibilityRole="button" disabled={busy} onPress={onOpenRoom} style={styles.action}>
       <Text style={button.label}>Open X Room QA</Text>
     </Pressable>}

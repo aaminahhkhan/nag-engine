@@ -56,7 +56,7 @@ type HomeScreenProps = {
   onOpenAddTask: () => void;
   onOpenSettings: () => void;
   onOpenDev: () => void;
-  onPokeX: () => void;
+  onPokeX?: () => void;
   onDismissBubbles: () => void;
 };
 
