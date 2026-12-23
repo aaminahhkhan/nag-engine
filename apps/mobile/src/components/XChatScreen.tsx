@@ -4,6 +4,9 @@ import BlueHourHeader from './BlueHourHeader';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
 import * as Crypto from 'expo-crypto';
+import ChatSyllabusReview from './ChatSyllabusReview';
+import {useChatSyllabusReview} from '../lib/useChatSyllabusReview';
+import {captureSyllabus,syllabusStatusQuery,syllabusTargets,chapterStudySummary,type ChapterImport,type ChapterImportOutcome} from '@foundation/core';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import DailyReviewPanel from './DailyReviewPanel';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
@@ -49,12 +52,13 @@ type ChatProps = {
   onHome: () => void;
   onAgenda: () => void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
+  onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
   onCards: (cardId?:string) => void;
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -106,6 +110,8 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
+  const [chapterTarget,setChapterTarget]=useState<string|null>(null);
+  const syllabus=useChatSyllabusReview(ownerId,projects,projectsReady&&!busy,onCaptureSyllabus,say,setChapterTarget);
   const sayAction=(reaction:ChatActionReaction)=>setMessages(previous=>[...previous,{from:'x',text:chatActionReply(reaction,previous.filter(m=>m.from==='x').map(m=>m.text),voice)}]);
   useEffect(()=>{
     if(!statusCheck||saving||busy||agendaLoading)return;
@@ -123,7 +129,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active]);
   const useAI=async()=>{
-    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || catchUpOpen || saving)return;
+    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || catchUpOpen || syllabus.review || syllabus.saving || saving)return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
     const message=aiOffer;setAIOffer(null);
@@ -182,9 +188,9 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
 
   const submit = (message: string) => {
     const trimmed = message.trim();
-    if (!trimmed || saving) return;
+    if (!trimmed || saving || syllabus.saving) return;
     cancelAI();
-    setRevisionTarget(null);
+    setRevisionTarget(null);setChapterTarget(null);
     setInput('');
     const support = detectChatSupport(trimmed);
     if (support) {
@@ -192,6 +198,47 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
+      return;
+    }
+    const syllabusQuery=syllabusStatusQuery(trimmed);
+    if(syllabusQuery){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(!projectsReady){say('I can’t open your saved exam cards right now.');return;}
+      const matches=syllabusTargets(projects,syllabusQuery);
+      if(matches.length!==1){say(matches.length?'More than one active exam has that name. Choose the right card first.':'I can’t find that active exam by its exact name. Check Cards.');return;}
+      const card=matches[0],chapters=card.chapters??[];
+      if(!chapters.length)say('There aren’t any saved chapters for “'+card.title+'” yet. You can draft them here or in Cards.');
+      else {
+        const summary=chapters.map(c=>({chapter:c,s:chapterStudySummary(card,c,today)}));
+        const left=summary.filter(x=>x.chapter.status!=='reviewed');
+        say(card.title+': '+left.length+' of '+chapters.length+' chapters not marked reviewed. '+summary.reduce((n,x)=>n+x.s.studied,0)+' min logged in linked study. '+
+          (left.length?left.slice(0,4).map(x=>x.chapter.subject+' / '+x.chapter.title+' ('+x.s.studied+' min studied; '+x.s.remaining+' min unplanned)').join(' · ')+(left.length>4?' · and '+(left.length-4)+' more.':'.'):'You marked every chapter reviewed.'));
+      }
+      if(!syllabus.review)setChapterTarget(card.id);
+      return;
+    }
+    const syllabusCapture=captureSyllabus(trimmed);
+    if(syllabus.review){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      const casual=conversationIntent(trimmed);
+      if(casual==='today_plan'||casual==='today_progress')say(agendaLoading||taskError?'I can’t see your complete Agenda right now.':todayChatReply(casual,tasks,now,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
+      else if(casual)say(chooseVoice(casual,messages.filter(m=>m.from==='x').map(m=>m.text),voice));
+      else say('Your syllabus review is still open. Use the review below to add or discard the chapters. Nothing was changed.');
+      return;
+    }
+    if(syllabusCapture){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn){
+        say('Finish or close your current review before starting the syllabus. Nothing was added.');return;
+      }
+      if(!syllabus.loaded||!batchReady||!projectsReady||busy||!onCaptureSyllabus){
+        say('I can’t open your exam cards or saved reviews yet. Try again after they load.');return;
+      }
+      if(syllabusCapture.kind==='invalid'){
+        say('Tell me the subject and chapter for each item. Try “Add chapters to January exam: Testing / Regression / 30 min; Maths / Arrays”. I won’t guess missing time or create an exam.');return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      if(syllabus.start(syllabusCapture.capture))say('I pulled out '+syllabusCapture.capture.rows.length+(syllabusCapture.capture.rows.length===1?' chapter.':' chapters.')+' Check the exam, difficulty and estimates before saving. Nothing is scheduled.');
       return;
     }
     const recentReplies=messages.filter(message=>message.from==='x').map(message=>message.text);
@@ -578,7 +625,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
         keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
         {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
-        {!messages.length && !batchRows && !dailyReview && !statusReview && <View style={styles.examples}>
+        {!messages.length && !batchRows && !dailyReview && !statusReview && !syllabus.review && <View style={styles.examples}>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('I have 25 minutes free')}>
             <Text style={styles.linkText}>I have 25 minutes free</Text>
           </Pressable>
@@ -594,6 +641,9 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
           <Pressable accessibilityRole="button" disabled={!batchReady} style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>setInput("Add tasks: ")}>
             <Text style={styles.linkText}>Draft several tasks</Text>
           </Pressable>
+          {onCaptureSyllabus&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>setInput('Add chapters: ')}>
+            <Text style={styles.linkText}>Draft exam chapters</Text>
+          </Pressable>}
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('What’s left today?')}>
             <Text style={styles.linkText}>What’s left today?</Text>
           </Pressable>
@@ -671,6 +721,11 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
         {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
+        {chapterTarget&&projects.some(c=>c.id===chapterTarget)&&<Pressable accessibilityRole="button" accessibilityLabel="Open saved syllabus" style={styles.link} onPress={()=>{onCards(chapterTarget);setChapterTarget(null)}}><Text style={styles.linkText}>Open saved syllabus</Text></Pressable>}
+        {syllabus.review&&<ChatSyllabusReview targets={syllabus.targets} targetId={syllabus.review.targetId} rows={syllabus.review.rows}
+          frozen={!!syllabus.frozen} saving={syllabus.saving} error={syllabus.error} onSelect={syllabus.select} onChange={syllabus.change}
+          onSave={()=>void syllabus.save()} onDiscard={()=>void syllabus.discard()} onCards={()=>onCards(syllabus.review?.targetId??undefined)}/>}
+        {!syllabus.review&&!syllabus.loaded&&!!syllabus.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{syllabus.error}</Text>}
         {!batchRows && !batchReady && !!batchError && <Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text>}
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
@@ -685,7 +740,7 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>
           <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
-            editable={!saving} onChangeText={(title) => setDraft({ ...draft, title })} style={styles.input} />
+            editable={!saving&&!syllabus.saving} onChangeText={(title) => setDraft({ ...draft, title })} style={styles.input} />
           <Text style={styles.draftInfo}>Today · {draft.durationMinutes ? `${draft.durationMinutes} min · ` : ''}No reminder</Text>
           {showError && <Text accessibilityLiveRegion="polite" style={styles.error}>{taskError || 'Could not save. Your draft is still here.'}</Text>}
           <View style={styles.examples}>
@@ -703,9 +758,9 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
       <View style={styles.composer}>
         <TextInput accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
-          value={input} onChangeText={setInput} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
+          value={input} onChangeText={setInput} editable={!saving&&!syllabus.saving} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving}
+        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving}
           style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
       </View>
     </View>

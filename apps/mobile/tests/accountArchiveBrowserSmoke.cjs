@@ -23,6 +23,8 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      localStorage.setItem(authKey,JSON.stringify(first));
      const k=(part,id)=>'@lifequest/'+part+'/v1/'+id;
      localStorage.setItem(k('project-cards',A),'[]');
+     localStorage.setItem(k('chat-syllabus-review',A),'{A-private-syllabus-review');
+     localStorage.setItem(k('chat-syllabus-review',B),'{B-private-syllabus-review');
      localStorage.setItem(k('planner-memory',A),'{A-damaged-private-note');
      localStorage.setItem(k('planner-memory',B),'{B-damaged-private-note');
      localStorage.setItem(k('medications',A),'{"version":1,"reminders":[],"records":[]}');
@@ -84,7 +86,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await prepare('Achievement proof photos and notes: 1 saved section');
    const local=await download(),raw=JSON.stringify(local);
    assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');
-   assert(raw.includes('A-damaged-private-note'));assert(raw.includes('A-proof-photo'));
+   assert(raw.includes('A-damaged-private-note'));assert(raw.includes('A-private-syllabus-review'));assert(!raw.includes('B-private-syllabus-review'));assert(raw.includes('A-proof-photo'));
    assert(!raw.includes('B-damaged-private-note')&&!raw.includes('B-proof-photo')&&!raw.includes('legacy-private-unowned')&&!raw.includes('never-export-secret')&&!raw.includes('fixture-only-refresh'));
    assert(!local.sections.some(x=>x.id==='device-health'));
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key('planner-memory',A)),'{A-damaged-private-note');
@@ -105,7 +107,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await page.getByText('Lina',{exact:true}).waitFor();await open();
    assert.equal(await btn('Save export file').count(),0,'prior prepared copy must not remain after account switch');
    await select('Plans and notes on this device');await select('Achievement proof photos and notes');
-   await prepare();const b=JSON.stringify(await download());assert(b.includes('B-damaged-private-note'));assert(b.includes('B-proof-photo'));assert(!b.includes('A-damaged-private-note')&&!b.includes('A-proof-photo'));
+   await prepare();const b=JSON.stringify(await download());assert(b.includes('B-damaged-private-note'));assert(b.includes('B-private-syllabus-review'));assert(!b.includes('A-private-syllabus-review'));assert(b.includes('B-proof-photo'));assert(!b.includes('A-damaged-private-note')&&!b.includes('A-proof-photo'));
    assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(errors,[]);
    await page.screenshot({path:'/tmp/lifequest-privacy-'+w+'.png'});
    console.log(w+'px account export: real file download, opt-in categories, corrupt bytes preserved, cloud pagination/refusal, account switching and no mutation PASS');

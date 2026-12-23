@@ -3,7 +3,7 @@ import BlueHourHeader from './BlueHourHeader';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applySyllabusReview, canRemoveChapter, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applySyllabusReview, canRemoveChapter, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, validateProject, chapterIdentityKey, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
@@ -171,6 +171,10 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
               if(item.id!==card.id)return item;
               if(item.completed||item.kind!=='exam'){blocker='Reopen the exam before editing its syllabus.';return item;}
               const chapters=item.chapters??[];
+              const prior=chapters.find(c=>c.id===chapter.id);
+              if((!prior||chapterIdentityKey(prior)!==chapterIdentityKey(chapter))&&chapters.some(c=>c.id!==chapter.id&&chapterIdentityKey(c)===chapterIdentityKey(chapter))){
+                blocker='That subject and chapter name already exist. Edit the saved chapter instead.';return item;
+              }
               const updated=chapters.some(c=>c.id===chapter.id)?chapters.map(c=>c.id===chapter.id?chapter:c):[...chapters,chapter];
               const studyPlan=item.studyPlan?{...item.studyPlan,sessions:item.studyPlan.sessions.map(s=>
                 s.chapterId===chapter.id&&!s.complete&&s.day>=today?{...s,topic:(chapter.subject+': '+chapter.title).slice(0,100)}:s)}:undefined;

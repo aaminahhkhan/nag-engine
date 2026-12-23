@@ -14,7 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -288,6 +288,14 @@ function SignedInShell({
               return next ?? before;
             });
             return !ok ? 'error' : applied ? 'saved' : 'changed';
+          }} onCaptureSyllabus={async batch=>{
+            let outcome: ChapterImportOutcome='invalid';
+            const ok=await projects.write(before=>{
+              const applied=applyChapterImport(before,batch);
+              outcome=applied.outcome;
+              return applied.cards;
+            });
+            return ok?outcome:'unconfirmed';
           }} onCaptureCards={async items=>{
             let result: ReviewedCardResult = {added:0,dated:0,skipped:0};
             const ok = await projects.write(before=>{

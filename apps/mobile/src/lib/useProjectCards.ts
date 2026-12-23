@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from './accountStorage';
-import { isFocusSession, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
+import { isFocusSession, restoreFileEvidence, validProjectDate, validReminderTime, validExamChapter, validChapterImport, validRevisionQuestion, validRevisionRound, updateStudySession, type ProjectCard, type StudySessionRef, type StudySessionChange } from '@foundation/core';
 
 function checkStudyDetails(card: ProjectCard) {
   const unique=(items:readonly {id:string}[])=>new Set(items.map(i=>i.id)).size===items.length;
   if(card.chapters!==undefined && (!Array.isArray(card.chapters)||!card.chapters.every(validExamChapter)||!unique(card.chapters)))return false;
+  if(card.syllabusImports!==undefined&&(!Array.isArray(card.syllabusImports)||!card.syllabusImports.every(r=>validChapterImport(r)&&r.targetId===card.id)||!unique(card.syllabusImports)))return false;
   const chapters=new Set((card.chapters??[]).map(c=>c.id));
   if(card.revisionQuestions!==undefined && (!Array.isArray(card.revisionQuestions)||!card.revisionQuestions.every(validRevisionQuestion)||
     !unique(card.revisionQuestions)||card.revisionQuestions.some(q=>q.chapterId!==undefined&&!chapters.has(q.chapterId))))return false;

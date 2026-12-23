@@ -20,6 +20,8 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      localStorage.setItem(authKey,JSON.stringify(first));
      const k=(part,id)=>'@lifequest/'+part+'/v1/'+id;
      localStorage.setItem(k('project-cards',A),'[]');
+     localStorage.setItem(k('chat-syllabus-review',A),'{A-private-syllabus-review');
+     localStorage.setItem(k('chat-syllabus-review',B),'{B-private-syllabus-review');
      localStorage.setItem(k('planner-memory',A),'{A-private-damaged-note');
      localStorage.setItem(k('planner-memory',B),'{B-private-damaged-note');
      localStorage.setItem(k('daily-care',A),'{A-private-care');
@@ -77,11 +79,12 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    outcome='uncertain';await pbox.fill('fictional-password');await btn('Permanently delete account').tap();
    await page.getByText(/Account deletion was not confirmed. Your device records were kept/).waitFor();
    assert.equal(await read(key('planner-memory',A)),'{A-private-damaged-note');
+   assert.equal(await read(key('chat-syllabus-review',A)),'{A-private-syllabus-review');
    outcome='confirmed';await pbox.fill('fictional-password');await btn('Permanently delete account').tap();
    await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
    await page.getByText(/Account deleted. Its saved data on this device was removed/).waitFor();
    assert.equal(await read(receipt),'confirmed');
-   assert.equal(await read(key('planner-memory',A)),null);assert.equal(await read(key('medications',A)),null);assert.equal(await read(key('daily-care',A)),null);assert.equal(await read(key('daily-care',B)),'{B-private-care');
+   assert.equal(await read(key('planner-memory',A)),null);assert.equal(await read(key('chat-syllabus-review',A)),null);assert.equal(await read(key('chat-syllabus-review',B)),'{B-private-syllabus-review');assert.equal(await read(key('medications',A)),null);assert.equal(await read(key('daily-care',A)),null);assert.equal(await read(key('daily-care',B)),'{B-private-care');
    assert.equal(await read(key('achievement-proof',A)+'/corrupt/child'),null);
    assert.equal(await read(key('planner-memory',B)),'{B-private-damaged-note');assert.equal(await read(key('achievement-proof',B)+'/proof-2'),'B proof');
    assert.equal(await read('@lifequest/event_queue'),'legacy-unknown-owner');assert.equal(await read('@lifequest/guest-installation/v1'),'guest-installation');
