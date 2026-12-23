@@ -4,9 +4,9 @@ import {profileDayKey} from '../clock/profileDay';
 import {normalizeRoutineDays} from './routineDays';
 import type {NamedStudyBlock} from './taskMove';
 
-export const protectedKinds=['meal','rest','sleep','appointment','hydration'] as const;
+export const protectedKinds=['meal','rest','sleep','appointment','hydration','class','work','travel'] as const;
 export type ProtectedKind=typeof protectedKinds[number];
-export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break'};
+export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break',class:'Class / university',work:'Work / tuition',travel:'Travel'};
 /** `day` is the start date, and optional ISO weekdays repeat from that date. */
 export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean};
 export type ProtectedOccurrence={entry:ProtectedTime;date:string;startsAt:string;endsAt:string};

@@ -140,6 +140,15 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await btn('Save window').tap();await page.getByText('15:00 – 15:10 · 10 min',{exact:true}).waitFor();
    const saved=await savedRows();assert.equal(saved.length,1);assert.equal(saved[0].kind,'hydration');assert.equal(saved[0].day,'2026-12-24');assert.equal(saved[0].reminderEnabled,undefined);
    await btn('Remove Water break').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
+   await screen.getByRole('button',{name:'Chat',exact:true}).tap();
+   await send('Protect time for university weekdays at 09:00 for 360 min');
+   await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
+   assert.equal(await screen.getByRole('radio',{name:'Class / university',exact:true}).getAttribute('aria-checked'),'true');
+   assert.equal(await screen.getByRole('radio',{name:'Weekdays',exact:true}).getAttribute('aria-checked'),'true');
+   assert.equal(await field('Window name').inputValue(),'University');assert.equal(await field('Window minutes').inputValue(),'360');assert.equal(await reminder.count(),0);
+   await btn('Save window').tap();await page.getByText('University',{exact:true}).waitFor();
+   const university=(await savedRows())[0];assert.equal(university.kind,'class');assert.deepEqual(university.days,[1,2,3,4,5]);assert.equal(university.reminderEnabled,undefined);
+   await btn('Remove University').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();
    if(w===430){
     await screen.getByRole('button',{name:'Chat',exact:true}).tap();
     await send('Protect time for rest today at 20:00 for 10 min');

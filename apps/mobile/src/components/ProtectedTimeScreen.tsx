@@ -14,7 +14,7 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
  const initial=plan.rows.find(x=>x.id===initialId);
  const [editing,setEditing]=useState<ProtectedTime|null>(initial??null),[kind,setKind]=useState<ProtectedKind>(initial?.kind??chatDraft?.kind??'rest'),
  [title,setTitle]=useState(initial?.title??chatDraft?.title??''),[day,setDay]=useState(initial?.day??chatDraft?.day??today),[time,setTime]=useState(initial?.time??chatDraft?.time??''),[minutes,setMinutes]=useState(initial?String(initial.minutes):(chatDraft?.minutes??'')),
- [reminderEnabled,setReminderEnabled]=useState(initial?.reminderEnabled===true||chatDraft?.reminderEnabled===true),[days,setDays]=useState<number[]|undefined>(initial?.days),[open,setOpen]=useState(!!initial||!!chatDraft),[error,setError]=useState(''),[remove,setRemove]=useState<ProtectedTime|null>(null);
+ [reminderEnabled,setReminderEnabled]=useState(initial?.reminderEnabled===true||chatDraft?.reminderEnabled===true),[days,setDays]=useState<number[]|undefined>(initial?.days??chatDraft?.days),[open,setOpen]=useState(!!initial||!!chatDraft),[error,setError]=useState(''),[remove,setRemove]=useState<ProtectedTime|null>(null);
  const start=(row?:ProtectedTime)=>{
    setEditing(row??null);setReminderEnabled(row?.reminderEnabled===true);setDays(row?.days);setKind(row?.kind??'rest');setTitle(row?.title??'');setDay(row?.day??today);setTime(row?.time??'');setMinutes(row?String(row.minutes):'');setRemove(null);setError('');setOpen(true);
  };
@@ -50,7 +50,7 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
  return <View style={styles.root} testID="protected-time-screen">
    <BlueHourHeader title="Protected time" back={{label:chatDraft?'Chat':'Agenda',onPress:onBack,disabled:plan.saving||permissionPending}} action={{label:'Add window',onPress:()=>start(),disabled:!plan.ready||plan.saving||permissionPending||open}}/>
    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-     <View style={styles.card}><Text style={styles.heading}>Make room for life</Text><Text style={styles.copy}>Set aside time for a meal, rest, sleep, water or an appointment. X won’t fill these fixed windows with other work. No XP, Coins or checkmarks. Meal and water windows can optionally have a phone alert, off by default.</Text><Text style={styles.hint}>Times use {timeZone}. Your windows are saved on this device.</Text></View>
+     <View style={styles.card}><Text style={styles.heading}>Make room for life</Text><Text style={styles.copy}>Set aside time for class, work, travel, a meal, rest, sleep, water or an appointment. X won’t fill these fixed windows with other work. No XP, Coins or checkmarks. Meal and water windows can optionally have a phone alert, off by default.</Text><Text style={styles.hint}>Times use {timeZone}. Your windows are saved on this device.</Text></View>
      {!!alertStatus&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.hint}>{alertStatus}</Text></View>}
      {!!error&&!open&&<Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
      {!!plan.error&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.warning}>{plan.error}</Text>{!plan.ready&&action('Retry',plan.retry)}</View>}
@@ -62,7 +62,7 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
        <Text style={styles.hint}>Repeat</Text>
        <View style={styles.options}>
         {([{label:'One time',value:undefined,checked:days===undefined},{label:'Every day',value:[...ISO_WEEKDAYS],checked:days?.length===7},
-          {label:'Weekdays',value:[1,2,3,4,5],checked:days?.join(',')==='1,2,3,4,5'},{label:'Custom days',value:[],checked:days!==undefined&&days.length!==7&&days.join(',')!=='1,2,3,4,5'}]).map(item=>
+          {label:'Weekdays',value:[1,2,3,4,5],checked:days?.join(',')==='1,2,3,4,5'},{label:'Weekends',value:[6,7],checked:days?.join(',')==='6,7'},{label:'Custom days',value:[],checked:days!==undefined&&days.length!==7&&days.join(',')!=='1,2,3,4,5'&&days.join(',')!=='6,7'}]).map(item=>
            <Pressable key={item.label} accessibilityRole="radio" aria-checked={!!item.checked} accessibilityState={{checked:!!item.checked}} style={[styles.kind,item.checked&&styles.selected]} onPress={()=>{setDays(item.value);setError('');}}><Text style={styles.kindText}>{item.label}</Text></Pressable>)}
        </View>
        {days!==undefined&&<View style={styles.options}>{ISO_WEEKDAYS.map(value=><Pressable key={value} accessibilityRole="checkbox" accessibilityLabel={'Repeat '+WEEKDAY_LABELS[value-1]} aria-checked={days.includes(value)} accessibilityState={{checked:days.includes(value)}} onPress={()=>setDays(current=>current?.includes(value)?current.filter(day=>day!==value):[...(current??[]),value].sort((a,b)=>a-b))} style={[styles.kind,days.includes(value)&&styles.selected]}><Text style={styles.kindText}>{WEEKDAY_LABELS[value-1]}</Text></Pressable>)}</View>}
