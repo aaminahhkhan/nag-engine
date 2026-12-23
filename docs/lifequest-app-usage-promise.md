@@ -45,3 +45,6 @@ Review commit d1a6d42 built the actual Android APK successfully. In API 36 emula
 
 
 Hosted live-service candidate 8309383 stopped before APK compilation because Expo's generated local-library variant does not expose the guessed testReleaseUnitTest Gradle task. The Android workflow now runs the same pure Kotlin source and JUnit test with a standalone reproducible JVM script and pinned SHA-256 checks for all tool artifacts, then separately assembles the APK. This preserves the policy test rather than silently skipping it.
+
+
+A later hosted runner rejected a downloaded tool artifact checksum before compilation, while the exact local pinned script passed. Integrity verification was not bypassed. Native policy checks now use the official runner's installed Kotlin compiler and a dependency-free test main containing the same five assertions; the already-installed verified local compiler can run the exact script. No Maven tool downloads or JUnit installation required in CI. The APK build and actual emulator checks remain separate gates.
