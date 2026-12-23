@@ -258,7 +258,9 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   // into the physical room. They now launch from in-world affordances rather
   // than an opaque list of feature cards.
   if (game === 'hands') return <RoomHandDuel score={data.score} available={loaded&&xPresent}
-    error={error} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand} onBack={()=>setGame('menu')} onClose={onClose}/>;
+    error={error} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand}
+    onFindX={side==='cupboard'&&loaded&&!xPresent?changeSide:undefined}
+    onBack={()=>setGame('menu')} onClose={onClose}/>;
   if (game === 'puzzle' && loaded) return <RoomPuzzleCloseup box={data.puzzle} side={side}
     reduced={reduceMotion} error={error} onBack={()=>setGame('menu')} onLatch={tryPuzzle}
     onRotate={index=>setData(p=>({...p,puzzle:rotatePuzzleDial(p.puzzle,index)}))}/>;

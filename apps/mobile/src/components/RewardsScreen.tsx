@@ -1,4 +1,5 @@
 import DailyGift from './DailyGift';
+import AchievementProofShelf from './AchievementProofShelf';
 import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
@@ -147,6 +148,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
         notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpen={() => void apply('gift')}/>}
+      {page==='achievements' && <AchievementProofShelf key={roomNoteKey.split('/')[0]} owner={roomNoteKey.split('/')[0]}/>}
       {state && <>
         {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>
           : <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>)}
@@ -189,7 +191,7 @@ export default function RewardsScreen({ page, onHome, onPage, onChat, onWalletCh
           <Text style={styles.onNight}>Coins buy room items only. XP, level, and trust aren’t for sale.</Text>
         </>}
         {page === 'achievements' && <>
-
+          <Text accessibilityRole="header" style={[styles.onNight,{fontSize:19,fontWeight:'800'}]}>Earned milestones</Text>
           {achievementDefs.map(item => {
             const progress = Math.min(item.target,state[item.metric]);
             const claimed = state.claimed.includes(item.id);

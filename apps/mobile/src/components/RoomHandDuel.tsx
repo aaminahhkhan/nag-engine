@@ -42,9 +42,9 @@ export function RoomDuelGesture({pose,presentation}:{pose:Pose;presentation:Pres
   </View>;
 }
 
-export default function RoomHandDuel({score,available,reduceMotion,error,present,onPlay,onBack,onClose}:{
+export default function RoomHandDuel({score,available,reduceMotion,error,present,onPlay,onBack,onClose,onFindX}:{
   score:RpsScore;available:boolean;reduceMotion:boolean;error:string;
-  present:(value:DuelPresentation)=>void;onPlay:(hand:Hand)=>RpsRound;onBack:()=>void;onClose:()=>void;
+  present:(value:DuelPresentation)=>void;onPlay:(hand:Hand)=>RpsRound;onBack:()=>void;onClose:()=>void;onFindX?:()=>void;
 }) {
   const [count,setCount]=useState<number|null>(null);
   const [round,setRound]=useState<RpsRound|null>(null);
@@ -109,7 +109,9 @@ export default function RoomHandDuel({score,available,reduceMotion,error,present
       </View></View>
     <View style={styles.bottom}>
       {!!error&&<Text accessibilityLiveRegion="polite" style={styles.score}>{error}</Text>}
-      {!available&&!error&&<Text style={styles.score}>Wait for X to join you here.</Text>}
+      {!available&&!error&&<Text accessibilityLiveRegion="polite" style={styles.score}>
+        {onFindX?'X went back to the chair side.':'Wait for X to join you here.'}</Text>}
+      {!available&&!error&&onFindX&&button('Find X on the chair side',()=>{cancelPending();onFindX();})}
       {count!==null&&<Text style={styles.speech}>{count}…</Text>}
       {round&&<View style={styles.result}>
         <Text style={styles.resultCopy} accessibilityLiveRegion="polite" accessibilityLabel={`You chose ${round.player}. X chose ${round.x}. ${round.result==='win'?'You win.':round.result==='lose'?'X wins.':'A draw.'} ${round.xLine}`}>

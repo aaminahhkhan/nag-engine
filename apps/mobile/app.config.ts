@@ -29,6 +29,7 @@ const config: ExpoConfig = {
     ]
   },
   plugins: [
+    ['expo-image-picker', {photosPermission:'Choose a private photo for a LifeQuest achievement.',cameraPermission:'Take a private photo for a LifeQuest achievement.',microphonePermission:false}],
     [
       'expo-notifications',
       {
