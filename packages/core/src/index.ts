@@ -123,3 +123,6 @@ export * from './planner/accountLocalStorage';
 export * from './planner/protectedTime';
 export * from './prayers/prayerLocation';
 export * from './planner/dailyCare';
+
+export * from './promises/appUsageSession';
+export * from './promises/appUsageObservation';
