@@ -376,6 +376,26 @@ fs.mkdirSync(out,{recursive:true});
    await page.evaluate(([key,value])=>localStorage.setItem(key,value),[medKey,savedMedication]);
    await page.getByRole('button',{name:'Retry records',exact:true}).tap();
    await page.getByRole('heading',{name:'Iron syrup',exact:true}).waitFor();
+   // Simulate a historical entry for the same reminder, not the current day.
+   const yesterday='2026-12-09';
+   const dated=JSON.parse(savedMedication);
+   dated.reminders[0].startDate=yesterday;
+   dated.records.push({id:'old-evening',reminderId:dated.reminders[0].id,scheduledDate:yesterday,
+     scheduledTime:'21:00',outcome:'not_sure',recordedAt:yesterday+'T16:05:00Z',correctionOf:null});
+   await page.evaluate(([key,value])=>localStorage.setItem(key,JSON.stringify(value)),[medKey,dated]);
+   await page.reload();
+   await page.getByRole('button',{name:'Review Iron syrup on '+yesterday+' at 21:00',exact:true}).tap();
+   await page.getByText('21:00 · '+yesterday,{exact:true}).waitFor();
+   assert.equal(await page.getByRole('button',{name:'Taken: Iron syrup at 09:00',exact:true}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'Snoozed: Iron syrup at 21:00',exact:true}).count(),0);
+   await page.getByRole('button',{name:'Skipped: Iron syrup at 21:00',exact:true}).tap();
+   await page.getByText('21:00 · Skipped · corrected',{exact:true}).waitFor();
+   const corrected=JSON.parse(await page.evaluate(key=>localStorage.getItem(key),medKey));
+   assert.equal(corrected.records.at(-1).scheduledDate,yesterday);
+   assert.equal(corrected.records.at(-1).correctionOf,'old-evening');
+   assert.equal(corrected.records.filter(r=>r.scheduledDate===today&&r.scheduledTime==='21:00').length,0);
+   await page.getByRole('button',{name:'Show today’s reminders',exact:true}).tap();
+   await page.getByText('21:00 · no entry',{exact:true}).waitFor();
    await page.screenshot({path:out+'/'+w+'x'+h+'-medications.png'});
    assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'Medication records must not mutate tasks or rewards');
    await screen('cards');await page.getByText('Practice exam',{exact:true}).waitFor();await verify('Project cards','cards');

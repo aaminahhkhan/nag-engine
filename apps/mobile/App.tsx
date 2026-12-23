@@ -126,7 +126,7 @@ function SignedInShell({
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.profile);
   const projects = { ...savedProjects, reminderStatus };
   const memory = usePlannerMemory(session.user.id,data.todayDate);
-  const medications = useMedicationLog(session.user.id, data.timezone);
+  const medications = useMedicationLog(session.user.id, data.timezone, !!data.profile);
   const starter=useStarterPlan(session.user.id);
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
@@ -268,7 +268,7 @@ function SignedInShell({
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'medications' ? (
-        <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget}
+        <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget} profileReady={!!data.profile} onShowToday={()=>setMedicationTarget(undefined)}
           onHome={()=>{setMedicationTarget(undefined);setRoute('home');}}/>
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
         <RewardsScreen page={route} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}

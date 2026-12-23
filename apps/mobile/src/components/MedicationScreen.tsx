@@ -1,8 +1,8 @@
-import {useState} from 'react';
+import {useEffect,useRef,useState,type ComponentRef} from 'react';
 import {Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
-  activeMedicationReminders,createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,
+  activeMedicationReminders,createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTarget,
   validateMedicationInput,type MedicationInput,type MedicationOutcome,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
@@ -26,8 +26,8 @@ function Action({label,displayLabel,onPress,disabled=false,primary=false}:{label
   </Pressable>;
 }
 
-export default function MedicationScreen({log,today,timeZone,target,onHome}:{
-  log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;
+export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,profileReady=true}:{
+  log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;onShowToday?:()=>void;profileReady?:boolean;
 }){
   const [editing,setEditing]=useState(false);
   const [form,setForm]=useState<MedicationInput>(()=>blank(today));
@@ -38,7 +38,14 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
     try{await requestNotificationPermissions();}catch{}
     log.refreshAlerts();
   };
-  const active=activeMedicationReminders(log.store,today).sort((a,b)=>Number(b.id===target?.reminderId)-Number(a.id===target?.reminderId));
+  const [historyTarget,setHistoryTarget]=useState<MedicationNotificationTarget>();
+  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const selected=target??historyTarget;
+  useEffect(()=>{if(selected){scroll.current?.scrollTo({y:0,animated:false});setActionNotice('');}},[selected?.reminderId,selected?.scheduledDate,selected?.scheduledTime]);
+  useEffect(()=>{if(target)setHistoryTarget(undefined);},[target]);
+  const slot=log.ready&&profileReady&&selected?resolveMedicationTarget(log.store,selected,today):null;
+  const active=!profileReady?[]:selected?(slot?[slot.reminder]:[]):activeMedicationReminders(log.store,today);
+  const showToday=()=>{setHistoryTarget(undefined);setActionNotice('');onShowToday?.();};
   const update=(change:Partial<MedicationInput>)=>{setValidation('');setForm(value=>({...value,...change}));};
   const save=async()=>{
     const checked=validateMedicationInput(form);
@@ -49,18 +56,24 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
       await askAlerts();
     }
   };
-  const record=async(reminderId:string,scheduledTime:string,outcome:MedicationOutcome)=>{
-    const previous=latestMedicationOutcome(log.store,reminderId,today,scheduledTime);
-    const saved=await log.write(store=>recordMedicationOutcome(store,{id:Crypto.randomUUID(),reminderId,scheduledDate:today,
-      scheduledTime,outcome,recordedAt:new Date().toISOString(),correctionOf:previous?.id??null}));
+  const record=async(reminderId:string,scheduledDate:string,scheduledTime:string,outcome:MedicationOutcome)=>{
+    const exact={reminderId,scheduledDate,scheduledTime};
+    const saved=await log.write(store=>{
+      const resolved=resolveMedicationTarget(store,exact,today);
+      if(!resolved||outcome==='snoozed'&&!resolved.canSnooze)throw new Error('This reminder is unavailable.');
+      const previous=latestMedicationOutcome(store,reminderId,scheduledDate,scheduledTime);
+      if(previous?.outcome===outcome&&outcome!=='snoozed')return store;
+      return recordMedicationOutcome(store,{id:Crypto.randomUUID(),...exact,outcome,
+        recordedAt:new Date().toISOString(),correctionOf:previous?.id??null});
+    });
     if(!saved)return;
     setActionNotice('');
     if(outcome==='snoozed'){
       if(Platform.OS==='web'){setActionNotice('Snooze saved. Device rescheduling is available in the installed app.');return;}
-      const status=await scheduleMedicationSnooze(reminderId,new Date(),10,{scheduledDate:today,scheduledTime});
+      const status=await scheduleMedicationSnooze(exact,new Date(),10);
       setActionNotice(status==='ok'?'Reminder snoozed for 10 minutes.':status==='permission'
         ?'Snooze saved, but device notifications are blocked.':'Snooze saved, but the device reminder could not be scheduled.');
-    }else if(outcome==='taken'||outcome==='skipped')await cancelMedicationSnooze(reminderId);
+    }else {try{await cancelMedicationSnooze(exact);}catch{setActionNotice('Record saved, but the device alert could not be cleared.');}}
   };
   const alertCopy=Platform.OS==='web'?'Device alerts are available in the installed Android or iOS app.'
     :log.notificationStatus==='permission'?'Device alerts are blocked. Enable LifeQuest notifications in system settings.'
@@ -75,18 +88,20 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
       </View>;
   return <View style={styles.root}>
     <BlueHourHeader title="Medication & supplements" back={{label:'Home',onPress:onHome,disabled:log.saving}}
-      action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(today));setValidation('');},disabled:!log.ready||log.saving}}/>
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {!target&&safetyPanel}
+      action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(today));setValidation('');},disabled:!log.ready||!profileReady||log.saving||!!selected}}/>
+    <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      {!selected&&safetyPanel}
       <Text style={styles.meta}>Times below use {timeZone}. Medication actions give no XP, Coins or trust.</Text>
-      {target&&<View accessibilityLabel={'Opened medication reminder for '+target.scheduledTime+' on '+target.scheduledDate}
+      {selected&&<View accessibilityLabel={'Opened medication reminder for '+selected.scheduledTime+' on '+selected.scheduledDate}
         style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>
-        <Text style={styles.copy}>{target.scheduledTime} · {target.scheduledDate}</Text><Text style={styles.copy}>Record only what you did. If unsure, choose Not sure.</Text></View>}
+        <Text style={styles.copy}>{selected.scheduledTime} · {selected.scheduledDate}</Text><Text style={styles.copy}>{slot?'Record only what you did for this scheduled time. If unsure, choose Not sure.':log.ready&&profileReady?'This reminder is not available in these records. Nothing can be recorded here.':'Opening the saved reminder…'}</Text>
+        {!!slot&&!slot.canSnooze&&<Text style={styles.copy}>This is a past or paused reminder. No new snooze can be set here.</Text>}
+        <Action label="Show today’s reminders" onPress={showToday} disabled={log.saving}/></View>}
       {!!actionNotice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{actionNotice}</Text>}
       {!!log.error&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.error}>{log.error}</Text>
         {!log.ready&&<Action label="Retry records" onPress={log.retry}/>}</View>}
-      {!log.ready&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.meta}>Opening private records…</Text>}
-      {editing&&<View style={styles.card}>
+      {(!log.ready||!profileReady)&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.meta}>Opening private records…</Text>}
+      {editing&&!selected&&profileReady&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>New reminder</Text>
         <Text style={styles.label}>Name</Text>
         <TextInput accessibilityLabel="Medication name" value={form.name} onChangeText={name=>update({name})} style={styles.input}/>
@@ -119,30 +134,31 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
         <View style={styles.actions}><Action label="Save reminder" primary disabled={log.saving} onPress={()=>void save()}/>
           <Action label="Cancel reminder" disabled={log.saving} onPress={()=>{setEditing(false);setValidation('');}}/></View>
       </View>}
-      {log.ready&&!active.length&&!editing&&<View style={styles.card}><Text style={styles.heading}>No active reminders</Text>
+      {log.ready&&profileReady&&!selected&&!active.length&&!editing&&<View style={styles.card}><Text style={styles.heading}>No active reminders</Text>
         <Text style={styles.copy}>Add only instructions you already have. LifeQuest will not infer them.</Text></View>}
       {active.map(reminder=><View key={reminder.id} style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>{reminder.name}</Text>
         <Text style={styles.copy}>{reminder.dose} {reminder.unit}</Text>
         {!!reminder.instructions&&<Text style={styles.copy}>{reminder.instructions}</Text>}
         <Text style={styles.cardMeta}>Source: {reminder.source}</Text>
-        {reminder.times.map(time=>{
-          const latest=latestMedicationOutcome(log.store,reminder.id,today,time);
-          const opened=target?.reminderId===reminder.id&&target.scheduledDate===today&&target.scheduledTime===time;
+        {(slot?[slot.time]:reminder.times).map(time=>{
+          const date=slot?.date??today;
+          const latest=latestMedicationOutcome(log.store,reminder.id,date,time);
+          const opened=!!slot;
           return <View key={time} accessibilityLabel={opened?'Opened medication slot '+time:undefined}
             style={[styles.slot,opened&&styles.openedSlot]}>
             <Text accessibilityLiveRegion="polite" style={styles.today}>{time+' · '+(latest
               ? outcomeLabel(latest.outcome)+(latest.correctionOf?' · corrected':''):'no entry')}</Text>
-            <View style={styles.actions}>{outcomes.map(item=><Action key={item.value}
+            <View style={styles.actions}>{outcomes.filter(item=>item.value!=='snoozed'||!slot||slot.canSnooze).map(item=><Action key={item.value}
               label={item.label+': '+reminder.name+' at '+time} displayLabel={item.label} disabled={log.saving}
-              onPress={()=>void record(reminder.id,time,item.value)}/>)}</View>
+              onPress={()=>void record(reminder.id,date,time,item.value)}/>)}</View>
           </View>;
         })}
-        <Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void log.write(store=>({
+        {!selected&&<Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void log.write(store=>({
           ...store,reminders:store.reminders.map(item=>item.id===reminder.id?{...item,active:false}:item),
-        }))}/>
+        }))}/>}
       </View>)}
-      {target&&safetyPanel}
+      {selected&&safetyPanel}
       {!!log.store.records.length&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Correction history</Text>
         {[...log.store.records].reverse().slice(0,20).map(record=>{
@@ -150,6 +166,9 @@ export default function MedicationScreen({log,today,timeZone,target,onHome}:{
           return <View key={record.id} style={styles.history}>
             <Text style={styles.copy}>{reminder?.name??'Saved item'} · {outcomeLabel(record.outcome)}{record.correctionOf?' · correction':''}</Text>
             <Text style={styles.cardMeta}>{record.scheduledDate}{record.scheduledTime?' · '+record.scheduledTime:' · legacy entry'} · {new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone}).format(new Date(record.recordedAt))}</Text>
+            {!selected&&profileReady&&record.scheduledTime&&latestMedicationOutcome(log.store,record.reminderId,record.scheduledDate,record.scheduledTime)?.id===record.id&&resolveMedicationTarget(log.store,{reminderId:record.reminderId,scheduledDate:record.scheduledDate,scheduledTime:record.scheduledTime},today)&&
+              <Action label={'Review '+(reminder?.name??'saved item')+' on '+record.scheduledDate+' at '+record.scheduledTime}
+               displayLabel="Review entry" disabled={log.saving} onPress={()=>{setActionNotice('');setHistoryTarget({reminderId:record.reminderId,scheduledDate:record.scheduledDate,scheduledTime:record.scheduledTime!});}}/>}
           </View>;
         })}
       </View>}

@@ -5,6 +5,8 @@ import {
   diffMedicationNotificationSchedules,
   diffStudyReminders,
   diffNotificationSchedules,
+  medicationDateInZone,resolveMedicationTarget,latestMedicationOutcome,
+  type MedicationSlotTarget,
   type MedicationNotificationItem,
   type MedicationStore,
   ScheduledNotificationItem,
@@ -242,6 +244,19 @@ export function syncMedicationReminders(store:MedicationStore,timeZone:string,no
     if(desired.length)await notificationStartup;
     const permitted=!desired.length||hasNotificationPermission(await Notifications.getPermissionsAsync());
     if(!isCurrent())return 'ok' as const;
+    const today=medicationDateInZone(now,timeZone);
+    // Reconcile snoozes as well as regular alerts. A paused, removed,
+    // expired, acknowledged or malformed slot must not keep alerting.
+    for(const request of scheduled){
+      if(!isMedicationSnooze(request))continue;
+      const target=medicationNotificationTarget(request.content.data);
+      const slot=target&&today?resolveMedicationTarget(store,target,today):null;
+      const latest=target?latestMedicationOutcome(store,target.reminderId,target.scheduledDate,target.scheduledTime):null;
+      if(!slot?.canSnooze||latest?.outcome!=='snoozed'){
+        if(!isCurrent())return 'ok' as const;
+        await Notifications.cancelScheduledNotificationAsync(request.identifier);
+      }
+    }
     const current=scheduled.filter(isMedicationSchedule).map(request=>({
       id:request.identifier,
       triggerMs:typeof request.content.data?.lifeQuestAtMs==='number'?request.content.data.lifeQuestAtMs:null,
@@ -277,7 +292,7 @@ export function clearMedicationReminders(){
   return queueMedicationSync(async()=>{
     const scheduled=await Notifications.getAllScheduledNotificationsAsync();
     for(const request of scheduled){
-      if(isMedicationSchedule(request)||request.content.data?.kind==='medication-snooze')
+      if(isMedicationSchedule(request)||isMedicationSnooze(request))
         await Notifications.cancelScheduledNotificationAsync(request.identifier);
     }
   });
@@ -389,27 +404,40 @@ export function listenForMedicationNotificationOpens(onOpen:(target:MedicationNo
   };
 }
 
-const medicationSnoozeId=(reminderId:string)=>'lq-med-snooze:'+encodeURIComponent(reminderId);
-export function cancelMedicationSnooze(reminderId:string){
+const isMedicationSnooze=(request:{identifier:string;content:{data?:Record<string,unknown>}})=>
+  request.identifier.startsWith('lq-med-snooze:')&&request.content.data?.kind==='medication-snooze';
+const medicationSnoozeId=(target:MedicationSlotTarget)=>
+  'lq-med-snooze:'+encodeURIComponent(target.reminderId)+':'+target.scheduledDate+':'+target.scheduledTime.replace(':','');
+const matchesMedicationSlot=(request:{identifier:string;content:{data?:Record<string,unknown>}},target:MedicationSlotTarget)=>{
+  if(!isMedicationSnooze(request))return false;
+  const saved=medicationNotificationTarget(request.content.data);
+  return !!saved&&saved.reminderId===target.reminderId&&saved.scheduledDate===target.scheduledDate&&saved.scheduledTime===target.scheduledTime;
+};
+async function cancelSlotSnoozes(target:MedicationSlotTarget){
+  const scheduled=await Notifications.getAllScheduledNotificationsAsync();
+  for(const request of scheduled)if(matchesMedicationSlot(request,target))
+    await Notifications.cancelScheduledNotificationAsync(request.identifier);
+}
+export function cancelMedicationSnooze(target:MedicationSlotTarget){
   if(Platform.OS==='web')return Promise.resolve();
-  return queueMedicationSync(()=>Notifications.cancelScheduledNotificationAsync(medicationSnoozeId(reminderId)));
+  return queueMedicationSync(()=>cancelSlotSnoozes(target));
 }
 
-export function scheduleMedicationSnooze(reminderId:string,now:Date=new Date(),minutes=10,
-  target?:{scheduledDate:string;scheduledTime:string}):
+export function scheduleMedicationSnooze(target:MedicationSlotTarget,now:Date=new Date(),minutes=10):
   Promise<'ok'|'permission'|'error'>{
+  if(!medicationNotificationTarget({kind:'medication-snooze',...target})||
+    !Number.isFinite(now.getTime())||!Number.isFinite(minutes)||minutes<=0)return Promise.resolve('error');
   if(Platform.OS==='web')return Promise.resolve('ok');
   return queueMedicationSync(async()=>{
     await notificationStartup;
     if(!hasNotificationPermission(await Notifications.getPermissionsAsync()))return 'permission' as const;
-    const id=medicationSnoozeId(reminderId);
-    await Notifications.cancelScheduledNotificationAsync(id);
+    const id=medicationSnoozeId(target);
+    await cancelSlotSnoozes(target);
     const date=new Date(now.getTime()+minutes*60_000);
     await scheduleLocalDateNotification(id,date,{
       title:'LifeQuest medication reminder',
       body:'Check your saved medication instructions.',
-      data:{kind:'medication-snooze',reminderId,scheduledDate:target?.scheduledDate,
-        scheduledTime:target?.scheduledTime,lifeQuestAtMs:date.getTime()},
+      data:{kind:'medication-snooze',...target,lifeQuestAtMs:date.getTime()},
     },MEDICATION_CHANNEL_ID);
     return 'ok' as const;
   }).catch(()=>'error' as const);

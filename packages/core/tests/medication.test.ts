@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {
   activeMedicationReminders,computeMedicationNotificationSchedules,createMedicationReminder,decodeMedicationStore,
-  diffMedicationNotificationSchedules,emptyMedicationStore,latestMedicationOutcome,recordMedicationOutcome,validateMedicationInput,
+  diffMedicationNotificationSchedules,emptyMedicationStore,latestMedicationOutcome,recordMedicationOutcome,validateMedicationInput,resolveMedicationTarget,
 } from '../src/planner/medication';
 
 const input={name:'Iron syrup',dose:'5',unit:'mL',instructions:'Use the saved label instructions.',
@@ -36,6 +36,20 @@ describe('private medication records',()=>{
     expect(()=>recordMedicationOutcome(store,{id:'bad',reminderId:'r1',scheduledDate:'2026-12-22',scheduledTime:'13:00',
       outcome:'taken',recordedAt:'2026-12-22T13:01:00Z'})).toThrow('Invalid medication record');
   });
+  it('resolves the exact historical slot, even paused, without permitting a new snooze',()=>{
+    const reminder=createMedicationReminder({...input,times:['09:00','21:00'],endDate:'2026-12-24'},'r1','2026-12-22T08:00:00Z');
+    const store={...emptyMedicationStore(),reminders:[reminder]};
+    const target={reminderId:'r1',scheduledDate:'2026-12-22',scheduledTime:'21:00'};
+    expect(resolveMedicationTarget(store,target,'2026-12-23')).toMatchObject({date:'2026-12-22',time:'21:00',canSnooze:false});
+    expect(resolveMedicationTarget(store,target,'2026-12-22')?.canSnooze).toBe(true);
+    expect(resolveMedicationTarget({...store,reminders:[{...reminder,active:false}]},target,'2026-12-22')?.canSnooze).toBe(false);
+    for(const invalid of [{...target,scheduledDate:'2026-12-24'},{...target,scheduledDate:'2026-12-21'},{...target,scheduledTime:'10:00'},{...target,reminderId:'other'}])
+      expect(resolveMedicationTarget(store,invalid,'2026-12-23')).toBeNull();
+    const recorded=recordMedicationOutcome(store,{id:'late',...target,outcome:'not_sure',recordedAt:'2026-12-23T11:00:00Z'});
+    expect(latestMedicationOutcome(recorded,'r1','2026-12-22','21:00')?.id).toBe('late');
+    expect(latestMedicationOutcome(recorded,'r1','2026-12-23','21:00')).toBeNull();
+    expect(()=>recordMedicationOutcome(store,{id:'invalid',...target,scheduledDate:'2026-12-21',outcome:'not_sure',recordedAt:'2026-12-23T11:00:00Z'})).toThrow();
+  });
   it('migrates first-review records without a time instead of discarding private history',()=>{
     const reminder=createMedicationReminder(input,'r1','2026-12-22T08:00:00Z');
     const legacy={...emptyMedicationStore(),reminders:[reminder],records:[{id:'old',reminderId:'r1',scheduledDate:'2026-12-22',
@@ -55,6 +69,15 @@ describe('private medication records',()=>{
     expect(computeMedicationNotificationSchedules({...store,reminders:[{...reminder,active:false}]},'Asia/Karachi',
       new Date('2026-12-22T03:30:00Z'),2)).toEqual([]);
     expect(computeMedicationNotificationSchedules(store,'Not/A-TimeZone',new Date('2026-12-22T03:30:00Z'),2)).toEqual([]);
+  });
+  it('does not re-alert an already recorded slot, but keeps later times and days',()=>{
+    const reminder=createMedicationReminder({...input,times:['09:00','21:00']},'r1','2026-12-22T02:00:00Z');
+    let store={...emptyMedicationStore(),reminders:[reminder]};
+    store=recordMedicationOutcome(store,{id:'early',reminderId:'r1',scheduledDate:'2026-12-22',scheduledTime:'09:00',
+      outcome:'not_sure',recordedAt:'2026-12-22T03:20:00Z'});
+    const desired=computeMedicationNotificationSchedules(store,'Asia/Karachi',new Date('2026-12-22T03:30:00Z'),2);
+    expect(desired.map(slot=>[slot.scheduledDate,slot.scheduledTime])).toEqual([
+      ['2026-12-22','21:00'],['2026-12-23','09:00'],['2026-12-23','21:00']]);
   });
   it('diffs moved, paused and unchanged OS medication alerts by stable slot id',()=>{
     const reminder=createMedicationReminder({...input,times:['09:00','21:00']},'r1','2026-12-22T02:00:00Z');

@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {decodeMedicationStore,emptyMedicationStore,type MedicationStore} from '@foundation/core';
 import {clearMedicationReminders,syncMedicationReminders} from './notifications';
 
-export function useMedicationLog(userId:string,timeZone:string){
+export function useMedicationLog(userId:string,timeZone:string,profileReady=true){
   const key='@lifequest/medications/v1/'+userId;
   const [store,setStore]=useState<MedicationStore>(emptyMedicationStore);
   const [ready,setReady]=useState(false);
@@ -31,13 +31,13 @@ export function useMedicationLog(userId:string,timeZone:string){
 
 
   useEffect(()=>{
-    if(!ready)return;
+    if(!ready||!profileReady)return;
     const generation=++syncGeneration.current;
     setNotificationStatus('idle');
     void syncMedicationReminders(store,timeZone,new Date(),()=>generation===syncGeneration.current)
       .then(status=>{if(generation===syncGeneration.current)setNotificationStatus(status);});
     return()=>{syncGeneration.current++;};
-  },[ready,store,timeZone,permissionRevision]);
+  },[ready,store,timeZone,permissionRevision,profileReady]);
 
   useEffect(()=>()=>{syncGeneration.current++;void clearMedicationReminders();},[]);
 

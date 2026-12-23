@@ -68,6 +68,17 @@ export function createMedicationReminder(input:MedicationInput,id:string,created
   return {...checked.value,id:id.trim(),active:true,createdAt};
 }
 
+export type MedicationSlotTarget={reminderId:string;scheduledDate:string;scheduledTime:string};
+/** Never reinterpret a delivered or historical alert as today's dose. */
+export function resolveMedicationTarget(store:MedicationStore,target:MedicationSlotTarget,today:string){
+  const reminder=store.reminders.find(item=>item.id===target.reminderId);
+  const date=target.scheduledDate,time=target.scheduledTime;
+  if(!reminder||!isDate(date)||!isDate(today)||date>today||
+    date<reminder.startDate||(reminder.endDate!==null&&date>reminder.endDate)||
+    !timePattern.test(time)||!reminder.times.includes(time))return null;
+  return {reminder,date,time,canSnooze:reminder.active&&date===today};
+}
+export function medicationDateInZone(now:Date,timeZone:string){return dateInZone(now,timeZone);}
 const outcomes:MedicationOutcome[]=['taken','skipped','snoozed','not_sure'];
 export function recordMedicationOutcome(store:MedicationStore,input:{
   id:string;reminderId:string;scheduledDate:string;scheduledTime:string;outcome:MedicationOutcome;recordedAt:string;correctionOf?:string|null;
@@ -75,6 +86,7 @@ export function recordMedicationOutcome(store:MedicationStore,input:{
   const reminder=store.reminders.find(item=>item.id===input.reminderId);
   if(!reminder)throw new Error('Medication reminder not found.');
   if(!isDate(input.scheduledDate)||!timePattern.test(input.scheduledTime)||
+    input.scheduledDate<reminder.startDate||!!reminder.endDate&&input.scheduledDate>reminder.endDate||
     !reminder.times.includes(input.scheduledTime)||!outcomes.includes(input.outcome)||!input.id.trim()||
     !Number.isFinite(Date.parse(input.recordedAt)))throw new Error('Invalid medication record.');
   const correction=input.correctionOf
@@ -153,10 +165,12 @@ export function computeMedicationNotificationSchedules(store:MedicationStore,tim
   const first=dateInZone(now,timeZone);
   if(!first)return [];
   const result:MedicationNotificationItem[]=[];
+  const recorded=new Set(store.records.filter(item=>item.scheduledTime!==null).map(item=>JSON.stringify([item.reminderId,item.scheduledDate,item.scheduledTime])));
   for(let offset=0;offset<horizonDays;offset++){
     const date=addMedicationDays(first,offset);
     for(const reminder of activeMedicationReminders(store,date)){
       for(const time of reminder.times){
+        if(recorded.has(JSON.stringify([reminder.id,date,time])))continue;
         const triggerTime=medicationWallTime(date,time,timeZone);
         if(!triggerTime||triggerTime<=now)continue;
         result.push({id:`lq-med:${encodeURIComponent(reminder.id)}:${date}:${time.replace(':','')}`,

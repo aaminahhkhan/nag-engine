@@ -78,7 +78,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
   const [draft,setDraft]=useState<{slot:AgendaSuggestion;reply:(notice:string|null)=>void}|null>(null);
   if(androidReminderQA&&view==='cooldown')return <PhoneFrame><CooldownLockoutOverlay remainingMs={1800000} shutdownsToday={4}
       onHome={()=>setView('reminders')} onAgenda={()=>setView('agenda')} onHealth={()=>setView('medications')}/></PhoneFrame>;
-  if(androidReminderQA&&view==='medications')return <PhoneFrame><AndroidMedicationQA target={medicationOpen??undefined} onHome={()=>setView('reminders')}/></PhoneFrame>;
+  if(androidReminderQA&&view==='medications')return <PhoneFrame><AndroidMedicationQA target={medicationOpen??undefined} onShowToday={()=>setMedicationOpen(null)} onHome={()=>setView('reminders')}/></PhoneFrame>;
   if (androidReminderQA && view === 'room') return <RoomPreviewHarness photoReview="earned" onQAHome={()=>setView('reminders')}/>;
   if (androidReminderQA && view === 'reminders') {
     return <PhoneFrame><AndroidReminderPreview openedMedication={medicationOpen} responseDebug={responseDebug} onBack={() => setView('agenda')} onOpenRoom={()=>setView('room')} onStartCooldown={()=>setView('cooldown')} /></PhoneFrame>;
@@ -127,7 +127,7 @@ export default function AgendaPreviewHarness({blueHourReview = false, androidRem
 }
 
 /** Only the isolated .invalid Android QA route can mount this fixture. */
-function AndroidMedicationQA({target,onHome}:{target?:MedicationNotificationTarget;onHome:()=>void}){
+function AndroidMedicationQA({target,onHome,onShowToday}:{target?:MedicationNotificationTarget;onHome:()=>void;onShowToday:()=>void}){
  const log=useMedicationLog('offline-android-medication-fixture','UTC');
- return <MedicationScreen log={log} today={target?.scheduledDate??new Date().toISOString().slice(0,10)} timeZone="UTC" target={target} onHome={onHome}/>;
+ return <MedicationScreen log={log} today={new Date().toISOString().slice(0,10)} timeZone="UTC" target={target} onHome={onHome} onShowToday={onShowToday}/>;
 }

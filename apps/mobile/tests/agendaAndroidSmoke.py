@@ -274,6 +274,50 @@ def reminder_smoke():
     print("PASS: actual medication tray notification bypassed the isolated X break and opened the saved item for recording")
     tap("Home", exact=True)
     find("Android reminder QA")
+    # A real delayed notification must open its previous day, not today's slot.
+    for _ in range(5):
+        tree=ui_tree()
+        button=matching_node(tree,"Schedule delayed medication QA",exact=True,checkable=False)
+        if button is not None:
+            touch(button)
+            break
+        if not swipe_agenda_list(tree,down=True):
+            raise AssertionError("Delayed notification control unavailable")
+    else:
+        raise AssertionError("Delayed notification control could not be reached")
+    # Result can be above the control after scrolling.
+    tree=ui_tree()
+    swipe_agenda_list(tree,down=False)
+    scheduled=find("Delayed control scheduled ·",exact=False)
+    scheduled_text=scheduled.get("text","")+" "+scheduled.get("content-desc","")
+    previous_day=re.search(r"\d{4}-\d{2}-\d{2}",scheduled_text).group(0)
+    deadline=time.monotonic()+30
+    while "QA delayed medication reminder" not in active_notification_records():
+        if time.monotonic()>deadline:
+            raise AssertionError("Delayed control did not reach the Android notification service")
+        time.sleep(0.25)
+    adb("shell","cmd","statusbar","expand-notifications")
+    tap_clickable_ancestor("QA delayed medication reminder")
+    find("Opened medication reminder for 21:00 on "+previous_day,exact=False)
+    find("Fictional delayed item")
+    for _ in range(5):
+        tree=ui_tree()
+        assert matching_node(tree,"Snoozed: Fictional delayed item",exact=False,checkable=False) is None
+        assert matching_node(tree,"Taken: Fictional delayed item at 09:00",exact=True,checkable=False) is None
+        node=matching_node(tree,"Not sure: Fictional delayed item at 21:00",exact=True,checkable=False)
+        bounds=visible_bounds(node) if node is not None else None
+        if bounds and bounds[3]-bounds[1]>=32:
+            touch(node)
+            break
+        if not swipe_agenda_list(tree,down=True):
+            raise AssertionError("Delayed exact slot unavailable")
+    else:
+        raise AssertionError("Delayed slot action could not be reached")
+    find("21:00 · Not sure")
+    capture("medication-delayed-exact-slot")
+    print("PASS: delayed tray notification retained its historical date and exact time, with no snooze offered")
+    tap("Home",exact=True)
+    find("Android reminder QA")
 
 
 def smoke():

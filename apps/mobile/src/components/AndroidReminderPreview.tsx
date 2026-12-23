@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type {MedicationStore} from '@foundation/core';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { prepareTaskNotificationAccess, setAppForeground, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, type MedicationNotificationTarget } from '../lib/notifications';
 import { notificationBackgroundTaskReady, readNotificationBackgroundTaskDebug } from '../lib/notificationBackgroundTask';
@@ -82,7 +82,31 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldo
     }
   }
 
-  return <View style={styles.page}>
+  async function delayedMedication(){
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setResult('');
+    try{
+      const now=new Date(),yesterday=new Date(now.getTime()-86400000).toISOString().slice(0,10);
+      const sample:MedicationStore={version:1,records:[],reminders:[{
+        id:'android-qa-delayed',name:'Fictional delayed item',dose:'test',unit:'unit',instructions:'',
+        times:['09:00','21:00'],startDate:yesterday,endDate:yesterday,source:'Isolated Android QA fixture',
+        active:false,createdAt:now.toISOString(),
+      }]};
+      await AsyncStorage.setItem('@lifequest/medications/v1/offline-android-medication-fixture',JSON.stringify(sample));
+      // Deliver an exact older slot through the real OS notification bridge.
+      // This isolated control represents a notification left in the tray.
+      await Notifications.scheduleNotificationAsync({
+        identifier:'lq-med:android-qa-delayed:'+yesterday+':2100',
+        content:{title:'QA delayed medication reminder',body:'Fictional delayed reminder only.',data:{
+          kind:'medication-reminder',reminderId:'android-qa-delayed',scheduledDate:yesterday,scheduledTime:'21:00'}},
+        trigger:{type:Notifications.SchedulableTriggerInputTypes.DATE,date:new Date(now.getTime()+5000),channelId:'medication-reminders'},
+      });
+      setResult('Delayed control scheduled · '+yesterday);
+    }catch(error){setResult(error instanceof Error?error.message:'Scheduling failed');}
+    finally{lock.current=false;setBusy(false);}
+  }
+
+  return <ScrollView contentContainerStyle={styles.page}>
     <Text accessibilityRole="header" style={styles.heading}>Android reminder QA</Text>
     <Text style={styles.body}>Schedules fictional reminders through the Android notification service.</Text>
     <Pressable accessibilityRole="button" disabled={busy} onPress={() => void run(false)} style={styles.action}>
@@ -95,6 +119,7 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldo
     <Text accessibilityLiveRegion="polite" style={styles.body}>Background task: {taskDebug}</Text>
     <Text accessibilityLiveRegion="polite" style={styles.body}>Response: {responseDebug}</Text>
     {!!openedMedication&&<Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>{`Opened medication reminder · ${openedMedication.scheduledTime} · ${openedMedication.scheduledDate}`}</Text>}
+    {!!openedMedication&&<Pressable accessibilityRole="button" disabled={busy} onPress={()=>void delayedMedication()} style={styles.action}><Text style={button.label}>Schedule delayed medication QA</Text></Pressable>}
     {!!onStartCooldown&&<Pressable accessibilityRole="button" disabled={busy} onPress={onStartCooldown} style={styles.action}>
       <Text style={button.label}>Start X break QA</Text>
     </Pressable>}
@@ -104,11 +129,11 @@ export default function AndroidReminderPreview({ onBack,onOpenRoom,onStartCooldo
     <Pressable accessibilityRole="button" disabled={busy} onPress={onBack} style={styles.action}>
       <Text style={button.label}>Back to Agenda QA</Text>
     </Pressable>
-  </View>;
+  </ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, padding: theme.spacing.md, gap: theme.spacing.sm, backgroundColor: theme.colors.surface },
+  page: { flexGrow: 1, padding: theme.spacing.md, gap: theme.spacing.sm, backgroundColor: theme.colors.surface },
   heading: { color: theme.colors.textPrimary, fontWeight: '700', fontSize: 20 },
   body: { color: theme.colors.textPrimary },
   action: { ...button.tile, minHeight: 44, justifyContent: 'center', paddingHorizontal: theme.spacing.sm },
