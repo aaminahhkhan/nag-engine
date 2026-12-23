@@ -10,7 +10,7 @@ const exportRows=(owner)=>Array.from({length:205},(_,i)=>({user_id:owner,id:Stri
 const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null});
 (async()=>{
  const browser=await chromium.launch({headless:true});
- try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+ try{for(const [w,h] of [[320,700],[390,844],[430,900]].filter(([width])=>!process.env.LIFEQUEST_QA_WIDTH||width===Number(process.env.LIFEQUEST_QA_WIDTH))){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:'Asia/Karachi',acceptDownloads:true});
   try{
    const page=await ctx.newPage(),errors=[],exportReads=[],unexpectedWrites=[];
@@ -49,7 +49,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
       exportReads.push({table,owner,cursor:u.searchParams.get('id')});
       if(failCloud)return reply({message:'simulated outage'},503);
       if(wrongOwner&&table==='tasks')return reply([{user_id:owner===A?B:A,id:'00000',title:'wrong account row'}]);
-      const rows=table==='profiles'?[profile(owner)]:table==='tasks'?exportRows(owner):[];
+      const rows=table==='profiles'?[profile(owner)]:table==='tasks'?exportRows(owner):table==='user_state'?[{user_id:owner,title_level_reached:5,equipped_title:'steady_steps'}]:table==='x_rewards'?[{user_id:owner,owned:[owner===A?'lamp':'plant'],outfit_owned:['starter_coat',owner===A?'blue_hour_cardigan':'moonlit_vest'],equipped_outfit:owner===A?'blue_hour_cardigan':'moonlit_vest',gift_day:3}]:[];
       const gt=u.searchParams.get('id');return reply(rows.filter(r=>!gt||r.id>gt.slice(3)).slice(0,200));
     }
     let data=[];
@@ -100,14 +100,19 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    wrongOwner=false;await prepare('Cloud profile, tasks and commitments: 206 records');
    const cloud=await download();const cloudPart=cloud.sections.find(s=>s.id==='cloud-plans').cloud;
    assert.equal(cloudPart.tasks.length,205);assert(cloudPart.tasks.every(r=>r.user_id===A));assert(exportReads.some(r=>r.table==='tasks'&&r.cursor==='gt.00199'));
+   await btn('Discard prepared copy').tap();await select('Cloud progression and wallet history');
+   await prepare('Cloud progression and wallet history: 2 records');
+   const progress=(await download()).sections.find(s=>s.id==='cloud-progress').cloud;
+   assert.deepEqual(progress.x_rewards[0].owned,['lamp']);assert.equal(progress.x_rewards[0].equipped_outfit,'blue_hour_cardigan');
+   assert.equal(progress.user_state[0].equipped_title,'steady_steps');
    await btn('Settings').tap();await btn('Sign out').tap();
    await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
    await page.getByRole('textbox',{name:'Email',exact:true}).fill(session(B).user.email);
    await page.getByLabel('Password',{exact:true}).fill('fictional-test-only');await btn('Sign in').tap();
    await page.getByText('Lina',{exact:true}).waitFor();await open();
    assert.equal(await btn('Save export file').count(),0,'prior prepared copy must not remain after account switch');
-   await select('Plans and notes on this device');await select('Achievement proof photos and notes');
-   await prepare();const b=JSON.stringify(await download());assert(b.includes('B-damaged-private-note'));assert(b.includes('B-private-syllabus-review'));assert(!b.includes('A-private-syllabus-review'));assert(b.includes('B-proof-photo'));assert(!b.includes('A-damaged-private-note')&&!b.includes('A-proof-photo'));
+   await select('Plans and notes on this device');await select('Achievement proof photos and notes');await select('Cloud progression and wallet history');
+   await prepare();const bExport=await download();const bProgress=bExport.sections.find(s=>s.id==='cloud-progress').cloud;assert.deepEqual(bProgress.x_rewards[0].owned,['plant']);assert.equal(bProgress.x_rewards[0].equipped_outfit,'moonlit_vest');const b=JSON.stringify(bExport);assert(b.includes('B-damaged-private-note'));assert(b.includes('B-private-syllabus-review'));assert(!b.includes('A-private-syllabus-review'));assert(b.includes('B-proof-photo'));assert(!b.includes('A-damaged-private-note')&&!b.includes('A-proof-photo'));
    assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(errors,[]);
    await page.screenshot({path:'/tmp/lifequest-privacy-'+w+'.png'});
    console.log(w+'px account export: real file download, opt-in categories, corrupt bytes preserved, cloud pagination/refusal, account switching and no mutation PASS');

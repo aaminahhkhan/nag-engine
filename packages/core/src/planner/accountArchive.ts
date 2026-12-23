@@ -7,7 +7,7 @@ export const archiveGroups = [
   {id:'device-health',label:'Health and daily care records',detail:'Medication instructions, corrections, water and sleep history. Only include if you want them in the file.',source:'device'},
   {id:'device-photos',label:'Achievement proof photos and notes',detail:'Includes your saved images and descriptions. These can be large or sensitive.',source:'device'},
   {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence history, prayers, promises and results.',source:'cloud'},
-  {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, earned unlocks and daily closures.',source:'cloud'},
+  {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, titles, room purchases, wardrobe, gifts and daily closures.',source:'cloud'},
   {id:'cloud-activity',label:'Cloud X interaction history',detail:'Activity events and delivered nag history; may contain personal task titles.',source:'cloud'},
 ] as const;
 export type ArchiveGroup=(typeof archiveGroups)[number]['id'];
@@ -38,7 +38,7 @@ export const archiveCloudTables={
   {table:'prayer_occurrences',key:'id'},{table:'promises',key:'id'},{table:'promise_results',key:'id'},
  ],
  'cloud-progress':[
-  {table:'user_state',key:'user_id'},{table:'xp_ledger',key:'id'},{table:'coin_ledger',key:'id'},
+  {table:'user_state',key:'user_id'},{table:'x_rewards',key:'user_id'},{table:'xp_ledger',key:'id'},{table:'coin_ledger',key:'id'},
   {table:'trust_ledger',key:'id'},{table:'user_unlocks',key:'unlock_id'},{table:'day_closures',key:'date'},
  ],
  'cloud-activity':[{table:'events',key:'id'},{table:'nag_log',key:'id'}],
@@ -52,7 +52,7 @@ export type AccountArchive={format:'lifequest-account-snapshot';version:1;create
 export const ARCHIVE_LIMITATIONS=[
  'Only selected categories and records on this device or readable from the signed-in cloud account are included.',
  'This is a portable personal record, not a restorable app backup or a transactionally consistent database dump.',
- 'Sign-in credentials, tokens, guest plans, technical recovery queues, server-only receipts, cloud-only synced memory and the server-only shop ownership record are excluded.',
+ 'Sign-in credentials, tokens, guest plans, technical recovery queues, server-only receipts, and cloud-only synced memory are excluded.',
  'The file is not encrypted. Keep it private, especially if you include health records, photos, personal notes or activity.',
 ];
 /** 24 MiB conservative UTF-8 upper bound. Avoid unbounded allocation on a phone.
