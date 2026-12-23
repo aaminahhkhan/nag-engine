@@ -155,12 +155,13 @@ export default function XChatScreen({ active=true, ownerId,voice, onCreateBatch,
     const remaining = until - current.getTime();
     const choice = chooseFreeTimeTask(tasks, now, new Date(now.getTime() + remaining), {
       reserveFirstMinutes: skipPreference ? 0 : restPreference,
-      commitments: activeStudyBlocks(projects, now, timeZone),
+      commitments: activeStudyBlocks(projects, now, timeZone),timeZone,
     });
     if(choice.reservedRestMinutes) setRestOfferUntil(until);
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
     else if (choice.kind === 'task') sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
     else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
+    else if(choice.kind==='unknown_commitment')say(choice.reason==='time'?'I can’t confirm the time for “'+choice.task.title+'”. Let’s leave the gap free.':'I don’t know when “'+choice.task.title+'” ends. I won’t squeeze anything else in.');
     else if (choice.kind === 'next_commitment') sayAction({kind:'no_fit'});
     else say('Nothing on today’s list fits. No need to fill the gap.');
   };

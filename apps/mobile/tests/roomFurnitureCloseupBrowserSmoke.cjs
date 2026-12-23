@@ -92,9 +92,11 @@ async function checkFurniture(browser, width, height) {
       ['Inspect folded scarf',/scarf/i],
       ['Inspect spare blanket',/Spare blanket/],
     ]){
-      const before = await speech.textContent();
+      // Opening the doors can be a quiet action; only the inspection must respond.
+      const before = await speech.count()?await speech.textContent():null;
       await tapArtCenter(page,button(name));
-      await page.waitForFunction(previous=>document.querySelector('[data-testid="cupboard-room-speech"]')?.textContent!==previous,before);
+      await speech.waitFor({state:'visible'});
+      await page.waitForFunction(({previous,pattern})=>{const value=document.querySelector('[data-testid="cupboard-room-speech"]')?.textContent;return !!value&&value!==previous&&new RegExp(pattern,'i').test(value);},{previous:before,pattern:response.source});
       assert.match(await speech.textContent(),response);
     }
     const close = await button('Close cupboard doors').boundingBox();

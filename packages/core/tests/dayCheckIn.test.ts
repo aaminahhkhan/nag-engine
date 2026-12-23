@@ -74,6 +74,11 @@ describe('leaving-early check-in',()=>{
     expect(planDayCheckIn([task], {...base, now:dayTime(13,50),studyBlocks:[study]}))
       .toMatchObject({kind:'proposal'});
   });
+  it('does not block a new day with an unknown stale commitment or recommend a future task',()=>{
+    const stale={...fixed,occurrence_date:'2026-12-07',duration_min:null,scheduled_at:dayTime(12,0).toISOString()};
+    const future={...task,id:'future',occurrence_date:'2026-12-09'};
+    expect(planDayCheckIn([stale,future,task],base)).toMatchObject({kind:'proposal',choice:{kind:'task',task}});
+  });
   it('holds the window open if a timed Agenda task has no usable start', () => {
     const missing = {...task,scheduled_at:null,schedule_time:'13:00'};
     expect(planDayCheckIn([missing],base)).toMatchObject({kind:'unknown_time',task:missing});

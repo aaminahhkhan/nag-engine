@@ -14,7 +14,7 @@ fs.mkdirSync(out,{recursive:true});
    const errors=[];
    page.on('pageerror',e=>errors.push(e.message));
    const today='2026-12-10', user={id:'00000000-0000-4000-8000-000000000001',aud:'authenticated',role:'authenticated',email:'agenda-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
-   let done=false,giftClaimed=false; let giftWrites=0,giftAttempts=0; const changed=[];
+   let done=false,giftClaimed=false,uncertainCommitment=false; let giftWrites=0,giftAttempts=0; const changed=[];
    let failGift=w===360;
    let prayerScenario=false,prayerDone=false;
    const prayerWrites=[];
@@ -55,13 +55,13 @@ fs.mkdirSync(out,{recursive:true});
        data=profile;
      }
      if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
-     if(u.pathname.endsWith('/rest/v1/task_occurrences') && u.searchParams.get('occurrence_date')?.startsWith('eq.'))data=[{id:'fictional-occurrence',task_id:'fictional-task',occurrence_date:today,status:done?'done':'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null}];
+     if(u.pathname.endsWith('/rest/v1/task_occurrences') && u.searchParams.get('occurrence_date')?.startsWith('eq.'))data=[{id:'fictional-occurrence',task_id:'fictional-task',occurrence_date:today,status:done?'done':'pending',xp_awarded:0,coins_awarded:0,scheduled_at:null},...(uncertainCommitment?[{id:'unknown-occurrence',task_id:'unknown-task',occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:today+'T10:00:00Z'}]:[])];
      if(prayerScenario&&u.pathname.endsWith('/rest/v1/prayer_occurrences'))data=testPrayers.map(([prayer,start,end])=>({
        id:'fictional-'+prayer,prayer,occurrence_date:today,window_start:today+'T'+start+':00Z',window_end:today+'T'+end+':00Z',
        status:prayer==='asr'&&prayerDone?'done':'pending',marked_at:null,within_window:null,xp_awarded:0,coins_awarded:0,
      }));
      if(prayerScenario&&u.pathname.endsWith('/rest/v1/prayer_daily_locks'))data={locked:false,early_attempts:0,locked_until:null};
-     if(u.pathname.endsWith('/rest/v1/tasks'))data=[{id:'fictional-task',title:'Read a chapter',kind:'one_off',effort:1,important:false,schedule_time:null,duration_min:15}];
+     if(u.pathname.endsWith('/rest/v1/tasks'))data=[{id:'fictional-task',title:'Read a chapter',kind:'one_off',effort:1,important:false,schedule_time:null,duration_min:15},...(uncertainCommitment?[{id:'unknown-task',title:'Tuition class',kind:'one_off',effort:1,important:false,schedule_time:'15:00',duration_min:null}]:[])];
      if(u.pathname.includes('/rpc/')){
        const action=u.pathname.split('/').at(-1);
        data={};
@@ -250,6 +250,17 @@ fs.mkdirSync(out,{recursive:true});
    await page.screenshot({path:out+'/'+w+'x'+h+'-settings.png',animations:'disabled'});
    await page.getByRole('button',{name:'Close settings',exact:true}).tap();
    await page.getByText('Profile & Settings',{exact:true}).waitFor({state:'hidden'});
+   uncertainCommitment=true;
+   await screen('agenda');await page.reload();await page.getByRole('checkbox',{name:/Tuition class/}).waitFor();
+   await page.getByRole('button',{name:'Plan or rest',exact:false}).tap();
+   await page.getByRole('button',{name:'Suggest work for 25 minutes',exact:true}).tap();
+   await page.getByText('I don’t know how long Tuition class lasts. I won’t fill that gap.',{exact:true}).waitFor();
+   await screen('chat');await page.getByRole('button',{name:'I have 25 minutes free',exact:true}).tap();
+   await page.getByRole('button',{name:'Suggest a task',exact:true}).tap();
+   await page.getByText('I don’t know when “Tuition class” ends. I won’t squeeze anything else in.',{exact:true}).waitFor();
+   uncertainCommitment=false;
+   await screen('agenda');await page.reload();await page.getByRole('checkbox',{name:/Read a chapter/}).waitFor();
+   assert.equal(await page.getByRole('checkbox',{name:/Tuition class/}).count(),0);
    await screen('chat');await page.getByRole('button',{name:'I have 25 minutes free',exact:true}).tap();
    await page.getByRole('button',{name:'Suggest a task',exact:true}).tap();
    await page.getByText('Nothing fits around your scheduled tasks and timed study sessions. You can leave that time free.',{exact:true}).waitFor();

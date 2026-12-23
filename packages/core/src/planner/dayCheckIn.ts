@@ -1,10 +1,11 @@
+import {profileDayKey} from '../clock/profileDay';
 import type { HomeTaskItem } from '../home/taskOrdering';
 import { chooseFreeTimeTask } from './freeTime';
 import { nextLocalDayBoundary } from './agendaDayPreview';
 import type { NamedStudyBlock } from './taskMove';
 
 const MINUTE = 60_000;
-type Task = Pick<HomeTaskItem, 'id' | 'title' | 'status' | 'important' | 'duration_min' | 'scheduled_at'> & Partial<Pick<HomeTaskItem, 'schedule_time'>>;
+type Task = Pick<HomeTaskItem, 'id' | 'title' | 'status' | 'important' | 'duration_min' | 'scheduled_at'> & Partial<Pick<HomeTaskItem,'schedule_time'|'occurrence_date'>>;
 export type CheckInStage = 'tentative' | 'leaving' | 'home';
 
 export function parseCheckInMinutes(value: string, maximum: number): number | null {
@@ -36,7 +37,9 @@ export function planDayCheckIn<T extends Task>(tasks: readonly T[], input: {
   const startsAt = new Date(Math.max(current, workStarts));
   const latest = Math.min(workStarts + window * MINUTE, midnight);
   if (startsAt.getTime() >= latest) return {kind:'no_window' as const, arrival, startsAt};
-  const fixedTasks = tasks.filter(task => task.status === 'pending' && (task.scheduled_at || task.schedule_time));
+  const today=profileDayKey(now,timeZone);
+  const dayTasks=tasks.filter(task=>!task.occurrence_date||task.occurrence_date===today);
+  const fixedTasks = dayTasks.filter(task => task.status === 'pending' && (task.scheduled_at || task.schedule_time));
   const unknownTime = fixedTasks.find(task => !task.scheduled_at || !Number.isFinite(Date.parse(task.scheduled_at)));
   if (unknownTime) return {kind:'unknown_time' as const, task:unknownTime, arrival};
   const scheduled = [
@@ -59,7 +62,7 @@ export function planDayCheckIn<T extends Task>(tasks: readonly T[], input: {
   if (conflict) return {kind:'commitment' as const, task:conflict.task, arrival, startsAt};
   const next = scheduled.find(({start}) => start > startsAt.getTime() && start < latest);
   const endsAt = new Date(next?.start ?? latest);
-  const choice = chooseFreeTimeTask(tasks.filter(task => !task.scheduled_at && !task.schedule_time), startsAt, endsAt, {excludedIds:exclude});
+  const choice = chooseFreeTimeTask(dayTasks.filter(task => !task.scheduled_at && !task.schedule_time), startsAt, endsAt, {excludedIds:exclude,timeZone});
   return {kind:'proposal' as const, arrival, startsAt, endsAt, next:next?.task, choice};
 }
 

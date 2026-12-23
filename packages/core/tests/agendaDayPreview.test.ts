@@ -47,6 +47,10 @@ describe('read-only Agenda day preview', () => {
       expect(plan.unscheduled.map(x => x.title)).toEqual(['Exam prep']);
     }
   });
+  it('ignores stale and future occurrences even when they have no scheduled timestamp',()=>{
+    const plan=previewAgendaDay([task('Yesterday',10,undefined,{occurrence_date:'2026-12-08'}),task('Tomorrow',10,undefined,{occurrence_date:'2026-12-10'}),task('Today',15)],start,pk);
+    expect(plan.slots.map(slot=>slot.title)).toEqual(['Today']);
+  });
   it('does not move overdue, skipped or finished tasks into later gaps', () => {
     const plan = previewAgendaDay([task('Old call', 15, '14:30'), task('Skipped', 25, undefined, {status:'skipped'})], start, pk);
     expect(plan.slots).toEqual([]);

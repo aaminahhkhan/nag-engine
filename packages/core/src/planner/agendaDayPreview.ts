@@ -1,3 +1,4 @@
+import {profileDayKey} from '../clock/profileDay';
 import type { HomeTaskItem } from '../home/taskOrdering';
 import { proposeLifeDay, type LifeItem, type LifeSlot } from './lifeDay';
 
@@ -32,8 +33,9 @@ export function previewAgendaDay(
   const items: LifeItem[] = [];
   const unknown: { id: string; title: string; scheduled: boolean }[] = [];
 
+  const today=profileDayKey(now,timeZone);
   for (const task of tasks) {
-    if (task.status !== 'pending') continue;
+    if (task.status !== 'pending'||task.occurrence_date!==today) continue;
     const at = task.scheduled_at ? Date.parse(task.scheduled_at) : NaN;
     const scheduled = Boolean(task.scheduled_at || task.schedule_time);
     if (at >= end) continue;

@@ -113,7 +113,7 @@ export default function AgendaScreen({
   }).format(new Date(nextCommitment.scheduled_at));
   const displayDate = blueHourReview ? new Intl.DateTimeFormat(undefined, {weekday:'short',day:'numeric',month:'long',timeZone}).format(now) : todayDate;
 
-  const freeTimeCard = <FreeTimeCard blueHourReview={blueHourReview} tasks={sortedTasks} now={now} restPreference={restPreference}
+  const freeTimeCard = <FreeTimeCard blueHourReview={blueHourReview} tasks={sortedTasks} now={now} restPreference={restPreference} timeZone={timeZone} ready={projects.ready&&!loading&&!busy&&!error}
             dayPlanner={projects.ready ? { timeZone, cards: projects.cards } : undefined}
             onReviewSuggestion={suggestion=>{
               setMoveNotice('');

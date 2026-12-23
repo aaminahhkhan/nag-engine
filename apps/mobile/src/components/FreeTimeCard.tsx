@@ -5,21 +5,22 @@ import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, onReviewSuggestion }: {
+export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, onReviewSuggestion }: {
   blueHourReview?: boolean;
   tasks: HomeTaskItem[]; now: Date; restPreference?: number;
   onReviewSuggestion?: (suggestion:AgendaSuggestion)=>void;
+  ready?:boolean;timeZone?:string;
   dayPlanner?: { timeZone: string; cards: ProjectCard[] };
 }) {
   const [dayOpen, setDayOpen] = useState(false);
   const [extraRest, setExtraRest] = useState(false);
   const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; skipPreference?:boolean } | null>(null);
   const studyBlocks = dayPlanner ? activeStudyBlocks(dayPlanner.cards, now, dayPlanner.timeZone) : [];
-  const result = choice && choice.until.getTime() > now.getTime()
-    ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:restPreference,commitments:studyBlocks})
+  const result = choice && (ready||choice.rest) && choice.until.getTime() > now.getTime()
+    ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:restPreference,commitments:studyBlocks,timeZone:timeZone??dayPlanner?.timeZone})
     : null;
   const dayRest = extraRest ? Math.max(restPreference, 25) : restPreference;
-  const dayPlan = dayOpen && dayPlanner
+  const dayPlan = ready&&dayOpen && dayPlanner
     ? previewAgendaDay(tasks, now, dayPlanner.timeZone, dayRest, studyBlocks, new Date(now.getTime()+5*60_000).toISOString())
     : null;
   let message: string | null = null;
@@ -27,6 +28,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
   if (result?.kind === 'rest') message = 'Take a break. Your tasks will still be here.';
   if (result?.kind === 'rest_buffer') message = 'Your rest preference covers this gap. No work suggested.';
   if (result?.kind === 'missing_duration') message = 'Add an estimate to a task so X can tell whether it fits.';
+  if(result?.kind==='unknown_commitment')message='I don’t know '+(result.reason==='time'?'when ':'how long ')+result.task.title+(result.reason==='time'?' is scheduled.':' lasts.')+' I won’t fill that gap.';
   if (result?.kind === 'next_commitment') message = 'Nothing fits around your scheduled tasks. Keep the gap free.';
   if (result?.kind === 'no_fit') message = 'Nothing on today’s list fits. It’s okay to leave the time open.';
   const pick = (minutes: number, rest = false) => setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes });
@@ -35,12 +37,12 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
       {blueHourReview && <Text style={review.eyebrow}>A MOMENT WITH X</Text>}
       <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>What fits right now?</Text>
       <Text accessibilityLiveRegion="polite" style={[styles.caption, blueHourReview && review.body, !!message && styles.answer]}>
-        {message ?? 'Ask X to find a task that fits, or use the gap to rest. Nothing on your schedule moves.'}
+        {message ?? (!ready?'I can’t check the full Agenda and study plans yet. You can still choose rest.':'Ask X to find a task that fits, or use the gap to rest. Nothing on your schedule moves.')}
       </Text>
       <View style={styles.options}>
         {[15, 25, 45].map((minutes) => (
           <Pressable key={minutes} accessibilityRole="button" accessibilityLabel={`Suggest work for ${minutes} minutes`}
-            onPress={() => pick(minutes)} style={[styles.option, blueHourReview && review.lightButton]}>
+            disabled={!ready} accessibilityState={{disabled:!ready}} onPress={() => pick(minutes)} style={[styles.option, blueHourReview && review.lightButton]}>
             <Text style={[styles.optionText, blueHourReview && review.actionText]}>{minutes} min</Text>
           </Pressable>
         ))}
@@ -61,7 +63,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
               <Text style={[styles.optionText, blueHourReview && review.actionText]}>Skip rest this time</Text>
             </Pressable>
           </>}
-          {(result?.kind==='no_fit' || result?.kind==='next_commitment' || result?.kind==='missing_duration') &&
+          {(result?.kind==='no_fit' || result?.kind==='next_commitment' || result?.kind==='missing_duration'||result?.kind==='unknown_commitment') &&
             <View style={styles.options}>
               <Pressable accessibilityRole="button" onPress={()=>pick(choice?.minutes??15,true)}
                 style={[styles.option,blueHourReview&&review.lightButton]}>
@@ -77,7 +79,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
           </Pressable>
         </View>
       )}
-      {dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
+      {ready&&dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
         onPress={() => { setDayOpen(!dayOpen); setExtraRest(false); }} style={[styles.clear, blueHourReview && review.lightLink]}>
         <Text style={[styles.optionText, blueHourReview && review.actionText]}>{dayOpen ? 'Hide day preview' : 'Plan the rest of today'}</Text>
       </Pressable>}

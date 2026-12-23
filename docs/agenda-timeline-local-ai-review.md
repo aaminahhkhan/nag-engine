@@ -17,3 +17,11 @@ Configure the existing Expo app's local build environment:
 ## Evidence
 
 Local Node tests: `node --test apps/mobile/tests/localPlannerAndTimeline.test.mjs` (5 pass in Node 24). Browser test scripts checked for JavaScript syntax. Existing UI smoke now exercises timeline at 320/360/390/430px, and signed-in browser QA checks consent, discard, and failure with synthetic AI responses. Existing CI is set to build Expo and run these plus previous browser/Android emulator checks. Those results must be inspected; no physical device, real Ollama response, or production connection tested in this workspace.
+
+## Dec 23 — close inconsistent free-time and date-boundary paths
+
+The quick suggestion and full-day preview previously disagreed: a pending fixed commitment without a duration could be ignored by quick suggestions, and a fixed task whose estimated end was in the past could be offered again as flexible work. The chat/Agenda quick path now distinguishes unknown start time and unknown ending, names the commitment, and leaves the gap alone. Timed tasks cannot enter the flexible recommendation pool. Quick recommendations stop at the profile-zone midnight, ignore stale/future occurrence dates, and never silently move or mark a task. The read-only day preview and travel/rest check-in use the same profile-date scope. Agenda work suggestions wait for both Agenda and study data; explicit rest remains available if either is loading or failed.
+
+Tests: 419 core tests, both typechecks, real offline Agenda at 320/360/390/430px and typed check-in at 320/390/430px pass. Signed-in browser exercises the exact same unsized past commitment through Agenda and X chat, then restores the ordinary study conflict. This protects unknown commitments without guessing their duration; it does not implement automatic schedule movement or the remaining full time-window/medication constraint acceptance.
+
+The earlier hosted 0ba6ec8 room suite failed in the reduced-motion 430px furniture check because it first waited for a speech bubble on opening the cupboard, although optional narration may now correctly be absent. The test now accepts a silent opening but still requires each physical coat/scarf/blanket inspection to produce its own distinct visible response; passed locally at four widths.
