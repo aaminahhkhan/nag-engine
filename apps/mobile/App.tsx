@@ -132,7 +132,7 @@ function SignedInShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prayerLocationOpen,setPrayerLocationOpen]=useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
-  const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void}|null>(null);
+  const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void;reviewZone:string;reviewDay:string}|null>(null);
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
@@ -157,7 +157,7 @@ function SignedInShell({
   const restPreference = plannerRestPreference(memory.entries,data.todayDate);
   const previewMove = (draft:MoveDraft, reply:(notice:string|null)=>void) => {
     if(data.isTaskLocked(draft.task.task_id)){reply('This task is temporarily locked. Wait for it to unlock.');return;}
-    setMoving({draft,reply});
+    setMoving({draft,reply,reviewZone:data.timezone,reviewDay:data.todayDate});
   };
 
   useEffect(()=>listenForMedicationNotificationOpens(target=>{
@@ -448,10 +448,11 @@ function SignedInShell({
       {cooldownActive&&!appLocked&&<CooldownNotice remainingMs={data.cooldownRemainingMs}/> }
 
       {!appLocked && moving && <TaskMoveForm blueHourReview={route === 'agenda'} key={moving.draft.task.id} task={moving.draft.task}
-        today={data.todayDate} timezone={data.timezone} busy={data.busy}
+        today={moving.reviewDay} timezone={moving.reviewZone} busy={data.busy}
         reviewOnly={!!moving.draft.suggestion} initialDay={moving.draft.initialDay} initialTime={moving.draft.initialTime}
         onClose={()=>{setMoving(null);moving.reply(null);}}
         onSave={async (day,time)=>{
+          if(data.timezone!==moving.reviewZone||data.todayDate!==moving.reviewDay)return 'Your calendar changed. Close this review and choose a time again.';
           if (!projects.ready||!protectedReady) return 'Study or protected-time plans aren’t available. Try again after they open.';
           const now=new Date();
           const study=[...activeStudyBlocks(projects.cards,now,data.timezone),...protectedTimeBlocks(protectedPlan.rows,now,data.timezone)];
@@ -466,17 +467,17 @@ function SignedInShell({
           }
           return error;
         }}/>}
-      <AddTaskModal
+      {!appLocked && !!data.profile && (addModalOpen || !!editedTask) && <AddTaskModal
         key={editedTask?.task_id ?? 'new'}
         task={editedTask}
         timeZone={data.timezone}
         today={data.todayDate}
-        visible={!appLocked && (addModalOpen || !!editedTask)}
+        visible
         busy={data.busy}
         error={data.error}
         onClose={() => { setAddModalOpen(false); setEditedTask(null); }}
         onSubmit={editedTask ? (input) => data.editTask(editedTask, input) : data.createTask}
-      />
+      />}
 
       {data.needsOnboarding && <OnboardingModal
         key={session.user.id}

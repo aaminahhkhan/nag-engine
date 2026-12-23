@@ -90,12 +90,18 @@ async function check(browser,width,height){
    await btn('Stop routine Read together').tap();await btn('Stop routine').tap();
    await page.getByText('Nothing coming up',{exact:true}).waitFor();
    assert.deepEqual(calls.map(c=>c.name),['create_reviewed_task','edit_reviewed_routine_clock','edit_reviewed_routine_clock','delete_task']);
+   await tab('Today').tap();await btn('Add task').tap();
+   await page.getByRole('textbox',{name:'Task title'}).fill('Stale form after midnight');
+   await page.getByRole('textbox',{name:'Schedule time'}).fill('18:30');
    today='2026-12-24';
    await page.clock.fastForward(15*60*60*1000);
    const dateLabel=await page.evaluate(()=>new Intl.DateTimeFormat(undefined,{weekday:'short',day:'numeric',month:'long',timeZone:'Asia/Karachi'}).format(new Date('2026-12-24T01:00:00+05:00')));
    await page.getByText(dateLabel,{exact:true}).waitFor();
    for(let attempts=0;attempts<20&&!prepared.includes(today);attempts++)await page.waitForTimeout(100);
    assert.ok(prepared.includes(today),'An active app re-prepares the rolling week across profile midnight');
+   await page.getByRole('button',{name:'Add task',exact:true}).last().tap();
+   await page.getByText('Your calendar changed. Close this editor and review the task again.',{exact:true}).waitFor();
+   assert.equal(calls.length,4);await btn('Close').tap();
    assert.deepEqual(errors,[]);
    console.log('Selected weekday routine browser PASS',width,height);
  } catch(e){await page.screenshot({path:'/tmp/routine-failure-'+width+'.png'});throw e;}finally{await ctx.close();}

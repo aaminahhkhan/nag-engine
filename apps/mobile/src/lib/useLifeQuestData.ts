@@ -99,6 +99,7 @@ export type CreateTaskInput = {
   durationMinutes?: number | null;
   routineDays?: number[];
   routineReview?:{day:string;timeZone:string};
+  calendarReview?:{day:string;timeZone:string};
 };
 
 type OccurrenceRow = {
@@ -1096,8 +1097,10 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       setError(null);
       try {
         const today = localDateForTimezone(timezone,getNow());
+        const expected=input.calendarReview??{day:today,timeZone:timezone};
+        if(expected.day!==today||expected.timeZone!==timezone){setError('Your calendar changed. Close this form and review the task again.');return false;}
         const { error: rpcError } = await supabase.rpc('create_reviewed_task', {
-          p_expected_timezone:timezone,p_expected_day:today,
+          p_expected_timezone:expected.timeZone,p_expected_day:expected.day,
           p_title: trimmedTitle,
           p_kind: input.kind,
           p_effort: input.effort,

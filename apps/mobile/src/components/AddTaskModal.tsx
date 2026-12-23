@@ -140,8 +140,8 @@ export default function AddTaskModal({
     }
 
     setLocalError(null);
-    if(routineEdit&&(!clockReview.day||clockReview.timeZone!==timeZone||(today&&today!==clockReview.day))){
-      setLocalError('Your calendar changed. Close this editor and review the routine again.');return;
+    if((!task||routineEdit)&&(!clockReview.day||clockReview.timeZone!==timeZone||(today&&today!==clockReview.day))){
+      setLocalError('Your calendar changed. Close this editor and review the task again.');return;
     }
     const ok = await onSubmit({
       title: trimmed,
@@ -152,6 +152,7 @@ export default function AddTaskModal({
       durationMinutes,
       routineDays: kind === 'routine' ? selectedDays! : undefined,
       routineReview:routineEdit&&clockReview.day?{day:clockReview.day,timeZone:clockReview.timeZone}:undefined,
+      calendarReview:!task&&clockReview.day?{day:clockReview.day,timeZone:clockReview.timeZone}:undefined,
     });
     if (ok) {
       resetForm();
