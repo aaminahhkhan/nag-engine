@@ -1,0 +1,42 @@
+"""Fast QA harness contract test; does not simulate app behavior or Android delivery."""
+import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
+import agendaAndroidSmoke as smoke
+
+
+def tree(height, text="Study start time"):
+    return ET.fromstring(f'<hierarchy><node text="{text}" bounds="[10,100][310,{100+height}]"/></hierarchy>')
+
+
+class ScrollContract(unittest.TestCase):
+    def test_read_can_find_visible_label_without_swiping(self):
+        with patch.object(smoke, "ui_tree", return_value=tree(7)), patch.object(smoke, "swipe_agenda_list") as swipe:
+            self.assertEqual(smoke.scroll_find("Study start time").get("text"), "Study start time")
+            swipe.assert_not_called()
+
+    def test_study_tap_scrolls_clipped_input_then_taps_full_bounds(self):
+        with patch.object(smoke, "ui_tree", side_effect=[tree(7),tree(46)]), patch.object(smoke, "swipe_agenda_list", return_value=True) as swipe, patch.object(smoke,"touch") as touch:
+            smoke.study_tap("Study start time")
+            swipe.assert_called_once()
+            self.assertEqual(smoke.visible_bounds(touch.call_args.args[0]), (10,100,310,146))
+
+    def test_selected_app_tap_uses_same_actionable_path(self):
+        with patch.object(smoke, "ui_tree", side_effect=[tree(3,"Open selected app QA"),tree(44,"Open selected app QA")]), patch.object(smoke, "swipe_agenda_list", return_value=True), patch.object(smoke,"touch") as touch:
+            smoke.scroll_tap("Open selected app QA")
+            self.assertEqual(smoke.visible_bounds(touch.call_args.args[0]), (10,100,310,144))
+
+    def test_another_matching_fully_visible_node_is_not_hidden_by_first_clipped_match(self):
+        root=ET.fromstring('<hierarchy><node text="Add" bounds="[0,0][100,2]"/><node content-desc="Add" bounds="[0,50][100,94]"/></hierarchy>')
+        node=smoke.matching_node(root,"Add",exact=True,checkable=False,min_height=28)
+        self.assertEqual(smoke.visible_bounds(node),(0,50,100,94))
+
+    def test_missing_action_never_fakes_a_tap(self):
+        with patch.object(smoke,"ui_tree",return_value=tree(2)),patch.object(smoke,"swipe_agenda_list",return_value=False),patch.object(smoke,"touch") as touch:
+            with self.assertRaises(AssertionError):
+                smoke.study_tap("Study start time")
+            touch.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

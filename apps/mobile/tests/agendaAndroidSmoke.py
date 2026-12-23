@@ -30,11 +30,12 @@ def visible_bounds(node):
     return left, top, right, bottom
 
 
-def matching_node(tree, label, *, exact, checkable):
+def matching_node(tree, label, *, exact, checkable, min_height=1):
     for node in tree.iter("node"):
         values = [node.get("text", ""), node.get("content-desc", "")]
         matches = label in values if exact else any(label in value for value in values)
-        if matches and (not checkable or node.get("checkable") == "true") and visible_bounds(node):
+        bounds = visible_bounds(node)
+        if matches and (not checkable or node.get("checkable") == "true") and bounds and bounds[3] - bounds[1] >= min_height:
             return node
     return None
 
@@ -412,22 +413,27 @@ def hide_seek_round(labels, screenshot):
     tap("End game")
 
 
-def scroll_find(label, exact=True):
+def find_scrolled(label, *, exact, actionable, max_swipes):
+    # Never tap the few visible pixels of a clipped field or button. Check
+    # every matching node, then scroll the real UI and re-read its bounds.
     for down in [True, False]:
-        for _ in range(6):
+        for _ in range(max_swipes):
             tree = ui_tree()
-            node = matching_node(tree, label, exact=exact, checkable=False)
+            node = matching_node(tree, label, exact=exact, checkable=False,
+                                 min_height=28 if actionable else 1)
             if node is not None:
-                bounds = visible_bounds(node)
-                if not actionable or bounds[3] - bounds[1] >= 28:
-                    return node
+                return node
             if not swipe_agenda_list(tree, down=down):
                 break
-    raise AssertionError(f"Selected app QA did not find {label}")
+    raise AssertionError(f"Android scroll QA did not find {label!r}")
+
+
+def scroll_find(label, exact=True):
+    return find_scrolled(label, exact=exact, actionable=False, max_swipes=6)
 
 
 def scroll_tap(label):
-    touch(scroll_find(label))
+    touch(find_scrolled(label, exact=True, actionable=True, max_swipes=6))
 
 
 def wait_usage_service(active, timeout=25):
@@ -625,17 +631,8 @@ def room_smoke():
 
 
 def study_find(label, exact=True, actionable=False):
-    # Project cards contain several real collapsible sections. Scroll the
-    # actual form, not absolute test coordinates or synthetic task results.
-    for down in [True, False]:
-        for _ in range(12):
-            tree = ui_tree()
-            node = matching_node(tree, label, exact=exact, checkable=False)
-            if node is not None:
-                return node
-            if not swipe_agenda_list(tree, down=down):
-                break
-    raise AssertionError(f"Study QA did not find {label!r}")
+    # Project cards can have several real collapsible sections.
+    return find_scrolled(label, exact=exact, actionable=actionable, max_swipes=12)
 
 
 def study_tap(label, exact=True):

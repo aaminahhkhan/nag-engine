@@ -37,6 +37,8 @@ jobs:
       - run: npm ci
       - name: Test native selected-app warning timing policy
         run: bash apps/mobile/scripts/test-selected-usage-policy.sh
+      - name: Test Android UI automation helper contracts
+        run: python3 apps/mobile/tests/agendaAndroidScrollTest.py
       - name: Generate the isolated Android QA project
         run: npm exec --workspace mobile -- expo prebuild --platform android --no-install
       - name: Build a QA APK for arm64 phones and x86_64 emulators
