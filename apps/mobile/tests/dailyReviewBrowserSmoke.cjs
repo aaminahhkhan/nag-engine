@@ -1,0 +1,115 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const fs=require('node:fs');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-daily-review-shots';
+fs.mkdirSync(out,{recursive:true});
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
+  try{
+    const page=await ctx.newPage(),errors=[],mutations=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const today='2026-12-23',A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072';
+    let owner=A;
+    const key=id=>'@lifequest/day-reviews/v1/'+id,authKey='sb-lifequest-demo-auth-token';
+    const user=id=>({id,aud:'authenticated',role:'authenticated',email:'daily-'+id.slice(-2)+'@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'});
+    const session=id=>({access_token:'fixture-only-'+id,refresh_token:'fixture-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
+    const project={id:'exam',kind:'exam',title:'Software exam',dueDate:'2026-12-24',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
+      {id:'past',day:'2026-12-22',complete:true,completedOn:today,topic:'Arrays',minutes:20,onAgenda:true},
+      {id:'pending',day:today,complete:false,topic:'Graphs',minutes:30,onAgenda:true}
+    ]}};
+    await page.clock.install({time:new Date(today+'T23:50:00+05:00')});
+    await page.addInitScript(({authKey,first,project})=>{
+      if(location.hostname!=='127.0.0.1')return;
+      if(!localStorage.getItem(authKey))localStorage.setItem(authKey,JSON.stringify(first));
+      localStorage.setItem('@lifequest/project-cards/v1/'+first.user.id,JSON.stringify([project]));
+    },{authKey,first:session(A),project});
+    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+      const u=new URL(route.request().url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+      if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+      let data=[];
+      if(u.pathname==='/auth/v1/user')data=user(owner);
+      if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+      if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+      if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine'&&owner===A)data=[
+        {id:'t1',title:'Read a chapter',kind:'one_off',effort:1,important:false,duration_min:15,schedule_time:null},
+        {id:'t2',title:'Check tests',kind:'one_off',effort:3,important:true,duration_min:20,schedule_time:'23:55'},
+        {id:'t3',title:'Draft notes',kind:'one_off',effort:1,important:false,duration_min:25,schedule_time:null},
+      ];
+      if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today&&owner===A)data=[
+        {id:'o1',task_id:'t1',occurrence_date:today,status:'done',xp_awarded:0,coins_awarded:0,scheduled_at:null},
+        {id:'o2',task_id:'t2',occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:today+'T18:55:00Z'},
+        {id:'o3',task_id:'t3',occurrence_date:today,status:'skipped',xp_awarded:0,coins_awarded:0,scheduled_at:null},
+      ];
+      if(u.pathname.includes('/rpc/')){
+        const action=u.pathname.split('/').at(-1);data={};
+        if(action==='log_owned_event'){const request=route.request().postDataJSON();data={client_event_id:request.p_client_event_id,logged:true};}
+        if(/^(create_(task|chat_task_batch)|complete_occurrence|uncomplete_occurrence|move_one_off_task|mark_prayer|unmark_prayer|record_promise_result|x_rewards_action)$/.test(action))mutations.push(action);
+      }
+      return route.fulfill({status:200,headers,json:data});
+    });
+    const message=page.getByRole('textbox',{name:'Message X',exact:true});
+    const review=page.getByTestId('daily-review');
+    const send=async(text)=>{await message.fill(text);await page.getByRole('button',{name:'Send message',exact:true}).tap()};
+    const go=async()=>{await page.goto(site+'#/chat');await page.reload();await message.waitFor()};
+    const saved=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'),key(A));
+    await go();
+    await page.getByRole('button',{name:'Morning check-in',exact:true}).tap();
+    await review.getByText('Study: 20 min logged today · 30 min left today',{exact:true}).waitFor();
+    await review.getByText('Next deadline: Software exam · 2026-12-24',{exact:true}).waitFor();
+    await review.getByRole('radio',{name:'Energy low',exact:true}).tap();
+    await review.getByRole('radio',{name:'Focus Check tests',exact:true}).tap();
+    await review.getByRole('textbox',{name:'Private check-in note',exact:true}).fill('Need time to rest');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await review.getByRole('heading',{name:'Morning check-in',exact:true}).scrollIntoViewIfNeeded();
+    await page.screenshot({path:out+'/morning-'+w+'.png'});
+    assert.equal((await saved()).length,0);
+    await review.getByRole('button',{name:'Save private check-in',exact:true}).tap();
+    await page.getByText('Saved your private check-in on this device. Nothing was moved or marked.',{exact:true}).waitFor();
+    const morning=(await saved())[0];
+    assert.deepEqual(morning.counts,{done:1,pending:1,skipped:1,studyDoneMinutes:20,studyPendingMinutes:30});
+    assert.equal(morning.note,'Need time to rest');assert.equal(morning.energy,'low');assert.equal(morning.focusTitle,'Check tests');
+    await review.getByRole('radio',{name:'Energy steady',exact:true}).tap();
+    await review.getByRole('button',{name:'Update private check-in',exact:true}).tap();
+    await review.getByText('Check-in saved on this device.',{exact:true}).waitFor();
+    assert.equal((await saved()).length,1);assert.equal((await saved())[0].energy,'steady');
+
+    await review.getByRole('button',{name:'Close check-in',exact:true}).tap();
+    await send('Wrap up my day');
+    await review.getByRole('heading',{name:'Evening wrap-up',exact:true}).waitFor();
+    await review.getByRole('radio',{name:'Energy steady',exact:true}).tap();
+    await review.getByRole('textbox',{name:'Private check-in note',exact:true}).fill('Finished one thing');
+    await review.getByRole('button',{name:'Save private check-in',exact:true}).tap();
+    await review.getByRole('button',{name:'Update private check-in',exact:true}).waitFor();
+    assert.equal((await saved()).length,2);
+    await review.getByRole('button',{name:'Close check-in',exact:true}).tap();
+    await send('Daily review history');
+    await review.getByText('Need time to rest',{exact:true}).waitFor();
+    await review.getByText('Finished one thing',{exact:true}).waitFor();
+    await review.getByRole('button',{name:'Remove evening review for '+today,exact:true}).tap();
+    assert.equal((await saved()).length,2,'Removal requires explicit confirmation');
+    await review.getByRole('button',{name:'Confirm remove review',exact:true}).tap();
+    await review.getByText('Finished one thing',{exact:true}).waitFor({state:'hidden'});
+    assert.equal((await saved()).length,1);
+    await go();await send('Daily review history');await review.getByText('Need time to rest',{exact:true}).waitFor();
+    owner=B;await page.evaluate(({authKey,next})=>localStorage.setItem(authKey,JSON.stringify(next)),{authKey,next:session(B)});
+    await go();await send('Daily review history');await review.getByText('No check-ins saved yet.',{exact:true}).waitFor();
+    assert.equal(await review.getByText('Need time to rest',{exact:true}).count(),0);
+    assert.equal((await saved()).length,1);
+    owner=A;await page.evaluate(({authKey,next})=>localStorage.setItem(authKey,JSON.stringify(next)),{authKey,next:session(A)});
+    await go();await send('Daily review history');await review.getByText('Need time to rest',{exact:true}).waitFor();
+    if(w===430){
+      await review.getByRole('button',{name:'Close check-in',exact:true}).tap();
+      await send('Evening review');
+      await review.getByRole('button',{name:'Save private check-in',exact:true}).waitFor();
+      await page.clock.fastForward(11*60000);
+      await review.getByText('Your profile day changed. Close this review and open the new day.',{exact:true}).waitFor();
+      assert.equal(await review.getByRole('button',{name:'Save private check-in',exact:true}).count(),0);
+      assert.equal((await saved()).length,1);
+    }
+    assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
+    console.log('Daily X review '+w+'px: actual dated counts, focus, private save, evening, two-step delete, reload, isolation and no task/reward writes PASS');
+  }finally{await ctx.close();}
+ }}finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1});

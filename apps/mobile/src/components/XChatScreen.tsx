@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
+import DailyReviewPanel from './DailyReviewPanel';
+import {dailyReviewIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { parseCheckInFollowUp, type CheckInValues, conversationIntent, conversationalReply, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
@@ -64,6 +66,7 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
+  const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
   const [batchRows,setBatchRows]=useState<ChatTaskReviewRow[]|null>(null);
   const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
   const [batchReady,setBatchReady]=useState(false);
@@ -101,7 +104,7 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active]);
   const useAI=async()=>{
-    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || batchRows || catchUpOpen || saving)return;
+    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || batchRows || dailyReview || catchUpOpen || saving)return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
     const message=aiOffer;setAIOffer(null);
@@ -200,12 +203,29 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
     }
     // Small talk and read-only questions should not cancel a review or an open
     // free-time choice. No task writes or AI requests on these intents.
+    const daily=dailyReviewIntent(trimmed);
+    if(daily){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview){
+        say('Finish or close your open review first. I won’t move anything.');
+        return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      setDailyReview({mode:daily,day:today});
+      say(daily==='morning'?'Let’s check the real plan before we choose anything. How much energy do you have?':daily==='evening'?'Let’s see what actually got done today. We don’t have to finish everything.':'Here are your private saved check-ins.');
+      return;
+    }
     const conversational=conversationIntent(trimmed);
     if(conversational){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(conversational==='today_plan'||conversational==='today_progress'){
         say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies));
       }else say(conversationalReply(conversational,recentReplies));
+      return;
+    }
+    if(dailyReview){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Your check-in is open below. Finish it or close it before starting another plan.');
       return;
     }
     if(batchRows){
@@ -361,7 +381,7 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
       const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
       const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
       say([...options].sort((a,b)=>replies.lastIndexOf(a)-replies.lastIndexOf(b))[0]);
-      if(aiConfig && !draft && !workload && !batchRows && !catchUpOpen)setAIOffer(trimmed);
+      if(aiConfig && !draft && !workload && !batchRows && !dailyReview && !catchUpOpen)setAIOffer(trimmed);
     }
   };
 
@@ -475,7 +495,7 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
       <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
         keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
         {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
-        {!messages.length && !batchRows && <View style={styles.examples}>
+        {!messages.length && !batchRows && !dailyReview && <View style={styles.examples}>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('I have 25 minutes free')}>
             <Text style={styles.linkText}>I have 25 minutes free</Text>
           </Pressable>
@@ -494,6 +514,9 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('What’s left today?')}>
             <Text style={styles.linkText}>What’s left today?</Text>
           </Pressable>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Morning check-in')}><Text style={styles.linkText}>Morning check-in</Text></Pressable>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Evening review')}><Text style={styles.linkText}>Evening review</Text></Pressable>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Daily review history')}><Text style={styles.linkText}>Check-in history</Text></Pressable>
         </View>}
         {messages.map((message, index) => (
           <View key={index} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
@@ -560,6 +583,10 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
         {!batchRows && !batchReady && !!batchError && <Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text>}
+        {dailyReview&&<DailyReviewPanel key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
+          timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
+          onClose={()=>{setDailyReview(null);say('Closed the check-in. Your Agenda stays as it is.');}} onAgenda={onAgenda} onCards={onCards}
+          onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />}
         {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving} error={batchError} today={today}
           onChange={(key,patch)=>setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null)}
           onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}
