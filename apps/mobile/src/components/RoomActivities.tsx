@@ -1,7 +1,7 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../lib/accountStorage';
 import {
   roomActivityAlbum, keepsakeProgress, huntProgress, decodeRoomActivitySave, initialRoomActivitySave,
   inspectHuntSpot, playRps, rotatePuzzleDial,

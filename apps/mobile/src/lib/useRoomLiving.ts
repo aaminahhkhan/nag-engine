@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import { interactWithRoom, roomLivingFromUnknown, roomFurnitureReply, roomFurnitureStatus, ROOM_LIVING_DEFAULT,
   type RoomLivingAction, type RoomLivingState } from '@foundation/core';
 

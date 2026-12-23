@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type ComponentRef} from 'react';
-import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {archiveGroups,type ArchiveGroup} from '@foundation/core';
 import {prepareAccountArchive,verifyArchiveOwner,type PreparedArchive} from '../lib/accountArchive';
 import {canSaveArchive,saveArchiveFile} from '../lib/archiveFile';
@@ -7,16 +7,20 @@ import BlueHourHeader from './BlueHourHeader';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
-export default function AccountPrivacyScreen({owner,onBack}:{owner:string;onBack:()=>void}){
+export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{owner:string;onBack:()=>void;onDeleteAccount:(password:string,confirmation:string)=>Promise<void>}){
  const scrollRef=useRef<ComponentRef<typeof ScrollView>>(null);
  const [selection,setSelection]=useState<ArchiveGroup[]>([]);
  const [prepared,setPrepared]=useState<PreparedArchive|null>(null);
- const [busy,setBusy]=useState<'prepare'|'save'|null>(null);
+ const [busy,setBusy]=useState<'prepare'|'save'|'delete'|null>(null);
  const [notice,setNotice]=useState('');
  const [problem,setProblem]=useState('');
+ const [deleteOpen,setDeleteOpen]=useState(false);
+ const [deletePassword,setDeletePassword]=useState('');
+ const [deleteConfirmation,setDeleteConfirmation]=useState('');
+ const [deleteError,setDeleteError]=useState('');
  const current=useRef({owner,active:true}),inFlight=useRef(false);
  useEffect(()=>{const token={owner,active:true};current.current=token;return()=>{token.active=false;}},[owner]);
- useEffect(()=>{if(prepared||notice||problem){const t=setTimeout(()=>scrollRef.current?.scrollToEnd({animated:false}),100);return()=>clearTimeout(t);}},[prepared,notice,problem]);
+ useEffect(()=>{if(prepared||notice||problem||deleteOpen||deleteError){const t=setTimeout(()=>scrollRef.current?.scrollToEnd({animated:false}),100);return()=>clearTimeout(t);}},[prepared,notice,problem,deleteOpen,deleteError]);
  const sameOwner=()=>current.current.active&&current.current.owner===owner;
  const toggle=(id:ArchiveGroup)=>{
    if(inFlight.current)return;
@@ -39,6 +43,15 @@ export default function AccountPrivacyScreen({owner,onBack}:{owner:string;onBack
      const outcome=await saveArchiveFile(prepared.serialized,()=>verifyArchiveOwner(owner,sameOwner));
      if(sameOwner())setNotice(outcome==='saved'?'Export saved in your chosen folder. Keep it somewhere private.':outcome==='download-started'?'Download started. Check your Downloads and keep the file private.':'Folder selection cancelled. Your records are unchanged.');
    }catch(error){if(sameOwner())setProblem(error instanceof Error?error.message:'Could not save the file. Try again.');}
+   finally{inFlight.current=false;if(sameOwner())setBusy(null);}
+ };
+ const deleteAllowed=deleteConfirmation==='DELETE'&&!!deletePassword&&!busy;
+ const removeAccount=async()=>{
+   if(inFlight.current||!deleteAllowed)return;
+   inFlight.current=true;setBusy('delete');setDeleteError('');setPrepared(null);
+   const password=deletePassword;setDeletePassword('');
+   try{await onDeleteAccount(password,deleteConfirmation);}
+   catch(error){if(sameOwner())setDeleteError(error instanceof Error?error.message:'Account deletion was not confirmed.');}
    finally{inFlight.current=false;if(sameOwner())setBusy(null);}
  };
  const formatBytes=(text:string)=>{const size=Math.round(text.length*3/1024);return size<1?'Under 1 KB':size<1024?'Up to '+size+' KB':'Up to '+(size/1024).toFixed(1)+' MB';};
@@ -81,6 +94,28 @@ export default function AccountPrivacyScreen({owner,onBack}:{owner:string;onBack
       {!!problem&&<Text accessibilityRole="alert" style={styles.warning}>{problem}</Text>}
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
     </View>
+    <View style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>Delete account</Text>
+      <Text style={styles.copy}>Permanently delete your signed-in account, account-linked cloud records and saved LifeQuest data for this account on this device. Export a copy first if you want to keep anything.</Text>
+      <Text style={styles.caption}>Extra copies on other devices or files you exported yourself are not automatically removed. A tiny local deletion receipt stays to prevent this account's data being recreated and to finish interrupted cleanup.</Text>
+      {!deleteOpen?<Pressable accessibilityRole="button" accessibilityLabel="Review account deletion" disabled={!!busy} onPress={()=>{setDeleteOpen(true);setPrepared(null);setNotice('');setProblem('');}} style={styles.danger}>
+        <Text style={styles.dangerLabel}>Review account deletion</Text>
+      </Pressable>:<View testID="account-deletion-review" style={styles.review}>
+        <Text style={styles.warning}>This cannot be undone. Your rewards, tasks, memories and records will be lost.</Text>
+        <Text style={styles.copy}>Confirm your current account's password and type DELETE. Nothing is erased from this device unless the server confirms deletion.</Text>
+        <TextInput accessibilityLabel="Account password for deletion" placeholder="Current account password" placeholderTextColor={blue.ink} secureTextEntry autoCorrect={false} autoCapitalize="none" value={deletePassword} editable={!busy}
+         style={styles.input} onChangeText={setDeletePassword}/>
+        <TextInput accessibilityLabel="Type DELETE to confirm" placeholder="DELETE" placeholderTextColor={blue.ink} autoCorrect={false} autoCapitalize="characters" value={deleteConfirmation} editable={!busy} style={styles.input} onChangeText={setDeleteConfirmation}/>
+        {!!deleteError&&<Text accessibilityRole="alert" style={styles.warning}>{deleteError}</Text>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Permanently delete account" disabled={!deleteAllowed} accessibilityState={{disabled:!deleteAllowed}}
+          onPress={()=>void removeAccount()} style={[styles.danger,!deleteAllowed&&styles.disabled]}>
+         <Text style={styles.dangerLabel}>{busy==='delete'?'Confirming deletion…':'Permanently delete account'}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel account deletion" disabled={!!busy} style={styles.secondary} onPress={()=>{setDeleteOpen(false);setDeletePassword('');setDeleteConfirmation('');setDeleteError('');}}>
+         <Text style={styles.secondaryLabel}>Cancel</Text>
+        </Pressable>
+      </View>}
+    </View>
    </ScrollView>
  </View>;
 }
@@ -103,5 +138,7 @@ const styles=StyleSheet.create({
  secondary:{...buttons.tile,minHeight:44,justifyContent:'center',padding:8},
  secondaryLabel:{...buttons.label,textAlign:'center'},
  disabled:{opacity:.5},
+ danger:{...buttons.danger,minHeight:46,justifyContent:'center',padding:10},dangerLabel:{...buttons.dangerLabel,textAlign:'center'},
+ input:{minHeight:44,borderWidth:1,borderRadius:6,borderColor:blue.paperBorder,color:blue.ink,backgroundColor:'#fffaf0',padding:8},
  review:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:12,gap:8},
 });

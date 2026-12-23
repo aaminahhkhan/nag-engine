@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { readAchievementCard, type AchievementProofCard } from '@foundation/core';
 

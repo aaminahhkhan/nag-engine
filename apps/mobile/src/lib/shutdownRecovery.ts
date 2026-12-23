@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import {supabase} from './supabase';
 
 export type ShutdownRequest={id:string;reason:string;requestedAt:string};

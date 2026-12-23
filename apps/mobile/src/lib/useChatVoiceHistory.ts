@@ -1,5 +1,5 @@
 import {useEffect,useRef} from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import {conversationalReply,mergeChatVoiceHistory,readChatVoiceHistory,type ChatVoice,type ConversationIntent} from '@foundation/core';
 
 type State={key:string;lines:string[];loaded:boolean;writable:boolean;changed:boolean};

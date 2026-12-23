@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {readdir,readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE');
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072';
+try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;create schema auth;
+ create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);
+ create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;`);
+ const migrations=new URL('../../migrations/',import.meta.url);
+ for(const file of (await readdir(migrations)).filter(f=>f.endsWith('.sql')).sort())
+  await db.exec(await readFile(new URL(file,migrations),'utf8'));
+ await db.query('insert into auth.users(id,email) values($1,$2),($3,$4)',[A,'example-a@invalid.test',B,'example-b@invalid.test']);
+ const unlock=(await db.query("insert into unlock_registry(kind,name) values('feature','fictional deletion check') returning id")).rows[0].id;
+ for(const owner of [A,B]){
+  const task=(await db.query("insert into tasks(user_id,title,kind) values($1,'fictional','one_off') returning id",[owner])).rows[0].id;
+  const occ=(await db.query("insert into task_occurrences(user_id,task_id,occurrence_date) values($1,$2,'2026-12-23') returning id",[owner,task])).rows[0].id;
+  const prayer=(await db.query("insert into prayer_occurrences(user_id,prayer,occurrence_date,window_start,window_end) values($1,'fajr','2026-12-23','2026-12-23 01:00Z','2026-12-23 02:00Z') returning id",[owner])).rows[0].id;
+  const promise=(await db.query("insert into promises(user_id,text,check_type) values($1,'fictional promise','vow') returning id",[owner])).rows[0].id;
+  await db.query("insert into promise_results(user_id,promise_id,result_date,result) values($1,$2,'2026-12-23','kept')",[owner,promise]);
+  for(const table of ['xp_ledger','coin_ledger','trust_ledger'])await db.query(`insert into ${table}(user_id,delta,reason) values($1,1,'fictional')`,[owner]);
+  await db.query("insert into events(user_id,client_event_id,type,screen,occurred_at) values($1,gen_random_uuid(),'task_created','home',now())",[owner]);
+  await db.query("insert into nag_log(user_id,rule_id,line_text) values($1,'fictional','fictional')",[owner]);
+  await db.query("insert into user_unlocks(user_id,unlock_id) values($1,$2)",[owner,unlock]);
+  await db.query("insert into x_rewards(user_id) values($1)",[owner]);
+  await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,'2026-12-22',1,0,false)",[owner]);
+  await db.query("insert into task_locks(user_id,task_id,locked_until,reason) values($1,$2,now(),'fictional')",[owner,task]);
+  await db.query("insert into occurrence_action_results(user_id,client_event_id,action,occurrence_id,result) values($1,gen_random_uuid(),'complete',$2,'{}')",[owner,occ]);
+  await db.query("insert into prayer_action_results(user_id,client_event_id,action,prayer_occurrence_id,result) values($1,gen_random_uuid(),'mark',$2,'{}')",[owner,prayer]);
+  await db.query("insert into prayer_daily_locks(user_id,occurrence_date) values($1,'2026-12-23')",[owner]);
+  await db.query("insert into focus_reward_sessions(user_id,id,duration_minutes,starts_at) values($1,gen_random_uuid(),15,now())",[owner]);
+  await db.query("insert into guest_task_import_receipts(user_id,import_id,task_id,occurrence_id) values($1,gen_random_uuid(),$2,$3)",[owner,task,occ]);
+  await db.query("insert into chat_task_batch_receipts(user_id,request_id,request_fingerprint,result_ids) values($1,gen_random_uuid(),decode('abcd','hex'),array[$2::uuid])",[owner,task]);
+  await db.query("insert into toggle_lock_receipts(user_id,trigger_event_id,occurrence_id,revert_event_id,result) values($1,gen_random_uuid(),$2,gen_random_uuid(),'{}')",[owner,occ]);
+  await db.query("insert into cooldown_action_results(user_id,client_event_id,reason,cooldown_until,result) values($1,gen_random_uuid(),'fictional',now(),'{}')",[owner]);
+  await db.query("insert into lifequest_private.memory_sync(owner_id,enabled) values($1,true)",[owner]);
+ }
+ const fks=(await db.query(`select ns.nspname as schema,cl.relname as table,att.attname as owner_column,c.confdeltype as delete_action
+ from pg_constraint c join pg_class cl on cl.oid=c.conrelid join pg_namespace ns on ns.oid=cl.relnamespace
+ join pg_attribute att on att.attrelid=cl.oid and att.attnum=c.conkey[1]
+ where c.contype='f' and c.confrelid='auth.users'::regclass order by ns.nspname,cl.relname`)).rows;
+ const count=async(spec,owner)=>{
+  for(const name of [spec.schema,spec.table,spec.owner_column])assert.match(name,/^[a-z_]+$/);
+  return (await db.query(`select count(*)::int n from "${spec.schema}"."${spec.table}" where "${spec.owner_column}"=$1`,[owner])).rows[0].n;
+ };
+ assert(fks.length>=25,'All currently owned tables must be included');
+ const bCounts=[];
+ for(const spec of fks){
+  assert.equal(spec.delete_action,'c',spec.table+' must cascade from auth.users');
+  assert(await count(spec,A)>0,spec.table+' was not seeded');
+  const countB=await count(spec,B);assert(countB>0);bCounts.push(countB);
+ }
+ await db.query('delete from auth.users where id=$1',[A]);
+ for(const [i,spec] of fks.entries()){
+  assert.equal(await count(spec,A),0,spec.table+' leaked a deleted account record');
+  assert.equal(await count(spec,B),bCounts[i],spec.table+' changed another account');
+ }
+ assert.equal((await db.query("select count(*)::int n from unlock_registry where id=$1",[unlock])).rows[0].n,1);
+ assert.equal((await db.query('select count(*)::int n from auth.users where id=$1',[B])).rows[0].n,1);
+ console.log('Full migration chain deletion cascade PASS: seeded and checked '+fks.length+' owner tables including private memory, receipt/ledger, rewards and both accounts; global registry untouched.');
+}finally{await db.close();}

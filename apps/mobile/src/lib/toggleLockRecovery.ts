@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import {supabase} from './supabase';
 export type ToggleLockRequest={triggerEventId:string;occurrenceId:string;revertEventId:string;taskId:string};
 export type ToggleLockResult={outcome:'locked'|'changed'|'expired';trigger_event_id:string;task_id:string;locked_until?:string;reverted?:boolean};

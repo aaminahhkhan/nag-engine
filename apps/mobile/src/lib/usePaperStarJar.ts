@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import { emptyPaperStarMemory, keepPaperStar, markPaperStarTeaser, paperStarStorageKey, readPaperStarMemory,
   type PaperStarMemory, type PaperStarOrigin } from '@foundation/core';
 

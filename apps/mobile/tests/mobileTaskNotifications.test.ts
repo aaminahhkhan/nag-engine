@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserState } from '@foundation/core';
-import { cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
+import { clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
   initNotifications,requestNotificationPermissions,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders } from '../src/lib/notifications';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
-  schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),request:vi.fn(),handler:vi.fn(),channel:vi.fn(),
+  schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),request:vi.fn(),handler:vi.fn(),channel:vi.fn(),dismiss:vi.fn(),
 }));
 // Use the core source from this checkout, including under linked local dependencies.
 vi.mock('@foundation/core', () => import('../../../packages/core/src/index'));
@@ -16,7 +16,7 @@ vi.mock('@react-native-async-storage/async-storage',()=>({default:{
 vi.mock('expo-notifications', () => ({
   getAllScheduledNotificationsAsync: phone.read, cancelScheduledNotificationAsync: phone.cancel,
   scheduleNotificationAsync: phone.schedule, getPermissionsAsync: phone.permissions,
-  setNotificationHandler:phone.handler,setNotificationChannelAsync:phone.channel,requestPermissionsAsync:phone.request,AndroidImportance:{HIGH:4},
+  dismissAllNotificationsAsync:phone.dismiss,setNotificationHandler:phone.handler,setNotificationChannelAsync:phone.channel,requestPermissionsAsync:phone.request,AndroidImportance:{HIGH:4},
   SchedulableTriggerInputTypes: {DATE:'date'}, IosAuthorizationStatus: {PROVISIONAL:3},
 }));
 const task = {id:'fictional', title:'Review algebra', status:'pending' as const, scheduled_at:'2026-12-08T12:30:00Z'};
@@ -27,6 +27,7 @@ const id = 'task_fictional_beat1';
 beforeEach(() => {
   vi.setSystemTime(now);
   phone.records.clear();
+  phone.dismiss.mockReset().mockResolvedValue(undefined);
   phone.read.mockReset().mockImplementation(async () => [...phone.records.values()]);
   phone.permissions.mockReset().mockResolvedValue({granted:true});
   phone.request.mockReset().mockResolvedValue({granted:true});phone.handler.mockClear();phone.channel.mockReset().mockResolvedValue(undefined);
@@ -256,4 +257,15 @@ describe('native medication reminder adapter with a mocked OS',()=>{
     await clearMedicationReminders();
     expect([...phone.records.keys()]).toEqual(['study_keep']);
   });
+});
+
+it('cleans future and visible notifications on deletion only while no newer account owns the queues',async()=>{
+  await syncAllTaskReminders([task],state,now);
+  await syncStudyReminders([{id:'lq-study:old',at:new Date(now.getTime()+600000)}]);
+  await scheduleMedicationSnooze({reminderId:'fictional',scheduledDate:'2026-12-08',scheduledTime:'21:00'},now);
+  expect(phone.records.size).toBeGreaterThan(0);
+  await expect(clearDeletedAccountAlerts(()=>false)).resolves.toBe(true);
+  expect(phone.records.size).toBeGreaterThan(0);expect(phone.dismiss).not.toHaveBeenCalled();
+  await expect(clearDeletedAccountAlerts(()=>true)).resolves.toBe(true);
+  expect(phone.records.size).toBe(0);expect(phone.dismiss).toHaveBeenCalledTimes(1);
 });

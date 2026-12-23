@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../lib/accountStorage';
 import * as Crypto from 'expo-crypto';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import DailyReviewPanel from './DailyReviewPanel';

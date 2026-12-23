@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import { importManagedMemory, reconcileManagedMemory, retainManagedMemory, type MemoryEntry, type MemorySyncView } from '@foundation/core';
 import { readCloudMemory } from './memoryCloud';
 

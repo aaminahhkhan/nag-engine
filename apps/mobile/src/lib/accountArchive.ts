@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateArchivePage,makeAccountArchive,checkArchiveSize,
  type ArchiveRow,type ArchiveSection,type ArchiveGroup,type ArchiveCloudTable} from '@foundation/core';
 import {supabase} from './supabase';

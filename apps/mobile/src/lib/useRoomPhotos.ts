@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import {decodeRoomPhotoAlbum,earnRoomPhotos,emptyRoomPhotoAlbum,viewRoomPhoto,type RoomPhotoAlbum,type RoomPhotoId} from '@foundation/core';
 
 const writes=new Map<string,Promise<RoomPhotoAlbum>>();

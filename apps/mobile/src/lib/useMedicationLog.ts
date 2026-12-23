@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import {decodeMedicationStore,emptyMedicationStore,type MedicationStore} from '@foundation/core';
 import {clearMedicationReminders,syncMedicationReminders} from './notifications';
 

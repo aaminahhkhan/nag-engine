@@ -2,7 +2,7 @@ import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useEffect,useRef,useState} from 'react';
 import {Animated,Easing,Pressable,StyleSheet,Text,View} from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../lib/accountStorage';
 import {worldPalette} from '../theme/worldPalette';
 import {atticGlass} from './rainWindowGeometry';
 import {catchRoomStar,readBestStarScore,starRoundAt,startStarRound,STAR_ROUND_MS,type StarRound} from './fallingStarsRound';

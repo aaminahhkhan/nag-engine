@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 
 export type TeaMemory = Readonly<{sessions:number;lastServed:'tea'|'snack'|null}>;
 const empty: TeaMemory={sessions:0,lastServed:null};

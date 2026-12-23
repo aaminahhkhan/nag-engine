@@ -172,8 +172,8 @@ export function cancelTaskReminders(taskId: string, occurrenceId?: string) {
   });
 }
 
-export function clearTaskReminders() {
-  return reconcileTaskReminders([], () => true);
+export function clearTaskReminders(isCurrent:()=>boolean=()=>true) {
+  return reconcileTaskReminders([], isCurrent);
 }
 
 export function syncAllTaskReminders(
@@ -287,11 +287,13 @@ function scheduleMedicationSlot(item:MedicationNotificationItem){
   },MEDICATION_CHANNEL_ID);
 }
 
-export function clearMedicationReminders(){
+export function clearMedicationReminders(isCurrent:()=>boolean=()=>true){
   if(Platform.OS==='web')return Promise.resolve();
   return queueMedicationSync(async()=>{
+    if(!isCurrent())return;
     const scheduled=await Notifications.getAllScheduledNotificationsAsync();
     for(const request of scheduled){
+      if(!isCurrent())return;
       if(isMedicationSchedule(request)||isMedicationSnooze(request))
         await Notifications.cancelScheduledNotificationAsync(request.identifier);
     }
@@ -441,4 +443,16 @@ export function scheduleMedicationSnooze(target:MedicationSlotTarget,now:Date=ne
     },MEDICATION_CHANNEL_ID);
     return 'ok' as const;
   }).catch(()=>'error' as const);
+}
+
+/** Clear queued and visible app notifications only when no new signed-in
+ * account owns the device's current reminder queues. */
+export async function clearDeletedAccountAlerts(isCurrent:()=>boolean){
+ const results=await Promise.allSettled([clearTaskReminders(isCurrent),syncStudyReminders([],isCurrent),clearMedicationReminders(isCurrent)]);
+ let ok=results.every(result=>result.status==='fulfilled'&&result.value!=='error'&&result.value!=='permission');
+ if(Platform.OS!=='web'&&isCurrent()){
+   try{await Notifications.dismissAllNotificationsAsync();if(isCurrent())await AsyncStorage.removeItem(MEDICATION_NOTIFICATION_OPEN_KEY);}
+   catch{ok=false;}
+ }
+ return ok;
 }

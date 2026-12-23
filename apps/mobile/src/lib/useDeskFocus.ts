@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import { changeDeskFocus, deskRemaining, readDeskFocus, type DeskAction, type DeskFocus } from '@foundation/core';
 
 export function useDeskFocus(accountId: string) {

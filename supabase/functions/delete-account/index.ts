@@ -1,57 +1,28 @@
-import { createClient } from 'jsr:@supabase/supabase-js@2';
+import {createClient} from 'jsr:@supabase/supabase-js@2';
+import {handleDeleteAccount} from './handler.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
-
-function jsonResponse(body: Record<string, unknown>, status = 200) {
-  return Response.json(body, { status, headers: corsHeaders });
-}
-
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: corsHeaders });
-  }
-
-  if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
-  }
-
-  const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
-  const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-
-  if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceKey) {
-    console.error('Missing required Supabase environment variables for delete-account');
-    return jsonResponse({ error: 'Server configuration error' }, 500);
-  }
-
-  const authHeader = req.headers.get('Authorization');
-  if (!authHeader) {
-    return jsonResponse({ error: 'Authentication required' }, 401);
-  }
-
-  const client = createClient(supabaseUrl, supabaseAnonKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-    global: { headers: { Authorization: authHeader } },
-  });
-
-  const { data: { user }, error: userError } = await client.auth.getUser();
-  if (userError || !user) {
-    return jsonResponse({ error: 'Authentication required' }, 401);
-  }
-
-  const adminClient = createClient(supabaseUrl, supabaseServiceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  const { error } = await adminClient.auth.admin.deleteUser(user.id);
-  if (error) {
-    console.error('Account deletion failed:', error.message);
-    return jsonResponse({ error: 'Unable to delete account' }, 500);
-  }
-
-  return jsonResponse({ deleted: true });
+Deno.serve(async req=>{
+ const url=Deno.env.get('SUPABASE_URL'),anon=Deno.env.get('SUPABASE_ANON_KEY'),service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+ // Configuration failure is not a deletion receipt.
+ if(!url||!anon||!service)return Response.json({error:'Server configuration error'},{status:500,
+  headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info'}});
+ const authOptions={autoRefreshToken:false,persistSession:false,detectSessionInUrl:false};
+ return handleDeleteAccount(req,{
+  authenticate:async authorization=>{
+   const client=createClient(url,anon,{auth:authOptions,global:{headers:{Authorization:authorization}}});
+   const {data,error}=await client.auth.getUser();
+   return error||!data.user?null:{id:data.user.id,email:data.user.email};
+  },
+  verifyPassword:async(email,password)=>{
+   // Use separate non-persistent auth client. Never return/log its new session.
+   const client=createClient(url,anon,{auth:authOptions});
+   const {data,error}=await client.auth.signInWithPassword({email,password});
+   return error||!data.user?null:{id:data.user.id,email:data.user.email};
+  },
+  deleteUser:async owner=>{
+   const admin=createClient(url,service,{auth:authOptions});
+   const {error,data}=await admin.auth.admin.deleteUser(owner,false);
+   return !error&&data.user?.id===owner;
+  },
+ });
 });

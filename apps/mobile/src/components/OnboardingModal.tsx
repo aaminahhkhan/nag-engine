@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '../lib/accountStorage';
 import {decodeOnboardingDraft,validateOnboardingPreferences,validLifeQuestTimezone,type OnboardingDraft} from '@foundation/core';
 import type { GenderOption } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';

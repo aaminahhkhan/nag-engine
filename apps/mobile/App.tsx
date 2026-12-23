@@ -19,8 +19,8 @@ import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
 import { flushEventQueue, logEvent } from './src/lib/events';
-import { clearTaskReminders, listenForMedicationNotificationOpens, initNotifications, setAppForeground,
-  syncStudyReminders, type MedicationNotificationTarget } from './src/lib/notifications';
+import { clearDeletedAccountAlerts, listenForMedicationNotificationOpens, initNotifications, setAppForeground,
+  type MedicationNotificationTarget } from './src/lib/notifications';
 import { useLifeQuestData,localDateForTimezone } from './src/lib/useLifeQuestData';
 import {useStarterPlan} from './src/lib/useStarterPlan';
 import StarterPlanScreen,{StarterInvite} from './src/components/StarterPlanScreen';
@@ -52,6 +52,8 @@ import GuestPlannerScreen from './src/components/GuestPlannerScreen';
 import GuestImportModal from './src/components/GuestImportModal';
 import ProfileSettingsModal from './src/components/ProfileSettingsModal';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
+import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
+import {requestAccountDeletion} from './src/lib/deleteAccount';
 import CooldownLockoutOverlay, {CooldownNotice} from './src/components/CooldownLockoutOverlay';
 import DeveloperHome from './src/components/DeveloperHome';
 import { theme } from './src/theme/theme';
@@ -95,10 +97,12 @@ function syncWebHash(route: AppRoute) {
 function SignedInShell({
   session,
   onSignOut,
+  onDeleteAccount,
   guest,
 }: {
   session: Session;
   onSignOut: () => void;
+  onDeleteAccount:(password:string,confirmation:string)=>Promise<void>;
   guest: GuestPlannerState;
 }) {
   const [route, setRoute] = useState<AppRoute>(readInitialWebRoute);
@@ -270,7 +274,7 @@ function SignedInShell({
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'privacy' ? (
-        <AccountPrivacyScreen key={session.user.id} owner={session.user.id} onBack={()=>{setRoute('home');setSettingsOpen(true);}}/>
+        <AccountPrivacyScreen key={session.user.id} owner={session.user.id} onDeleteAccount={onDeleteAccount} onBack={()=>{setRoute('home');setSettingsOpen(true);}}/>
       ) : route === 'medications' ? (
         <MedicationScreen log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget} profileReady={!!data.profile} onShowToday={()=>setMedicationTarget(undefined)}
           onHome={()=>{setMedicationTarget(undefined);setRoute('home');}}/>
@@ -496,9 +500,25 @@ function AuthenticatedApp() {
     }
 
     let active = true;
-    let observedAuth=false;
+    let observedAuth=false;let restoredPrivacy=false;let latestObserved:Session|null=null;
     const acceptSession=(nextSession:Session|null)=>{
       if(!active)return;
+      if(nextSession&&accountIsDeleted(nextSession.user.id)){
+        const retired=nextSession.user.id;
+        ownerRef.current=null;syncWebHash('home');setSession(null);setBusy(true);
+        setMessage('This account was deleted. Sign in to a different account or create a new one.');
+        // Hold the normal sign-in controls until the old token is removed.
+        // Do not launch an unguarded sign-out after a new account is accepted.
+        setTimeout(()=>{void supabase!.auth.getSession().then(async({data})=>{
+          if(data.session?.user.id===retired&&ownerRef.current===null)await supabase!.auth.signOut({scope:'local'});
+        }).catch(()=>{}).finally(()=>{if(active)setBusy(false);});},0);
+        return;
+      }
+      if(nextSession&&accountStorageUnavailable(nextSession.user.id)){
+        ownerRef.current=null;setSession(null);
+        setMessage('Could not verify local privacy cleanup. Reopen LifeQuest to retry before using this account.');
+        return;
+      }
       const previous=ownerRef.current;
       ownerRef.current=nextSession?.user.id??null;
       setSession(nextSession);
@@ -510,15 +530,21 @@ function AuthenticatedApp() {
         },0);
       }
     };
-    void supabase.auth.getSession().then(({data,error})=>{
+    // Restore confirmed deletion receipts before exposing an old saved session.
+    // A failed local cleanup stays visible and is retried on the next launch.
+    void restoreDeletedAccountCleanup().then(result=>{
+      if(active&&result.failed)setMessage('A deleted account still has local cleanup pending. This app will retry on the next launch.');
+    }).catch(()=>{if(active)setMessage('Could not check deleted-account cleanup. Reopen LifeQuest to retry.');})
+      .then(()=>supabase!.auth.getSession()).then(({data,error})=>{
       if(!active)return;
-      if(!observedAuth)acceptSession(data.session);
+      restoredPrivacy=true;
+      acceptSession(observedAuth?latestObserved:data.session);
       if(error)setMessage(error.message);
       setReady(true);
     });
     const {data}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
-      observedAuth=true;
-      acceptSession(nextSession);
+      observedAuth=true;latestObserved=nextSession;
+      if(restoredPrivacy)acceptSession(nextSession);
     });
 
     return () => {
@@ -531,13 +557,13 @@ function AuthenticatedApp() {
 
   useEffect(() => {
     if (ready && !session) {
-      void syncStudyReminders([]);
-      void clearTaskReminders().catch(() => {});
+      const stillSignedOut=()=>ownerRef.current===null;
+      void clearDeletedAccountAlerts(stillSignedOut).catch(()=>false);
     }
   }, [ready, session]);
 
   async function submitAuth() {
-    if (!supabase) return;
+    if (!supabase || busy) return;
     setBusy(true);
     setMessage('');
 
@@ -562,6 +588,35 @@ function AuthenticatedApp() {
     setMessage(error?.message ?? 'You are signed out.');
   }
 
+  async function deleteSignedInAccount(owner:string,password:string,confirmation:string){
+    if(!supabase||ownerRef.current!==owner)throw Error('Your account changed. Nothing was deleted.');
+    setBusy(true);setMessage('');
+    try{
+      await requestAccountDeletion(owner,password,confirmation);
+      // This synchronous retirement blocks even writes already queued by X.
+      const localCleanup=confirmLocalAccountDeletion(owner);
+      const wasCurrent=ownerRef.current===owner;
+      if(wasCurrent){ownerRef.current=null;syncWebHash('home');setSession(null);}
+      const result=await localCleanup;
+      if(wasCurrent&&ownerRef.current===null){
+        // Never clear a different account's OS alarms or sign it out.
+        const cleanup=await clearDeletedAccountAlerts(()=>ownerRef.current===null).catch(()=>false);
+        let signOutFailed=false;
+        try{
+          const auth=await supabase.auth.getSession();
+          if(auth.error)signOutFailed=true;
+          if(auth.data.session?.user.id===owner&&ownerRef.current===null){
+            const {error}=await supabase.auth.signOut({scope:'local'});signOutFailed=!!error;
+          }
+        }catch{signOutFailed=true;}
+        const incomplete=result.failed||!cleanup||signOutFailed;
+        if(ownerRef.current===null)setMessage(incomplete
+          ?'Account deletion confirmed. Some device cleanup could not finish. Reopen LifeQuest to retry; if needed, clear the app’s local data.'
+          :'Account deleted. Its saved data on this device was removed. Exported files and copies on other devices are not automatically removed.');
+      }
+    }finally{setBusy(false);}
+  }
+
   if (!ready || !guest.ready) {
     return (
       <PhoneFrame>
@@ -572,7 +627,7 @@ function AuthenticatedApp() {
     );
   }
 
-  if(session)return <SignedInShell key={session.user.id} session={session} guest={guest} onSignOut={()=>void signOut()}/>;
+  if(session)return <SignedInShell key={session.user.id} session={session} guest={guest} onSignOut={()=>void signOut()} onDeleteAccount={(password,confirmation)=>deleteSignedInAccount(session.user.id,password,confirmation)}/>;
   if(guest.guestMode)return <PhoneFrame><GuestPlannerScreen guest={guest} onAccount={()=>void guest.leaveGuest()}/></PhoneFrame>;
 
   return (

@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from './accountStorage';
 import * as Crypto from 'expo-crypto';
 import { AccountEventQueues, type EventType, type QueuedEvent } from '@foundation/core';
 import { supabase } from './supabase';
