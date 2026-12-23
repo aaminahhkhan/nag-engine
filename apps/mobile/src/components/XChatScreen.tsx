@@ -6,6 +6,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import DailyReviewPanel from './DailyReviewPanel';
+import ChatTaskStatusReview from './ChatTaskStatusReview';
+import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {dailyReviewIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -25,6 +27,7 @@ type ChatProps = {
   active?: boolean;
   ownerId: string;
   onCreateBatch: (batch:ChatTaskBatch)=>Promise<boolean>;
+  onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
   restPreference:number;
   upcomingTasks: HomeTaskItem[];
@@ -49,7 +52,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'error'>;
 };
 
-export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true, ownerId, onCreateBatch, onToggleTask, tasks, restPreference, upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onCreate, onCaptureCards, onCards, onSaveCatchUp }: ChatProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [aiOffer,setAIOffer]=useState<string|null>(null);
@@ -66,6 +69,8 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
+  const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null}|null>(null);
+  const [statusCheck,setStatusCheck]=useState<{id:string;title:string;desired:'done'|'pending';day:string}|null>(null);
   const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
   const [batchRows,setBatchRows]=useState<ChatTaskReviewRow[]|null>(null);
   const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
@@ -96,6 +101,14 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
+  useEffect(()=>{
+    if(!statusCheck||saving||busy||agendaLoading)return;
+    const current=tasks.find(item=>item.id===statusCheck.id&&item.occurrence_date===statusCheck.day);
+    if(current?.status===statusCheck.desired){
+      say(statusCheck.desired==='done'?'Nice, “'+statusCheck.title+'” is marked done in Agenda.':'“'+statusCheck.title+'” is back on your pending list.');
+    }else say('I couldn’t verify the change in Agenda. Refresh before trying again.');
+    setStatusCheck(null);
+  },[statusCheck,saving,busy,agendaLoading,tasks]);
   const cancelAI=()=>{
     aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);
   };
@@ -104,7 +117,7 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active]);
   const useAI=async()=>{
-    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || batchRows || dailyReview || catchUpOpen || saving)return;
+    if(!aiConfig || !aiOffer || aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || catchUpOpen || saving)return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
     const message=aiOffer;setAIOffer(null);
@@ -203,10 +216,23 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
     }
     // Small talk and read-only questions should not cancel a review or an open
     // free-time choice. No task writes or AI requests on these intents.
+    const taskStatus=parseChatTaskStatus(trimmed);
+    if(taskStatus){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn){say('Finish your current review before changing a task. Nothing was marked.');return;}
+      if(agendaLoading||busy||taskError){say('I can’t verify your tasks right now. Refresh Agenda first.');return;}
+      const matches=chatTaskStatusMatches(tasks,taskStatus,today);
+      if(!matches.length){say('I couldn’t find that exact task in today’s Agenda. Tell me its full name. Nothing changed.');return;}
+      if(matches.every(task=>task.status===taskStatus.desired)){say('That task is already '+(taskStatus.desired==='done'?'done':'pending')+'. Nothing changed.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      setStatusReview({request:taskStatus,day:today,choices:matches,selected:matches.length===1?matches[0].id:null});
+      say(matches.length>1?'I found more than one task with that name. Choose which one you mean.':'Let’s confirm the task first; I won’t mark it until you say so.');
+      return;
+    }
     const daily=dailyReviewIntent(trimmed);
     if(daily){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview){
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
         say('Finish or close your open review first. I won’t move anything.');
         return;
       }
@@ -221,6 +247,11 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
       if(conversational==='today_plan'||conversational==='today_progress'){
         say(agendaLoading||taskError?'I can’t see your complete Agenda right now. Refresh it and ask me again.':todayChatReply(conversational,tasks,now,recentReplies));
       }else say(conversationalReply(conversational,recentReplies));
+      return;
+    }
+    if(statusReview||statusCheck){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Use the review below to confirm or keep it unchanged. Saying yes won’t mark another task.');
       return;
     }
     if(dailyReview){
@@ -381,7 +412,7 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
       const options=['I didn’t quite get that. Are you telling me about something, or asking me to change your plan?','Hmm, I’m not sure what you mean. Tell me a little more.','I don’t want to guess and get it wrong. What would you like me to do?'];
       const replies=messages.filter(m=>m.from==='x').map(m=>m.text);
       say([...options].sort((a,b)=>replies.lastIndexOf(a)-replies.lastIndexOf(b))[0]);
-      if(aiConfig && !draft && !workload && !batchRows && !dailyReview && !catchUpOpen)setAIOffer(trimmed);
+      if(aiConfig && !draft && !workload && !batchRows && !dailyReview && !statusReview && !catchUpOpen)setAIOffer(trimmed);
     }
   };
 
@@ -410,6 +441,22 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
       if (result.added || result.dated) notes.push('No tasks moved or reminders were scheduled.');
       say(notes.join(' '));
     } finally {setSaving(false);sendLock.current=false;}
+  }
+
+  async function confirmTaskStatus(){
+    if(sendLock.current||busy||saving||agendaLoading||taskError||statusCheck||!statusReview?.selected)return;
+    const review=statusReview,task=tasks.find(item=>item.id===review.selected);
+    const expected=review.choices.find(item=>item.id===review.selected);
+    if(!task||!expected||today!==review.day||task.occurrence_date!==review.day||task.status!==expected.status||task.title!==expected.title){
+      setStatusReview(null);say('That task or day changed. Refresh Agenda and open a new review. Nothing was marked.');return;
+    }
+    if(task.status===review.request.desired){setStatusReview(null);say('It already has that status. Nothing changed.');return;}
+    sendLock.current=true;setSaving(true);
+    try{
+      await onToggleTask(task);
+      setStatusReview(null);setStatusCheck({id:task.id,title:task.title,desired:review.request.desired,day:review.day});
+    }catch{setStatusReview(null);say('I couldn’t confirm the change. Check Agenda before trying again.');}
+    finally{sendLock.current=false;setSaving(false);}
   }
 
   async function saveBatch(){
@@ -495,7 +542,7 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
       <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
         keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
         {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
-        {!messages.length && !batchRows && !dailyReview && <View style={styles.examples}>
+        {!messages.length && !batchRows && !dailyReview && !statusReview && <View style={styles.examples}>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('I have 25 minutes free')}>
             <Text style={styles.linkText}>I have 25 minutes free</Text>
           </Pressable>
@@ -583,6 +630,9 @@ export default function XChatScreen({ active=true, ownerId, onCreateBatch, tasks
           <Text style={styles.linkText}>Open project cards</Text>
         </Pressable>}
         {!batchRows && !batchReady && !!batchError && <Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text>}
+        {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
+          disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
+          onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
         {dailyReview&&<DailyReviewPanel key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           onClose={()=>{setDailyReview(null);say('Closed the check-in. Your Agenda stays as it is.');}} onAgenda={onAgenda} onCards={onCards}

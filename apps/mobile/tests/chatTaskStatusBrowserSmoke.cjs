@@ -1,0 +1,102 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const fs=require('node:fs');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-chat-status-shots';
+fs.mkdirSync(out,{recursive:true});
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
+  try{
+   const page=await ctx.newPage(),errors=[],writes=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   const today='2026-12-23',tomorrow='2026-12-24',user={id:'00000000-0000-4000-8000-000000000071',aud:'authenticated',role:'authenticated',email:'status-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
+   const fixture={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+   const rows=[{id:'a',title:'Read a chapter',day:today,status:'pending',effort:1},{id:'b',title:'Check tests',day:today,status:'pending',effort:2},{id:'c',title:'Check tests',day:today,status:'pending',effort:4},{id:'d',title:'Future exam',day:tomorrow,status:'pending',effort:2}];
+   let fail=false;
+   await page.clock.install({time:new Date(today+'T23:50:00+05:00')});
+   await page.addInitScript(session=>{if(location.hostname==='127.0.0.1')localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session))},fixture);
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+    const u=new URL(route.request().url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+    let data=[];
+    if(u.pathname==='/auth/v1/user')data=user;
+    if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+    if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=rows.map(row=>({id:'t'+row.id,title:row.title,kind:'one_off',effort:row.effort,important:false,schedule_time:null,duration_min:15}));
+    if(u.pathname.endsWith('/rest/v1/task_occurrences')){
+     const queries=u.searchParams.getAll('occurrence_date');
+     data=rows.filter(row=>queries.every(q=>q.startsWith('eq.')?row.day===q.slice(3):q.startsWith('gt.')?row.day>q.slice(3):q.startsWith('lte.')?row.day<=q.slice(4):true))
+      .map(row=>({id:row.id,task_id:'t'+row.id,occurrence_date:row.day,status:row.status,xp_awarded:0,coins_awarded:0,scheduled_at:null}));
+    }
+    if(u.pathname.includes('/rpc/')){
+      const action=u.pathname.split('/').at(-1),request=route.request().postDataJSON();data={};
+      if(action==='log_owned_event')data={client_event_id:request.p_client_event_id,logged:true};
+      if(action==='complete_occurrence'||action==='uncomplete_occurrence'){
+        writes.push([action,request.p_occurrence_id]);assert(request.p_client_event_id);
+        if(fail){fail=false;return route.fulfill({status:503,headers,json:{message:'Test unavailable'}});}
+        const row=rows.find(r=>r.id===request.p_occurrence_id);
+        assert(row&&row.day===today);
+        row.status=action==='complete_occurrence'?'done':'pending';
+      }
+    }
+    return route.fulfill({status:200,headers,json:data});
+   });
+   const message=page.getByRole('textbox',{name:'Message X',exact:true}),review=page.getByTestId('chat-task-status-review');
+   const send=async s=>{await message.fill(s);await page.getByRole('button',{name:'Send message',exact:true}).tap()};
+   await page.goto(site);await page.getByRole('button',{name:'Agenda',exact:true}).tap();
+   await page.getByTestId('agenda-blue-hour-review').getByRole('checkbox',{name:/Read a chapter/}).waitFor();
+   await page.goto(site+'#/chat');await message.waitFor();
+   await send('What’s left today?');await page.getByText(/0 done, 3 left/).waitFor();
+   await send('I finished Read a chapter');await review.getByRole('heading',{name:'Review task completion',exact:true}).waitFor();
+   await send('yes');await page.getByText(/Saying yes won’t mark another task/).waitFor();assert.deepEqual(writes,[]);
+   await review.getByRole('button',{name:'Confirm completion',exact:true}).tap();
+   await page.getByText('Nice, “Read a chapter” is marked done in Agenda.',{exact:true}).waitFor();
+   assert.deepEqual(writes,[['complete_occurrence','a']]);
+   await page.getByRole('button',{name:'Agenda',exact:true}).tap();
+   const agendaTask=page.getByTestId('agenda-blue-hour-review').getByRole('checkbox',{name:/Read a chapter/});
+   await agendaTask.waitFor();assert.equal(await agendaTask.getAttribute('aria-checked'),'true');
+   await page.goto(site+'#/chat');await message.waitFor();
+   await send('Undo completion of Read a chapter');
+   await review.getByRole('button',{name:'Confirm undo',exact:true}).tap();
+   await page.getByText('“Read a chapter” is back on your pending list.',{exact:true}).waitFor();
+   assert.deepEqual(writes,[['complete_occurrence','a'],['uncomplete_occurrence','a']]);
+   await send('Mark Check tests done');
+   const confirm=review.getByRole('button',{name:'Confirm completion',exact:true});
+   await confirm.waitFor();
+   assert.equal(await confirm.isEnabled(),false,'Two matching task titles require selection');
+   await review.getByRole('radio',{name:'Task choice 2: Check tests',exact:true}).tap();
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await review.getByRole('heading',{name:'Review task completion',exact:true}).scrollIntoViewIfNeeded();
+   await page.screenshot({path:out+'/status-'+w+'.png'});
+   await confirm.tap();
+   await page.getByText('Nice, “Check tests” is marked done in Agenda.',{exact:true}).waitFor();
+   assert.equal(writes.at(-1)[0],'complete_occurrence');assert.equal(writes.at(-1)[1],'c');
+   assert.equal(rows.find(r=>r.id==='b').status,'pending');
+   await send('Mark Future exam done');
+   await page.getByText(/couldn’t find that exact task in today’s Agenda/).waitFor();
+   assert.equal(await review.count(),0);assert.equal(writes.length,3);
+   await send('Mark Read a chapter done');
+   await review.getByRole('button',{name:'Keep unchanged',exact:true}).tap();
+   await page.getByText('Kept your task unchanged.',{exact:true}).waitFor();
+   assert.equal(writes.length,3);
+   await send('Mark Read a chapter done');fail=true;
+   await review.getByRole('button',{name:'Confirm completion',exact:true}).tap();
+   await page.getByText(/couldn’t verify the change in Agenda/).waitFor();
+   assert.equal(rows.find(r=>r.id==='a').status,'pending');assert.equal(writes.length,4);
+   if(w===430){
+     await page.goto(site+'#/agenda');await page.reload();
+     await page.getByTestId('agenda-blue-hour-review').getByRole('checkbox',{name:/Read a chapter/}).waitFor();
+     await page.goto(site+'#/chat');await message.waitFor();
+     await send('Mark Read a chapter done');
+     await review.getByRole('button',{name:'Confirm completion',exact:true}).waitFor();
+     await page.clock.fastForward(11*60000);
+     await review.getByText('Your profile day changed. Close this review and open a new one.',{exact:true}).waitFor();
+     assert.equal(await review.getByRole('button',{name:'Confirm completion',exact:true}).isEnabled(),false);
+     assert.equal(writes.length,4);
+   }
+   assert.deepEqual(errors,[]);
+   console.log('X task status '+w+'px: explicit review, no yes shortcut, canonical complete/undo, duplicate selection, future exclusion, cancel/error PASS');
+  }finally{await ctx.close();}
+ }}finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1});
