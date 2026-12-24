@@ -11,7 +11,7 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
  try{
-  const page=await ctx.newPage(),errors=[],network=[],mutations=[];let owner=A,modelPresent=true;
+  const page=await ctx.newPage(),errors=[],network=[],mutations=[];let owner=A,modelPresent=true,remoteModel=false;
   page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
   await page.addInitScript(({a,b,session})=>{
    if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));
@@ -35,7 +35,7 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
    const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,OPTIONS'};
    if(method==='OPTIONS')return route.fulfill({status:200,headers});
    network.push([method,u.pathname]);
-   if(u.pathname==='/api/tags'){assert.equal(method,'GET');assert.equal(route.request().postData(),null);return route.fulfill({status:200,headers,json:{models:modelPresent?[{name:model}]:[]}});}
+   if(u.pathname==='/api/tags'){assert.equal(method,'GET');assert.equal(route.request().postData(),null);return route.fulfill({status:200,headers,json:{models:modelPresent?[{name:model,size:remoteModel?0:398000000,...(remoteModel?{remote_host:'ollama.com',remote_model:'cloud'}:{})}]:[]}});}
    assert.equal(u.pathname,'/api/chat');const body=route.request().postDataJSON();assert.equal(body.model,model);assert.equal(body.messages.length,2);const msg=body.messages[1].content;let result;
    if(msg==='Today please help me prepare the slides for 20 minutes')result={kind:'draft',title:'Prepare the slides',durationMinutes:20};
    else if(msg==='Explain with local AI: recursion')result={kind:'explanation',explanation:'A recursive function calls itself with a smaller input until a base case.'};
@@ -48,9 +48,10 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   await page.goto(site);await b('Settings').tap();await t('Profile & Settings').waitFor();
   await b('Set up local AI').tap();await f('Local Ollama server URL').fill('https://public.example');await f('Local Ollama model').fill(model);
   assert.equal(await b('Enable local AI on this device').isEnabled(),false);assert.equal(network.length,0);
-  await f('Local Ollama server URL').fill(origin);modelPresent=false;await b('Test server and model').tap();await t('Server responded, but this exact model was not listed. Check the model name.').waitFor();
-  modelPresent=true;await b('Test server and model').tap();await t('Server lists this model. A real response still needs your chat approval.').waitFor();
-  assert.deepEqual(network,[['GET','/api/tags'],['GET','/api/tags']]);
+  await f('Local Ollama server URL').fill(origin);await f('Local Ollama model').fill('gemma4:cloud');assert.equal(await b('Enable local AI on this device').isEnabled(),false);await f('Local Ollama model').fill(model);modelPresent=false;await b('Test server and model').tap();await t('Server responded, but this exact model was not listed. Check the model name.').waitFor();
+  modelPresent=true;remoteModel=true;await b('Test server and model').tap();await t('That model is remote or cloud-hosted. Choose a downloaded local model.').waitFor();
+  remoteModel=false;await b('Test server and model').tap();await t('Server lists this model. A real response still needs your chat approval.').waitFor();
+  assert.deepEqual(network,[['GET','/api/tags'],['GET','/api/tags'],['GET','/api/tags']]);
   await page.screenshot({path:out+'/local-ai-settings-'+w+'.png'});
   await b('Enable local AI on this device').tap();await t('Local AI configured. Each message still needs approval.').waitFor();
   assert.deepEqual(await saved(A),{version:1,enabled:true,origin,model});assert.deepEqual(await saved(B),{version:1,enabled:false});
@@ -58,27 +59,30 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   const hint=page.getByText(/Try “Explain with local AI: recursion”/);await hint.waitFor();
   assert.equal(await hint.evaluate(e=>getComputedStyle(e).color),'rgb(255, 240, 206)','AI help must be readable on the dark chat header');
   await f('Message X').fill('Today please help me prepare the slides for 20 minutes');await b('Send message').tap();await b('Ask local AI').waitFor();
-  assert.equal(network.length,2);await b('Ask local AI').tap();await f('Draft task title').waitFor();
-  assert.equal(await f('Draft task title').inputValue(),'Prepare the slides');await b('Discard draft').tap();assert.equal(network.length,3);
+  assert.equal(network.filter(n=>n[0]==='POST').length,0);
+  remoteModel=true;await b('Ask local AI').tap();await t('The local AI could not respond. You can still use every rule-based planner action without it. Nothing was saved.').waitFor();
+  assert.equal(network.filter(n=>n[0]==='POST').length,0);
+  remoteModel=false;await f('Message X').fill('Today please help me prepare the slides for 20 minutes');await b('Send message').tap();await b('Ask local AI').tap();await f('Draft task title').waitFor();
+  assert.equal(await f('Draft task title').inputValue(),'Prepare the slides');await b('Discard draft').tap();assert.equal(network.filter(n=>n[0]==='POST').length,1);
   // Optional education has the same per-message consent, no account data,
   // and never creates a saved question, task, result or reward.
   const send=async(message)=>{await f('Message X').fill(message);await b('Send message').tap();await b('Ask local AI').waitFor();};
-  await send('Explain with local AI: recursion');assert.equal(network.length,3);
-  await b('Stay rule-based').tap();assert.equal(network.length,3);
-  await send('Explain with local AI: recursion');await b('Ask local AI').tap();await page.getByText(/Local AI explanation.*unverified.*A recursive function calls itself/s).waitFor();assert.equal(network.length,4);
-  await send('Quiz me with local AI: databases');assert.equal(network.length,4);await b('Ask local AI').tap();
+  await send('Explain with local AI: recursion');assert.equal(network.filter(n=>n[0]==='POST').length,1);
+  await b('Stay rule-based').tap();assert.equal(network.filter(n=>n[0]==='POST').length,1);
+  await send('Explain with local AI: recursion');await b('Ask local AI').tap();await page.getByText(/Local AI explanation.*unverified.*A recursive function calls itself/s).waitFor();assert.equal(network.filter(n=>n[0]==='POST').length,2);
+  await send('Quiz me with local AI: databases');assert.equal(network.filter(n=>n[0]==='POST').length,2);await b('Ask local AI').tap();
   const quiz=page.getByTestId('local-ai-practice-question');await quiz.waitFor();
   await quiz.getByText('What does a primary key identify?',{exact:true}).waitFor();assert.equal(await quiz.getByText('Model answer: A row',{exact:true}).count(),0);
   assert.equal(await b('Check local AI answer').isEnabled(),false);
   await quiz.getByRole('radio',{name:'Option 2: A column',exact:true}).tap();await b('Check local AI answer').tap();await quiz.getByText('Model answer: A row',{exact:true}).waitFor();
-  await quiz.getByText('The model expected a different answer.',{exact:true}).waitFor();assert.equal(network.length,5);
+  await quiz.getByText('The model expected a different answer.',{exact:true}).waitFor();assert.equal(network.filter(n=>n[0]==='POST').length,3);
   await page.screenshot({path:out+'/local-ai-study-quiz-'+w+'.png'});await b('Close practice question').tap();await quiz.waitFor({state:'detached'});
   await page.goto(site);await page.reload();await b('Settings').tap();await b('Turn off local AI').tap();
   await t('Local AI turned off. Rules are still available.').waitFor();assert.deepEqual(await saved(A),{version:1,enabled:false});
   await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · No AI required').waitFor();
   await f('Message X').fill('Today please help me prepare the slides for 20 minutes');await b('Send message').tap();
-  assert.equal(await b('Ask local AI').count(),0);assert.equal(network.length,5);
-  await f('Message X').fill('Quiz me with local AI: databases');await b('Send message').tap();await t('Local AI is off or not configured. You can still practise your own saved questions in Cards.').waitFor();assert.equal(network.length,5);
+  assert.equal(await b('Ask local AI').count(),0);assert.equal(network.filter(n=>n[0]==='POST').length,3);
+  await f('Message X').fill('Quiz me with local AI: databases');await b('Send message').tap();await t('Local AI is off or not configured. You can still practise your own saved questions in Cards.').waitFor();assert.equal(network.filter(n=>n[0]==='POST').length,3);
   owner=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await t('Rules · No AI required').waitFor();
   assert.deepEqual(await saved(B),{version:1,enabled:false});assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
   console.log('Local AI '+w+'px: invalid public URL, metadata-only probe, explicit setup, real per-message approval, bounded education explanation and unverified practice quiz, cancel/off/reload and separate account PASS');

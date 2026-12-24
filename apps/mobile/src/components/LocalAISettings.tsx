@@ -23,7 +23,7 @@ export default function LocalAISettings({state}:{state:ReturnType<typeof useLoca
   const result=await probeLocalAI(config,controller.signal);
   if(!alive.current||probe.current!==controller||controller.signal.aborted)return;
   probe.current=null;setProbing(false);
-  setNotice(result==='available'?'Server lists this model. A real response still needs your chat approval.':result==='model_missing'?'Server responded, but this exact model was not listed. Check the model name.':'Could not reach this local server. Check its address, network and allowed browser origins.');
+  setNotice(result==='available'?'Server lists this model. A real response still needs your chat approval.':result==='model_missing'?'Server responded, but this exact model was not listed. Check the model name.':result==='cloud_model'?'That model is remote or cloud-hosted. Choose a downloaded local model.':'Could not reach this local server. Check its address, network and allowed browser origins.');
  }
  async function save(enabled:boolean){
   if(enabled&&!config)return;
@@ -34,7 +34,7 @@ export default function LocalAISettings({state}:{state:ReturnType<typeof useLoca
   <Text style={styles.title}>Optional local AI</Text>
   <Text style={styles.copy}>{!state.ready?'Checking this device’s setting…':state.config?state.preconfigured?'Build-configured local model · approval before each message':'Local model configured · approval before each message':'Off · X works without AI'}</Text>
   {state.config&&<Text style={styles.copy} selectable>{state.config.model} · {state.config.origin}</Text>}
-  <Text style={styles.copy}>Free rule-based chat stays available. Connect your own trusted Ollama server on this device or local network. No API keys or cloud services.</Text>
+  <Text style={styles.copy}>Free rule-based chat stays available. Connect your own trusted Ollama server on this device or local network. No API keys or cloud services. Use a downloaded model and disable Ollama cloud features on the server.</Text>
   {!!state.error&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{state.error}</Text>}
   {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
   {!state.ready&&!state.saving&&!!state.error&&action('Reload local AI setting',state.reload)}
@@ -45,7 +45,7 @@ export default function LocalAISettings({state}:{state:ReturnType<typeof useLoca
    <TextInput accessibilityLabel="Local Ollama server URL" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={origin} onChangeText={v=>{setOrigin(v);change();}} maxLength={150} placeholder="http://192.168.1.20:11434" editable={!state.saving} style={styles.input}/>
    <Text style={styles.title}>Exact model name</Text>
    <TextInput accessibilityLabel="Local Ollama model" autoCapitalize="none" autoCorrect={false} value={model} onChangeText={v=>{setModel(v);change();}} maxLength={100} placeholder="qwen2.5:3b" editable={!state.saving} style={styles.input}/>
-   {!config&&(origin||model)?<Text style={styles.copy}>Use a loopback or private-network IP address, with no username, password or URL path.</Text>:null}
+   {!config&&(origin||model)?<Text style={styles.copy}>Use a loopback or private-network IP address and a local model name, with no cloud tag, username, password or URL path.</Text>:null}
    {action(probing?'Checking server…':'Test server and model',()=>void test(),!config||probing||state.saving)}
    {action(state.saving?'Saving…':'Enable local AI on this device',()=>void save(true),!config||probing||state.saving,true)}
    {action('Cancel setup',()=>{change();setOpen(false);},state.saving)}
