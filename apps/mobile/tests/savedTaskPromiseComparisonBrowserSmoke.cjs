@@ -1,4 +1,4 @@
-const assert=require('node:assert/strict'),fs=require('node:fs');const {chromium}=require('playwright');
+const assert=require('node:assert/strict'),fs=require('node:fs');const {chromium}=require('playwright');const {openPromiseView}=require('./promiseNavigation.cjs');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-task-promise-comparison-shots';fs.mkdirSync(out,{recursive:true});
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),owner=id(101),other=id(102),pid=id(103),pastId=id(104),rid=id(105),pastRid=id(106),occ=id(107),task=id(108),today='2026-12-24',source='2026-12-21',zone='Asia/Karachi';
 const user=id=>({id,aud:'authenticated',role:'authenticated',email:id===owner?'comparison@example.invalid':'other@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00Z'});
@@ -41,7 +41,7 @@ async function check(browser,w,h){
   return reply(data);
  });
  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),compare=page.getByTestId('saved-task-promise-comparison');
- const open=async(p)=>{await b('View saved results for '+p.text).tap();const history=page.getByTestId('promise-history-'+p.id);await history.getByRole('button',{name:'Compare saved task records for '+source,exact:true}).tap();};
+ const open=async(p)=>{await openPromiseView(page,p.status==='active'?'active':'past');await b('View saved results for '+p.text).tap();const history=page.getByTestId('promise-history-'+p.id);await history.getByRole('button',{name:'Compare saved task records for '+source,exact:true}).tap();};
  await page.goto(site+'#/promises');await t(active.text).waitFor();await open(active);
  if(w===320){await compare.getByText(/Couldn’t verify this exact saved result/).waitFor();await b('Refresh task history comparison').tap();}
  if(w===390){await compare.getByText(/No matching retained records/).waitFor();await b('Refresh task history comparison').tap();}
@@ -49,7 +49,7 @@ async function check(browser,w,h){
  await compare.getByText('Original task record is no longer available.',{exact:true}).waitFor();assert.equal(changes.length,0);
  await compare.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/saved-promise-comparison-'+w+'.png'});
  if(w===430){
-  actor=other;await page.evaluate(x=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(x)),session(other));await page.reload();await t('No active promises yet.').waitFor();assert.equal(await compare.count(),0);
+  actor=other;await page.evaluate(x=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(x)),session(other));await page.reload();await openPromiseView(page,'active');await t('No active promises yet.').waitFor();assert.equal(await compare.count(),0);
   actor=owner;await page.evaluate(x=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(x)),session(owner));await page.reload();await open(active);await compare.getByText(/Current saved status: Pending/).waitFor();
  }
  // Hand off the exact non-yesterday date to the real existing history screen.

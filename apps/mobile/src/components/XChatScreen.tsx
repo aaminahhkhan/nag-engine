@@ -355,7 +355,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   function scrollLatestNow(){
     if(Platform.OS==='web'){
       const node=(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.();
-      if(node){node.scrollTop=node.scrollHeight;return;}
+      if(node){
+        node.scrollTop=Math.max(0,node.scrollHeight-node.clientHeight);
+        // An actual bottom position can already be reached before a queued
+        // scroll event runs (or when the browser suppresses an animation
+        // frame). Reconcile the visible Latest state with the live geometry.
+        if(!auxiliaryLive.current){scrollY.current=node.scrollTop;const reached=node.scrollHeight-node.clientHeight-node.scrollTop<10;stickToLatest.current=reached;setAtLatest(reached);}
+        return;
+      }
     }
     scroll.current?.scrollToEnd({animated:false});
   }
@@ -1605,7 +1612,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           scrollY.current=node?.scrollTop??contentOffset.y;
           const remaining=node?node.scrollHeight-node.clientHeight-node.scrollTop:contentSize.height-layoutMeasurement.height-contentOffset.y;
           const reached=remaining<10;stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);}}
-        onContentSizeChange={()=>{if(!auxiliaryLive.current&&!pendingScrollRestore.current&&stickToLatest.current)scroll.current?.scrollToEnd({animated:false});}}>
+        onContentSizeChange={()=>{if(!auxiliaryLive.current&&!pendingScrollRestore.current&&stickToLatest.current)scrollLatestNow();}}>
         <View testID="chat-thread-content" style={styles.threadContent} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}>
         {history.past.length>0&&<View style={styles.savedDivider}><Text style={styles.chatKicker}>Earlier saved messages · read-only</Text>
           {historyCount<history.past.length&&<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{stickToLatest.current=false;setHistoryCount(n=>n+20);}}><Text style={styles.linkText}>Show older messages</Text></Pressable>}

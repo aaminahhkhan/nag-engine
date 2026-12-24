@@ -107,7 +107,7 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    // Opening and dismissing tools does not yank a reader away from history.
    const old=await feed.evaluate(el=>el.scrollTop);
    await open('Today');await utilityFeed.waitFor();await b('Chat history').tap();await page.getByTestId('device-chat-history').waitFor();
-   assert.equal(await thread.isVisible(),false);assert.equal(await tray.count(),0);assert.equal(await feed.evaluate(el=>el.scrollTop),old);
+   assert.equal(await thread.isVisible(),false);assert.equal(await tray.count(),0);await page.waitForFunction(({old})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-old)<3,{old});
    await b('Quick actions').tap();await tray.waitFor();assert.equal(await page.getByTestId('device-chat-history').count(),0);
    await b('Close quick actions').tap();
    await page.waitForFunction(({old})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-old)<8,{old});

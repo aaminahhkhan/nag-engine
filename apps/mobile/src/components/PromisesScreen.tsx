@@ -451,7 +451,11 @@ export default function PromisesScreen({
 const styles = StyleSheet.create({
   tabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:7,borderBottomWidth:1,borderColor:blue.tileBorder},tab:{...buttonArt.tile,flex:1,minWidth:0,minHeight:44,justifyContent:'center',alignItems:'center',padding:5},tabText:{...buttonArt.label,fontSize:12,textAlign:'center'},selectedTabText:{...buttonArt.selectedLabel,fontSize:12,textAlign:'center'},
   capacityStrip:{backgroundColor:blue.paper,marginHorizontal:12,marginTop:7,paddingHorizontal:10,paddingVertical:6,borderRadius:7,gap:2},
-  stage:{flex:1,minHeight:0,position:'relative'},panel:{position:'absolute',top:0,right:0,bottom:0,left:0},hiddenPanel:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{})},
+  stage:{flex:1,minHeight:0,position:'relative'},panel:{position:'absolute',top:0,right:0,bottom:0,left:0},// Native ScrollView's outer hit target can remain over its sibling even
+  // when its contents are transparent. Remove hidden native panels from
+  // layout/hit testing without unmounting their editor state. Web keeps
+  // its independent scroll geometry and uses actual visibility instead.
+  hiddenPanel:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{display:'none' as const})},
   pendingReview:{marginHorizontal:12,marginTop:6,padding:7,borderWidth:1,borderColor:blue.tileBorder,borderRadius:7,backgroundColor:blue.tile,gap:3},pendingReviewText:{color:blue.cream,fontSize:12,lineHeight:16,fontWeight:'700'},pendingReviewAction:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:7},
   globalNotice:{marginHorizontal:12,marginTop:4,color:blue.gold,fontSize:12,fontWeight:'700'},leavePanel:{backgroundColor:blue.paper,margin:12,padding:12,borderRadius:10,gap:10},formDock:{paddingHorizontal:12,paddingVertical:7,backgroundColor:blue.paper,borderTopWidth:1,borderColor:blue.paperBorder,gap:5},
   formError:{color:blue.ember,fontWeight:'700',fontSize:13,lineHeight:18},

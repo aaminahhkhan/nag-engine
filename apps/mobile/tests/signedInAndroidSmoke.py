@@ -323,6 +323,7 @@ def historical_repeating_promise():
     credentials(REPEAT_USER,"fixturepass123");ui.find("Promise Willow");ui.find("0 Coins")
     button("Promises",scroll=True);ui.scroll_find("Willow daily work")
     button("Check older completed promise periods",scroll=True)
+    ui.scroll_find("Older work, still worth remembering")
     source=(datetime.now(timezone.utc).date()-timedelta(days=4)).isoformat()
     button("Review period ending "+source,scroll=True)
     ui.scroll_find("Past reading");ui.scroll_find("Past notes")

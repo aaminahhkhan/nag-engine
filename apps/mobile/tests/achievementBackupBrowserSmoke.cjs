@@ -80,7 +80,7 @@ const key=(owner,id)=>'@lifequest/achievement-proof/v1/'+owner+'/'+id;
  assert.deepEqual(JSON.parse(await storedLocal(A,card)),card);assert.deepEqual(JSON.parse(await storedLocal(B,other)),other);
  // Export only explicit cloud backup category and confirm no hidden token in file.
  await page.goto(site);await b('Settings').tap();await b('Your data & privacy').tap();
- await page.getByRole('checkbox',{name:'Private cloud achievement backups',exact:true}).tap();
+ await page.getByRole('radio',{name:'Saved in your account',exact:true}).tap();await page.getByRole('checkbox',{name:'Private cloud achievement backups',exact:true}).tap();
  await b('Prepare export').tap();await t('Private cloud achievement backups: 1 record').waitFor();
  const download=page.waitForEvent('download');await b('Save export file').tap();const file=await download,archive=JSON.parse(fs.readFileSync(await file.path(),'utf8'));
  assert.equal(archive.sections.length,1);assert.deepEqual(archive.sections[0].cloud.achievement_backups[0].card,card);assert.equal(archive.sections[0].cloud.achievement_backups[0].token,undefined);assert.deepEqual(archiveReads,[A]);

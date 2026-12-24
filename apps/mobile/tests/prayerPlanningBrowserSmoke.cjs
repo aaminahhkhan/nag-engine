@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {chromium}=require('playwright');
+const {chromium}=require('playwright');const {openPromiseView}=require('./promiseNavigation.cjs');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-prayer-planner-shots';
 fs.mkdirSync(out,{recursive:true});
 const owner='00000000-0000-4000-8000-000000000591',other='00000000-0000-4000-8000-000000000592',day='2026-12-23',zone='Asia/Karachi';
@@ -93,10 +93,10 @@ const prayers=['fajr','dhuhr','asr','maghrib','isha'].map((prayer,i)=>({id:'pray
    await dialog.getByRole('textbox',{name:'New task time'}).fill('18:10');await dialog.getByRole('button',{name:'Save new time',exact:true}).tap();
    await dialog.waitFor({state:'hidden'});assert.equal(moves.length,1);
    await page.evaluate(()=>location.hash='#/promises');
-   await t('Today: 0/1 tasks · 0/5 prayers').waitFor();
+   await openPromiseView(page,'active');await t('Today: 0/1 tasks · 0/5 prayers').waitFor();
    // Travel/profile zone change preserves the exact protected instant.
    profile={...profile,timezone:'UTC'};await page.reload();
-   await page.getByRole('heading',{name:'Promises',exact:true}).waitFor();await t('Today: 0/1 tasks · 0/5 prayers').waitFor();
+   await page.getByRole('heading',{name:'Promises',exact:true}).waitFor();await openPromiseView(page,'active');await t('Today: 0/1 tasks · 0/5 prayers').waitFor();
    await b('Home').tap();await b('Agenda').tap();await page.getByRole('tab',{name:'Timeline',exact:true}).tap();
    const entry=timeline.getByRole('button',{name:'Open Asr prayer break · Protected · Prayer break · original Asia/Karachi',exact:true});
    await entry.getByText('11:15',{exact:true}).waitFor();assert.deepEqual((await saved())[0],original);
@@ -105,9 +105,9 @@ const prayers=['fajr','dhuhr','asr','maghrib','isha'].map((prayer,i)=>({id:'pray
    await b('Confirm remove window').tap();await t('No protected windows yet').waitFor();assert.deepEqual(await saved(),[]);
    if(w===430){
     await b('Agenda').tap();profile={...profile,prayer_location:{enabled:false}};await page.reload();await page.getByRole('tab',{name:'Timeline',exact:true}).waitFor();
-    await page.evaluate(()=>location.hash='#/promises');await t('Today: 0/1 tasks · Prayer tracking off').waitFor();
-    profile={...profile,prayer_location:null};await page.reload();await t('Today: 0/1 tasks · Prayer location needed').waitFor();
-    profile={...profile,prayer_location:{enabled:true,lat:31.45,lng:73.14}};partial=true;await page.reload();await t('Today: 0/1 tasks · Prayer times not verified').waitFor();
+    await page.evaluate(()=>location.hash='#/promises');await openPromiseView(page,'active');await t('Today: 0/1 tasks · Prayer tracking off').waitFor();
+    profile={...profile,prayer_location:null};await page.reload();await openPromiseView(page,'active');await t('Today: 0/1 tasks · Prayer location needed').waitFor();
+    profile={...profile,prayer_location:{enabled:true,lat:31.45,lng:73.14}};partial=true;await page.reload();await openPromiseView(page,'active');await t('Today: 0/1 tasks · Prayer times not verified').waitFor();
    }
    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),otherKey),otherBytes);
