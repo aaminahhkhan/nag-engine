@@ -1,8 +1,9 @@
 // Explicit personal-time requests are not reward-bearing tasks. Recognize a
 // bounded grammar and leave missing clocks/durations blank for human review.
-import {protectedLabels,type ProtectedKind} from './protectedTime';
+import {protectedLabels,type ProtectedKind,type ProtectedTime,validProtectedTime} from './protectedTime';
+import {exactMoveTitle} from './chatMoveLookup';
 import {validProjectDate} from './projects';
-import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,CHAT_REPEAT_SOURCE,normalizeChatClock,resolveChatTaskDay,normalizeChatDuration,normalizeChatRepeatDays} from './chatTimeWords';
+import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,CHAT_REPEAT_SOURCE,normalizeChatClock,resolveChatTaskDay,normalizeChatDuration,normalizeChatRepeatDays,containsUnresolvedChatSchedule} from './chatTimeWords';
 
 export type ChatProtectedTimeDraft={kind:ProtectedKind;title:string;day:string;time:string;minutes:string;days?:number[];reminderEnabled:boolean;reviewedDay:string;zone:string};
 export type ChatProtectedTimeResult={kind:'draft';draft:ChatProtectedTimeDraft}|{kind:'clarify'}|null;
@@ -52,4 +53,39 @@ export function captureProtectedTime(message:string,today:string,zone:string):Ch
  // promise a phone reminder for an unsupported window.
  if(reminder&&kind!=='meal'&&kind!=='hydration')return {kind:'clarify'};
  return {kind:'draft',draft:{kind,title,day,time,minutes,...(days?{days}:{}),reminderEnabled:reminder,reviewedDay:today,zone}};
+}
+
+// An edit never becomes a new protected window. It captures the exact saved
+// source(s), and any proposed changes are just prefilled review fields.
+export type ChatProtectedEditRequest={title:string;proposal:{time?:string;minutes?:number;days?:number[]}};
+export type ChatProtectedEditIntent={kind:'review';request:ChatProtectedEditRequest}|{kind:'clarify'};
+export type ChatProtectedEditSeed={owner:string;reviewedDay:string;zone:string;request:ChatProtectedEditRequest;rows:ProtectedTime[]};
+export function parseChatProtectedEdit(message:string):ChatProtectedEditIntent|null{
+ const match=/^(?:please\s+)?(?:edit|review|change|move|reschedule)\s+(?:my\s+)?protected (?:time|window)\b\s*:?\s*(.*)$/i.exec(message.trim());
+ if(!match)return null;
+ const clarify={kind:'clarify'} as const,body=match[1].trim();
+ if(!body||/[;\r\n]/.test(body))return clarify;
+ const quoted=/^["“]([^"”]+)["”](?:\s+to\s+(.+))?$/i.exec(body),split=quoted?null:/^(.+?)\s+to\s+(.+)$/i.exec(body);
+ const title=(quoted?.[1]??split?.[1]??body).trim(),tail=(quoted?.[2]??split?.[2])?.replace(/[.!?]$/,'').trim();
+ if(!title||title.length>80||(!quoted&&!split&&containsUnresolvedChatSchedule(title)))return clarify;
+ const proposal:ChatProtectedEditRequest['proposal']={};
+ if(tail){
+  const repeat=new RegExp('^('+CHAT_REPEAT_SOURCE+')(?:\\s+at\\s+(.+))?$','i').exec(tail);
+  const duration=new RegExp('^(?:for\\s+)?('+CHAT_DURATION_SOURCE+')$','i').exec(tail);
+  if(repeat){const days=normalizeChatRepeatDays(repeat[1]);if(!days)return clarify;proposal.days=days;if(repeat[2]){const time=normalizeChatClock(repeat[2]);if(!time)return clarify;proposal.time=time;}}
+  else if(duration){const minutes=normalizeChatDuration(duration[1]);if(minutes===null||minutes>1440)return clarify;proposal.minutes=minutes;}
+  else{const time=normalizeChatClock(tail);if(!time)return clarify;proposal.time=time;}
+ }
+ return {kind:'review',request:{title,proposal}};
+}
+export function matchingProtectedEditWindows(rows:readonly ProtectedTime[],title:string):ProtectedTime[]|null{
+ if(!rows.every(validProtectedTime)||new Set(rows.map(x=>x.id)).size!==rows.length)return null;
+ const matches=rows.filter(x=>x.kind!=='prayer'&&exactMoveTitle(x.title)===exactMoveTitle(title));
+ if(matches.length>12)return null;
+ return matches.sort((a,b)=>(a.day+a.time+a.id).localeCompare(b.day+b.time+b.id));
+}
+export function protectedEditSelection(seed:ChatProtectedEditSeed,row:ProtectedTime,owner:string,today:string,zone:string):ProtectedTime|null{
+ if(seed.owner!==owner||seed.reviewedDay!==today||seed.zone!==zone)return null;
+ const exact=matchingProtectedEditWindows(seed.rows,seed.request.title)?.find(x=>x.id===row.id&&JSON.stringify(x)===JSON.stringify(row));
+ return exact??null;
 }

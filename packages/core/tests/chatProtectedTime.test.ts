@@ -35,3 +35,30 @@ describe('explicit personal time chat review',()=>{
   expect(parse('I ate lunch')).toBeNull();expect(parse('Add: lunch meeting slides')).toBeNull();expect(parse('Remind me to submit homework')).toBeNull();
  });
 });
+
+import {parseChatProtectedEdit,matchingProtectedEditWindows,protectedEditSelection,type ChatProtectedEditSeed} from '../src/planner/chatProtectedTime';
+import type {ProtectedTime} from '../src/planner/protectedTime';
+describe('explicit protected-window edit review',()=>{
+ const row:ProtectedTime={id:'tuition-a',title:'Tuition',kind:'work',day:'2026-12-20',time:'15:00',minutes:180,days:[1,2,3]};
+ const lunch:ProtectedTime={id:'lunch-a',title:'Lunch',kind:'meal',day:'2026-12-24',time:'13:00',minutes:30,reminderEnabled:true};
+ it('only accepts clear proposals; duration and repeat are independent of the source',()=>{
+  expect(parseChatProtectedEdit('Edit protected time: Tuition')).toEqual({kind:'review',request:{title:'Tuition',proposal:{}}});
+  expect(parseChatProtectedEdit('Change protected time: Tuition to 4 pm')).toEqual({kind:'review',request:{title:'Tuition',proposal:{time:'16:00'}}});
+  expect(parseChatProtectedEdit('Change protected window: Lunch to 45 min')).toEqual({kind:'review',request:{title:'Lunch',proposal:{minutes:45}}});
+  expect(parseChatProtectedEdit('Move my protected time: “Tuition” to every Monday and Friday at 7 pm.')).toEqual({kind:'review',request:{title:'Tuition',proposal:{days:[1,5],time:'19:00'}}});
+  for(const value of ['Edit protected time','Change protected time: Tuition to 4','Change protected time: Tuition to tomorrow','Change protected time: Tuition to untimed','Change protected time: Tuition to 0 min','Edit protected time: Tuition; add task'])expect(parseChatProtectedEdit(value),value).toEqual({kind:'clarify'});
+  expect(parseChatProtectedEdit('Protect time for lunch tomorrow')).toBeNull();
+ });
+ it('preserves exact source and refuses foreign identity, stale source, wrong date or zone',()=>{
+  const second={...row,id:'tuition-b',time:'16:00'};
+  const rows=[row,second,lunch];expect(matchingProtectedEditWindows(rows,'TUITION')).toEqual([row,second]);expect(matchingProtectedEditWindows(rows,'Tuit')).toEqual([]);
+  expect(matchingProtectedEditWindows([row,row],'Tuition')).toBeNull();
+  const seed:ChatProtectedEditSeed={owner:'A',reviewedDay:'2026-12-24',zone:'Asia/Karachi',request:{title:'Lunch',proposal:{time:'14:00'}},rows};
+  expect(protectedEditSelection(seed,lunch,'A',seed.reviewedDay,seed.zone)).toEqual(lunch);
+  expect(protectedEditSelection(seed,{...lunch,minutes:31},'A',seed.reviewedDay,seed.zone)).toBeNull();
+  expect(protectedEditSelection(seed,row,'A',seed.reviewedDay,seed.zone)).toBeNull();
+  expect(protectedEditSelection(seed,lunch,'B',seed.reviewedDay,seed.zone)).toBeNull();
+  expect(protectedEditSelection(seed,lunch,'A','2026-12-25',seed.zone)).toBeNull();
+  expect(protectedEditSelection(seed,lunch,'A',seed.reviewedDay,'UTC')).toBeNull();
+ });
+});

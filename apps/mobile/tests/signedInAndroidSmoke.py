@@ -253,6 +253,22 @@ def reviewed_agenda_schedule():
     button("Save changes",scroll=True)
     ui.scroll_find("I’ve saved the reviewed future routine",exact=False)
     ui.capture("chat-routine-series-saved")
+    fill("Message X","Protect time for rest tomorrow at 8 pm for 30 minutes",clear=True);button("Send message")
+    ui.scroll_find("Review personal time")
+    assert ui.editable_input("Window start").get("text")=="20:00"
+    button("Save window",scroll=True);button("Chat",scroll=True);ui.find("Message X")
+    fill("Message X","Change protected time: Rest to 8:30 pm",clear=True);button("Send message")
+    ui.scroll_find("Edit window");assert ui.editable_input("Window start").get("text")=="20:30"
+    assert ui.editable_input("Window minutes").get("text")=="30"
+    ui.capture("chat-protected-window-review");button("Cancel",scroll=True);ui.find("Message X")
+    fill("Message X","Edit protected time: Rest",clear=True);button("Send message")
+    ui.scroll_find("Edit window");assert ui.editable_input("Window start").get("text")=="20:00"
+    button("Cancel",scroll=True);ui.find("Message X")
+    fill("Message X","Change protected time: Rest to 8:30 pm",clear=True);button("Send message")
+    ui.scroll_find("Edit window");button("Save window",scroll=True)
+    ui.scroll_find("Saved “Rest”. I’ll use the updated protected window when planning.")
+    ui.capture("chat-protected-window-saved")
+    print("PASS: installed direct protected-time edit from X, explicit cancel, exactly preserved duration and confirmed save.",flush=True)
     today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
     first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
     fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")

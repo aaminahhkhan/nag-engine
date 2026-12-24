@@ -223,6 +223,7 @@ jobs:
             accountArchiveBrowserSmoke.cjs \
             accountDeletionBrowserSmoke.cjs \
             protectedTimeBrowserSmoke.cjs \
+            chatProtectedEditBrowserSmoke.cjs \
             prayerLocationBrowserSmoke.cjs \
             prayerCarryoverBrowserSmoke.cjs \
             prayerPlanningBrowserSmoke.cjs \

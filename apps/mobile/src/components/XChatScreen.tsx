@@ -29,7 +29,7 @@ import {projectBrief,projectBriefIntent,validProjectDate,type ProjectBriefReques
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
-import {captureProtectedTime,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
+import {captureProtectedTime,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -91,6 +91,7 @@ type ChatProps = {
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[])=>void;
   onLaterAgenda?:()=>void;
   onWeeklyTimeline?:()=>void;
+  onProtectedEdit?:(seed:ChatProtectedEditSeed,reply:(title:string)=>void)=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[],guard?:()=>boolean) => Promise<ReviewedCardResult | null>;
@@ -102,7 +103,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -317,7 +318,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   function openQuickTools(){
     ++latestScrollAttempt.current;
     setPendingTemplate(null);if(Platform.OS!=='web')Keyboard.dismiss();
-    pendingScrollRestore.current=null;beforeTools.current={y:scrollY.current,latest:stickToLatest.current};
+    // Web onScroll is throttled. Capture the live offset before replacing
+    // the feed, so a quick tap while reading history cannot restore stale Y.
+    const node=Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.():null;
+    pendingScrollRestore.current=null;beforeTools.current=node?{y:node.scrollTop,latest:node.scrollHeight-node.clientHeight-node.scrollTop<90}:{y:scrollY.current,latest:stickToLatest.current};
     setToolsOpen(true);
   }
   function scrollLatestNow(){
@@ -346,7 +350,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!saved)return;
     // The tray changes content height. Restore after it has been removed,
     // not before the new layout has settled (especially on narrow web).
-    const restore=()=>{if(saved.latest)scroll.current?.scrollToEnd({animated:false});else scroll.current?.scrollTo({y:saved.y,animated:false});};
+    const restore=()=>{const node=Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.():null;if(node){node.scrollTop=saved.latest?node.scrollHeight:saved.y;return;}if(saved.latest)scroll.current?.scrollToEnd({animated:false});else scroll.current?.scrollTo({y:saved.y,animated:false});};
     requestAnimationFrame(()=>{
       if(pendingScrollRestore.current!==saved)return;restore();
       requestAnimationFrame(()=>{
@@ -649,6 +653,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!sources.length){say('I couldn’t find an active routine with that exact name. Check Agenda. I haven’t created or changed anything.');return;}
       if(sources.length===1){void openRoutine(request,sources,sources[0]);return;}
       setRoutineReview({request,sources,selected:null});say('There’s more than one routine with that exact name. Choose the saved series you mean.');return;
+    }
+    const protectedEdit=parseChatProtectedEdit(trimmed);
+    if(protectedEdit){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(protectedEdit.kind==='clarify'){say('Try “Edit protected time: Tuition” or “Change protected time: Tuition to 4 pm”. I won’t guess the time or add a new window.');return;}
+      if(!protectedReady||busy||!onProtectedEdit){say('I can’t verify your saved personal time just now. Open Protected time in Agenda and try again. Nothing changed.');return;}
+      const matches=matchingProtectedEditWindows(protectedTimes,protectedEdit.request.title);
+      if(matches===null){say('I couldn’t verify all matching windows. Open Protected time in Agenda. Nothing changed.');return;}
+      if(!matches.length){say('I couldn’t find an editable saved window with that exact name. Prayer breaks must be reviewed from Agenda. Nothing changed.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      say(matches.length>1?'There’s more than one saved window with that name. Choose which one you mean.':'Here’s the saved window. Check the proposed time before you save anything.');
+      onProtectedEdit({owner:ownerId,reviewedDay:today,zone:timeZone,request:protectedEdit.request,rows:protectedTimes},title=>say('Saved “'+title+'”. I’ll use the updated protected window when planning.'));return;
     }
     const deadlineIntent=parseChatExamDeadline(trimmed,today);
     if(deadlineIntent){
@@ -1479,6 +1496,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Draft a task',action:()=>fillComposer('Add: ')},
       ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
         {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
+      ...(onProtectedEdit?[{label:'Edit protected time',disabled:!protectedReady||busy,action:()=>fillComposer('Edit protected time: ','Tell me the exact name of your saved window.')}]:[]),
       {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ')},
       ...(onAgendaBatch?[{label:'Plan several tasks',action:()=>quickSubmit('Plan several tasks')}]:[]),
       ...(!offlineAgenda&&onOfflineDrafts?[{label:'Open saved task drafts',action:onOfflineDrafts}]:[]),
