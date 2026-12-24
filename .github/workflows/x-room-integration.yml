@@ -163,6 +163,7 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/selectedUsageBrowserSmoke.cjs
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/studyCardsQABrowserSmoke.cjs
+          LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/deadlineReviewBrowserSmoke.cjs
       - name: Verify signed-in Blue Hour routes with synthetic responses
         env:
           EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
@@ -226,6 +227,7 @@ jobs:
             agendaBatchPlannerBrowserSmoke.cjs \
             multiAgendaBatchPlannerBrowserSmoke.cjs \
             chatMultiAgendaWindowsBrowserSmoke.cjs \
+            signedDeadlineReviewBrowserSmoke.cjs \
             focusEarningBrowserSmoke.cjs \
             dailyCareBrowserSmoke.cjs \
             medicationTimezoneBrowserSmoke.cjs \

@@ -963,6 +963,48 @@ def study_card_smoke():
     capture("native-focus-discarded")
     print("PASS: actual native project focus pause/reload/resume and reviewed discard")
 
+    # Deadline and displaced study session must save together. Cancel
+    # preserves the actual registered alarm; confirm removes it and the clock.
+    study_tap("Weekly study plan")
+    study_tap("Edit study session Quiet QA")
+    study_tap("Set a reminder")
+    study_tap("Save study changes")
+    study_find("Reminder time: 20:00")
+    find("Native study alarms: 1 verified")
+    study_tap("Hide study plan")
+    today = datetime.fromtimestamp(int(adb("shell", "date", "+%s").decode().strip()), timezone(timedelta(hours=5))).date().isoformat()
+    def deadline_review():
+        study_tap("Edit Native QA exam")
+        study_input("Deadline", today)
+        study_tap("Use exam date for Quiet QA")
+        study_tap("Review exam and study moves")
+        study_find("Review exam and study changes")
+        study_find("Old reminder and time removed.")
+    deadline_review()
+    capture("native-deadline-moves-review")
+    study_tap("Cancel")
+    study_find("No deadline set")
+    find("Native study alarms: 1 verified")
+    deadline_review()
+    study_tap("Confirm exam and study moves")
+    deadline_text = "Deadline: " + datetime.fromisoformat(today).strftime("%-d %b %Y")
+    study_find(deadline_text)
+    find("Native study alarms: 0 verified")
+    open_native_study()
+    study_find(deadline_text)
+    study_tap("Weekly study plan")
+    study_tap("Edit study session Quiet QA")
+    assert study_find("Study day").get("text") == today
+    study_find("Choose a study start time")
+    assert find("Choose a study start time", checkable=True).get("checked") == "false"
+    study_find("Set a reminder")
+    assert find("Set a reminder", checkable=True).get("checked") == "false"
+    study_tap("Cancel edit")
+    find("Native study alarms: 0 verified")
+    capture("native-deadline-moves-restored")
+    print("PASS: native reviewed deadline move, cancelled original alarm, atomic confirm and cold restore without old alarm")
+
+
 
 
 

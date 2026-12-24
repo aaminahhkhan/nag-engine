@@ -62,3 +62,30 @@ export function checkProjectEdit(card: ProjectCard, input: ProjectInput): string
   }
   return null;
 }
+
+
+/** Build an all-or-none deadline edit. No clock is guessed on a different day;
+ * the caller must explicitly review the removal of existing clocks and alerts. */
+export function reviewDeadlineMoves(card: ProjectCard, input: ProjectInput,
+  dates: Readonly<Record<string,string>>, today: string): {card:ProjectCard} | {error:string} {
+  const result=validateProject(input);
+  if('error' in result)return result;
+  const value=result.value;
+  const conflicts=studySessionsAfterDeadline(card,value.dueDate);
+  if(card.completed||card.kind!=='exam'||value.kind!=='exam'||!conflicts.length||!card.studyPlan)
+    return {error:'This exam no longer has a deadline conflict to review.'};
+  if(!validProjectDate(today)||value.dueDate<today)
+    return {error:'Choose an exam date today or later to reschedule study.'};
+  const ids=new Set(conflicts.map(session=>session.id));
+  if(ids.size!==conflicts.length||Object.keys(dates).length!==ids.size||Object.keys(dates).some(id=>!ids.has(id)))
+    return {error:'Choose a new date for every listed session, and only those sessions.'};
+  for(const session of conflicts){
+    const day=dates[session.id]?.trim();
+    if(!day||!validProjectDate(day)||day<today||day>value.dueDate)
+      return {error:'Choose today or a future date on or before the exam for every session.'};
+  }
+  const moved:ProjectCard={...card,studyPlan:{...card.studyPlan,sessions:card.studyPlan.sessions.map(session=>
+    ids.has(session.id)?{...session,day:dates[session.id].trim(),plannedTime:null,reminderTime:null}:session)}};
+  const blocker=checkProjectEdit(moved,value);
+  return blocker?{error:blocker}:{card:{...moved,...value}};
+}

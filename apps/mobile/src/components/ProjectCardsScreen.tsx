@@ -4,7 +4,7 @@ import BlueHourHeader from './BlueHourHeader';
 import {useRef,useState} from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, profileDayKey, checkProjectEdit, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
@@ -15,7 +15,6 @@ import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
 import FolderEvidenceReview from './FolderEvidenceReview';
-import StudySessionForm from './StudySessionForm';
 
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
 
@@ -43,13 +42,16 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
   const [validation, setValidation] = useState('');
   const [recallDetails,setRecallDetails]=useState<string|null>(null);
-  const [review, setReview] = useState<{ cardId:string; sessionId:string } | null>(null);
+  const [moveDates,setMoveDates]=useState<Record<string,string>>({});
+  const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string}|null>(null);
+  const clearMoves=()=>{setMoveDates({});setDeadlineReview(null);};
   const activeFocusCard = cards.find(card => card.focusSession)?.id;
   const editCard = cards.find(card => card.id === editing?.id);
   const conflicts = studySessionsAfterDeadline(editCard, editing?.form.dueDate.trim() ?? '');
   const updateForm = (field: Partial<ProjectInput>) => {
     setValidation('');
-    if (field.dueDate !== undefined || field.kind !== undefined) setReview(null);
+    setDeadlineReview(null);
+    if (field.dueDate !== undefined || field.kind !== undefined) setMoveDates({});
     setEditing(current => current ? { ...current, form: { ...current.form, ...field } } : current);
   };
 
@@ -59,6 +61,13 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
     if ('error' in result) { setValidation(result.error); return; }
     const { value } = result;
     const id = editing.id ?? Crypto.randomUUID();
+    if(conflicts.length){
+      if(!editCard){setValidation('Open the current exam again.');return;}
+      const reviewed=reviewDeadlineMoves(editCard,value,moveDates,today);
+      if('error' in reviewed){setValidation(reviewed.error);return;}
+      setDeadlineReview({original:editCard,next:reviewed.card,dates:{...moveDates},owner:projects.ownerId,day:today,zone:projects.timeZone});
+      setValidation('');return;
+    }
     let blocker = '';
     const ok = await write(existing => {
       if (!editing.id) return [...existing, { ...value, id, progress: [] }];
@@ -69,7 +78,27 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       return existing.map(card => card.id === id ? { ...card, ...value } : card);
     });
     if (blocker) { setValidation(blocker); return; }
-    if (ok) { setEditing(null); setValidation(''); setReview(null); }
+    if (ok) { setEditing(null); setValidation(''); clearMoves(); }
+  }
+
+  async function confirmDeadline() {
+    const plan=deadlineReview;
+    if(!plan)return;
+    const guard=()=>focusScope.current.owner===plan.owner&&focusScope.current.today===plan.day&&
+      focusScope.current.zone===plan.zone&&profileDayKey(new Date(),plan.zone)===plan.day;
+    if(!guard()){setDeadlineReview(null);setValidation('The profile calendar changed. Review the deadline again.');return;}
+    let blocker='';
+    const ok=await write(existing=>{
+      const latest=existing.find(card=>card.id===plan.original.id);
+      if(!latest||JSON.stringify(latest)!==JSON.stringify(plan.original)){
+        blocker='The saved exam changed. Cancel and reopen before reviewing again.';return existing;
+      }
+      const fresh=reviewDeadlineMoves(latest,plan.next,plan.dates,plan.day);
+      if('error' in fresh){blocker=fresh.error;return existing;}
+      return existing.map(card=>card.id===latest.id?fresh.card:card);
+    },guard);
+    if(blocker){setDeadlineReview(null);setValidation(blocker);return;}
+    if(ok){setEditing(null);clearMoves();setValidation('');}
   }
 
   async function saveProgress() {
@@ -81,11 +110,11 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
 
   return <View style={styles.root}>
     <BlueHourHeader title="Project cards" back={{label:'Home',onPress:onHome,disabled:saving}}
-      action={{label:'New card',onPress:()=>{ setFocusCard(undefined);setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving}} />
+      action={{label:'New card',onPress:()=>{ clearMoves();setFocusCard(undefined);setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving}} />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.muted}>Keep your deadlines, next steps, and progress in one place. Cards are saved on this device for this account. Study reminders are optional.</Text>
       <Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} onPress={onAgenda} disabled={saving} />
-      {!!focusCard && <Action label="Show all cards" onPress={()=>{setFocusCard(undefined);setEditing(null);setProgress(null);setValidation('');setReview(null);}} disabled={saving} />}
+      {!!focusCard && <Action label="Show all cards" onPress={()=>{setFocusCard(undefined);setEditing(null);setProgress(null);setValidation('');clearMoves();}} disabled={saving} />}
       {ready && !!focusCard && !shownCards.length && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
@@ -110,32 +139,36 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           placeholder="e.g. Practice recursion questions" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving} />
         {!!conflicts.length && <View style={styles.field}>
           <Text style={styles.label}>Study sessions after the new deadline</Text>
-          <Text style={styles.muted}>Move these to the new exam date or earlier before saving. Nothing moves automatically.</Text>
+          <Text style={styles.muted}>Choose a new date for each unfinished session. Review them together with the exam date before anything changes.</Text>
           {conflicts.map(session => <View key={session.id} style={styles.entry}>
-            <Text style={styles.copy}>
-              {formatProjectDate(session.day)} · {session.topic || 'Study session'} · {session.minutes} min
-              {session.reminderTime ? ' · Reminder set' : session.plannedTime ? ' · '+session.plannedTime+' (no alert)' : ''}
-            </Text>
-            {editCard && !editCard.completed && editing.form.kind === 'exam' && (
-              review?.cardId === editCard.id && review.sessionId === session.id
-                ? <>
-                  <Text style={styles.muted}>Saving here updates this session only. Save the card separately to change the exam date.</Text>
-                  <StudySessionForm session={session} today={today} deadline={editing.form.dueDate.trim()} timeZone={projects.timeZone} saving={saving}
-                    onCancel={() => setReview(null)}
-                    onSave={async fields => {
-                      const ok = await changeStudy({cardId:editCard.id,sessionId:session.id},{kind:'edit',fields},today);
-                      if (ok) {setReview(null);setValidation('');}
-                      return ok;
-                    }}/>
-                </> : <Action label={`Move study session on ${formatProjectDate(session.day)}`} disabled={saving}
-                  onPress={() => setReview({cardId:editCard.id,sessionId:session.id})}/>
-            )}
+            <Text style={styles.copy}>{formatProjectDate(session.day)} · {session.topic || 'Study session'} · {session.minutes} min</Text>
+            {(session.plannedTime||session.reminderTime)&&<Text style={styles.muted}>Old time: {session.plannedTime??session.reminderTime}{session.reminderTime?' · Reminder will be removed':''}. Pick a new time later if you want one.</Text>}
+            {editing.form.kind==='exam'&&!editCard?.completed&&<>
+              <Text style={styles.label}>New study date</Text>
+              <TextInput accessibilityLabel={`New date for ${session.topic||'Study session'} on ${session.day}`} value={moveDates[session.id]??''}
+                onChangeText={day=>{setMoveDates(prev=>({...prev,[session.id]:day}));setDeadlineReview(null);setValidation('');}}
+                placeholder="YYYY-MM-DD" placeholderTextColor={theme.colors.textMuted} style={styles.input} editable={!saving} maxLength={10}/>
+              <Action label={`Use exam date for ${session.topic||'Study session'}`} disabled={saving}
+                onPress={()=>{setMoveDates(prev=>({...prev,[session.id]:editing.form.dueDate.trim()}));setDeadlineReview(null);setValidation('');}}/>
+            </>}
           </View>)}
+        </View>}
+        {deadlineReview&&<View style={styles.field} testID="deadline-move-review">
+          <Text style={styles.heading} accessibilityRole="header">Review exam and study changes</Text>
+          <Text style={styles.copy}>Exam: {formatProjectDate(deadlineReview.original.dueDate)||'No date'} → {formatProjectDate(deadlineReview.next.dueDate)}</Text>
+          {studySessionsAfterDeadline(deadlineReview.original,deadlineReview.next.dueDate).map(session=><View style={styles.entry} key={session.id}>
+            <Text style={styles.copy}>{session.topic||'Study session'} · {session.minutes} min</Text>
+            <Text style={styles.muted}>{formatProjectDate(session.day)} → {formatProjectDate(deadlineReview.dates[session.id].trim())}</Text>
+            <Text style={styles.muted}>{session.reminderTime?'Old reminder and time removed.':session.plannedTime?'Old planned time removed.':'No time or reminder added.'}</Text>
+          </View>)}
+          <Text style={styles.muted}>Completed study and other sessions stay unchanged. These moves and the exam date save together.</Text>
+          <Action label="Confirm exam and study moves" primary disabled={saving||!ready} onPress={()=>void confirmDeadline()}/>
+          <Action label="Back to date choices" disabled={saving} onPress={()=>setDeadlineReview(null)}/>
         </View>}
         {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
         <View style={styles.row}>
-          <Action label={saving ? 'Saving…' : 'Save card'} primary disabled={saving} onPress={() => void saveCard()} />
-          <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null); setValidation(''); setReview(null); }} />
+          {!deadlineReview&&<Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':'Save card'} primary disabled={saving||!ready} onPress={() => void saveCard()} />}
+          <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null); setValidation(''); clearMoves(); }} />
         </View>
       </View>}
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
@@ -147,10 +180,10 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         <Text style={styles.copy}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
         <View style={styles.row}>
           <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => {
-            setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep}});
+            clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep}});
             setProgress(null); setValidation('');
           }} />
-          <Action label="Log progress" disabled={saving} onPress={() => { setProgress({ id: card.id, note: '' }); setEditing(null); }} />
+          <Action label="Log progress" disabled={saving} onPress={() => { setProgress({ id: card.id, note: '' }); setEditing(null);clearMoves(); }} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving} onPress={() => {
             if (!card.completed && card.focusSession) {
               setValidation('Log or discard the focus session before closing this card.');
