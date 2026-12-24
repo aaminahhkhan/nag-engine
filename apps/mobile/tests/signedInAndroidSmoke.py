@@ -9,6 +9,7 @@ import sys
 import subprocess
 import time
 from pathlib import Path
+from datetime import datetime, timezone
 import agendaAndroidSmoke as ui
 
 ui.PACKAGE = "com.aaminahhkhan.lifequest.authqa"
@@ -82,6 +83,45 @@ def absent(label):
     assert not ui.matching_node(ui.ui_tree(), label, exact=False, checkable=False), f"Different account's text appeared: {label}"
 
 
+def offline_agenda():
+    # Remove only the synthetic service's adb tunnel, not the emulator's
+    # actual Wi-Fi or unrelated connections. The installed APK still opens.
+    time.sleep(1)
+    ui.adb("reverse", "--remove", "tcp:18765")
+    try:
+        ui.launch_clean_qa()
+        ui.find("Agenda unavailable", timeout=90)
+        ui.find("Cedar private task", timeout=35)
+        assert not ui.matching_node(ui.ui_tree(), "Cedar private task", exact=False, checkable=True), "Cached task is read-only"
+        ui.capture("offline-confirmed-agenda")
+        button("New task draft", scroll=True)
+        fill("Task 1 title", "Offline cedar notes", clear=True)
+        fill("Task 1 date", datetime.now(timezone.utc).date().isoformat(), clear=True)
+        fill("Task 1 minutes", "20", clear=True)
+        button("Save drafts on this device", scroll=True)
+        ui.scroll_find("Saved on this device. Nothing was sent, scheduled or rewarded.")
+        ui.capture("offline-draft-saved")
+        ui.launch_clean_qa()
+        ui.find("Agenda unavailable", timeout=90)
+        title=ui.study_find("Task 1 title", actionable=False)
+        assert title.get("text")=="Offline cedar notes", "Offline task title must survive process restart"
+        ui.capture("offline-draft-restored")
+    finally:
+        ui.adb("reverse", "tcp:18765", "tcp:18765")
+    button("Refresh")
+    ui.find("Fresh Cedar", timeout=90)
+    button("Review drafts", scroll=True)
+    ui.find("Saved task drafts")
+    button("Review and add selected tasks", scroll=True)
+    ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
+    button("Home")
+    ui.find("0 Coins")
+    button("Agenda")
+    checked("Offline cedar notes", False)
+    ui.capture("offline-draft-reconciled")
+    button("← Home")
+
+
 def run():
     ui.adb("install", "-r", sys.argv[1])
     ui.adb("shell", "pm", "clear", ui.PACKAGE)
@@ -149,11 +189,12 @@ def run():
     checked("Cedar private task", False)
     button("← Home")
     ui.find("0 Coins")
+    offline_agenda()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
-    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo and logout", flush=True)
+    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, and logout", flush=True)
 
 
 if __name__ == "__main__":

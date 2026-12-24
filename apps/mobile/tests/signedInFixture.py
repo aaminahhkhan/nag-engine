@@ -4,7 +4,7 @@ Not a database/security implementation. Canonical database behavior is tested
 separately by the actual PostgreSQL workflow. Refuse unknown writes and
 wrong-owner requests rather than returning a blanket success.
 """
-from datetime import datetime, timezone, timedelta
+from datetime import date as calendar_date, datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import json
@@ -37,7 +37,7 @@ def account(email, name=None):
                   "trust": 0, "streak_current": 0, "streak_best": 0, "shutdowns_today": 0,
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
-        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(),
+        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {},
     }
 
 
@@ -218,6 +218,40 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reject("Missing event receipt")
             a["events"].add(b["p_client_event_id"])
             return self.respond({"client_event_id": b["p_client_event_id"], "logged": True})
+        if action == "create_chat_task_batch":
+            if set(b) != {"p_expected_owner", "p_request_id", "p_rows"} or b.get("p_expected_owner") != a["user"]["id"]:
+                return self.reject("Exact owner and reviewed batch required", 403)
+            request_id, rows = b["p_request_id"], b["p_rows"]
+            try:
+                if not isinstance(request_id, str) or str(uuid.UUID(request_id)) != request_id:
+                    return self.reject("Invalid batch identity")
+            except (ValueError, TypeError):
+                return self.reject("Invalid batch identity")
+            previous = a["batch_receipts"].get(request_id)
+            if previous is not None:
+                if previous["rows"] != rows:
+                    return self.reject("Batch identity belongs to different reviewed tasks", 409)
+                return self.respond({"task_ids": previous["ids"]})
+            if not isinstance(rows, list) or not 1 <= len(rows) <= 8:
+                return self.reject("Invalid bounded task review")
+            current = now().date()
+            for row in rows:
+                if not isinstance(row, dict) or set(row) != {"title", "day", "effort", "important", "durationMinutes"}:
+                    return self.reject("Only exact date-only task rows accepted")
+                title, effort, minutes = row["title"], row["effort"], row["durationMinutes"]
+                try:
+                    day = calendar_date.fromisoformat(row["day"])
+                except (ValueError, TypeError):
+                    return self.reject("Invalid task date")
+                if (not isinstance(title, str) or not 1 <= len(title) <= 120 or title != title.strip()
+                        or day.isoformat() != row["day"] or not current <= day <= current + timedelta(days=365)
+                        or type(effort) is not int or not 1 <= effort <= 5
+                        or type(row["important"]) is not bool
+                        or minutes is not None and (type(minutes) is not int or not 1 <= minutes <= 1440)):
+                    return self.reject("Invalid reviewed task fields")
+            ids = [add_task(a, row["title"], row["day"], row["effort"], row["important"], row["durationMinutes"]) for row in rows]
+            a["batch_receipts"][request_id] = {"rows": rows, "ids": ids}
+            return self.respond({"task_ids": ids})
         if action == "create_reviewed_task":
             date = now().date().isoformat()
             if (b.get("p_expected_day") != date or b.get("p_expected_timezone") != "UTC" or

@@ -1,0 +1,114 @@
+import {useEffect,useRef,useState} from 'react';
+import {Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import * as Crypto from 'expo-crypto';
+import {type AgendaReadback,type ChatTaskBatch,type OfflineAgendaDraft,validateChatTaskBatch,formatProjectDate} from '@foundation/core';
+import {usePaletteStyles} from '../theme/PlayerPalette';
+import {agendaReview as reviewBase} from '../theme/blueHourAgendaReview';
+import {blueHourButtons as buttonBase} from '../theme/blueHourButtons';
+import BlueHourHeader from './BlueHourHeader';
+import ChatTaskBatchReview,{type ChatTaskReviewRow} from './ChatTaskBatchReview';
+import type {useOfflineAgendaDraft} from '../lib/useOfflineAgendaDraft';
+
+type Props={owner:string;online:boolean;refreshing:boolean;snapshot:AgendaReadback|null;today:string|null;zone:string|null;
+ drafts:ReturnType<typeof useOfflineAgendaDraft>;onRetry:()=>void;onHome:()=>void;onOpen:()=>void;onChat:()=>void;onCards:()=>void;onAgenda:()=>void;onSignOut:()=>void;
+ onHealth?:()=>void;onSettings?:()=>void;onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;explicit:boolean};
+const rowsOf=(record:OfflineAgendaDraft|null):ChatTaskReviewRow[]=>record?.batch.rows.map((row,index)=>({...row,key:String(index),duration:row.durationMinutes===null?'':String(row.durationMinutes),selected:true}))??[];
+
+export default function OfflineAgendaScreen(props:Props){
+ const review=usePaletteStyles(reviewBase),buttons=usePaletteStyles(buttonBase);
+ const [rows,setRows]=useState<ChatTaskReviewRow[]>([]),[editing,setEditing]=useState(false),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[confirmDiscard,setConfirmDiscard]=useState(false);
+ const latest=useRef(props);latest.current=props;
+ const alive=useRef(true),submitting=useRef(false),serial=useRef(8);
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+ const record=props.drafts.record,uncertain=record?.stage==='uncertain';
+ useEffect(()=>{
+  if(!props.drafts.ready)return;
+  setRows(rowsOf(record));setEditing(!!record);setConfirmDiscard(false);
+ },[props.drafts.ready,record]);
+ const action=(label:string,onPress:()=>void,disabled=false)=> <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}}
+  onPress={onPress} style={[buttons.tile,styles.button,disabled&&styles.disabled]}><Text style={buttons.label}>{label}</Text></Pressable>;
+ const addRow=()=>{props.onOpen();setNotice('');setEditing(true);setRows(v=>[...v,{key:String(++serial.current),title:'',day:props.today??'',effort:2,important:false,selected:true,duration:''}].slice(0,8));};
+
+ async function save(){
+  if(submitting.current||!props.drafts.ready)return;
+  const origin=latest.current,cur=origin.drafts.record;
+  const selected=rows.filter(row=>row.selected);
+  if(!uncertain&&selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){setNotice('Enter whole minutes from 1 to 1440.');return;}
+  const batch:ChatTaskBatch=uncertain&&cur?cur.batch:{id:Crypto.randomUUID(),rows:selected.map(row=>({
+   title:row.title.trim(),day:row.day.trim(),durationMinutes:row.duration===''?null:Number(row.duration),effort:row.effort,important:row.important}))};
+  if(!validateChatTaskBatch(batch)){setNotice('Check the title, exact date, effort and optional minutes for each selected task.');return;}
+  if(origin.online&&!uncertain){
+   if(!origin.today||!origin.zone){setNotice('Refresh the profile calendar before sending this draft.');return;}
+   const limit=new Date(Date.parse(origin.today+'T00:00Z')+365*86400000).toISOString().slice(0,10);
+   if(batch.rows.some(r=>r.day<origin.today!||r.day>limit)){setNotice('Review each date in the current profile calendar. Choose today or a date within the next year.');return;}
+  }
+  const same=()=>alive.current&&latest.current.owner===origin.owner&&
+    (!origin.online||latest.current.online&&latest.current.today===origin.today&&latest.current.zone===origin.zone);
+  submitting.current=true;setBusy(true);setNotice('');setConfirmDiscard(false);
+  try{
+   if(uncertain&&!origin.online){setNotice('This exact request may already be saved. Connect to check or retry it.');return;}
+   const next:OfflineAgendaDraft=uncertain&&cur?cur:{version:1,owner:origin.owner,
+     stage:origin.online?'uncertain':'draft',savedDay:origin.today,savedZone:origin.zone,batch};
+   if(!uncertain&&!await origin.drafts.write(next,same)){if(alive.current)setNotice('Could not save the exact local copy. Nothing was sent.');return;}
+   if(!origin.online){if(alive.current)setNotice('Saved on this device. Nothing was sent, scheduled or rewarded.');return;}
+   if(!same()||!await latest.current.drafts.verifyExact(batch.id)||!same()){if(alive.current)setNotice('The calendar changed. Keep the saved exact review and retry when connected.');return;}
+   const result=await origin.onSubmit(batch);
+   if(!alive.current)return;
+   // Use the storage hook's latest account-owned generation for exact removal.
+   if(result==='saved'){
+    const removed=await latest.current.drafts.write(null,()=>alive.current&&latest.current.owner===origin.owner,batch.id);
+    setNotice(removed?'Tasks confirmed in Agenda. No reminders were created.':'Tasks were confirmed, but the retry copy remains. Retry the exact request to clear it safely.');
+    if(removed){setRows([]);setEditing(false);}
+   }else if(result==='stale'){
+    const updated={...next,stage:'draft' as const};
+    const ok=await latest.current.drafts.write(updated,()=>alive.current&&latest.current.owner===origin.owner,batch.id);
+    setNotice(ok?'Those dates have changed. Review them and send again; nothing was added.':'The review needs rechecking; the local copy remains.');
+   }else setNotice('The server result could not be confirmed. Keep and retry the exact request to avoid duplicates.');
+  }finally{if(alive.current)setBusy(false);submitting.current=false;}
+ }
+ async function discard(){
+  if(submitting.current)return;
+  if(uncertain&&!confirmDiscard){setConfirmDiscard(true);setNotice('This request may already exist in Agenda. Close its local retry copy only if you have checked or no longer need it.');return;}
+  if(record&&!await props.drafts.write(null,()=>true,record.batch.id)){setNotice('Could not remove the saved draft. Nothing was deleted from Agenda.');return;}
+  setRows([]);setEditing(false);setConfirmDiscard(false);setNotice('Local draft closed. Nothing was removed from Agenda.');
+ }
+
+ return <View style={[review.root,{flex:1}]} testID="offline-agenda">
+  <BlueHourHeader title={props.online?'Saved task drafts':'Agenda unavailable'} back={{label:'Home',onPress:props.onHome,disabled:busy}} action={{label:'Refresh',onPress:props.onRetry,disabled:props.refreshing||busy}}/>
+  <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+   {!props.online&&<View style={review.panel}>
+    <Text accessibilityRole="header" style={review.heading}>Your last confirmed plan</Text>
+    <Text style={review.body}>I can’t verify your live Agenda right now. This saved copy is read-only. Checks, rewards and reminders are not updated from it.</Text>
+    {props.snapshot?<><Text style={review.body}>Saved {new Date(props.snapshot.confirmedAt).toLocaleString(undefined,{timeZone:props.snapshot.zone})} · {props.snapshot.zone}</Text>
+      {props.snapshot.rows.length===0?<Text style={review.body}>No scheduled tasks in that saved read.</Text>:props.snapshot.rows.map((row,index)=><View key={row.id} style={review.divider}>
+       {(index===0||props.snapshot!.rows[index-1].day!==row.day)&&<Text style={review.heading}>{formatProjectDate(row.day)}</Text>}
+       <Text style={review.heading}>{row.title}</Text>
+       <Text style={review.body}>{row.clockNeedsReview?'Clock needed review':row.time??'Any time'}{row.minutes?' · '+row.minutes+' min':''} · Last saved: {row.status==='done'?'checked':row.status==='skipped'?'skipped':'open'}</Text>
+      </View>)}
+    </>:<Text style={review.body}>There is no readable confirmed plan for this account on this device yet.</Text>}
+   </View>}
+   <View style={review.panel}>
+    <Text accessibilityRole="header" style={review.heading}>Task drafts on this device</Text>
+    <Text style={review.body}>{props.online?'Review the exact dates in your current profile calendar, then choose what to add.':'You can write up to eight dated tasks. They stay private on this device until you explicitly review and send them when connected.'}</Text>
+    {!!props.zone&&<Text style={review.body}>{props.online?'Current calendar':'Last known calendar'}: {props.zone}{props.today?' · '+formatProjectDate(props.today):''}</Text>}
+    {!props.zone&&<Text style={review.body}>No verified profile timezone. Enter an exact date and review it after reconnecting.</Text>}
+    {!!record&&<Text style={review.body}>{record.stage==='uncertain'?'Exact request awaiting confirmation.':'Saved local draft.'}{record.savedZone?' Original calendar: '+record.savedZone:''}</Text>}
+    {!!props.drafts.error&&<><Text style={review.body} accessibilityLiveRegion="polite">{props.drafts.error}</Text>{action('Reload task drafts',props.drafts.retry,busy)}</>}
+    {props.drafts.ready&&!uncertain&&rows.length<8&&action(editing?'Add another draft':'New task draft',addRow,busy)}
+    {!!notice&&<Text style={review.body} accessibilityLiveRegion="polite">{notice}</Text>}
+   </View>
+   {editing&&rows.length>0&&<ChatTaskBatchReview rows={rows} frozen={uncertain} saving={busy||props.drafts.saving} error="" today={props.today??''}
+    note={uncertain?'The request is frozen. A retry checks the same exact payload.':props.online?'Check each date and estimate. Sending requires confirmation; no phone reminder is created.':'These are local drafts. Save them here, then review before adding to Agenda.'}
+    saveDisabled={uncertain&&!props.online} saveLabel={uncertain?(props.online?'Retry exact task request':'Connect to retry exact request'):props.online?'Review and add selected tasks':'Save drafts on this device'}
+    discardLabel={uncertain?'Close retry copy':'Discard offline drafts'}
+    onChange={(key,patch)=>setRows(v=>v.map(row=>row.key===key?{...row,...patch}:row))}
+    onSave={()=>void save()} onDiscard={()=>void discard()} onAgenda={props.onAgenda}/>}
+   <View style={review.panel}>
+    <Text style={review.heading}>Other tools</Text>
+    <View style={styles.actions}>{action('Chat with X',props.onChat,busy)}{action('Study & project cards',props.onCards,busy)}
+    {!!props.onHealth&&action('Private health log',props.onHealth,busy)}{!!props.onSettings&&action('Settings',props.onSettings,busy)}{action('Sign out on this device',props.onSignOut,busy)}</View>
+   </View>
+  </ScrollView>
+ </View>;
+}
+const styles=StyleSheet.create({content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},disabled:{opacity:.55},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});

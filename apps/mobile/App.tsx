@@ -66,6 +66,9 @@ import DailyCareScreen from './src/components/DailyCareScreen';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
 import {useProtectedReminders} from './src/lib/useProtectedReminders';
+import OfflineAgendaScreen from './src/components/OfflineAgendaScreen';
+import {useOfflineAgendaDraft} from './src/lib/useOfflineAgendaDraft';
+import {profileDayKey} from '@foundation/core';
 import {useProtectedTime} from './src/lib/useProtectedTime';
 import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
@@ -79,7 +82,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'progress' | 'help' | 'starter' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'progress' | 'help' | 'starter' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -87,6 +90,7 @@ function readInitialWebRoute(): AppRoute {
   const path = window.location.pathname.toLowerCase();
   if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return process.env.EXPO_PUBLIC_DEV_TOOLS==='true'?'dev':'home';
   for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
+  if (hash === '#/offline-plan') return 'offline-plan';
   if (hash === '#/memory') return 'memory';
   if (hash === '#/medications') return 'medications';
   if (hash === '#/care') return 'care';
@@ -118,12 +122,12 @@ function syncWebHash(route: AppRoute) {
 
 function SignedInShell({
   session,
-  onSignOut,
+  onSignOut,onLocalSignOut,
   onDeleteAccount,
   guest,
 }: {
   session: Session;
-  onSignOut: () => void;
+  onSignOut: () => void;onLocalSignOut:()=>void;
   onDeleteAccount:(password:string,confirmation:string)=>Promise<void>;
   guest: GuestPlannerState;
 }) {
@@ -156,8 +160,13 @@ function SignedInShell({
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
+  const suspendNags=route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
+  const offlineDrafts=useOfflineAgendaDraft(session.user.id);
+  const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
+  const draftDay=draftZone?profileDayKey(data.now,draftZone):null;
+  const draftOnline=!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.loading&&!data.calendarChanging;
+
   const trustHistory=useRef<number|null>(null);
   useEffect(()=>{if(route!=='cards')setFolderReviewRequested(false);},[route]);
   useEffect(()=>{if(route!=='agenda'){setRecoveryQuiet(false);setInitialRecovery(false);setStudySlotsQuiet(false);setStudySlotsDraft(undefined);}},[route]);
@@ -315,16 +324,20 @@ function SignedInShell({
         </View>
       )}
       {!!data.nagHistoryNotice&&!appLocked&&<View style={styles.devClockBanner}><Text accessibilityLiveRegion="polite" style={styles.devClockBannerText}>{data.nagHistoryNotice}</Text></View>}
-      {guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
-      {route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
+      {!data.agendaUnavailable&&guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
+      {draftOnline&&route!=='offline-plan'&&(route==='home'||route==='agenda')&&(offlineDrafts.record||offlineDrafts.error)&&<View style={styles.guestImportBanner}>
+        <Text style={styles.guestImportText}>{offlineDrafts.record?'Saved offline task drafts':'Offline drafts need review'}</Text>
+        <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review drafts</Text></Pressable>
+      </View>}
+      {!data.agendaUnavailable&&route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
         <StarterInvite pending={starter.state.stage==='pending'} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} onOpen={()=>setRoute('starter')} onSkip={()=>{if(starter.state&&starter.state.stage!=='pending')
           void starter.save({...starter.state,stage:'skipped'},starter.state.stage);}}/>}
-      {!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
+      {!data.agendaUnavailable&&!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
-        <XChatScreen onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} morningRequest={morningRequest} onMorningRequestHandled={()=>setMorningRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} protectedReady={protectedReady} upcomingTasks={data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
+        <XChatScreen onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} morningRequest={morningRequest} onMorningRequestHandled={()=>setMorningRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
-          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready&&!projects.error} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.error}
+          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready&&!projects.error} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.agendaUnavailable?'Live Agenda is unavailable.':data.error} offlineAgenda={data.agendaUnavailable} onOfflineDrafts={()=>setRoute('offline-plan')}
           onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onProgress={()=>setRoute('progress')} onWeeklyTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onProtectedDraft={draft=>{setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={(cardId) => {setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             if(!protectedReady||!await verifyPlanSnapshot())return 'protected';
@@ -364,7 +377,14 @@ function SignedInShell({
             return ok ? result : null;
           }} />
       </View>
-      {route === 'chat' || appLocked ? null : route === 'memory' ? (
+      {route === 'chat' || appLocked ? null : route==='offline-plan'||data.agendaUnavailable&&(route==='home'||route==='agenda')?(
+        <OfflineAgendaScreen owner={session.user.id} online={draftOnline} refreshing={data.loading||data.busy}
+          snapshot={data.lastConfirmedAgenda} today={draftDay} zone={draftZone} drafts={offlineDrafts} explicit={route==='offline-plan'}
+          onHome={()=>setRoute('home')} onOpen={()=>setRoute('offline-plan')} onRetry={()=>void data.refreshData()}
+          onChat={()=>setRoute('chat')} onCards={()=>setRoute('cards')} onAgenda={()=>setRoute('agenda')} onSignOut={onLocalSignOut}
+          onHealth={data.profile?()=>{setMedicationFromAgenda(false);setRoute('medications');}:undefined}
+          onSettings={data.profile?()=>setSettingsOpen(true):undefined} onSubmit={data.submitReviewedTaskBatch}/>
+      ) : route === 'memory' ? (
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
       ) : route === 'protected' ? (
@@ -723,12 +743,14 @@ function AuthenticatedApp() {
     }
   }
 
-  async function signOut() {
+  async function signOut(localOnly=false) {
     if (!supabase) return;
     setBusy(true);
-    const { error } = await supabase.auth.signOut();
-    setBusy(false);
-    setMessage(error?.message ?? 'You are signed out.');
+    try{
+      const { error } = await supabase.auth.signOut(localOnly?{scope:'local'}:undefined);
+      setMessage(localOnly&&ownerRef.current===null&&error?'Signed out on this device. Server token revocation could not be confirmed.':error?.message??'You are signed out.');
+    }catch{setMessage(ownerRef.current===null?'Signed out on this device. Server token revocation could not be confirmed.':'Sign-out could not be confirmed. Try again.');}
+    finally{setBusy(false);}
   }
 
   async function deleteSignedInAccount(owner:string,password:string,confirmation:string){
@@ -771,7 +793,7 @@ function AuthenticatedApp() {
     );
   }
 
-  if(session)return <SignedInShell key={session.user.id} session={session} guest={guest} onSignOut={()=>void signOut()} onDeleteAccount={(password,confirmation)=>deleteSignedInAccount(session.user.id,password,confirmation)}/>;
+  if(session)return <SignedInShell key={session.user.id} session={session} guest={guest} onSignOut={()=>void signOut()} onLocalSignOut={()=>void signOut(true)} onDeleteAccount={(password,confirmation)=>deleteSignedInAccount(session.user.id,password,confirmation)}/>;
   if(guest.guestMode)return <PhoneFrame><GuestPlannerScreen guest={guest} onAccount={()=>void guest.leaveGuest()}/></PhoneFrame>;
 
   return (

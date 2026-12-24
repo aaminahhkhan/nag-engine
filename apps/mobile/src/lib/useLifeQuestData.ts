@@ -21,7 +21,7 @@ import {
   type HistoryCursor,
   type GuestImportReview,guestImportPayload,verifiedGuestImportReceipt,
   type ChatTaskBatch,
-  validateChatTaskBatch,
+  validateChatTaskBatch,makeAgendaReadback,
   type EditableTask,
   validateOnboardingPreferences,
   ISO_WEEKDAYS,
@@ -42,6 +42,7 @@ import {
   XSessionController,
 } from '@foundation/core';
 import { supabase } from './supabase';
+import {useAgendaReadback} from './useAgendaReadback';
 import AsyncStorage from './accountStorage';
 import { logEvent } from './events';
 import {fetchAccountEventHistory} from './eventHistory';
@@ -221,6 +222,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const [promises, setPromises] = useState<PromiseItem[]>([]);
   const [lastTrustDelta, setLastTrustDelta] = useState<{ delta: number; nonce: number } | null>(null);
   const [timezone, setTimezone] = useState('UTC');
+  const agendaReadback=useAgendaReadback(session.user.id);
+  const [agendaUnavailable,setAgendaUnavailable]=useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [calendarChanging,setCalendarChanging]=useState(false);
@@ -453,6 +456,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       const isCurrent = () => refreshOwnerMounted.current && version === refreshVersion.current;
       if (!supabase) {
         setError('Supabase client is not configured.');
+        setAgendaUnavailable(true);
         setLoading(false);
         return;
       }
@@ -461,6 +465,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         setLoading(true);
       }
       setError(null);
+      let completeAgenda=false;
 
       try {
         try{await recoverShutdown(session.user.id);}
@@ -857,9 +862,17 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             setTimeout(()=>{if(isCurrent())void refreshDataRef.current?.({silent:true});},0);
           return;
         }
+        completeAgenda=!futureRows.error&&!failedRoutinePrep&&!routineRows.error&&localDateForTimezone(activeTimezone,getNow())===occurrenceDate;
+        if(completeAgenda){
+          setAgendaUnavailable(false);
+          if(nextProfile.onboarded_at){
+            const snapshot=makeAgendaReadback(session.user.id,activeTimezone,occurrenceDate,new Date().toISOString(),mergedRows);
+            if(snapshot)void agendaReadback.persist(snapshot,isCurrent);
+          }
+        }
         // Sync native reminders (no-op on web)
         try {
-          if (!futureRows.error && !failedRoutinePrep) {
+          if (completeAgenda) {
             const reminderResult = await syncAllTaskReminders(
               toTaskContexts(mergedRows),
               toEngineState(nextProfile, nextState),
@@ -890,14 +903,14 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           }
         }
         // Run task_due check after load/task change
-        if (isCurrent()){taskSnapshotReadyRef.current=true;moveSnapshotReadyRef.current=!futureRows.error&&!failedRoutinePrep;runDueTaskCheck(mergedOccurrences,nextProfile,nextState,currentPrayerRows,mergedRows,(nextProfile?.evening_review_time??null)===(verifiedProfile?.evening_review_time??null),morningVerified);}
+        if (isCurrent()&&completeAgenda){taskSnapshotReadyRef.current=true;moveSnapshotReadyRef.current=true;runDueTaskCheck(mergedOccurrences,nextProfile,nextState,currentPrayerRows,mergedRows,(nextProfile?.evening_review_time??null)===(verifiedProfile?.evening_review_time??null),morningVerified);}
       } catch (err) {
         if (isCurrent()) setError(formatError(err, 'Failed to load your tasks.'));
       } finally {
-        if (isCurrent()) setLoading(false);
+        if (isCurrent()){setLoading(false);setAgendaUnavailable(!completeAgenda);}
       }
     },
-    [session.user.id, runDueTaskCheck,applyConfirmedLockResult]
+    [session.user.id, runDueTaskCheck,applyConfirmedLockResult,agendaReadback.persist]
   );
 
   refreshDataRef.current = refreshData;
@@ -2165,6 +2178,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     devClockBanner: formatDevClockBanner(devClockOffsetMinutes),
     setDevClockOffset,
     loading,
+    agendaUnavailable,lastConfirmedAgenda:agendaReadback.snapshot,
     busy,
     error,
     nagHistoryNotice:nagHistoryStatus==='partial'?'X is restoring recent activity. Automatic nags are held until history is ready.':nagHistoryStatus==='error'?'X could not restore recent activity. Automatic nags pause until reconnection; Agenda still works.':null,

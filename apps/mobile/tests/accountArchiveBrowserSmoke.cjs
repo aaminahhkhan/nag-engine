@@ -23,6 +23,8 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      localStorage.setItem(authKey,JSON.stringify(first));
      const k=(part,id)=>'@lifequest/'+part+'/v1/'+id;
      localStorage.setItem(k('project-cards',A),'[]');
+     localStorage.setItem(k('offline-agenda-draft',A),'{A-private-offline-draft');
+     localStorage.setItem(k('offline-agenda-draft',B),'{B-private-offline-draft');
      localStorage.setItem(k('chat-syllabus-review',A),'{A-private-syllabus-review');
      localStorage.setItem(k('chat-syllabus-review',B),'{B-private-syllabus-review');
      localStorage.setItem(k('planner-memory',A),'{A-damaged-private-note');
@@ -91,7 +93,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await prepare('Achievement proof photos and notes: 1 saved section');
    const local=await download(),raw=JSON.stringify(local);
    assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');assert.equal(memoryReads,0,'device copy must not call memory archive RPC');
-   assert(raw.includes('A-damaged-private-note'));assert(raw.includes('A-private-syllabus-review'));assert(!raw.includes('B-private-syllabus-review'));assert(raw.includes('A-proof-photo'));
+   assert(raw.includes('A-private-offline-draft'));assert(!raw.includes('B-private-offline-draft'));assert(!raw.includes('agenda-readback/v1'));assert(raw.includes('A-damaged-private-note'));assert(raw.includes('A-private-syllabus-review'));assert(!raw.includes('B-private-syllabus-review'));assert(raw.includes('A-proof-photo'));
    assert(!raw.includes('B-damaged-private-note')&&!raw.includes('B-proof-photo')&&!raw.includes('legacy-private-unowned')&&!raw.includes('never-export-secret')&&!raw.includes('fixture-only-refresh'));
    assert(!local.sections.some(x=>x.id==='device-health'));
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key('planner-memory',A)),'{A-damaged-private-note');

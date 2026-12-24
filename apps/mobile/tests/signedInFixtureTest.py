@@ -51,6 +51,22 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/auth/v1/logout", token, {})[0], 200)
         self.assertEqual(self.call("/rest/v1/profiles", token)[0], 401)
 
+    def test_offline_review_batch_is_exact_owner_bound_and_idempotent(self):
+        token, owner = self.login(fixture.EXISTING)
+        payload = {"p_expected_owner": owner, "p_request_id": "00000000-0000-4000-8000-000000000121",
+                   "p_rows": [{"title":"Offline task", "day":fixture.now().date().isoformat(),
+                               "effort":2,"important":False,"durationMinutes":25}]}
+        path = "/rest/v1/rpc/create_chat_task_batch"
+        self.assertEqual(self.call(path, token, {**payload, "p_expected_owner":"wrong"})[0], 403)
+        result = self.call(path, token, payload)
+        self.assertEqual(result[0], 200)
+        self.assertEqual(self.call(path, token, payload),result)
+        self.assertEqual(self.call(path, token, {**payload,"p_rows":[{**payload["p_rows"][0],"title":"Changed"}]})[0],409)
+        self.assertEqual(self.call(path, token, {**payload,"p_request_id":"00000000-0000-4000-8000-000000000122","p_rows":[{**payload["p_rows"][0],"private_extra":"bad"}]})[0],400)
+        self.assertEqual(len(self.call("/rest/v1/tasks",token)[1]),1)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
+
     def test_account_separation_and_unsupported_mutation(self):
         returning, owner = self.login(fixture.EXISTING)
         status, result = self.call("/auth/v1/signup", data={"email": fixture.FRESH, "password": fixture.PASSWORD})

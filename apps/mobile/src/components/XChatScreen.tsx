@@ -57,7 +57,7 @@ type ChatProps = {
   onDraftMemory: (draft:MemoryDraft) => void;
   memoryReady: boolean;
   projectsReady: boolean;
-  agendaLoading: boolean;
+  agendaLoading: boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;
   today: string;
   timeZone: string;
   now: Date;
@@ -78,7 +78,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -808,6 +808,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   }
 
   async function saveBatch(){
+    if(offlineAgenda){setBatchError('Connect to review this request. You can open the local task draft queue instead.');return;}
     if(sendLock.current||busy||saving||!batchRows||!batchReady)return;
     const selected=batchRows.filter(row=>row.selected);
     if(!selected.length)return;
@@ -864,6 +865,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   }
 
   const saveDraft = async () => {
+    if(offlineAgenda){say('Live Agenda is unavailable. Your text is still here; open local task drafts to save a task on this device.');return;}
     if (sendLock.current || !draft?.title.trim() || busy) return;
     sendLock.current = true;
     setSaving(true);
@@ -1057,6 +1059,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           onClose={()=>{setDailyReview(null);say('Closed the check-in. Your Agenda stays as it is.');}} onAgenda={onAgenda} onCards={onCards}
           onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />}
+        {offlineAgenda&&!!onOfflineDrafts&&<View style={styles.draft}>
+          <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>
+          <Pressable accessibilityRole="button" onPress={onOfflineDrafts} style={styles.primary}><Text style={styles.primaryText}>Open offline task drafts</Text></Pressable>
+        </View>}
         {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving} error={batchError} today={today}
           onChange={(key,patch)=>setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null)}
           onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}

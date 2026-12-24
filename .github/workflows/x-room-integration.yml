@@ -185,6 +185,7 @@ jobs:
             routineWeekBrowserSmoke.cjs \
             onboardingAccountBrowserSmoke.cjs \
             guestOfflineBrowserSmoke.cjs \
+            offlineAgendaBrowserSmoke.cjs \
             shopBrowserSmoke.cjs \
             chatTaskBatchBrowserSmoke.cjs \
             accountEventQueueBrowserSmoke.cjs \
