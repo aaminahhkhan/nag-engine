@@ -17,9 +17,9 @@ import agendaAndroidSmoke as ui
 
 ui.PACKAGE = "com.aaminahhkhan.lifequest.authqa"
 ui.OUTPUT = Path("/tmp/lifequest-signed-in-android")
-# The other QA helper only allows its own Agenda package; this route has no
-# active countdown or live accessibility override.
-os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT", None)
+# Use the standalone, package-whitelisted QA snapshot only during the
+# focus timer stage; authentication screens use ordinary native hierarchy.
+focus_live_enabled=os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT", None)
 
 
 def fill(label, value, clear=False):
@@ -168,6 +168,8 @@ def focus_earning():
     credentials(EXISTING,"fixturepass123");button("Sign in");ui.find("Returning River");ui.find("0 Coins")
     button("Focus & earn",scroll=True)
     button("15 min",scroll=True);button("Start focus session",scroll=True)
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+30
     ui.scroll_find("SERVER-TIMED SESSION",exact=False)
     ui.capture("focus-reward-started")
     # Cold process restart, then reopen with the saved exact owner session.
@@ -184,7 +186,7 @@ def focus_earning():
     ui.capture("focus-reward-claimed")
     ui.launch_clean_qa();ui.find("Returning River");ui.find("1 Coins");button("Focus & earn",scroll=True)
     ui.scroll_find("Reward received");ui.scroll_find("+15 XP · +1 Coin")
-    button("Home");ui.find("1 Coins");sign_out();ui.find("Sign in")
+    button("Home");ui.find("1 Coins");os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0;sign_out();ui.find("Sign in")
 
 
 def run():

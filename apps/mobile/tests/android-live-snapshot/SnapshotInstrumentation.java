@@ -16,19 +16,22 @@ import java.nio.charset.StandardCharsets;
 /** QA-only live accessibility snapshot: no Activity, no target process changes,
  * no idle wait. It reads only the explicit synthetic LifeQuest QA package. */
 public final class SnapshotInstrumentation extends Instrumentation {
-    private static final String QA = "com.aaminahhkhan.lifequest.agendaqa";
+    private static final String AGENDA_QA = "com.aaminahhkhan.lifequest.agendaqa";
+    private static final String AUTH_QA = "com.aaminahhkhan.lifequest.authqa";
+    private String targetPackage;
     private int nodes;
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    @Override public void onCreate(Bundle args) { super.onCreate(args); targetPackage=args==null?null:args.getString("lifequest_package"); start(); }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            if (!AGENDA_QA.equals(targetPackage) && !AUTH_QA.equals(targetPackage)) throw new IllegalArgumentException("Exact isolated QA package required");
             UiAutomation automation = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
             AccessibilityNodeInfo root = null;
             // A native render can be between windows. Refuse any other package,
             // and retry a fresh root briefly instead of returning stale data.
             for (int i = 0; i < 8; i++) {
                 root = automation.getRootInActiveWindow();
-                if (root != null && QA.contentEquals(root.getPackageName() == null ? "" : root.getPackageName())) break;
+                if (root != null && targetPackage.contentEquals(root.getPackageName() == null ? "" : root.getPackageName())) break;
                 if (root != null) root.recycle(); root = null;
                 SystemClock.sleep(120);
             }
@@ -55,7 +58,7 @@ public final class SnapshotInstrumentation extends Instrumentation {
     }
     private void write(XmlSerializer xml, AccessibilityNodeInfo node, Rect screen, int depth) throws Exception {
         if (depth > 80 || ++nodes > 3000) throw new IllegalStateException("QA tree exceeds bound");
-        if (!node.isVisibleToUser() || !QA.contentEquals(node.getPackageName() == null ? "" : node.getPackageName())) return;
+        if (!node.isVisibleToUser() || !targetPackage.contentEquals(node.getPackageName() == null ? "" : node.getPackageName())) return;
         Rect rect = new Rect(); node.getBoundsInScreen(rect);
         if (!rect.intersect(screen)) return;
         xml.startTag(null,"node");

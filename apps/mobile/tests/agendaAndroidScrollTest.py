@@ -29,6 +29,7 @@ class ScrollContract(unittest.TestCase):
             return b"INSTRUMENTATION_RESULT: lifequest_xml="+base64.b64encode(raw)+b"\nINSTRUMENTATION_CODE: -1\n"
         with patch.object(smoke,"adb",return_value=response(smoke.PACKAGE)):
             self.assertEqual(next(smoke.live_qa_tree().iter("node")).get("text"),"Focus session running")
+            self.assertIn(smoke.PACKAGE, smoke.adb.call_args.args)
         with patch.object(smoke,"adb",return_value=response("com.android.settings")):
             with self.assertRaises(ET.ParseError):smoke.live_qa_tree()
         with patch.object(smoke,"adb",return_value=response(smoke.PACKAGE).replace(b"CODE: -1",b"CODE: 0")):

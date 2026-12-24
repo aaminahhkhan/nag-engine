@@ -33,7 +33,7 @@ def live_qa_tree():
     # Only enabled in the isolated CI emulator with a standalone instrumentation
     # package. Platform UiAutomation reads the real foreground accessibility
     # tree without waiting for a running countdown to become idle.
-    output=adb("shell","am","instrument","-w","-r","com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation").decode("utf-8",errors="replace")
+    output=adb("shell","am","instrument","-w","-r","-e","lifequest_package",PACKAGE,"com.aaminahhkhan.lifequest.qasnapshot/.SnapshotInstrumentation").decode("utf-8",errors="replace")
     match=re.search(r"^INSTRUMENTATION_RESULT: lifequest_xml=([A-Za-z0-9+/=]+)\s*$",output,re.M)
     if not match or not re.search(r"^INSTRUMENTATION_CODE: -1\s*$",output,re.M):
         raise ET.ParseError("No fresh instrumented QA snapshot")
