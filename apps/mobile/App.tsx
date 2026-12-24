@@ -614,7 +614,7 @@ function SignedInShell({
       ) : route === 'usage' ? (
         <SelectedUsageScreen key={session.user.id} owner={session.user.id} onBack={()=>setRoute('promises')} />
       ) : route === 'promises' ? (
-        <PromisesScreen
+        <PromisesScreen key={session.user.id}
           ownerId={session.user.id} today={data.todayDate} zone={data.timezone} initialChatDraft={promiseChatDraft} onChatDraftConsumed={()=>setPromiseChatDraft(undefined)} backLabel={promiseFromChat?'Chat':'Home'} onReloadPromises={()=>void data.refreshData({silent:true})} onAgendaHistory={date=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(date);setInitialRecovery(true);setRecoveryFromPromise(true);setRoute('agenda');}}
           userState={data.userState}
           routines={data.routines} taskOccurrences={[...data.occurrences,...data.upcomingOccurrences]} prayersEnabled={data.prayersEnabled}

@@ -1,3 +1,4 @@
+const {openPromiseView}=require('./promiseNavigation.cjs');
 const {openSettingsSection}=require('./settingsNavigation.cjs');
 const {passiveClaimFixture}=require('./passiveClaimFixture.cjs');
 const assert=require('node:assert/strict');
@@ -96,7 +97,7 @@ const wait=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await 
     await page.getByText(/Worksheet Beta/).first().waitFor();
     await wait(()=>shown.length===2);
     assert(shown[1].payload.line_text.includes('Worksheet Beta'));
-    await page.goto(site+'#/promises');
+    await page.goto(site+'#/promises');await openPromiseView(page,'new');
     const editor=page.getByRole('textbox',{name:'Promise text',exact:true});
     await editor.fill('I am writing a promise');
     await page.clock.fastForward(3*60_000);

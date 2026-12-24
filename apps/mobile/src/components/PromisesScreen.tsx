@@ -6,15 +6,18 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
-import { useEffect,useRef,useState } from 'react';
+import { useEffect,useRef,useState,type ComponentRef,type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ViewProps,
 } from 'react-native';
 import {
   formatVowCheckinFeedback, PROMISE_CHECK_TYPE_LABELS,
@@ -60,6 +63,8 @@ type PromisesScreenProps = {
   onDismissBubbles: () => void;
 };
 
+type PromiseView='active'|'new'|'past';
+const PROMISE_VIEWS:readonly {id:PromiseView;label:string}[]=[{id:'active',label:'Active promises'},{id:'new',label:'New promise'},{id:'past',label:'Past promises'}];
 const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
   { value: 'task_linked', label: 'Tasks' },
   { value: 'prayer_linked', label: 'Prayer' },
@@ -91,6 +96,10 @@ export default function PromisesScreen({
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
+  const [section,setSection]=useState<PromiseView>(initialChatDraft?'new':'active');
+  const userSelected=useRef(false),initialViewReady=useRef(false),restoredReview=useRef(false);
+  const tabs=useRef<Partial<Record<PromiseView,ComponentRef<typeof Pressable>|null>>>({});
+  const [leaveReview,setLeaveReview]=useState<string|null>(null),leaveAction=useRef<(()=>void)|null>(null);
   const [text, setText] = useState(initialChatDraft??'');
   const [cameFromChat]=useState(!!initialChatDraft),pendingChatSeed=useRef(initialChatDraft??null);
   useEffect(()=>{if(initialChatDraft)onChatDraftConsumed?.();},[initialChatDraft,onChatDraftConsumed]);
@@ -118,7 +127,7 @@ export default function PromisesScreen({
   const [inputFocused,setInputFocused]=useState(false),[correctionReview,setCorrectionReview]=useState<string|null>(null);
   const [historicalReview,setHistoricalReview]=useState<string|null>(null),[historyRevision,setHistoryRevision]=useState<Record<string,number>>({});
   const creating=draft.busy;
-  const quiet= inputFocused||!!ending||!!correctionReview||!!historicalReview||!!draft.review;
+  const quiet= inputFocused||!!ending||!!correctionReview||!!historicalReview||!!draft.review||!!leaveReview;
   useEffect(()=>{onEditingChange?.(quiet);return()=>onEditingChange?.(false);},[quiet]);
   useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setHistoricalReview(null);setHistoryRevision({});setInputFocused(false);setSelectedTask('');setTaskSearch('');},[ownerId,today]);
   useEffect(()=>{if(ending&&!promises.some(p=>p.id===ending.id&&p.status==='active'&&p.text===ending.text)){setEnding(null);}},[promises,ending]);
@@ -133,6 +142,32 @@ export default function PromisesScreen({
 
   const activePromises = promises.filter((p) => p.status === 'active');
   const pastPromises = promises.filter((p) => p.status !== 'active');
+  useEffect(()=>{
+    if(loading||initialViewReady.current)return;
+    initialViewReady.current=true;
+    // The first promise entry should open creation, not an empty list.
+    if(!promises.length&&!userSelected.current)setSection('new');
+  },[loading,promises.length]);
+  useEffect(()=>{
+    if(!draft.ready||restoredReview.current)return;
+    restoredReview.current=true;if(draft.review)setSection('new');
+  },[draft.ready,draft.review]);
+  const selectSection=(next:PromiseView)=>{userSelected.current=true;setInputFocused(false);if(Platform.OS!=='web')Keyboard.dismiss();setSection(next);};
+  type TabKeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
+  const tabKeys=(event:TabKeyEvent)=>{if(!('key' in event)||creating||leaveReview)return;const at=PROMISE_VIEWS.findIndex(v=>v.id===section),key=event.key;const next=key==='ArrowRight'?(at+1)%PROMISE_VIEWS.length:key==='ArrowLeft'?(at+PROMISE_VIEWS.length-1)%PROMISE_VIEWS.length:key==='Home'?0:key==='End'?PROMISE_VIEWS.length-1:-1;if(next<0)return;event.preventDefault();event.stopPropagation();const id=PROMISE_VIEWS[next].id;selectSection(id);requestAnimationFrame(()=>{(tabs.current[id] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});};
+  const requestLeave=(action:()=>void,label:string)=>{
+    if(creating)return;
+    // No reviewed/sent recovery copy is erased here; the existing recovery
+    // hook owns that data. Protect only the unsaved form or unsent review.
+    if((!draft.frozen&&(!!draft.review||!!text.trim()))||(!!pendingChatSeed.current&&!!text.trim())){leaveAction.current=action;setLeaveReview(label);setInputFocused(false);if(Platform.OS!=='web')Keyboard.dismiss();return;}
+    action();
+  };
+  const keepEditing=()=>{leaveAction.current=null;setLeaveReview(null);selectSection('new');};
+  const discardAndLeave=()=>{const action=leaveAction.current;leaveAction.current=null;setLeaveReview(null);if(action)action();};
+  const safeAgendaHistory=onAgendaHistory?(date:string)=>requestLeave(()=>onAgendaHistory(date),'open the saved Agenda date'):undefined;
+  const safeOpenProofShelf=onOpenProofShelf?()=>requestLeave(onOpenProofShelf,'open personal achievements'):undefined;
+  const reviewSection:PromiseView|null=draft.review?'new':ending||historicalReview?'active':correctionReview?(activePromises.some(p=>p.id===correctionReview)?'active':'past'):null;
+
 
   useEffect(()=>{
     let live=true;setCapacity(null);
@@ -154,17 +189,24 @@ export default function PromisesScreen({
   }
   async function confirmPromise(){
     const result=await draft.confirm();
-    if(result==='saved'){setText(pendingChatSeed.current??'');if(pendingChatSeed.current)setCheckType('vow');pendingChatSeed.current=null;setInputFocused(false);setSelectedTask('');setTaskSearch('');}
+    if(result==='saved'){const next=pendingChatSeed.current;setText(next??'');if(next)setCheckType('vow');pendingChatSeed.current=null;setInputFocused(false);setSelectedTask('');setTaskSearch('');setSection(next?'new':'active');}
   }
   const formLocked=busy||creating||!!correctionReview||!!historicalReview||!!ending||!!draft.review;
 
+  const panel=(id:PromiseView,children:ReactNode)=><ScrollView key={id} testID={section===id&&!leaveReview?'promises-scroll':'promises-'+id+'-scroll'} style={[styles.historyScroll,styles.panel, (section!==id||!!leaveReview)&&styles.hiddenPanel]} contentContainerStyle={styles.listContent}
+    pointerEvents={section===id&&!leaveReview?'auto':'none'} accessibilityElementsHidden={section!==id||!!leaveReview} importantForAccessibility={section!==id||leaveReview?'no-hide-descendants':'auto'} aria-hidden={section!==id||!!leaveReview}
+    keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>{children}</ScrollView>;
   return (
     <View style={styles.root}>
-      <BlueHourHeader title="Promises" back={{label:backLabel,onPress:onBackHome}}
+      <BlueHourHeader title="Promises" back={{label:backLabel,onPress:()=>requestLeave(onBackHome,backLabel==='Chat'?'return to chat':'return Home'),disabled:creating}}
         aside={<Text style={styles.trustPill}>Trust {userState?.trust ?? '—'}</Text>} />
-
-      <ScrollView testID="promises-scroll" style={styles.historyScroll} contentContainerStyle={styles.listContent}
-        keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <View style={styles.tabs} accessibilityRole="tablist" accessibilityLabel="Promise views" {...(Platform.OS==='web'?{onKeyDown:tabKeys}:{})}>
+        {PROMISE_VIEWS.map(item=><Pressable key={item.id} ref={node=>{tabs.current[item.id]=node;}} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:section===item.id,disabled:creating||!!leaveReview}} aria-selected={section===item.id}
+          disabled={creating||!!leaveReview} {...(Platform.OS==='web'?{tabIndex:section===item.id?0:-1}:{})} onPress={()=>selectSection(item.id)} style={({pressed})=>[styles.tab,section===item.id&&buttonArt.selected,pressed&&buttonArt.pressed]}>
+          <Text style={section===item.id?styles.selectedTabText:styles.tabText}>{item.id==='active'?'Active · '+activePromises.length:item.id==='past'?'Past · '+pastPromises.length:'New promise'}</Text>
+        </Pressable>)}
+      </View>
+        <View style={styles.capacityStrip} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity?capacity.activeCount+' / '+capacity.maxActive+' active promises':'Promise slots not loaded'}</Text><Text style={styles.capacityNote}>{capacity?(capacity.nextLevel?'Next slot: level '+capacity.nextLevel+'. No need to fill every slot.':'All current slots unlocked. No need to fill them.'):'Saved capacity will appear here.'}</Text></View>
       {!!error && (
         <View style={styles.errorBanner}>
           <Text style={styles.errorText}>{error}</Text>
@@ -174,107 +216,21 @@ export default function PromisesScreen({
         </View>
       )}
 
+      {!leaveReview&&reviewSection&&reviewSection!==section&&<View style={styles.pendingReview}><Text style={styles.pendingReviewText}>You have an open promise review. Nothing was discarded.</Text><Pressable accessibilityRole="button" accessibilityLabel="Return to promise review" style={styles.pendingReviewAction} onPress={()=>selectSection(reviewSection)}><Text style={styles.pendingReviewText}>Return to review</Text></Pressable></View>}
+      {!leaveReview&&!reviewSection&&section!=='new'&&!!text.trim()&&<View style={styles.pendingReview}><Text style={styles.pendingReviewText}>Your unsent promise is still here.</Text><Pressable accessibilityRole="button" accessibilityLabel="Return to promise draft" style={styles.pendingReviewAction} onPress={()=>selectSection('new')}><Text style={styles.pendingReviewText}>Continue draft</Text></Pressable></View>}
+      {!leaveReview&&section!=='new'&&!!draft.notice&&<Text accessibilityLiveRegion="polite" style={styles.globalNotice}>{draft.notice}</Text>}
+      <View style={styles.stage}>
+        {panel('active',<>
       <View style={styles.summaryRow}>
-        <Text style={styles.eyebrow}>YOUR WORD TO X</Text>
         <Text style={styles.summaryTitle}>One day at a time.</Text>
         <Text style={styles.summaryText}>
           Today: {taskSummary??tasksDoneToday+'/'+tasksTotalToday+' tasks'} · {prayerSummary??prayersDoneToday+'/5 prayers'}
         </Text>
         <Text style={styles.summaryNote}>Make a promise you actually want to keep. Your saved results stay yours to review.</Text>
-        <View style={styles.capacity} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity?capacity.activeCount+' / '+capacity.maxActive+' active promises':'Promise slots not loaded'}</Text><Text style={styles.capacityNote}>{capacity?(capacity.nextLevel?'Next slot: level '+capacity.nextLevel+'. No need to fill every slot.':'All current slots unlocked. No need to fill them.'):'Saved capacity will appear here.'}</Text></View>
+
       </View>
 
-      <View style={styles.formCard}>
-        <Text accessibilityRole="header" style={styles.cardTitle}>Make a Promise</Text>
-        {!draft.review&&<><Text style={styles.meta}>{cameFromChat?'Review the words from chat and choose how X checks them. Nothing is saved yet.':'Choose how X checks it.'}</Text>
-        <TextInput
-          accessibilityLabel="Promise text"
-          onChangeText={setText}
-          onFocus={()=>setInputFocused(true)} onBlur={()=>setInputFocused(false)} editable={!formLocked}
-          placeholder="e.g. Finish two tasks"
-          placeholderTextColor={blue.secondary}
-          style={styles.input}
-          value={text}
-        />
-        <View style={styles.goalChoices}>
-          {CHECK_TYPES.map((opt) => (
-            <Pressable
-              key={opt.value}
-              accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}}
-              disabled={formLocked}
-              onPress={() => {setCheckType(opt.value);setInputError('');}}
-              style={[styles.typeBtn,styles.goalChoice, checkType === opt.value && styles.typeBtnActive,(busy||creating||!!correctionReview||!!historicalReview||!!ending)&&styles.disabled]}
-            >
-              <Text style={[styles.typeText, checkType === opt.value && styles.typeTextActive]}>
-                {opt.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View></>}
-        {(draft.review?.checkType??checkType)==='task_linked'&&!draft.review&&<View style={styles.reviewBox}>
-          <Text style={styles.meta}>What should X check each day?</Text>
-          <View style={styles.goalChoices}>
-            {([{id:'all',label:'All saved tasks'},{id:'count',label:'At least a number'},{id:'selected',label:'One saved task'},{id:'deadline',label:'Finish by a time'},{id:'weekly',label:'Times each week'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:taskGoal===rule.id}} disabled={formLocked}
-              onPress={()=>{setTaskGoal(rule.id);setSelectedTask('');setTaskSearch('');setInputError('');}} style={[styles.typeBtn,styles.goalChoice,taskGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.typeText,taskGoal===rule.id&&styles.typeTextActive]}>{rule.label}</Text></Pressable>)}
-          </View>
-          {(taskGoal==='selected'||taskGoal==='deadline'||taskGoal==='weekly')&&<View style={styles.reviewBox}>
-            <Text style={styles.meta}>{taskGoal==='weekly'?'Choose an active routine with saved repeat days. X checks that routine, not another task with the same name.':'Pick the actual task or routine from Agenda. The promise follows that task if its date changes, not another task with the same name.'}</Text>
-            {loading||error?<Text style={styles.meta}>Refresh Agenda before choosing a task.</Text>:<><TextInput accessibilityLabel="Find a saved task" value={taskSearch} onChangeText={setTaskSearch} editable={!formLocked} placeholder="Find by name" placeholderTextColor={blue.secondary} style={styles.input}/>
-            {matchingChoices.slice(0,12).map(item=>{const selected=item.task_id===selectedTask;const same=uniqueChoices.filter(t=>t.task_title===item.task_title&&t.detail===item.detail);const suffix=same.length>1?' · '+(same.findIndex(t=>t.task_id===item.task_id)+1)+' of '+same.length:'';return <Pressable key={item.task_id} accessibilityRole="radio" accessibilityLabel={item.task_title+' · '+item.detail+suffix} accessibilityState={{checked:selected}} disabled={formLocked} onPress={()=>{setSelectedTask(item.task_id);setInputError('');}} style={[styles.typeBtn,selected&&styles.typeBtnActive]}><Text style={[styles.typeText,selected&&styles.typeTextActive]}>{selected?'✓ ':''}{item.task_title}</Text><Text style={[styles.typeText,selected&&styles.typeTextActive]}>{item.detail}{suffix}</Text></Pressable>;})}
-            {matchingChoices.length>12&&<Text style={styles.meta}>Type a few letters to narrow the list.</Text>}{matchingChoices.length===0&&<Text style={styles.meta}>No matching pending one-offs or active routines. Add a task in Agenda first.</Text>}
-            {pickedTask&&<Text style={styles.meta}>Selected: {pickedTask.task_title}</Text>}</>}
-          </View>}
-          {taskGoal==='weekly'&&<View style={styles.reviewBox}>
-            <Text style={styles.meta}>Choose how many saved repeat days to complete in each Monday–Sunday week.</Text>
-            <View style={styles.typeRow}>{([{id:'today',label:'Start today'},{id:'next_week',label:'Next Monday'}] as const).map(option=><Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityState={{checked:weeklyStart===option.id}} disabled={formLocked} onPress={()=>{setWeeklyStart(option.id);setInputError('');}} style={[styles.typeBtn,weeklyStart===option.id&&styles.typeBtnActive]}><Text style={[styles.typeText,weeklyStart===option.id&&styles.typeTextActive]}>{option.label}</Text></Pressable>)}</View>
-            <Text style={styles.meta}>{pickedTask&&weekStarts?'Starts '+formatProjectDate(weekStarts)+' · '+weeklyAvailable+' reviewed repeat days in the first week.':'Choose a routine to see the available repeat days.'}</Text>
-            <TextInput accessibilityLabel="Minimum routine completions per week" keyboardType="number-pad" maxLength={1} editable={!formLocked} value={weeklyCount} onChangeText={setWeeklyCount} style={styles.input}/>
-          </View>}
-          {taskGoal==='deadline'&&<View style={styles.reviewBox}>
-            <Text style={styles.meta}>Deadline in your LifeQuest time zone ({zone}). A missing or ambiguous clock does not count as a failure.</Text>
-            <TextInput accessibilityLabel="Task promise deadline" placeholder="18:30" placeholderTextColor={blue.secondary} autoCapitalize="none" maxLength={5} value={deadlineClock} editable={!formLocked} onChangeText={setDeadlineClock} style={styles.input}/>
-          </View>}
-          {taskGoal==='count'&&<TextInput accessibilityLabel="Minimum tasks per day" keyboardType="number-pad" maxLength={2} editable={!formLocked} value={taskCount} onChangeText={setTaskCount} style={styles.input}/>}
-        </View>}
-        {checkType==='prayer_linked'&&!draft.review&&<View style={styles.reviewBox}>
-          <Text style={styles.meta}>Which saved prayer marks should X check?</Text>
-          <View style={styles.typeRow}>{([{id:'all',label:'All five'},{id:'selected',label:'One prayer'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:prayerGoal===rule.id}} disabled={formLocked} onPress={()=>{setPrayerGoal(rule.id);setInputError('');}} style={[styles.typeBtn,prayerGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerGoal===rule.id&&styles.typeTextActive]}>{rule.label}</Text></Pressable>)}</View>
-          {prayerGoal==='selected'&&<>{!prayersEnabled&&<Text style={styles.meta}>Prayer tracking is off. Enable it in Settings to use this check.</Text>}
-          <View style={styles.prayerChoices}>{PRAYER_ORDER.map(prayer=><Pressable key={prayer} accessibilityRole="radio" accessibilityLabel={PRAYER_LABELS[prayer]} accessibilityState={{checked:chosenPrayer===prayer}} disabled={formLocked||!prayersEnabled} onPress={()=>{setChosenPrayer(prayer);setInputError('');}} style={[styles.prayerChoice,chosenPrayer===prayer&&styles.typeBtnActive]}><Text style={[styles.typeText,chosenPrayer===prayer&&styles.typeTextActive]}>{chosenPrayer===prayer?'✓ ':''}{PRAYER_LABELS[prayer]}</Text></Pressable>)}</View>
-          <View style={styles.typeRow}>{([{id:'marked',label:'Saved mark'},{id:'in_window',label:'Within window'}] as const).map(mode=><Pressable key={mode.id} accessibilityRole="radio" accessibilityLabel={mode.label} accessibilityState={{checked:prayerTiming===mode.id}} disabled={formLocked||!prayersEnabled} onPress={()=>setPrayerTiming(mode.id)} style={[styles.typeBtn,prayerTiming===mode.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerTiming===mode.id&&styles.typeTextActive]}>{mode.label}</Text></Pressable>)}</View>
-          <Text style={styles.meta}>This checks the record in LifeQuest, not whether or how you prayed. A missing schedule or an already-open window is not a failed promise.</Text></>}
-        </View>}
-        {checkType==='streak'&&!draft.review&&<View style={styles.reviewBox}>
-          <Text style={styles.cardTitle}>Make a good-day streak</Text>
-          <Text style={styles.meta}>Pick a goal starting tomorrow in your LifeQuest time zone. A good day meets the app’s saved task completion target.</Text>
-          <View style={styles.typeRow}>{STREAK_PROMISE_TARGETS.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={n+' good days'} accessibilityState={{checked:streakTarget===n}} disabled={formLocked} onPress={()=>{setStreakTarget(n);setInputError('');}} style={[styles.typeBtn,streakTarget===n&&styles.typeBtnActive]}><Text style={[styles.typeText,streakTarget===n&&styles.typeTextActive]}>{n} days</Text></Pressable>)}</View>
-          <Text style={styles.meta}>Only consecutive, settled good days count. A gap starts a new run without extra punishment. A grace pass does not count as a good day.</Text>
-        </View>}
-        {!draft.review&&<Text style={styles.meta}>{checkType==='task_linked'?'Based on saved task records at the end of the profile day. Only completions after this promise was made count; an undone tick does not earn Trust.':checkType==='prayer_linked'?(prayerGoal==='selected'?'Checks a saved prayer record after its profile day and window have ended.':'Checks all five saved prayer marks after the prayer windows end.'):checkType==='streak'?'X checks your saved record, not your worth. The promise finishes once the chosen streak is reached.':checkType==='proof'?'Choose one saved personal achievement photo and note after making the promise. This does not automatically verify the activity or grant Trust.':'You decide whether you kept this personal vow and record it yourself.'}</Text>}
-        {!!inputError&&<Text accessibilityRole="alert" style={styles.errorText}>{inputError}</Text>}
-        {!!draft.notice&&<Text accessibilityLiveRegion="polite" style={styles.meta}>{draft.notice}</Text>}
-        {(!draft.ready||/reload/i.test(draft.notice))&&<Pressable accessibilityRole="button" onPress={draft.reload} style={styles.typeBtn}><Text style={styles.typeText}>Reload promise review</Text></Pressable>}
-        {draft.review?<View style={styles.reviewBox} testID="promise-creation-review">
-          <Text accessibilityRole="header" style={styles.cardTitle}>{draft.frozen?'Saved review':'Review your promise'}</Text>
-          <Text style={styles.promiseText}>{draft.review.text}</Text>
-          <Text style={styles.meta}>{promiseRuleLabel(draft.review.checkType,draft.review.params)}</Text>
-          <Text style={styles.meta}>{draft.review.checkType==='task_linked'?(taskPromiseRule(draft.review.params).task_goal==='weekly'?'Checks the selected routine once each completed Monday–Sunday week. Starts '+formatProjectDate((taskPromiseRule(draft.review.params) as import('@foundation/core').WeeklyPromiseRule).start_day)+'. Missing records do not count against you. Changing repeat days or your time zone pauses the check.':taskPromiseRule(draft.review.params).task_goal==='deadline'?'Checks only the selected task’s final saved completion before or at the reviewed deadline. If the deadline has passed before creation, or its clock cannot be resolved, no result is saved. Changing your profile time zone pauses this check.':taskPromiseRule(draft.review.params).task_goal==='selected'?'Only the selected task’s saved occurrences are checked after their day ends. Missing evidence is not a failure. A one-off ends after its result; a routine continues on saved repeat days.':'Checks after the day ends. Only tasks finished after this promise count. No eligible tasks means no result.'):draft.review.checkType==='prayer_linked'?(selectedPrayerPromiseRule(draft.review.params)?'Checks settled prayer records only, starting with the next full selected window. Missing or disabled tracking is not a failure.':'Only the saved prayer records are checked, not your intention.'):draft.review.checkType==='streak'?'Counts only consecutive good days beginning on the reviewed date, after they close. Past streaks and grace passes do not count. Gaps reset the run without a separate penalty; one kept result is saved at the goal.':draft.review.checkType==='proof'?'One reviewed photo-and-note memory closes this promise. Use a local memory or an existing private account copy. No photo upload or automatic reward.':'A voluntary daily check-in, not automatic proof.'}</Text>
-          <Pressable accessibilityRole="button" disabled={busy||creating||loading||!draft.ready} onPress={()=>void confirmPromise()} style={[styles.submitBtn,(busy||creating||loading||!draft.ready)&&styles.disabled]}><Text style={styles.submitText}>{creating?'Saving…':draft.frozen?'Retry exact promise':'Confirm promise'}</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy||creating} onPress={()=>void draft.cancel()} style={styles.typeBtn}><Text style={styles.typeText}>{draft.discardReview?'Close recovery copy':draft.frozen?'Review closing recovery copy':'Cancel promise review'}</Text></Pressable>
-        </View>:<Pressable accessibilityRole="button" disabled={formLocked||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||!draft.ready||!text.trim())&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.submitText}>Log Promise</Text></Pressable>}
-      </View>
-
-        {!!onOpenSelectedUsage&&<View style={styles.promiseCard}>
-          <Text accessibilityRole="header" style={styles.cardTitle}>App-use promise</Text>
-          <Text style={styles.meta}>Optional private Android activity review. No automatic Trust changes.</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" disabled={busy||creating||!!ending||!!correctionReview||!!historicalReview||!!draft.review} onPress={onOpenSelectedUsage} style={[styles.submitBtn,(busy||creating||!!ending||!!correctionReview||!!historicalReview||!!draft.review)&&styles.disabled]}>
-            <Text style={styles.submitText}>Review a selected app</Text>
-          </Pressable>
-        </View>}
-        {loading ? (
-          <ActivityIndicator color={theme.colors.primary} />
-        ) : (
-          <>
+          {loading?<ActivityIndicator color={theme.colors.primary}/>:<>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Active ({activePromises.length})</Text>
             {activePromises.length === 0 ? (
               <Text style={styles.emptyText}>No active promises yet.</Text>
@@ -341,10 +297,10 @@ export default function PromisesScreen({
                       </View>
                     )}
                     {p.check_type==='streak'&&streakPromiseRule(p.params)&&<StreakPromiseProgress owner={ownerId} id={p.id} day={today} zone={zone} rule={streakPromiseRule(p.params)!} refreshKey={String(userState?.streak_current)+'/'+String(loading)}/>}
-                    {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!historicalReview||!!(correctionReview&&correctionReview!==p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onOpenShelf={onOpenProofShelf} onSaved={onReloadPromises}/>}
+                    {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!historicalReview||!!(correctionReview&&correctionReview!==p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onOpenShelf={safeOpenProofShelf} onSaved={onReloadPromises}/>}
                     {p.check_type==='task_linked'&&(taskRule.task_goal==='selected'||taskRule.task_goal==='deadline')&&taskRule.task_kind==='one_off'&&<HistoricalOneOffPromisePanel owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={onReloadPromises}/>}
                     {(p.check_type==='prayer_linked'||p.check_type==='task_linked'&&!(('task_kind' in taskRule)&&taskRule.task_kind==='one_off'))&&<HistoricalRepeatingPromisePanel prayer={p.check_type==='prayer_linked'} owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={()=>{setHistoryRevision(prev=>({...prev,[p.id]:(prev[p.id]??0)+1}));onReloadPromises?.();}}/>}
-                    <PromiseHistoryPanel refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&!historicalReview&&(!correctionReview||correctionReview===p.id)} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={onAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                    <PromiseHistoryPanel refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     {!!feedback && !p.today_corrected && (
                       <Text
                         style={[
@@ -361,6 +317,98 @@ export default function PromisesScreen({
               })
             )}
 
+
+          </>}
+          {!loading&&!activePromises.length&&<Pressable accessibilityRole="button" accessibilityLabel="Make a new promise" style={styles.submitBtn} onPress={()=>selectSection('new')}><Text style={styles.submitText}>Make a promise</Text></Pressable>}
+        </>)}
+        {panel('new',<>
+      <View style={styles.formCard}>
+        {!draft.review&&<Text accessibilityRole="header" style={styles.cardTitle}>Make a Promise</Text>}
+        {!draft.review&&<><Text style={styles.meta}>{cameFromChat?'Review the words from chat and choose how X checks them. Nothing is saved yet.':'Choose how X checks it.'}</Text>
+        <TextInput
+          accessibilityLabel="Promise text"
+          onChangeText={setText}
+          onFocus={()=>setInputFocused(true)} onBlur={()=>setInputFocused(false)} editable={!formLocked}
+          placeholder="e.g. Finish two tasks"
+          placeholderTextColor={blue.secondary}
+          style={styles.input}
+          value={text}
+        />
+        <View style={styles.goalChoices}>
+          {CHECK_TYPES.map((opt) => (
+            <Pressable
+              key={opt.value}
+              accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}} aria-checked={checkType===opt.value}
+              disabled={formLocked}
+              onPress={() => {setCheckType(opt.value);setInputError('');}}
+              style={[styles.typeBtn,styles.goalChoice, checkType === opt.value && styles.typeBtnActive,(busy||creating||!!correctionReview||!!historicalReview||!!ending)&&styles.disabled]}
+            >
+              <Text style={[styles.typeText, checkType === opt.value && styles.typeTextActive]}>
+                {opt.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View></>}
+        {(draft.review?.checkType??checkType)==='task_linked'&&!draft.review&&<View style={styles.reviewBox}>
+          <Text style={styles.meta}>What should X check each day?</Text>
+          <View style={styles.goalChoices}>
+            {([{id:'all',label:'All saved tasks'},{id:'count',label:'At least a number'},{id:'selected',label:'One saved task'},{id:'deadline',label:'Finish by a time'},{id:'weekly',label:'Times each week'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:taskGoal===rule.id}} aria-checked={taskGoal===rule.id} disabled={formLocked}
+              onPress={()=>{setTaskGoal(rule.id);setSelectedTask('');setTaskSearch('');setInputError('');}} style={[styles.typeBtn,styles.goalChoice,taskGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.typeText,taskGoal===rule.id&&styles.typeTextActive]}>{rule.label}</Text></Pressable>)}
+          </View>
+          {(taskGoal==='selected'||taskGoal==='deadline'||taskGoal==='weekly')&&<View style={styles.reviewBox}>
+            <Text style={styles.meta}>{taskGoal==='weekly'?'Choose an active routine with saved repeat days. X checks that routine, not another task with the same name.':'Pick the actual task or routine from Agenda. The promise follows that task if its date changes, not another task with the same name.'}</Text>
+            {loading||error?<Text style={styles.meta}>Refresh Agenda before choosing a task.</Text>:<><TextInput accessibilityLabel="Find a saved task" value={taskSearch} onChangeText={setTaskSearch} editable={!formLocked} placeholder="Find by name" placeholderTextColor={blue.secondary} style={styles.input}/>
+            {matchingChoices.slice(0,12).map(item=>{const selected=item.task_id===selectedTask;const same=uniqueChoices.filter(t=>t.task_title===item.task_title&&t.detail===item.detail);const suffix=same.length>1?' · '+(same.findIndex(t=>t.task_id===item.task_id)+1)+' of '+same.length:'';return <Pressable key={item.task_id} accessibilityRole="radio" accessibilityLabel={item.task_title+' · '+item.detail+suffix} accessibilityState={{checked:selected}} aria-checked={selected} disabled={formLocked} onPress={()=>{setSelectedTask(item.task_id);setInputError('');}} style={[styles.typeBtn,selected&&styles.typeBtnActive]}><Text style={[styles.typeText,selected&&styles.typeTextActive]}>{selected?'✓ ':''}{item.task_title}</Text><Text style={[styles.typeText,selected&&styles.typeTextActive]}>{item.detail}{suffix}</Text></Pressable>;})}
+            {matchingChoices.length>12&&<Text style={styles.meta}>Type a few letters to narrow the list.</Text>}{matchingChoices.length===0&&<Text style={styles.meta}>No matching pending one-offs or active routines. Add a task in Agenda first.</Text>}
+            {pickedTask&&<Text style={styles.meta}>Selected: {pickedTask.task_title}</Text>}</>}
+          </View>}
+          {taskGoal==='weekly'&&<View style={styles.reviewBox}>
+            <Text style={styles.meta}>Choose how many saved repeat days to complete in each Monday–Sunday week.</Text>
+            <View style={styles.typeRow}>{([{id:'today',label:'Start today'},{id:'next_week',label:'Next Monday'}] as const).map(option=><Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label} accessibilityState={{checked:weeklyStart===option.id}} aria-checked={weeklyStart===option.id} disabled={formLocked} onPress={()=>{setWeeklyStart(option.id);setInputError('');}} style={[styles.typeBtn,weeklyStart===option.id&&styles.typeBtnActive]}><Text style={[styles.typeText,weeklyStart===option.id&&styles.typeTextActive]}>{option.label}</Text></Pressable>)}</View>
+            <Text style={styles.meta}>{pickedTask&&weekStarts?'Starts '+formatProjectDate(weekStarts)+' · '+weeklyAvailable+' reviewed repeat days in the first week.':'Choose a routine to see the available repeat days.'}</Text>
+            <TextInput accessibilityLabel="Minimum routine completions per week" keyboardType="number-pad" maxLength={1} editable={!formLocked} value={weeklyCount} onChangeText={setWeeklyCount} style={styles.input}/>
+          </View>}
+          {taskGoal==='deadline'&&<View style={styles.reviewBox}>
+            <Text style={styles.meta}>Deadline in your LifeQuest time zone ({zone}). A missing or ambiguous clock does not count as a failure.</Text>
+            <TextInput accessibilityLabel="Task promise deadline" placeholder="18:30" placeholderTextColor={blue.secondary} autoCapitalize="none" maxLength={5} value={deadlineClock} editable={!formLocked} onChangeText={setDeadlineClock} style={styles.input}/>
+          </View>}
+          {taskGoal==='count'&&<TextInput accessibilityLabel="Minimum tasks per day" keyboardType="number-pad" maxLength={2} editable={!formLocked} value={taskCount} onChangeText={setTaskCount} style={styles.input}/>}
+        </View>}
+        {checkType==='prayer_linked'&&!draft.review&&<View style={styles.reviewBox}>
+          <Text style={styles.meta}>Which saved prayer marks should X check?</Text>
+          <View style={styles.typeRow}>{([{id:'all',label:'All five'},{id:'selected',label:'One prayer'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:prayerGoal===rule.id}} aria-checked={prayerGoal===rule.id} disabled={formLocked} onPress={()=>{setPrayerGoal(rule.id);setInputError('');}} style={[styles.typeBtn,prayerGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerGoal===rule.id&&styles.typeTextActive]}>{rule.label}</Text></Pressable>)}</View>
+          {prayerGoal==='selected'&&<>{!prayersEnabled&&<Text style={styles.meta}>Prayer tracking is off. Enable it in Settings to use this check.</Text>}
+          <View style={styles.prayerChoices}>{PRAYER_ORDER.map(prayer=><Pressable key={prayer} accessibilityRole="radio" accessibilityLabel={PRAYER_LABELS[prayer]} accessibilityState={{checked:chosenPrayer===prayer}} aria-checked={chosenPrayer===prayer} disabled={formLocked||!prayersEnabled} onPress={()=>{setChosenPrayer(prayer);setInputError('');}} style={[styles.prayerChoice,chosenPrayer===prayer&&styles.typeBtnActive]}><Text style={[styles.typeText,chosenPrayer===prayer&&styles.typeTextActive]}>{chosenPrayer===prayer?'✓ ':''}{PRAYER_LABELS[prayer]}</Text></Pressable>)}</View>
+          <View style={styles.typeRow}>{([{id:'marked',label:'Saved mark'},{id:'in_window',label:'Within window'}] as const).map(mode=><Pressable key={mode.id} accessibilityRole="radio" accessibilityLabel={mode.label} accessibilityState={{checked:prayerTiming===mode.id}} aria-checked={prayerTiming===mode.id} disabled={formLocked||!prayersEnabled} onPress={()=>setPrayerTiming(mode.id)} style={[styles.typeBtn,prayerTiming===mode.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerTiming===mode.id&&styles.typeTextActive]}>{mode.label}</Text></Pressable>)}</View>
+          <Text style={styles.meta}>This checks the record in LifeQuest, not whether or how you prayed. A missing schedule or an already-open window is not a failed promise.</Text></>}
+        </View>}
+        {checkType==='streak'&&!draft.review&&<View style={styles.reviewBox}>
+          <Text style={styles.cardTitle}>Make a good-day streak</Text>
+          <Text style={styles.meta}>Pick a goal starting tomorrow in your LifeQuest time zone. A good day meets the app’s saved task completion target.</Text>
+          <View style={styles.typeRow}>{STREAK_PROMISE_TARGETS.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={n+' good days'} accessibilityState={{checked:streakTarget===n}} aria-checked={streakTarget===n} disabled={formLocked} onPress={()=>{setStreakTarget(n);setInputError('');}} style={[styles.typeBtn,streakTarget===n&&styles.typeBtnActive]}><Text style={[styles.typeText,streakTarget===n&&styles.typeTextActive]}>{n} days</Text></Pressable>)}</View>
+          <Text style={styles.meta}>Only consecutive, settled good days count. A gap starts a new run without extra punishment. A grace pass does not count as a good day.</Text>
+        </View>}
+        {!draft.review&&<Text style={styles.meta}>{checkType==='task_linked'?'Based on saved task records at the end of the profile day. Only completions after this promise was made count; an undone tick does not earn Trust.':checkType==='prayer_linked'?(prayerGoal==='selected'?'Checks a saved prayer record after its profile day and window have ended.':'Checks all five saved prayer marks after the prayer windows end.'):checkType==='streak'?'X checks your saved record, not your worth. The promise finishes once the chosen streak is reached.':checkType==='proof'?'Choose one saved personal achievement photo and note after making the promise. This does not automatically verify the activity or grant Trust.':'You decide whether you kept this personal vow and record it yourself.'}</Text>}
+        {(!draft.ready||/reload/i.test(draft.notice))&&<Pressable accessibilityRole="button" onPress={draft.reload} style={styles.typeBtn}><Text style={styles.typeText}>Reload promise review</Text></Pressable>}
+        {draft.review?<View style={styles.reviewBox} testID="promise-creation-review">
+          <Text accessibilityRole="header" style={styles.cardTitle}>{draft.frozen?'Saved review':'Review your promise'}</Text>
+          <Text style={styles.promiseText}>{draft.review.text}</Text>
+          <Text style={styles.meta}>{promiseRuleLabel(draft.review.checkType,draft.review.params)}</Text>
+          <Text style={styles.meta}>{draft.review.checkType==='task_linked'?(taskPromiseRule(draft.review.params).task_goal==='weekly'?'Checks the selected routine once each completed Monday–Sunday week. Starts '+formatProjectDate((taskPromiseRule(draft.review.params) as import('@foundation/core').WeeklyPromiseRule).start_day)+'. Missing records do not count against you. Changing repeat days or your time zone pauses the check.':taskPromiseRule(draft.review.params).task_goal==='deadline'?'Checks only the selected task’s final saved completion before or at the reviewed deadline. If the deadline has passed before creation, or its clock cannot be resolved, no result is saved. Changing your profile time zone pauses this check.':taskPromiseRule(draft.review.params).task_goal==='selected'?'Only the selected task’s saved occurrences are checked after their day ends. Missing evidence is not a failure. A one-off ends after its result; a routine continues on saved repeat days.':'Checks after the day ends. Only tasks finished after this promise count. No eligible tasks means no result.'):draft.review.checkType==='prayer_linked'?(selectedPrayerPromiseRule(draft.review.params)?'Checks settled prayer records only, starting with the next full selected window. Missing or disabled tracking is not a failure.':'Only the saved prayer records are checked, not your intention.'):draft.review.checkType==='streak'?'Counts only consecutive good days beginning on the reviewed date, after they close. Past streaks and grace passes do not count. Gaps reset the run without a separate penalty; one kept result is saved at the goal.':draft.review.checkType==='proof'?'One reviewed photo-and-note memory closes this promise. Use a local memory or an existing private account copy. No photo upload or automatic reward.':'A voluntary daily check-in, not automatic proof.'}</Text>
+        </View>:null}
+      </View>
+        {!!onOpenSelectedUsage&&!draft.review&&<View style={styles.promiseCard}>
+          <Text accessibilityRole="header" style={styles.cardTitle}>App-use promise</Text>
+          <Text style={styles.meta}>Optional private Android activity review. No automatic Trust changes.</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Open app-use promise" disabled={busy||creating||!!ending||!!correctionReview||!!historicalReview||!!draft.review} onPress={()=>requestLeave(onOpenSelectedUsage,'review a selected app')} style={[styles.submitBtn,(busy||creating||!!ending||!!correctionReview||!!historicalReview||!!draft.review)&&styles.disabled]}>
+            <Text style={styles.submitText}>Review a selected app</Text>
+          </Pressable>
+        </View>}
+
+        </>)}
+        {panel('past',<>
+          {loading?<ActivityIndicator color={theme.colors.primary}/>:<>
+            {pastPromises.length===0&&<View style={styles.promiseCard}><Text accessibilityRole="header" style={styles.cardTitle}>Past promises</Text><Text style={styles.meta}>Your saved history will appear here when a promise ends.</Text></View>}
             {pastPromises.length > 0 && (
               <>
                 <Text accessibilityRole="header" style={[styles.sectionTitle, { marginTop: 12 }]}>
@@ -375,22 +423,38 @@ export default function PromisesScreen({
                       </Text>
                       {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
                       {p.check_type==='proof'&&<ProofPromiseReceipt owner={ownerId} promiseId={p.id}/>}
-                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={onAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} canCorrectPastVow={p.check_type==='vow'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={safeAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     </View>
                   </View>
                 ))}
               </>
             )}
-          </>
-        )}
-      </ScrollView>
 
+          </>}
+        </>)}
+        {!!leaveReview&&<View style={styles.leavePanel} testID="promise-unsaved-leave"><Text accessibilityRole="header" style={styles.cardTitle}>Leave this unsaved promise?</Text><Text style={styles.meta}>You are about to {leaveReview}. Your unsent words have not been saved. Any saved recovery copy remains on this device.</Text><Pressable accessibilityRole="button" style={styles.submitBtn} onPress={keepEditing}><Text style={styles.submitText}>Keep editing</Text></Pressable><Pressable accessibilityRole="button" style={styles.typeBtn} onPress={discardAndLeave}><Text style={styles.typeText}>Discard and continue</Text></Pressable></View>}
+      </View>
+      {section==='new'&&!leaveReview&&<View style={styles.formDock}>
+        {!!inputError&&<Text accessibilityRole="alert" style={styles.formError}>{inputError}</Text>}
+        {!!draft.notice&&<Text accessibilityLiveRegion="polite" style={styles.meta}>{draft.notice}</Text>}
+
+        {draft.review?<>
+          <Pressable accessibilityRole="button" disabled={busy||creating||loading||!draft.ready} onPress={()=>void confirmPromise()} style={[styles.submitBtn,(busy||creating||loading||!draft.ready)&&styles.disabled]}><Text style={styles.submitText}>{creating?'Saving…':draft.frozen?'Retry exact promise':'Confirm promise'}</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={busy||creating} onPress={()=>void draft.cancel()} style={styles.typeBtn}><Text style={styles.typeText}>{draft.discardReview?'Close recovery copy':draft.frozen?'Review closing recovery copy':'Cancel promise review'}</Text></Pressable>
+        </>:<Pressable accessibilityRole="button" disabled={formLocked||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||!draft.ready||!text.trim())&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.submitText}>Log Promise</Text></Pressable>}
+      </View>}
       <XCompanion placement="inline" bubbles={bubbles} onDismissBubbles={onDismissBubbles} onPoke={onPokeX} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  tabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:7,borderBottomWidth:1,borderColor:blue.tileBorder},tab:{...buttonArt.tile,flex:1,minWidth:0,minHeight:44,justifyContent:'center',alignItems:'center',padding:5},tabText:{...buttonArt.label,fontSize:12,textAlign:'center'},selectedTabText:{...buttonArt.selectedLabel,fontSize:12,textAlign:'center'},
+  capacityStrip:{backgroundColor:blue.paper,marginHorizontal:12,marginTop:7,paddingHorizontal:10,paddingVertical:6,borderRadius:7,gap:2},
+  stage:{flex:1,minHeight:0,position:'relative'},panel:{position:'absolute',top:0,right:0,bottom:0,left:0},hiddenPanel:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{})},
+  pendingReview:{marginHorizontal:12,marginTop:6,padding:7,borderWidth:1,borderColor:blue.tileBorder,borderRadius:7,backgroundColor:blue.tile,gap:3},pendingReviewText:{color:blue.cream,fontSize:12,lineHeight:16,fontWeight:'700'},pendingReviewAction:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:7},
+  globalNotice:{marginHorizontal:12,marginTop:4,color:blue.gold,fontSize:12,fontWeight:'700'},leavePanel:{backgroundColor:blue.paper,margin:12,padding:12,borderRadius:10,gap:10},formDock:{paddingHorizontal:12,paddingVertical:7,backgroundColor:blue.paper,borderTopWidth:1,borderColor:blue.paperBorder,gap:5},
+  formError:{color:blue.ember,fontWeight:'700',fontSize:13,lineHeight:18},
   capacity:{minHeight:76,backgroundColor:blue.paper,borderRadius:8,padding:8,gap:4},capacityTitle:{fontWeight:'800',fontSize:14,color:blue.ink},capacityNote:{fontSize:12,lineHeight:18,color:blue.secondary},
   reviewBox:{gap:8,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:8},
   root: {

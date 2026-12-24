@@ -1,3 +1,4 @@
+const {openPromiseView}=require('./promiseNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-historical-one-off-shots';fs.mkdirSync(out,{recursive:true});
@@ -51,7 +52,7 @@ const candidate={owner_id:owner,promise_id:promise,review_day:today,zone,task_id
    await panel.getByText('Saved task date: 20 Dec 2026',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:out+'/past-task-review-'+w+'.png'});
    if(w===320){await b('Keep existing promise record').tap();await review.waitFor();assert.equal(await b('Review end promise: Submit my report').isEnabled(),true);assert.equal(writes.length,0);await review.tap();await confirm.waitFor();}
    if(w===430){
-    actor=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(other));await page.reload();await t('No active promises yet.').waitFor();assert.equal(await panel.count(),0);assert.equal(writes.length,0);
+    actor=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(other));await page.reload();await openPromiseView(page,'active');await t('No active promises yet.').waitFor();assert.equal(await panel.count(),0);assert.equal(writes.length,0);
     actor=owner;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(owner));await page.reload();await review.tap();await confirm.waitFor();
    }
    await confirm.tap();
@@ -59,10 +60,10 @@ const candidate={owner_id:owner,promise_id:promise,review_day:today,zone,task_id
     await t('The saved task or promise changed. No result was added by this review.').waitFor();assert.equal(receipt,null);assert.equal(await confirm.count(),0);
     await b('Review older completed task again').tap();await confirm.tap();await t('Couldn’t confirm the result. Retry this exact review or refresh your saved promises.').waitFor();assert(receipt);await confirm.tap();
    }
-   await t('Past (1)').waitFor();assert.equal(await panel.count(),0);if(w===390)assert.equal(writes[1].p_request_id,writes[2].p_request_id);
+   await openPromiseView(page,'past');await t('Past (1)').waitFor();assert.equal(await panel.count(),0);if(w===390)assert.equal(writes[1].p_request_id,writes[2].p_request_id);
    await b('View saved results for Submit my report').tap();await t('20 Dec 2026 · Kept').waitFor();await t('Recorded trust change: 0').waitFor();await t('Reviewed later from the exact saved completed task: Semester report. Recorded without retroactive Trust.').waitFor();
    await page.getByText('Recorded trust change: 0',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:out+'/past-task-saved-'+w+'.png'});
-   await page.reload();await t('Past (1)').waitFor();await b('View saved results for Submit my report').tap();await t('Reviewed later from the exact saved completed task: Semester report. Recorded without retroactive Trust.').waitFor();
+   await page.reload();await openPromiseView(page,'past');await t('Past (1)').waitFor();await b('View saved results for Submit my report').tap();await t('Reviewed later from the exact saved completed task: Semester report. Recorded without retroactive Trust.').waitFor();
    assert.equal(writes.length,w===390?3:1);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);assert.equal(receipt.result.trust_delta,0);
    console.log(w+'px historical one-off: real review/cancel, owner and stale refusal, exact retry, preserved historical receipt and zero Trust PASS');
   }catch(e){console.error('Past one-off QA failure',w,await ctx.pages()[0]?.locator('body').innerText().catch(()=>''));await ctx.pages()[0]?.screenshot({path:out+'/past-task-failed-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}

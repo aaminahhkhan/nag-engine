@@ -1,3 +1,4 @@
+const {openPromiseView}=require('./promiseNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-proof-promise-shots';
@@ -56,8 +57,8 @@ const key=id=>'@lifequest/achievement-proof/v1/'+id+'/';
     return reply([]);
    });
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
-   const create=async(name)=>{await page.getByRole('textbox',{name:'Promise text'}).fill(name);await page.getByRole('radio',{name:'Photo proof',exact:true}).tap();await b('Log Promise').tap();await page.getByTestId('promise-creation-review').getByText('One reviewed photo and note',{exact:true}).waitFor();await b('Confirm promise').tap();await t('Promise saved.').waitFor();};
-   await page.goto(site+'#/promises');await page.getByRole('textbox',{name:'Promise text'}).fill('Document my demo');
+   const create=async(name)=>{await openPromiseView(page,'new');await page.getByRole('textbox',{name:'Promise text'}).fill(name);await page.getByRole('radio',{name:'Photo proof',exact:true}).tap();await b('Log Promise').tap();await page.getByTestId('promise-creation-review').getByText('One reviewed photo and note',{exact:true}).waitFor();await b('Confirm promise').tap();await t('Promise saved.').waitFor();};
+   await page.goto(site+'#/promises');await openPromiseView(page,'new');await page.getByRole('textbox',{name:'Promise text'}).fill('Document my demo');
    await page.getByRole('radio',{name:'Photo proof',exact:true}).tap();
    const log=b('Log Promise');await log.scrollIntoViewIfNeeded();const before=await log.boundingBox();
    releaseCapacity();await t('0 / 6 active promises').waitFor();const after=await log.boundingBox();
@@ -80,11 +81,11 @@ const key=id=>'@lifequest/achievement-proof/v1/'+id+'/';
    }
    await b('Confirm proof reference').tap();
    if(w===390){await t('Could not confirm this proof reference. Retry the same review or refresh saved promises.').waitFor();await b('Confirm proof reference').tap();}
-   await t('Past (1)').waitFor();assert.equal(links.length,1);if(w===390){assert.equal(requests.length,2);assert.equal(requests[0].request_id,requests[1].request_id);}
+   await openPromiseView(page,'past');await t('Past (1)').waitFor();assert.equal(links.length,1);if(w===390){assert.equal(requests.length,2);assert.equal(requests[0].request_id,requests[1].request_id);}
    await page.getByTestId('proof-receipt-'+records[0].id).getByRole('button',{name:'View proof reference'}).tap();await t('Device memory reference').waitFor();
    await create('Document another milestone');await b('Attach photo and note').tap();await b('Account copies').tap();await b('Review account copy: Private account achievement').tap();await t('Already-approved private account copy. Only its reference is saved.').waitFor();assert.deepEqual(backupReads,['list','selected']);
-   await b('Confirm proof reference').tap();await t('Past (2)').waitFor();assert.equal(links.length,2);assert.deepEqual(photoWrites,[]);
-   await page.reload();await t('Past (2)').waitFor();await page.getByTestId('proof-receipt-'+records[1].id).getByRole('button',{name:'View proof reference'}).tap();await t('Private account copy reference').waitFor();
+   await b('Confirm proof reference').tap();await openPromiseView(page,'past');await t('Past (2)').waitFor();assert.equal(links.length,2);assert.deepEqual(photoWrites,[]);
+   await page.reload();await openPromiseView(page,'past');await t('Past (2)').waitFor();await page.getByTestId('proof-receipt-'+records[1].id).getByRole('button',{name:'View proof reference'}).tap();await t('Private account copy reference').waitFor();
    current=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(other));await page.reload();await t('0 / 6 active promises').waitFor();assert.equal(await page.getByText('Document my demo',{exact:true}).count(),0);
    assert.deepEqual(errors,[]);assert.equal(links.length,2);console.log('Proof promise '+w+'px: actual creation, photo-and-note memory, explicit local/backup reference, no upload/reward, lost receipt recovery and account isolation PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}

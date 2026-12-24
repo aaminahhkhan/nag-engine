@@ -1,3 +1,4 @@
+const {openPromiseView}=require('./promiseNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-promise-chat-shots';
@@ -46,11 +47,11 @@ const p={id:'promise',user_id:owner,text:'Read my notes',check_type:'vow',weight
    await panel.getByText('Read my notes',{exact:true}).waitFor();assert.equal(await panel.getByText('Old ended promise').count(),0);
    await panel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/recap-'+w+'.png'});
    await btn('Open Promises').tap();await page.getByRole('heading',{name:'Promises',exact:true}).waitFor();
-   await t('Old ended promise').waitFor();await btn('Chat').tap();await field('Message X').waitFor();
+   await openPromiseView(page,'past');await t('Old ended promise').waitFor();await btn('Chat').tap();await field('Message X').waitFor();
    await send('I promise to read two chapters.');await page.getByRole('heading',{name:'Make a Promise',exact:true}).waitFor();
    assert.equal(await field('Promise text').inputValue(),'read two chapters');
    assert.deepEqual(writes,[]);await field('Promise text').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/draft-'+w+'.png'});
-   await btn('Chat').tap();await field('Message X').waitFor();empty=true;
+   await btn('Chat').tap();await page.getByTestId('promise-unsaved-leave').waitFor();await btn('Keep editing').tap();assert.equal(await field('Promise text').inputValue(),'read two chapters');await btn('Chat').tap();await btn('Discard and continue').tap();await field('Message X').waitFor();empty=true;
    await send('Show my active promises');await panel.getByText(/No saved active promises/).waitFor();
    await btn('Close promise recap').tap();assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    console.log(w+'px promise chat: exact fresh owner recap, existing review protected, wrong-owner refusal, real Promises history and editable unsubmitted vow draft PASS');

@@ -1,3 +1,4 @@
+const {openPromiseView}=require('./promiseNavigation.cjs');
 const {openSettingsSection}=require('./settingsNavigation.cjs');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
@@ -449,7 +450,7 @@ fs.mkdirSync(out,{recursive:true});
    await screen('cards');await page.getByText('Practice exam',{exact:true}).waitFor();await verify('Project cards','cards');
    await hasChrome(page.getByRole('button',{name:'Open Agenda',exact:true}),tile);
    await screen('promises');await verify('Promises','promises');
-   await page.getByRole('button',{name:'Open app-use promise',exact:true}).tap();
+   await openPromiseView(page,'new');await page.getByRole('button',{name:'Open app-use promise',exact:true}).tap();
    await page.getByRole('heading',{name:'App-use promise',exact:true}).waitFor();
    await page.getByText('Android 15 or newer required',{exact:true}).waitFor();
    assert.equal(await page.getByRole('button',{name:'Open Android Usage Access',exact:true}).count(),0);

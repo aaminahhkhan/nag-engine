@@ -1,3 +1,4 @@
+const {openPromiseView}=require('./promiseNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-prayer-promise-shots';fs.mkdirSync(out,{recursive:true});
@@ -70,7 +71,7 @@ async function check(browser,w,h){
   await p.getByTestId('repeating-promise-exact-review').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/prayer-promise-review-'+w+'.png'});
   if(w===320){await click(p,'Back to older dates');await click(p,'Close older period review');assert.equal(await b('Review end promise: '+everyday.text).isEnabled(),true);assert.equal(writes.length,0);await open();await select('2026-12-20');}
   if(w===430){
-   actor=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(other));await page.reload();await t('No active promises yet.').waitFor();assert.equal(await p.count(),0);assert.equal(writes.length,0);
+   actor=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(other));await page.reload();await openPromiseView(page,'active');await t('No active promises yet.').waitFor();assert.equal(await p.count(),0);assert.equal(writes.length,0);
    actor=owner;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(owner));await page.reload();await open();await select('2026-12-20');
   }
   await confirm();

@@ -1,3 +1,4 @@
+const {openPromiseView}=require('./promiseNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-promise-history-shots';
@@ -79,12 +80,13 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   });
   const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
   await page.goto(site+'#/promises');await t('Saved result today: Kept').waitFor();
-  await page.getByRole('heading',{name:'Make a Promise',exact:true}).waitFor();
+  for(const name of ['Active promises','New promise','Past promises']){const rect=await page.getByRole('tab',{name,exact:true}).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44&&rect.y+rect.height<=h);}
+  if(w===430){await page.getByRole('tab',{name:'Active promises',exact:true}).focus();await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='New promise');assert.equal(await page.getByRole('tab',{name:'New promise',exact:true}).getAttribute('aria-selected'),'true');}else await openPromiseView(page,'new');await page.getByRole('heading',{name:'Make a Promise',exact:true}).waitFor();
   const form=page.getByRole('textbox',{name:'Promise text',exact:true});
   const list=page.getByTestId('promises-scroll');
   await form.scrollIntoViewIfNeeded();await form.fill('');assert.equal(await b('Log Promise').isEnabled(),false);
   await page.screenshot({path:out+'/promise-form-'+w+'.png'});
-  assert.equal(await list.evaluate(e=>e.scrollHeight>e.clientHeight),true,'Form and history should share a real scroll container.');
+  const fixed=await b('Log Promise').boundingBox();assert(fixed&&fixed.height>=44&&fixed.y+fixed.height<=h);assert.equal(await page.getByTestId('promise-history-vow').isVisible(),false,'Do not mix history and the new form');await openPromiseView(page,'active');assert.equal(await form.count(),0);
   assert.equal(await b('Kept today').isEnabled(),false);assert.equal(await b('Broke it').isEnabled(),false);
   assert.equal(reads.length,0);
   const history=page.getByTestId('promise-history-vow');await history.getByRole('button',{name:'View saved results for Read quietly',exact:true}).tap();
@@ -93,7 +95,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await history.getByText('21 Dec 2026 · Broken',{exact:true}).waitFor();await history.getByText('Recorded trust change: -2',{exact:true}).waitFor();
   await history.scrollIntoViewIfNeeded();const listBounds=await page.getByTestId('promises-scroll').boundingBox(),xBounds=await page.getByRole('button',{name:'Poke X',exact:true}).boundingBox();assert(listBounds&&xBounds&&listBounds.y+listBounds.height<=xBounds.y+1,'X must not overlap saved history');await page.screenshot({path:out+'/history-'+w+'.png'});
   await history.getByRole('button',{name:'Correct today’s check-in'}).tap();
-  await history.getByText('Change today’s result to Broken?',{exact:true}).waitFor();
+  await history.getByText('Change today’s result to Broken?',{exact:true}).waitFor();await openPromiseView(page,'past');assert.equal(await history.isVisible(),false);assert.equal(correctionCalls.length,0);await b('Return to promise review').tap();await history.getByText('Change today’s result to Broken?',{exact:true}).waitFor();
   await page.waitForFunction(()=>[...document.querySelectorAll('[aria-label]')].some(e=>e.getAttribute('aria-label')==='Review end promise: Finish my tasks'&&(e.getAttribute('aria-disabled')==='true'||e.disabled===true)));
   assert.equal(await b('Review end promise: Finish my tasks').isEnabled(),false);
   await history.getByRole('button',{name:'Keep original result'}).tap();assert.equal(correctionCalls.length,0);
@@ -113,13 +115,13 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   if(w===390){await history.getByText('Could not verify the personal correction. Retry the same review or refresh the saved record.',{exact:true}).waitFor();await history.getByRole('button',{name:'Confirm correction'}).tap();}
   await history.getByText('Personal correction: Broken',{exact:true}).waitFor();await history.getByText('20 Dec 2026 · Kept',{exact:true}).waitFor();assert.equal(await older.count(),0);
   await t('Corrected result today: Broken').waitFor();
-  const pastVowHistory=page.getByTestId('promise-history-past-vow');await pastVowHistory.getByRole('button',{name:'View saved results for Old quiet promise'}).tap();
+  await openPromiseView(page,'past');const pastVowHistory=page.getByTestId('promise-history-past-vow');await pastVowHistory.getByRole('button',{name:'View saved results for Old quiet promise'}).tap();
   await pastVowHistory.getByRole('button',{name:'Correct older personal check-in for 2026-12-21'}).tap();
   await pastVowHistory.getByRole('button',{name:'Confirm correction'}).tap();
   await pastVowHistory.getByText('Personal correction: Kept',{exact:true}).waitFor();await pastVowHistory.getByText('21 Dec 2026 · Broken',{exact:true}).waitFor();
-  await b('Review end promise: Finish my tasks').tap();await t('End this promise? Future checks stop; past results and trust changes stay recorded.').waitFor();
+  await openPromiseView(page,'active');await b('Review end promise: Finish my tasks').tap();await t('End this promise? Future checks stop; past results and trust changes stay recorded.').waitFor();
   await b('Keep promise active').tap();assert.equal(writes.length,0);await b('Review end promise: Finish my tasks').tap();await b('Confirm end promise').tap();
-  await t('Past (2)').waitFor();assert.equal(writes.length,1);
+  await openPromiseView(page,'past');await t('Past (2)').waitFor();assert.equal(writes.length,1);
   const past=page.getByTestId('promise-history-task');await past.getByRole('button',{name:'View saved results for Finish my tasks',exact:true}).tap();await past.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();
   await past.getByText('Recorded trust change: +2',{exact:true}).waitFor();assert.equal(recentReads.length,0);
   const recent=past.getByTestId('promise-recent-evidence-task');
@@ -131,7 +133,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await recent.getByText('1 of 3 matching saved task records show a qualifying completion. 1 completion time is unknown. Reviewed target: 2.',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:out+'/recent-task-'+w+'.png'});
   await recent.getByRole('button',{name:'Hide unrecorded dates'}).tap();assert.equal(await recent.getByText('21 Dec 2026',{exact:true}).count(),0);
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
-  const evidence=page.getByTestId('promise-history-prayer');await evidence.getByRole('button',{name:'View saved results for Keep Isha record'}).tap();
+  await openPromiseView(page,'active');const evidence=page.getByTestId('promise-history-prayer');await evidence.getByRole('button',{name:'View saved results for Keep Isha record'}).tap();
   await evidence.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();
   const recentPrayer=evidence.getByTestId('promise-recent-evidence-prayer');await recentPrayer.getByRole('button',{name:'Review unrecorded dates'}).tap();await recentPrayer.getByText('The saved prayer window is not settled yet.',{exact:true}).waitFor();await recentPrayer.getByText('1 of 1 saved prayer records contain a qualifying mark. Saved rule: 1 prayer.',{exact:true}).waitFor();await recentPrayer.getByRole('button',{name:'Hide unrecorded dates'}).tap();
   await evidence.getByRole('button',{name:'Review saved prayer evidence'}).tap();
@@ -143,12 +145,12 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await evidence.getByRole('button',{name:'Confirm correction'}).tap();
   if(w===390){await evidence.getByText('Could not confirm the evidence correction. Refresh the record or retry this exact review.',{exact:true}).waitFor();await evidence.getByRole('button',{name:'Confirm correction'}).tap();}
   await evidence.getByText('Prayer evidence corrected to Broken',{exact:true}).waitFor();await evidence.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();assert.equal(await evidence.getByRole('button',{name:'Review saved prayer evidence'}).count(),0);
-  await page.reload();await t('Corrected result today: Broken').waitFor();assert.equal(await b('Kept today').isEnabled(),false);await t('Past (2)').waitFor();
+  await page.reload();await t('Corrected result today: Broken').waitFor();assert.equal(await b('Kept today').isEnabled(),false);await openPromiseView(page,'past');await t('Past (2)').waitFor();await openPromiseView(page,'active');
   await page.getByTestId('promise-history-vow').getByRole('button',{name:'View saved results for Read quietly'}).tap();
   await page.getByTestId('promise-history-vow').getByText('Personal correction: Broken',{exact:true}).waitFor();
-  await page.getByTestId('promise-history-past-vow').getByRole('button',{name:'View saved results for Old quiet promise'}).tap();
-  await page.getByTestId('promise-history-past-vow').getByText('Personal correction: Kept',{exact:true}).waitFor();
-  await page.getByTestId('promise-history-prayer').getByRole('button',{name:'View saved results for Keep Isha record'}).tap();await page.getByText('Prayer evidence corrected to Broken',{exact:true}).waitFor();
+  await openPromiseView(page,'past');await page.getByTestId('promise-history-past-vow').getByRole('button',{name:'View saved results for Old quiet promise'}).tap();
+  await openPromiseView(page,'past');await page.getByTestId('promise-history-past-vow').getByText('Personal correction: Kept',{exact:true}).waitFor();
+  await openPromiseView(page,'active');await page.getByTestId('promise-history-prayer').getByRole('button',{name:'View saved results for Keep Isha record'}).tap();await page.getByText('Prayer evidence corrected to Broken',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   console.log('Promise history '+w+'px: exact saved result/trust, reload lock, wrong-owner refusal, correction review/cancel/lost receipt retry, active and ended older personal corrections, original preserved, end review and past history PASS');
  }finally{await ctx.close()}

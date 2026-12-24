@@ -1,3 +1,4 @@
+const {openPromiseView}=require('./promiseNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-promise-review-shots';
@@ -85,25 +86,25 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),form=page.getByRole('textbox',{name:'Promise text',exact:true}),review=page.getByTestId('promise-creation-review');
    await page.goto(site);await t('Nora').waitFor();await b('Promises').tap();await t('0 / 5 active promises').waitFor();
    await b('Home').tap();level=5;reached=5;await b('Refresh').tap();await t('Lv.5').waitFor();await b('Promises').tap();await t('0 / 6 active promises').waitFor();await t('Next slot: level 10. No need to fill every slot.').waitFor();assert.equal(await t('Next slot: level 10. No need to fill every slot.').evaluate(el=>getComputedStyle(el).color),'rgb(81, 68, 103)');
-   await form.fill('Finish two saved tasks');await page.getByRole('radio',{name:'At least a number',exact:true}).tap();
+   await openPromiseView(page,'new');await form.fill('Finish two saved tasks');await openPromiseView(page,'active');assert.equal(await form.count(),0);assert.equal(requests.length,0);await b('Return to promise draft').tap();assert.equal(await form.inputValue(),'Finish two saved tasks');await page.getByRole('radio',{name:'At least a number',exact:true}).tap();assert.equal(await page.getByRole('radio',{name:'At least a number',exact:true}).getAttribute('aria-checked'),'true');
    const target=page.getByRole('textbox',{name:'Minimum tasks per day',exact:true});await target.fill('26');await b('Log Promise').tap();await t('Choose a whole task count from 1 to 25.').waitFor();assert.equal(requests.length,0);
    await target.fill('2');await b('Log Promise').tap();await review.getByText('At least 2 tasks marked done each day',{exact:true}).waitFor();assert.equal(requests.length,0);
-   await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/promise-review-'+w+'.png'});
+   await review.scrollIntoViewIfNeeded();assert.equal(await b('Open app-use promise').count(),0,'Unrelated app-use controls stay out of the active review');const fixed=await b('Confirm promise').boundingBox();assert(fixed&&fixed.height>=44&&fixed.y+fixed.height<=h);await openPromiseView(page,'active');assert.equal(await review.isVisible(),false);assert.equal(requests.length,0);await b('Return to promise review').tap();await review.getByText('At least 2 tasks marked done each day',{exact:true}).waitFor();assert.equal(requests.length,0);await page.screenshot({path:out+'/promise-review-'+w+'.png'});
    await b('Cancel promise review').tap();await review.waitFor({state:'hidden'});assert.equal(requests.length,0);
    await b('Log Promise').tap();wrong=true;await b('Confirm promise').tap();await t('Could not confirm this promise. Retry the same review safely, or check your active promises.').waitFor();assert.equal(records.length,0);
    await page.reload();await t('0 / 6 active promises').waitFor();await b('Retry exact promise').waitFor();assert.equal(await form.count(),0,'Frozen review has no editable promise text');lost=true;await b('Retry exact promise').tap();
    await t('Could not confirm this promise. Retry the same review safely, or check your active promises.').waitFor();assert.equal(records.length,1);
    const savedId=requests[0].p_request_id;assert(requests.every(r=>r.p_request_id===savedId));assert.deepEqual(requests[0].p_params,{task_goal:'count',min_tasks:2});
-   current=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(other));await page.reload();await t('0 / 5 active promises').waitFor();await review.waitFor({state:'hidden'});assert.equal(await form.inputValue(),'');
-   current=owner;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(owner));await page.reload();await t('1 / 6 active promises').waitFor();await b('Retry exact promise').waitFor();await b('Retry exact promise').tap();await t('Promise saved.').waitFor();
+   current=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(other));await page.reload();await t('0 / 5 active promises').waitFor();await review.waitFor({state:'hidden'});await openPromiseView(page,'new');assert.equal(await form.inputValue(),'');
+   current=owner;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(owner));await page.reload();await t('1 / 6 active promises').waitFor();await b('Retry exact promise').waitFor();await b('Retry exact promise').tap();await t('Promise saved.').waitFor();assert.equal(await page.getByRole('tab',{name:'Active promises'}).getAttribute('aria-selected'),'true');
    assert.equal(records.length,1);assert.equal(requests.at(-1).p_request_id,savedId);await t('1 / 6 active promises').waitFor();await t('At least 2 tasks marked done each day').waitFor();
-   await form.fill('Another daily task check');await b('Log Promise').tap();await b('Confirm promise').tap();await t('That check is already active. Keep or end the existing promise before adding another.').waitFor();assert.equal(records.length,1);
+   await openPromiseView(page,'new');await form.fill('Another daily task check');await b('Log Promise').tap();await b('Confirm promise').tap();await t('That check is already active. Keep or end the existing promise before adding another.').waitFor();assert.equal(records.length,1);
    await page.reload();await t('1 / 6 active promises').waitFor();await review.waitFor({state:'hidden'});
    await page.screenshot({path:out+'/promise-saved-'+w+'.png'});
    current=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),ses(other));await page.reload();await t('0 / 5 active promises').waitFor();
-   await form.fill('Weekly reading promise');await page.getByRole('radio',{name:'One saved task',exact:true}).tap();
+   await openPromiseView(page,'new');await form.fill('Weekly reading promise');await page.getByRole('radio',{name:'One saved task',exact:true}).tap();
    await page.getByRole('radio',{name:'Read notes · Routine · Mon · Wed · Fri',exact:true}).waitFor();
-   await page.getByRole('radio',{name:'Read notes · Routine · Tue · Thu',exact:true}).tap();
+   await page.getByRole('radio',{name:'Read notes · Routine · Tue · Thu',exact:true}).tap();assert.equal(await page.getByRole('radio',{name:'Read notes · Routine · Tue · Thu',exact:true}).getAttribute('aria-checked'),'true');
    await page.getByRole('radio',{name:'Read notes · Routine · Tue · Thu',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/selected-list-'+w+'.png'});
    await b('Log Promise').tap();await review.getByText('Selected routine: Read notes',{exact:true}).waitFor();
    await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/selected-routine-'+w+'.png'});
@@ -115,12 +116,12 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await b('Log Promise').tap();await b('Confirm promise').tap();await t('Promise saved.').waitFor();
    assert.equal(records.length,2);assert.deepEqual(requests.at(-1).p_params,{task_goal:'selected',task_id:firstRoutine,task_title:'Read notes',task_kind:'routine'});
    await page.reload();await t('1 / 5 active promises').waitFor();await t('Selected routine: Read notes').waitFor();
-   await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();
+   await openPromiseView(page,'new');await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();
    await page.getByRole('radio',{name:'One prayer',exact:true}).tap();await t('Prayer tracking is off. Enable it in Settings to use this check.').waitFor();
    await b('Log Promise').tap();await t('Enable prayer tracking in Settings before choosing this check.').waitFor();
    assert.equal(records.length,2);
    prayerOn=true;await page.reload();await t('1 / 5 active promises').waitFor();
-   await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();await page.getByRole('radio',{name:'One prayer',exact:true}).tap();
+   await openPromiseView(page,'new');await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();await page.getByRole('radio',{name:'One prayer',exact:true}).tap();
    await b('Log Promise').tap();await t('Choose the prayer you want to check.').waitFor();
    await page.getByRole('radio',{name:'Isha',exact:true}).tap();await page.getByRole('radio',{name:'Within window',exact:true}).tap();
    await page.getByRole('radio',{name:'Isha',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/prayer-choice-'+w+'.png'});
@@ -130,7 +131,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    assert.equal(records.length,3);assert.deepEqual(requests.at(-1).p_params,{prayer_goal:'selected',prayer:'isha',timing:'in_window'});
    await page.reload();await t('2 / 5 active promises').waitFor();await t('Isha · Mark within saved prayer window').waitFor();
    await b('Review end promise: Weekly reading promise').tap();await b('Confirm end promise').tap();await t('1 / 5 active promises').waitFor();
-   await form.fill('Submit by my clock');await page.getByRole('radio',{name:'Finish by a time',exact:true}).tap();await page.getByRole('radio',{name:/Submit report ·/}).tap();
+   await openPromiseView(page,'new');await form.fill('Submit by my clock');await page.getByRole('radio',{name:'Finish by a time',exact:true}).tap();await page.getByRole('radio',{name:/Submit report ·/}).tap();
    const clock=page.getByRole('textbox',{name:'Task promise deadline'});await clock.fill('24:00');await b('Log Promise').tap();await t('Enter a 24-hour deadline, for example 18:30.').waitFor();
    await clock.fill('17:00');await b('Log Promise').tap();await review.getByText('Finish Submit report by 17:00 (UTC)',{exact:true}).waitFor();
    deadlineUnavailable=true;await b('Confirm promise').tap();await t('That deadline has passed or cannot be resolved for this task. Choose another clock.').waitFor();
@@ -141,7 +142,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    profileZone='Asia/Karachi';await page.reload();await t('Paused after a profile time-zone change. End and review a new clock when ready.').waitFor();
    profileZone='UTC';await page.reload();await t('2 / 5 active promises').waitFor();
    await b('Review end promise: Submit by my clock').tap();await b('Confirm end promise').tap();await t('1 / 5 active promises').waitFor();
-   await form.fill('Read notes three times a week');await page.getByRole('radio',{name:'Times each week',exact:true}).tap();
+   await openPromiseView(page,'new');await form.fill('Read notes three times a week');await page.getByRole('radio',{name:'Times each week',exact:true}).tap();
    await page.getByRole('radio',{name:'Read notes · Routine · Mon · Wed · Fri',exact:true}).tap();
    assert.equal(await page.getByRole('radio',{name:/Submit report ·/}).count(),0);
    await page.getByRole('radio',{name:'Next Monday',exact:true}).tap();
@@ -158,7 +159,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await weeklyPanel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/weekly-progress-'+w+'.png'});
    const followingWeek=new Date(week.params.start_day+'T12:00:00Z');followingWeek.setUTCDate(followingWeek.getUTCDate()+7);weeklyHistory=true;await page.clock.setFixedTime(followingWeek);await page.reload();
    await b('View saved results for Read notes three times a week').tap();await page.getByText(/Week ending .* · Kept/).waitFor();
-   await form.fill('Build a new good-day streak');await page.getByRole('radio',{name:'Streak goal',exact:true}).tap();
+   await openPromiseView(page,'new');await form.fill('Build a new good-day streak');await page.getByRole('radio',{name:'Streak goal',exact:true}).tap();
    await page.getByRole('radio',{name:'7 good days',exact:true}).tap();
    await b('Log Promise').tap();await review.getByText(/7 consecutive good days · starts/).waitFor();
    await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/streak-goal-review-'+w+'.png'});
@@ -176,7 +177,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    profileZone='Asia/Karachi';await page.reload();await panel.getByText(/Paused after a time-zone change/).waitFor();
    profileZone='UTC';const finalDate=new Date(rule.start_day+'T12:00:00Z');finalDate.setUTCDate(finalDate.getUTCDate()+7);
    await page.clock.setFixedTime(finalDate);streak.status='kept';streakHistory=true;await page.reload();
-   await b('View saved results for Build a new good-day streak').tap();await page.getByText(/ · Kept/).last().waitFor();
+   await openPromiseView(page,'past');await b('View saved results for Build a new good-day streak').tap();await page.getByText(/ · Kept/).last().waitFor();
    assert.equal(await panel.count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);console.log('Reviewed promises '+w+'px: exact target, cancel, owner error, durable retry after lost save and account change, one receipt, capacity and duplicate refusal PASS');
   }catch(e){await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
