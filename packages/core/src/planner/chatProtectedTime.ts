@@ -2,7 +2,7 @@
 // bounded grammar and leave missing clocks/durations blank for human review.
 import {protectedLabels,type ProtectedKind} from './protectedTime';
 import {validProjectDate} from './projects';
-import {validReminderTime} from '../notifications/studyReminders';
+import {CHAT_DAY_SOURCE,CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,CHAT_REPEAT_SOURCE,normalizeChatClock,resolveChatTaskDay,normalizeChatDuration,normalizeChatRepeatDays} from './chatTimeWords';
 
 export type ChatProtectedTimeDraft={kind:ProtectedKind;title:string;day:string;time:string;minutes:string;days?:number[];reminderEnabled:boolean;reviewedDay:string;zone:string};
 export type ChatProtectedTimeResult={kind:'draft';draft:ChatProtectedTimeDraft}|{kind:'clarify'}|null;
@@ -30,19 +30,22 @@ export function captureProtectedTime(message:string,today:string,zone:string):Ch
  // One start date, clock, integer duration and explicit repeat preset.
  // Other repeat languages or ambiguous 12-hour clocks are clarified.
  while(tail){
-  const date=/^(?:on\s+)?(today|tomorrow|\d{4}-\d{2}-\d{2})(?=\s|$)/i.exec(tail);
+  const date=new RegExp('^('+CHAT_DAY_SOURCE+'|(?:on )?(?:today|tomorrow|\\d{4}-\\d{2}-\\d{2}))(?=\\s|$)','i').exec(tail);
   if(date&&!hasDay){
-   const value=date[1].toLowerCase();
-   day=value==='today'?today:value==='tomorrow'?new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10):value;
-   if(!validProjectDate(day)||day<today)return {kind:'clarify'};
+   const value=date[1].toLowerCase().replace(/^on (today|tomorrow)$/,'$1');
+   const target=resolveChatTaskDay(/^\d{4}-/.test(value)?'on '+value:value,today);
+   if(!target)return {kind:'clarify'};day=target;
    hasDay=true;tail=tail.slice(date[0].length).trim();continue;
   }
-  const repeat=/^(weekdays|weekends|every day)(?=\s|$)/i.exec(tail);
-  if(repeat&&!days){const value=repeat[1].toLowerCase();days=value==='weekdays'?[1,2,3,4,5]:value==='weekends'?[6,7]:[1,2,3,4,5,6,7];tail=tail.slice(repeat[0].length).trim();continue;}
-  const clock=/^at\s+(\d{2}:\d{2})(?=\s|$)/i.exec(tail);
-  if(clock&&!time){if(!validReminderTime(clock[1]))return {kind:'clarify'};time=clock[1];tail=tail.slice(clock[0].length).trim();continue;}
-  const duration=/^for\s+(\d{1,4})\s*(?:minutes?|mins?)(?=\s|$)/i.exec(tail);
-  if(duration&&!minutes){const n=Number(duration[1]);if(n<1||n>1440)return {kind:'clarify'};minutes=String(n);tail=tail.slice(duration[0].length).trim();continue;}
+  const repeat=new RegExp('^('+CHAT_REPEAT_SOURCE+')(?=\\s|$)','i').exec(tail);
+  if(repeat&&!days&&!repeat[1].toLowerCase().startsWith('on ')){
+   const normalized=normalizeChatRepeatDays(repeat[1]);if(!normalized)return {kind:'clarify'};
+   days=normalized;tail=tail.slice(repeat[0].length).trim();continue;
+  }
+  const clock=new RegExp('^at\\s+('+CHAT_CLOCK_SOURCE+')(?=\\s|$)','i').exec(tail);
+  if(clock&&!time){const next=normalizeChatClock(clock[1]);if(!next)return {kind:'clarify'};time=next;tail=tail.slice(clock[0].length).trim();continue;}
+  const duration=new RegExp('^for\\s+('+CHAT_DURATION_SOURCE+')(?=\\s|$)','i').exec(tail);
+  if(duration&&!minutes){const n=normalizeChatDuration(duration[1]);if(n===null)return {kind:'clarify'};minutes=String(n);tail=tail.slice(duration[0].length).trim();continue;}
   return {kind:'clarify'};
  }
  // This alert type is only implemented for meal/water; never quietly

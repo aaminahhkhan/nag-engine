@@ -2,7 +2,8 @@ import { catchUpDays } from "./studyCatchUp";
 import type { HomeTaskItem } from "../home/taskOrdering";
 import { studyReminderDate, uniqueWallTimeDate } from '../notifications/studyReminders';
 import {studySessionClock} from './studyWeek';
-import type { ProjectCard } from './projects';
+import {validProjectDate,type ProjectCard} from './projects';
+import {CHAT_WEEKDAY_SOURCE,CHAT_CLOCK_SOURCE,normalizeChatClock,resolveChatTaskDay,containsUnresolvedChatSchedule,containsChatTimingCue} from './chatTimeWords';
 
 export type StudyBlock = { starts_at: string; ends_at: string };
 export type NamedStudyBlock = StudyBlock & { id: string; title: string; domain?:'study'|'food'|'rest'|'hydration'|'personal'|'medication'|'prayer' };
@@ -32,10 +33,27 @@ export function parseTaskMoveRequest(message: string): ChatTaskMoveRequest | nul
   const command = /^(?:please )?(?:move|reschedule)\s+(.+?)\s*[.!?]?$/i.exec(message.trim());
   if (!command) return null;
   const rest=command[1];
-  const suffix = /^(.*?)\s+to\s+(today|tomorrow|\d{4}-\d{2}-\d{2})(?:\s+at\s+((?:[01]\d|2[0-3]):[0-5]\d))?$/i.exec(rest);
+  const suffix = new RegExp('^(.*?)\\s+to\\s+(today|tomorrow|\\d{4}-\\d{2}-\\d{2}|'+CHAT_WEEKDAY_SOURCE+')(?:\\s+at\\s+('+CHAT_CLOCK_SOURCE+'))?$','i').exec(rest);
+  // If the person specified a temporal target but it is not an exact
+  // supported one, ask rather than searching for that whole phrase as a title.
+  if(!suffix&&/\bto\s+/i.test(rest)){
+    const afterTo=rest.slice(rest.toLowerCase().lastIndexOf(' to ')+4);
+    if(containsUnresolvedChatSchedule(afterTo)||/^(?:\d|noon\b|midnight\b|midday\b|dawn\b|evening\b|morning\b)/i.test(afterTo))return null;
+  }
   const title = (suffix?.[1] ?? rest).trim().replace(/^["“](.*)["”]$/,'$1');
-  if (!title || title.length>120) return null;
-  return {title,...(suffix ? {day:suffix[2].toLowerCase(),time:suffix[3]} : {})};
+  if (!title || title.length>120||/[;\n]/.test(message)) return null;
+  if(!suffix){if(!/^["“].*["”]$/.test(rest.trim())&&containsChatTimingCue(rest))return null;return {title};}
+  const day=suffix[2].toLowerCase(),time=suffix[3]?normalizeChatClock(suffix[3]):undefined;
+  if(suffix[3]&&!time||/^\d{4}-/.test(day)&&!validProjectDate(day))return null;
+  return {title,day,...(time?{time}:{})};
+}
+
+/** Resolve the move date separately so the UI can distinguish an invalid
+ * or out-of-range destination from a missing exact source task. */
+export function reviewedChatMoveDay(request:ChatTaskMoveRequest,today:string):string|null|undefined{
+ if(!request.day)return undefined;
+ const value=request.day.toLowerCase(),date=resolveChatTaskDay(value==='today'||value==='tomorrow'?value:'on '+value,today);
+ return date&&catchUpDays(today).includes(date)?date:null;
 }
 
 export function matchMovableTasks(
@@ -44,7 +62,7 @@ export function matchMovableTasks(
   const days=catchUpDays(today);
   const dates=new Set(days);
   const normal=(value:string)=>value.trim().replace(/\s+/g,' ').toLowerCase();
-  const day=request.day==='today'?today:request.day==='tomorrow'?days[1]:request.day;
+  const day=reviewedChatMoveDay(request,today);if(day===null)return [];
   return tasks.filter(task=>task.kind==='one_off' && task.status==='pending' &&
       dates.has(task.occurrence_date) && normal(task.title)===normal(request.title))
     .map(task=>({task,initialDay:day,initialTime:request.time}));

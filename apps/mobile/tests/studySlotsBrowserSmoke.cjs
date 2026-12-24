@@ -60,14 +60,14 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  const send=async value=>{await composer.fill(value);await b('Send message').tap()};
  if(w===390){
   await send('Add: Keep this draft');await t('Task draft').waitFor();
-  await send('Plan my study today from 16:30 to 19:40');await t('Finish your open review first. Your study plan is unchanged.').waitFor();
+  await send('Plan my study today from 4:30 pm to 7:40PM');await t('Finish your open review first. Your study plan is unchanged.').waitFor();
   assert.equal(await f('Draft task title').inputValue(),'Keep this draft');assert.equal(reads.length,0);
   await b('Discard draft').tap();
  }
  if(w===430){
-  await b('Plan quiet study time').tap();await f('Free window start').fill('16:30');await f('Free window end').fill('19:40');
+  await b('Quick actions').tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await b('Plan quiet study time').tap();await f('Free window start').fill('16:30');await f('Free window end').fill('19:40');
  }else{
-  await send('Plan my study today from 16:30 to 19:40');
+  await send('Plan my study today from 4:30 pm to 7:40PM');
   await f('Free window start').waitFor();assert.equal(await f('Free window start').inputValue(),'16:30');assert.equal(await f('Free window end').inputValue(),'19:40');
  }
  assert.equal(reads.length,0);assert.equal((await saved())[0].plannedTime,undefined);
@@ -104,7 +104,7 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  await page.screenshot({path:out+'/timeline-'+w+'.png'});
  if(w===390){
   await page.goto(site+'#/chat');await page.reload();await f('Message X').waitFor();
-  await send('Plan my study tomorrow from 07:30 to 10:00');
+  await send('Plan my study tomorrow from 7:30 am to 10 am');
   await t('Tomorrow').waitFor();assert.equal(await f('Free window start').inputValue(),'07:30');assert.equal(await f('Free window end').inputValue(),'10:00');
  }else{
   await page.getByRole('tab',{name:'Study',exact:true}).tap();

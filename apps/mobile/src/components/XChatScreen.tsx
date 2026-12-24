@@ -29,7 +29,7 @@ import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimed
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, reviewedChatMoveDay, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
@@ -574,7 +574,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('I can’t open your protected time just now. Try again after it loads. Nothing was saved.');return;
       }
       if(personal.kind==='clarify'){
-        say('Use an exact date and 24-hour time, like “Protect time for lunch tomorrow at 13:00 for 30 min.” I can draft optional phone alerts for meals and water only. Nothing was added.');return;
+        say('Try an exact day and time, like “Protect time for lunch tomorrow at 1 pm for 30 minutes.” Meal and water alerts are optional. Nothing was added.');return;
       }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       say('I put that into a personal-time draft, not a task. Review the time, duration and alert choice before saving.');
@@ -767,7 +767,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Let’s finish the review that is already open. No task was added.');return;}
       if(timedCreation.kind==='clarify'){
-        say('Give me an exact 24-hour time and date, like “Add task: Read notes tomorrow at 15:00 for 25 minutes”, or “Add routine: Read notes on Monday and Friday at 19:00”. Nothing was added.');return;
+        say('Tell me the exact day and time, like “Add task: Read notes tomorrow at 3 pm for an hour” or “Add routine: Read notes every Monday and Friday at 7 pm”. If you say just 3, I need AM or PM. Nothing was added.');return;
       }
       if(!timedDraftReady()||!onTaskCreationDraft){say('I can’t check your saved calendar right now. Nothing was scheduled. Try again when Agenda is ready.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
@@ -784,7 +784,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(datedTask){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
-      if(datedTask.kind==='clarify'){say('Give one exact date, like “Add task: Review notes tomorrow for 25 minutes”. For a timed or repeating reminder, use Agenda. Nothing was added.');return;}
+      if(datedTask.kind==='clarify'){say('Tell me one exact day, like “Add task: Review notes on Friday for an hour”. If Friday is today or you mean a different week, give the date. Nothing was added.');return;}
       if(!batchReady||agendaLoading||busy||taskError){say('I can’t verify your profile calendar yet. Refresh Agenda and ask again.');return;}
       const row=datedTask.row;setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
@@ -796,7 +796,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||catchUpOpen||checkIn){say('Finish the current review first. Nothing has been added.');return;}
       if(!batchReady){say(batchError||'I’m still checking for an existing task review. Try again in a moment.');return;}
       const list=parseChatTaskList(trimmed);
-      if(!list){say('List two to eight tasks separated by semicolons, like “Add tasks: Read notes for 20 minutes; Check tests”. You can set each date in the review. For recurring or timed reminders, use Agenda.');return;}
+      if(!list){say('List two to eight tasks separated by semicolons, like “Add tasks: Read notes for an hour; Check tests”. You can set each date in the review. Send timed or repeating requests one at a time.');return;}
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       setBatchDismissConfirm(false);setBatchError('');
       setBatchRows(list.map((row,index)=>({...row,key:String(index),selected:true,day:today,effort:2,important:false,duration:row.durationMinutes===null?'':String(row.durationMinutes)})));
@@ -815,6 +815,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     setCheckIn(null);
     setMessages(previous=>[...previous,{from:'you',text:intent.kind==='draft_memory'?'Review a memory':trimmed}]);
     if (catchUpOpen && (intent.kind === 'draft' || intent.kind === 'clarify')) { say('Finish or close the catch-up review first. Nothing has moved.'); return; }
+    if(intent.kind==='clarify'&&intent.reason){
+      say(intent.reason==='window_clock'
+        ? 'Tell me both times with AM or PM, or a 24-hour clock. The end needs to be later on the same day, like 4 pm to 7:30 pm. Nothing moved.'
+        : 'Tell me the exact task name, day and time, like “Move Read notes to tomorrow at 3 pm”. Nothing moved.');return;
+    }
     if (workload?.some(row=>row.kind==='exam')) {
       const subjects = /^(?:my subjects are\s+|subjects\s*:\s*)(.{2,180})$/i.exec(trimmed)?.[1]?.trim();
       if (subjects) {
@@ -850,6 +855,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     } else if (intent.kind === 'move_task') {
       if (workload || draft || catchUpOpen) {say('Finish or close the open review first. Nothing moved.');return;}
       if (busy) {say('Agenda is saving another change. Try again in a moment.');return;}
+      if(reviewedChatMoveDay(intent.request,today)===null){say('Choose today, tomorrow, or an exact date in the coming week. For a later date, use the task’s reviewed editor in Agenda. Nothing moved.');return;}
       const matches=matchMovableTasks([...tasks,...upcomingTasks],intent.request,today);
       if (!matches.length) say('I couldn’t find an unfinished one-off task with that exact name in Today or Coming up. Check the name in Agenda. Nothing moved.');
       else if (matches.length===1) {
@@ -1115,8 +1121,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     ]},
     {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
       {label:'Draft a task',action:()=>fillComposer('Add: ')},
-      ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 15:00 for 25 minutes”. I’ll open a draft for you.')},
-        {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes on Monday and Friday at 19:00”. You can review the repeat days before saving.')}]:[]),
+      ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
+        {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')}]:[]),
       {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ')},
       ...(onAgendaBatch?[{label:'Plan several tasks',action:()=>quickSubmit('Plan several tasks')}]:[]),
       ...(!offlineAgenda&&onOfflineDrafts?[{label:'Open saved task drafts',action:onOfflineDrafts}]:[]),

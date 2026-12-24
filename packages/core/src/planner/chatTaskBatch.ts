@@ -1,5 +1,6 @@
 import { validProjectDate } from './projects';
 import { normalizeRoutineDays } from './routineDays';
+import {CHAT_DAY_SOURCE,splitChatDuration,resolveChatTaskDay,containsUnresolvedChatSchedule} from './chatTimeWords';
 
 export type ChatTaskLine = { title: string; durationMinutes: number | null };
 export type ChatTaskBatchRow = ChatTaskLine & { effort: number; important: boolean; day: string; kind?:'one_off'|'routine'; routineDays?:number[] };
@@ -17,11 +18,9 @@ export function parseChatTaskList(message: string): ChatTaskLine[] | null {
   if (lines.length < 2 || lines.length > MAX_ROWS) return null;
   const rows: ChatTaskLine[] = [];
   for (const line of lines) {
-    const duration = /\s+for\s+(\d{1,4})\s*(?:minutes?|mins?)\.?$/i.exec(line);
-    const title = (duration ? line.slice(0,duration.index) : line).trim().replace(/[.!]+$/,'').trim();
-    if (!title || title.length>120 || /\b(?:tomorrow|today|tonight|every|daily|weekly|monthly|remind|repeat|next\s+(?:week|month|year)|(?:at|by|before|after)\s+(?:\d|noon|midnight|lunch|dinner)|on\s+\d|(?:on|by|before|after|this|next)\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day|\d{4}-\d{2}-\d{2}|\d+\s*(?:am|pm|hours?|minutes?|mins?))\b/i.test(title)) return null;
-    const durationMinutes=duration?Number(duration[1]):null;
-    if(durationMinutes!==null && (durationMinutes<1 || durationMinutes>1440))return null;
+    const parsed=splitChatDuration(line.replace(/[.!]+$/,'').trim());
+    const title=parsed.body.trim(),durationMinutes=parsed.minutes;
+    if(parsed.invalid||!title||title.length>120||containsUnresolvedChatSchedule(title))return null;
     rows.push({title,durationMinutes});
   }
   return rows;
@@ -35,20 +34,14 @@ export function parseDatedChatTask(message:string,today:string):DatedChatTask|nu
  const n=message.trim().replace(/’/g,"'").replace(/\s+/g,' ').replace(/[.!?]+$/,'');
  const explicit=/^(?:please )?(?:add(?: a)? task\s*[:–-]\s*|add\s*:\s*|i need to |i have to )(.+)$/i.exec(n);
  if(!explicit||!validProjectDate(today))return null;
- let body=explicit[1].trim(),minutes:number|null=null;
+ const body=explicit[1].trim();
  const dateWords=/\b(?:today|tomorrow|tonight|(?:this|next) (?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i;
  if(!dateWords.test(body))return null;
- // Allow one duration either before or after the exact date.
- const duration=/\s+for\s+(\d{1,4})\s*(?:minutes?|mins?)(?=\s+(?:today|tomorrow|on \d{4}-\d{2}-\d{2})$|$)/i.exec(body);
- if(duration){minutes=Number(duration[1]);body=(body.slice(0,duration.index)+body.slice(duration.index+duration[0].length)).trim();}
- const match=/^(.+?)\s+(today|tomorrow|on \d{4}-\d{2}-\d{2})$/i.exec(body);
- if(!match||minutes!==null&&(minutes<1||minutes>1440))return {kind:'clarify'};
- const title=match[1].trim(),date=match[2].toLowerCase();
- if(!title||title.length>120||dateWords.test(title)||/\b(?:by|before|after|until|at|on|for)$/.test(title.toLowerCase())||/[;\n]|\b(?:every|daily|weekly|monthly|repeat|remind|(?:at|by|before|after)\s+(?:\d|noon|midnight|lunch|dinner)|\d+\s*(?:am|pm|hours?|minutes?|mins?)|and (?:i )?(?:need|have|want) to)\b/i.test(title))return {kind:'clarify'};
- let day=today;
- if(date==='tomorrow'){const next=new Date(today+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);day=next.toISOString().slice(0,10);}
- else if(date!=='today')day=date.slice(3);
- if(!validProjectDate(day)||day<today||(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000>365)return {kind:'clarify'};
+ const parsed=splitChatDuration(body),minutes=parsed.minutes;
+ const match=new RegExp('^(.+?)\\s+('+CHAT_DAY_SOURCE+')$','i').exec(parsed.body);
+ if(parsed.invalid||!match||/[;\n]/.test(message))return {kind:'clarify'};
+ const title=match[1].trim(),day=resolveChatTaskDay(match[2],today);
+ if(!title||title.length>120||containsUnresolvedChatSchedule(title)||!day)return {kind:'clarify'};
  return {kind:'draft',row:{title,durationMinutes:minutes,effort:2,important:false,day}};
 }
 export function validateChatTaskBatch(value: unknown): value is ChatTaskBatch {

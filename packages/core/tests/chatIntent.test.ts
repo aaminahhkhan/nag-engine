@@ -5,6 +5,8 @@ describe('X chat input', () => {
   it('suggests a reviewable task with optional duration without inventing a time', () => {
     expect(interpretPlannerMessage('I need to prepare the Grade 10 test for 20 minutes.'))
       .toEqual({kind:'draft', title:'prepare the Grade 10 test', durationMinutes:20});
+    expect(interpretPlannerMessage('Please add task: Read notes for an hour')).toEqual({kind:'draft',title:'Read notes',durationMinutes:60});
+    expect(interpretPlannerMessage('Add: Draft tests for 1 hour 30 minutes')).toEqual({kind:'draft',title:'Draft tests',durationMinutes:90});
     expect(interpretPlannerMessage('Add: Read NCST notes'))
       .toEqual({kind:'draft', title:'Read NCST notes', durationMinutes:null});
   });
@@ -28,7 +30,7 @@ describe('X chat input', () => {
   it('does not turn unsupported commitments into tasks', () => {
     for (const message of ['My exam is on 29 January 2027', 'I need to study tomorrow',
       'I have to study every week', 'I need to study and I need to draft a test',
-      'I need to study for 0 minutes']) {
+      'I need to study for 0 minutes','Add: Read by noon','Add: Read at 4 pm','Add: Read at half past three','Add: Read after class','Add: Read on Friday','Add: Read for 1.5 hours','Add: Read for about an hour','Add: Read for 2h','Add: Read; write notes']) {
       expect(interpretPlannerMessage(message)).toEqual({kind:'clarify'});
     }
   });

@@ -1,4 +1,4 @@
-import {validReminderTime} from '../notifications/studyReminders';
+import {CHAT_CLOCK_SOURCE,normalizeChatClockRange,splitChatDuration,containsUnresolvedChatSchedule} from './chatTimeWords';
 import type {StudySlotWindow} from './studySlots';
 import { parseTaskMoveRequest, type ChatTaskMoveRequest } from './taskMove';
 import type { CheckInStage } from './dayCheckIn';
@@ -21,7 +21,7 @@ export type PlannerChatIntent =
   | { kind: 'day_check_in'; stage: CheckInStage }
   | { kind: 'file_clue'; project: string }
   | { kind:'file_folder_review' }
-  | { kind: 'clarify' };
+  | { kind: 'clarify'; reason?:'window_clock'|'move_clock' };
 
 export function interpretPlannerMessage(text: string): PlannerChatIntent {
   const message = text.trim().replace(/\s+/g, ' ');
@@ -56,14 +56,19 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   // mixed dates or vague multi-day requests never create a draft.
   if (/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)(?: today)?[.!?]?$/i.test(message))
     return {kind:'study_slots'};
-  const tomorrowWindow=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study) tomorrow from (\d{2}:\d{2}) to (\d{2}:\d{2})[.!?]?$/i.exec(message);
-  if(tomorrowWindow&&validReminderTime(tomorrowWindow[1])&&validReminderTime(tomorrowWindow[2]))return {kind:'study_slots',window:{start:tomorrowWindow[1],end:tomorrowWindow[2],dayOffset:1}};
-  const studyWindow=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)(?: today)? from (\d{2}:\d{2}) to (\d{2}:\d{2})(?: today)?[.!?]?$/i.exec(message);
-  if(studyWindow && validReminderTime(studyWindow[1]) && validReminderTime(studyWindow[2]))return {kind:'study_slots',window:{start:studyWindow[1],end:studyWindow[2]}};
-  const dayWindow=/^(?:please )?(?:plan (?:my )?(?:day|tasks|agenda|free time)|find (?:me )?time for my tasks)(?: today)? from (\d{2}:\d{2}) to (\d{2}:\d{2})(?: today)?[.!?]?$/i.exec(message);
-  if(dayWindow&&validReminderTime(dayWindow[1])&&validReminderTime(dayWindow[2]))return {kind:'day_window',start:dayWindow[1],end:dayWindow[2]};
+  const studyCommand='(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)';
+  const range=' from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')';
+  const tomorrowWindow=new RegExp('^'+studyCommand+' tomorrow'+range+'[.!?]?$','i').exec(message);
+  if(tomorrowWindow){const window=normalizeChatClockRange(tomorrowWindow[1],tomorrowWindow[2]);return window?{kind:'study_slots',window:{...window,dayOffset:1}}:{kind:'clarify',reason:'window_clock'};}
+  const studyWindow=new RegExp('^'+studyCommand+'(?: today)?'+range+'(?: today)?[.!?]?$','i').exec(message);
+  if(studyWindow){const window=normalizeChatClockRange(studyWindow[1],studyWindow[2]);return window?{kind:'study_slots',window}:{kind:'clarify',reason:'window_clock'};}
+  const dayCommand='(?:please )?(?:plan (?:my )?(?:day|tasks|agenda|free time)|find (?:me )?time for my tasks)';
+  const dayWindow=new RegExp('^'+dayCommand+'(?: today)?'+range+'(?: today)?[.!?]?$','i').exec(message);
+  if(dayWindow){const window=normalizeChatClockRange(dayWindow[1],dayWindow[2]);return window?{kind:'day_window',...window}:{kind:'clarify',reason:'window_clock'};}
+  if(new RegExp('^(?:'+studyCommand+'|'+dayCommand+')(?: today| tomorrow)? from\\b','i').test(message))return {kind:'clarify',reason:'window_clock'};
   const move = parseTaskMoveRequest(message);
   if (move) return {kind:'move_task',request:move};
+  if(/^(?:please )?(?:move|reschedule)\s+.+\s+to\b/i.test(message))return {kind:'clarify',reason:'move_clock'};
   if(/^(?:please )?(?:check (?:my )?project files|review (?:my )?folder evidence|check (?:my )?work in a folder|review project files)[.!?]?$/i.test(message))return {kind:'file_folder_review'};
   const fileClue = /^(?:show (?:me )?(?:the )?)?file clue for\s+(.+?)\??$/i.exec(message);
   if (fileClue && fileClue[1].trim()) return {kind:'file_clue', project:fileClue[1].trim()};
@@ -103,19 +108,15 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
     // Being tired or hesitant is context, not a directive to schedule work or a break.
     return { kind: 'free_time', minutes, preference: 'ask' };
   }
-  const requested = /^(?:add(?: a)? task\s*[:\-]\s*|add\s*:\s*|i need to\s+|i have to\s+)(.+)$/i.exec(message)?.[1];
+  const requested = /^(?:please )?(?:add(?: a)? task\s*[:–-]\s*|add\s*:\s*|i need to\s+|i have to\s+)(.+)$/i.exec(message)?.[1];
   if (!requested || /\b(?:and (?:i )?(?:need|have|want) to|also i)\b/i.test(requested)) {
     return { kind: 'clarify' };
   }
-  // Do not silently flatten deadlines, reminders, or recurring requests into a today-only task.
-  if (/\b(?:tomorrow|every (?:day|week|month)|(?:next|this) (?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|remind me|by \d|at \d|on \d|on (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i.test(requested)) {
-    return { kind: 'clarify' };
-  }
-  const estimated = /^(.+?) for\s+(\d{1,4})\s*(?:min(?:ute)?s?)[.!]?$/i.exec(requested);
-  const durationMinutes = estimated ? Number(estimated[2]) : null;
-  const title = (estimated?.[1] ?? requested).trim().replace(/[.!]+$/,'').trim();
-  if (!title || title.length > 120 || (durationMinutes !== null && (durationMinutes < 1 || durationMinutes > 1440))) {
-    return { kind: 'clarify' };
-  }
+  // The plain fallback uses the same explicit duration grammar, and never
+  // saves residual dates, times or recurrence as an ordinary title.
+  if(/[;\n]/.test(text))return {kind:'clarify'};
+  const parsed=splitChatDuration(requested.trim().replace(/[.!?]+$/,''));
+  const title=parsed.body.trim(),durationMinutes=parsed.minutes;
+  if(parsed.invalid||!title||title.length>120||containsUnresolvedChatSchedule(title))return {kind:'clarify'};
   return { kind: 'draft', title, durationMinutes };
 }

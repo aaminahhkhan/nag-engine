@@ -227,8 +227,21 @@ def quick_chat_tools():
     ui.find("Hey X",exact=True)
     button("Quick actions");button("Check-ins")
     ui.scroll_find("Morning check-in");ui.capture("chat-quick-tools-after-message")
-    button("Close quick actions");button("Home");ui.find("Fresh Cedar")
-    print("PASS: installed native chat quick actions remain available after a real reply; template is editable and not auto-sent.",flush=True)
+    button("Close quick actions")
+    fill("Message X","Add task: Cedar native tea tomorrow at 3 pm for an hour",clear=True);button("Send message")
+    # Real typed natural time opens the canonical reviewed editor, not a
+    # guess or a date-only task. The user can inspect and cancel first.
+    for label,value in [("Task title","Cedar native tea"),("Task date",(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()),("Schedule time","15:00"),("Work time in minutes","60")]:
+        node=ui.study_find(label,actionable=False)
+        assert node.get("text")==value,f"Natural clock review {label}: {node.get('text')!r}"
+    ui.capture("chat-natural-time-reviewed")
+    button("Close");ui.find("Message X")
+    fill("Message X","Add task: Cedar native tea tomorrow at 3 pm for an hour",clear=True);button("Send message")
+    ui.study_find("Task title",actionable=False);button("Add task",scroll=True)
+    ui.find("Saved “Cedar native tea”",exact=False)
+    button("Agenda");button("Coming up");ui.scroll_find("Cedar native tea");ui.scroll_find("15:00",exact=False)
+    ui.capture("chat-natural-time-saved");button("← Home");ui.find("Fresh Cedar")
+    print("PASS: installed native chat quick actions, editable unsent template, explicit AM/PM and hour duration review/cancel/save, exact Agenda.",flush=True)
 
 
 def passive_nag_claim():

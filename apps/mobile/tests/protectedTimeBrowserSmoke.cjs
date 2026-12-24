@@ -122,10 +122,10 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    const savedRows=async()=>JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A))).entries;
    await page.evaluate(()=>location.hash='#/chat');
    const send=async(message)=>{await field('Message X').fill(message);await btn('Send message').tap();};
-   await send('Remind me to eat lunch at 1pm');
-   await page.getByText(/Use an exact date and 24-hour time/).waitFor();
+   await send('Remind me to eat lunch at 1');
+   await page.getByText(/Try an exact day and time/).waitFor();
    assert.deepEqual(await savedRows(),[]);
-   await send('Remind me to eat lunch tomorrow at 13:00 for 30 min');
+   await send('Remind me to eat lunch on Thursday at 1pm for half an hour');
    await page.getByRole('heading',{name:'Review personal time',exact:true}).waitFor();
    assert.equal(await field('Window name').inputValue(),'Lunch');
    assert.equal(await field('Window date').inputValue(),'2026-12-24');

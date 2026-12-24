@@ -49,7 +49,9 @@ describe('X routes explicit quiet study requests without scheduling',()=>{
   expect(interpretPlannerMessage('Plan quiet study time')).toEqual({kind:'study_slots'});
   expect(interpretPlannerMessage('Please plan my study today from 16:30 to 19:40.')).toEqual({kind:'study_slots',window:{start:'16:30',end:'19:40'}});
   expect(interpretPlannerMessage('Plan study tomorrow from 16:30 to 19:40')).toEqual({kind:'study_slots',window:{start:'16:30',end:'19:40',dayOffset:1}});
-  for(const input of ['Do not plan study','Plan study tomorrow from 16:30 to 19:40 today','Plan study from 25:00 to 19:40','Plan study from 4 to 7'])expect(interpretPlannerMessage(input).kind).not.toBe('study_slots');
+  expect(interpretPlannerMessage('Plan my study today from 4:30 pm to 7:40PM')).toEqual({kind:'study_slots',window:{start:'16:30',end:'19:40'}});
+  expect(interpretPlannerMessage('Plan study tomorrow from noon to 2 pm')).toEqual({kind:'study_slots',window:{start:'12:00',end:'14:00',dayOffset:1}});
+  for(const input of ['Plan study from 7pm to 4pm','Plan study from 4 to 7pm','Plan study from 13pm to 7pm','Do not plan study','Plan study tomorrow from 16:30 to 19:40 today','Plan study from 25:00 to 19:40','Plan study from 4 to 7'])expect(interpretPlannerMessage(input).kind).not.toBe('study_slots');
   const first=chatActionReply({kind:'study_slots_review'},[]);
   expect(chatActionReply({kind:'study_slots_review'},[first])).not.toBe(first);
  });

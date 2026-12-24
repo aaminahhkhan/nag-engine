@@ -56,10 +56,12 @@ async function check(browser,width,height){
   const save=async()=>dialog().getByRole('button',{name:'Add task',exact:true}).tap();
   const goChat=async()=>{await page.goto(url+'#/chat');await page.reload();await msg.waitFor();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();};
   await goChat();
-  await send('Add task: Read notes tomorrow at 3');await page.getByText(/Give me an exact 24-hour time and date/).waitFor();assert.equal(calls.length,0);
-  await send('Add task: Read notes tomorrow at 15:00 for 25 minutes');
+  for(const text of ['Add task: Read notes tomorrow at 3','Add task: Read notes at 13pm','Add task: Read notes on Thursday at 3 pm','Add task: Read notes next Friday at 3 pm','Add task: Read notes tomorrow at 3pm for about an hour']){
+   await send(text);await page.getByText(/Tell me the exact day and time/).last().waitFor();assert.equal(await dialog().count(),0);assert.equal(calls.length,0);
+  }
+  await send('Add task: Read notes on Friday at 3pm for an hour');
   await field('Task title').waitFor();assert.equal(await field('Task title').inputValue(),'Read notes');
-  assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await dialog().getByRole('button',{name:'+2 min',exact:true}).isDisabled(),true);assert.equal(await field('Schedule time').inputValue(),'15:00');assert.equal(await field('Work time in minutes').inputValue(),'25');assert.equal(calls.length,0);
+  assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await dialog().getByRole('button',{name:'+2 min',exact:true}).isDisabled(),true);assert.equal(await field('Schedule time').inputValue(),'15:00');assert.equal(await field('Work time in minutes').inputValue(),'60');assert.equal(calls.length,0);
   await field('Schedule time').fill('15:10');await field('Work time in minutes').fill('30');
   const header=await dialog().getByRole('button',{name:'Close',exact:true}).boundingBox(),footer=await dialog().getByRole('button',{name:'Add task',exact:true}).boundingBox();
   assert(header&&header.y>=0&&header.height>=44&&footer&&footer.y+footer.height<=height&&footer.height>=44,'Fixed close and save remain visible at '+width);
@@ -69,11 +71,12 @@ async function check(browser,width,height){
   await dialog().getByRole('button',{name:'Retry same task'}).tap();await dialog().waitFor({state:'hidden'});
   assert.deepEqual(statusReads,[{expected_owner:A,p_request_id:first.p_request_id}]);assert.equal(calls.length,1);assert.equal(tasks.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
   await page.getByText(/Saved “Read notes” for .* at 15:10/).waitFor();
-  await send('Add routine: Drink water every day starting tomorrow at 09:00');
+  await send('Add routine: Drink water every Monday and Friday starting on Friday at 9 am for 5 minutes');
   await field('Task title').waitFor();assert.equal(await field('Task title').inputValue(),'Drink water');
   assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await field('Schedule time').inputValue(),'09:00');
   assert.equal(await dialog().getByRole('checkbox',{name:'Monday',exact:true}).getAttribute('aria-checked'),'true');
   assert.equal(await dialog().getByRole('checkbox',{name:'Friday',exact:true}).getAttribute('aria-checked'),'true');
+  assert.equal(await dialog().getByRole('checkbox',{name:'Tuesday',exact:true}).getAttribute('aria-checked'),'false');
   await dialog().getByRole('button',{name:'Weekdays',exact:true}).tap();
   await field('Work time in minutes').fill('5');
   assert.equal(calls.length,1);
@@ -81,21 +84,28 @@ async function check(browser,width,height){
   await save();await dialog().waitFor({state:'hidden'});
   assert.deepEqual(calls[1].p_review,{title:'Drink water',kind:'routine',effort:2,important:false,duration:5,clock:'09:00',days:[1,2,3,4,5],conflict_policy:'check',target_day:tomorrow});
   await page.getByText(/Saved “Drink water” for .* at 09:00, starting/).waitFor();
+  // Noon/midnight and named dates are shown before any write.
+  await send('Add task: Review slides on Monday at noon for 1 hour 30 minutes');await field('Task title').waitFor();
+  assert.equal(await field('Task date').inputValue(),'2026-12-28');assert.equal(await field('Schedule time').inputValue(),'12:00');assert.equal(await field('Work time in minutes').inputValue(),'90');
+  assert.equal(calls.length,2);await dialog().getByRole('button',{name:'Close',exact:true}).tap();
+  await send('Add task: Read tomorrow at 12 am for half an hour');await field('Task title').waitFor();
+  assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await field('Schedule time').inputValue(),'00:00');assert.equal(await field('Work time in minutes').inputValue(),'30');
+  assert.equal(calls.length,2);await dialog().getByRole('button',{name:'Close',exact:true}).tap();
   // Close without save and confirm no mutation, then inspect actual Agenda.
-  await send('Add task: Check papers today at 18:00');await field('Task title').waitFor();
+  await send('Add task: Check papers today at 6 pm');await field('Task title').waitFor();
   await dialog().getByRole('button',{name:'Close'}).tap();assert.equal(calls.length,2);
   await b('Agenda').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
   await page.getByText('Read notes',{exact:true}).waitFor();
   await b('Edit routine Drink water').waitFor();await page.getByText('Starts 25 Dec 2026',{exact:true}).waitFor();
   assert.equal(occurrences[0].occurrence_date,tomorrow);assert.equal(generated().some(o=>o.occurrence_date===today),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  await goChat();await send('Add task: Review tomorrow at 18:00');await field('Task title').waitFor();
+  await goChat();await send('Add task: Review tomorrow at 6 pm');await field('Task title').waitFor();
   profileDay=tomorrow;await page.clock.fastForward(15*60*60*1000);
   await page.waitForTimeout(1200);
   await save();await dialog().getByText(/Your calendar changed. Close this editor and review the task again/).waitFor();
   assert.equal(calls.length,2);
   await dialog().getByRole('button',{name:'Close'}).tap();
-  assert.deepEqual(errors,[]);console.log('Actual X timed and repeating task draft, future date, edit, lost response, Agenda, no premature write, stale calendar PASS',width,height);
+  assert.deepEqual(errors,[]);console.log('Actual X AM/PM, noon/midnight, named dates, exact duration, repeating review, lost response, no premature write, stale calendar PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-timed-fail-'+width+'.png'}).catch(()=>{});throw e;}
  finally{await ctx.close();}
 }

@@ -157,6 +157,8 @@ describe('explicit same-day available window',()=>{
 it('interprets only an explicit today window and never flattens vague or tomorrow requests',()=>{
   expect(interpretPlannerMessage('Plan my day from 18:00 to 19:30')).toEqual({kind:'day_window',start:'18:00',end:'19:30'});
   expect(interpretPlannerMessage('Please plan my tasks today from 09:00 to 10:45.')).toEqual({kind:'day_window',start:'09:00',end:'10:45'});
+  expect(interpretPlannerMessage('Plan my day from 6pm to 7:30 pm')).toEqual({kind:'day_window',start:'18:00',end:'19:30'});
+  expect(interpretPlannerMessage('Plan my day from 7pm to 6pm').kind).toBe('clarify');
   for(const text of ['Plan my day tomorrow from 18:00 to 19:30','Plan my day from 6 to 7','Plan my day from 25:00 to 26:30','Plan my day from 18:00 to 19:30 and 20:00 to 21:00']){
     expect(interpretPlannerMessage(text).kind).toBe('clarify');
   }
