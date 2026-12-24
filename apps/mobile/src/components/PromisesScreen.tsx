@@ -32,7 +32,7 @@ import StreakPromiseProgress from './StreakPromiseProgress';
 import ProofPromisePanel,{ProofPromiseReceipt} from './ProofPromisePanel';
 
 type PromisesScreenProps = {
-  ownerId:string; today:string;zone:string;onReloadPromises?:()=>void;
+  ownerId:string; today:string;zone:string;initialChatDraft?:string;backLabel?:string;onChatDraftConsumed?:()=>void;onReloadPromises?:()=>void;
   routines?:EditableTask[]; taskOccurrences?:HomeTaskItem[]; prayersEnabled?:boolean;
   userState: UserStateData | null;
   promises: PromiseItem[];
@@ -67,7 +67,7 @@ const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
 ];
 
 export default function PromisesScreen({
-  ownerId,today,zone,onReloadPromises,userState,routines=[],taskOccurrences=[],prayersEnabled=true,
+  ownerId,today,zone,initialChatDraft,backLabel='Home',onChatDraftConsumed,onReloadPromises,userState,routines=[],taskOccurrences=[],prayersEnabled=true,
   promises,
   tasksDoneToday,
   tasksTotalToday,
@@ -89,8 +89,10 @@ export default function PromisesScreen({
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const [text, setText] = useState('');
-  const [checkType, setCheckType] = useState<ReviewedPromiseType>('task_linked');
+  const [text, setText] = useState(initialChatDraft??'');
+  const [cameFromChat]=useState(!!initialChatDraft),pendingChatSeed=useRef(initialChatDraft??null);
+  useEffect(()=>{if(initialChatDraft)onChatDraftConsumed?.();},[initialChatDraft,onChatDraftConsumed]);
+  const [checkType, setCheckType] = useState<ReviewedPromiseType>(initialChatDraft?'vow':'task_linked');
   const [taskGoal,setTaskGoal]=useState<'all'|'count'|'selected'|'deadline'|'weekly'>('all'),[taskCount,setTaskCount]=useState('2'),[inputError,setInputError]=useState('');
   const [deadlineClock,setDeadlineClock]=useState('');
   const [streakTarget,setStreakTarget]=useState<number>(3);
@@ -145,17 +147,17 @@ export default function PromisesScreen({
     const prayerRule:PrayerPromiseRule|undefined=checkType==='prayer_linked'&&prayerGoal==='selected'&&chosenPrayer?{prayer_goal:'selected',prayer:chosenPrayer,timing:prayerTiming}:undefined;
     const result=prepareReviewedPromise(ownerId,zone,today,Crypto.randomUUID(),text,checkType,taskGoal,taskGoal==='weekly'?weeklyCount:taskCount,loading||error?undefined:pickedTask,prayerRule,deadlineClock,taskGoal==='weekly'?{days:weeklyDays,start:weeklyStart}:undefined,streakTarget);
     if('error'in result){setInputError(result.error);return;}
-    setInputError('');draft.start(result.request);setInputFocused(false);
+    setInputError('');pendingChatSeed.current=null;draft.start(result.request);setInputFocused(false);
   }
   async function confirmPromise(){
     const result=await draft.confirm();
-    if(result==='saved'){setText('');setInputFocused(false);setSelectedTask('');setTaskSearch('');}
+    if(result==='saved'){setText(pendingChatSeed.current??'');if(pendingChatSeed.current)setCheckType('vow');pendingChatSeed.current=null;setInputFocused(false);setSelectedTask('');setTaskSearch('');}
   }
   const formLocked=busy||creating||!!correctionReview||!!ending||!!draft.review;
 
   return (
     <View style={styles.root}>
-      <BlueHourHeader title="Promises" back={{label:'Home',onPress:onBackHome}}
+      <BlueHourHeader title="Promises" back={{label:backLabel,onPress:onBackHome}}
         aside={<Text style={styles.trustPill}>Trust {userState?.trust ?? '—'}</Text>} />
 
       <ScrollView testID="promises-scroll" style={styles.historyScroll} contentContainerStyle={styles.listContent}
@@ -181,7 +183,7 @@ export default function PromisesScreen({
 
       <View style={styles.formCard}>
         <Text accessibilityRole="header" style={styles.cardTitle}>Make a Promise</Text>
-        {!draft.review&&<><Text style={styles.meta}>Choose how X checks it.</Text>
+        {!draft.review&&<><Text style={styles.meta}>{cameFromChat?'Review the words from chat and choose how X checks them. Nothing is saved yet.':'Choose how X checks it.'}</Text>
         <TextInput
           accessibilityLabel="Promise text"
           onChangeText={setText}

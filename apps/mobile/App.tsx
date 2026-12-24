@@ -158,6 +158,9 @@ function SignedInShell({
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void;reviewZone:string;reviewDay:string}|null>(null);
   const [guestImportOpen,setGuestImportOpen]=useState(false);
+  const [promiseFromChat,setPromiseFromChat]=useState(false);
+  const [promiseChatDraft,setPromiseChatDraft]=useState<string|undefined>();
+  useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
   const suspendNags=route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
@@ -337,7 +340,7 @@ function SignedInShell({
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
         <XChatScreen onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} morningRequest={morningRequest} onMorningRequestHandled={()=>setMorningRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
-          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready&&!projects.error} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.agendaUnavailable?'Live Agenda is unavailable.':data.error} offlineAgenda={data.agendaUnavailable} onOfflineDrafts={()=>setRoute('offline-plan')}
+          onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready&&!projects.error} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.agendaUnavailable?'Live Agenda is unavailable.':data.error} offlineAgenda={data.agendaUnavailable} onOfflineDrafts={()=>setRoute('offline-plan')} onPromises={draft=>{setPromiseFromChat(true);setPromiseChatDraft(draft);setRoute('promises');}}
           onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onProgress={()=>setRoute('progress')} onWeeklyTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onProtectedDraft={draft=>{setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={(cardId) => {setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             if(!protectedReady||!await verifyPlanSnapshot())return 'protected';
@@ -473,7 +476,7 @@ function SignedInShell({
         <SelectedUsageScreen key={session.user.id} owner={session.user.id} onBack={()=>setRoute('promises')} />
       ) : route === 'promises' ? (
         <PromisesScreen
-          ownerId={session.user.id} today={data.todayDate} zone={data.timezone} onReloadPromises={()=>void data.refreshData({silent:true})}
+          ownerId={session.user.id} today={data.todayDate} zone={data.timezone} initialChatDraft={promiseChatDraft} onChatDraftConsumed={()=>setPromiseChatDraft(undefined)} backLabel={promiseFromChat?'Chat':'Home'} onReloadPromises={()=>void data.refreshData({silent:true})}
           userState={data.userState}
           routines={data.routines} taskOccurrences={[...data.occurrences,...data.upcomingOccurrences]} prayersEnabled={data.prayersEnabled}
           promises={data.promises}
@@ -485,7 +488,7 @@ function SignedInShell({
           error={data.error}
           bubbles={data.bubbles}
           onClearError={data.clearError}
-          onBackHome={() => setRoute('home')}
+          onBackHome={() => setRoute(promiseFromChat?'chat':'home')}
           onCreatePromise={data.submitReviewedPromise}
           onOpenSelectedUsage={()=>setRoute('usage')} onOpenProofShelf={()=>{setReturnToProofPromise(true);setRoute('achievements');}}
           onEditingChange={editing=>setPromiseEditingSince(old=>editing?old??Date.now():null)}

@@ -162,6 +162,7 @@ export * from './game/playerCompanion';
 export * from './game/playerTheme';
 export * from './game/playerStyles';
 export * from './promises/reviewedPromise';
+export * from './promises/promiseChat';
 
 export * from "./game/streakGrace";
 export * from './planner/chatBreakGame';

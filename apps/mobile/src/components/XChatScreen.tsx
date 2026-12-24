@@ -1,6 +1,8 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
+import PromiseRecapPanel from './PromiseRecapPanel';
+import {promiseChatIntent} from '@foundation/core';
 import XNameEncounterPanel from './XNameEncounterPanel';
 import {xNameIntent,breakGameIntent,startBreakGame,breakRound,breakGameAnswer,answerBreakGame,nextBreakGame,hasNextBreakRound,type BreakGame,type BreakGameKind} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
@@ -57,7 +59,7 @@ type ChatProps = {
   onDraftMemory: (draft:MemoryDraft) => void;
   memoryReady: boolean;
   projectsReady: boolean;
-  agendaLoading: boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;
+  agendaLoading: boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onPromises?:(draft?:string)=>void;
   today: string;
   timeZone: string;
   now: Date;
@@ -78,7 +80,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -86,6 +88,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [nameMoment,setNameMoment]=useState(false);
+  const [promiseRecap,setPromiseRecap]=useState(false);
   const [breakMenu,setBreakMenu]=useState(false),[breakGame,setBreakGame]=useState<BreakGame|null>(null);
   const breakRef=useRef<BreakGame|null>(null),breakStarts=useRef({riddles:0,truths:0});
   useEffect(()=>{breakStarts.current={riddles:0,truths:0};},[ownerId]);
@@ -310,7 +313,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving) return;
-    cancelAI();setNameMoment(false);setRestFollowUpReady(null);
+    cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);
     setInput('');
@@ -341,6 +344,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Your review is still open. Finish or close it first; then we can play.');return;}
       if(gameRequest==='menu'){setBreakMenu(true);say('Sure. Riddles, or two truths and a lie?');}
       else openBreak(gameRequest);
+      return;
+    }
+    const promiseRequest=promiseChatIntent(trimmed);
+    if(promiseRequest){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. I won’t replace it with another one.');return;
+      }
+      if(promiseRequest.kind==='clarify'){say('Write the promise in your own words, without instructions about rewards or scoring. Nothing was saved.');return;}
+      if(offlineAgenda||agendaLoading||busy){say('I can’t verify your saved promises right now. Let’s check them when Agenda is available.');return;}
+      if(promiseRequest.kind==='recap'){setPromiseRecap(true);return;}
+      if(!onPromises){say('Open Promises from Home to review the actual saved records.');return;}
+      if(promiseRequest.kind==='draft'){say('Alright. I’ve opened those words as a draft. Choose how you want it checked; nothing is promised until you confirm.');onPromises(promiseRequest.text);}
+      else {say('Here’s your saved promise history. We can look at the actual records.');onPromises();}
       return;
     }
     if(xNameIntent(trimmed)){
@@ -1051,6 +1068,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
+        {promiseRecap&&active&&<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
         {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
           zone={weekContext.zone} stale={weekStale}

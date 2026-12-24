@@ -204,6 +204,7 @@ jobs:
             boundedTaskRewardsBrowserSmoke.cjs \
             taskHistoryCorrectionBrowserSmoke.cjs \
             chatBreakGameBrowserSmoke.cjs \
+            promiseChatBrowserSmoke.cjs \
             previousDayRecoveryBrowserSmoke.cjs \
             carryForwardBrowserSmoke.cjs \
             studySlotsBrowserSmoke.cjs \
