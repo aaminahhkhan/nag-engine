@@ -203,7 +203,7 @@ class FixtureContract(unittest.TestCase):
         from uuid import uuid4
         token,owner=self.login(fixture.REPEAT_USER)
         foreign,_=self.login(fixture.EXISTING)
-        promise=self.call("/rest/v1/promises",token)[1][0]
+        promise=next(p for p in self.call("/rest/v1/promises",token)[1] if p["check_type"]=="task_linked")
         args={"expected_owner":owner,"expected_zone":"UTC","expected_day":fixture.now().date().isoformat(),"expected_promise":promise["id"]}
         path="/rest/v1/rpc/list_missed_repeating_promise_dates"
         self.assertEqual(self.call(path,foreign,args)[0],403)
@@ -212,6 +212,26 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(review["completed"],2)
         request={**args,"p_request_id":str(uuid4()),"p_evidence":review}
         confirm="/rest/v1/rpc/confirm_missed_repeating_promise"
+        self.assertEqual(self.call(confirm,token,{**request,"p_evidence":{**review,"target":3}})[1]["outcome"],"changed")
+        result=self.call(confirm,token,request);self.assertEqual(result[1]["outcome"],"saved");self.assertEqual(self.call(confirm,token,request),result)
+        self.assertEqual(self.call(path,token,args)[1]["dates"],[])
+        self.assertEqual(self.call("/rest/v1/promises",token)[1][0]["status"],"active")
+        self.assertEqual(self.call("/rest/v1/promise_results",token)[1][0]["trust_delta"],0)
+
+    def test_prayer_promise_exact_older_receipt(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.REPEAT_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        promise=next(p for p in self.call("/rest/v1/promises",token)[1] if p["check_type"]=="prayer_linked")
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_day":fixture.now().date().isoformat(),"expected_promise":promise["id"]}
+        path="/rest/v1/rpc/list_missed_prayer_promise_dates"
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        dates=self.call(path,token,args)[1]["dates"];self.assertEqual(len(dates),1)
+        review=self.call("/rest/v1/rpc/review_missed_prayer_promise",token,{**args,"p_source_day":dates[0]["source_day"]})[1]["candidate"]
+        self.assertEqual(review["completed"],1)
+        self.assertFalse(review["marks"][0]["within_window"])
+        request={**args,"p_request_id":str(uuid4()),"p_evidence":review}
+        confirm="/rest/v1/rpc/confirm_missed_prayer_promise"
         self.assertEqual(self.call(confirm,token,{**request,"p_evidence":{**review,"target":3}})[1]["outcome"],"changed")
         result=self.call(confirm,token,request);self.assertEqual(result[1]["outcome"],"saved");self.assertEqual(self.call(confirm,token,request),result)
         self.assertEqual(self.call(path,token,args)[1]["dates"],[])

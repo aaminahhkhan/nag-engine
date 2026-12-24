@@ -138,13 +138,19 @@ def repeating_promise_account():
     a["closures"].add(day)
     pid=str(uuid.uuid4());start=(now().date()-timedelta(days=20)).isoformat()+"T00:00:00+00:00"
     a["promises"][pid]={"id":pid,"user_id":a["user"]["id"],"text":"Willow daily work","check_type":"task_linked","params":{"task_goal":"count","min_tasks":2},"weight":2,"status":"active","starts_at":start,"ends_at":None,"created_at":start}
+    prayer_id=str(uuid.uuid4())
+    a["promises"][prayer_id]={"id":prayer_id,"user_id":a["user"]["id"],"text":"Willow Isha mark","check_type":"prayer_linked","params":{"prayer_goal":"selected","prayer":"isha","timing":"marked"},"weight":2,"status":"active","starts_at":start,"ends_at":None,"created_at":start}
+    next_day=(calendar_date.fromisoformat(day)+timedelta(days=1)).isoformat()
+    a["older_prayer_mark"]={"occurrence_id":str(uuid.uuid4()),"prayer":"isha","window_start":day+"T20:00:00+00:00","window_end":next_day+"T04:00:00+00:00","marked_at":next_day+"T06:00:00+00:00","within_window":False}
     a["repeat_source"]=day
     return a
 
 
 def repeating_candidate(a,pid,day):
     p=a["promises"].get(pid)
-    if not p or p["status"]!="active" or day!=a.get("repeat_source") or day not in a["closures"] or any(r["result"]["result_date"]==day for r in a["repeat_receipts"].values()):return None
+    if not p or p["status"]!="active" or day!=a.get("repeat_source") or day not in a["closures"] or any(r["result"]["result_date"]==day and a["promises"][r["promise_id"]]["check_type"]==p["check_type"] for r in a["repeat_receipts"].values()):return None
+    if p["check_type"]=="prayer_linked":
+        return {"kind":"prayer_period","owner_id":a["user"]["id"],"promise_id":pid,"review_day":now().date().isoformat(),"zone":"UTC","source_start":day,"source_day":day,"rule":"marked","target":1,"completed":1,"contract_start":p["starts_at"],"contract_end":p["ends_at"],"marks":[a["older_prayer_mark"]]}
     rows=[{"occurrence_id":o["id"],"task_id":o["task_id"],"task_title":a["tasks"][o["task_id"]]["title"],"day":day,"completed_at":o["completed_at"]}
           for o in a["occurrences"].values() if o["occurrence_date"]==day and o["status"]=="done" and o.get("completed_at")]
     if len(rows)!=2:return None
@@ -365,10 +371,13 @@ class Handler(BaseHTTPRequestHandler):
         if action=="get_lifequest_promise_capacity":
             if b!={"expected_owner":a["user"]["id"]}:return self.reject("Exact promise owner required",403)
             return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":len(a["promises"]),"next_level":5})
-        if action in {"list_missed_repeating_promise_dates","review_missed_repeating_promise","confirm_missed_repeating_promise"}:
+        if action in {"list_missed_repeating_promise_dates","review_missed_repeating_promise","confirm_missed_repeating_promise","list_missed_prayer_promise_dates","review_missed_prayer_promise","confirm_missed_prayer_promise"}:
             owner=a["user"]["id"];today=now().date().isoformat();pid=b.get("expected_promise")
             common={"expected_owner","expected_zone","expected_day","expected_promise"}
             if b.get("expected_owner")!=owner or pid not in a["promises"]:return self.reject("Exact promise owner required",403)
+            prayer= "_prayer_" in action
+            if a["promises"][pid]["check_type"]!=("prayer_linked" if prayer else "task_linked"):return self.reject("Wrong promise type",403)
+            action=action.replace("_prayer_","_repeating_")
             expected=common|({"p_source_day"} if action=="review_missed_repeating_promise" else {"p_request_id","p_evidence"} if action=="confirm_missed_repeating_promise" else set())
             if set(b)!=expected:return self.reject("Invalid review")
             if action=="confirm_missed_repeating_promise":

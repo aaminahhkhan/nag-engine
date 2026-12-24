@@ -22,7 +22,7 @@ ui.OUTPUT = Path("/tmp/lifequest-signed-in-android")
 focus_live_enabled=os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT", None)
 
 
-def fill(label, value, clear=False):
+def fill(label, value, clear=False, dismiss=True):
     ui.study_tap(label)
     if clear:
         ui.adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
@@ -32,7 +32,7 @@ def fill(label, value, clear=False):
         ui.adb("shell", "input", "text", "%s" if ch == " " else ch)
         time.sleep(.06)
     ime = ui.adb("shell", "dumpsys", "input_method").decode(errors="replace")
-    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+    if dismiss and ("mInputShown=true" in ime or "mIsInputViewShown=true" in ime):
         ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 
@@ -62,8 +62,12 @@ def button(label, scroll=False):
 
 
 def credentials(email, password):
-    fill("Email", email, clear=True)
-    fill("Password", password, clear=True)
+    # Use the real password field's submit action. A stale IME visibility
+    # flag can cause an injected Back to leave the app (022d native artifact).
+    # No Back, relaunch, or auth injection in this path.
+    fill("Email", email, clear=True, dismiss=False)
+    fill("Password", password, clear=True, dismiss=False)
+    ui.adb("shell","input","keyevent","KEYCODE_ENTER")
 
 
 def sign_out():
@@ -137,7 +141,7 @@ def offline_agenda():
 
 
 def reviewed_agenda_schedule():
-    credentials(AGENDA_USER,"fixturepass123");button("Sign in");ui.find("Agenda Birch");ui.find("0 Coins")
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");ui.find("0 Coins")
     button("Agenda");button("Plan several tasks",scroll=True);ui.find("Plan several tasks")
     button("Next day",scroll=True);ui.scroll_find("Tomorrow",exact=False)
     fill("Window start","09:00",clear=True);fill("Window end","13:00",clear=True);fill("Rest minutes at start","15",clear=True)
@@ -174,7 +178,7 @@ def reviewed_agenda_schedule():
 
 
 def historical_repeating_promise():
-    credentials(REPEAT_USER,"fixturepass123");button("Sign in");ui.find("Promise Willow");ui.find("0 Coins")
+    credentials(REPEAT_USER,"fixturepass123");ui.find("Promise Willow");ui.find("0 Coins")
     button("Promises",scroll=True);ui.scroll_find("Willow daily work")
     button("Check older completed promise periods",scroll=True)
     source=(datetime.now(timezone.utc).date()-timedelta(days=4)).isoformat()
@@ -188,13 +192,24 @@ def historical_repeating_promise():
     ui.launch_clean_qa();ui.find("Promise Willow");button("Promises",scroll=True)
     button("View saved results for Willow daily work",scroll=True);ui.scroll_find("Recorded trust change: 0")
     ui.capture("older-repeat-promise-restart")
+    button("Check older saved prayer marks",scroll=True)
+    button("Review period ending "+source,scroll=True)
+    ui.scroll_find("Isha · Marked late")
+    ui.scroll_find("Saved mark:",exact=False)
+    ui.capture("older-prayer-promise-reviewed")
+    button("Record older period as kept",scroll=True);ui.scroll_find("Your promise continues",exact=False)
+    button("Close older period review",scroll=True);button("View saved results for Willow Isha mark",scroll=True)
+    ui.scroll_find("Reviewed later from 1 saved prayer mark",exact=False);ui.scroll_find("Recorded trust change: 0")
+    ui.launch_clean_qa();ui.find("Promise Willow");button("Promises",scroll=True)
+    button("View saved results for Willow Isha mark",scroll=True);ui.scroll_find("Reviewed later from 1 saved prayer mark",exact=False)
+    ui.capture("older-prayer-promise-restart")
+    print("PASS: installed older saved Isha mark review and cold restart without retroactive Trust.",flush=True)
     button("Home");ui.find("0 Coins");sign_out();ui.launch_clean_qa();ui.find("Sign in")
     print("PASS: installed signed-in older repeating promise review, factual zero-Trust result and active contract after restart.",flush=True)
 
 
 def prayer_break():
     credentials(PRAYER_USER, "fixturepass123")
-    button("Sign in")
     ui.find("Prayer Willow")
     ui.find("0 Coins")
     button("Agenda")
@@ -232,7 +247,7 @@ def prayer_break():
 
 
 def focus_earning():
-    credentials(EXISTING,"fixturepass123");button("Sign in");ui.find("Returning River");ui.find("0 Coins")
+    credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
     button("Focus & earn",scroll=True)
     button("15 min",scroll=True);button("Start focus session",scroll=True)
     if focus_live_enabled=="1":
@@ -289,22 +304,30 @@ def quick_chat_tools():
     button("Keep future messages",scroll=True);ui.scroll_find("History is on · Saved on this device")
     button("Back to chat",scroll=True)
     fill("Message X","Hello X",clear=True);button("Send message");ui.scroll_find("Hello X")
+    fill("Message X","I am bored",clear=True);button("Send message");button("Not now",scroll=True);ui.scroll_find("I am bored")
     fill("Message X","Native unsent draft",clear=True)
     button("Chat history");ui.scroll_find("History is on · Saved on this device")
     ui.capture("chat-local-history-enabled")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
     ui.scroll_find("Earlier saved messages · read-only")
-    ui.scroll_find("Hello X")
+    ui.scroll_find("Hello X");ui.scroll_find("I am bored")
     assert ui.editable_input("Message X").get("text")=="Native unsent draft"
     ui.capture("chat-local-history-restart")
     button("Chat history");button("Turn off and delete saved chat",scroll=True);button("Confirm remove saved copy",scroll=True)
     ui.scroll_find("History is off")
-    button("Back to chat",scroll=True);button("Home")
+    button("Back to chat",scroll=True)
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    assert ui.editable_input("Message X").get("text","") in ("","Message X")
+    tree=ui.ui_tree()
+    for label in ("Hello X","I am bored","Earlier saved messages · read-only"):
+        assert ui.matching_node(tree,label,exact=True,checkable=False) is None
+    ui.capture("chat-local-history-deleted-restart")
+    button("Home")
     print("PASS: installed local chat opt-in, cold-restored saved text and unsent draft, explicit delete and opt-out.",flush=True)
 
 
 def passive_nag_claim():
-    credentials(PASSIVE_USER,"fixturepass123");button("Sign in");ui.find("Reminder Birch");ui.find("0 Coins")
+    credentials(PASSIVE_USER,"fixturepass123");ui.find("Reminder Birch");ui.find("0 Coins")
     def result():
         req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":PASSIVE_USER}).encode(),
                     {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
@@ -340,10 +363,8 @@ def run():
     ui.launch_clean_qa()
     ui.find("Sign in")
     credentials("returning@example.invalid", "incorrect123")
-    button("Sign in")
     ui.find("Invalid login credentials")
     credentials("returning@example.invalid", "fixturepass123")
-    button("Sign in")
     ui.find("Returning River")
     ui.find("River private task", exact=False)
     ui.capture("returning-first-sign-in")
@@ -353,7 +374,6 @@ def run():
     sign_out()
     button("Create an account")
     credentials("fresh@example.invalid", "fixturepass123")
-    button("Create account")
     fill("What X should call you", "Fresh Cedar", clear=True)
     button("Next")
     button("Next")
@@ -434,7 +454,6 @@ def run():
     button("← Home")
     sign_out()
     credentials("returning@example.invalid", "fixturepass123")
-    button("Sign in")
     ui.find("Returning River")
     ui.find("River private task", exact=False)
     ui.find("0 Coins")
@@ -442,7 +461,6 @@ def run():
     ui.capture("different-account-isolated")
     sign_out()
     credentials("fresh@example.invalid", "fixturepass123")
-    button("Sign in")
     ui.find("Fresh Cedar")
     ui.find("0 Coins")
     button("Agenda")

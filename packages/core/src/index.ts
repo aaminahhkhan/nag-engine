@@ -188,3 +188,4 @@ export * from './planner/offlineTaskStatus';
 export * from './planner/deviceChatHistory';
 
 export * from './promises/repeatingPromiseRecovery';
+export * from './promises/prayerPromiseRecovery';

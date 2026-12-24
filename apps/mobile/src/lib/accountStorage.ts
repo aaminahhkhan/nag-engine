@@ -1,5 +1,5 @@
 import RawStorage from '@react-native-async-storage/async-storage';
-import {AccountLocalStorage} from '@foundation/core';
+import {AccountLocalStorage} from '@foundation/core/src/planner/accountLocalStorage';
 
 /** All account-owned app writers go through a shared queue so remote account
  * deletion cannot race an older local write. Auth and global storage stay

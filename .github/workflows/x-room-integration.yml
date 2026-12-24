@@ -72,6 +72,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/promise-recent-evidence-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/historical-one-off-promise-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/historical-repeating-promise-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/historical-prayer-promise-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/proof-promise-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/profile-timezone-review-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/calendar-mutation-guard-smoke.mjs
@@ -193,6 +194,7 @@ jobs:
             promiseHistoryBrowserSmoke.cjs \
             historicalOneOffPromiseBrowserSmoke.cjs \
             historicalRepeatingPromiseBrowserSmoke.cjs \
+            historicalPrayerPromiseBrowserSmoke.cjs \
             reviewedPromiseBrowserSmoke.cjs \
             proofPromiseBrowserSmoke.cjs \
             streakGraceBrowserSmoke.cjs \

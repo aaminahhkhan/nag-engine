@@ -108,7 +108,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
      return <View style={styles.row} key={row.id}>
       <Text style={styles.title}>{weekly?'Week ending ':''}{formatProjectDate(row.day)} · {row.result==='kept'?'Kept':'Broken'}</Text>
       <Text style={styles.copy}>Recorded trust change: {row.trustDelta>0?'+':''}{row.trustDelta}</Text>
-      {row.recovery&&<Text style={styles.copy}>{'kind' in row.recovery?'Reviewed later from '+row.recovery.completed+' verified task completion'+(row.recovery.completed===1?'':'s')+' for the original period.':'Reviewed later from the exact saved completed task: '+row.recovery.task_title+'.'} Recorded without retroactive Trust.</Text>}
+      {row.recovery&&<Text style={styles.copy}>{'kind' in row.recovery?row.recovery.kind==='prayer_period'?'Reviewed later from '+row.recovery.completed+' saved prayer mark'+(row.recovery.completed===1?'':'s')+' (not independent proof of worship).':'Reviewed later from '+row.recovery.completed+' verified task completion'+(row.recovery.completed===1?'':'s')+' for the original period.':'Reviewed later from the exact saved completed task: '+row.recovery.task_title+'.'} Recorded without retroactive Trust.</Text>}
       {correction&&<View style={styles.corrected}><Text style={styles.title}>Corrected to {correction.result==='kept'?'Kept':'Broken'}</Text>
        <Text style={styles.copy}>Correction trust change: {correction.trustDelta}. Original result retained.</Text></View>}
       {prayerCorrection&&<View style={styles.corrected}><Text style={styles.title}>Prayer evidence corrected to {prayerCorrection.result==='kept'?'Kept':'Broken'}</Text>
