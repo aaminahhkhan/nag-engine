@@ -10,8 +10,8 @@ import LearningRoadmapEditor from './LearningRoadmapEditor';
 
 type Draft={expected:LearningStep|null;input:LearningStepInput};
 type Review={kind:'complete'|'undo'|'remove';expected:LearningStep;day:string;zone:string};
-export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange}:{
- card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;
+export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange,initialOpen=false}:{
+ card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;initialOpen?:boolean;
  onChange:(change:LearningChange,reviewDay:string,reviewZone:string)=>Promise<{ok:boolean;error?:string}>;
  onBatchChange:(review:LearningRoadmapReview)=>Promise<{ok:boolean;error?:string}>;
 }){
@@ -19,7 +19,7 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
   const styles=usePaletteStyles(paletteBase_styles);
 
  const path=card.learningPath??[],summary=learningPathSummary(path);
- const [open,setOpen]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
+ const [open,setOpen]=useState(initialOpen),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
        [notice,setNotice]=useState(''),[pending,setPending]=useState(false),[roadmapOpen,setRoadmapOpen]=useState(false);
  const lock=useRef(false),disabled=saving||pending||!ready||!!card.completed;
  const byId=new Map(path.map(s=>[s.id,s]));

@@ -29,7 +29,10 @@ def fill(label, value, clear=False, dismiss=True):
         ui.adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 64))
         time.sleep(.25)
     for ch in value:
-        ui.adb("shell", "input", "text", "%s" if ch == " " else ch)
+        if ch == ";":
+            ui.adb("shell", "input", "keyevent", "KEYCODE_SEMICOLON")
+        else:
+            ui.adb("shell", "input", "text", "%s" if ch == " " else ch)
         time.sleep(.06)
     ime = ui.adb("shell", "dumpsys", "input_method").decode(errors="replace")
     if dismiss and ("mInputShown=true" in ime or "mIsInputViewShown=true" in ime):
@@ -428,6 +431,29 @@ def multi_day_study():
     button("Cancel edit",scroll=True);ui.capture("chat-exam-deadline-restored")
     button("Home");ui.find("0 Coins")
     print("PASS: installed Chat existing-exam date handoff, cancel retained original, exact atomic moves and cold restore, no new reward.",flush=True)
+
+    # The normal signed-in route must prefill the existing project roadmap,
+    # not just a fixture panel. No step is checked or written before review.
+    button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("New card");button("Project",scroll=True);fill("Card name","Cedar roadmap",clear=True);button("Save card",scroll=True)
+    ui.scroll_find("Cedar roadmap");button("Home");button("Chat with X",scroll=True)
+    roadmap="Lesson: Arrays; Practice: Lists"
+    def open_roadmap():
+        fill("Message X","Add learning steps to Cedar roadmap: "+roadmap,clear=True);button("Send message")
+        ui.scroll_find("Learning roadmap from X")
+        assert ui.editable_input("Learning roadmap text").get("text")==roadmap
+        button("Review learning steps",scroll=True);ui.scroll_find("Review learning roadmap")
+    open_roadmap();button("Cancel learning roadmap",scroll=True);ui.scroll_find("Roadmap closed. Nothing was saved.")
+    button("Chat");open_roadmap()
+    button("Require each selected step in order",scroll=True);ui.scroll_find("Requires Arrays")
+    ui.capture("chat-roadmap-reviewed");button("Save selected learning steps",scroll=True)
+    ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    ui.scroll_find("Cedar roadmap");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
+    ui.scroll_find("Lists");ui.scroll_find("Arrays")
+    ui.capture("chat-roadmap-restored");button("Home");ui.find("0 Coins")
+    print("PASS: installed Chat learning roadmap prefilled exact text, cancel/review/explicit chain and cold restore, no new reward.",flush=True)
+
 
 
 

@@ -261,6 +261,7 @@ jobs:
             chatSyllabusBrowserSmoke.cjs \
             learningPathBrowserSmoke.cjs \
             learningRoadmapBrowserSmoke.cjs \
+            chatLearningRoadmapBrowserSmoke.cjs \
             projectBriefBrowserSmoke.cjs \
             progressJournalBrowserSmoke.cjs \
             confirmedMoveNagBrowserSmoke.cjs \
