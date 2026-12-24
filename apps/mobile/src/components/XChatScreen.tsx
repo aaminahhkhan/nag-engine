@@ -16,6 +16,8 @@ import {captureSyllabus,chapterConfidenceLabels,chapterStudyMethodLabels,syllabu
 import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchReview';
 import DailyReviewPanel from './DailyReviewPanel';
 import WeeklyOverviewPanel from './WeeklyOverviewPanel';
+import ProjectBriefPanel from './ProjectBriefPanel';
+import {projectBrief,projectBriefIntent,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
@@ -54,6 +56,7 @@ type ChatProps = {
   upcomingTasks: HomeTaskItem[];
   onPreviewMove: (draft:ChatTaskMoveDraft,onResult:(notice:string|null)=>void) => void;
   projects: ProjectCard[];
+  onVerifyCards?:(expected:ProjectCard[])=>Promise<boolean>;
   memories: MemoryEntry[];
   onMemory: () => void;
   onDraftMemory: (draft:MemoryDraft) => void;
@@ -82,7 +85,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -189,6 +192,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
     [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone,privateReminders]);
+  const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest}|null>(null);
+  const briefSerial=useRef(0),briefScope=JSON.stringify([ownerId,today,timeZone,active]);
+  const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
+  const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy);
+  const briefRows=useMemo(()=>briefContext&&!briefStale?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
   const [revisionTarget,setRevisionTarget]=useState<{id:string;day:string}|null>(null);
   const [showError, setShowError] = useState(false);
   const sendLock = useRef(false);
@@ -353,7 +361,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if (!trimmed || saving || syllabus.saving) return;
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
-    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);
+    setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);++briefSerial.current;
     setInput('');
     const support = detectChatSupport(trimmed);
     if (support) {
@@ -448,6 +456,22 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify the whole week yet. Refresh your Agenda or cards, then ask again.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       setWeekContext({owner:ownerId,day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
+    }
+    const brief=projectBriefIntent(trimmed);
+    if(brief){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
+        say('Finish or close the current review first. Nothing changed.');return;
+      }
+      if(!projectsReady||busy||!validProjectDate(today)||!onVerifyCards){say('I can’t verify your saved cards right now. Open Cards or try again when they load.');return;}
+      const serial=briefSerial.current,scope=briefScope;
+      void onVerifyCards(projects).then(ok=>{
+        if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+        if(!ok){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
+        setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief});
+        say('Here’s what you have saved. You can open the exact card when you want to work on it.');
+      }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved cards. Try again.');});
+      return;
     }
     const studyRequest=localStudyRequest(trimmed);
     if(studyRequest){
@@ -1173,6 +1197,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
         {promiseRecap&&active&&<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
+        {briefContext&&<ProjectBriefPanel request={briefContext.request} rows={briefRows} stale={briefStale}
+          onOpen={id=>{if(briefStale||!onVerifyCards||!briefRows.some(row=>row.id===id))return;const serial=++briefSerial.current,scope=briefScope;
+            void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;if(ok){setBriefContext(null);onCards(id);}else say('The saved cards changed. Reload Cards before choosing a card.');}).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});}}
+          onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>}
         {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
           zone={weekContext.zone} stale={weekStale}
           onClose={()=>setWeekContext(null)} onTimeline={()=>{setWeekContext(null);(onWeeklyTimeline??onAgenda)();}} onCards={()=>{setWeekContext(null);onCards();}}/>}

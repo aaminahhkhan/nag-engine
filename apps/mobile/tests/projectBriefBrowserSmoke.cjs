@@ -1,0 +1,72 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-project-brief-shots';fs.mkdirSync(out,{recursive:true});
+const A='00000000-0000-4000-8000-000000000981',B='00000000-0000-4000-8000-000000000982',today='2026-12-24',zone='Asia/Karachi',authKey='sb-lifequest-demo-auth-token';
+const user=id=>({id,aud:'authenticated',role:'authenticated',email:'card-overview@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00Z'});
+const session=id=>({access_token:'card-qa-only',refresh_token:'card-qa-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
+const key=id=>'@lifequest/project-cards/v1/'+id;
+const data=[
+ {id:'exam',title:'Software quality',kind:'exam',dueDate:'2026-12-27',nextStep:'Review test design',progress:[{id:'p1',date:'2026-12-22',note:'Finished black-box notes'}],chapters:[{id:'ch',subject:'SE',title:'Boundary values',estimatedMinutes:25,difficulty:'easy',status:'reviewed'}],studyPlan:{targetMinutes:60,sessions:[{id:'s1',day:'2026-12-23',topic:'Boundary values',minutes:20,complete:true,completedOn:'2026-12-23'},{id:'s2',day:'2026-12-25',topic:'Equivalence partitions',minutes:25,plannedTime:'09:00',complete:false}]}},
+ {id:'project-one',title:'FYP',kind:'project',dueDate:'2027-01-03',nextStep:'Check camera synchronization',progress:[{id:'p2',date:'2026-12-21',note:'Saved first baseline'}],learningPath:[{id:'step',kind:'practice',title:'Test handoff',minutes:30,prerequisites:[]}]},
+ {id:'project-two',title:'FYP',kind:'project',dueDate:'2027-01-12',nextStep:'Write the reproducibility report',progress:[]},
+ {id:'done',title:'Finished work',kind:'project',dueDate:'2026-12-21',nextStep:'Old fictional step',completed:true,progress:[]},
+ ...Array.from({length:5},(_,i)=>({id:'extra-'+i,title:'Project '+(i+1),kind:'project',dueDate:'',nextStep:'',progress:[]}))
+];
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
+  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
+  let actor=A;const page=await ctx.newPage(),errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));
+  try{
+   await page.clock.install({time:new Date(today+'T10:00:00+05:00')});
+   await page.addInitScript(({authKey,s,cardKey,data})=>{if(!localStorage.getItem('card-brief-seeded')){localStorage.setItem('card-brief-seeded','1');localStorage.setItem(authKey,JSON.stringify(s));localStorage.setItem(cardKey,JSON.stringify(data));}},{authKey,s:session(A),cardKey:key(A),data});
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+    const u=new URL(route.request().url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+    let result=[];
+    if(u.pathname==='/auth/v1/user')result=user(actor);
+    if(u.pathname.endsWith('/rest/v1/profiles'))result={user_id:actor,display_name:actor===A?'Nora':'Mira',timezone:zone,onboarded_at:today+'T00:00Z',prayer_location:null,intensity:1,nags_enabled:false};
+    if(u.pathname.endsWith('/rest/v1/user_state'))result={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+    if(u.pathname.includes('/rpc/')){const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();result={};if(action==='log_owned_event')result={client_event_id:args.p_client_event_id,logged:true};else if(/create_task|create_reviewed_task|create_chat_task_batch|complete_occurrence|move|award|purchase|reward/.test(action))writes.push(action);}
+    return route.fulfill({status:200,headers,json:result});
+   });
+   const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),panel=page.getByTestId('chat-project-brief'),ptext=name=>panel.getByText(name,{exact:true});
+   async function ask(text){await f('Message X').fill(text);await b('Send message').tap();}
+   const local=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key(A));
+   await page.goto(site+'#/chat');
+   await ask('What exams do I have?');await panel.getByRole('heading',{name:'Your exams'}).waitFor();
+   await ptext('Software quality').waitFor();await ptext('Next step: Review test design').waitFor();
+   await ptext('1 of 1 chapters marked reviewed · 20 min recorded complete · Next saved session: 25 Dec 2026 at 09:00 · 25 min').waitFor();
+   await b('Saved history for Software quality, card 1').tap();await ptext('Most recent: 22 Dec 2026 · Finished black-box notes').waitFor();
+   await page.screenshot({path:out+'/project-brief-exam-'+w+'.png'});
+   await ask('Show my projects');await panel.getByRole('heading',{name:'Your projects'}).waitFor();await ptext('7 cards').waitFor();
+   assert.equal(await panel.getByText('Finished work',{exact:true}).count(),0);assert.equal(await panel.getByText('Project 5',{exact:true}).count(),0);
+   await b('Show more cards').tap();await ptext('Project 5').waitFor();
+   await ask('Show my completed projects');await ptext('Finished work').waitFor();assert.equal(await panel.getByText('Old fictional step',{exact:true}).count(),0);
+   await ask('Show project: FY');await ptext('No card matches that exact saved name.').waitFor();
+   await ask('What’s my next step for project: FYP?');await ptext('2 cards · Same name; choose the right card.').waitFor();
+   await ptext('Next step: Check camera synchronization').waitFor();await ptext('Next step: Write the reproducibility report').waitFor();
+   await ptext('0 of 1 learning steps checked · First ready: Test handoff').waitFor();
+   await b('Open FYP · card 2').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/project-brief-duplicates-'+w+'.png'});
+   await b('Open FYP · card 2').tap();await page.getByRole('heading',{name:'FYP',exact:true}).waitFor();
+   await page.getByText(/Write the reproducibility report/).waitFor();assert.equal(await page.getByText(/Check camera synchronization/).count(),0);assert.equal(await page.getByRole('heading',{name:'Software quality',exact:true}).count(),0);
+   assert.deepEqual(await local(),data);assert.deepEqual(writes,[]);
+   await page.goto(site+'#/chat');
+   await ask('Show project: FYP');await ptext('2 cards · Same name; choose the right card.').waitFor();
+   // Device bytes changed without a React update; exact recheck at opening
+   // prevents showing a stale card or opening another one by mistake.
+   const newer=data.map(c=>c.id==='project-two'?{...c,nextStep:'Changed in another window'}:c);
+   await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:key(A),v:newer});
+   await b('Open FYP · card 2').tap();await page.getByText('The saved cards changed. Reload Cards before choosing a card.',{exact:true}).waitFor();
+   await ptext('Your saved cards or profile changed. Ask again when they are ready.').waitFor();
+   assert.equal(await b('Open FYP · card 2').count(),0);assert.deepEqual(await local(),newer);
+   await page.reload();await ask('Show project: FYP');await ptext('Next step: Changed in another window').waitFor();
+   if(w===430){
+    actor=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();
+    await ask('Show my projects');await ptext('No cards match this view yet.').waitFor();assert.equal(await panel.getByText('FYP',{exact:true}).count(),0);assert.deepEqual(await local(),newer);
+   }
+   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
+   console.log(w+'px: actual named exam/project read, factual progress, paged list, duplicate selection, exact card, stale peer refusal and account isolation PASS');
+  }catch(e){console.error(w,await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/project-brief-failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
+ }}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});
