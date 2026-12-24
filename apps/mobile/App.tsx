@@ -66,6 +66,8 @@ import DailyCareScreen from './src/components/DailyCareScreen';
 import AccountPrivacyScreen from './src/components/AccountPrivacyScreen';
 import ProtectedTimeScreen from './src/components/ProtectedTimeScreen';
 import {useProtectedReminders} from './src/lib/useProtectedReminders';
+import PrayerBreakReview from './src/components/PrayerBreakReview';
+import {capturePrayerBreak,prayerProgressLabel,parseStudySlotSnapshot,samePrayerBreakWindow,type PrayerBreakDraft,type PrayerOccurrenceItem} from '@foundation/core';
 import OfflineAgendaScreen from './src/components/OfflineAgendaScreen';
 import {useOfflineAgendaDraft} from './src/lib/useOfflineAgendaDraft';
 import {profileDayKey} from '@foundation/core';
@@ -82,7 +84,7 @@ type MoveDraft = ChatTaskMoveDraft & { suggestion?: AgendaSuggestion };
 
 type AuthMode = 'sign-in' | 'sign-up';
 const EMPTY_PRIVATE_REMINDERS:ReturnType<typeof privateReminderPlanning>['points']=[];
-type AppRoute = 'home' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'progress' | 'help' | 'starter' | 'dev' | RewardsPage;
+type AppRoute = 'home' | 'prayer-break' | 'offline-plan' | 'agenda' | 'promises' | 'usage' | 'timezone-review' | 'chat' | 'cards' | 'memory' | 'medications' | 'care' | 'privacy' | 'protected' | 'progress' | 'help' | 'starter' | 'dev' | RewardsPage;
 
 function readInitialWebRoute(): AppRoute {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return 'home';
@@ -90,6 +92,7 @@ function readInitialWebRoute(): AppRoute {
   const path = window.location.pathname.toLowerCase();
   if (hash === '#/dev' || path === '/dev' || path.endsWith('/dev')) return process.env.EXPO_PUBLIC_DEV_TOOLS==='true'?'dev':'home';
   for (const page of ['gift', 'shop', 'room', 'achievements'] as const) if (hash === '#/' + page) return page;
+  if (hash === '#/prayer-break') return 'prayer-break';
   if (hash === '#/offline-plan') return 'offline-plan';
   if (hash === '#/memory') return 'memory';
   if (hash === '#/medications') return 'medications';
@@ -151,6 +154,8 @@ function SignedInShell({
   const [returnToProofPromise,setReturnToProofPromise]=useState(false);
   useEffect(()=>{if(route!=='achievements')setReturnToProofPromise(false);},[route]);
   const [selectedPrayerId,setSelectedPrayerId] = useState<string|undefined>();
+  const [prayerBreakDraft,setPrayerBreakDraft]=useState<PrayerBreakDraft|null>(null);
+  useEffect(()=>{if(route!=='prayer-break')setPrayerBreakDraft(null);else if(!prayerBreakDraft){setReturnToTimeline(true);setRoute('agenda');}},[route,prayerBreakDraft]);
   const [medicationFromAgenda,setMedicationFromAgenda]=useState(false);
   const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -163,7 +168,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
+  const suspendNags=route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
@@ -210,6 +215,40 @@ function SignedInShell({
   const protectedUnresolved=useMemo(()=>unresolvedProtectedTimes(protectedPlan.rows,data.todayDate,data.timezone),[protectedPlan.rows,data.todayDate,data.timezone]);
   const studyClockIssues=useMemo(()=>unresolvedStudySessions(projects.cards,data.todayDate,data.timezone),[projects.cards,data.todayDate,data.timezone]);
   const protectedReady=protectedPlan.ready&&!protectedPlan.error&&!protectedPlan.saving&&!protectedUnresolved.length&&!studyClockIssues.length&&!data.calendarChanging&&medicationPlanReady;
+  const prayerSummary=data.agendaUnavailable&&data.prayersEnabled&&data.hasPrayerLocation?'Prayer times not verified':prayerProgressLabel(data.prayerOccurrences,data.todayDate,data.timezone,data.prayersEnabled,data.hasPrayerLocation,data.loading||data.calendarChanging);
+  const prayerCandidate=(id:string)=>{
+    const row=data.prayerOccurrences.find(row=>row.id===id);
+    if(!row||!data.profile||!data.prayersEnabled||!data.hasPrayerLocation||data.agendaUnavailable||data.loading||data.calendarChanging||protectedPlan.rows.some(item=>item.prayerWindow?.id===id))return null;
+    return capturePrayerBreak(row,session.user.id,data.todayDate,data.timezone,data.now);
+  };
+  const openPrayerBreak=(id:string)=>{
+    const draft=prayerCandidate(id);if(!draft)return;
+    setPrayerBreakDraft(draft);setReturnToTimeline(true);setReturnToStudy(false);setRoute('prayer-break');
+  };
+  const verifyPrayerBreak=async(targetDay:string)=>{
+    if(!supabase||!prayerBreakDraft||!protectedReady||data.agendaUnavailable||!await verifyPlanSnapshot())return null;
+    const client=supabase,owner=session.user.id,zone=data.timezone,today=data.todayDate,draft=prayerBreakDraft;
+    if(draft.owner!==owner||draft.reviewedDay!==today||draft.window.zone!==zone)return null;
+    try{
+      const before=await client.auth.getSession();
+      if(before.error||before.data.session?.user.id!==owner)return null;
+      const [profileResult,prayerResult,taskResult]=await Promise.all([
+        client.from('profiles').select('user_id,timezone,prayer_location').eq('user_id',owner).single(),
+        client.from('prayer_occurrences').select('user_id,id,prayer,occurrence_date,window_start,window_end,status,marked_at,within_window,xp_awarded,coins_awarded').eq('user_id',owner).eq('id',draft.window.id).maybeSingle(),
+        targetDay===today?client.rpc('study_slot_snapshot',{expected_owner:owner,expected_zone:zone,expected_day:today}):
+          client.rpc('future_study_slot_snapshot',{expected_owner:owner,expected_zone:zone,expected_day:today,target_day:targetDay})
+      ]);
+      const after=await client.auth.getSession();
+      if(after.error||after.data.session?.user.id!==owner||profileResult.error||prayerResult.error||taskResult.error||
+        profileResult.data?.user_id!==owner||profileResult.data?.timezone!==zone||profileResult.data?.prayer_location?.enabled===false||
+        !profileResult.data?.prayer_location||typeof profileResult.data.prayer_location.lat!=='number'||typeof profileResult.data.prayer_location.lng!=='number'||!Number.isFinite(profileResult.data.prayer_location.lat)||!Number.isFinite(profileResult.data.prayer_location.lng)||Math.abs(profileResult.data.prayer_location.lat)>90||Math.abs(profileResult.data.prayer_location.lng)>180||
+        prayerResult.data?.user_id!==owner||!await verifyPlanSnapshot())return null;
+      const row=prayerResult.data as PrayerOccurrenceItem;
+      const snapshot=parseStudySlotSnapshot(taskResult.data,owner,targetDay,zone,today);
+      if(!row||!snapshot||!samePrayerBreakWindow(draft.window,row))return null;
+      return {row,tasks:snapshot.tasks};
+    }catch{return null;}
+  };
   const [protectedId,setProtectedId]=useState<string|undefined>();
   const [chatProtectedDraft,setChatProtectedDraft]=useState<ChatProtectedTimeDraft|undefined>();
   const [protectedTarget,setProtectedTarget]=useState<ProtectedReminderTarget|undefined>();
@@ -387,6 +426,13 @@ function SignedInShell({
           onChat={()=>setRoute('chat')} onCards={()=>setRoute('cards')} onAgenda={()=>setRoute('agenda')} onSignOut={onLocalSignOut}
           onHealth={data.profile?()=>{setMedicationFromAgenda(false);setRoute('medications');}:undefined}
           onSettings={data.profile?()=>setSettingsOpen(true):undefined} onSubmit={data.submitReviewedTaskBatch}/>
+      ) : route==='prayer-break'&&prayerBreakDraft?(
+        <PrayerBreakReview draft={prayerBreakDraft} owner={session.user.id} today={data.todayDate} zone={data.timezone} now={data.now}
+          row={data.prayerOccurrences.find(row=>row.id===prayerBreakDraft.window.id)??null}
+          ready={!!data.profile&&data.prayersEnabled&&data.hasPrayerLocation&&protectedPlan.ready&&!protectedPlan.error&&!protectedUnresolved.length&&!studyClockIssues.length&&!data.calendarChanging&&medicationPlanReady&&projects.ready&&!projects.error&&!projects.saving&&!data.agendaUnavailable&&!data.loading&&!data.busy}
+          plan={protectedPlan} blocks={[...activeStudyBlocks(projects.cards,data.now,data.timezone),...protectedBlocks]}
+          tasks={[...data.occurrences,...data.upcomingOccurrences].filter(task=>task.status==='pending').map(task=>({id:task.id,day:task.occurrence_date,clock:task.schedule_time?.slice(0,5)??null,at:task.scheduled_at??null,minutes:task.duration_min??null}))}
+          onVerify={verifyPrayerBreak} onBack={()=>{setReturnToTimeline(true);setRoute('agenda');}}/>
       ) : route === 'memory' ? (
         <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
           onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
@@ -449,7 +495,7 @@ function SignedInShell({
           upcomingOccurrences={data.upcomingOccurrences}
           routines={data.routines}
           prayers={data.prayerOccurrences}
-          onOpenPrayer={id=>{setSelectedPrayerId(id);setRoute('home');}}
+          onOpenPrayer={id=>{setSelectedPrayerId(id);setRoute('home');}} onPlanPrayer={openPrayerBreak} canPlanPrayer={id=>!!prayerCandidate(id)}
           todayDate={data.todayDate}
           projects={projects}
           onOpenCards={cardId => {setReturnToStudy(!cardId);setReturnToTimeline(!!cardId);setTimelineCardId(cardId);setRoute('cards');}}
@@ -482,7 +528,7 @@ function SignedInShell({
           promises={data.promises}
           tasksDoneToday={data.occurrences.filter((o) => o.status === 'done').length}
           tasksTotalToday={data.occurrences.length}
-          prayersDoneToday={data.prayerOccurrences.filter((p) => p.status === 'done'&&p.occurrence_date===data.todayDate).length}
+          prayersDoneToday={data.prayerOccurrences.filter((p) => p.status === 'done'&&p.occurrence_date===data.todayDate).length} prayerSummary={prayerSummary} taskSummary={data.agendaUnavailable?'Tasks not verified':data.loading?'Checking tasks':undefined}
           loading={data.loading}
           busy={data.busy}
           error={data.error}
@@ -555,11 +601,14 @@ function SignedInShell({
           if(data.timezone!==moving.reviewZone||data.todayDate!==moving.reviewDay)return 'Your calendar changed. Close this review and choose a time again.';
           if (!projects.ready||!protectedReady||!await verifyPlanSnapshot()) return 'Study or protected-time plans aren’t available. Try again after they open.';
           const now=new Date();
-          const study=[...activeStudyBlocks(projects.cards,now,data.timezone),...protectedTimeBlocks(protectedPlan.rows,now,data.timezone)];
+          const localStudy=[...activeStudyBlocks(projects.cards,now,data.timezone),...protectedTimeBlocks(protectedPlan.rows,now,data.timezone)];
+          const privatePrayer=localStudy.filter(block=>block.domain==='prayer');
+          const study=localStudy.filter(block=>block.domain!=='prayer');
+          if(overlapsPrivateReminder(privatePrayer,day,time,data.timezone,moving.draft.task.duration_min))return 'That time overlaps a private prayer break. Pick another time.';
           const privateBlocks=upcomingPrivateReminderBlocks(privateReminders,now);
           if(overlapsPrivateReminder(privateBlocks,day,time,data.timezone,moving.draft.task.duration_min))return 'That time overlaps a private reminder. Pick another time.';
           if(moving.draft.suggestion){
-            const stale=checkAgendaSuggestion(moving.draft.suggestion,data.occurrences,now,data.timezone,[...study,...privateBlocks]);
+            const stale=checkAgendaSuggestion(moving.draft.suggestion,data.occurrences,now,data.timezone,[...localStudy,...privateBlocks]);
             if(stale) return stale;
           }
           const error=await data.moveTask(moving.draft.task,day,time,study);

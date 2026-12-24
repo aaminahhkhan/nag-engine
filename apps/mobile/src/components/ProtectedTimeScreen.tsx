@@ -15,11 +15,12 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const initial=plan.rows.find(x=>x.id===initialId);
+ const initial=plan.rows.find(x=>x.id===initialId&&x.kind!=='prayer');
  const [editing,setEditing]=useState<ProtectedTime|null>(initial??null),[kind,setKind]=useState<ProtectedKind>(initial?.kind??chatDraft?.kind??'rest'),
  [title,setTitle]=useState(initial?.title??chatDraft?.title??''),[day,setDay]=useState(initial?.day??chatDraft?.day??today),[time,setTime]=useState(initial?.time??chatDraft?.time??''),[minutes,setMinutes]=useState(initial?String(initial.minutes):(chatDraft?.minutes??'')),
  [reminderEnabled,setReminderEnabled]=useState(initial?.reminderEnabled===true||chatDraft?.reminderEnabled===true),[days,setDays]=useState<number[]|undefined>(initial?.days??chatDraft?.days),[open,setOpen]=useState(!!initial||!!chatDraft),[error,setError]=useState(''),[remove,setRemove]=useState<ProtectedTime|null>(null);
  const start=(row?:ProtectedTime)=>{
+   if(row?.kind==='prayer'){setError('Remove the saved prayer break and review a new window from Agenda to change it.');return;}
    setEditing(row??null);setReminderEnabled(row?.reminderEnabled===true);setDays(row?.days);setKind(row?.kind??'rest');setTitle(row?.title??'');setDay(row?.day??today);setTime(row?.time??'');setMinutes(row?String(row.minutes):'');setRemove(null);setError('');setOpen(true);
  };
  const processedTarget=useRef(''),saveLock=useRef(false);const scope=useRef({today,timeZone});scope.current={today,timeZone};const [permissionPending,setPermissionPending]=useState(false);
@@ -49,19 +50,19 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
  const clear=async(reviewed:ProtectedTime)=>{let removed=false;const ok=await plan.write(rows=>{const next=applyReviewedProtectedTime(rows,reviewed,null);if(!next)return rows;removed=true;return next;});if(ok){setRemove(null);if(!removed)setError('That window changed. Nothing was removed. Open a new removal review.');}};
  const format=(date:Date)=>new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);
  const unresolved=new Set(unresolvedProtectedTimes(plan.rows,today,timeZone).map(row=>row.id));
- const display=(row:ProtectedTime)=>{const occurrence=protectedOccurrence(row,timeZone);if(!occurrence)return 'Time needs review';const ends=new Date(occurrence.endsAt);return row.days?row.time+' · '+row.minutes+' min':row.time+' – '+format(ends)+' · '+row.minutes+' min';};
+ const display=(row:ProtectedTime)=>{const occurrence=protectedOccurrence(row,timeZone);if(!occurrence)return 'Time needs review';const ends=new Date(occurrence.endsAt);return row.days?row.time+' · '+row.minutes+' min':format(new Date(occurrence.startsAt))+' – '+format(ends)+' · '+row.minutes+' min';};
  const action=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,disabled&&styles.disabled,pressed&&buttons.pressed]} onPress={onPress}><Text style={buttons.label}>{label}</Text></Pressable>;
  return <View style={styles.root} testID="protected-time-screen">
    <BlueHourHeader title="Protected time" back={{label:chatDraft?'Chat':'Agenda',onPress:onBack,disabled:plan.saving||permissionPending}} action={{label:'Add window',visibleLabel:'Add',onPress:()=>start(),disabled:!plan.ready||plan.saving||permissionPending||open}}/>
    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-     <View style={styles.card}><Text style={styles.heading}>Make room for life</Text><Text style={styles.copy}>Set aside time for class, work, travel, a meal, rest, sleep, water or an appointment. X won’t fill these fixed windows with other work. No XP, Coins or checkmarks. Meal and water windows can optionally have a phone alert, off by default.</Text><Text style={styles.hint}>Times use {timeZone}. Your windows are saved on this device.</Text></View>
+     <View style={styles.card}><Text style={styles.heading}>Make room for life</Text><Text style={styles.copy}>Set aside time for class, work, travel, meals, rest, sleep, water or appointments. Prayer breaks can be reviewed from the verified Agenda prayer window. X won’t fill these fixed windows with other work. No XP, Coins or checkmarks. Meal and water windows can optionally have a phone alert, off by default.</Text><Text style={styles.hint}>Times use {timeZone}. Your windows are saved on this device.</Text></View>
      {!!alertStatus&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.hint}>{alertStatus}</Text></View>}
      {!!error&&!open&&<Text accessibilityRole="alert" style={styles.warning}>{error}</Text>}
      {!!plan.error&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.warning}>{plan.error}</Text>{!plan.ready&&action('Retry',plan.retry)}</View>}
      {open&&plan.ready&&<View style={styles.card} testID="protected-time-editor">
        <Text accessibilityRole="header" style={styles.heading}>{editing?'Edit window':chatDraft?'Review personal time':'New window'}</Text>
        {!!chatDraft&&<Text style={styles.hint}>Nothing is saved yet. Review the date, time, duration and optional phone alert.</Text>}
-       <View style={styles.options}>{protectedKinds.map(value=><Pressable key={value} accessibilityRole="radio" accessibilityLabel={protectedLabels[value]} aria-checked={kind===value} accessibilityState={{checked:kind===value}} onPress={()=>{setKind(value);if(value!=='meal'&&value!=='hydration')setReminderEnabled(false);setError('');}} style={[styles.kind,kind===value&&styles.selected]}><Text style={styles.kindText}>{kind===value?"✓ ":""}{protectedLabels[value]}</Text></Pressable>)}</View>
+       <View style={styles.options}>{protectedKinds.filter(value=>value!=='prayer').map(value=><Pressable key={value} accessibilityRole="radio" accessibilityLabel={protectedLabels[value]} aria-checked={kind===value} accessibilityState={{checked:kind===value}} onPress={()=>{setKind(value);if(value!=='meal'&&value!=='hydration')setReminderEnabled(false);setError('');}} style={[styles.kind,kind===value&&styles.selected]}><Text style={styles.kindText}>{kind===value?"✓ ":""}{protectedLabels[value]}</Text></Pressable>)}</View>
        <Text style={styles.hint}>Name (optional)</Text><TextInput accessibilityLabel="Window name" style={styles.input} value={title} maxLength={80} onChangeText={setTitle} placeholder={protectedLabels[kind]}/>
        <Text style={styles.hint}>Repeat</Text>
        <View style={styles.options}>
@@ -78,10 +79,10 @@ export default function ProtectedTimeScreen({plan,today,timeZone,onBack,initialI
      </View>}
      {plan.ready&&!plan.rows.length&&!open&&<View style={styles.card}><Text style={styles.heading}>No protected windows yet</Text><Text style={styles.copy}>Add one when you want X to leave time alone.</Text></View>}
      {[...plan.rows].sort((a,b)=>(a.day+a.time).localeCompare(b.day+b.time)).map(row=><View key={row.id} style={styles.card}>
-       <Text style={styles.heading}>{row.title}</Text><Text style={styles.copy}>{protectedLabels[row.kind]} · {row.days?'From ':''}{formatProjectDate(row.day)}{row.days?' · '+routineDaysLabel(row.days):''}</Text>
-       <Text style={styles.hint}>{display(row)}{row.reminderEnabled?' · Phone alert requested':''}</Text>{unresolved.has(row.id)&&<Text style={styles.warning}>An upcoming clock time needs review. X will hold planning suggestions until this is corrected.</Text>}
+       <Text style={styles.heading}>{row.title}</Text><Text style={styles.copy}>{protectedLabels[row.kind]} · {row.days?'From ':''}{formatProjectDate(row.prayerWindow?profileDayKey(protectedOccurrence(row,timeZone)?.startsAt??row.day,timeZone)??row.day:row.day)}{row.days?' · '+routineDaysLabel(row.days):''}</Text>
+       <Text style={styles.hint}>{display(row)}{row.reminderEnabled?' · Phone alert requested':''}</Text>{row.prayerWindow&&<Text style={styles.hint}>Originally reviewed in {row.prayerWindow.zone} on {formatProjectDate(row.prayerWindow.date)}. It stays at that saved instant; remove it and review a new window to change it.</Text>}{unresolved.has(row.id)&&<Text style={styles.warning}>An upcoming clock time needs review. X will hold planning suggestions until this is corrected.</Text>}
        {remove?.id===row.id?<><Text style={styles.warning}>{row.days?'Remove this repeating window and its future occurrences?':'Remove this protected window?'} Other plans remain unchanged.</Text><View style={styles.options}>{action('Confirm remove window',()=>void clear(remove!),true,plan.saving)}{action('Keep window',()=>setRemove(null),false,plan.saving)}</View></>:
-        <View style={styles.options}>{action('Edit '+row.title,()=>start(row),false,plan.saving||open)}{action('Remove '+row.title,()=>{setError('');setRemove(row);},false,plan.saving||open)}</View>}
+        <View style={styles.options}>{row.kind!=='prayer'&&action('Edit '+row.title,()=>start(row),false,plan.saving||open)}{action('Remove '+row.title,()=>{setError('');setRemove(row);},false,plan.saving||open)}</View>}
      </View>)}
    </ScrollView>
  </View>;

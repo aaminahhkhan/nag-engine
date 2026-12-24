@@ -25,7 +25,7 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-tz-review-shots';fs.mkdirSync
       id:'exam',title:'Practice exam',kind:'exam',dueDate:'2027-03-21',nextStep:'Arrays',progress:[],
       studyPlan:{targetMinutes:30,sessions:[{id:'session',day:'2027-03-11',topic:'Arrays',minutes:30,complete:false,onAgenda:true,reminderTime:'10:00'}]},
     }]));
-    if(!localStorage.getItem('@lifequest/protected-time/v1/'+uid))localStorage.setItem('@lifequest/protected-time/v1/'+uid,JSON.stringify({version:1,entries:[{id:'rest',kind:'rest',title:'Rest after class',day:'2027-03-11',time:'15:00',minutes:30}]}));
+    if(!localStorage.getItem('@lifequest/protected-time/v1/'+uid))localStorage.setItem('@lifequest/protected-time/v1/'+uid,JSON.stringify({version:1,entries:[{id:'rest',kind:'rest',title:'Rest after class',day:'2027-03-11',time:'15:00',minutes:30},{id:'faith',kind:'prayer',title:'Asr prayer break',day:'2027-03-11',time:'16:00',minutes:15,prayerWindow:{id:'sample-asr',prayer:'asr',date:'2027-03-11',zone:'Asia/Karachi',startsAt:'2027-03-11T10:30Z',endsAt:'2027-03-11T12:00Z'}}]}));
    },{fixture,med});
    let fail=true;
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
@@ -77,6 +77,10 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-tz-review-shots';fs.mkdirSync
    await report.getByText(/Missing or repeated local clock on 2027-03-14/).waitFor();
    await report.getByText('Practice exam · Arrays',{exact:true}).waitFor();
    await report.getByText('Rest after class',{exact:true}).waitFor();
+   const faith=report.getByTestId('timezone-impact-protected-faith');
+   await faith.getByText('Before: 2027-03-11 · 16:00',{exact:true}).waitFor();
+   await faith.getByText('Proposed: 2027-03-11 · 06:00',{exact:true}).waitFor();
+   await faith.getByText(/exact saved prayer break stays fixed in its original Asia\/Karachi/).waitFor();
    await report.getByText('1 medication schedule pinned to Asia/Karachi',{exact:true}).waitFor();
    await report.getByText(/4 completed\/skipped task records and 5 saved current or later prayer windows/).waitFor();
    await report.getByText(/A safe, reviewed calendar-transition save is not enabled yet/).waitFor();

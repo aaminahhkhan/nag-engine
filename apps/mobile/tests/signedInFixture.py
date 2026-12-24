@@ -16,6 +16,7 @@ KEY = "local-signed-in-fixture-only"
 PASSWORD = "fixturepass123"
 EXISTING = "returning@example.invalid"
 FRESH = "fresh@example.invalid"
+PRAYER_USER = "prayer@example.invalid"
 LOCK = threading.RLock()
 
 
@@ -41,7 +42,26 @@ def account(email, name=None):
     }
 
 
-ACCOUNTS = {EXISTING: account(EXISTING, "Returning River")}
+def prayer_account():
+    a = account(PRAYER_USER, "Prayer Willow")
+    # Synthetic already-verified windows only; never call a real time provider.
+    a["profile"]["prayer_location"] = {"enabled":True,"lat":0.0,"lng":0.0,"method":1,"school":1}
+    return a
+
+
+def prayer_day_rows(owner, day):
+    start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
+    windows = [("fajr", 5*60, 6*60+30),("dhuhr",12*60,15*60),("asr",15*60,18*60),
+               ("maghrib",18*60,19*60+30),("isha",19*60+30,24*60+5*60)]
+    return [{"id":str(uuid.uuid5(uuid.NAMESPACE_URL,owner+day.isoformat()+name)),
+             "user_id":owner,"prayer":name,"occurrence_date":day.isoformat(),
+             "window_start":(start+timedelta(minutes=begin)).isoformat(),
+             "window_end":(start+timedelta(minutes=end)).isoformat(),
+             "status":"pending","marked_at":None,"within_window":None,"xp_awarded":0,"coins_awarded":0}
+             for name,begin,end in windows]
+
+
+ACCOUNTS = {EXISTING: account(EXISTING, "Returning River"), PRAYER_USER: prayer_account()}
 TOKENS = {}
 REVOKED = set()
 READ_TABLES = {"config", "prayer_occurrences", "prayer_daily_locks", "task_locks", "events",
@@ -72,7 +92,7 @@ add_task(ACCOUNTS[EXISTING], "River private task", now().date().isoformat())
 
 def get_filtered(rows, q):
     for key, values in q.items():
-        if key not in {"id", "task_id", "occurrence_date", "status", "kind"}:
+        if key not in {"id", "task_id", "occurrence_date", "status", "kind", "prayer"}:
             continue
         for value in values:
             op, _, rhs = value.partition(".")
@@ -138,7 +158,7 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                if email not in (EXISTING, FRESH) or b.get("password") != PASSWORD:
+                if email not in (EXISTING, FRESH, PRAYER_USER) or b.get("password") != PASSWORD:
                     return self.reject("Invalid login credentials", 400)
                 if u.path.endswith("/signup"):
                     if email != FRESH or email in ACCOUNTS:
@@ -177,6 +197,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(get_filtered(list(a["tasks"].values()), q))
                 if endpoint == "task_occurrences":
                     return self.respond(get_filtered(list(a["occurrences"].values()), q))
+                if endpoint == "prayer_occurrences" and email == PRAYER_USER:
+                    dates = [now().date()-timedelta(days=1),now().date()]
+                    return self.respond(get_filtered([row for day in dates for row in prayer_day_rows(owner,day)],q))
+                if endpoint == "prayer_daily_locks" and email == PRAYER_USER:
+                    return self.respond({"early_attempts":0,"locked":False,"locked_until":None})
                 if endpoint == "day_closures":
                     return self.respond([{"date": d} for d in sorted(a["closures"])])
                 if endpoint in READ_TABLES:
@@ -218,6 +243,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reject("Missing event receipt")
             a["events"].add(b["p_client_event_id"])
             return self.respond({"client_event_id": b["p_client_event_id"], "logged": True})
+        if action in {"study_slot_snapshot","future_study_slot_snapshot"}:
+            current = now().date()
+            owner = a["user"]["id"]
+            fields={"expected_owner","expected_zone","expected_day"}
+            if action=="future_study_slot_snapshot": fields.add("target_day")
+            if (set(b)!=fields or b.get("expected_owner")!=owner or b.get("expected_zone")!="UTC"
+                    or b.get("expected_day")!=current.isoformat()):
+                return self.reject("Fixture calendar changed",403)
+            try:
+                target=calendar_date.fromisoformat(b.get("target_day",current.isoformat()))
+            except (ValueError,TypeError):
+                return self.reject("Bad fixture day")
+            if not current<=target<=current+timedelta(days=6):
+                return self.reject("Fixture day outside review range")
+            tasks=[]
+            for item in a["occurrences"].values():
+                if item["status"]!="pending" or item["occurrence_date"] not in (target.isoformat(),(target-timedelta(days=1)).isoformat()):
+                    continue
+                task=a["tasks"][item["task_id"]]
+                tasks.append({"id":item["id"],"day":item["occurrence_date"],"clock":item["planned_clock"],"at":item["scheduled_at"],"minutes":task["duration_min"]})
+            return self.respond({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":now().isoformat(),"tasks":tasks})
         if action == "create_chat_task_batch":
             if set(b) != {"p_expected_owner", "p_request_id", "p_rows"} or b.get("p_expected_owner") != a["user"]["id"]:
                 return self.reject("Exact owner and reviewed batch required", 403)

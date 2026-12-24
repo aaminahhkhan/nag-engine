@@ -52,7 +52,7 @@ type AgendaScreenProps = {
   onClearError: () => void;
   onRefresh: () => void;
   onBackHome: () => void;
-  onOpenPrayer?:(id:string)=>void;
+  onOpenPrayer?:(id:string)=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
   onEditTask: (task: EditableTask) => void;
@@ -90,7 +90,7 @@ export default function AgendaScreen({
   onClearError,
   onRefresh,
   onBackHome,
-  onOpenPrayer,
+  onOpenPrayer,onPlanPrayer,canPlanPrayer,
   onToggleTask,
   onDeleteTask,
   onEditTask,
@@ -270,7 +270,7 @@ export default function AgendaScreen({
           {blueHourReview && section==='Timeline' && <AgendaTimeline
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
-            projectError={projects.error} onRetryProjects={projects.retryLoad}
+            projectError={projects.error} onRetryProjects={projects.retryLoad} onPlanPrayer={onPlanPrayer} canPlanPrayer={canPlanPrayer}
             getToggle={entry=>{
               if(entry.day!==todayDate||entry.status==='skipped')return null;
               if(entry.source==='task'){

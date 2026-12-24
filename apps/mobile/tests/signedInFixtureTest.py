@@ -67,6 +67,28 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
 
+    def test_prayer_window_and_task_snapshot_are_exact_owner_reads(self):
+        fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
+        token,owner=self.login(fixture.PRAYER_USER)
+        other,other_owner=self.login(fixture.EXISTING)
+        day=fixture.now().date().isoformat()
+        path="/rest/v1/prayer_occurrences?user_id=eq."+owner+"&occurrence_date=eq."+day
+        status,rows=self.call(path,token)
+        self.assertEqual(status,200)
+        self.assertEqual(len(rows),5)
+        self.assertEqual(len({row["prayer"] for row in rows}),5)
+        self.assertTrue(all(r["user_id"]==owner and r["status"]=="pending" for r in rows))
+        self.assertEqual(self.call(path,other)[0],403)
+        chosen=rows[2]
+        self.assertEqual(self.call("/rest/v1/prayer_occurrences?user_id=eq."+owner+"&id=eq."+chosen["id"],token)[1],[chosen])
+        request={"expected_owner":owner,"expected_zone":"UTC","expected_day":day}
+        response=self.call("/rest/v1/rpc/study_slot_snapshot",token,request)[1]
+        self.assertEqual(response["owner_id"],owner)
+        self.assertEqual(response["day"],day)
+        self.assertEqual(response["tasks"],[])
+        self.assertEqual(self.call("/rest/v1/rpc/study_slot_snapshot",other,request)[0],403)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
     def test_account_separation_and_unsupported_mutation(self):
         returning, owner = self.login(fixture.EXISTING)
         status, result = self.call("/auth/v1/signup", data={"email": fixture.FRESH, "password": fixture.PASSWORD})

@@ -84,11 +84,12 @@ export function agendaTimeline(
     });
   }
   for(const {entry,date,startsAt,endsAt} of protectedTimelineOccurrences(protectedTimes,today,timeZone)){
-    const day=date<today?today:date;
+    const localStart=profileDayKey(startsAt,timeZone)??date;
+    const day=localStart<today?today:localStart;
     const endDay=profileDayKey(endsAt,timeZone);
     rows.set('personal:'+entry.id+':'+date,{key:'personal:'+entry.id+':'+date,source:'personal',title:entry.title,
-      detail:'Protected · '+protectedLabels[entry.kind]+(date<today?' (continues today)':'')+(endDay!==day?' · ends '+endDay:''),
-      day,time:date<today?'00:00':at(startsAt),endTime:at(endsAt),duration:entry.minutes,
+      detail:'Protected · '+protectedLabels[entry.kind]+(localStart<today?' (continues today)':'')+(entry.prayerWindow&&entry.prayerWindow.zone!==timeZone?' · original '+entry.prayerWindow.zone:'')+(endDay!==day?' · ends '+endDay:''),
+      day,time:localStart<today?'00:00':at(startsAt),endTime:at(endsAt),duration:entry.minutes,
       status:'pending',protectedId:entry.id});
   }
   for(const point of privateReminders){

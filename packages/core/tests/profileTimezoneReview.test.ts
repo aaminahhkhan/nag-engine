@@ -34,6 +34,12 @@ describe('reviewed timezone impact without mutation',()=>{
   expect(review.medicationZones).toEqual([{zone:'Asia/Karachi',count:1}]);
   expect(review.rows.some(r=>r.id==='m')).toBe(false);
  });
+ it('keeps a reviewed prayer break at the original instant rather than moving a wall clock',()=>{
+  const impact=buildProfileTimezoneImpact(cloud,{...base,protectedTimes:[{id:'faith',kind:'prayer',title:'Asr prayer break',day:'2027-03-11',time:'16:00',minutes:15,
+    prayerWindow:{id:'asr',prayer:'asr',date:'2027-03-11',zone:'Asia/Karachi',startsAt:'2027-03-11T10:30Z',endsAt:'2027-03-11T12:00Z'}}]});
+  expect(impact.rows.find(r=>r.id==='faith')).toMatchObject({oldClock:'2027-03-11 · 16:00',targetClock:'2027-03-11 · 06:00',effect:'clock-display'});
+  expect(impact.rows.find(r=>r.id==='faith')?.detail).toContain('original Asia/Karachi');
+ });
  it('blocks calendar jumps and incomplete scope, without changing source objects',()=>{
   const changed={...cloud,checkedAt:'2027-03-10T00:30:00Z',targetDay:'2027-03-09',complete:false};
   const snapshot=structuredClone(changed);

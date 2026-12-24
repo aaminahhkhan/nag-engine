@@ -5,7 +5,7 @@ import {studySessionClock} from './studyWeek';
 import type { ProjectCard } from './projects';
 
 export type StudyBlock = { starts_at: string; ends_at: string };
-export type NamedStudyBlock = StudyBlock & { id: string; title: string; domain?:'study'|'food'|'rest'|'hydration'|'personal'|'medication' };
+export type NamedStudyBlock = StudyBlock & { id: string; title: string; domain?:'study'|'food'|'rest'|'hydration'|'personal'|'medication'|'prayer' };
 
 export function activeStudyBlocks(cards: readonly ProjectCard[], now: Date, timeZone: string): NamedStudyBlock[] {
   const from = now.getTime();

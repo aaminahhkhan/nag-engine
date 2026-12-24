@@ -126,6 +126,7 @@ export * from './planner/accountArchive';
 export * from './planner/accountLocalStorage';
 
 export * from './planner/protectedTime';
+export * from './planner/prayerPlanning';
 export * from './notifications/protectedReminders';
 export * from './prayers/prayerLocation';
 export * from './planner/dailyCare';

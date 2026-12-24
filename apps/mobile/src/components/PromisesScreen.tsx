@@ -38,7 +38,7 @@ type PromisesScreenProps = {
   promises: PromiseItem[];
   tasksDoneToday: number;
   tasksTotalToday: number;
-  prayersDoneToday: number;
+  prayersDoneToday: number; prayerSummary?:string; taskSummary?:string;
   loading: boolean;
   busy: boolean;
   error: string | null;
@@ -71,7 +71,7 @@ export default function PromisesScreen({
   promises,
   tasksDoneToday,
   tasksTotalToday,
-  prayersDoneToday,
+  prayersDoneToday,prayerSummary,taskSummary,
   loading,
   busy,
   error,
@@ -175,7 +175,7 @@ export default function PromisesScreen({
         <Text style={styles.eyebrow}>YOUR WORD TO X</Text>
         <Text style={styles.summaryTitle}>One day at a time.</Text>
         <Text style={styles.summaryText}>
-          Today: {tasksDoneToday}/{tasksTotalToday} tasks · {prayersDoneToday}/5 prayers
+          Today: {taskSummary??tasksDoneToday+'/'+tasksTotalToday+' tasks'} · {prayerSummary??prayersDoneToday+'/5 prayers'}
         </Text>
         <Text style={styles.summaryNote}>Make a promise you actually want to keep. Your saved results stay yours to review.</Text>
         {capacity&&<View style={styles.capacity} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity.activeCount} / {capacity.maxActive} active promises</Text><Text style={styles.capacityNote}>{capacity.nextLevel?'Another slot unlocks at level '+capacity.nextLevel+'.':'All current slots unlocked.'} There’s no need to fill them.</Text></View>}

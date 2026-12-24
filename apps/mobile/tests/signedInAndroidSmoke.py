@@ -9,7 +9,8 @@ import sys
 import subprocess
 import time
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from signedInFixture import prayer_day_rows, PRAYER_USER
 import agendaAndroidSmoke as ui
 
 ui.PACKAGE = "com.aaminahhkhan.lifequest.authqa"
@@ -122,6 +123,45 @@ def offline_agenda():
     button("← Home")
 
 
+def prayer_break():
+    credentials(PRAYER_USER, "fixturepass123")
+    button("Sign in")
+    ui.find("Prayer Willow")
+    ui.find("0 Coins")
+    button("Agenda")
+    button("Timeline")
+    now = datetime.now(timezone.utc)
+    # Use the fictional fixture window, never infer a real prayer time.
+    earliest = now.replace(second=0,microsecond=0)+timedelta(minutes=3)
+    chosen = None
+    for row in prayer_day_rows("qa-owner",now.date()):
+        start=max(earliest,datetime.fromisoformat(row["window_start"]))
+        if start+timedelta(minutes=10)<=datetime.fromisoformat(row["window_end"]):
+            chosen=(row["prayer"].capitalize(),start)
+            break
+    assert chosen is not None, "A synthetic future window must exist"
+    name,start=chosen
+    button("Plan time for "+name,scroll=True)
+    ui.find("Prayer break")
+    fill("Prayer break date",start.date().isoformat(),clear=True)
+    fill("Prayer break start",start.strftime("%H:%M"),clear=True)
+    fill("Prayer break minutes","10",clear=True)
+    button("Review prayer break",scroll=True)
+    ui.scroll_find("Review your protected time")
+    ui.capture("reviewed-prayer-reservation")
+    button("Reserve this break",scroll=True)
+    ui.scroll_find("Prayer break reserved in protected time. No prayer was marked and no alert was created.")
+    button("Agenda")
+    ui.scroll_find(name+" prayer break")
+    assert not ui.matching_node(ui.ui_tree(),name+" prayer break",exact=False,checkable=True), "Prayer break is not a checkable reward task"
+    ui.capture("saved-prayer-reservation")
+    button("← Home")
+    ui.find("0 Coins")
+    sign_out()
+    ui.launch_clean_qa()
+    ui.find("Sign in")
+
+
 def run():
     ui.adb("install", "-r", sys.argv[1])
     ui.adb("shell", "pm", "clear", ui.PACKAGE)
@@ -194,7 +234,8 @@ def run():
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
-    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, and logout", flush=True)
+    prayer_break()
+    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, verified private prayer break, and logout", flush=True)
 
 
 if __name__ == "__main__":

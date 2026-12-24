@@ -138,6 +138,18 @@ export function buildProfileTimezoneImpact(snapshot:CloudTimezoneReview,local:{
     }
   }
   for(const entry of local.protectedTimes){
+    if(entry.prayerWindow){
+      const exact=protectedOccurrence(entry,oldZone);
+      if(!exact){rows.push({id:entry.id,kind:'protected',title:entry.title,oldClock:entry.day+' · '+entry.time,targetClock:'Review required',effect:'needs-review',detail:'Original saved prayer break could not be verified.'});continue;}
+      const instant=new Date(exact.startsAt),end=Date.parse(exact.endsAt);
+      if(end<=checked.getTime())continue;
+      if(instant<=checked){safeLocal=false;warnings.push('A protected prayer break is active now. Review it before switching the calendar.');}
+      const oldClock=wallLabel(instant,oldZone),targetClock=wallLabel(instant,newZone);
+      rows.push({id:entry.id,kind:'protected',title:entry.title,oldClock,targetClock,
+        effect:oldClock===targetClock?'same':profileDayKey(instant,oldZone)!==profileDayKey(instant,newZone)?'move-day':'clock-display',
+        detail:'The exact saved prayer break stays fixed in its original '+entry.prayerWindow.zone+' window. Review the new prayer location; no prayer is marked.'});
+      continue;
+    }
     const dates=entry.days?daysInHorizon.filter(d=>d>=entry.day&&entry.days!.includes(weekday(d))):
       entry.day>=earliest?[entry.day]:[];
     wallRow('protected',entry.id,entry.title,dates,entry.time,'Protected time remains protected, with the same planned duration.');

@@ -1305,12 +1305,12 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       const {data,error} = repair?await supabase.rpc('repair_routine_occurrence_clock',{
         p_occurrence_id:task.id,p_expected_clock:task.schedule_time,
         p_expected_duration:task.duration_min??null,p_expected_day:task.occurrence_date,p_expected_timezone:timezone,
-        p_time:time,p_study_blocks:studyBlocks,
+        p_time:time,p_study_blocks:studyBlocks.map(({starts_at,ends_at})=>({starts_at,ends_at})),
       }):await supabase.rpc('move_reviewed_one_off_task', {
         p_expected_timezone:timezone,p_review_day:localDateForTimezone(timezone,getNow()),
         p_occurrence_id: task.id, p_expected_at: task.scheduled_at ?? null,
         p_expected_duration: task.duration_min ?? null, p_expected_day: task.occurrence_date,
-        p_target_day: day, p_time: time, p_study_blocks: studyBlocks,
+        p_target_day: day, p_time: time, p_study_blocks: studyBlocks.map(({starts_at,ends_at})=>({starts_at,ends_at})),
       });
       if (error) return 'Couldn’t confirm the move. Refresh Agenda to check the saved time before trying again.';
       const outcome = data?.outcome as string;

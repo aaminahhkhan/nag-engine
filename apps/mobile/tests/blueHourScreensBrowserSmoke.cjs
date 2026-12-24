@@ -88,7 +88,13 @@ fs.mkdirSync(out,{recursive:true});
      }
      await route.fulfill({json:data,headers,status:200});
    });
-   let aiCalls=0, failAI=false;
+   let aiCalls=0, aiPreflights=0, failAI=false;
+   await ctx.route('http://127.0.0.1:11434/api/tags',async route=>{
+     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,OPTIONS','access-control-allow-private-network':'true'};
+     if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
+     assert.equal(route.request().method(),'GET');assert.equal(route.request().postData(),null);aiPreflights++;
+     return route.fulfill({status:200,headers,json:{models:[{name:'fixture-local-model',size:398000000}]}});
+   });
    await ctx.route('http://127.0.0.1:11434/api/chat',async route=>{
      const headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'POST,OPTIONS','access-control-allow-private-network':'true'};
      if(route.request().method()==='OPTIONS')return route.fulfill({status:200,headers});
@@ -285,7 +291,7 @@ fs.mkdirSync(out,{recursive:true});
    await sendTyped('one small thing please');
    await page.getByRole('button',{name:'Suggest a task',exact:true}).waitFor({state:'hidden'});
    assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'Chat answers never silently change tasks');
-   assert.equal(aiCalls,0,'Rule-based chat never invokes local AI');
+   assert.equal(aiCalls,0,'Rule-based chat never invokes local AI');assert.equal(aiPreflights,0,'No local metadata request before approval');
    const localAIAvailable=await page.getByText('Rules · Local AI optional',{exact:true}).count();
    if(process.env.LIFEQUEST_EXPECT_LOCAL_AI==='1')assert.equal(localAIAvailable,1,'Configured AI option must be visible');
    if(localAIAvailable){
@@ -304,12 +310,12 @@ fs.mkdirSync(out,{recursive:true});
      await draft.waitFor();
      assert.equal(await draft.inputValue(),'Prepare the slides');
      await page.getByRole('button',{name:'Discard draft',exact:true}).tap();
-     assert.equal(aiCalls,1);
+     assert.equal(aiCalls,1);assert.equal(aiPreflights,1);
      failAI=true;
      await requestAI();
      await page.getByRole('button',{name:'Ask local AI',exact:true}).tap();
      await page.getByText(/The local AI could not respond/).waitFor();
-     assert.equal(aiCalls,2);
+     assert.equal(aiCalls,2);assert.equal(aiPreflights,2);
      assert.equal(await draft.count(),0);
      assert.deepEqual(changed,['complete_occurrence','uncomplete_occurrence'],'AI and discard cannot alter tasks');
    }

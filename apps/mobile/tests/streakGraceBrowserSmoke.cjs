@@ -7,7 +7,7 @@ const uid=id=>({id,aud:'authenticated',role:'authenticated',email:'grace-qa@exam
  const browser=await chromium.launch({headless:true});
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference',timezoneId:'UTC'}),page=await ctx.newPage();
-  const writes=[],errors=[],receipts=new Map();let day=day0,coins=50,claimed=false,token=null,used=false,stale=true,lostUse=w===390,lostBuy=w===430,current=owner,monthlyToken=null,lostMonthly=w===390;
+  const writes=[],errors=[],graceReads=[],receipts=new Map();let day=day0,coins=50,claimed=false,token=null,used=false,stale=true,lostUse=w===390,lostBuy=w===430,current=owner,monthlyToken=null,lostMonthly=w===390;
   try{
    page.on('pageerror',e=>errors.push(e.message));await page.clock.setFixedTime(new Date(day+'T12:00:00Z'));
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},ses(owner));
@@ -24,6 +24,7 @@ const uid=id=>({id,aud:'authenticated',role:'authenticated',email:'grace-qa@exam
       return reply({owner_id:current,coins,level:current===owner?5:10,tasks:2,best_streak:3,gift_day:3,claimed_today:claimed,room_open:true,owned:[],claimed:[],equipped:null,star_jar_available:true,outcome:a.p_action==='gift'?'gift_claimed':'view'});
      }
      if(name==='get_streak_grace'){
+      graceReads.push({expected:a.expected_today,day,owner:a.expected_owner,zone:a.expected_zone,token:token?.source??null});
       assert.equal(a.expected_owner,current);assert.equal(a.expected_today,day);assert.equal(a.expected_zone,'UTC');
       return reply({owner_id:current,profile_day:day,zone:'UTC',coins,level:5,price:25,factual_streak:0,token_id:current===owner?token?.id??null:monthlyToken,token_source:current===owner?token?.source??null:monthlyToken?'monthly':null,monthly:{month:day.slice(0,7)+'-01',status:current===owner?'locked':monthlyToken?'claimed':'available'},run:{known:true,good_days:used?2:0,protected_days:used?1:0,history_limited:false},candidate:current===owner&&day===day1&&token?.source==='gift'?{day:day0,good_days:2,protected_days:1}:null});
      }
@@ -54,7 +55,7 @@ const uid=id=>({id,aud:'authenticated',role:'authenticated',email:'grace-qa@exam
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
    await page.goto(site+'#/gift');await t('A little grace from X').waitFor();await page.getByRole('button',{name:'Open gift · 10 Coins'}).tap();await t('Today’s gift is collected.').waitFor();assert.deepEqual(writes,['gift']);
    await b('Open streak grace').tap();await b('View streak grace').tap();await t('One grace pass available').waitFor();assert.equal(await b('Review grace day').count(),0);
-   day=day1;await page.clock.setFixedTime(new Date(day+'T12:00:00Z'));await page.reload();await b('View streak grace').tap();await b('Review grace day').tap();await t('Review protected day').waitFor();
+   day=day1;await page.clock.setFixedTime(new Date(day+'T12:00:00Z'));await page.reload();await b('View streak grace').tap();try{await b('Review grace day').tap();}catch(e){console.error('Grace state after day rollover:',graceReads,await page.locator('body').innerText());await page.screenshot({path:out+'/grace-rollover-failure-'+w+'.png'});throw e;}await t('Review protected day').waitFor();
    await b('Cancel grace review').tap();assert.deepEqual(writes,['gift']);await b('Review grace day').tap();await b('Use one grace pass').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/grace-review-'+w+'.png'});await b('Use one grace pass').tap();
    if(w===390){await t('Could not confirm the result. Retry the same review or refresh your saved pass.').waitFor();await b('Retry exact grace review').tap();}
    await t('Protected continuity: 2 good days · 1 protected day.').waitFor();await t('Actual streak: 0').waitFor();assert.deepEqual(writes,['gift','use']);

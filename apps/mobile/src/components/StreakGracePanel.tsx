@@ -31,7 +31,10 @@ export default function StreakGracePanel({owner,day,zone,mode,refreshKey,onWalle
   }catch(e){if(current(token,k))setNotice(e instanceof Error?e.message:'Could not verify your streak grace.');}
   finally{if(current(token,k)){lock.current=false;setBusy(false);}}
  }
- useEffect(()=>{if(open&&!review&&!lock.current)void load(false,false);},[owner,day,zone,refreshKey]);
+ // Open first, then read in the effect after the owner/day reset. A fast tap
+ // during mount or a calendar transition cannot leave the open panel stuck
+ // with an invalidated first request. Re-read when a canceled review closes.
+ useEffect(()=>{if(open&&!review&&!lock.current)void load(false,false);},[open,owner,day,zone,refreshKey,!!review]);
  async function confirm(){
   if(!review||lock.current||!supabase)return;
   const chosen=review,k=currentKey,token=++serial.current;lock.current=true;setBusy(true);setNotice('');setReview({...chosen,sent:true});
@@ -63,7 +66,7 @@ export default function StreakGracePanel({owner,day,zone,mode,refreshKey,onWalle
   <View style={styles.heading}><View accessible={false} style={styles.icon}>{['0010100','0001000','1011101','0111110','1011101','0001000','0010100'].map((row,i)=><View key={i} style={{flexDirection:'row'}}>{row.split('').map((bit,j)=><View key={j} style={{width:4,height:4,backgroundColor:bit==='1'?blue.gold:'transparent'}}/>)}</View>)}</View><Text accessibilityRole="header" style={styles.title}>Streak grace</Text></View>
   {mode==='shop'&&<Text style={styles.title}>{review?.kind==='monthly'||verified?.monthly?.status==='available'?'Free monthly pass available':verified?.tokenId?'One pass at a time':'25 Coins · paid pass'}</Text>}
   <Text style={styles.copy}>A pass can protect one missed day in your separate continuity record. It never changes your actual streak, task history, Trust or achievements.</Text>
-  {!open?action(mode==='shop'?'View grace pass':'View streak grace',()=>void load()):<>
+  {!open?action(mode==='shop'?'View grace pass':'View streak grace',()=>setOpen(true)):<>
    {!verified&&<Text style={styles.copy}>{busy?'Opening saved grace…':'Saved grace is not verified.'}</Text>}
    {verified&&<><Text style={styles.title}>{verified.tokenId?'One grace pass available':'No unused grace pass'}</Text>
     {!!verified.tokenId&&<Text style={styles.copy}>{verified.tokenSource==='gift'?'From the third daily gift.':verified.tokenSource==='monthly'?'From your level-10 monthly perk.':'Purchased with virtual Coins.'}</Text>}

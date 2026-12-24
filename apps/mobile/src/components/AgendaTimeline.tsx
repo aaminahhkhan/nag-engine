@@ -8,11 +8,11 @@ import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttons } from '../theme/blueHourButtons';
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
-  projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;
+  projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const buttons=usePaletteStyles(paletteBase_buttons);
@@ -34,7 +34,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <Text accessibilityRole="header" style={review.heading}>No scheduled items</Text>
       <Text style={review.body}>Add a task or link a study session from Cards.</Text>
     </View>}
-    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';return <View key={entry.key}>
+    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
       {(index===0 || entries[index-1].day!==entry.day) &&
         <Text accessibilityRole="header" style={styles.date}>{entry.day===today?'Today':formatProjectDate(entry.day)}</Text>}
       <View style={[review.panel,styles.entry,done&&review.completed]}>
@@ -56,6 +56,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
         <View style={[styles.check,review.check,done&&review.checked]}>{done&&<Text style={review.checkMark}>✓</Text>}</View>
       </Pressable>}
       </View>
+      {planPrayer&&<Pressable accessibilityRole="button" accessibilityLabel={'Plan time for '+entry.title} onPress={()=>onPlanPrayer!(prayerId!)} style={[review.lightButton,styles.prayerAction]}><Text style={review.actionText}>Plan a prayer break</Text></Pressable>}
     </View>;})}
   </View>;
 }
@@ -73,6 +74,7 @@ const styles=StyleSheet.create({
   check:{width:25,height:25,borderRadius:13,borderWidth:2,alignItems:'center',justifyContent:'center'},
   disabled:{opacity:.5},
   retry:{minHeight:44,alignSelf:'flex-start',justifyContent:'center'},
+  prayerAction:{minHeight:44,alignSelf:'flex-end',marginTop:5,justifyContent:'center'},
 });
 
 const paletteBase_review=review;
