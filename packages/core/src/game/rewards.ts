@@ -34,6 +34,8 @@ export interface RewardsState {
   star_jar_available?: boolean;
   gift_photo_pieces?:number;
   gift_note_pages?:number;
+  earning_model?:'focus'|'legacy_capped';
+  focus_sessions?:number;focus_days?:number;first_steps_ready?:boolean;showed_up_ready?:boolean;
 }
 /** Refuse wrong-owner or incomplete wallet receipts before changing the UI.
  * A negative balance may be genuine after undoing an already spent credit. */
@@ -51,13 +53,18 @@ export function parseOwnedRewards(value:unknown,owner:string):RewardsState|null 
     (v.star_jar_available!==undefined&&typeof v.star_jar_available!=='boolean')||
     (v.gift_photo_pieces!==undefined&&(!int(v.gift_photo_pieces)||v.gift_photo_pieces<0||v.gift_photo_pieces>3))||
     (v.gift_note_pages!==undefined&&(!int(v.gift_note_pages)||v.gift_note_pages<0||v.gift_note_pages>5)))return null;
+  if(v.earning_model!==undefined&&v.earning_model!=='focus'&&v.earning_model!=='legacy_capped')return null;
+  if(v.earning_model==='focus'&&(!int(v.focus_sessions)||v.focus_sessions<0||!int(v.focus_days)||v.focus_days<0||v.focus_days>v.focus_sessions||
+   typeof v.first_steps_ready!=='boolean'||typeof v.showed_up_ready!=='boolean'||(v.focus_sessions>=3&&!v.first_steps_ready)||(v.focus_days>=5&&!v.showed_up_ready)))return null;
   const outfit=v.outfit_owned??[starterOutfit],equippedOutfit=v.equipped_outfit??starterOutfit;
   if(!list(outfit)||!outfit.includes(starterOutfit)||outfit.some(o=>!wardrobeItems.some(w=>w.id===o))||
     typeof equippedOutfit!=='string'||!outfit.includes(equippedOutfit))return null;
   return {coins:v.coins,level:v.level,tasks:v.tasks,best_streak:v.best_streak,gift_day:v.gift_day,
     claimed_today:v.claimed_today,room_open:v.room_open,owned:v.owned,claimed:v.claimed,equipped:v.equipped as string|null,
     outfit_owned:outfit as WardrobeItemId[],equipped_outfit:equippedOutfit as WardrobeItemId,outcome:v.outcome,
-    star_jar_available:v.star_jar_available as boolean|undefined,gift_photo_pieces:v.gift_photo_pieces as number|undefined,gift_note_pages:v.gift_note_pages as number|undefined};
+    star_jar_available:v.star_jar_available as boolean|undefined,gift_photo_pieces:v.gift_photo_pieces as number|undefined,gift_note_pages:v.gift_note_pages as number|undefined,
+    ...(v.earning_model===undefined?{}:{earning_model:v.earning_model as 'focus'|'legacy_capped'}),
+    ...(v.earning_model==='focus'?{focus_sessions:v.focus_sessions as number,focus_days:v.focus_days as number,first_steps_ready:v.first_steps_ready as boolean,showed_up_ready:v.showed_up_ready as boolean}:{})};
 }
 export function nextGiftDay(lastStep: number, daysSince: number | null): number {
   if (daysSince === null || lastStep < 1 || lastStep > 7) return 1;

@@ -72,6 +72,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-streak-goal-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-reward-effort-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/bounded-task-rewards-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/focus-earning-model-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-history-corrections-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/task-wall-clock-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/server-owned-events-smoke.mjs
@@ -196,6 +197,7 @@ jobs:
             prayerCarryoverBrowserSmoke.cjs \
             prayerPlanningBrowserSmoke.cjs \
             agendaWindowBrowserSmoke.cjs \
+            focusEarningBrowserSmoke.cjs \
             dailyCareBrowserSmoke.cjs \
             medicationTimezoneBrowserSmoke.cjs \
             privateReminderPlannerBrowserSmoke.cjs \

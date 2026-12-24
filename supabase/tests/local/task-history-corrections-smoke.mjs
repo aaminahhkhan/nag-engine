@@ -19,10 +19,11 @@ try{
  const correct=(args)=>val("select correct_closed_task_history($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",args);
  const args=(t,title,original,revision,reported,request=uuid())=>[A,zone,today,day,t.occurrence_id,title,original,revision,reported,request];
  const carry=t=>val("select carry_forward_one_off_task($1,$2,$3,$4,$5,$6,2::smallint,false,25)",[A,zone,today,t.occurrence_id,day,'Notes']);
- await actor(A);
+ await db.exec("update config set value=to_jsonb('legacy_capped'::text) where key='task_earning_model'");await actor(A);
  const pending=await task('Notes'),done=await task('Read'),other=await task('Other');
  const completion=await val("select complete_occurrence($1,$2)",[done.occurrence_id,uuid()]);
  assert(completion.xp_awarded>0);
+ await db.exec("reset role;update config set value=to_jsonb('focus'::text) where key='task_earning_model'");await actor(A);
  assert.equal((await correct(args(pending,'Notes','pending',0,'done'))).outcome,'day_unavailable');
  await val("select close_day($1::date)",[day]);
  const before=await state(),closure=await val("select to_jsonb(d) from day_closures d where date=$1",[day]);

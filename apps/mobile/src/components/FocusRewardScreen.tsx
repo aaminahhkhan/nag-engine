@@ -1,0 +1,171 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import * as Crypto from 'expo-crypto';
+import {FOCUS_REWARD_MINUTES,decodeFocusRewardJournal,ownedFocusRewardReceipt,focusRewardPhase,
+ type FocusRewardMinutes,type FocusRewardJournal,type FocusRewardReceipt} from '@foundation/core';
+import {supabase} from '../lib/supabase';
+import storage from '../lib/accountStorage';
+import BlueHourHeader from './BlueHourHeader';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+import {blueHourButtons as art} from '../theme/blueHourButtons';
+import {usePaletteStyles} from '../theme/PlayerPalette';
+
+type Action='view'|'start'|'confirm'|'claim'|'cancel';
+type Receipt=Extract<FocusRewardReceipt,{id:string}>;
+type Props={owner:string;coins?:number;level?:number;onBack:()=>void;backLabel?:string;onWalletChanged:()=>void};
+const isTerminal=(r:FocusRewardReceipt|null)=>!!r&&'id'in r&&['claimed','cancelled','expired'].includes(r.outcome);
+const elapsed=()=>typeof performance!=='undefined'?performance.now():0;
+const coinText=(n:number)=>n+' '+(n===1?'Coin':'Coins');
+const timeText=(ms:number)=>{const sec=Math.max(0,Math.ceil(ms/1000));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');};
+
+export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='Home',onWalletChanged}:Props){
+ const styles=usePaletteStyles(base),buttons=usePaletteStyles(art);
+ const key='@lifequest/focus-reward-retry/v1/'+owner;
+ const [choice,setChoice]=useState<FocusRewardMinutes|null>(null);
+ const [receipt,setReceipt]=useState<FocusRewardReceipt|null>(null),[journal,setJournal]=useState<FocusRewardJournal|null>(null);
+ const [ready,setReady]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+ const [anchor,setAnchor]=useState(0),[tick,setTick]=useState(0);
+ const [cancelReview,setCancelReview]=useState(false);
+ const current=useRef({journal:null as FocusRewardJournal|null,bytes:null as string|null,loaded:false,receipt:null as FocusRewardReceipt|null});
+ const life=useRef(0),mounted=useRef(false),locked=useRef(false);
+ const walletChanged=useRef(onWalletChanged);walletChanged.current=onWalletChanged;
+ const valid=(generation:number)=>mounted.current&&life.current===generation;
+
+ const invalidate=useCallback(()=>{
+  ++life.current;current.current.loaded=false;current.current.receipt=null;
+  locked.current=false;setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setError('The saved session changed in another window. Check it again before acting.');
+ },[]);
+
+ const perform=useCallback(async(action:Action,minutes?:FocusRewardMinutes)=>{
+  if(locked.current||!mounted.current)return;
+  const generation=life.current;
+  const live=()=>valid(generation);
+  locked.current=true;setBusy(true);setError('');setNotice('');setCancelReview(false);
+  const confirmOwner=async()=>{
+   const session=await supabase?.auth.getSession();
+   if(!session||session.error||session.data.session?.user.id!==owner||!live())throw Error('Account changed');
+  };
+  const persist=async(next:FocusRewardJournal|null)=>{
+   if(!live())throw Error('Session changed');
+   const expected=current.current.bytes,bytes=next?JSON.stringify(next):null;
+   if(bytes===expected)return;
+   const commit=()=>bytes===null?storage.compareAndRemoveItem(key,expected!,live):storage.compareAndSetItem(key,expected,bytes,live);
+   const ok=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
+     await navigator.locks.request('lifequest:'+key,commit):await commit();
+   if(!ok||!live())throw Error('Saved session changed');
+   current.current.bytes=bytes;current.current.journal=next;setJournal(next);
+  };
+  try{
+   if(!supabase)throw Error('Offline');
+   await confirmOwner();
+   const bytes=await storage.getItem(key);
+   if(!live())return;
+   if(!current.current.loaded){
+    const saved=decodeFocusRewardJournal(bytes,owner);
+    current.current={journal:saved,bytes,loaded:true,receipt:null};setJournal(saved);
+   }else if(bytes!==current.current.bytes){invalidate();return;}
+   let prior=current.current.journal;
+   if(action==='start'){
+    if(prior?.stage==='start_pending'){
+     if(minutes!==undefined&&minutes!==prior.minutes)throw Error('Check saved start first');
+    }else{
+     if(!minutes||current.current.receipt?.outcome==='disabled'||(current.current.receipt?.outcome!=='none'&&!isTerminal(current.current.receipt)))throw Error('Check your session first');
+     prior={version:1,owner,id:Crypto.randomUUID(),minutes,stage:'start_pending'};
+     // Persist the exact ID before any server mutation. A lost response is
+     // checked/retried with this same ID, not a new session.
+     await persist(prior);
+    }
+   }else if(action!=='view'){
+    if(!prior||prior.stage!=='known'||!current.current.receipt||!('id'in current.current.receipt)||
+      current.current.receipt.id!==prior.id||isTerminal(current.current.receipt))throw Error('Check your saved session first');
+   }
+   await confirmOwner();
+   const {data,error:rpcError}=await supabase.rpc('reviewed_focus_reward_action',{
+    expected_owner:owner,p_action:action,p_session_id:prior?.id??null,p_minutes:action==='start'?(prior?.minutes??null):null,
+   });
+   if(rpcError)throw Error('Server result not confirmed');
+   await confirmOwner();
+   const next=ownedFocusRewardReceipt(data,owner);
+   if(!next)throw Error('Unrecognized receipt');
+   if('id'in next){
+    if(prior&&next.outcome!=='active_exists'&&(next.id!==prior.id||next.minutes!==prior.minutes))throw Error('Different session receipt');
+    if(next.outcome==='active_exists'&&action!=='start')throw Error('Different session receipt');
+    await persist({version:1,owner,id:next.id,minutes:next.minutes,stage:'known'});
+   }else if(next.outcome==='none'&&prior?.stage==='known')await persist(null);
+   if(!live())return;
+   current.current.receipt=next;setReceipt(next);setAnchor(elapsed());setTick(elapsed());setReady(true);
+   if(next.outcome==='claimed'){walletChanged.current();setNotice('Your reward is confirmed. Rechecking won’t earn it twice.');}
+   else if(next.outcome==='confirmed')setNotice('Halfway check-in saved. Finish at your own pace.');
+   else if(next.outcome==='too_early')setNotice('Not yet. The server clock decides when this action is available.');
+   else if(next.outcome==='needs_confirmation')setNotice('Check in during the session before you can claim.');
+   else if(next.outcome==='active_exists')setNotice('An existing session was found. No second session was started.');
+   else if(next.outcome==='cancelled')setNotice('Session cancelled. Your other tasks and rewards are unchanged.');
+  }catch{
+   if(live()){
+    // An uncertain action must be checked before any replacement is allowed.
+    current.current.receipt=null;setReceipt(null);setReady(false);
+    setError('Couldn’t confirm the session. Your exact saved request is kept. Check the server before trying again.');
+   }
+  }finally{if(live()){locked.current=false;setBusy(false);}}
+ },[key,owner,invalidate]);
+
+ useEffect(()=>{
+  mounted.current=true;++life.current;current.current={journal:null,bytes:null,loaded:false,receipt:null};locked.current=false;
+  setReady(false);setReceipt(null);setJournal(null);void perform('view');
+  return()=>{mounted.current=false;++life.current;locked.current=false;};
+ },[perform]);
+ useEffect(()=>{
+  const timer=setInterval(()=>setTick(elapsed()),1000);
+  const resume=()=>{if(current.current.loaded&&!locked.current)void perform('view');};
+  const native=AppState.addEventListener('change',s=>{if(s==='active')resume();});
+  const visible=()=>{if(typeof document!=='undefined'&&document.visibilityState==='visible')resume();};
+  const peer=(e:StorageEvent)=>{if(e.key===key||e.key===null)invalidate();};
+  if(Platform.OS==='web'&&typeof window!=='undefined'){window.addEventListener('storage',peer);document.addEventListener('visibilitychange',visible);}
+  return()=>{clearInterval(timer);native.remove();if(Platform.OS==='web'&&typeof window!=='undefined'){window.removeEventListener('storage',peer);document.removeEventListener('visibilitychange',visible);}};
+ },[key,perform,invalidate]);
+
+ const active:Receipt|null=ready&&receipt&&'id'in receipt?receipt:null;
+ const phase=active?focusRewardPhase(active,Math.max(0,tick-anchor)):null;
+ const remaining=active?Math.max(0,active.endsAt-active.serverNow-Math.max(0,tick-anchor)):0;
+ const safeStart=ready&&(receipt?.outcome==='none'||isTerminal(receipt))&&journal?.stage!=='start_pending';
+ const pending=ready&&receipt?.outcome==='none'&&journal?.stage==='start_pending';
+ const running=!!active&&!isTerminal(active);
+ const button=(label:string,press:()=>void,disabled=false,primary=false,selected=false)=><Pressable accessibilityRole="button" accessibilityState={{disabled:busy||disabled,selected}}
+  disabled={busy||disabled} onPress={press} style={({pressed})=>[styles.button,primary?buttons.primary:buttons.tile,selected&&buttons.selected,(busy||disabled)&&styles.disabled,pressed&&buttons.pressed]}>
+  <Text style={selected?buttons.selectedLabel:buttons.label}>{label}</Text></Pressable>;
+ return <View style={styles.root} testID="focus-reward-screen">
+  <BlueHourHeader title="Focus & earn" back={{label:backLabel,onPress:onBack,disabled:busy}} action={{label:'Check',onPress:()=>void perform('view'),disabled:busy}}/>
+  <ScrollView contentContainerStyle={styles.content}>
+   <View style={styles.hero}>
+    <Text style={styles.eyebrow}>A MOMENT WITH X</Text>
+    <Text accessibilityRole="header" style={styles.title}>{running?'One thing at a time.':'Make time for what matters.'}</Text>
+    <Text style={styles.light}>{running?'X isn’t monitoring your work. Check in when you’re ready.':'A task check records what you did. Earn game XP and Coins through a separate, optional timed session.'}</Text>
+    {coins!==undefined&&level!==undefined&&<Text style={styles.wallet}>Lv. {level} · {coins} Coins</Text>}
+   </View>
+   <View style={styles.panel}>
+    <Text accessibilityRole="header" style={styles.heading}>{running?'Your focus session':'Your pace, your choice'}</Text>
+    {!!active&&isTerminal(active)&&<View style={styles.result}><Text accessibilityRole="header" style={styles.heading}>{active.outcome==='claimed'?'Reward received':active.outcome==='cancelled'?'Session cancelled':'Session expired'}</Text>
+     {active.outcome==='claimed'?<Text style={styles.reward}>+{active.xp} XP · +{coinText(active.coins)}</Text>:<Text style={styles.copy}>No reward was earned. Your task list and prior balance stay intact.</Text>}</View>}
+    {!running&&<Text style={styles.copy}>Choose 15, 25 or 45 minutes. Check in during the second half, then claim when the server time has elapsed. X does not watch your apps or verify your work. Cancelling never costs anything.</Text>}
+    {!ready&&!error&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Checking the saved session…</Text>}
+    {receipt?.outcome==='disabled'&&<Text style={styles.copy}>This earning model is not available on this build yet. Your existing task and wallet history stays intact.</Text>}
+    {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+    {pending&&<><Text style={styles.copy}>The earlier {journal?.minutes}-minute start was not found. Retry its exact ID to avoid duplicate sessions.</Text>{button('Retry saved start',()=>void perform('start'),false,true)}</>}
+    {safeStart&&<><View style={styles.choices}>{FOCUS_REWARD_MINUTES.map(n=><View key={n} style={styles.choice}>{button(n+' min',()=>setChoice(n),false,false,choice===n)}<Text style={styles.copy}>{n} XP · {coinText(Math.floor(n/15))}</Text></View>)}</View>
+     {button('Start focus session',()=>void perform('start',choice??undefined),choice===null,true)}
+     <Text style={styles.copy}>No reward is granted just for starting. You can keep using ordinary study timers without earning anything.</Text></>}
+    {!!active&&!isTerminal(active)&&<>
+     <View style={styles.timer}><Text style={styles.eyebrow}>SERVER-TIMED SESSION · {active.minutes} MIN</Text><Text style={styles.digits}>{timeText(remaining)}</Text>
+      <Text style={styles.light}>{phase==='confirm'?'Ready for your halfway check-in.':phase==='claim'?'Your time is up. You may claim.':phase==='refresh'?'Check the server for the current status.':active.confirmedAt!==null?'Halfway check-in recorded.':'Halfway check-in opens after '+timeText(active.confirmAt-active.serverNow-Math.max(0,tick-anchor))+'.'}</Text></View>
+     {button('Confirm halfway check-in',()=>void perform('confirm'),phase!=='confirm',phase==='confirm')}
+     {button('Claim focus reward',()=>void perform('claim'),phase!=='claim',phase==='claim')}
+     {phase==='refresh'&&button('Check saved session',()=>void perform('view'),false,true)}
+     {!cancelReview?button('Cancel session',()=>setCancelReview(true)):<><Text style={styles.copy}>Cancel this session? You will not earn its reward, and no other progress is affected.</Text>{button('Keep session',()=>setCancelReview(false))}{button('Confirm cancellation',()=>void perform('cancel'))}</>}
+     <Text style={styles.copy}>You can leave this screen and return. The server keeps the session; it never claims automatically.</Text>
+    </>}
+    {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
+   </View>
+  </ScrollView>
+ </View>;
+}
+const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,borderRadius:12,padding:14},eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},title:{fontSize:23,lineHeight:29,color:blue.cream,fontWeight:'800'},light:{fontSize:14,lineHeight:20,color:blue.cream},wallet:{fontSize:14,color:blue.gold,fontWeight:'700'},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:12,borderWidth:1,padding:12,gap:12},heading:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},error:{fontSize:14,lineHeight:20,color:'#943f45'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:8,justifyContent:'center',alignItems:'center'},disabled:{opacity:.5},choices:{flexDirection:'row',gap:6},choice:{flex:1,minWidth:0,gap:4,alignItems:'stretch'},timer:{backgroundColor:blue.tile,borderRadius:10,padding:12,gap:8,alignItems:'center'},digits:{fontSize:42,color:blue.cream,fontWeight:'800',fontVariant:['tabular-nums']},result:{padding:10,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,gap:5},reward:{fontSize:22,fontWeight:'800',color:blue.ink}});

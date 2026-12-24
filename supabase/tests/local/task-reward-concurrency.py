@@ -45,7 +45,7 @@ with psycopg.connect(DSN, autocommit=True) as control:
     for path in sorted(MIGRATIONS.glob("*.sql")):
         control.execute(path.read_text())
     control.execute("insert into auth.users(id,email) values(%s,'one@example.invalid'),(%s,'two@example.invalid')",(OWNER,OTHER))
-    control.execute("update config set value='false'::jsonb where key='dev_tools_enabled'; update config set value='2'::jsonb where key='trivial_full_xp_per_day'")
+    control.execute("update config set value='false'::jsonb where key='dev_tools_enabled'; update config set value='2'::jsonb where key='trivial_full_xp_per_day'; update config set value=to_jsonb('legacy_capped'::text) where key='task_earning_model'")
     day=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
     old,first,second=(task(control,OWNER,day) for _ in range(3))
     full=complete(control,OWNER,old)["xp_awarded"]
@@ -746,3 +746,49 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select xp_total,coins,trust,streak_current from user_state where user_id=%s",(CORRECTION_OWNER,)).fetchone()==before
     assert control.execute("select status from task_occurrences where id=%s",(source,)).fetchone()[0]=='pending'
 print("PASS: competing personal history corrections append one revision and block stale carry-forward without rewriting rewards.")
+
+# New default model: no checkbox grants spendable currency, but an actual
+# explicitly confirmed timed session can be claimed once under contention.
+FOCUS_OWNER, FOCUS_OTHER = uuid4(),uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("update config set value=to_jsonb('focus'::text) where key='task_earning_model'")
+    control.execute("insert into auth.users(id,email) values(%s,'focus-race@example.invalid'),(%s,'focus-other@example.invalid')",(FOCUS_OWNER,FOCUS_OTHER))
+    control.execute("update profiles set timezone='UTC' where user_id in (%s,%s)",(FOCUS_OWNER,FOCUS_OTHER))
+    day=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    occ=task(control,FOCUS_OWNER,day)
+    session_a,session_b=uuid4(),uuid4()
+    def earn(conn,action,id,minutes=None,owner=FOCUS_OWNER):
+        return actor(conn,owner,"select reviewed_focus_reward_action(%s,%s,%s,%s)",(owner,action,id,minutes))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(FOCUS_OWNER),))
+            f1=pool.submit(earn,a,"start",session_a,15);wait_wallet(a,f1)
+            f2=pool.submit(earn,b,"start",session_b,25);wait_wallet(b,f2)
+            gate.commit();receipts=[f1.result(timeout=10),f2.result(timeout=10)]
+            assert sorted(r['outcome'] for r in receipts)==['active','active_exists']
+            assert receipts[0]['id']==receipts[1]['id']
+        finally:gate.rollback()
+    actual=UUID(receipts[0]['id']);mins=receipts[0]['duration_minutes']
+    assert earn(control,'view',actual,owner=FOCUS_OTHER)['outcome']=='none'
+    assert earn(control,'confirm',actual)['outcome']=='too_early'
+    control.execute("update focus_reward_sessions set starts_at=clock_timestamp()-make_interval(secs=>%s) where user_id=%s and id=%s",(mins*30+10,FOCUS_OWNER,actual))
+    assert earn(control,'confirm',actual)['outcome']=='confirmed'
+    control.execute("update focus_reward_sessions set starts_at=starts_at-make_interval(secs=>%s),confirmed_at=confirmed_at-make_interval(secs=>%s) where user_id=%s and id=%s",(mins*30+10,mins*30+10,FOCUS_OWNER,actual))
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,psycopg.connect(DSN) as c,ThreadPoolExecutor(max_workers=3) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(FOCUS_OWNER),))
+            f1=pool.submit(earn,a,"claim",actual);wait_wallet(a,f1)
+            f2=pool.submit(earn,b,"claim",actual);wait_wallet(b,f2)
+            f3=pool.submit(complete,c,FOCUS_OWNER,occ);wait_wallet(c,f3)
+            gate.commit()
+            for claim in [f1.result(timeout=10),f2.result(timeout=10)]:
+                assert (claim['outcome'],claim['xp_awarded'],claim['coins_awarded'])==('claimed',mins,mins//15)
+            checked=f3.result(timeout=10);assert checked['xp_awarded']==0 and checked['coins_awarded']==0 and checked['earning_model']=='focus'
+        finally:gate.rollback()
+    assert control.execute("select xp_total,coins from user_state where user_id=%s",(FOCUS_OWNER,)).fetchone()==(mins,mins//15)
+    assert control.execute("select count(*),sum(delta) from xp_ledger where user_id=%s",(FOCUS_OWNER,)).fetchone()==(1,mins)
+    assert control.execute("select count(*),sum(delta) from coin_ledger where user_id=%s",(FOCUS_OWNER,)).fetchone()==(1,mins//15)
+    assert control.execute("select status from task_occurrences where id=%s",(occ,)).fetchone()[0]=='done'
+    actor(control,FOCUS_OWNER,"select uncomplete_occurrence(%s,%s)",(occ,uuid4()))
+    assert control.execute("select xp_total,coins from user_state where user_id=%s",(FOCUS_OWNER,)).fetchone()==(mins,mins//15)
+print("PASS: competing starts share one actual session; concurrent focus claims and zero-credit checkbox complete once, exact ledger and undo isolation.")

@@ -72,6 +72,7 @@ type ChatProps = {
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
   onProgress?:()=>void;
+  onFocusEarn?:()=>void;
   onWeeklyTimeline?:()=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
   onCreate: (input: CreateTaskInput) => Promise<boolean>;
@@ -81,7 +82,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -365,6 +366,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       setNameMoment(true);return;
+    }
+    if(/^(?:(?:open|show|view) (?:my |the )?focus(?: and earn| & earn| reward(?:s| session)?)?|(?:start|do) (?:a )?focus reward session|how (?:can|do) i earn coins)[.?!]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!onFocusEarn){say('Open Focus & earn from Home when you are ready.');return;}
+      if(offlineAgenda||busy){say('Let’s check the server when you’re connected. No session was started.');return;}
+      say('Choose a little time for yourself. I won’t start a session or grant a reward until you choose.');onFocusEarn();return;
     }
     if(/^(?:open|show|view) (?:my |the )?progress journal[.?!]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -936,6 +944,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Help me catch up on study')}>
             <Text style={styles.linkText}>Catch up on study</Text>
           </Pressable>
+          {!!onFocusEarn&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Open focus & earn')}><Text style={styles.linkText}>Focus & earn</Text></Pressable>}
           {!!onStudySlots&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Plan quiet study time')}>
             <Text style={styles.linkText}>Plan quiet study time</Text>
           </Pressable>}

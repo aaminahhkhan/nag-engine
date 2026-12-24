@@ -71,7 +71,7 @@ try{
  assert.equal(successor.status,'pending');assert.equal(successor.occurrence_date,today);assert.equal(successor.scheduled_at,null);assert.equal(successor.planned_clock,null);assert.equal(successor.xp_awarded,0);
  await actor(A);
  const completed=await val('select complete_occurrence($1,$2)',[receipt.successor_occurrence_id,crypto.randomUUID()]);
- assert(completed.xp_awarded>0);assert.equal(completed.xp_total,walletBeforeCarry.xp_total+completed.xp_awarded);
+ assert.equal(completed.xp_awarded,0);assert.equal(completed.coins_awarded,0);assert.equal(completed.xp_total,walletBeforeCarry.xp_total);
  await assert.rejects(val('select complete_occurrence($1,$2)',[receipt.successor_occurrence_id,crypto.randomUUID()]),/already done/);
  await db.exec('reset role;set role anon');
  await assert.rejects(carry(args(one)),/permission denied/);await assert.rejects(db.query('select * from task_carry_forward_receipts'),/permission denied/);

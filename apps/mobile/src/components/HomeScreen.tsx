@@ -58,6 +58,7 @@ type HomeScreenProps = {
   onOpenHelp: () => void;
   onOpenMedication: () => void;
   onOpenProgress:()=>void;
+  onOpenFocusEarn?:()=>void;
   onOpenGift: () => void;
   onOpenShop: () => void;
   onOpenRoom: () => void;
@@ -76,6 +77,7 @@ const RIGHT_MENU_ITEMS = [
   { id: 'chat', label: 'Chat with X', icon: '✎', active: true },
   { id: 'agenda', label: 'Agenda', icon: '☰', active: true },
   { id: 'promises', label: 'Promises', icon: '◈', active: true },
+  { id: 'focus', label: 'Focus & earn', icon: '◷', active: true },
   { id: 'daily_gift', label: 'Daily gift', icon: '✦', active: true },
   { id: 'shop', label: 'Shop', icon: '◇', active: true },
   { id: 'x_room', label: "X's room", icon: '▣', active: true },
@@ -131,7 +133,7 @@ export default function HomeScreen({
   onOpenChat,
   onOpenCards,
   onOpenHelp,
-  onOpenMedication,onOpenProgress,
+  onOpenMedication,onOpenProgress,onOpenFocusEarn,
   onOpenGift,
   onOpenShop,
   onOpenRoom,
@@ -311,7 +313,7 @@ export default function HomeScreen({
                           )}
                           {isDone && (
                             <Text style={styles.rewardText}>
-                              {task.xp_awarded===0&&task.coins_awarded===0?'Done · No reward':`+${task.xp_awarded} XP · +${task.coins_awarded}c`}
+                              {task.xp_awarded===0&&task.coins_awarded===0?'Done · Progress recorded':`+${task.xp_awarded} XP · +${task.coins_awarded}c`}
                             </Text>
                           )}
                         </View>
@@ -340,7 +342,7 @@ export default function HomeScreen({
           showsVerticalScrollIndicator={false}
           style={styles.rightRail}
         >
-          {RIGHT_MENU_ITEMS.map((item) => (
+          {RIGHT_MENU_ITEMS.filter(item=>item.id!=='focus'||!!onOpenFocusEarn).map((item) => (
             <Pressable
               key={item.id}
               accessibilityLabel={item.active ? item.label : `${item.label} (coming soon)`}
@@ -354,6 +356,7 @@ export default function HomeScreen({
                     : item.id === 'chat' ? onOpenChat
                       : item.id === 'daily_gift' ? onOpenGift
                       : item.id === 'shop' ? onOpenShop
+                      : item.id === 'focus' ? onOpenFocusEarn
                       : item.id === 'medications' ? onOpenMedication : item.id==='progress'?onOpenProgress:onOpenRoom
               }
               style={({ pressed }) => [

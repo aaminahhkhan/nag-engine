@@ -1,0 +1,55 @@
+/** Separate from private study timers: this is a server-timed, explicitly
+ * confirmed earning session. A claim receipt does not prove actual work. */
+export const FOCUS_REWARD_MINUTES = [15, 25, 45] as const;
+export type FocusRewardMinutes=typeof FOCUS_REWARD_MINUTES[number];
+export type FocusRewardOutcome='active'|'active_exists'|'confirmed'|'too_early'|'needs_confirmation'|'claimed'|'cancelled'|'expired';
+export type FocusRewardReceipt={outcome:'disabled'|'none'}|{
+  outcome:FocusRewardOutcome;id:string;minutes:FocusRewardMinutes;serverNow:number;confirmAt:number;endsAt:number;confirmedAt:number|null;xp:number;coins:number;
+};
+const minute=60_000;
+const outcomes:readonly FocusRewardOutcome[]=['active','active_exists','confirmed','too_early','needs_confirmation','claimed','cancelled','expired'];
+function instant(value:unknown):number|null{
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value))return null;
+  const n=Date.parse(value);return Number.isFinite(n)?n:null;
+}
+function uuid(value:unknown):value is string{return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);}
+export function parseFocusRewardReceipt(value:unknown):FocusRewardReceipt|null{
+  if(!value||typeof value!=='object')return null;
+  const v=value as Record<string,unknown>;
+  if(v.outcome==='disabled')return {outcome:'disabled'};
+  if(v.outcome==='none'&&v.id==null)return {outcome:'none'};
+  if(!outcomes.includes(v.outcome as FocusRewardOutcome)||!uuid(v.id)||!FOCUS_REWARD_MINUTES.includes(v.duration_minutes as FocusRewardMinutes))return null;
+  const serverNow=instant(v.server_now),confirmAt=instant(v.confirm_at),endsAt=instant(v.ends_at),
+    confirmedAt=v.confirmed_at===null?null:instant(v.confirmed_at);
+  if(serverNow===null||confirmAt===null||endsAt===null||(v.confirmed_at!==null&&confirmedAt===null)||
+    endsAt-confirmAt!==Number(v.duration_minutes)*minute/2||serverNow<confirmAt-Number(v.duration_minutes)*minute/2||
+    (confirmedAt!==null&&(confirmedAt<confirmAt||confirmedAt>=endsAt||confirmedAt>serverNow)))return null;
+  if(v.outcome==='claimed'){
+    if(confirmedAt===null||serverNow<endsAt||v.xp_awarded!==v.duration_minutes||v.coins_awarded!==Math.floor(Number(v.duration_minutes)/15))return null;
+  }else if(v.xp_awarded!==0||v.coins_awarded!==0)return null;
+  if(v.outcome==='confirmed'&&confirmedAt===null)return null;
+  if(v.outcome==='needs_confirmation'&&confirmedAt!==null)return null;
+  return {outcome:v.outcome as FocusRewardOutcome,id:v.id,minutes:v.duration_minutes as FocusRewardMinutes,serverNow,confirmAt,endsAt,confirmedAt,xp:v.xp_awarded as number,coins:v.coins_awarded as number};
+}
+export function focusRewardPhase(receipt:Exclude<FocusRewardReceipt,{outcome:'disabled'|'none'}>,elapsedMs:number){
+  if(['claimed','cancelled','expired'].includes(receipt.outcome))return receipt.outcome as 'claimed'|'cancelled'|'expired';
+  const now=receipt.serverNow+Math.max(0,Number.isFinite(elapsedMs)?elapsedMs:0);
+  if(now>=receipt.endsAt+30*minute||receipt.confirmedAt===null&&now>=receipt.endsAt)return 'refresh' as const;
+  if(receipt.confirmedAt===null)return now>=receipt.confirmAt?'confirm' as const:'working' as const;
+  return now>=receipt.endsAt?'claim' as const:'working' as const;
+}
+
+export type FocusRewardJournal={version:1;owner:string;id:string;minutes:FocusRewardMinutes;stage:'start_pending'|'known'};
+/** This is an exact technical retry pointer, not a portable work record. */
+export function decodeFocusRewardJournal(raw:string|null,owner:string):FocusRewardJournal|null{
+ if(raw===null)return null;
+ const value=JSON.parse(raw) as Record<string,unknown>;
+ if(!value||value.version!==1||!uuid(owner)||value.owner!==owner||!uuid(value.id)||
+   !FOCUS_REWARD_MINUTES.includes(value.minutes as FocusRewardMinutes)||
+   (value.stage!=='start_pending'&&value.stage!=='known'))throw Error('Invalid focus recovery record');
+ return {version:1,owner,id:value.id,minutes:value.minutes as FocusRewardMinutes,stage:value.stage};
+}
+export function ownedFocusRewardReceipt(value:unknown,owner:string):FocusRewardReceipt|null{
+ if(!value||typeof value!=='object'||(value as Record<string,unknown>).owner_id!==owner||!uuid(owner))return null;
+ return parseFocusRewardReceipt(value);
+}

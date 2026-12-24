@@ -34,3 +34,11 @@ describe('reward progression', () => {
   });
 });
 
+
+it('uses canonical focus milestone eligibility without interpreting a bulk checkbox count as spendable progress',()=>{
+ const row={owner_id:'A',coins:10,level:2,tasks:1000,best_streak:5,gift_day:2,claimed_today:false,room_open:true,owned:[],claimed:[],equipped:null,outcome:'view',earning_model:'focus',focus_sessions:0,focus_days:0,first_steps_ready:false,showed_up_ready:false};
+ expect(parseOwnedRewards(row,'A')).toMatchObject({tasks:1000,focus_sessions:0,first_steps_ready:false,showed_up_ready:false});
+ expect(parseOwnedRewards({...row,focus_sessions:3,first_steps_ready:false},'A')).toBeNull();
+ expect(parseOwnedRewards({...row,focus_days:4},'A')).toBeNull();
+ expect(parseOwnedRewards({...row,first_steps_ready:true},'A')).toMatchObject({first_steps_ready:true}); // grandfathered eligibility
+});

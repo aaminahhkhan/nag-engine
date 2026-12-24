@@ -43,12 +43,12 @@ const notices: Record<string, string> = {
   achievement_locked: 'This achievement is not ready to claim.',
 };
 
-export default function RewardsScreen({ playerState, page, onHome, backLabel='Home', profileZone='UTC', onOpenProgress, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
+export default function RewardsScreen({ playerState, page, onHome, backLabel='Home', profileZone='UTC', onOpenProgress,onFocusEarn, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
   page: RewardsPage;
   playerState: UserStateData|null;
   onHome: () => void;
   backLabel?:string;
-  profileZone?:string;onOpenProgress?:()=>void;
+  profileZone?:string;onOpenProgress?:()=>void;onFocusEarn?:()=>void;
   onPage: (page: RewardsPage) => void;
   onChat: () => void;
   onPoke: () => void;
@@ -165,8 +165,9 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
           {state && <Text style={styles.wallet}>{state.coins} Coins · Lv. {state.level}</Text>}
         </View>
         {page !== 'gift' && <Text style={styles.onNight}>{page === 'shop' ? 'Decorate X’s room. Try an item before buying.'
-          : 'Earn milestones from what you do. Taking a day off won’t erase progress.'}</Text>}
+          : 'Earn milestones at your own pace. Taking a day off won’t erase progress.'}</Text>}
       </View>
+      {!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
       <View style={styles.tabs}>
         {blueTabs
           .map(key => button(titles[key], () => { if (key !== page) onPage(key); },
@@ -218,8 +219,8 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
               return <View style={[styles.shopCard,owned&&styles.ownedCard]} key={item.id}>
                 <WardrobeTryOn outfit={item.id}/>
                 <Text accessibilityRole="header" style={styles.shopName}>{item.name}</Text>
-                <Text style={styles.shopLocation}>{item.detail}</Text>
-                <Text style={styles.price}>{owned?(equipped?'Wearing':'Owned'):earned?'Complete 3 tasks':item.cost+' Coins'}</Text>
+                <Text style={styles.shopLocation}>{item.id==='blue_hour_cardigan'&&state.earning_model==='focus'?'Earn after three claimed focus sessions. A midnight-blue cardigan with gold stitching.':item.detail}</Text>
+                <Text style={styles.price}>{owned?(equipped?'Wearing':'Owned'):earned?(state.earning_model==='focus'?'Complete 3 focus sessions':'Complete 3 tasks'):item.cost+' Coins'}</Text>
                 <View style={styles.shopAction}><Pressable accessibilityRole="button" accessibilityLabel={'Try on '+item.name}
                   onPress={()=>{setError('');setPendingOutfit(item);}} style={styles.shopPreviewButton}><Text style={styles.buttonText}>Try on</Text></Pressable></View>
               </View>;
@@ -232,11 +233,15 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
         {page === 'achievements' && <>
           <Text accessibilityRole="header" style={[styles.onNight,{fontSize:19,fontWeight:'800'}]}>Earned milestones</Text>
           {achievementDefs.map(item => {
-            const progress = Math.min(item.target,state[item.metric]);
             const claimed = state.claimed.includes(item.id);
+            const focus=state.earning_model==='focus';
+            const eligible=focus&&item.id==='first_steps'?!!state.first_steps_ready:focus&&item.id==='showed_up'?!!state.showed_up_ready:state[item.metric]>=item.target;
+            const count=focus&&item.id==='first_steps'?(state.focus_sessions??0):focus&&item.id==='showed_up'?(state.focus_days??0):state[item.metric];
+            const progress=claimed||eligible?item.target:Math.min(item.target,count);
+            const detail=focus&&item.id==='first_steps'?'Claim three focus sessions.':focus&&item.id==='showed_up'?'Claim focus rewards on five different UTC dates.':item.detail;
             return <View key={item.id} style={[styles.card, styles.blueCard]}>
               <Text style={styles.achievementHeading}>{item.name}</Text>
-              <Text style={styles.body}>{item.detail} {progress}/{item.target}</Text>
+              <Text style={styles.body}>{detail} {progress}/{item.target}</Text>
               <View style={styles.track} accessibilityLabel={`${progress} of ${item.target}`}>
                 <View style={[styles.bar,{width:`${100*progress/item.target}%`}]}/>
               </View>

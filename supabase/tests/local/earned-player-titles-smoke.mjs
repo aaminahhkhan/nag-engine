@@ -59,8 +59,9 @@ try{
  assert.equal((await db.query('select equipped_character from user_state where user_id=$1',[A])).rows.length,0);
 
  assert.equal((await db.query('select equipped_title from user_state where user_id=$1',[A])).rows.length,0);
- // Exercise the actual task reward path crossing level five and undoing it.
+ // Exercise a pre-cutover task reward crossing level five, then undo the historical award after switching modes.
  await db.exec('reset role');
+ await db.exec("update config set value=to_jsonb('legacy_capped'::text) where key='task_earning_model'");
  await db.query("update user_state set level=4,xp_total=(select ((value #>> '{}')::int*16)-1 from config where key='level_xp_base') where user_id=$1",[B]);
  await db.query("insert into xp_ledger(user_id,delta,reason) select $1,((value #>> '{}')::int*16)-1,'qa_fixture' from config where key='level_xp_base'",[B]);
  await actor(B);
@@ -69,6 +70,7 @@ try{
  await val("select complete_occurrence($1,gen_random_uuid())",[task.occurrence_id]);
  assert.equal(await val('select level from user_state where user_id=$1',[B]),5);
  assert.equal((await equip('steady_steps')).outcome,'equipped');
+ await db.exec("reset role;update config set value=to_jsonb('focus'::text) where key='task_earning_model'");await actor(B);
  await val("select uncomplete_occurrence($1,gen_random_uuid())",[task.occurrence_id]);
  assert.equal(await val('select level from user_state where user_id=$1',[B]),4);
  assert.equal(await val('select title_level_reached from user_state where user_id=$1',[B]),5);

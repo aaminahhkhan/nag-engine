@@ -168,3 +168,5 @@ export * from './promises/promiseChat';
 export * from "./game/streakGrace";
 export * from './planner/chatBreakGame';
 export * from './planner/restFollowUp';
+
+export * from "./game/focusRewardSession";

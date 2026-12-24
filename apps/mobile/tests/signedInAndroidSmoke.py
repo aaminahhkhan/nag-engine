@@ -10,7 +10,9 @@ import subprocess
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, KEY, PORT
+from urllib.request import Request, urlopen
+import json
 import agendaAndroidSmoke as ui
 
 ui.PACKAGE = "com.aaminahhkhan.lifequest.authqa"
@@ -162,6 +164,29 @@ def prayer_break():
     ui.find("Sign in")
 
 
+def focus_earning():
+    credentials(EXISTING,"fixturepass123");button("Sign in");ui.find("Returning River");ui.find("0 Coins")
+    button("Focus & earn",scroll=True)
+    button("15 min",scroll=True);button("Start focus session",scroll=True)
+    ui.scroll_find("SERVER-TIMED SESSION",exact=False)
+    ui.capture("focus-reward-started")
+    # Cold process restart, then reopen with the saved exact owner session.
+    ui.launch_clean_qa();ui.find("Returning River");button("Focus & earn",scroll=True)
+    ui.scroll_find("SERVER-TIMED SESSION",exact=False)
+    def advance(seconds):
+        req=Request(f"http://127.0.0.1:{PORT}/qa/advance-focus",json.dumps({"email":EXISTING,"seconds":seconds}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:assert json.load(resp)["advanced"]==seconds
+    advance(480);button("Check");button("Confirm halfway check-in",scroll=True)
+    ui.scroll_find("Halfway check-in saved. Finish at your own pace.")
+    advance(430);button("Check");button("Claim focus reward",scroll=True)
+    ui.scroll_find("Reward received");ui.scroll_find("+15 XP · +1 Coin")
+    ui.capture("focus-reward-claimed")
+    ui.launch_clean_qa();ui.find("Returning River");ui.find("1 Coins");button("Focus & earn",scroll=True)
+    ui.scroll_find("Reward received");ui.scroll_find("+15 XP · +1 Coin")
+    button("Home");ui.find("1 Coins");sign_out();ui.find("Sign in")
+
+
 def run():
     ui.adb("install", "-r", sys.argv[1])
     ui.adb("shell", "pm", "clear", ui.PACKAGE)
@@ -207,7 +232,7 @@ def run():
     ui.capture("fresh-completed-task")
     ui.launch_clean_qa()
     ui.find("Fresh Cedar")
-    ui.find("2 Coins")
+    ui.find("0 Coins")
     button("Agenda")
     checked("Cedar private task", True)
     button("← Home")
@@ -223,7 +248,7 @@ def run():
     credentials("fresh@example.invalid", "fixturepass123")
     button("Sign in")
     ui.find("Fresh Cedar")
-    ui.find("2 Coins")
+    ui.find("0 Coins")
     button("Agenda")
     ui.touch(checked("Cedar private task", True))
     checked("Cedar private task", False)
@@ -235,7 +260,8 @@ def run():
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
     prayer_break()
-    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, verified private prayer break, and logout", flush=True)
+    focus_earning()
+    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, verified private prayer break, verified focus start/claim/cold restart, and logout", flush=True)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ try{
  const dir=new URL('../../migrations/',import.meta.url);
  for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
  await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid'),($3,'c@example.invalid')",[A,B,C]);
- await db.exec("update profiles set timezone='UTC';update config set value='false'::jsonb where key='dev_tools_enabled';update config set value='125'::jsonb where key='task_daily_xp_budget'");
+ await db.exec("update profiles set timezone='UTC';update config set value='false'::jsonb where key='dev_tools_enabled';update config set value='125'::jsonb where key='task_daily_xp_budget';update config set value=to_jsonb('legacy_capped'::text) where key='task_earning_model'");
  const today=await val("select (public._now() at time zone 'UTC')::date::text"),yesterday=await val("select ($1::date-1)::text",[today]);
  const uuid=()=>crypto.randomUUID();
  const task=async(day=today,effort=5,important=true)=>(await db.query("select * from create_task('Synthetic task','one_off',$1::smallint,$2,null,25,null,$3::date)",[effort,important,day])).rows[0];

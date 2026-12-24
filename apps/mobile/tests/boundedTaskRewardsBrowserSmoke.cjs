@@ -48,14 +48,14 @@ const fixture={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    await page.goto(site+'#/agenda');
    const agenda=page.getByTestId('agenda-blue-hour-review'),task=agenda.getByRole('checkbox',{name:/Read a chapter/});
    await task.waitFor();await task.tap();
-   await agenda.getByText('Done · No reward',{exact:true}).waitFor();
+   await agenda.getByText('Done · Progress recorded',{exact:true}).waitFor();
    assert.equal(await task.getAttribute('aria-checked'),'true');
    await agenda.getByText('1 of 1 done',{exact:true}).waitFor();
    await page.screenshot({path:out+'/agenda-'+w+'.png'});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   await page.goto(site);await page.getByTestId('home-task-paper').getByText('Done · No reward',{exact:true}).waitFor();
+   await page.goto(site);await page.getByTestId('home-task-paper').getByText('Done · Progress recorded',{exact:true}).waitFor();
    await page.screenshot({path:out+'/home-'+w+'.png'});
-   await page.goto(site+'#/agenda');await agenda.getByText('Done · No reward',{exact:true}).waitFor();
+   await page.goto(site+'#/agenda');await agenda.getByText('Done · Progress recorded',{exact:true}).waitFor();
    await task.tap();await page.waitForFunction(()=>document.querySelector('[role="checkbox"][aria-label*="Read a chapter"]')?.getAttribute('aria-checked')==='false');
    assert.deepEqual(writes,['complete_occurrence','uncomplete_occurrence']);
    assert.deepEqual(errors,[]);

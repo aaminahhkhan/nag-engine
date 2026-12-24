@@ -38,7 +38,7 @@ def account(email, name=None):
                   "trust": 0, "streak_current": 0, "streak_best": 0, "shutdowns_today": 0,
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
-        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {},
+        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
     }
 
 
@@ -156,6 +156,16 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError):
             return self.reject("Invalid request")
         with LOCK:
+            # Test harness only: advance the synthetic focus clock, not the
+            # app's device clock, other records, or a real service.
+            if self.command == "POST" and u.path == "/qa/advance-focus":
+                if self.headers.get("X-LifeQuest-QA-Control") != "local-fixture-clock":
+                    return self.reject("QA control required",403)
+                email, seconds = b.get("email"), b.get("seconds")
+                if email not in ACCOUNTS or type(seconds) is not int or not 1<=seconds<=3600:
+                    return self.reject("Invalid fixture clock step")
+                ACCOUNTS[email]["focus_offset"] += seconds
+                return self.respond({"advanced":seconds})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
                 if email not in (EXISTING, FRESH, PRAYER_USER) or b.get("password") != PASSWORD:
@@ -306,6 +316,46 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reject("Task differs from UTC unscheduled fixture review")
             return self.respond({"task_id": add_task(a, b["p_title"], date, b["p_effort"],
                                                        b["p_important"], b["p_duration_min"])})
+        if action == "reviewed_focus_reward_action":
+            if set(b)!={"expected_owner","p_action","p_session_id","p_minutes"} or b.get("expected_owner")!=a["user"]["id"]:
+                return self.reject("Exact focus owner and request required",403)
+            act,sid,minutes=b["p_action"],b["p_session_id"],b["p_minutes"]
+            if act not in {"view","start","confirm","claim","cancel"} or (act!="view" and sid is None):
+                return self.reject("Invalid focus action")
+            try:
+                if sid is not None and str(uuid.UUID(sid))!=sid: return self.reject("Invalid focus identity")
+            except (ValueError,TypeError,AttributeError): return self.reject("Invalid focus identity")
+            if act=="start" and minutes not in (15,25,45): return self.reject("Invalid focus duration")
+            if act!="start" and minutes is not None: return self.reject("Unexpected duration")
+            n=now()+timedelta(seconds=a["focus_offset"])
+            sessions=a["focus_sessions"]
+            for row in sessions.values():
+                if row["status"]=="active" and (n>=row["ends"]+timedelta(minutes=30) or (row["confirmed"] is None and n>=row["ends"])):
+                    row["status"]="expired"
+            active=next((row for row in sessions.values() if row["status"]=="active"),None)
+            row=sessions.get(sid) if sid else active
+            outcome=row["status"] if row else "none"
+            if act=="start":
+                if row and row["minutes"]!=minutes:return self.reject("Focus identity has another duration",409)
+                if not row and active: row=active;outcome="active_exists"
+                if not row:
+                    row={"id":sid,"minutes":minutes,"status":"active","half":n+timedelta(minutes=minutes/2),"ends":n+timedelta(minutes=minutes),"confirmed":None,"xp":0,"coins":0}
+                    sessions[sid]=row;outcome="active"
+            elif row and row["status"]=="active":
+                if act=="confirm":
+                    if n<row["half"]:outcome="too_early"
+                    else:row["confirmed"]=row["confirmed"] or n;outcome="confirmed"
+                elif act=="claim":
+                    if row["confirmed"] is None:outcome="needs_confirmation"
+                    elif n<row["ends"]:outcome="too_early"
+                    else:
+                        row["status"]="claimed";outcome="claimed";row["xp"]=row["minutes"];row["coins"]=row["minutes"]//15
+                        a["state"]["xp_total"]+=row["xp"];a["state"]["coins"]+=row["coins"]
+                elif act=="cancel":row["status"]="cancelled";outcome="cancelled"
+            result={"owner_id":a["user"]["id"],"outcome":outcome,"id":row["id"] if row else None}
+            if row:result.update(duration_minutes=row["minutes"],server_now=n.isoformat(),confirm_at=row["half"].isoformat(),ends_at=row["ends"].isoformat(),
+               confirmed_at=row["confirmed"].isoformat() if row["confirmed"] else None,xp_awarded=row["xp"],coins_awarded=row["coins"])
+            return self.respond(result)
         if action in {"complete_occurrence", "uncomplete_occurrence"}:
             item = a["occurrences"].get(b.get("p_occurrence_id"))
             event = b.get("p_client_event_id")
@@ -315,10 +365,7 @@ class Handler(BaseHTTPRequestHandler):
                 a["complete"].add(event)
                 new = "done" if action == "complete_occurrence" else "pending"
                 if new != item["status"]:
-                    delta = 1 if new == "done" else -1
-                    item.update(status=new, xp_awarded=10 if new=="done" else 0, coins_awarded=2 if new=="done" else 0)
-                    a["state"]["xp_total"] += delta*10
-                    a["state"]["coins"] += delta*2
+                    item.update(status=new, xp_awarded=0, coins_awarded=0)
             return self.respond({})
         return self.reject("Unimplemented fixture RPC: " + action, 404)
 

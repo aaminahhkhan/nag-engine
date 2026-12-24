@@ -42,6 +42,22 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_focus_receipts(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.EXISTING)
+        sid=str(uuid4());action=lambda a,minutes=None:self.call("/rest/v1/rpc/reviewed_focus_reward_action",token,{"expected_owner":owner,"p_action":a,"p_session_id":sid,"p_minutes":minutes})
+        self.assertEqual(action("start",15)[1]["outcome"],"active")
+        self.assertEqual(action("confirm")[1]["outcome"],"too_early")
+        self.assertEqual(action("claim")[1]["outcome"],"needs_confirmation")
+        self.assertEqual(self.call("/qa/advance-focus",data={"email":fixture.EXISTING,"seconds":480})[0],403)
+        with fixture.LOCK:fixture.ACCOUNTS[fixture.EXISTING]["focus_offset"]+=480
+        self.assertEqual(action("confirm")[1]["outcome"],"confirmed")
+        self.assertEqual(action("claim")[1]["outcome"],"too_early")
+        with fixture.LOCK:fixture.ACCOUNTS[fixture.EXISTING]["focus_offset"]+=430
+        self.assertEqual(action("claim")[1]["outcome"],"claimed")
+        self.assertEqual(action("claim")[1]["coins_awarded"],1)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
+
     def test_explicit_credentials_and_revocation(self):
         self.assertEqual(self.call("/rest/v1/profiles")[0], 401)
         self.assertEqual(self.call("/auth/v1/token?grant_type=password", data={"email": fixture.EXISTING, "password":"wrong"})[0], 400)
@@ -112,7 +128,7 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/task_occurrences",returning)[1],[])
         for _ in range(2):
             self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",fresh,receipt)[0],200)
-        self.assertEqual(self.call("/rest/v1/user_state",fresh)[1]["coins"],2)
+        self.assertEqual(self.call("/rest/v1/user_state",fresh)[1]["coins"],0)
         self.assertEqual(self.call("/rest/v1/user_state",returning)[1]["coins"],0)
         self.assertEqual(self.call("/rest/v1/rpc/uncomplete_occurrence",fresh,{**receipt,"p_client_event_id":"r2"})[0],200)
         self.assertEqual(self.call("/rest/v1/user_state",fresh)[1]["coins"],0)
