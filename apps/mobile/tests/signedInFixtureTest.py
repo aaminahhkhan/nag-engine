@@ -177,6 +177,28 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
 
+    def test_series_projection_and_exact_conflict_receipt(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.AGENDA_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        routine=self.call("/rest/v1/tasks?kind=eq.routine",token)[1][0]
+        source=fixture.routine_source(routine)
+        today=fixture.now().date().isoformat()
+        draft={"series":source,"title":source["title"],"kind":"routine","effort":2,"important":False,"duration":20,"clock":"18:25","days":source["days"]}
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_today":today,"p_review":draft}
+        path="/rest/v1/rpc/review_routine_edit_projection"
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        state,projection=self.call(path,token,args)
+        self.assertEqual(state,200);self.assertEqual(projection["rows"][0]["day"],source["start"]);self.assertEqual(len(projection["rows"]),365)
+        save="/rest/v1/rpc/save_reviewed_task_creation"
+        request={**args,"p_request_id":str(uuid4()),"p_review":{**draft,"projection_token":projection["token"],"conflict_policy":"check"}}
+        result=self.call(save,token,request);self.assertEqual(result[1]["outcome"],"conflict");self.assertEqual(self.call(save,token,request),result)
+        apply={**request,"p_request_id":str(uuid4()),"p_review":{**request["p_review"],"conflict_policy":"allow"}}
+        saved=self.call(save,token,apply);self.assertEqual(saved[1]["outcome"],"saved");self.assertEqual(self.call(save,token,apply),saved)
+        self.assertEqual(self.call(path,token,args)[1]["outcome"],"series_changed")
+        self.assertEqual(self.call("/rest/v1/tasks?kind=eq.routine",token)[1][0]["schedule_time"],"18:25:00")
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
     def test_account_separation_and_unsupported_mutation(self):
         returning, owner = self.login(fixture.EXISTING)
         status, result = self.call("/auth/v1/signup", data={"email": fixture.FRESH, "password": fixture.PASSWORD})

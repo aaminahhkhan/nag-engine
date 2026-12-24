@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {creationPrivateReview} from '../src/planner/creationPrivateReview';
+import {creationPrivateReview,routineEditPrivateReview} from '../src/planner/creationPrivateReview';
 import {emptyMedicationStore} from '../src/planner/medication';
 import {validReviewedTaskCreation,parseReviewedTaskCreationReceipt,type ReviewedTaskCreation} from '../src/planner/reviewedTaskCreation';
 const owner='00000000-0000-4000-8000-000000000071',id='00000000-0000-4000-8000-000000000072';
@@ -41,4 +41,13 @@ describe('manual creation private review',()=>{
   expect(parseReviewedTaskCreationReceipt({...receipt,review:{...review,task:{...request.task,title:'Other'}}},request)).toBeNull();
   expect(parseReviewedTaskCreationReceipt({owner_id:owner,request_id:id,outcome:'none'},request)).toBe('none');
  });
+});
+
+it('reviews only the actual changed series instants, including a retained individual clock when length changes',()=>{
+ const rows=[{day:'2027-04-02',at:'2027-04-02T01:00:00Z'},{day:'2027-04-09',at:'2027-04-09T09:00:00Z'},{day:'2027-04-16',at:null}];
+ const privateClass={id:'future',title:'Private',kind:'class' as const,day:'2027-04-02',time:'14:05',minutes:30};
+ expect(routineEditPrivateReview(request,rows,[],[privateClass],emptyMedicationStore())).toBeNull();
+ expect(routineEditPrivateReview(request,rows,[],[{...privateClass,time:'06:05'}],emptyMedicationStore())?.kind).toBe('conflict');
+ expect(routineEditPrivateReview(request,rows,[],[{...privateClass,day:'2027-04-09'}],emptyMedicationStore())?.message).toContain('2027-04-09');
+ expect(routineEditPrivateReview(request,[],[],[{...privateClass,time:'06:05'}],emptyMedicationStore())).toBeNull();
 });

@@ -5,7 +5,7 @@ import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
 import {
   buildBeatSchedule,
-  validReviewedTaskCreation,parseReviewedTaskCreationReceipt,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,
+  validReviewedTaskCreation,parseReviewedTaskCreationReceipt,parseRoutineEditProjection,type RoutineEditProjection,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,
   canShowInAppNag,
   nagTargetStillRelevant,
   requiresPassiveNagClaim,makePassiveNagClaim,parsePassiveNagClaimReceipt,profileDayKey,
@@ -1360,6 +1360,24 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     [refreshData, timezone,getNow,session.user.id]
   );
 
+  const reviewRoutineProjection=useCallback(async(request:ReviewedTaskCreation):Promise<RoutineEditProjection|null>=>{
+    if(!supabase||!request.task.series||!validReviewedTaskCreation(request,session.user.id))return null;
+    try{
+      const {data,error}=await supabase.rpc('review_routine_edit_projection',{expected_owner:request.owner,expected_zone:request.zone,expected_today:request.day,p_review:request.task});
+      const active=await supabase.auth.getSession();
+      return error||active.error||active.data.session?.user.id!==request.owner?null:parseRoutineEditProjection(data,request);
+    }catch{return null;}
+  },[session.user.id]);
+
+  const reviewedTaskConflict=useRef<{id:string;owner:string;day:string}|null>(null);
+  const rememberReviewedTaskConflict=(data:unknown,request:ReviewedTaskCreation,outcome:ReviewedTaskCreationOutcome|null)=>{
+    const day=(data as {conflict_day?:unknown}|null)?.conflict_day;
+    reviewedTaskConflict.current=outcome==='conflict'&&typeof day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(day)?{id:request.id,owner:request.owner,day}:null;
+  };
+  const reviewedTaskConflictMessage=(request:ReviewedTaskCreation)=>{
+    const match=reviewedTaskConflict.current;
+    return match?.id===request.id&&match.owner===request.owner?'This time overlaps a saved scheduled task or routine near '+match.day+'.':undefined;
+  };
   const submitReviewedTaskCreation=useCallback(async(request:ReviewedTaskCreation):Promise<ReviewedTaskCreationOutcome|null>=>{
     if(!supabase||!validReviewedTaskCreation(request,session.user.id))return null;
     try{
@@ -1368,7 +1386,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         p_request_id:request.id,p_review:request.task,
       });
       if(error)return null;
-      const outcome=parseReviewedTaskCreationReceipt(data,request);
+      const outcome=parseReviewedTaskCreationReceipt(data,request);rememberReviewedTaskConflict(data,request,outcome);
       if(outcome==='saved')await refreshData({silent:true});
       return outcome;
     }catch{return null;}
@@ -1377,7 +1395,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const checkReviewedTaskCreation=useCallback(async(request:ReviewedTaskCreation):Promise<ReviewedTaskCreationOutcome|null>=>{
     if(!supabase||!validReviewedTaskCreation(request,session.user.id))return null;
     try{const {data,error}=await supabase.rpc('reviewed_task_creation_status',{expected_owner:request.owner,p_request_id:request.id});
-      const outcome=error?null:parseReviewedTaskCreationReceipt(data,request);if(outcome==='saved')await refreshData({silent:true});return outcome;
+      const outcome=error?null:parseReviewedTaskCreationReceipt(data,request);rememberReviewedTaskConflict(data,request,outcome);if(outcome==='saved')await refreshData({silent:true});return outcome;
     }catch{return null;}
   },[session.user.id,refreshData]);
   const cancelReviewedTaskCreation=useCallback(async(request:ReviewedTaskCreation):Promise<ReviewedTaskCreationOutcome|null>=>{
@@ -2343,7 +2361,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     togglePrayer,
     simulateEarlyPrayer,
     devUnlockPrayers,
-    createTask,submitReviewedTaskCreation,checkReviewedTaskCreation,cancelReviewedTaskCreation,
+    createTask,reviewRoutineProjection,reviewedTaskConflictMessage,submitReviewedTaskCreation,checkReviewedTaskCreation,cancelReviewedTaskCreation,
     importGuestTask,checkGuestImport,
     createChatTaskBatch,
     submitReviewedTaskBatch,

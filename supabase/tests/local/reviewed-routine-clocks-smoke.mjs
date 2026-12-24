@@ -92,6 +92,51 @@ try{
  await db.exec('reset role');await db.query("update tasks set title='temporary' where id=$1",[routine]);await db.query("update tasks set title=$2 where id=$1",[routine,current.title]);await actor(A);
  assert.equal((await save(await val('select gen_random_uuid()'),newPlan)).outcome,'series_changed');
  await actor(B);await assert.rejects(save(req,plan),/account_changed/);await actor(A);
+ // One-year changed series projections: do not fabricate a conflict against
+ // the routine itself, unchanged individual override, or settled occurrence.
+ const year=(await create('Year routine','06:30')).task_id;
+ const day30=shift(today,30),day40=shift(today,40),day70=shift(today,70),boundary=shift(today,365);
+ const prior=await source(year);
+ const editPlan={series:prior,title:prior.title,kind:'routine',effort:prior.effort,important:prior.important,duration:20,clock:'08:20',days};
+ const projection=async review=>val("select review_routine_edit_projection($1,'UTC',$2::date,$3::jsonb)",[A,today,review]);
+ await val("select ensure_occurrences($1)",[day30]);
+ const override=await occurrence(year,day30);
+ await db.exec('reset role');await db.query("update task_occurrences set clock_override=true,planned_clock='05:00',scheduled_at=$2::timestamptz where id=$1",[override.id,day30+'T05:00:00Z']);await actor(A);
+ const projected=await projection(editPlan);
+ assert.equal(projected.outcome,'review');assert.match(projected.token,/^[0-9a-f]{32}$/);
+ assert.equal(projected.rows.length,364);assert.ok(!projected.rows.some(x=>x.day===day30));assert.ok(projected.rows.some(x=>x.day===boundary));
+ const same=await projection({...editPlan,clock:'06:30',title:'Metadata only'});assert.deepEqual(same.rows,[]);
+ const changedLength=await projection({...editPlan,clock:'06:30',duration:35});assert.ok(changedLength.rows.some(x=>x.day===day30&&x.clock==='05:00:00'));assert.ok(changedLength.rows.some(x=>x.day===today&&x.clock==='06:30:00'));
+ const onlyOverride=(await create('Overlap only old override date','08:20','one_off',day30)).task_id;
+ const fixed=(await create('Saved appointment later','08:25','one_off',day40)).task_id;
+ const check={...editPlan,projection_token:projected.token,conflict_policy:'check'};
+ let key=await val('select gen_random_uuid()');
+ const yearConflict=await save(key,check);assert.equal(yearConflict.outcome,'conflict');assert.equal(yearConflict.conflict_day,day40);
+ assert.deepEqual(await save(key,check),yearConflict);assert.equal((await source(year)).clock,'06:30:00');
+ await val('select delete_task($1,gen_random_uuid())',[fixed]);
+ const futureRoutine=(await create('Future virtual appointment','08:25')).task_id;
+ await db.exec('reset role');await db.query("update tasks set routine_start_date=$2 where id=$1",[futureRoutine,day70]);await actor(A);
+ const conflictVirtual=await save(await val('select gen_random_uuid()'),check);assert.equal(conflictVirtual.outcome,'conflict');assert.equal(conflictVirtual.conflict_day,day70);
+ await val('select delete_task($1,gen_random_uuid())',[futureRoutine]);
+ // A changed individual occurrence invalidates the exact projection before
+ // save; the future series itself has unchanged revision.
+ await db.exec('reset role');await db.query("update task_occurrences set clock_override=false where id=$1",[override.id]);await actor(A);
+ assert.equal((await save(await val('select gen_random_uuid()'),check)).outcome,'series_changed');
+ const renewed=await projection(editPlan);
+ assert.notEqual(renewed.token,projected.token);
+ const confirm={...editPlan,projection_token:renewed.token,conflict_policy:'allow'};
+ assert.equal((await save(await val('select gen_random_uuid()'),confirm)).outcome,'saved');
+ assert.equal((await source(year)).clock,'08:20:00');
+ assert.equal((await occurrence(year,day30)).planned_clock,'08:20:00');
+ // Independent future-start timing and metadata-only edit never materialize today.
+ const future=(await create('Far start','07:00')).task_id;
+ await db.exec('reset role');await db.query("update tasks set routine_start_date=$2 where id=$1",[future,day70]);await actor(A);
+ const fsource=await source(future),fplan={series:fsource,title:fsource.title,kind:'routine',effort:1,important:false,duration:20,clock:'09:20',days};
+ const fp=await projection(fplan);assert.equal(fp.rows[0].day,day70);
+ assert.equal((await save(await val('select gen_random_uuid()'),{...fplan,projection_token:fp.token,conflict_policy:'allow'})).outcome,'saved');
+ assert.equal(await occurrence(future,today),undefined);
+ await actor(B);await assert.rejects(projection(editPlan),/account_changed/);await actor(A);
+
  assert.deepEqual(await val("select jsonb_build_object('xp',xp_total,'coins',coins) from user_state where user_id=auth.uid()"),wallet);
  console.log('Reviewed routine clock PASS: actual full SQL, exact one-day repair and conflicts, preserved ids/settled rewards/today and repaired clock, future clocks updated, stale/zone/day/owner checks and impact review.');
 }finally{await db.close();}

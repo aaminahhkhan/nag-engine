@@ -1190,7 +1190,10 @@ with psycopg.connect(DSN,autocommit=True) as control:
     def source():
         return control.execute("select jsonb_build_object('id',id,'revision',offline_revision,'start',routine_start_date,'title',title,'effort',effort,'important',important,'duration',duration_min,'clock',schedule_time::text,'days',recurrence->'days') from tasks where id=%s",(tid,)).fetchone()[0]
     def proposal(src,clock):
-        return {"series":src,"title":"Series fixture","kind":"routine","effort":2,"important":False,"duration":20,"clock":clock,"days":[1,2,3,4,5,6,7]}
+        draft={"series":src,"title":"Series fixture","kind":"routine","effort":2,"important":False,"duration":20,"clock":clock,"days":[1,2,3,4,5,6,7]}
+        projected=actor(control,SERIES_OWNER,"select review_routine_edit_projection(%s,'UTC',%s,%s::jsonb)",(SERIES_OWNER,today,json.dumps(draft)))[0]
+        assert projected["outcome"]=="review"
+        return {**draft,"projection_token":projected["token"],"conflict_policy":"check"}
     def edit(conn,req,review,cancel=False):
         fn="cancel_reviewed_task_creation" if cancel else "save_reviewed_task_creation"
         return actor(conn,SERIES_OWNER,f"select {fn}(%s,'UTC',%s,%s,%s::jsonb)",(SERIES_OWNER,today,req,json.dumps(review)))[0]

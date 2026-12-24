@@ -7,7 +7,7 @@ import {privateReminderPlanning} from './privateReminderPlanning';
 import {studySessionClock,studyClockNeedsReview} from './studyWeek';
 import {uniqueWallTimeDate,studyReminderDate} from '../notifications/studyReminders';
 import type {MedicationStore} from './medication';
-export type CreationPrivateResult={kind:'conflict'|'unavailable';message:string};
+export type CreationPrivateResult={kind:'conflict'|'unavailable';message:string;ackToken?:string};
 const DAY=86400000,shift=(day:string,i:number)=>new Date(Date.parse(day+'T00:00:00Z')+i*DAY).toISOString().slice(0,10);
 const weekday=(day:string)=>new Date(day+'T00:00:00Z').getUTCDay()||7;
 export const ROUTINE_OVERLAP_DAYS=365;
@@ -27,12 +27,23 @@ export function creationPrivateReview(request:ReviewedTaskCreation,cards:readonl
  if(conflictDay&&!request.private_overlap_ack)return conflictResult(conflictDay);
  if(task.kind!=='routine')return null;
 
- const study=cards.flatMap(card=>card.kind==='exam'&&!card.completed?(card.studyPlan?.sessions??[]).filter(s=>!s.complete&&!!studySessionClock(s)):[]);
- const activeMedication=medication.reminders.filter(r=>r.active);
- if(!study.length&&!windows.length&&!activeMedication.length)return null;
+ if(!cards.some(card=>card.kind==='exam'&&!card.completed&&card.studyPlan?.sessions.some(s=>!s.complete&&!!studySessionClock(s)))&&!windows.length&&!medication.reminders.some(r=>r.active))return null;
  const starts=Array.from({length:ROUTINE_OVERLAP_DAYS-7},(_,i)=>shift(target,i+7)).filter(d=>days.includes(weekday(d)))
   .flatMap(day=>{const date=uniqueWallTimeDate(day,task.clock!,request.zone);return date?[{day,at:date.getTime()}]:[];});
- if(!starts.length)return null;
+ return projectedPrivateReview(request,starts,cards,windows,medication);
+}
+
+/** Review exact changed occurrence instants returned by the owner-scoped
+ * routine projection. No private commitment details are sent to the server. */
+export function routineEditPrivateReview(request:ReviewedTaskCreation,rows:readonly {day:string;at:string|null}[],cards:readonly ProjectCard[],windows:readonly ProtectedTime[],medication:MedicationStore):CreationPrivateResult|null{
+ const starts=rows.flatMap(row=>row.at?[{day:row.day,at:Date.parse(row.at)}]:[]).sort((a,b)=>a.at-b.at);
+ return projectedPrivateReview(request,starts,cards,windows,medication);
+}
+function projectedPrivateReview(request:ReviewedTaskCreation,starts:readonly {day:string;at:number}[],cards:readonly ProjectCard[],windows:readonly ProtectedTime[],medication:MedicationStore):CreationPrivateResult|null{
+ const task=request.task;
+ const study=cards.flatMap(card=>card.kind==='exam'&&!card.completed?(card.studyPlan?.sessions??[]).filter(s=>!s.complete&&!!studySessionClock(s)):[]);
+ const activeMedication=medication.reminders.filter(r=>r.active);
+ if(!starts.length||!study.length&&!windows.length&&!activeMedication.length)return null;
  const duration=(task.duration??1)*60000;
  // Candidate interval starts are chronological and equal-length. Binary
  // search the first possible intersection; no daily re-projection of all

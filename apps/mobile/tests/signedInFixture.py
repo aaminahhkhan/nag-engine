@@ -8,6 +8,7 @@ from datetime import date as calendar_date, datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import json
+import hashlib
 import threading
 import uuid
 
@@ -112,6 +113,17 @@ def agenda_account():
     item=next(o for o in a["occurrences"].values() if o["task_id"]==fixed)
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
+    # Future-start routine and a later fixed appointment for native series review.
+    start=(now().date()+timedelta(days=30)).isoformat()
+    tid=str(uuid.uuid4())
+    a["tasks"][tid]={"id":tid,"title":"Birch future routine","kind":"routine","effort":2,"important":False,
+                     "schedule_time":"17:00:00","duration_min":20,"recurrence":{"days":[1,2,3,4,5,6,7]},
+                     "routine_start_date":start,"offline_revision":str(uuid.uuid4())}
+    fixed_day=(calendar_date.fromisoformat(start)+timedelta(days=28)).isoformat()
+    collision=add_task(a,"Birch later appointment",fixed_day,duration=30)
+    a["tasks"][collision]["schedule_time"]="18:25"
+    row=next(r for r in a["occurrences"].values() if r["task_id"]==collision)
+    row.update(planned_clock="18:25",scheduled_at=fixed_day+"T18:25:00+00:00")
     return a
 
 
@@ -126,6 +138,29 @@ def passive_account():
     o["scheduled_at"]=start.isoformat()
     return a
 
+
+def routine_source(task):
+    if not task or task["kind"]!="routine":return None
+    return {"id":task["id"],"revision":task["offline_revision"],"start":task["routine_start_date"],"title":task["title"],
+            "effort":task["effort"],"important":task["important"],"duration":task["duration_min"],"clock":task["schedule_time"],"days":task["recurrence"]["days"]}
+
+
+def routine_projection(a,review,today):
+    if not isinstance(review,dict) or set(review)-{"projection_token","conflict_policy"}!={"series","title","kind","effort","important","duration","clock","days"}:raise ValueError("Invalid routine review")
+    source=review["series"]
+    if not isinstance(source,dict) or source!=routine_source(a["tasks"].get(source.get("id"))):return None
+    if review["kind"]!="routine" or not isinstance(review["title"],str) or not 1<=len(review["title"].strip())<=120 or not isinstance(review["days"],list) or not review["days"] or sorted(set(review["days"]))!=review["days"] or any(type(x) is not int or not 1<=x<=7 for x in review["days"]) or type(review["effort"]) is not int or not 1<=review["effort"]<=5 or type(review["important"]) is not bool or review["duration"] is not None and (type(review["duration"]) is not int or not 1<=review["duration"]<=1440):raise ValueError("Invalid series details")
+    start=calendar_date.fromisoformat(source["start"])
+    if start<=today:raise ValueError("Only future-start native fixture supported")
+    if review["clock"] is not None:utc_clock(start,review["clock"])
+    rows=[]
+    for i in range(365):
+        day=start+timedelta(days=i)
+        if day.isoweekday() not in review["days"] or review["clock"] is None:continue
+        if review["clock"]==source["clock"][:5] and review["duration"]==source["duration"] and day.isoweekday() in source["days"]:continue
+        rows.append({"day":day.isoformat(),"clock":review["clock"]+":00","at":utc_clock(day,review["clock"]).isoformat()})
+    token=hashlib.md5(json.dumps(rows,sort_keys=True).encode()).hexdigest()
+    return rows,token
 
 def agenda_plan_rows(a,target):
     day=target.isoformat();prior=(target-timedelta(days=1)).isoformat();rows=[]
@@ -606,6 +641,15 @@ class Handler(BaseHTTPRequestHandler):
             result={"owner_id":owner,"request_id":rid,"outcome":"cancelled","review":{"zone":b["expected_zone"],"today":b["expected_today"],"task":b["p_review"]}}
             a["creation_receipts"][rid]={"payload":b,"result":result}
             return self.respond(result)
+        if action=="review_routine_edit_projection":
+            owner=a["user"]["id"];today=now().date();review=b.get("p_review")
+            if set(b)!={"expected_owner","expected_zone","expected_today","p_review"} or b.get("expected_owner")!=owner:return self.reject("Exact series owner required",403)
+            if b["expected_zone"]!="UTC" or b["expected_today"]!=today.isoformat():return self.respond({"outcome":"calendar_changed"})
+            try:projection=routine_projection(a,review,today)
+            except (TypeError,ValueError,KeyError):return self.reject("Invalid routine review")
+            if projection is None:return self.respond({"outcome":"series_changed"})
+            rows,token=projection
+            return self.respond({"outcome":"review","owner_id":owner,"day":today.isoformat(),"zone":"UTC","task_id":review["series"]["id"],"revision":review["series"]["revision"],"proposal":{k:v for k,v in review.items() if k not in ("projection_token","conflict_policy")},"rows":rows,"token":token})
         if action == "save_reviewed_task_creation":
             if set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_review"} or b["expected_owner"]!=a["user"]["id"]:
                 return self.reject("Exact creation owner and request required",403)
@@ -622,6 +666,28 @@ class Handler(BaseHTTPRequestHandler):
             if b["expected_today"]!=date or b["expected_zone"]!=a["profile"]["timezone"]:
                 return self.respond(outcome("calendar_changed"))
             row=b["p_review"]
+            if isinstance(row,dict) and "series" in row:
+                try:projection=routine_projection(a,row,calendar_date.fromisoformat(date))
+                except (TypeError,ValueError,KeyError):return self.reject("Invalid routine review")
+                if row.get("conflict_policy") not in ("check","allow") or not isinstance(row.get("projection_token"),str):return self.reject("Missing exact projection")
+                result={**outcome("series_changed"),"review":{"zone":b["expected_zone"],"today":date,"task":row}}
+                if projection is not None and row["projection_token"]==projection[1]:
+                    rows,_=projection;conflict=None
+                    if row["conflict_policy"]=="check":
+                        for candidate in rows:
+                            starts=datetime.fromisoformat(candidate["at"]);ends=starts+timedelta(minutes=row["duration"] or 1)
+                            for o in a["occurrences"].values():
+                                if o["status"]!="pending" or not o["scheduled_at"] or o["task_id"]==row["series"]["id"]:continue
+                                old=datetime.fromisoformat(o["scheduled_at"]);minutes=a["tasks"][o["task_id"]]["duration_min"]
+                                if old<ends and old+timedelta(minutes=minutes or 1)>starts:conflict=candidate["day"];break
+                            if conflict:break
+                    if conflict:result.update(outcome="conflict",conflict_day=conflict)
+                    else:
+                        tid=row["series"]["id"]
+                        a["tasks"][tid].update(title=row["title"],effort=row["effort"],important=row["important"],duration_min=row["duration"],recurrence={"days":row["days"]},schedule_time=row["clock"]+":00" if row["clock"] else None,offline_revision=str(uuid.uuid4()))
+                        result.update(outcome="saved",task_id=tid,occurrence_id=None)
+                a["creation_receipts"][request_id]={"payload":b,"result":result}
+                return self.respond(result)
             if (not isinstance(row,dict) or set(row)-{"target_day","conflict_policy"}!={"title","kind","effort","important","duration","clock","days"}
                 or row["kind"]!="one_off" or row["days"] is not None
                 or not isinstance(row["title"],str) or not 1<=len(row["title"].strip())<=120

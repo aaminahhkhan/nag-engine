@@ -8,7 +8,7 @@ const dayOffset=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISO
 const weekday=day=>((new Date(day+'T00:00:00Z').getUTCDay()+6)%7)+1;
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:'Asia/Karachi',isMobile:true,hasTouch:true});
- const page=await ctx.newPage();const errors=[],calls=[];let routine=null, rejectEdit=false,loseEdit=false,today='2026-12-23';const prepared=[],receipts=new Map();const routineId="00000000-0000-4000-8000-000000000042",revision="00000000-0000-4000-8000-000000000043";
+ const page=await ctx.newPage();const errors=[],calls=[];let routine=null, rejectEdit=false,loseEdit=false,remoteConflict=false,staleProjection=0,today='2026-12-23';const prepared=[],receipts=new Map(),privateKey="@lifequest/protected-time/v1/"+user.id,projectionToken="0123456789abcdef0123456789abcdef";const routineId="00000000-0000-4000-8000-000000000042",revision="00000000-0000-4000-8000-000000000043";
  page.on('pageerror',e=>errors.push(e.message));
  const row=day=>({id:'routine-'+day,task_id:routineId,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:new Date(day+'T'+routine.schedule_time.slice(0,5)+':00+05:00').toISOString(),planned_clock:routine.schedule_time,clock_override:false});
  try{
@@ -31,6 +31,13 @@ async function check(browser,width,height){
        const name=u.pathname.split('/').at(-1),args=route.request().postDataJSON();
        data={};
        if(name==='prepare_routine_week'){assert.equal(args.p_date,today);prepared.push(args.p_date);data=0;}
+       if(name==='review_routine_edit_projection'){
+         const task=args.p_review;assert.equal(args.expected_owner,user.id);assert.equal(task.series.id,routineId);
+         assert(!JSON.stringify(args).includes('Private class secret'));
+         const {projection_token,conflict_policy,...proposal}=task;
+         const rows=Array.from({length:365},(_,i)=>dayOffset(today,i+1)).filter(day=>task.days.includes(weekday(day))).map(day=>({day,clock:task.clock+':00',at:new Date(day+'T'+task.clock+':00+05:00').toISOString()}));
+         data={outcome:'review',owner_id:user.id,day:today,zone:'Asia/Karachi',task_id:routineId,revision:task.series.revision,proposal,rows,token:staleProjection&&++staleProjection===3?'f'.repeat(32):projectionToken};
+       }
        if(name==='save_reviewed_task_creation'){
          calls.push({name,args});assert.equal(args.expected_owner,user.id);assert.equal(args.expected_zone,'Asia/Karachi');assert.equal(args.expected_today,today);
          const task=args.p_review;assert.equal(task.kind,'routine');
@@ -38,8 +45,9 @@ async function check(browser,width,height){
          const previous=receipts.get(args.p_request_id);
          if(previous){assert.deepEqual(previous.review,identity);data=previous;}
          else if(task.series){
-          assert.equal(task.series.id,routineId);assert.equal(task.series.revision,revision);assert.deepEqual(task.series.days,[1,5]);assert.deepEqual(task.days,[4]);assert.equal(task.series.clock,'19:00:00');assert.equal(task.clock,'18:15');
-          if(rejectEdit){rejectEdit=false;data={owner_id:user.id,request_id:args.p_request_id,outcome:'series_changed',review:identity};}
+          assert.equal(task.series.id,routineId);assert.equal(task.series.revision,revision);assert.deepEqual(task.series.days,[1,5]);assert.deepEqual(task.days,[4]);assert.equal(task.series.clock,'19:00:00');assert.equal(task.clock,'18:15');assert.equal(task.projection_token,projectionToken);assert(!JSON.stringify(args).includes('Private class secret'));assert(!('private_ack_token' in task));
+          if(remoteConflict&&task.conflict_policy==='check'){remoteConflict=false;data={owner_id:user.id,request_id:args.p_request_id,outcome:'conflict',review:identity,conflict_day:'2027-02-04'};}
+          else if(rejectEdit){rejectEdit=false;data={owner_id:user.id,request_id:args.p_request_id,outcome:'series_changed',review:identity};}
           else{routine={...routine,title:task.title,effort:task.effort,important:task.important,duration_min:task.duration,schedule_time:task.clock+':00',recurrence:{days:task.days},offline_revision:'00000000-0000-4000-8000-000000000044'};data={owner_id:user.id,request_id:args.p_request_id,outcome:'saved',task_id:routineId,occurrence_id:null,review:identity};}
           receipts.set(args.p_request_id,data);
           if(loseEdit){loseEdit=false;return route.fulfill({json:{message:'response lost'},headers,status:503});}
@@ -88,11 +96,33 @@ async function check(browser,width,height){
    await page.getByRole('textbox',{name:'Schedule time'}).fill('18:15');
    await page.getByTestId('routine-clock-review').getByText(/Saved clock: 19:00 · Proposed: 18:15/).waitFor();
    rejectEdit=true;await btn('Save changes').tap();await page.getByRole('dialog').getByText('This routine changed. Close the form, refresh Agenda, and try again.',{exact:true}).waitFor();
-   await btn('Close').tap();await btn('Edit routine Read together').tap();
+   await btn('Close').tap();
+   await page.evaluate(({key})=>localStorage.setItem(key,JSON.stringify({version:1,entries:[{id:'late-private-class',kind:'class',title:'Private class secret',day:'2027-01-28',time:'18:20',minutes:30}]})),{key:privateKey});
+   await page.reload();await tab('Coming up').tap();await btn('Edit routine Read together').tap();
    await checkDay('Monday').tap();await checkDay('Friday').tap();await checkDay('Thursday').tap();
    await page.getByRole('textbox',{name:'Schedule time'}).fill('18:15');
    if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/routine-clock-edit-'+width+'.png'});
-   loseEdit=true;await btn('Save changes').tap();await page.getByText('The save was not confirmed. Retry this exact task; it will not be added twice.',{exact:true}).waitFor();
+   staleProjection=1;await btn('Save changes').tap();
+   await page.getByText('This routine or an individual occurrence changed. Close the form and review it again.',{exact:true}).waitFor();
+   assert.equal(calls.length,2,'stale projection never sends edit');staleProjection=0;
+   await btn('Save changes').tap();
+   await page.getByText(/overlaps a saved study or private commitment near 2027-01-28/).waitFor();
+   assert.equal(calls.length,2,'no edit sent until private conflict reviewed');
+   // Private conflict acknowledgements are exact to the local snapshot, not
+   // a blanket exemption when a peer modifies private commitments.
+   await page.evaluate(k=>{const x=JSON.parse(localStorage.getItem(k));x.entries.push({id:'another-private-class',kind:'rest',title:'Another private secret',day:'2027-02-04',time:'18:20',minutes:20});localStorage.setItem(k,JSON.stringify(x));},privateKey);
+   await btn('Keep overlapping time').tap();
+   await page.getByText(/Saved private commitments could not be verified|Your private commitments changed|Your private plan changed/).waitFor();
+   assert.equal(calls.length,2,'changed private snapshot needs new review');
+   await page.reload();await tab('Coming up').tap();await btn('Edit routine Read together').tap();
+   await checkDay('Monday').tap();await checkDay('Friday').tap();await checkDay('Thursday').tap();
+   await page.getByRole('textbox',{name:'Schedule time'}).fill('18:15');
+   remoteConflict=true;await btn('Save changes').tap();
+   await page.getByText(/overlaps a saved study or private commitment near 2027-01-28/).waitFor();
+   await btn('Keep overlapping time').tap();
+   await page.getByText(/overlaps a saved scheduled task or routine near 2027-02-04/).waitFor();
+   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/routine-year-conflict-'+width+'.png'});
+   loseEdit=true;await btn('Keep overlapping time').tap();await page.getByText('The save was not confirmed. Retry this exact task; it will not be added twice.',{exact:true}).waitFor();
    await page.reload();await tab('Today').tap();await btn('Add task').tap();
    await page.getByText('Edit existing routine · Read together',{exact:true}).waitFor();
    await btn('Retry same task').tap();await tab('Coming up').tap();await page.getByText('Thu · 18:15',{exact:true}).waitFor();
@@ -101,7 +131,7 @@ async function check(browser,width,height){
    await btn('Stop routine Read together').tap();await btn('Keep routine').tap();assert.equal(calls.filter(c=>c.name==='delete_task').length,0);
    await btn('Stop routine Read together').tap();await btn('Stop routine').tap();
    await page.getByText('Nothing coming up',{exact:true}).waitFor();
-   assert.deepEqual(calls.map(c=>c.name),['save_reviewed_task_creation','save_reviewed_task_creation','save_reviewed_task_creation','delete_task']);
+   assert.deepEqual(calls.map(c=>c.name),['save_reviewed_task_creation','save_reviewed_task_creation','save_reviewed_task_creation','save_reviewed_task_creation','delete_task']);
    await tab('Today').tap();await btn('Add task').tap();
    await page.getByRole('textbox',{name:'Task title'}).fill('Stale form after midnight');
    await page.getByRole('textbox',{name:'Schedule time'}).fill('18:30');
@@ -113,7 +143,7 @@ async function check(browser,width,height){
    assert.ok(prepared.includes(today),'An active app re-prepares the rolling week across profile midnight');
    await page.getByRole('button',{name:'Add task',exact:true}).last().tap();
    await page.getByText('Your calendar changed. Close this editor and review the task again.',{exact:true}).waitFor();
-   assert.equal(calls.length,4);await btn('Close').tap();
+   assert.equal(calls.length,5);await btn('Close').tap();
    assert.deepEqual(errors,[]);
    console.log('Selected weekday routine browser PASS',width,height);
  } catch(e){await page.screenshot({path:'/tmp/routine-failure-'+width+'.png'});throw e;}finally{await ctx.close();}

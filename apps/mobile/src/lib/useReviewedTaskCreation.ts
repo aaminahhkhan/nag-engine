@@ -5,10 +5,10 @@ import AsyncStorage from './accountStorage';
 
 const webLock=<T,>(key:string,work:()=>Promise<T>)=>Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?navigator.locks.request('lifequest:'+key,work):work();
 type Options={status?:(request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>;cancel?:(request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>;
- verify?:(request:ReviewedTaskCreation)=>Promise<CreationPrivateResult|null>;today?:string;zone?:string};
+ verify?:(request:ReviewedTaskCreation)=>Promise<CreationPrivateResult|null>;conflictMessage?:(request:ReviewedTaskCreation)=>string|undefined;today?:string;zone?:string};
 export function useReviewedTaskCreation(owner:string|undefined,submit?: (request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>,options:Options={}){
  const latest=useRef(options);latest.current=options;
- const [conflict,setConflict]=useState<{kind:'private'|'remote';request:ReviewedTaskCreation;message?:string}|null>(null);
+ const [conflict,setConflict]=useState<{kind:'private'|'remote';request:ReviewedTaskCreation;message?:string;ackToken?:string}|null>(null);
  const [cancelReview,setCancelReview]=useState(false);
  const key=owner?'@lifequest/task-creation-review/v1/'+owner:null;
  const [ready,setReady]=useState(!key),[pending,setPending]=useState<ReviewedTaskCreation|null>(null);
@@ -37,7 +37,7 @@ export function useReviewedTaskCreation(owner:string|undefined,submit?: (request
      if(cancel)return false;
      const privateReview=await latest.current.verify?.(request);
      if(!guard())return false;
-     if(privateReview){if(privateReview.kind==='conflict')setConflict({kind:'private',request,message:privateReview.message});else setNotice(privateReview.message);return false;}
+     if(privateReview){if(privateReview.kind==='conflict')setConflict({kind:'private',request,message:privateReview.message,ackToken:privateReview.ackToken});else setNotice(privateReview.message);return false;}
      if(!await AsyncStorage.compareAndSetItem(key,null,bytes,guard)){
       if(guard()){setReady(false);setNotice('Another task recovery is waiting. Reload before saving.');}
       return false;
@@ -78,7 +78,7 @@ export function useReviewedTaskCreation(owner:string|undefined,submit?: (request
     if(!guard())return false;
     rawBytes.current=null;setPending(null);
     if(result==='saved')return true;
-    if(result==='conflict'&&!cancel){setConflict({kind:'remote',request});return false;}
+    if(result==='conflict'&&!cancel){setConflict({kind:'remote',request,message:latest.current.conflictMessage?.(request)});return false;}
     if(result==='cancelled'||result==='conflict'&&cancel){setNotice('The unsaved task review was closed. No task was added.');return false;}
     setReady(true);setNotice(result==='series_changed'?'This routine changed. Close the form, refresh Agenda, and try again.':result==='calendar_changed'?'Your calendar changed. Close the form and review the new date.':
       result==='day_closed'?'This day is closed. No task was added.':result==='date_unavailable'?'Choose a date from today through the next 365 days.':'That reminder clock has passed or is unavailable in your time zone. Choose another time.');
