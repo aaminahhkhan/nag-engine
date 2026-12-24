@@ -83,13 +83,13 @@ export function agendaTimeline(
       time:previous?'00:00':at(prayer.window_start), endTime:at(prayer.window_end), status:prayer.status,prayerId:prayer.id,
     });
   }
-  for(const {entry,date,startsAt,endsAt} of protectedTimelineOccurrences(protectedTimes,today,timeZone)){
+  for(const {entry,date,startsAt,endsAt,earlyEnd} of protectedTimelineOccurrences(protectedTimes,today,timeZone)){
     const localStart=profileDayKey(startsAt,timeZone)??date;
     const day=localStart<today?today:localStart;
     const endDay=profileDayKey(endsAt,timeZone);
     rows.set('personal:'+entry.id+':'+date,{key:'personal:'+entry.id+':'+date,source:'personal',title:entry.title,
-      detail:'Protected · '+protectedLabels[entry.kind]+(localStart<today?' (continues today)':'')+(entry.prayerWindow&&entry.prayerWindow.zone!==timeZone?' · original '+entry.prayerWindow.zone:'')+(endDay!==day?' · ends '+endDay:''),
-      day,time:localStart<today?'00:00':at(startsAt),endTime:at(endsAt),duration:entry.minutes,
+      detail:'Protected · '+protectedLabels[entry.kind]+(earlyEnd?' · ended early (this date only)':'')+(localStart<today?' (continues today)':'')+(entry.prayerWindow&&entry.prayerWindow.zone!==timeZone?' · original '+entry.prayerWindow.zone:'')+(endDay!==day?' · ends '+endDay:''),
+      day,time:localStart<today?'00:00':at(startsAt),endTime:at(endsAt),duration:earlyEnd?Math.floor(earlyEnd.elapsedMs/60000):entry.minutes,
       status:'pending',protectedId:entry.id});
   }
   for(const point of privateReminders){

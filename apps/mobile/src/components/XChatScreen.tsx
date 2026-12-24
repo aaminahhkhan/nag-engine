@@ -29,7 +29,7 @@ import {projectBrief,projectBriefIntent,validProjectDate,type ProjectBriefReques
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
-import {captureProtectedTime,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
+import {captureProtectedTime,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -38,6 +38,7 @@ import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,ty
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, reviewedExamMatches, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
+import EarlyDepartureReview from './EarlyDepartureReview';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
 import { askLocalPlannerAI,askLocalStudyAI,localStudyRequest,type LocalStudyQuiz, localAIConfig, canDraftToday, type LocalAIConfig } from '../lib/localPlannerAI';
@@ -91,6 +92,7 @@ type ChatProps = {
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[])=>void;
   onLaterAgenda?:()=>void;
   onWeeklyTimeline?:()=>void;
+  onEarlyDeparture?:(seed:EarlyDepartureSeed,guard:()=>boolean)=>Promise<boolean>;
   onProtectedEdit?:(seed:ChatProtectedEditSeed,reply:(title:string)=>void)=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
@@ -103,7 +105,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -143,7 +145,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const closeRoutineReview=()=>{++routineSerial.current;routineLock.current=false;setRoutineReview(null);setRoutineOpening(false);};
   useEffect(()=>{closeRoutineReview();return()=>{++routineSerial.current;routineLock.current=false;};},[moveIdentity]);
   const checkInSerial=useRef(0);
-  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;instance:number;values:CheckInValues;previewNonce:number} | null>(null);
+  const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;instance:number;values:CheckInValues;previewNonce:number;released?:boolean} | null>(null);
   const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
     () => ({ day: today, ids: new Set() }),
   );
@@ -927,9 +929,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         }else if(followUp.kind==='preview'){
           setCheckIn(current=>current?{...current,previewNonce:current.previewNonce+1}:null);
         }else if(followUp.kind==='rest'){
-          setCheckIn(null);say('Take the time to rest. Nothing moved and no reminder was added.');
+          setCheckIn(null);say(checkIn.released?'Take the time to rest. Your confirmed early finish stays saved; no task or reminder changed.':'Take the time to rest. Nothing moved and no reminder was added.');
         }else if(followUp.kind==='cancel'){
-          setCheckIn(null);say('Kept your plan as it is.');
+          setCheckIn(null);say(checkIn.released?'Closed your check-in. Your confirmed early finish stays saved.':'Kept your plan as it is.');
         }else say('Which minutes are for travel, rest, or free time after rest? I’m keeping your estimates until you tell me.');
         return;
       }
@@ -1692,11 +1694,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           </Pressable>
         </View>}
         {checkIn && <DayCheckIn key={checkIn.instance} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
+          protectedChanged={checkIn.released}
+          departureReview={checkIn.stage==='leaving'&&onEarlyDeparture?<EarlyDepartureReview key={checkIn.instance} owner={ownerId} day={today} zone={timeZone} at={checkIn.at} rows={protectedTimes} ready={protectedReady&&!busy&&!agendaLoading&&!taskError} active={active} onSave={onEarlyDeparture} onSaved={title=>{setCheckIn(current=>current?.instance===checkIn.instance?{...current,released:true}:current);say('Saved your early finish for “'+title+'” for this date only. Future days stay the same. Let’s leave time for getting home and resting.');}}/>:undefined}
           onValues={patch=>setCheckIn(current=>current?{...current,values:{...current.values,...patch}}:null)}
           tasks={tasks} timeZone={timeZone} ready={projectsReady && protectedReady && !agendaLoading && !busy && !taskError}
           studyBlocks={[...activeStudyBlocks(projects,new Date(checkIn.at),timeZone),...protectedBlocks]} excluded={recentCheckInSuggestions.day === today ? recentCheckInSuggestions.ids : noRecentSuggestions}
           onLeaving={() => submit('Leaving now')}
-          onClose={() => {setCheckIn(null); say('Kept your plan as it is.');}}
+          onClose={() => {setCheckIn(null); say(checkIn.released?'Closed your check-in. Your confirmed early finish stays saved.':'Kept your plan as it is.');}}
           onResult={(text, id) => {
             if (id) setRecentCheckInSuggestions(previous => previous.day > today ? previous : {
               day: today,

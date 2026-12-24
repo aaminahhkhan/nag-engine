@@ -1,6 +1,7 @@
 import {validProjectDate} from './projects';
 import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyReminders';
 import {profileDayKey} from '../clock/profileDay';
+import {validLifeQuestTimezone} from './onboarding';
 import {normalizeRoutineDays} from './routineDays';
 import {validPrayerBreakWindow,type PrayerBreakWindow} from './prayerPlanning';
 import {PRAYER_LABELS} from '../prayers/prayerSchedule';
@@ -10,11 +11,20 @@ export const protectedKinds=['meal','rest','sleep','appointment','hydration','cl
 export type ProtectedKind=typeof protectedKinds[number];
 export const protectedLabels:Record<ProtectedKind,string>={meal:'Meal break',rest:'Rest',sleep:'Sleep',appointment:'Appointment',hydration:'Water break',class:'Class / university',work:'Work / tuition',travel:'Travel',prayer:'Prayer break'};
 /** `day` is the start date, and optional ISO weekdays repeat from that date. */
-export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean;prayerWindow?:PrayerBreakWindow};
-export type ProtectedOccurrence={entry:ProtectedTime;date:string;startsAt:string;endsAt:string};
+export type ProtectedEarlyEnd={date:string;kind:'class'|'work';clock:string;plannedMinutes:number;elapsedMs:number;zone:string};
+export type ProtectedTime={id:string;kind:ProtectedKind;title:string;day:string;time:string;minutes:number;days?:number[];reminderEnabled?:boolean;prayerWindow?:PrayerBreakWindow;earlyEnds?:ProtectedEarlyEnd[]};
+export type ProtectedOccurrence={entry:ProtectedTime;date:string;startsAt:string;endsAt:string;earlyEnd?:ProtectedEarlyEnd};
 const DAY=86400000;
 const dayShift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*DAY).toISOString().slice(0,10);
 const weekDay=(day:string)=>new Date(day+'T00:00:00Z').getUTCDay()||7;
+const isClassOrWork=(kind:ProtectedKind):kind is 'class'|'work'=>kind==='class'||kind==='work';
+function validEarlyEnd(value:unknown):value is ProtectedEarlyEnd{
+ if(!value||typeof value!=='object')return false;
+ const e=value as ProtectedEarlyEnd;
+ return typeof e.date==='string'&&validProjectDate(e.date)&&(e.kind==='class'||e.kind==='work')&&typeof e.clock==='string'&&validReminderTime(e.clock)&&
+  Number.isInteger(e.plannedMinutes)&&e.plannedMinutes>=1&&e.plannedMinutes<=1440&&Number.isSafeInteger(e.elapsedMs)&&e.elapsedMs>0&&e.elapsedMs<e.plannedMinutes*60000&&
+  typeof e.zone==='string'&&validLifeQuestTimezone(e.zone)&&!!uniqueWallTimeDate(e.date,e.clock,e.zone);
+}
 export function validProtectedTime(value:unknown):value is ProtectedTime{
  if(!value||typeof value!=='object')return false;
  const row=value as ProtectedTime;
@@ -26,6 +36,7 @@ export function validProtectedTime(value:unknown):value is ProtectedTime{
   if(!at||!Number.isInteger(row.minutes)||at.getTime()<Date.parse(prayer.startsAt)||at.getTime()+row.minutes*60000>Date.parse(prayer.endsAt))return false;
  }else if(prayer!==undefined)return false;
  return typeof row.id==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(row.id)&&protectedKinds.includes(row.kind)
+  &&(row.earlyEnds===undefined||row.kind!=='prayer'&&Array.isArray(row.earlyEnds)&&row.earlyEnds.length<=366&&row.earlyEnds.every(validEarlyEnd)&&new Set(row.earlyEnds.map(e=>e.date)).size===row.earlyEnds.length)
   &&typeof row.title==='string'&&row.title===row.title.trim()&&row.title.length>=1&&row.title.length<=80&&typeof row.day==='string'&&validProjectDate(row.day)&&
   typeof row.time==='string'&&validReminderTime(row.time)&&Number.isInteger(row.minutes)&&row.minutes>=1&&row.minutes<=1440&&
   (row.days===undefined||!!normalized&&normalized.length===row.days.length)&&
@@ -51,7 +62,8 @@ export function protectedOccurrence(entry:ProtectedTime,timeZone:string,date?:st
  if(!occurrenceDay)return null;
  const start=uniqueWallTimeDate(occurrenceDay,entry.time,entry.prayerWindow?.zone??timeZone);
  if(!start)return null;
- return {entry,date:occurrenceDay,startsAt:start.toISOString(),endsAt:new Date(start.getTime()+entry.minutes*60000).toISOString()};
+ const earlyEnd=isClassOrWork(entry.kind)?entry.earlyEnds?.find(e=>e.date===occurrenceDay&&e.kind===entry.kind&&e.clock===entry.time&&e.plannedMinutes===entry.minutes):undefined;
+ return {entry,date:occurrenceDay,startsAt:start.toISOString(),endsAt:new Date(start.getTime()+(earlyEnd?.elapsedMs??entry.minutes*60000)).toISOString(),...(earlyEnd?{earlyEnd}:{})};
 }
 /** A time from the previous local day can still be active across midnight.
  * Never turn a protected window into a reward-bearing task. */
@@ -92,4 +104,47 @@ export function applyReviewedProtectedTime(rows:ProtectedTime[],reviewed:Protect
  }
  if(!rows.some(row=>row.id===reviewed.id&&JSON.stringify(row)===JSON.stringify(reviewed))||replacement&&replacement.id!==reviewed.id)return null;
  return replacement?rows.map(row=>row.id===reviewed.id?replacement:row):rows.filter(row=>row.id!==reviewed.id);
+}
+
+
+/** A departure is a reviewed end to one actual occurrence, not a schedule edit.
+ * Store elapsed time against the date and original schedule signature; future
+ * days are unchanged. A changed signature never inherits an old departure. */
+export type EarlyDepartureCandidate={source:ProtectedTime;date:string;startsAt:string;plannedEndsAt:string;endedAt:string};
+export type EarlyDepartureSeed={owner:string;day:string;zone:string;checkedInAt:number;rows:ProtectedTime[];candidate:EarlyDepartureCandidate};
+export function earlyDepartureCandidates(rows:readonly ProtectedTime[],day:string,zone:string,checkedInAt:number):EarlyDepartureCandidate[]{
+ if(!Number.isFinite(checkedInAt)||!validLifeQuestTimezone(zone)||profileDayKey(new Date(checkedInAt),zone)!==day)return [];
+ const candidates:EarlyDepartureCandidate[]=[];
+ for(const source of rows){
+  if(!isClassOrWork(source.kind)||!validProtectedTime(source)||(source.earlyEnds?.length??0)>=366)continue;
+  for(const date of occurrenceDates(source,day)){
+   if(date>day||source.earlyEnds?.some(e=>e.date===date))continue;
+   const occurrence=protectedOccurrence(source,zone,date);if(!occurrence)continue;
+   const start=Date.parse(occurrence.startsAt),end=Date.parse(occurrence.endsAt);
+   if(start<checkedInAt&&checkedInAt<end)candidates.push({source,date,startsAt:occurrence.startsAt,plannedEndsAt:occurrence.endsAt,endedAt:new Date(checkedInAt).toISOString()});
+  }
+ }
+ return candidates.sort((a,b)=>a.plannedEndsAt.localeCompare(b.plannedEndsAt)||a.source.id.localeCompare(b.source.id));
+}
+export function applyReviewedEarlyDeparture(rows:ProtectedTime[],seed:EarlyDepartureSeed,owner:string,day:string,zone:string,now:number):ProtectedTime[]|null{
+ if(seed.owner!==owner||seed.day!==day||seed.zone!==zone||profileDayKey(new Date(now),zone)!==day||!Number.isFinite(now)||now<seed.checkedInAt||now-seed.checkedInAt>30*60000||rows!==seed.rows)return null;
+ const exact=earlyDepartureCandidates(rows,day,zone,seed.checkedInAt).find(c=>JSON.stringify(c)===JSON.stringify(seed.candidate));
+ if(!exact||!isClassOrWork(exact.source.kind)||now>=Date.parse(exact.plannedEndsAt))return null;
+ const early:ProtectedEarlyEnd={date:exact.date,kind:exact.source.kind,clock:exact.source.time,plannedMinutes:exact.source.minutes,elapsedMs:seed.checkedInAt-Date.parse(exact.startsAt),zone};
+ return applyReviewedProtectedTime(rows,exact.source,{...exact.source,earlyEnds:[...(exact.source.earlyEnds??[]),early]});
+}
+
+/** Corrections are exact and date-specific. Only today's or yesterday's saved
+ * matching occurrence is surfaced for immediate correction in Protected time. */
+export function recentEarlyEnds(row:ProtectedTime,today:string):ProtectedEarlyEnd[]{
+ if(!validProjectDate(today)||!isClassOrWork(row.kind))return [];
+ const yesterday=dayShift(today,-1);
+ return (row.earlyEnds??[]).filter(e=>(e.date===today||e.date===yesterday)&&e.kind===row.kind&&e.clock===row.time&&e.plannedMinutes===row.minutes&&
+  (row.days?e.date>=row.day&&row.days.includes(weekDay(e.date)):e.date===row.day)).sort((a,b)=>b.date.localeCompare(a.date));
+}
+export function restoreReviewedEarlyEnd(rows:ProtectedTime[],source:ProtectedTime,record:ProtectedEarlyEnd,today:string):ProtectedTime[]|null{
+ if(!recentEarlyEnds(source,today).some(e=>JSON.stringify(e)===JSON.stringify(record)))return null;
+ const {earlyEnds,...regular}=source;
+ const remaining=(earlyEnds??[]).filter(e=>e.date!==record.date);
+ return applyReviewedProtectedTime(rows,source,remaining.length?{...regular,earlyEnds:remaining}:regular);
 }

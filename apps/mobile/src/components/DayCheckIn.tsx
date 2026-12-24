@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState,type ReactNode } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { parseCheckInMinutes, planDayCheckIn, type CheckInStage, type CheckInValues, type HomeTaskItem, type NamedStudyBlock } from '@foundation/core';
 import { StudyAction } from './StudySessionForm';
 import { theme } from '../theme/theme';
 
-export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, timeZone, ready, onLeaving, onClose, onResult, excluded, restPreference=0, values, onValues, previewNonce=0}: {
+export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, timeZone, ready, onLeaving, onClose, onResult, excluded, restPreference=0, values, onValues, previewNonce=0,departureReview,protectedChanged=false}: {
   stage: CheckInStage; checkedInAt: number; tasks: HomeTaskItem[];
   studyBlocks: readonly NamedStudyBlock[]; timeZone: string; ready: boolean;
   onLeaving: () => void; onClose: () => void; onResult: (text: string, suggestedId?: string) => void;
   excluded: ReadonlySet<string>; restPreference?:number;
+  departureReview?:ReactNode;protectedChanged?:boolean;
   values:CheckInValues;onValues:(values:Partial<CheckInValues>)=>void;previewNonce?:number;
 }) {
   const {travel,rest,window}=values;
@@ -67,6 +68,7 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, time
   return <View style={styles.box}>
     <Text accessibilityRole="header" style={styles.title}>{stage === 'home' ? 'Home check-in' : 'Leaving check-in'}</Text>
     <Text style={styles.note}>Protect travel and rest first. X only suggests work if you ask.</Text>
+    {departureReview}
     {stage === 'leaving' && <TextInput accessibilityLabel="Travel minutes" placeholder="Travel minutes" value={travel}
       onChangeText={travel=>onValues({travel})} keyboardType="number-pad" maxLength={3} style={styles.input}/>}
     {!!restPreference && <Text style={styles.note}>Your usual rest time is filled in. Change it if today is different.</Text>}
@@ -77,7 +79,7 @@ export default function DayCheckIn({stage, checkedInAt, tasks, studyBlocks, time
     {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     <View style={styles.row}>
       <StudyAction label="See what fits" onPress={preview}/>
-      <StudyAction label="Just rest" onPress={() => onResult('Take the time to rest. Nothing moved and no reminder was added.')}/>
+      <StudyAction label="Just rest" onPress={() => onResult(protectedChanged?'Take the time to rest. Your confirmed early finish stays saved; no task or reminder changed.':'Take the time to rest. Nothing moved and no reminder was added.')}/>
       <StudyAction label="Cancel check-in" onPress={onClose}/>
     </View>
   </View>;

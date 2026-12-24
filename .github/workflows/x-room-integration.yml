@@ -224,6 +224,7 @@ jobs:
             accountDeletionBrowserSmoke.cjs \
             protectedTimeBrowserSmoke.cjs \
             chatProtectedEditBrowserSmoke.cjs \
+            earlyDepartureBrowserSmoke.cjs \
             prayerLocationBrowserSmoke.cjs \
             prayerCarryoverBrowserSmoke.cjs \
             prayerPlanningBrowserSmoke.cjs \
