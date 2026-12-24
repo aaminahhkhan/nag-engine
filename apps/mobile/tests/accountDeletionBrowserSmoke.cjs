@@ -75,12 +75,12 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();
    await btn('Settings').scrollIntoViewIfNeeded();await btn('Settings').tap();
    try{await page.getByTestId('profile-settings-sheet').waitFor();await btn('Your data & privacy').scrollIntoViewIfNeeded();await btn('Your data & privacy').tap();}catch(e){console.error('Settings navigation failure',w,await page.locator('body').innerText());await page.screenshot({path:'/tmp/lq-delete-settings-fail-'+w+'.png'});throw e;}
-   await btn('Review account deletion').tap();
-   if(w===390){await page.getByTestId('account-deletion-review').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/lifequest-deletion-review-390.png'});}
+   await btn('Review account deletion').tap();assert.equal(await btn('Prepare export').count(),0);assert.equal(await page.getByRole('checkbox').count(),0);
+   await page.getByTestId('account-deletion-review').scrollIntoViewIfNeeded();await page.screenshot({path:(process.env.LIFEQUEST_QA_SHOTS||'/tmp')+'/lifequest-deletion-review-'+w+'.png'});
    await pbox.fill('fictional-wrong-password');await confirm.fill('yes');
    assert.equal(await btn('Permanently delete account').isEnabled(),false);assert.equal(attempts.length,0);
-   await btn('Cancel account deletion').tap();assert.equal(await page.getByTestId('account-deletion-review').count(),0);
-   await btn('Review account deletion').tap();
+   await btn('Cancel account deletion').tap();assert.equal(await page.getByTestId('account-deletion-review').count(),0);assert.equal(await btn('Prepare export').count(),1);
+   await btn('Review account deletion').tap();assert.equal(await btn('Prepare export').count(),0);assert.equal(await page.getByRole('checkbox').count(),0);
    await pbox.fill('fictional-wrong-password');await confirm.fill('DELETE');await btn('Permanently delete account').tap();
    await page.getByText('Password or account confirmation failed. No device data was removed.',{exact:true}).waitFor();
    assert.equal(await read(key('planner-memory',A)),'{A-private-damaged-note');assert.equal(await read(key('device-chat-history',A)),'{A-private-chat');assert.equal(await read(receipt),null);

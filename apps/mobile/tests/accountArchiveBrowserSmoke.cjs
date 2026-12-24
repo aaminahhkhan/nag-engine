@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
+const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp';
 const A='00000000-0000-4000-8000-000000000071', B='00000000-0000-4000-8000-000000000072';
 const today='2026-12-23',authKey='sb-lifequest-demo-auth-token';
 const session=id=>({access_token:'offline-qa-test-only-'+id,refresh_token:'fixture-only-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:{id,aud:'authenticated',role:'authenticated',email:'archive-'+id.slice(-2)+'@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'}});
@@ -86,8 +87,9 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      await btn('Settings').scrollIntoViewIfNeeded();await btn('Settings').tap();await page.getByTestId('profile-settings-sheet').waitFor();await btn('Your data & privacy').scrollIntoViewIfNeeded();await btn('Your data & privacy').tap();
      await page.getByTestId('account-privacy-screen').waitFor();
    };
-   const select=async(name)=>{await box(name).tap()};
-   const prepare=async(count)=>{await btn('Prepare export').tap();await page.getByTestId('account-archive-review').waitFor();if(count)await page.getByText(count,{exact:true}).waitFor();};
+   const source=async(kind)=>{const tab=page.getByRole('radio',{name:kind==='cloud'?'Saved in your account':'Only on this device',exact:true});if(await tab.getAttribute('aria-checked')!=='true')await tab.tap();assert.equal(await tab.getAttribute('aria-checked'),'true');};
+   const select=async(name)=>{await source(/^(Cloud |Private cloud )/.test(name)?'cloud':'device');await box(name).tap()};
+   const prepare=async(count)=>{await btn('Prepare export').tap();await page.getByTestId('account-archive-review').waitFor();assert.equal(await btn('Review account deletion').count(),0);assert.equal(await page.getByRole('checkbox').count(),0);if(count)await page.getByText(count,{exact:true}).waitFor();const save=await btn('Save export file').boundingBox();assert(save&&save.height>=44&&save.y+save.height<=h);await page.screenshot({path:out+'/privacy-prepared-'+w+'.png'});};
    const download=async()=>{
      const save=btn('Save export file');await save.scrollIntoViewIfNeeded();
      const pending=page.waitForEvent('download');await save.tap();const file=await pending;
@@ -96,8 +98,9 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      return result;
    };
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();await open();
-   assert.equal(await btn('Prepare export').isEnabled(),false);
-   await select('Plans and notes on this device');await select('Achievement proof photos and notes');
+   assert.equal(await btn('Prepare export').isEnabled(),false);const dock=await btn('Prepare export').boundingBox();assert(dock&&dock.height>=44&&dock.y+dock.height<=h);await page.screenshot({path:out+'/privacy-select-device-'+w+'.png'});assert.equal(await box('Cloud profile, tasks and commitments').count(),0);
+   await source('cloud');await page.screenshot({path:out+'/privacy-select-cloud-'+w+'.png'});assert.equal(await box('Plans and notes on this device').count(),0);assert.equal(await btn('Prepare export').isEnabled(),false);assert.deepEqual(exportReads,[]);await source('device');
+   await select('Plans and notes on this device');await select('Achievement proof photos and notes');await source('cloud');await source('device');assert.equal(await box('Plans and notes on this device').getAttribute('aria-checked'),'true');assert.deepEqual(await btn('Prepare export').boundingBox(),dock);
    await prepare('Achievement proof photos and notes: 1 saved section');
    const local=await download(),raw=JSON.stringify(local);
    assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');assert.equal(memoryReads,0,'device copy must not call memory archive RPC');
@@ -141,10 +144,10 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await page.getByLabel('Password',{exact:true}).fill('fictional-test-only');await btn('Sign in').tap();
    await page.getByText('Lina',{exact:true}).waitFor();await open();
    assert.equal(await btn('Save export file').count(),0,'prior prepared copy must not remain after account switch');
-   await select('Plans and notes on this device');await select('Achievement proof photos and notes');await select('Saved X chat on this device');await select('Cloud progression and wallet history');await select('Cloud synced memory notes');await select('Cloud focus earning history');
+   await select('Plans and notes on this device');await select('Achievement proof photos and notes');await source('cloud');await source('device');assert.equal(await box('Plans and notes on this device').getAttribute('aria-checked'),'true');assert.deepEqual(await btn('Prepare export').boundingBox(),dock);await select('Saved X chat on this device');await select('Cloud progression and wallet history');await select('Cloud synced memory notes');await select('Cloud focus earning history');
    await prepare();const bExport=await download();const bProgress=bExport.sections.find(s=>s.id==='cloud-progress').cloud;assert.deepEqual(bProgress.x_rewards[0].owned,['plant']);assert.equal(bProgress.x_rewards[0].equipped_outfit,'moonlit_vest');assert.equal(bExport.sections.find(s=>s.id==='cloud-memory').cloud.memory_notes[0].text,'B-cloud-only-note');assert.deepEqual(bExport.sections.find(s=>s.id==='cloud-focus').cloud.focus_reward_sessions,[]);const b=JSON.stringify(bExport);assert(!b.includes('A-cloud-only-note'));assert(b.includes('B-damaged-private-note'));assert(b.includes('B-private-syllabus-review'));assert(!b.includes('A-private-syllabus-review'));assert(b.includes('B-proof-photo'));assert(b.includes('B-private-saved-chat')&&!b.includes('A-private-saved-chat'));assert(!b.includes('A-damaged-private-note')&&!b.includes('A-proof-photo'));
    assert.deepEqual(unexpectedWrites,[]);assert.deepEqual(errors,[]);
-   await page.screenshot({path:'/tmp/lifequest-privacy-'+w+'.png'});
+   await page.screenshot({path:out+'/lifequest-privacy-'+w+'.png'});
    console.log(w+'px account export: real file download, opt-in categories, corrupt bytes preserved, cloud pagination/refusal, account switching and no mutation PASS');
   }finally{await ctx.close()}
  }}finally{await browser.close()}

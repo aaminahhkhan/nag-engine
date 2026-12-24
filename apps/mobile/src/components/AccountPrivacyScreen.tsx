@@ -18,6 +18,7 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [selection,setSelection]=useState<ArchiveGroup[]>([]);
+ const [source,setSource]=useState<'device'|'cloud'>('device');
  const [prepared,setPrepared]=useState<PreparedArchive|null>(null);
  const [busy,setBusy]=useState<'prepare'|'save'|'delete'|null>(null);
  const [notice,setNotice]=useState('');
@@ -62,73 +63,98 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
    finally{inFlight.current=false;if(sameOwner())setBusy(null);}
  };
  const formatBytes=(text:string)=>{const size=Math.round(text.length*3/1024);return size<1?'Under 1 KB':size<1024?'Up to '+size+' KB':'Up to '+(size/1024).toFixed(1)+' MB';};
+ const discardCopy=()=>{setPrepared(null);setNotice('');setProblem('');};
+ const sourceSelected=(kind:'device'|'cloud')=>archiveGroups.filter(g=>g.source===kind&&selection.includes(g.id)).length;
  return <View style={styles.page} testID="account-privacy-screen">
    <BlueHourHeader title="Your data" back={{label:'Settings',onPress:onBack,disabled:!!busy}}/>
-   <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-    <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>Take a copy</Text>
-      <Text style={styles.copy}>Choose what to include in a readable JSON file. Preparing a copy does not change your records, upload your device data, or share anything.</Text>
-      <Text style={styles.warning}>The file is not encrypted. Health records, photos, notes and activity may contain sensitive information.</Text>
+   {deleteOpen?<ScrollView key="delete" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+    <View testID="account-deletion-review" style={styles.card}>
+      <Text accessibilityRole="header" style={styles.heading}>Delete account</Text>
+      <Text style={styles.warning}>This cannot be undone. Your rewards, tasks, memories and records will be lost.</Text>
+      <Text style={styles.copy}>Permanently delete your signed-in account, account-linked cloud records and saved LifeQuest data for this account on this device. Export a copy first if you want to keep anything.</Text>
+      <Text style={styles.caption}>Extra copies on other devices or files you exported yourself are not automatically removed. A tiny local deletion receipt stays to prevent this account's data being recreated and to finish interrupted cleanup.</Text>
+      <Text style={styles.copy}>Confirm your current account's password and type DELETE. Nothing is erased from this device unless the server confirms deletion.</Text>
+      <TextInput accessibilityLabel="Account password for deletion" placeholder="Current account password" placeholderTextColor={blue.ink} secureTextEntry autoCorrect={false} autoCapitalize="none" value={deletePassword} editable={!busy}
+       style={styles.input} onChangeText={setDeletePassword}/>
+      <TextInput accessibilityLabel="Type DELETE to confirm" placeholder="DELETE" placeholderTextColor={blue.ink} autoCorrect={false} autoCapitalize="characters" value={deleteConfirmation} editable={!busy} style={styles.input} onChangeText={setDeleteConfirmation}/>
+      {!!deleteError&&<Text accessibilityRole="alert" style={styles.warning}>{deleteError}</Text>}
+      <Pressable accessibilityRole="button" accessibilityLabel="Permanently delete account" disabled={!deleteAllowed} accessibilityState={{disabled:!deleteAllowed}}
+        onPress={()=>void removeAccount()} style={[styles.danger,!deleteAllowed&&styles.disabled]}>
+       <Text style={styles.dangerLabel}>{busy==='delete'?'Confirming deletion…':'Permanently delete account'}</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Cancel account deletion" disabled={!!busy} style={styles.secondary} onPress={()=>{setDeleteOpen(false);setDeletePassword('');setDeleteConfirmation('');setDeleteError('');}}>
+       <Text style={styles.secondaryLabel}>Cancel</Text>
+      </Pressable>
     </View>
-    {(['device','cloud'] as const).map(source=><View style={styles.card} key={source}>
-      <Text accessibilityRole="header" style={styles.heading}>{source==='device'?'Only on this device':'Saved in your account'}</Text>
-      {source==='cloud'&&<Text style={styles.copy}>Cloud categories need a connection. The archive reads only your signed-in account.</Text>}
-      {archiveGroups.filter(g=>g.source===source).map(group=><Pressable key={group.id}
-        accessibilityRole="checkbox" accessibilityLabel={group.label} accessibilityState={{checked:selection.includes(group.id),disabled:!!busy}} disabled={!!busy}
-        onPress={()=>toggle(group.id)} style={({pressed})=>[styles.option,selection.includes(group.id)&&styles.selected,pressed&&buttons.pressed]}>
-        <View style={[styles.check,selection.includes(group.id)&&styles.checked]}><Text style={styles.checkText}>{selection.includes(group.id)?'✓':''}</Text></View>
-        <View style={styles.optionText}><Text style={styles.title}>{group.label}</Text><Text style={styles.caption}>{group.detail}</Text></View>
-      </Pressable>)}
-    </View>)}
-    <View style={styles.card}>
-      <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues and server-only receipts are not included. Cloud focus earning history, memory notes, saved room ownership and private achievement backups are included only when you choose their respective cloud categories. Expired or revoked synced notes are excluded. This is a personal export, not a restorable app backup.</Text>
+   </ScrollView>:prepared?<>
+    <ScrollView key="review" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+     <View style={styles.card} testID="account-archive-review">
+      <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>Ready to save</Text>
+      <Text style={styles.copy}>Review exactly what is in your copy.</Text>
+      {prepared.archive.sections.map(section=><Text key={section.id} style={styles.receipt}>
+        {archiveGroups.find(g=>g.id===section.id)?.label}: {sectionCount(section)}
+      </Text>)}
+      <Text style={styles.caption}>{formatBytes(prepared.serialized)} · JSON · read-only copy</Text>
+      <Text style={styles.warning}>Save only to a location you trust. This file may include the private categories you selected. It is not encrypted.</Text>
+      {!canSaveArchive&&<Text style={styles.caption}>File saving is supported on Android and web in this build.</Text>}
+      {!!problem&&<Text accessibilityRole="alert" style={styles.warning}>{problem}</Text>}
+      {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
+      <Pressable accessibilityRole="button" disabled={!!busy} onPress={discardCopy} style={styles.secondary}><Text style={styles.secondaryLabel}>Discard prepared copy</Text></Pressable>
+     </View>
+    </ScrollView>
+    <View style={styles.actionDock}>
+     <Pressable accessibilityRole="button" accessibilityLabel="Save export file" disabled={!!busy||!canSaveArchive} accessibilityState={{disabled:!!busy||!canSaveArchive}}
+       onPress={()=>void save()} style={[styles.primary,(!!busy||!canSaveArchive)&&styles.disabled]}><Text style={styles.primaryLabel}>{busy==='save'?'Saving…':'Save export file'}</Text></Pressable>
+    </View>
+   </>:<>
+        <View style={styles.sourceTabs} accessibilityRole="radiogroup" accessibilityLabel="Export category source">
+          {(['device','cloud'] as const).map(kind=><Pressable key={kind} accessibilityRole="radio" accessibilityLabel={kind==='device'?'Only on this device':'Saved in your account'} accessibilityState={{checked:source===kind,disabled:!!busy}} aria-checked={source===kind} disabled={!!busy} onPress={()=>setSource(kind)} style={[styles.sourceTab,source===kind&&buttons.selected]}>
+            <Text style={source===kind?buttons.selectedLabel:buttons.label}>{kind==='device'?'This device':'Your account'}</Text>
+            <Text style={source===kind?buttons.selectedLabel:buttons.label}>{sourceSelected(kind)} selected</Text>
+          </Pressable>)}
+        </View>
+    <ScrollView key={"select-"+source} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Take a copy</Text>
+        <Text style={styles.copy}>Choose records for a readable JSON file. Preparing it does not change, upload or share your data.</Text>
+        <Text style={styles.warning}>Not encrypted. Selected health records, photos, notes and activity may be sensitive.</Text>
+      </View>
+      <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>{source==='device'?'Only on this device':'Saved in your account'}</Text>
+        {source==='cloud'&&<Text style={styles.copy}>Cloud categories need a connection. The archive reads only your signed-in account.</Text>}
+        {archiveGroups.filter(g=>g.source===source).map(group=><Pressable key={group.id}
+          accessibilityRole="checkbox" accessibilityLabel={group.label} accessibilityState={{checked:selection.includes(group.id),disabled:!!busy}} aria-checked={selection.includes(group.id)} disabled={!!busy}
+          onPress={()=>toggle(group.id)} style={({pressed})=>[styles.option,selection.includes(group.id)&&styles.selected,pressed&&buttons.pressed]}>
+          <View style={[styles.check,selection.includes(group.id)&&styles.checked]}><Text style={styles.checkText}>{selection.includes(group.id)?'✓':''}</Text></View>
+          <View style={styles.optionText}><Text style={styles.title}>{group.label}</Text><Text style={styles.caption}>{group.detail}</Text></View>
+        </Pressable>)}
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues and server-only receipts are not included. Cloud focus earning history, memory notes, saved room ownership and private achievement backups are included only when you choose their respective cloud categories. Expired or revoked synced notes are excluded. This is a personal export, not a restorable app backup.</Text>
+      </View>
+      <View style={styles.card}>
+        <Text accessibilityRole="header" style={styles.heading}>Account management</Text>
+        <Text style={styles.copy}>Need to remove your account? Review what deletion means before you decide.</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Review account deletion" disabled={!!busy} onPress={()=>{setDeleteOpen(true);discardCopy();}} style={styles.secondary}><Text style={styles.secondaryLabel}>Review account deletion</Text></Pressable>
+      </View>
+    </ScrollView>
+    <View style={styles.actionDock}>
+      {!!problem&&<Text accessibilityRole="alert" style={styles.warning}>{problem}</Text>}
+      <Text style={styles.caption}>{sourceSelected('device')} on device · {sourceSelected('cloud')} in account</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={busy==='prepare'?'Preparing export':'Prepare export'} accessibilityState={{disabled:!!busy||!selection.length}}
        disabled={!!busy||!selection.length} onPress={()=>void prepare()} style={[styles.primary,(!!busy||!selection.length)&&styles.disabled]}>
         {busy==='prepare'?<ActivityIndicator color={blue.paper}/>:<Text style={styles.primaryLabel}>Prepare export · {selection.length} selected</Text>}
       </Pressable>
-      {prepared&&<View style={styles.review} testID="account-archive-review">
-        <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.heading}>Ready to save</Text>
-        {prepared.archive.sections.map(section=><Text key={section.id} style={styles.copy}>
-          {archiveGroups.find(g=>g.id===section.id)?.label}: {sectionCount(section)}
-        </Text>)}
-        <Text style={styles.caption}>{formatBytes(prepared.serialized)} · JSON · read-only copy</Text>
-        <Text style={styles.warning}>Save only to a location you trust. This file may include the private categories you selected.</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Save export file" disabled={!!busy||!canSaveArchive} accessibilityState={{disabled:!!busy||!canSaveArchive}}
-          onPress={()=>void save()} style={[styles.primary,(!!busy||!canSaveArchive)&&styles.disabled]}><Text style={styles.primaryLabel}>{busy==='save'?'Saving…':'Save export file'}</Text></Pressable>
-        {!canSaveArchive&&<Text style={styles.caption}>File saving is supported on Android and web in this build.</Text>}
-        <Pressable accessibilityRole="button" disabled={!!busy} onPress={()=>{setPrepared(null);setNotice('');setProblem('');}} style={styles.secondary}><Text style={styles.secondaryLabel}>Discard prepared copy</Text></Pressable>
-      </View>}
-      {!!problem&&<Text accessibilityRole="alert" style={styles.warning}>{problem}</Text>}
-      {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
     </View>
-    <View style={styles.card}>
-      <Text accessibilityRole="header" style={styles.heading}>Delete account</Text>
-      <Text style={styles.copy}>Permanently delete your signed-in account, account-linked cloud records and saved LifeQuest data for this account on this device. Export a copy first if you want to keep anything.</Text>
-      <Text style={styles.caption}>Extra copies on other devices or files you exported yourself are not automatically removed. A tiny local deletion receipt stays to prevent this account's data being recreated and to finish interrupted cleanup.</Text>
-      {!deleteOpen?<Pressable accessibilityRole="button" accessibilityLabel="Review account deletion" disabled={!!busy} onPress={()=>{setDeleteOpen(true);setPrepared(null);setNotice('');setProblem('');}} style={styles.danger}>
-        <Text style={styles.dangerLabel}>Review account deletion</Text>
-      </Pressable>:<View testID="account-deletion-review" style={styles.review}>
-        <Text style={styles.warning}>This cannot be undone. Your rewards, tasks, memories and records will be lost.</Text>
-        <Text style={styles.copy}>Confirm your current account's password and type DELETE. Nothing is erased from this device unless the server confirms deletion.</Text>
-        <TextInput accessibilityLabel="Account password for deletion" placeholder="Current account password" placeholderTextColor={blue.ink} secureTextEntry autoCorrect={false} autoCapitalize="none" value={deletePassword} editable={!busy}
-         style={styles.input} onChangeText={setDeletePassword}/>
-        <TextInput accessibilityLabel="Type DELETE to confirm" placeholder="DELETE" placeholderTextColor={blue.ink} autoCorrect={false} autoCapitalize="characters" value={deleteConfirmation} editable={!busy} style={styles.input} onChangeText={setDeleteConfirmation}/>
-        {!!deleteError&&<Text accessibilityRole="alert" style={styles.warning}>{deleteError}</Text>}
-        <Pressable accessibilityRole="button" accessibilityLabel="Permanently delete account" disabled={!deleteAllowed} accessibilityState={{disabled:!deleteAllowed}}
-          onPress={()=>void removeAccount()} style={[styles.danger,!deleteAllowed&&styles.disabled]}>
-         <Text style={styles.dangerLabel}>{busy==='delete'?'Confirming deletion…':'Permanently delete account'}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cancel account deletion" disabled={!!busy} style={styles.secondary} onPress={()=>{setDeleteOpen(false);setDeletePassword('');setDeleteConfirmation('');setDeleteError('');}}>
-         <Text style={styles.secondaryLabel}>Cancel</Text>
-        </Pressable>
-      </View>}
-    </View>
-   </ScrollView>
+   </>}
  </View>;
 }
 const styles=StyleSheet.create({
  page:{flex:1,backgroundColor:blue.night},
- scroll:{padding:12,gap:12,paddingBottom:24},
+ scroll:{padding:12,gap:10,paddingBottom:18},
+ actionDock:{backgroundColor:blue.paper,borderTopWidth:1,borderColor:blue.paperBorder,padding:12,gap:6},
+ sourceTabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingTop:8},sourceTab:{...buttons.tile,flex:1,minHeight:52,justifyContent:'center',alignItems:'center',padding:8},
+ receipt:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:8,color:blue.ink,fontSize:14,lineHeight:20},
  card:{backgroundColor:blue.paper,padding:12,borderRadius:12,borderWidth:1,borderColor:blue.paperBorder,gap:9},
  heading:{fontSize:18,fontWeight:'800',color:blue.ink},
  copy:{fontSize:14,lineHeight:20,color:blue.ink},
@@ -147,7 +173,6 @@ const styles=StyleSheet.create({
  disabled:{opacity:.5},
  danger:{...buttons.danger,minHeight:46,justifyContent:'center',padding:10},dangerLabel:{...buttons.dangerLabel,textAlign:'center'},
  input:{minHeight:44,borderWidth:1,borderRadius:6,borderColor:blue.paperBorder,color:blue.ink,backgroundColor:'#fffaf0',padding:8},
- review:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:12,gap:8},
 });
 
 const paletteBase_buttons=buttons;
