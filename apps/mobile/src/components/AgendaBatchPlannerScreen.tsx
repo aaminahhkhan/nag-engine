@@ -2,7 +2,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {studySlotDay,profileDayKey,formatProjectDate,parseAgendaPlanSnapshot,previewAgendaBatch,sameAgendaBatchRows,
- decodeAgendaScheduleRequest,parseAgendaScheduleResult,agendaSchedulePlans,parseMultiAgendaPlanSnapshot,previewMultiAgendaBatch,type AgendaScheduleRequest,type AgendaDateWindow,type AgendaPlanPreview,type NamedStudyBlock} from '@foundation/core';
+ decodeAgendaScheduleRequest,parseAgendaScheduleResult,agendaSchedulePlans,parseMultiAgendaPlanSnapshot,previewMultiAgendaBatch,verifyChatAgendaWindowSeed,type ChatAgendaWindowSeed,type AgendaScheduleRequest,type AgendaDateWindow,type AgendaPlanPreview,type NamedStudyBlock} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import storage from '../lib/accountStorage';
 import BlueHourHeader from './BlueHourHeader';
@@ -10,7 +10,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 
-type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;blocks:NamedStudyBlock[];defaultRest:number;initialOffset?:number;
+type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;blocks:NamedStudyBlock[];defaultRest:number;initialOffset?:number;initialSeed?:ChatAgendaWindowSeed;
  verify:()=>Promise<boolean>;onSaved:()=>void;onReload:()=>void;onBack:(day?:string,openAgenda?:boolean)=>void;backLabel?:string};
 const retryKey=(owner:string)=>'@lifequest/agenda-schedule-retry/v1/'+owner;
 const errorMessage='Couldn’t confirm the schedule. Check the saved request before trying again.';
@@ -27,7 +27,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
  const [pending,setPending]=useState<AgendaScheduleRequest|null>(null),[pendingChecked,setPendingChecked]=useState(false);
  const [lastSaved,setLastSaved]=useState<AgendaScheduleRequest|null>(null);
  const [loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [damaged,setDamaged]=useState(false),[confirmDiscard,setConfirmDiscard]=useState(false);
+ const [damaged,setDamaged]=useState(false),[confirmDiscard,setConfirmDiscard]=useState(false),[seedProblem,setSeedProblem]=useState(false);
  const ref=useRef({bytes:null as string|null,request:null as AgendaScheduleRequest|null,loaded:false,damaged:false});
  const generation=useRef(0),mounted=useRef(false),lock=useRef(false);
  const alive=(g:number)=>mounted.current&&generation.current===g;
@@ -38,7 +38,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
  const firstDay=(req:AgendaScheduleRequest)=>agendaSchedulePlans(req)[0].day;
  const savedNotice=(req:AgendaScheduleRequest)=>rowCount(req)+' task time'+(rowCount(req)===1?'':'s')+' saved together.';
  const selectedDays=preview?.filter(p=>p.plan.rows.some(r=>selected.includes(r.id))).length??0;
- const clearReview=()=>{setPreview(null);setSelected([]);setError('');setNotice('');};
+ const clearReview=()=>{setPreview(null);setSelected([]);setError('');setNotice('');setSeedProblem(false);};
  const invalidate=useCallback(()=>{
   ++generation.current;lock.current=false;ref.current.loaded=false;setLoaded(false);setPending(null);setPendingChecked(false);setPreview(null);setSelected([]);setBusy(false);setDamaged(false);setConfirmDiscard(false);
   setError('This local schedule review changed in another window. Check the saved request again.');
@@ -84,13 +84,25 @@ export default function AgendaBatchPlannerScreen(props:Props){
   catch{if(alive(g))setError(errorMessage);}
   finally{if(alive(g)){lock.current=false;setBusy(false);}}
  },[key,props.owner,invalidate]);
- useEffect(()=>{mounted.current=true;++generation.current;lock.current=false;ref.current={bytes:null,request:null,loaded:false,damaged:false};setLoaded(false);setPending(null);setPreview(null);setSelected([]);setDamaged(false);setLastSaved(null);setDates([]);setDateWindows({});setMulti(false);setSeparate(false);setStart('');setEnd('');setRest(String(Math.min(120,Math.max(0,Math.round(current.current.defaultRest)||0))));void load();return()=>{mounted.current=false;++generation.current;lock.current=false;};},[load]);
+ useEffect(()=>{
+  mounted.current=true;++generation.current;lock.current=false;ref.current={bytes:null,request:null,loaded:false,damaged:false};
+  setLoaded(false);setPending(null);setPreview(null);setSelected([]);setDamaged(false);setLastSaved(null);
+  const c=current.current,restValue=String(Math.min(120,Math.max(0,Math.round(c.defaultRest)||0)));
+  const seed=profileDayKey(c.now,c.zone)===c.today?verifyChatAgendaWindowSeed(c.initialSeed,c.owner,c.today,c.zone):null;
+  setSeedProblem(!!c.initialSeed&&!seed);setStart('');setEnd('');setRest(restValue);
+  const options=Array.from({length:7},(_,n)=>studySlotDay(c.today,n));
+  if(seed){
+   setMulti(true);setSeparate(true);setDates(seed.map(row=>options.indexOf(row.day)));
+   setDateWindows(Object.fromEntries(seed.map(row=>[options.indexOf(row.day),{start:row.window.start,end:row.window.end,rest:restValue}])));
+  }else{setMulti(false);setSeparate(false);setDates([]);setDateWindows({});}
+  void load();return()=>{mounted.current=false;++generation.current;lock.current=false;};
+ },[load]);
  useEffect(()=>{
   if(Platform.OS!=='web'||typeof window==='undefined')return;
   const other=(e:StorageEvent)=>{if(e.key===key||e.key===null)invalidate();};window.addEventListener('storage',other);return()=>window.removeEventListener('storage',other);
  },[key,invalidate]);
  const previousCalendar=useRef(props.today+'/'+props.zone);
- useEffect(()=>{const key=props.today+'/'+props.zone;if(previousCalendar.current!==key){previousCalendar.current=key;setPreview(null);setSelected([]);setConfirmDiscard(false);setOffset(0);setDates([]);setDateWindows({});setMulti(false);setSeparate(false);}},[props.today,props.zone]);
+ useEffect(()=>{const key=props.today+'/'+props.zone;if(previousCalendar.current!==key){previousCalendar.current=key;setPreview(null);setSelected([]);setConfirmDiscard(false);setOffset(0);setDates([]);setDateWindows({});setMulti(false);setSeparate(false);setSeedProblem(true);}},[props.today,props.zone]);
  const freshPlan=async(target:string,window:{start:string;end:string;rest:number},g:number)=>{
   const origin=current.current;
   if(!supabase||!origin.ready||!await origin.verify()||!alive(g))throw Error('Planning data not ready');
@@ -217,6 +229,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
    <View style={styles.hero}><Text style={styles.eyebrow}>A PLAN WITH X</Text><Text accessibilityRole="header" style={styles.title}>A little structure, not a packed day.</Text>
     <Text style={styles.light}>Choose a day or several dates and free windows. Existing appointments, private reminders and rest stay where they are. Select the task times you want, then save them together. Nothing is checked off or rewarded.</Text></View>
    {!!error&&<Text style={styles.alert} accessibilityLiveRegion="polite">{error}</Text>}
+   {seedProblem&&<Text style={styles.alert} accessibilityLiveRegion="polite">The profile day, time zone or account changed. Choose your task dates again; nothing was scheduled.</Text>}
    {!!notice&&<Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text>}
    {!props.ready&&!lastSaved&&<View style={styles.panel}>{button('Reload planning data',()=>{clearReview();props.onReload();})}<Text style={styles.copy}>Recheck saved Agenda, study and private plans without sending a schedule.</Text></View>}
    {!!lastSaved&&<View style={styles.panel} testID="agenda-batch-saved">
@@ -238,7 +251,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
     {!multi?<><View style={styles.row}>{button('Previous day',()=>{setOffset(n=>n-1);clearReview();},offset===0)}{button('Next day',()=>{setOffset(n=>n+1);clearReview();},offset===6)}</View>
     <Text accessibilityLiveRegion="polite" style={styles.heading}>{offset<2?dayLabel(offset)+' · ':''}{formatProjectDate(day)}</Text></>:
     <><Text style={styles.copy}>Choose 2–7 dates. Tasks stay on their original dates.</Text>
-    <View style={styles.row}>{Array.from({length:7},(_,n)=><Pressable key={n} accessibilityRole="checkbox" accessibilityLabel={'Plan tasks on '+formatProjectDate(studySlotDay(props.today,n)??props.today)} accessibilityState={{checked:dates.includes(n),disabled:busy}} disabled={busy} onPress={()=>toggleDate(n)} style={[styles.dateTile,dates.includes(n)&&styles.selected]}>
+    <View style={styles.row}>{Array.from({length:7},(_,n)=><Pressable key={n} accessibilityRole="checkbox" accessibilityLabel={'Plan tasks on '+formatProjectDate(studySlotDay(props.today,n)??props.today)} accessibilityState={{checked:dates.includes(n),disabled:busy}} aria-checked={dates.includes(n)} disabled={busy} onPress={()=>toggleDate(n)} style={[styles.dateTile,dates.includes(n)&&styles.selected]}>
      <Text style={styles.dateLabel}>{dates.includes(n)?'✓':'○'} {n<2?dayLabel(n):shortDay(n)}</Text>{n<2&&<Text style={styles.dateHint}>{shortDay(n)}</Text>}</Pressable>)}</View>
     <Text style={styles.copy}>{dates.length} dates selected</Text>
     {button(separate?'Use one shared window':'Use different hours by date',()=>{if(!separate)setDateWindows(v=>({...v,...Object.fromEntries(dates.map(n=>[n,v[n]??{start,end,rest}]))}));setSeparate(v=>!v);clearReview();})}</>}
@@ -255,7 +268,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
     {preview.map(group=><View key={group.plan.day} style={styles.group}>
     <Text style={styles.heading}>{formatProjectDate(group.plan.day)}</Text>
     <Text style={styles.copy}>{group.plan.start} – {group.plan.end} · {group.plan.rest} min rest</Text>
-    {group.plan.rows.map(r=><Pressable accessibilityRole="checkbox" accessibilityLabel={'Select suggested time for '+r.title+' · '+timeRange(r.at,r.end_at)+' · '+r.minutes+' min'} accessibilityState={{checked:selected.includes(r.id),disabled:busy}} disabled={busy}
+    {group.plan.rows.map(r=><Pressable key={r.id} accessibilityRole="checkbox" accessibilityLabel={'Select suggested time for '+r.title+' · '+timeRange(r.at,r.end_at)+' · '+r.minutes+' min'} accessibilityState={{checked:selected.includes(r.id),disabled:busy}} aria-checked={selected.includes(r.id)} disabled={busy}
       onPress={()=>setSelected(v=>v.includes(r.id)?v.filter(id=>id!==r.id):[...v,r.id])} style={[styles.task,selected.includes(r.id)&&styles.selected]}>
        <Text style={styles.heading}>{selected.includes(r.id)?'✓':'○'} {r.title}</Text><Text style={styles.copy}>{timeRange(r.at,r.end_at)} · {r.minutes} min</Text></Pressable>)}
     {!group.plan.rows.length&&<Text style={styles.copy}>No untimed one-off task fits this window. Leave it free or choose another window.</Text>}

@@ -80,7 +80,7 @@ type ChatProps = {
   onFolderReview?:()=>void;
   onProgress?:()=>void;
   onFocusEarn?:()=>void;
-  onAgendaBatch?:(offset:number)=>void;
+  onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[])=>void;
   onLaterAgenda?:()=>void;
   onWeeklyTimeline?:()=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
@@ -721,6 +721,20 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!onFolderReview){say('Open your project cards to review file clues. Nothing has been checked.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       sayAction({kind:'folder_evidence_review'});onFolderReview();return;
+    }
+    if(studySlots.kind==='agenda_batch_windows'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. Nothing changed.');return;
+      }
+      const windows=studySlots.drafts&&resolveChatStudyWindows(studySlots.drafts,today);
+      if(!windows){say('Choose two to seven different dates in the next seven days, with a clear start and end on each. Nothing was scheduled.');return;}
+      if(!onAgendaBatch){say('Open Plan several tasks in Agenda to review your dates. Nothing was scheduled.');return;}
+      if(offlineAgenda||agendaLoading||taskError||!projectsReady||!protectedReady||busy||profileDayKey(now,timeZone)!==today){
+        say('I can’t verify your saved calendar right now. Nothing was scheduled.');return;
+      }
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      say('I’ll put those dates and hours in your task review. Choose rest and the times you want to keep. Nothing is saved yet.');onAgendaBatch(0,windows);return;
     }
     if(studySlots.kind==='day_window'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);

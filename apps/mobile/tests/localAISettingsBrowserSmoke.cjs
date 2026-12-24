@@ -76,7 +76,9 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   const quiz=page.getByTestId('local-ai-practice-question');await quiz.waitFor();
   await quiz.getByText('What does a primary key identify?',{exact:true}).waitFor();assert.equal(await quiz.getByText('Model answer: A row',{exact:true}).count(),0);
   assert.equal(await b('Check local AI answer').isEnabled(),false);
-  await quiz.getByRole('radio',{name:'Option 2: A column',exact:true}).tap();await b('Check local AI answer').tap();await quiz.getByText('Model answer: A row',{exact:true}).waitFor();
+  // The new card can still be moving to the bottom of the conversation.
+  // Bring the real choice into view, then assert that the one tap selected it.
+  const wrong=quiz.getByRole('radio',{name:'Option 2: A column',exact:true});await wrong.scrollIntoViewIfNeeded();await wrong.tap();await page.waitForFunction(()=>document.querySelector('[aria-label="Option 2: A column"]')?.getAttribute('aria-checked')==='true');await b('Check local AI answer').tap();await quiz.getByText('Model answer: A row',{exact:true}).waitFor();
   await quiz.getByText('The model expected a different answer.',{exact:true}).waitFor();assert.equal(network.filter(n=>n[0]==='POST').length,3);
   await page.screenshot({path:out+'/local-ai-study-quiz-'+w+'.png'});await b('Close practice question').tap();await quiz.waitFor({state:'detached'});
   await page.goto(site);await page.reload();await b('Settings').tap();await b('Turn off local AI').tap();
@@ -88,6 +90,6 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   owner=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await t('Rules · No AI required').waitFor();
   assert.deepEqual(await saved(B),{version:1,enabled:false});assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
   console.log('Local AI '+w+'px: invalid public URL, metadata-only probe, explicit setup, real per-message approval, bounded education explanation and unverified practice quiz, cancel/off/reload and separate account PASS');
- }finally{await ctx.close();}
+ }catch(e){console.error("Local AI QA failure",w,await ctx.pages()[0]?.locator("body").innerText().catch(()=>""));await ctx.pages()[0]?.screenshot({path:out+"/local-ai-failed-"+w+".png"}).catch(()=>{});throw e;}finally{await ctx.close();}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

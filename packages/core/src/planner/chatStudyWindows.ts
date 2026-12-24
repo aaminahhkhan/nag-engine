@@ -1,11 +1,13 @@
-import {CHAT_CLOCK_SOURCE,CHAT_DAY_SOURCE,normalizeChatClockRange,resolveChatTaskDay} from './chatTimeWords';
+import {CHAT_CLOCK_SOURCE,CHAT_DAY_SOURCE,CHAT_WEEKDAY_SOURCE,normalizeChatClockRange,resolveChatTaskDay} from './chatTimeWords';
 import {studySlotDay,type StudySlotDayWindow,type StudySlotWindow} from './studySlots';
 /** Each clause retains the person's own date and explicit clocks until it
  * can be resolved against the live profile calendar. */
 export type ChatStudyWindowDraft={dateText:string;window:StudySlotWindow};
-const command=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)\s+/i;
+const studyCommand=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)\s+/i;
+const agendaCommand=/^(?:please )?(?:plan (?:my )?(?:(?:several|multiple) )?(?:tasks|agenda)|schedule (?:my )?(?:existing )?tasks|find (?:me )?time for my tasks)\s+/i;
 const clause=new RegExp('^('+CHAT_DAY_SOURCE+') from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')$','i');
-export function parseChatStudyWindows(text:string):ChatStudyWindowDraft[]|'invalid'|null{
+const agendaClause=new RegExp('^('+CHAT_DAY_SOURCE+'|'+CHAT_WEEKDAY_SOURCE+'|\\d{4}-\\d{2}-\\d{2}) from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')$','i');
+function parseWindowClauses(text:string,command:RegExp,allowBareDate=false):ChatStudyWindowDraft[]|'invalid'|null{
  const cleaned=text.trim().replace(/\s+/g,' ').replace(/[!?]$/,'');
  const prefix=command.exec(cleaned);if(!prefix)return null;
  const body=cleaned.slice(prefix[0].length);
@@ -16,13 +18,15 @@ export function parseChatStudyWindows(text:string):ChatStudyWindowDraft[]|'inval
  if(pieces.length>7||pieces.some(p=>!p.trim()))return 'invalid';
  const out:ChatStudyWindowDraft[]=[],seen=new Set<string>();
  for(const part of pieces){
-  const m=clause.exec(part.trim().replace(/[.]$/,''));if(!m)return 'invalid';
-  const dateText=m[1].toLowerCase(),window=normalizeChatClockRange(m[2],m[3]);
+  const m=(allowBareDate?agendaClause:clause).exec(part.trim().replace(/[.]$/,''));if(!m)return 'invalid';
+  const token=m[1].toLowerCase(),dateText=allowBareDate&&!/^(?:today|tomorrow|on )/.test(token)?'on '+token:token,window=normalizeChatClockRange(m[2],m[3]);
   if(!window||seen.has(dateText))return 'invalid';
   seen.add(dateText);out.push({dateText,window});
  }
  return out;
 }
+export function parseChatStudyWindows(text:string):ChatStudyWindowDraft[]|'invalid'|null{return parseWindowClauses(text,studyCommand);}
+export function parseChatAgendaWindows(text:string):ChatStudyWindowDraft[]|'invalid'|null{return parseWindowClauses(text,agendaCommand,true);}
 export function resolveChatStudyWindows(drafts:readonly ChatStudyWindowDraft[],today:string):StudySlotDayWindow[]|null{
  if(drafts.length<2||drafts.length>7)return null;
  const last=studySlotDay(today,6);if(!last)return null;
@@ -38,7 +42,7 @@ export function resolveChatStudyWindows(drafts:readonly ChatStudyWindowDraft[],t
 /** Accept a navigation seed only as a whole, in its already reviewed calendar.
  * It is not a task or plan receipt and must never become a partial selection. */
 export function verifyChatStudyWindowSeed(rows:readonly StudySlotDayWindow[]|undefined,today:string,zone:string,originDay:string|undefined,originZone:string|undefined):StudySlotDayWindow[]|null{
- if(!rows||originDay!==today||originZone!==zone||rows.length<2||rows.length>7)return null;
+ if(!Array.isArray(rows)||!zone||originDay!==today||originZone!==zone||rows.length<2||rows.length>7)return null;
  const last=studySlotDay(today,6);if(!last)return null;
  const out:StudySlotDayWindow[]=[];let previous='';
  for(const row of rows){
@@ -49,4 +53,12 @@ export function verifyChatStudyWindowSeed(rows:readonly StudySlotDayWindow[]|und
   out.push({day:row.day,window:w});previous=row.day;
  }
  return out;
+}
+
+
+/** A navigation-only Agenda seed must still match the owner and entire calendar. */
+export type ChatAgendaWindowSeed={owner:string;day:string;zone:string;windows:StudySlotDayWindow[]};
+export function verifyChatAgendaWindowSeed(seed:ChatAgendaWindowSeed|undefined,owner:string,today:string,zone:string):StudySlotDayWindow[]|null{
+ if(!seed||!owner||seed.owner!==owner)return null;
+ return verifyChatStudyWindowSeed(seed.windows,today,zone,seed.day,seed.zone);
 }

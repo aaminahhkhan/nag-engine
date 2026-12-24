@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-multi-agenda-shots';
+const viaChat=process.env.LIFEQUEST_QA_CHAT_TASK_WINDOWS==='1';
 fs.mkdirSync(out,{recursive:true});
 const owner='00000000-0000-4000-8000-000000000871',other='00000000-0000-4000-8000-000000000872',today='2026-12-24',target='2026-12-25',empty='2026-12-26',later='2026-12-27',zone='Asia/Karachi';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
@@ -13,7 +14,7 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference',locale:'en-GB'});
   try{
-   const page=await ctx.newPage(),errors=[],attempts=[],reads=[],otherWrites=[],receipts=new Map();let currentOwner=owner,lost=true,commits=0,changed=true,foreign=w===390;
+   const page=await ctx.newPage(),errors=[],attempts=[],reads=[],otherWrites=[],aiRequests=[],receipts=new Map();let currentOwner=owner,lost=true,commits=0,changed=true,foreign=w===390;
    page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(at(today,'10:00'))});
    const cloud=[
     {id:id(1),task_id:id(101),title:'Read chapter',day:target,clock:null,at:null,minutes:30,kind:'one_off',important:true,locked:false,virtual:false},
@@ -24,7 +25,8 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
     {id:id(7),task_id:id(107),title:'Review homework',day:later,clock:null,at:null,minutes:30,kind:'one_off',important:false,locked:false,virtual:false},
     {id:id(5),task_id:id(105),title:'Late commitment',day:today,clock:'23:45',at:at(today,'23:45'),minutes:120,kind:'one_off',important:false,locked:false,virtual:false},
    ];
-   await page.addInitScript(({session,protectedKey,value,otherKey})=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));if(!localStorage.getItem('batch-fixture-ready')){localStorage.setItem('batch-fixture-ready','yes');localStorage.setItem(protectedKey,value);localStorage.setItem(otherKey,'other account technical retry');}},{session:session(owner),protectedKey:protectedKey(owner),value:originalProtected,otherKey:key(other)});
+   await page.addInitScript(({session,protectedKey,value,otherKey,viaChat})=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));if(!localStorage.getItem('batch-fixture-ready')){localStorage.setItem('batch-fixture-ready','yes');localStorage.setItem(protectedKey,value);localStorage.setItem(otherKey,'other account technical retry');if(viaChat)localStorage.setItem('@lifequest/local-ai/v1/'+session.user.id,JSON.stringify({version:1,enabled:true,origin:'http://127.0.0.1:11500',model:'fixture-local:3b'}));}},{session:session(owner),protectedKey:protectedKey(owner),value:originalProtected,otherKey:key(other),viaChat});
+   await ctx.route('http://127.0.0.1:11500/**',route=>{aiRequests.push(route.request().url());return route.abort();});
    await ctx.route('https://lifequest-demo.invalid/**',async route=>{
     const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
     if(method==='OPTIONS')return route.fulfill({status:200,headers});let data=[];
@@ -68,14 +70,47 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
    const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),screen=page.getByTestId('agenda-batch-planner'),review=page.getByTestId('agenda-batch-review');
    const pending=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'null'),key(owner));
    const date=n=>page.getByRole('checkbox',{name:'Plan tasks on '+n,exact:true});
-   await page.goto(site+'#/agenda');await b('Plan several tasks').tap();await b('Next day').tap();
-   await b('Plan several dates').tap();await date('26 Dec 2026').tap();await date('27 Dec 2026').tap();
-   await f('Window start').fill('09:00');await f('Window end').fill('13:00');await f('Rest minutes at start').fill('15');
-   await b('Use different hours by date').tap();
-   assert.equal(await f('Window start for 25 Dec 2026').inputValue(),'09:00');
-   await f('Window start for 27 Dec 2026').fill('14:00');await f('Window end for 27 Dec 2026').fill('17:00');await f('Rest minutes for 27 Dec 2026').fill('20');
-   await b('Use one shared window').tap();assert.equal(await f('Window start').inputValue(),'09:00');
-   await b('Use different hours by date').tap();assert.equal(await f('Window start for 27 Dec 2026').inputValue(),'14:00');
+   if(viaChat){
+    await page.goto(site+'#/chat');await t('Rules · Local AI optional').waitFor();
+    const send=async value=>{await f('Message X').fill(value);await b('Send message').tap();};
+    const command='Plan my tasks tomorrow from 9 am to 1 pm and Saturday from 09:00 to 13:00 and on 2026-12-27 from 2 pm to 5 pm';
+    const clarification='Choose two to seven different dates in the next seven days, with a clear start and end on each. Nothing was scheduled.';
+    await send('Plan my tasks tomorrow from 9 to 11 and Sunday from 2 pm to 4 pm');await t(clarification).waitFor();
+    await send('Plan my tasks tomorrow from 09:00 to 11:00 and on 2026-12-25 from 14:00 to 16:00');await t(clarification).nth(1).waitFor();assert.equal(await screen.count(),0);assert.equal(reads.length,0);
+    if(w===390){await send('Add: Keep this draft');await f('Draft task title').waitFor();await send(command);await t('Finish or close your current review first. Nothing changed.').waitFor();assert.equal(await f('Draft task title').inputValue(),'Keep this draft');await b('Discard draft').tap();}
+    let prior=null;
+    if(w===390){
+     const row=cloud[0];prior={version:1,owner,id:id(900),zone,today,plan:{day:target,start:'09:00',end:'13:00',rest:15,rows:[{id:row.id,task_id:row.task_id,title:row.title,minutes:30,time:'09:15',at:at(target,'09:15'),end_at:at(target,'09:45')}]}};
+     await page.evaluate(({k,prior})=>localStorage.setItem(k,JSON.stringify(prior)),{k:key(owner),prior});
+    }
+    await send(command);await screen.waitFor();
+    if(prior){
+     await t('Saved exact schedule review').waitFor();await b('Close local retry copy').waitFor();assert.deepEqual(await pending(),prior);
+     assert.equal(await f('Window start for 25 Dec 2026').count(),0);assert.equal(reads.length,0);assert.equal(attempts.length,0);
+     await b('Close local retry copy').tap();await b('Confirm closing local copy').tap();await t('Local review closed. No saved task time was removed.').waitFor();assert.equal(await pending(),null);
+    }
+    await f('Window start for 25 Dec 2026').waitFor();
+    for(const [label,start,end] of [['25 Dec 2026','09:00','13:00'],['26 Dec 2026','09:00','13:00'],['27 Dec 2026','14:00','17:00']]){
+     assert.equal(await date(label).getAttribute('aria-checked'),'true');
+     assert.equal(await f('Window start for '+label).inputValue(),start);
+     assert.equal(await f('Window end for '+label).inputValue(),end);
+     await f('Rest minutes for '+label).fill(label.startsWith('27')?'20':'15');
+    }
+    assert.equal(reads.length,0);assert.equal(attempts.length,0);assert.deepEqual(aiRequests,[]);
+    // A seed is only for review. Changing one value, toggling display mode and
+    // selecting explicit rest must not silently schedule any task.
+    await b('Use one shared window').tap();await b('Use different hours by date').tap();
+    assert.equal(await f('Window start for 27 Dec 2026').inputValue(),'14:00');
+   }else{
+    await page.goto(site+'#/agenda');await b('Plan several tasks').tap();await b('Next day').tap();
+    await b('Plan several dates').tap();await date('26 Dec 2026').tap();await date('27 Dec 2026').tap();
+    await f('Window start').fill('09:00');await f('Window end').fill('13:00');await f('Rest minutes at start').fill('15');
+    await b('Use different hours by date').tap();
+    assert.equal(await f('Window start for 25 Dec 2026').inputValue(),'09:00');
+    await f('Window start for 27 Dec 2026').fill('14:00');await f('Window end for 27 Dec 2026').fill('17:00');await f('Rest minutes for 27 Dec 2026').fill('20');
+    await b('Use one shared window').tap();assert.equal(await f('Window start').inputValue(),'09:00');
+    await b('Use different hours by date').tap();assert.equal(await f('Window start for 27 Dec 2026').inputValue(),'14:00');
+   }
    if(w===320){
     await f('Window end for 27 Dec 2026').fill('13:00');await b('Review available task times').tap();
     await t('27 Dec 2026: Choose a future start and later end on this day, with room for your rest and without a clock change.').waitFor();
@@ -130,10 +165,20 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
    assert.equal(commits,1);assert.equal(await pending(),null);assert.equal(cloud[0].clock,'09:15');assert.equal(cloud[4].clock,'14:20');assert.equal(cloud[5].clock,'15:40');
    await page.screenshot({path:out+'/multi-saved-'+w+'.png'});await b('View Agenda for 27 Dec 2026').tap();
    await page.getByRole('tab',{name:'Coming up'}).waitFor();await page.getByText('Prepare lesson',{exact:true}).waitFor();
+   // A calendar rollover rejects the complete unsaved Chat navigation seed.
+   if(viaChat&&w===320){
+    const readCount=reads.length,attemptCount=attempts.length;
+    await page.goto(site+'#/chat');await f('Message X').fill('Plan my tasks tomorrow from 9 am to 1 pm and Sunday from 2 pm to 5 pm');await b('Send message').tap();
+    await f('Window start for 25 Dec 2026').waitFor();
+    await page.clock.setSystemTime(new Date(at('2026-12-25','00:05')));await page.clock.fastForward(31_000);
+    await t('The profile day, time zone or account changed. Choose your task dates again; nothing was scheduled.').waitFor();
+    assert.equal(await f('Window start for 25 Dec 2026').count(),0);
+    assert.equal(reads.length,readCount);assert.equal(attempts.length,attemptCount);
+   }
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(other)),'other account technical retry');
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),protectedKey(owner)),originalProtected);
-   assert.deepEqual(otherWrites,[]);assert.deepEqual(errors,[]);
-   console.log(w+'px multi-date Agenda: shared and independent windows, empty date, local-only private plans, selection/cancel, stale later date, server all-or-none, exact retry/cold restart, date navigation PASS');
+   assert.deepEqual(otherWrites,[]);assert.deepEqual(errors,[]);assert.deepEqual(aiRequests,[]);
+   console.log(w+'px '+(viaChat?'X chat prefilled ':'')+'multi-date Agenda: shared and independent windows, empty date, local-only private plans, selection/cancel, stale later date, server all-or-none, exact retry/cold restart, date navigation PASS');
   }catch(e){console.error('Multi-date Agenda QA failure',w,await ctx.pages()[0]?.locator('body').innerText().catch(()=>''));await ctx.pages()[0]?.screenshot({path:out+'/multi-failed-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

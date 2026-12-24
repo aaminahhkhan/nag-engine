@@ -115,6 +115,7 @@ def agenda_account():
     item=next(o for o in a["occurrences"].values() if o["task_id"]==fixed)
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
+    add_task(a,"Birch chat check",now().date().isoformat(),duration=5)
     add_task(a,"Birch prepare lesson",(now().date()+timedelta(days=2)).isoformat(),important=True,duration=30)
     add_task(a,"Birch review homework",(now().date()+timedelta(days=4)).isoformat(),duration=25)
     # Future-start routine and a later fixed appointment for native series review.
