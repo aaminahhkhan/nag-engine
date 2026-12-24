@@ -431,9 +431,9 @@ def focus_earning():
 
 def quick_chat_tools():
     # Use the normal installed Home → Chat entry while the fictional account
-    # is signed in. No private drafts are created or saved.
+    # is signed in. No incidental task or private data is saved while browsing utilities.
     button("Chat with X",scroll=True);ui.find("Chat with X")
-    button("Quick actions");ui.find("What shall we do?")
+    button("Quick actions");ui.find("Quick actions")
     button("Tasks");ui.scroll_find("Draft a task")
     ui.capture("chat-quick-tools-tasks")
     button("Draft a task",scroll=True)
@@ -444,6 +444,18 @@ def quick_chat_tools():
     button("Quick actions");button("Check-ins")
     ui.scroll_find("Morning check-in");ui.capture("chat-quick-tools-after-message")
     button("Close quick actions")
+    # A real unsubmitted review stays intact while action browsing and privacy
+    # occupy their own reading surface. No mutation controls are behind them.
+    fill("Message X","Add: Cedar unsent review",clear=True);button("Send message")
+    fill("Draft task title","Cedar exact unsaved review",clear=True)
+    fill("Message X","Native pending thought",clear=True)
+    button("Quick actions");ui.find("Return to review")
+    assert ui.matching_node(ui.ui_tree(),"Add to Agenda",exact=True,checkable=False) is None
+    button("Chat history");ui.find("Your chat, your choice");button("Return to review")
+    assert ui.editable_input("Draft task title").get("text")=="Cedar exact unsaved review"
+    assert ui.editable_input("Message X").get("text")=="Native pending thought"
+    button("Discard draft",scroll=True);ui.find("Message X")
+    ui.capture("chat-focused-review-restored")
     fill("Message X","Add task: Cedar native tea tomorrow at 3 pm for an hour",clear=True);button("Send message")
     # Real typed natural time opens the canonical reviewed editor, not a
     # guess or a date-only task. The user can inspect and cancel first.

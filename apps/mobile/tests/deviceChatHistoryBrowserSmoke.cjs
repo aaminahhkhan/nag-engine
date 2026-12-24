@@ -33,7 +33,7 @@ async function check(browser,w,h){
   const send=async text=>{await input.fill(text);await b('Send message').tap();};
   const get=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key(A));
   const waitStore=async predicate=>{await page.waitForFunction(({k,source})=>{let raw=localStorage.getItem(k);return raw&&new Function('s',source)(JSON.parse(raw));},{k:key(A),source:predicate});};
-  const open=async()=>{await b('Chat history').tap();await panel.waitFor();};
+  const open=async()=>{await b('Chat history').tap();await panel.waitFor();assert.equal(await page.getByTestId('chat-thread-content').isVisible(),false,'Privacy controls must have their own reading surface');};
   await page.goto(site+'#/chat');await input.waitFor();await page.waitForFunction(()=>!document.querySelector('[aria-label="Message X"]').disabled);
   await send('Hey X');await page.getByText('Hey X',{exact:true}).waitFor();assert.equal(await get(),null);
   await open();await panel.getByText('History is off',{exact:true}).waitFor();await b('Keep future messages').tap();await panel.getByText('History is on · Saved on this device',{exact:true}).waitFor();

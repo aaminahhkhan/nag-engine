@@ -127,7 +127,6 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [historyOpen,setHistoryOpen]=useState(false),[historyConfirm,setHistoryConfirm]=useState<'clear'|'disable'|'remove-damaged'|null>(null),[historyCount,setHistoryCount]=useState(20);
   const priorHistory=history.past.slice(-historyCount);
   const hasConversation=messages.length>0||history.past.length>0;
-  useEffect(()=>{if(!active){setHistoryOpen(false);setHistoryConfirm(null);}},[active]);
   const changeHistory=async(action:'enable'|'clear'|'disable'|'remove-damaged')=>{
     if(await history.change(action)){setHistoryConfirm(null);setHistoryCount(20);}
   };
@@ -304,8 +303,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const composerRef=useRef<ComponentRef<typeof TextInput>>(null);
   const quickButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
+  const historyButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
   const [toolsOpen,setToolsOpen]=useState(false),[toolGroup,setToolGroup]=useState('today');
   const [pendingTemplate,setPendingTemplate]=useState<{text:string;hint?:string}|null>(null);
+  const auxiliaryOpen=toolsOpen||historyOpen;
   const [atLatest,setAtLatest]=useState(true);
   const scrollY=useRef(0),beforeTools=useRef({y:0,latest:true}),stickToLatest=useRef(true);
   const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
@@ -313,19 +314,41 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   function restoreChatScroll(){
     const saved=beforeTools.current;pendingScrollRestore.current=saved;stickToLatest.current=saved.latest;setAtLatest(saved.latest);
   }
+  function returnPanelFocus(ref:typeof quickButtonRef){
+    if(Platform.OS==='web')requestAnimationFrame(()=>{(ref.current as unknown as {focus?:()=>void}|null)?.focus?.();});
+  }
   function closeQuickTools(restore=true,returnFocus=false){
     setToolsOpen(false);
     if(restore)restoreChatScroll();else pendingScrollRestore.current=null;
-    if(returnFocus&&Platform.OS==='web')requestAnimationFrame(()=>{(quickButtonRef.current as unknown as {focus?:()=>void}|null)?.focus?.();});
+    if(returnFocus)returnPanelFocus(quickButtonRef);
   }
-  function openQuickTools(){
+  function closeChatHistory(restore=true,returnFocus=false){
+    setHistoryOpen(false);setHistoryConfirm(null);
+    if(restore)restoreChatScroll();else pendingScrollRestore.current=null;
+    if(returnFocus)returnPanelFocus(historyButtonRef);
+  }
+  function prepareAuxiliaryPanel(){
     ++latestScrollAttempt.current;
     setPendingTemplate(null);if(Platform.OS!=='web')Keyboard.dismiss();
-    // Web onScroll is throttled. Capture the live offset before replacing
-    // the feed, so a quick tap while reading history cannot restore stale Y.
+    // Switching between utilities retains the original conversation offset,
+    // never the temporary utility panel's scroll position.
+    if(auxiliaryOpen)return;
     const node=Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.():null;
-    pendingScrollRestore.current=null;beforeTools.current=node?{y:node.scrollTop,latest:node.scrollHeight-node.clientHeight-node.scrollTop<90}:{y:scrollY.current,latest:stickToLatest.current};
-    setToolsOpen(true);
+    pendingScrollRestore.current=null;
+    beforeTools.current=node?{y:node.scrollTop,latest:node.scrollHeight-node.clientHeight-node.scrollTop<10}:{y:scrollY.current,latest:atLatest};
+    stickToLatest.current=false;
+  }
+  function openQuickTools(){
+    prepareAuxiliaryPanel();setHistoryOpen(false);setHistoryConfirm(null);setToolsOpen(true);
+  }
+  function openChatHistory(){
+    prepareAuxiliaryPanel();setToolsOpen(false);setHistoryConfirm(null);setHistoryOpen(true);
+  }
+  function returnToOpenReview(){
+    // Restore the review after the conversation is actually laid out again;
+    // scrolling the short utility feed before it closes can miss the Save row.
+    if(toolsOpen)closeQuickTools(false);else closeChatHistory(false);
+    ++latestScrollAttempt.current;pendingScrollRestore.current={y:0,latest:true};stickToLatest.current=true;
   }
   function scrollLatestNow(){
     if(Platform.OS==='web'){
@@ -348,7 +371,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   }
   useEffect(()=>{
     if(!active)return;
-    if(toolsOpen){requestAnimationFrame(()=>scroll.current?.scrollTo({y:0,animated:false}));return;}
+    if(auxiliaryOpen){requestAnimationFrame(()=>scroll.current?.scrollTo({y:0,animated:false}));return;}
     const saved=pendingScrollRestore.current;
     if(!saved)return;
     // The tray changes content height. Restore after it has been removed,
@@ -363,13 +386,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         });
       });
     });
-  },[toolsOpen,active]);
-  useEffect(()=>{if(!active){++latestScrollAttempt.current;if(toolsOpen)closeQuickTools(true);setPendingTemplate(null);}},[active]);
+  },[toolsOpen,historyOpen,active]);
+  useEffect(()=>{if(!active){++latestScrollAttempt.current;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}},[active]);
   useEffect(()=>{
-    if(!toolsOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
-    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();closeQuickTools(true,true);}};
+    if(!auxiliaryOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();if(toolsOpen)closeQuickTools(true,true);else closeChatHistory(true,true);}};
     document.addEventListener('keydown',escape);return()=>document.removeEventListener('keydown',escape);
-  },[toolsOpen,active]);
+  },[toolsOpen,historyOpen,active]);
   const useTemplate=(text:string,hint?:string)=>{
     setPendingTemplate(null);setInput(text);if(hint)say(hint);
     latestMessage();requestAnimationFrame(()=>composerRef.current?.focus());
@@ -598,7 +621,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
     ++moveSerial.current;setMoveChoices([]);
-    setHistoryOpen(false);setHistoryConfirm(null);if(toolsOpen)closeQuickTools(false);pendingScrollRestore.current=null;setPendingTemplate(null);stickToLatest.current=true;setAtLatest(true);
+    if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);pendingScrollRestore.current=null;setPendingTemplate(null);stickToLatest.current=true;setAtLatest(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);++briefSerial.current;
@@ -1551,45 +1574,47 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         <View style={styles.railActions}>
           <Pressable ref={quickButtonRef} accessibilityRole="button" accessibilityLabel={toolsOpen?'Close quick actions':'Quick actions'}
             accessibilityState={{expanded:toolsOpen}} aria-expanded={toolsOpen} style={({pressed})=>[styles.railButton,toolsOpen&&buttonArt.selected,pressed&&buttonArt.pressed]}
-            onPress={()=>{setHistoryOpen(false);setHistoryConfirm(null);toolsOpen?closeQuickTools(true,true):openQuickTools();}}>
-            <Text style={styles.linkText}>{toolsOpen?'−  Quick actions':'+  Quick actions'}</Text>
+            onPress={()=>{toolsOpen?closeQuickTools(true,true):openQuickTools();}}>
+            <Text style={styles.railPrimaryText}>{toolsOpen?'Close actions':'Quick actions'}</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.railButton,pressed&&buttonArt.pressed]} onPress={onMemory}>
-            <Text style={styles.linkText}>X’s memory</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="X’s memory" style={({pressed})=>[styles.railUtility,pressed&&styles.utilityPressed]} onPress={onMemory}>
+            <Text style={styles.railUtilityText}>X’s memory</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Chat history" accessibilityState={{expanded:historyOpen}} aria-expanded={historyOpen}
-            style={({pressed})=>[styles.railButton,historyOpen&&buttonArt.selected,pressed&&buttonArt.pressed]}
-            onPress={()=>{if(toolsOpen)closeQuickTools(false);setHistoryOpen(v=>!v);setHistoryConfirm(null);stickToLatest.current=false;scroll.current?.scrollTo({y:0,animated:false});}}>
-            <Text style={styles.linkText}>Chat history{history.mode==='stale'||history.mode==='damaged'?' !':history.mode==='on'?' ✓':''}</Text>
+          <Pressable ref={historyButtonRef} accessibilityRole="button" accessibilityLabel="Chat history" accessibilityState={{expanded:historyOpen}} aria-expanded={historyOpen}
+            style={({pressed})=>[styles.railUtility,historyOpen&&styles.utilitySelected,pressed&&styles.utilityPressed]}
+            onPress={()=>{historyOpen?closeChatHistory(true,true):openChatHistory();}}>
+            <Text style={styles.railUtilityText}>{historyOpen?'Close history':('History'+(history.mode==='stale'||history.mode==='damaged'?' !':history.mode==='on'?' ✓':''))}</Text>
           </Pressable>
         </View>
       </View>
       <ScrollView ref={scroll} testID="chat-conversation-feed" style={styles.feed} contentContainerStyle={styles.feedContent}
-        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!toolsOpen){++latestScrollAttempt.current;stickToLatest.current=false;}}}
+        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!auxiliaryOpen){++latestScrollAttempt.current;stickToLatest.current=false;}}}
         onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;scrollY.current=contentOffset.y;
-          if(!toolsOpen&&!pendingScrollRestore.current){const remaining=contentSize.height-layoutMeasurement.height-contentOffset.y;stickToLatest.current=remaining<90;const reached=remaining<10;setAtLatest(previous=>previous===reached?previous:reached);}}}
-        onContentSizeChange={()=>{if(!toolsOpen&&!pendingScrollRestore.current&&stickToLatest.current)scroll.current?.scrollToEnd({animated:false});}}>
+          if(!auxiliaryOpen&&!pendingScrollRestore.current){const remaining=contentSize.height-layoutMeasurement.height-contentOffset.y;stickToLatest.current=remaining<90;const reached=remaining<10;setAtLatest(previous=>previous===reached?previous:reached);}}}
+        onContentSizeChange={()=>{if(!auxiliaryOpen&&!pendingScrollRestore.current&&stickToLatest.current)scroll.current?.scrollToEnd({animated:false});}}>
+        {auxiliaryOpen&&!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
           onAction={action=>{closeQuickTools(false);stickToLatest.current=true;setAtLatest(true);action();}}/>}
         {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
           <Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>
-          <Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out of this copy.</Text>
-          <Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.mode==='on'?(history.saving?'Saving on this device…':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
+          <Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out.</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.historyStatus}>{history.mode==='on'?(history.saving?'Saving on this device…':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
           {!!history.notice&&<Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.notice}</Text>}
-          {history.mode==='off'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory('enable')} style={styles.link}><Text style={styles.linkText}>Keep future messages</Text></Pressable>}
+          {history.mode==='off'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory('enable')} style={styles.primary}><Text style={styles.primaryText}>Keep future messages</Text></Pressable>}
           {history.mode==='on'&&!historyConfirm&&<>
-            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm('clear')} style={styles.link}><Text style={styles.linkText}>Clear saved messages</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm('disable')} style={styles.link}><Text style={styles.linkText}>Turn off and delete saved chat</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm('clear')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Clear saved messages</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm('disable')} style={styles.historySecondary}><Text style={styles.historySecondaryText}>Turn off and delete saved chat</Text></Pressable>
           </>}
           {history.mode==='damaged'&&!historyConfirm&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm('remove-damaged')} style={styles.link}><Text style={styles.linkText}>Remove unreadable saved copy</Text></Pressable>}
           {history.mode==='stale'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={history.reload} style={styles.link}><Text style={styles.linkText}>Reload saved chat</Text></Pressable>}
           {historyConfirm&&<>
             <Text style={styles.historyCopy}>{historyConfirm==='clear'?'Delete the saved messages, but keep your unsent draft and leave history on?':'Delete the saved messages and draft on this device? Your current conversation stays open, and saved memory notes are not affected.'}</Text>
-            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory(historyConfirm)} style={styles.primary}><Text style={styles.primaryText}>Confirm remove saved copy</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory(historyConfirm)} style={styles.historyDanger}><Text style={styles.historyDangerText}>Confirm remove saved copy</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm(null)} style={styles.link}><Text style={styles.linkText}>Keep saved copy</Text></Pressable>
           </>}
-          <Pressable accessibilityRole="button" onPress={()=>{setHistoryOpen(false);setHistoryConfirm(null);latestMessage();}} style={styles.link}><Text style={styles.linkText}>Back to chat</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={()=>closeChatHistory(true,true)} style={history.mode==='on'&&!historyConfirm?styles.link:styles.historySecondary}><Text style={history.mode==='on'&&!historyConfirm?styles.linkText:styles.historySecondaryText}>Back to chat</Text></Pressable>
         </View>}
+        <View testID="chat-thread-content" style={[styles.threadContent,auxiliaryOpen&&styles.threadHidden]} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}>
         {history.past.length>0&&<View style={styles.savedDivider}><Text style={styles.chatKicker}>Earlier saved messages · read-only</Text>
           {historyCount<history.past.length&&<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{stickToLatest.current=false;setHistoryCount(n=>n+20);}}><Text style={styles.linkText}>Show older messages</Text></Pressable>}
         </View>}
@@ -1598,24 +1623,29 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Text selectable style={[styles.copy,message.from==='x'&&styles.xText]}>{message.text}</Text>
         </View>)}
         {history.past.length>0&&messages.length>0&&<Text style={styles.chatKicker}>This conversation</Text>}
-        {!toolsOpen&&!historyOpen&&!hasConversation&&<View style={styles.welcome} testID="chat-empty-welcome">
+        {!hasConversation&&<View style={styles.welcome} testID="chat-empty-welcome">
           <XPortrait size={54} testID="chat-x-portrait"/>
           <View style={styles.welcomeCopy}>
             <Text style={styles.welcomeTitle}>Hey. What’s on your plate?</Text>
-            <Text style={styles.intro}>Talk things through or ask me to help you plan. Nothing changes without your approval.</Text>
+            <Text style={styles.intro}>Talk or ask me to plan. You approve changes first.</Text>
           </View>
         </View>}
-        {!toolsOpen&&!historyOpen&&!hasConversation&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
-          <Text style={styles.starterTitle}>A place to start</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,pressed&&buttonArt.pressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
-            <Text style={styles.linkText}>I have 25 minutes free</Text><Text style={styles.starterHint}>Plan something small, or rest.</Text>
+        {!hasConversation&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
+          <Text style={styles.starterTitle}>A few ways to start</Text>
+          <View style={styles.starterList}>
+          <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,pressed&&styles.utilityPressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
+            <View style={styles.starterCopy}><Text style={styles.starterLabel}>I have 25 minutes free</Text><Text style={styles.starterHint}>Plan something small, or rest.</Text></View>
+            <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="What’s left today?" accessibilityHint="See your actual Agenda." style={({pressed})=>[styles.starter,pressed&&buttonArt.pressed]} onPress={()=>quickSubmit('What’s left today?')}>
-            <Text style={styles.linkText}>What’s left today?</Text><Text style={styles.starterHint}>See your actual Agenda.</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="What’s left today?" accessibilityHint="See your actual Agenda." style={({pressed})=>[styles.starter,pressed&&styles.utilityPressed]} onPress={()=>quickSubmit('What’s left today?')}>
+            <View style={styles.starterCopy}><Text style={styles.starterLabel}>What’s left today?</Text><Text style={styles.starterHint}>See your actual Agenda.</Text></View>
+            <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Play a game" accessibilityHint="A little break with X." style={({pressed})=>[styles.starter,pressed&&buttonArt.pressed]} onPress={()=>quickSubmit('Play a game')}>
-            <Text style={styles.linkText}>Play a game</Text><Text style={styles.starterHint}>A little break with X.</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Play a game" accessibilityHint="A little break with X." style={({pressed})=>[styles.starter,styles.starterLast,pressed&&styles.utilityPressed]} onPress={()=>quickSubmit('Play a game')}>
+            <View style={styles.starterCopy}><Text style={styles.starterLabel}>Play a game</Text><Text style={styles.starterHint}>A little break with X.</Text></View>
+            <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
+          </View>
         </View>}
         {messages.map((message, index) => (
           <View key={index} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
@@ -1814,6 +1844,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             </Pressable>
           </View>
         </View>}
+        </View>
       </ScrollView>
       {!!pendingTemplate&&<View style={styles.templateReview} testID="chat-template-review">
         <Text accessibilityLiveRegion="polite" style={styles.linkText}>You have unsent text. Replace it with this template?</Text>
@@ -1830,7 +1861,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         {/* Keep the feed height fixed when the scroll threshold changes. A
             late scroll event must not move an in-flight review button. */}
-        {!toolsOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
+        {!auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving || history.mode==='loading'}
           style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
@@ -1841,21 +1872,38 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, backgroundColor: blue.night },
-  memoryRail:{gap:5,paddingVertical:7,paddingHorizontal:12,borderBottomWidth:1,borderBottomColor:blue.tileBorder,backgroundColor:blue.night},
+  memoryRail:{gap:3,paddingVertical:5,paddingHorizontal:12,borderBottomWidth:1,borderBottomColor:blue.tileBorder,backgroundColor:blue.night},
   railMode:{flexDirection:'row',alignItems:'center',gap:6},
   modeDot:{width:6,height:6,borderRadius:3,backgroundColor:blue.gold},
   chatKicker:{color:blue.gold,fontSize:11,fontWeight:'800'},
-  railActions:{flexDirection:'row',gap:7},
-  railButton:{...buttonArt.tile,minHeight:44,paddingHorizontal:6,flex:1,minWidth:0,justifyContent:'center',alignItems:'center'},
+  railActions:{flexDirection:'row',gap:5,alignItems:'center'},
+  railButton:{...buttonArt.tile,minHeight:44,paddingHorizontal:8,flex:1.2,minWidth:0,justifyContent:'center',alignItems:'center'},
+  railPrimaryText:{...buttonArt.label,fontSize:13,textAlign:'center'},
+  railUtility:{minHeight:44,minWidth:44,flex:1,paddingHorizontal:3,justifyContent:'center',alignItems:'center',borderRadius:5},
+  railUtilityText:{color:blue.cream,fontSize:12,fontWeight:'700',textAlign:'center'},
+  utilitySelected:{backgroundColor:blue.tile,borderWidth:1,borderColor:blue.gold},
+  utilityPressed:{opacity:.82,backgroundColor:blue.tile},
+  threadContent:{gap:10},
+  threadHidden:{display:'none'},
+  reviewNotice:{borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:4,backgroundColor:blue.tile},
+  reviewNoticeText:{color:blue.cream,fontSize:13,lineHeight:18},
+  reviewNoticeAction:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:6},
   historyPanel:{backgroundColor:blue.paper,borderRadius:12,padding:12,gap:8,borderWidth:1,borderColor:blue.tileBorder},
   historyHeading:{color:blue.ink,fontWeight:'800',fontSize:17},historyCopy:{color:blue.ink,fontSize:13,lineHeight:18},
+  historyStatus:{color:blue.ink,fontSize:13,fontWeight:'800',lineHeight:18,paddingVertical:8,borderBottomWidth:1,borderBottomColor:blue.paperBorder},
+  historyDanger:{...buttonArt.danger,minHeight:44,justifyContent:'center',paddingHorizontal:10},historyDangerText:{...buttonArt.dangerLabel},
+  historySecondary:{minHeight:44,paddingHorizontal:6,justifyContent:'center',borderBottomWidth:1,borderBottomColor:blue.paperBorder},historySecondaryText:{color:blue.secondary,fontSize:13,fontWeight:'700'},
   savedDivider:{gap:5,paddingVertical:5},
   welcome:{flexDirection:'row',gap:10,alignItems:'flex-start',padding:12,borderRadius:10,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder},
   welcomeCopy:{flex:1,minWidth:0,gap:4},
   welcomeTitle:{color:blue.cream,fontSize:17,lineHeight:22,fontWeight:'800'},
-  starters:{gap:7},
+  starters:{gap:6},
   starterTitle:{color:blue.gold,fontSize:12,fontWeight:'800'},
-  starter:{...buttonArt.tile,minHeight:52,padding:9,gap:3},
+  starterList:{borderWidth:1,borderColor:blue.tileBorder,borderRadius:8,backgroundColor:blue.tile,overflow:'hidden'},
+  starter:{minHeight:48,paddingHorizontal:11,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:10,borderBottomWidth:1,borderBottomColor:blue.tileBorder},
+  starterCopy:{flex:1,minWidth:0,gap:2},rowChevron:{width:7,height:7,borderRightWidth:2,borderTopWidth:2,borderColor:blue.gold,transform:[{rotate:'45deg'}],flexShrink:0,marginRight:3},
+  starterLast:{borderBottomWidth:0},
+  starterLabel:{color:blue.cream,fontSize:14,fontWeight:'700'},
   starterHint:{color:blue.cream,fontSize:12,lineHeight:17},
   templateReview:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:7,marginHorizontal:12,marginBottom:5},
   jumpLatest:{...buttonArt.tile,minHeight:44,minWidth:56,paddingHorizontal:7,alignItems:'center',justifyContent:'center'},

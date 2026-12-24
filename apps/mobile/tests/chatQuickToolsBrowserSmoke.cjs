@@ -39,11 +39,18 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await page.goto(site+'#/chat');await input.waitFor();await page.getByTestId('chat-empty-welcome').waitFor();
    assert.equal(await tray.count(),0);assert.equal(await b('Quick actions').getAttribute('aria-expanded'),'false');
    assert.equal(await b('Draft timed task').count(),0);
-   assert((await visible(input)).height>=44);assert((await visible(b('Quick actions'))).height>=44);
+   const composerStart=await visible(input);assert(composerStart.height>=44);assert((await visible(b('Quick actions'))).height>=44);
+   for(const name of ['X’s memory','Chat history']){const r=await visible(b(name));assert(r.height>=44&&r.width>=44,name+' is a visible utility, not hidden in another menu');}
+   const thread=page.getByTestId('chat-thread-content');
+   assert(await thread.isVisible());
    await visible(page.getByText('Hey. What’s on your plate?',{exact:true}));
    await page.screenshot({path:out+'/chat-empty-'+w+'.png'});
    await input.fill('Unsent idea');await b('Quick actions').focus();await page.keyboard.press('Enter');
    await tray.waitFor();assert.equal(await b('Close quick actions').getAttribute('aria-expanded'),'true');
+   assert.equal(await thread.isVisible(),false,'Action browsing must not display the conversation or its review underneath');
+   assert.equal(await thread.getAttribute('aria-hidden'),'true');
+   const composerWithActions=await visible(input);assert.equal(composerWithActions.y,composerStart.y,'Opening a utility keeps the composer at the same bottom edge');
+   for(const name of ['Today','Tasks','Study','Check-ins','X & me']){const box=await visible(tab(name));assert(box.width>=44&&box.height>=44,name+' category target');}
    assert.equal(await input.inputValue(),'Unsent idea');
    await tab('Today').focus();await page.keyboard.press('ArrowRight');
    await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='tab'&&document.activeElement.textContent.trim()==='Tasks');
@@ -58,6 +65,21 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await open('Tasks');await b('Draft a task').tap();await replace.waitFor();await b('Use template').tap();
    assert.equal(await input.inputValue(),'Add: ');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Message X');assert.deepEqual(writes,[]);
    await send('Hey X');await page.getByText(/Hey\.|Oh, hi\.|Hi\./).first().waitFor();
+   // Opening a utility must preserve a real, unsubmitted task review, and
+   // hide its mutation controls instead of stacking the review under tools.
+   await send('Add: Read my review notes');const draftTitle=page.getByRole('textbox',{name:'Draft task title',exact:true});await draftTitle.waitFor();
+   await draftTitle.fill('Keep these exact review notes');await input.fill('Unsent while reviewing');
+   await open('Tasks');assert.equal(await thread.isVisible(),false);assert.equal(await b('Add to Agenda').count(),0);await page.screenshot({path:out+'/chat-review-suspended-'+w+'.png'});
+   await b('Chat history').tap();const privatePanel=page.getByTestId('device-chat-history');await privatePanel.waitFor();
+   assert.equal(await tray.count(),0);assert.equal(await thread.isVisible(),false);assert.equal(await input.inputValue(),'Unsent while reviewing');
+   await b('Return to review').tap();await privatePanel.waitFor({state:'hidden'});await draftTitle.waitFor();
+   assert.equal(await draftTitle.inputValue(),'Keep these exact review notes');assert.equal(await input.inputValue(),'Unsent while reviewing');
+   // Return to the actual review after the utility is removed from layout,
+   // including its primary decision. Do not pass on a title-only glimpse.
+   await page.waitForFunction(()=>{const field=document.querySelector('[aria-label="Draft task title"]'),feed=document.querySelector('[data-testid="chat-conversation-feed"]'),save=[...document.querySelectorAll('[role="button"]')].find(n=>n.textContent.trim()==='Add to Agenda');if(!field||!feed||!save)return false;const f=field.getBoundingClientRect(),r=feed.getBoundingClientRect(),s=save.getBoundingClientRect();return f.top>=r.top-1&&f.bottom<=r.bottom+1&&s.top>=r.top-1&&s.bottom<=r.bottom+1;});
+   await b('Jump to latest message').waitFor({state:'hidden'});
+   await page.screenshot({path:out+'/chat-review-restored-'+w+'.png'});
+   await b('Discard draft').tap();await draftTitle.waitFor({state:'hidden'});assert.deepEqual(writes,[]);
    // Real action tray remains available after a conversation begins.
    await input.fill('Thought to finish');await open('X & me');await b('Play a game').tap();await page.getByTestId('x-break-menu').waitFor();assert.equal(await input.inputValue(),'Thought to finish');
    await b('Not now').tap();await page.getByTestId('x-break-menu').waitFor({state:'hidden'});
@@ -84,8 +106,23 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);
    // Opening and dismissing tools does not yank a reader away from history.
    const old=await feed.evaluate(el=>el.scrollTop);
-   await open('Today');await b('Close quick actions').tap();
+   await open('Today');await b('Chat history').tap();await page.getByTestId('device-chat-history').waitFor();
+   assert.equal(await thread.isVisible(),false);assert.equal(await tray.count(),0);
+   await b('Quick actions').tap();await tray.waitFor();assert.equal(await page.getByTestId('device-chat-history').count(),0);
+   await b('Close quick actions').tap();
    await page.waitForFunction(({old})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-old)<8,{old});
+   // History by itself uses the same saved reading position and keyboard exit.
+   await b('Chat history').tap();await page.getByTestId('device-chat-history').waitFor();await page.keyboard.press('Escape');
+   await page.getByTestId('device-chat-history').waitFor({state:'hidden'});
+   await page.waitForFunction(({old})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-old)<8,{old});
+   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Chat history');
+   // Near the bottom is not at the bottom: preserve a reader's exact
+   // position even inside the old generous auto-follow threshold.
+   const near=await feed.evaluate(el=>{el.scrollTop=el.scrollHeight-el.clientHeight-50;return el.scrollTop;});
+   await page.waitForFunction(({near})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-near)<8,{near});
+   await b('Jump to latest message').waitFor();
+   await open('Today');await b('Close quick actions').tap();
+   await page.waitForFunction(({near})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-near)<8,{near});
    await b('Jump to latest message').tap();await b('Jump to latest message').waitFor({state:'hidden'});
    await visible(input);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
