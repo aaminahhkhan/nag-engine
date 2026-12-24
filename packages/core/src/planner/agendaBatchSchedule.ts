@@ -114,3 +114,77 @@ export function parseAgendaBatchResult(raw:unknown,request:AgendaBatchRequest):'
  }
  return 'saved';
 }
+
+/** Ordered exact snapshots and durable parent receipt for a reviewed multi-date plan.
+ * Every child uses the existing single-date parser and transaction validator. */
+export type MultiAgendaBatchRequest={version:2;owner:string;id:string;zone:string;today:string;plans:{request_id:string;plan:AgendaBatchPlan}[]};
+export function parseMultiAgendaPlanSnapshot(raw:unknown,owner:string,today:string,dates:readonly string[],zone:string):AgendaPlanSnapshot[]|null{
+ if(!raw||typeof raw!=='object'||dates.length<2||dates.length>7||dates.some((d,i)=>!validProjectDate(d)||i>0&&dates[i-1]>=d))return null;
+ const v=raw as Record<string,unknown>;
+ if(v.owner_id!==owner||v.today!==today||v.zone!==zone||!timestamp(v.at)||!Array.isArray(v.snapshots)||v.snapshots.length!==dates.length)return null;
+ const rows:AgendaPlanSnapshot[]=[];
+ for(let i=0;i<dates.length;i++){
+  const item=parseAgendaPlanSnapshot(v.snapshots[i],owner,today,dates[i],zone);
+  if(!item||item.at!==v.at)return null;
+  rows.push(item);
+ }
+ return rows;
+}
+export function decodeMultiAgendaBatchRequest(raw:string|null,owner:string):MultiAgendaBatchRequest|null{
+ if(raw===null)return null;
+ const req=JSON.parse(raw) as MultiAgendaBatchRequest;
+ if(!req||req.version!==2||req.owner!==owner||!uuid(owner)||!uuid(req.id)||!validProjectDate(req.today)||typeof req.zone!=='string'||!req.zone||!Array.isArray(req.plans)||req.plans.length<2||req.plans.length>7)throw Error('Invalid multi-day schedule recovery record');
+ const requests=new Set([req.id]),rows=new Set<string>(),tasks=new Set<string>();let previous='';
+ for(const item of req.plans){
+  if(!item||!uuid(item.request_id)||requests.has(item.request_id)||!item.plan||item.plan.day<=previous)throw Error('Invalid multi-day schedule recovery dates');
+  const child=decodeAgendaBatchRequest(JSON.stringify({version:1,owner:req.owner,id:item.request_id,zone:req.zone,today:req.today,plan:item.plan}),owner);
+  if(!child)throw Error('Invalid multi-day schedule recovery rows');
+  for(const r of child.plan.rows){if(rows.has(r.id)||tasks.has(r.task_id))throw Error('Invalid multi-day schedule recovery rows');rows.add(r.id);tasks.add(r.task_id);}
+  requests.add(item.request_id);previous=item.plan.day;
+ }
+ return req;
+}
+export function parseMultiAgendaBatchResult(raw:unknown,request:MultiAgendaBatchRequest):'saved'|'none'|'changed'|null{
+ if(!raw||typeof raw!=='object')return null;
+ const v=raw as Record<string,unknown>;
+ if(v.owner_id!==request.owner||v.request_id!==request.id)return null;
+ if(v.outcome==='none'||v.outcome==='changed')return v.outcome;
+ if(v.outcome!=='saved'||stable(v.review)!==stable({zone:request.zone,today:request.today,plans:request.plans})||
+  !Array.isArray(v.results)||v.results.length!==request.plans.length)return null;
+ for(let i=0;i<request.plans.length;i++){
+  const child=request.plans[i];
+  if(parseAgendaBatchResult(v.results[i],{version:1,owner:request.owner,id:child.request_id,zone:request.zone,today:request.today,plan:child.plan})!=='saved')return null;
+ }
+ return 'saved';
+}
+
+export type AgendaDateWindow={day:string;start:string;end:string;rest:number};
+export function previewMultiAgendaBatch(snapshots:readonly AgendaPlanSnapshot[],now:Date,windows:readonly AgendaDateWindow[],blocks:readonly NamedStudyBlock[]):AgendaPlanPreview[]|{error:string;day?:string}{
+ if(snapshots.length<2||snapshots.length>7||snapshots.length!==windows.length)return {error:'Choose two to seven explicit dates.'};
+ const seen=new Set<string>(),tasks=new Set<string>(),previews:AgendaPlanPreview[]=[];
+ for(let i=0;i<windows.length;i++){
+  const w=windows[i],s=snapshots[i];
+  if(w.day!==s.day||i>0&&w.day<=windows[i-1].day||s.owner_id!==snapshots[0].owner_id||s.zone!==snapshots[0].zone||s.today!==snapshots[0].today||s.at!==snapshots[0].at)return {error:'The selected dates or saved calendar changed.'};
+  const preview=previewAgendaBatch(s,now,w,blocks);
+  if('error'in preview)return {error:preview.error,day:w.day};
+  for(const row of preview.plan.rows){if(seen.has(row.id)||tasks.has(row.task_id))return {error:'The same task appeared more than once. Refresh the saved calendar.'};seen.add(row.id);tasks.add(row.task_id);}
+  previews.push(preview);
+ }
+ return previews;
+}
+
+/** Keep exactly one recovery pointer per owner for either review mode. */
+export type AgendaScheduleRequest=AgendaBatchRequest|MultiAgendaBatchRequest;
+export function agendaSchedulePlans(req:AgendaScheduleRequest):AgendaBatchPlan[]{
+ return req.version===1?[req.plan]:req.plans.map(x=>x.plan);
+}
+export function decodeAgendaScheduleRequest(raw:string|null,owner:string):AgendaScheduleRequest|null{
+ if(raw===null)return null;
+ const value=JSON.parse(raw) as {version?:unknown}|null;
+ if(value?.version===1)return decodeAgendaBatchRequest(raw,owner);
+ if(value?.version===2)return decodeMultiAgendaBatchRequest(raw,owner);
+ throw Error('Invalid schedule recovery record');
+}
+export function parseAgendaScheduleResult(raw:unknown,request:AgendaScheduleRequest):'saved'|'none'|'changed'|null{
+ return request.version===1?parseAgendaBatchResult(raw,request):parseMultiAgendaBatchResult(raw,request);
+}

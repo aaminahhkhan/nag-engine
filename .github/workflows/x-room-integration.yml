@@ -224,6 +224,7 @@ jobs:
             prayerPlanningBrowserSmoke.cjs \
             agendaWindowBrowserSmoke.cjs \
             agendaBatchPlannerBrowserSmoke.cjs \
+            multiAgendaBatchPlannerBrowserSmoke.cjs \
             focusEarningBrowserSmoke.cjs \
             dailyCareBrowserSmoke.cjs \
             medicationTimezoneBrowserSmoke.cjs \

@@ -51,7 +51,15 @@ fs.mkdirSync(out,{recursive:true});
    await send('I finished Read a chapter');await review.getByRole('heading',{name:'Review task completion',exact:true}).waitFor();
    await send('yes');await page.getByText(/Saying yes won’t mark another task/).waitFor();assert.deepEqual(writes,[]);
    await review.getByRole('button',{name:'Confirm completion',exact:true}).tap();
-   await page.getByText('Nice, “Read a chapter” is marked done in Agenda.',{exact:true}).waitFor();
+   // The authored X reply bank intentionally avoids repeating a single line.
+   // Accept only its exact, title-bound confirmations, not a generic success.
+   const confirmedReply=async(kind,title)=>{
+    const t='“'+title+'”',lines=kind==='done'?['Nice, '+t+' is marked done in Agenda.','Done. '+t+' is checked off in Agenda.','There we go. Agenda shows '+t+' as finished.','One less thing: '+t+' is marked done.','I checked the list. '+t+' is done.']:
+     [t+' is back on your pending list.','Alright, '+t+' is open again in Agenda.','Kept '+t+' pending; you can mark it later.','There. '+t+' is no longer marked done.','I checked Agenda: '+t+' is pending again.'];
+    const actual=lines.map(x=>page.getByText(x,{exact:true})).reduce((a,b)=>a.or(b));
+    await actual.waitFor();assert(lines.includes(await actual.innerText()));
+   };
+   await confirmedReply('done','Read a chapter');
    assert.deepEqual(writes,[['complete_occurrence','a']]);
    await page.getByRole('button',{name:'Agenda',exact:true}).tap();
    const agendaTask=page.getByTestId('agenda-blue-hour-review').getByRole('checkbox',{name:/Read a chapter/});
@@ -59,7 +67,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.goto(site+'#/chat');await message.waitFor();
    await send('Undo completion of Read a chapter');
    await review.getByRole('button',{name:'Confirm undo',exact:true}).tap();
-   await page.getByText('“Read a chapter” is back on your pending list.',{exact:true}).waitFor();
+   await confirmedReply('pending','Read a chapter');
    assert.deepEqual(writes,[['complete_occurrence','a'],['uncomplete_occurrence','a']]);
    await send('Mark Check tests done');
    const confirm=review.getByRole('button',{name:'Confirm completion',exact:true});
@@ -70,7 +78,7 @@ fs.mkdirSync(out,{recursive:true});
    await review.getByRole('heading',{name:'Review task completion',exact:true}).scrollIntoViewIfNeeded();
    await page.screenshot({path:out+'/status-'+w+'.png'});
    await confirm.tap();
-   await page.getByText('Nice, “Check tests” is marked done in Agenda.',{exact:true}).waitFor();
+   await confirmedReply('done','Check tests');
    assert.equal(writes.at(-1)[0],'complete_occurrence');assert.equal(writes.at(-1)[1],'c');
    assert.equal(rows.find(r=>r.id==='b').status,'pending');
    await send('Mark Future exam done');

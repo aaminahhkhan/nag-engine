@@ -78,3 +78,46 @@ describe('reviewable several-task schedule',()=>{
   expect(accountKeysForDeletion(owner,keys)).toEqual([keys[0]]);expect(archiveDeviceKeys(owner,'device-plans',keys)).toEqual([]);
  });
 });
+
+import {parseMultiAgendaPlanSnapshot,decodeMultiAgendaBatchRequest,parseMultiAgendaBatchResult,decodeAgendaScheduleRequest,agendaSchedulePlans,parseAgendaScheduleResult,type MultiAgendaBatchRequest} from '../src/planner/agendaBatchSchedule';
+it('requires exact ordered multi-day snapshots and confirms every selected child receipt',()=>{
+ const later='2026-12-27',source1=snap([row(1)]),source2={...source1,day:later,rows:[row(2,{day:later})]};
+ const snapshot={owner_id:owner,today,zone,at:now.toISOString(),snapshots:[source1,source2]};
+ expect(parseMultiAgendaPlanSnapshot(snapshot,owner,today,[day,later],zone)).toEqual([source1,source2]);
+ for(const bad of [{...snapshot,owner_id:other},{...snapshot,snapshots:[source2,source1]},{...snapshot,snapshots:[source1,{...source2,at:new Date(now.getTime()+1000).toISOString()}]},{...snapshot,snapshots:[source1]}])
+  expect(parseMultiAgendaPlanSnapshot(bad,owner,today,[day,later],zone)).toBeNull();
+ expect(parseMultiAgendaPlanSnapshot(snapshot,owner,today,[day,day],zone)).toBeNull();
+ const p1=previewAgendaBatch(source1,now,{start:'09:00',end:'11:00',rest:10},[]),p2=previewAgendaBatch(source2,now,{start:'14:00',end:'16:00',rest:0},[]);
+ if('error'in p1||'error'in p2)throw Error('Expected two plans');
+ const req:MultiAgendaBatchRequest={version:2,owner,id:id(900),zone,today,plans:[{request_id:id(901),plan:p1.plan},{request_id:id(902),plan:p2.plan}]};
+ expect(decodeMultiAgendaBatchRequest(JSON.stringify(req),owner)).toEqual(req);
+ for(const bad of [{...req,owner:other},{...req,plans:[...req.plans].reverse()},{...req,plans:[req.plans[0],{...req.plans[1],request_id:req.plans[0].request_id}]},{...req,plans:[req.plans[0],{...req.plans[1],request_id:req.id}]}])
+  expect(()=>decodeMultiAgendaBatchRequest(JSON.stringify(bad),owner)).toThrow();
+ const results=req.plans.map(c=>({owner_id:owner,request_id:c.request_id,outcome:'saved',review:{zone,today,plan:c.plan},rows:c.plan.rows.map(r=>({id:r.id,task_id:r.task_id,at:r.at,end_at:r.end_at}))}));
+ const receipt={owner_id:owner,request_id:req.id,outcome:'saved',review:{zone,today,plans:req.plans},results};
+ expect(parseMultiAgendaBatchResult(receipt,req)).toBe('saved');
+ expect(decodeAgendaScheduleRequest(JSON.stringify(req),owner)).toEqual(req);
+ expect(agendaSchedulePlans(req)).toEqual([p1.plan,p2.plan]);
+ expect(parseAgendaScheduleResult(receipt,req)).toBe('saved');
+ const single:AgendaBatchRequest={version:1,owner,id:req.plans[0].request_id,zone,today,plan:p1.plan};
+ expect(decodeAgendaScheduleRequest(JSON.stringify(single),owner)).toEqual(single);
+ expect(agendaSchedulePlans(single)).toEqual([p1.plan]);
+ expect(parseAgendaScheduleResult(results[0],single)).toBe('saved');
+ expect(()=>decodeAgendaScheduleRequest(JSON.stringify({...req,version:3}),owner)).toThrow();
+ for(const bad of [{...receipt,owner_id:other},{...receipt,results:results.slice(0,1)},{...receipt,results:[results[1],results[0]]},{...receipt,results:[results[0],{...results[1],rows:[]}]},{...receipt,review:{...receipt.review,zone:'UTC'}}])expect(parseMultiAgendaBatchResult(bad,req)).toBeNull();
+});
+
+import {previewMultiAgendaBatch} from '../src/planner/agendaBatchSchedule';
+it('keeps separately authored day windows and refuses stale or repeated source dates before a grouped review',()=>{
+ const later='2026-12-27',first=snap([row(1)]),second={...first,day:later,rows:[row(2,{day:later})]};
+ const windows=[{day,start:'09:00',end:'12:00',rest:15},{day:later,start:'14:00',end:'17:00',rest:20}];
+ const blocks=[{id:'private:break',title:'Private break',domain:'rest' as const,starts_at:at(later,'14:10'),ends_at:at(later,'14:50')}];
+ const preview=previewMultiAgendaBatch([first,second],now,windows,blocks);
+ if(!Array.isArray(preview))throw Error(preview.error);
+ expect(preview.map(p=>[p.plan.day,p.plan.rows[0].time])).toEqual([[day,'09:15'],[later,'15:00']]);
+ expect(JSON.stringify(preview.map(p=>p.plan))).not.toContain('Private break');
+ expect(previewMultiAgendaBatch([first,second],now,[windows[1],windows[0]],blocks)).toHaveProperty('error');
+ expect(previewMultiAgendaBatch([first,{...second,rows:[row(1,{day:later})]}],now,windows,blocks)).toHaveProperty('error');
+ expect(previewMultiAgendaBatch([first,{...second,rows:[row(2,{day:later,task_id:first.rows[0].task_id})]}],now,windows,blocks)).toHaveProperty('error');
+ expect(previewMultiAgendaBatch([first,second],now,[windows[0],{...windows[1],end:'14:01'}],blocks)).toMatchObject({day:later,error:expect.any(String)});
+});

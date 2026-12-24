@@ -8,6 +8,7 @@ from datetime import date as calendar_date, datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import json
+import copy
 import hashlib
 import threading
 import uuid
@@ -114,6 +115,8 @@ def agenda_account():
     item=next(o for o in a["occurrences"].values() if o["task_id"]==fixed)
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
+    add_task(a,"Birch prepare lesson",(now().date()+timedelta(days=2)).isoformat(),important=True,duration=30)
+    add_task(a,"Birch review homework",(now().date()+timedelta(days=4)).isoformat(),duration=25)
     # Future-start routine and a later fixed appointment for native series review.
     start=(now().date()+timedelta(days=30)).isoformat()
     tid=str(uuid.uuid4())
@@ -216,6 +219,38 @@ def utc_clock(day,value):
     if result.strftime("%H:%M")!=value:raise ValueError("Invalid clock")
     return result
 
+
+
+def apply_agenda_plan(a,plan,current):
+    if not isinstance(plan,dict) or set(plan)!={"day","start","end","rest","rows"} or not isinstance(plan["rows"],list) or not 1<=len(plan["rows"])<=8 or type(plan["rest"]) is not int or not 0<=plan["rest"]<=120:
+        raise ValueError("Invalid exact reviewed plan")
+    try:
+        target=calendar_date.fromisoformat(plan["day"])
+        start=utc_clock(target,plan["start"]);end=utc_clock(target,plan["end"])
+    except (ValueError,TypeError):raise ValueError("Invalid reviewed time window")
+    if target.isoformat()!=plan["day"] or target.isoformat() in a["closures"] or not current<=target<=current+timedelta(days=6) or start<=now() or start+timedelta(minutes=plan["rest"])>=end:return None
+    fixed=[];seen=set();accepted=[]
+    for row in agenda_plan_rows(a,target):
+        if row["at"] is not None:
+            at=datetime.fromisoformat(row["at"])
+            fixed.append((at,at+timedelta(minutes=row["minutes"] or 1440)))
+        elif row["clock"] is not None:return None
+    for r in plan["rows"]:
+        if not isinstance(r,dict) or set(r)!={"id","task_id","title","minutes","time","at","end_at"}:raise ValueError("Invalid reviewed row")
+        item=a["occurrences"].get(r["id"]);task=a["tasks"].get(r["task_id"])
+        if not item or not task or item["task_id"]!=r["task_id"] or item["occurrence_date"]!=plan["day"] or item["status"]!="pending" or item["scheduled_at"] is not None or item["planned_clock"] is not None or task.get("kind")!="one_off" or task.get("archived_at") or task.get("schedule_time") is not None or task["title"]!=r["title"] or task["duration_min"]!=r["minutes"] or type(r["minutes"]) is not int or not 1<=r["minutes"]<=1440 or r["id"] in seen:return None
+        try:
+            at=utc_clock(target,r["time"]);until=at+timedelta(minutes=r["minutes"])
+            if at!=datetime.fromisoformat(r["at"]) or until!=datetime.fromisoformat(r["end_at"]):return None
+        except (ValueError,TypeError):raise ValueError("Invalid reviewed clock")
+        if at<start+timedelta(minutes=plan["rest"]) or until>end or any(at<hi+timedelta(minutes=10) and lo<until+timedelta(minutes=10) for lo,hi in fixed):return None
+        fixed.append((at,until));seen.add(r["id"]);accepted.append((item,r,at,until))
+    # Validate every row before any mutation, like the canonical atomic request.
+    result=[]
+    for item,r,at,until in accepted:
+        item["scheduled_at"]=at.isoformat();item["planned_clock"]=r["time"];item["offline_revision"]=str(uuid.uuid4())
+        result.append({"id":r["id"],"task_id":r["task_id"],"at":at.isoformat(),"end_at":until.isoformat()})
+    return result
 
 
 def get_filtered(rows, q):
@@ -570,14 +605,51 @@ class Handler(BaseHTTPRequestHandler):
                     tasks.append({"id":item["id"],"day":item["occurrence_date"],"clock":item["planned_clock"],"at":item["scheduled_at"],"minutes":task["duration_min"]})
                 snapshots.append({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":checked_at,"tasks":tasks})
             return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":"UTC","snapshots":snapshots} if multiple else snapshots[0])
-        if action=="reviewed_agenda_plan_snapshot":
-            owner=a["user"]["id"];current=now().date()
-            if set(b)!={"expected_owner","expected_zone","expected_today","target_day"} or b.get("expected_owner")!=owner or b.get("expected_zone")!="UTC" or b.get("expected_today")!=current.isoformat():
+        if action in {"reviewed_agenda_plan_snapshot","reviewed_multi_agenda_plan_snapshot"}:
+            owner=a["user"]["id"];current=now().date();multiple=action=="reviewed_multi_agenda_plan_snapshot"
+            fields={"expected_owner","expected_zone","expected_today","target_days" if multiple else "target_day"}
+            if set(b)!=fields or b.get("expected_owner")!=owner or b.get("expected_zone")!="UTC" or b.get("expected_today")!=current.isoformat():
                 return self.reject("Fixture calendar changed",403)
-            try:target=calendar_date.fromisoformat(b["target_day"])
+            try:
+                raw=b["target_days"] if multiple else [b["target_day"]]
+                if not isinstance(raw,list) or multiple and not 2<=len(raw)<=7:return self.reject("Invalid target days")
+                targets=sorted(calendar_date.fromisoformat(d) for d in raw)
             except (TypeError,ValueError):return self.reject("Invalid target day")
-            if target.isoformat()!=b["target_day"] or not current<=target<=current+timedelta(days=6):return self.reject("Invalid review range")
-            return self.respond({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":now().isoformat(),"rows":agenda_plan_rows(a,target)})
+            if len(set(targets))!=len(targets) or any(not current<=target<=current+timedelta(days=6) or target.isoformat() in a["closures"] for target in targets):return self.reject("Invalid review range")
+            stamp=now().isoformat()
+            snapshots=[{"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":stamp,"rows":agenda_plan_rows(a,target)} for target in targets]
+            return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":"UTC","at":stamp,"snapshots":snapshots} if multiple else snapshots[0])
+        if action=="save_reviewed_multi_agenda_schedule":
+            owner=a["user"]["id"];current=now().date();rid=b.get("p_request_id")
+            if set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_plans"} or b.get("expected_owner")!=owner:return self.reject("Exact fixture owner and request needed",403)
+            try:
+                if str(uuid.UUID(rid))!=rid:return self.reject("Invalid request identity")
+            except (TypeError,ValueError,AttributeError):return self.reject("Invalid request identity")
+            envelope={"owner_id":owner,"request_id":rid};review={"zone":b["expected_zone"],"today":b["expected_today"],"plans":b["p_plans"]}
+            previous=a["schedule_receipts"].get(rid)
+            if previous is not None:
+                if previous["review"]!=review:return self.reject("Request identity changed",409)
+                return self.respond(previous)
+            if b["expected_zone"]!="UTC" or b["expected_today"]!=current.isoformat():return self.reject("Fixture calendar changed",403)
+            plans=b["p_plans"]
+            if not isinstance(plans,list) or not 2<=len(plans)<=7:return self.reject("Invalid multi-date review")
+            seen={rid};days=[];results=[];draft=copy.deepcopy(a)
+            try:
+                for child in plans:
+                    if not isinstance(child,dict) or set(child)!={"request_id","plan"}:return self.reject("Invalid child request")
+                    cid=child["request_id"];plan=child["plan"]
+                    if str(uuid.UUID(cid))!=cid or cid in seen or cid in a["schedule_receipts"]:return self.reject("Duplicate or used child request")
+                    if days and days[-1]>=plan["day"]:return self.reject("Invalid reviewed date order")
+                    days.append(plan["day"]);seen.add(cid)
+                    rows=apply_agenda_plan(draft,plan,current)
+                    if rows is None:return self.respond({**envelope,"outcome":"changed"})
+                    receipt={"owner_id":owner,"request_id":cid,"outcome":"saved","review":{"zone":b["expected_zone"],"today":b["expected_today"],"plan":plan},"rows":rows}
+                    results.append(receipt);draft["schedule_receipts"][cid]=receipt
+            except (ValueError,TypeError,KeyError,AttributeError) as exc:return self.reject(str(exc))
+            saved={**envelope,"outcome":"saved","review":review,"results":results}
+            draft["schedule_receipts"][rid]=saved
+            a["occurrences"]=draft["occurrences"];a["schedule_receipts"]=draft["schedule_receipts"]
+            return self.respond(saved)
         if action in {"reviewed_agenda_schedule_status","save_reviewed_agenda_schedule"}:
             owner=a["user"]["id"];current=now().date();rid=b.get("p_request_id")
             fields={"expected_owner","p_request_id"} if action.endswith("_status") else {"expected_owner","expected_zone","expected_today","p_request_id","p_plan"}
@@ -593,36 +665,9 @@ class Handler(BaseHTTPRequestHandler):
                 if previous["review"]!=review:return self.reject("Request identity changed",409)
                 return self.respond(previous)
             if b["expected_zone"]!="UTC" or b["expected_today"]!=current.isoformat():return self.reject("Fixture calendar changed",403)
-            plan=b["p_plan"]
-            if not isinstance(plan,dict) or set(plan)!={"day","start","end","rest","rows"} or not isinstance(plan["rows"],list) or not 1<=len(plan["rows"])<=8 or type(plan["rest"]) is not int or not 0<=plan["rest"]<=120:
-                return self.reject("Invalid exact reviewed plan")
-            try:
-                target=calendar_date.fromisoformat(plan["day"])
-                start=utc_clock(target,plan["start"]);end=utc_clock(target,plan["end"])
-            except (ValueError,TypeError):return self.reject("Invalid reviewed time window")
-            changed={**envelope,"outcome":"changed"}
-            if not current<=target<=current+timedelta(days=6) or start<=now() or start+timedelta(minutes=plan["rest"])>=end:return self.respond(changed)
-            fixed=[];seen=set();accepted=[]
-            for row in agenda_plan_rows(a,target):
-                if row["at"] is not None:
-                    at=datetime.fromisoformat(row["at"])
-                    fixed.append((at,at+timedelta(minutes=row["minutes"] or 1440)))
-                elif row["clock"] is not None:return self.respond(changed)
-            for r in plan["rows"]:
-                if not isinstance(r,dict) or set(r)!={"id","task_id","title","minutes","time","at","end_at"}:return self.reject("Invalid reviewed row")
-                item=a["occurrences"].get(r["id"]);task=a["tasks"].get(r["task_id"])
-                if not item or not task or item["task_id"]!=r["task_id"] or item["occurrence_date"]!=plan["day"] or item["status"]!="pending" or item["scheduled_at"] is not None or item["planned_clock"] is not None or task["title"]!=r["title"] or task["duration_min"]!=r["minutes"] or type(r["minutes"]) is not int or not 1<=r["minutes"]<=1440 or r["id"] in seen:return self.respond(changed)
-                try:
-                    at=utc_clock(target,r["time"]);until=at+timedelta(minutes=r["minutes"])
-                    if at!=datetime.fromisoformat(r["at"]) or until!=datetime.fromisoformat(r["end_at"]):return self.respond(changed)
-                except (ValueError,TypeError):return self.reject("Invalid reviewed clock")
-                if at<start+timedelta(minutes=plan["rest"]) or until>end or any(at<hi+timedelta(minutes=10) and lo<until+timedelta(minutes=10) for lo,hi in fixed):return self.respond(changed)
-                fixed.append((at,until));seen.add(r["id"]);accepted.append((item,r,at,until))
-            # Validate every row before any mutation, like the canonical atomic request.
-            result=[]
-            for item,r,at,until in accepted:
-                item["scheduled_at"]=at.isoformat();item["planned_clock"]=r["time"];item["offline_revision"]=str(uuid.uuid4())
-                result.append({"id":r["id"],"task_id":r["task_id"],"at":at.isoformat(),"end_at":until.isoformat()})
+            try:result=apply_agenda_plan(a,b["p_plan"],current)
+            except (ValueError,TypeError,KeyError) as exc:return self.reject(str(exc))
+            if result is None:return self.respond({**envelope,"outcome":"changed"})
             saved={**envelope,"outcome":"saved","review":review,"rows":result};a["schedule_receipts"][rid]=saved
             return self.respond(saved)
         if action == "create_chat_task_batch":

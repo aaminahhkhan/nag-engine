@@ -76,9 +76,10 @@ async function check(browser,w,h){
   if(w===390){
    await p.getByText(/period or its saved records changed/).waitFor();assert.equal(returns.size,0);
    await click(p,'Refresh older completed periods');await select('2026-12-20');await confirm();
-   await p.getByText(/Couldn’t verify the save/).waitFor();assert.equal(returns.size,1);await click(p,'Retry exact saved period');assert.equal(writes[1].p_request_id,writes[2].p_request_id);
+   await p.getByText(/Couldn’t verify the save/).waitFor();assert.equal(returns.size,1);await click(p,'Retry exact saved period');
   }
   await p.getByText(/promise continues. No Trust, XP or Coins changed/).waitFor();
+  if(w===390)assert.equal(writes[1].p_request_id,writes[2].p_request_id);
   assert.equal(await p.getByRole('button',{name:'Review period ending 2026-12-20',exact:true}).count(),0);
   await click(p,'Close older period review');await b('View saved results for '+everyday.text).tap();await t('20 Dec 2026 · Kept').waitFor();await t('Reviewed later from 2 verified task completions for the original period. Recorded without retroactive Trust.').waitFor();
   // Keep the history open as a second period is recorded. The actual history

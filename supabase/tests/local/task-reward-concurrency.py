@@ -856,6 +856,46 @@ with psycopg.connect(DSN,autocommit=True) as control:
         assert control.execute("select scheduled_at from task_occurrences where id=%s",(UUID(row["id"]),)).fetchone()[0] is None
 print("PASS: competing agenda batch reviews save one complete set; loser rolls back all times/events and exact retry stays one receipt.")
 
+# Separate dates share one transaction; both parents can fit their first date
+# independently but a later overlapping time permits only one full parent.
+MULTI_AGENDA_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'multi-agenda-race@example.invalid')",(MULTI_AGENDA_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(MULTI_AGENDA_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    targets=[today+timedelta(days=2),today+timedelta(days=4)]
+    def multi_plan_row(title,target,clock):
+        tid,oid=actor(control,MULTI_AGENDA_OWNER,"select task_id,occurrence_id from create_task(%s,'one_off',2::smallint,false,null,25,null,%s)",(title,target))
+        start=datetime.fromisoformat(str(target)+"T"+clock+":00+00:00")
+        return {"id":str(oid),"task_id":str(tid),"title":title,"minutes":25,"time":clock,"at":start.isoformat(),"end_at":(start+timedelta(minutes=25)).isoformat()}
+    def daily_plan(target,title,clock):
+        return {"request_id":str(uuid4()),"plan":{"day":str(target),"start":"08:00","end":"12:00","rest":0,"rows":[multi_plan_row(title,target,clock)]}}
+    groups=[[daily_plan(targets[0],"Group A first","08:30"),daily_plan(targets[1],"Group A second","10:00")],
+            [daily_plan(targets[0],"Group B first","09:30"),daily_plan(targets[1],"Group B second","10:10")]]
+    parents=[uuid4(),uuid4()]
+    def schedule_multi(conn,i):
+        return actor(conn,MULTI_AGENDA_OWNER,"select save_reviewed_multi_agenda_schedule(%s,'UTC',%s,%s,%s::jsonb)",(MULTI_AGENDA_OWNER,today,parents[i],json.dumps(groups[i])))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(MULTI_AGENDA_OWNER),))
+            f1=pool.submit(schedule_multi,a,0);wait_wallet(a,f1)
+            f2=pool.submit(schedule_multi,b,1);wait_wallet(b,f2)
+            gate.commit()
+            results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["outcome"] for r in results)==["changed","saved"],results
+    winner=next(i for i,r in enumerate(results) if r["outcome"]=="saved");loser=1-winner
+    assert schedule_multi(control,winner)==results[winner]
+    assert control.execute("select count(*) from agenda_schedule_receipts where user_id=%s",(MULTI_AGENDA_OWNER,)).fetchone()[0]==3
+    for rid in [parents[loser],*[UUID(x["request_id"]) for x in groups[loser]]]:
+        assert actor(control,MULTI_AGENDA_OWNER,"select reviewed_agenda_schedule_status(%s,%s)",(MULTI_AGENDA_OWNER,rid))[0]["outcome"]=="none"
+    for group in groups[loser]:
+        assert control.execute("select scheduled_at from task_occurrences where id=%s",(UUID(group["plan"]["rows"][0]["id"]),)).fetchone()[0] is None
+    assert control.execute("select count(*) from events where user_id=%s and type='task_move_confirmed'",(MULTI_AGENDA_OWNER,)).fetchone()[0]==2
+    assert control.execute("select xp_total,coins from user_state where user_id=%s",(MULTI_AGENDA_OWNER,)).fetchone()==(0,0)
+print("PASS: competing multi-date Agenda parents serialize; later conflict rolls back earlier date and child receipts, exact parent replay is immutable.")
+
+
 # Explicit recovery of genuine older closed one-off evidence is repeatable,
 # but competing review IDs must not duplicate the promise outcome or reward.
 HISTORICAL_OWNER=uuid4()

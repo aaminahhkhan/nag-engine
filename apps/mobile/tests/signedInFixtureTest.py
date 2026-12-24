@@ -177,6 +177,33 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
 
+    def test_multi_agenda_schedule_parent_receipt_is_atomic(self):
+        from datetime import timedelta
+        from uuid import uuid4
+        token,owner=self.login(fixture.AGENDA_USER);foreign,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();dates=[today+timedelta(days=2),today+timedelta(days=4)]
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat()}
+        snap="/rest/v1/rpc/reviewed_multi_agenda_plan_snapshot";save="/rest/v1/rpc/save_reviewed_multi_agenda_schedule"
+        query={**args,"target_days":[d.isoformat() for d in dates]}
+        self.assertEqual(self.call(snap,foreign,query)[0],403)
+        before=self.call(snap,token,query)[1];self.assertEqual(len(before["snapshots"]),2);self.assertTrue(all(x["at"]==before["at"] for x in before["snapshots"]))
+        plans=[]
+        for day,group,time in zip(dates,before["snapshots"],["09:00","14:00"]):
+            r=next(x for x in group["rows"] if x["day"]==day.isoformat() and x["at"] is None);at=fixture.utc_clock(day,time);until=at+timedelta(minutes=r["minutes"])
+            plan={"day":day.isoformat(),"start":"08:00","end":"17:00","rest":0,"rows":[{"id":r["id"],"task_id":r["task_id"],"title":r["title"],"minutes":r["minutes"],"time":time,"at":at.isoformat(),"end_at":until.isoformat()}]}
+            plans.append({"request_id":str(uuid4()),"plan":plan})
+        req={**args,"p_request_id":str(uuid4()),"p_plans":plans}
+        import copy
+        bad=copy.deepcopy(req);bad["p_plans"][1]["plan"]["rows"][0]["title"]="stale title"
+        self.assertEqual(self.call(save,token,bad)[1]["outcome"],"changed")
+        for group in self.call(snap,token,query)[1]["snapshots"]:self.assertTrue(all(r["at"] is None for r in group["rows"] if r["id"] in {p["plan"]["rows"][0]["id"] for p in plans}))
+        self.assertEqual(self.call(save,foreign,req)[0],403)
+        actual=self.call(save,token,req);self.assertEqual(actual[1]["outcome"],"saved");self.assertEqual(actual,self.call(save,token,req))
+        self.assertEqual(self.call("/rest/v1/rpc/reviewed_agenda_schedule_status",token,{"expected_owner":owner,"p_request_id":req["p_request_id"]}),actual)
+        self.assertEqual(self.call(save,token,{**req,"p_request_id":str(uuid4())})[0],400)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
+
     def test_series_projection_and_exact_conflict_receipt(self):
         from uuid import uuid4
         token,owner=self.login(fixture.AGENDA_USER)
