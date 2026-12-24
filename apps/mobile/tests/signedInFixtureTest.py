@@ -167,6 +167,16 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(len(future_rows),1)
         self.assertEqual(future_rows[0]["planned_clock"],"09:30")
         self.assertEqual(future_rows[0]["scheduled_at"],tomorrow+"T09:30:00+00:00")
+        later=(fixture.now().date()+fixture.timedelta(days=8)).isoformat()
+        saved_later=self.call(path,fresh,{**timed,"p_request_id":str(uuid.uuid4()),"p_review":{**timed["p_review"],"target_day":later,"title":"Later clock"}})
+        self.assertEqual(saved_later[0],200)
+        page_path="/rest/v1/rpc/later_agenda_snapshot"
+        args={"expected_owner":fresh_owner,"expected_today":date,"expected_zone":"UTC","start_day":later,"end_day":later,"after_day":None,"after_id":None}
+        page=self.call(page_path,fresh,args)
+        self.assertEqual(page[0],200)
+        self.assertEqual([row["title"] for row in page[1]["rows"]],["Later clock"])
+        self.assertEqual(self.call(page_path,returning,args)[0],403)
+
         receipt = {"p_occurrence_id":rows[0]["id"],"p_client_event_id":"r1"}
         self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",returning,receipt)[0],403)
         self.assertEqual(self.call("/rest/v1/task_occurrences",returning)[1],[])

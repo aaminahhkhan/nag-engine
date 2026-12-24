@@ -1,0 +1,80 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
+const A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072';
+const initialDay='2026-12-24',zone='Asia/Karachi',dayOffset=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+const session=owner=>({access_token:'fixture-'+owner,refresh_token:'fixture-refresh',expires_at:4102444800,expires_in:999999999,user:{id:owner,email:'fixture@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:initialDay+'T00:00:00Z'}});
+const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const row=(n,day,title,owner=A)=>({owner,id:uuid(n),task_id:uuid(n+100),day,title,effort:3,important:n===1,minutes:25,status:'pending',clock:n===1?'09:30':null,at:n===1?day+'T04:30:00Z':null});
+const saved=[...Array.from({length:23},(_,i)=>row(i+1,dayOffset(initialDay,7+Math.floor(i/8)),'Later task '+String(i+1).padStart(2,'0'))),row(50,dayOffset(initialDay,365),'Far task'),row(51,dayOffset(initialDay,8),'Birch secret later',B)];
+async function check(browser,width,height){
+ const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'UTC':zone,isMobile:true,hasTouch:true});
+ const page=await ctx.newPage(),errs=[],reads=[],writes=[];
+ let foreign=false,hold=null,holdStarted=false;
+ page.on('pageerror',e=>errs.push(e.message));
+ try{
+  await page.clock.install({time:new Date(initialDay+'T10:00:00+05:00')});
+  await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));},session(A));
+  await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+   const req=route.request(),u=new URL(req.url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+   if(req.method()==='OPTIONS')return route.fulfill({status:200,headers});
+   const owner=req.headers()['authorization']?.includes(B)?B:A;
+   let data=[];
+   if(u.pathname==='/auth/v1/user')data=session(owner).user;
+   else if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:owner===A?'Aster':'Birch',timezone:zone,gender:'unset',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
+   else if(u.pathname.endsWith('/rest/v1/user_state'))data={user_id:owner,level:1,xp_total:0,coins:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+   else if(u.pathname.includes('/rpc/')){
+    const action=u.pathname.split('/').at(-1),args=req.postDataJSON();data={};
+    if(action==='later_agenda_snapshot'){
+     reads.push({...args});assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);
+     const from=args.start_day,to=args.end_day;
+     assert.ok(from>=dayOffset(args.expected_today,7)&&to<=dayOffset(args.expected_today,365));
+     const all=saved.filter(r=>r.owner===owner&&r.day>=from&&r.day<=to&&(!args.after_id||r.day>args.after_day||r.day===args.after_day&&r.id>args.after_id)).sort((a,b)=>a.day.localeCompare(b.day)||a.id.localeCompare(b.id));
+     data={owner_id:foreign?(owner===A?B:A):owner,today:args.expected_today,zone,start:from,end:to,after_day:args.after_day,after_id:args.after_id,rows:all.slice(0,20).map(({owner,...r})=>r),has_more:all.length>20};
+     if(hold){const release=hold;hold=null;holdStarted=true;await release;}
+    }else if(/^(create_task|create_reviewed_task|save_reviewed_task_creation|create_chat_task_batch|complete_occurrence|move_reviewed_one_off_task|delete_task|x_rewards_action)$/.test(action))writes.push(action);
+    else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
+   }
+   await route.fulfill({status:200,headers,json:data});
+  });
+  const b=name=>page.getByRole('button',{name,exact:true}),screen=page.getByTestId('later-agenda-screen');
+  const jump=async date=>{const field=screen.getByRole('textbox',{name:'Later task start date'});if(!await field.isVisible())await b('Jump to date').tap();await field.fill(date);await b('Show date range').tap();};
+  await page.goto(site+'#/agenda');await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
+  await b('See later dates').tap();await screen.getByText('Later task 01',{exact:true}).waitFor();
+  assert.equal(await screen.getByText('Later task 21',{exact:true}).count(),0);
+  await screen.getByText('09:30 · 25 min · Effort 3/5',{exact:true}).waitFor();
+  await screen.getByText('Important · Pending',{exact:true}).waitFor();
+  assert.equal(await screen.getByText('Birch secret later',{exact:true}).count(),0);
+  if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-start-'+width+'.png'});}
+  await b('Load more saved tasks').tap();await screen.getByText('Later task 23',{exact:true}).waitFor();
+  assert.equal(await screen.getByText('Later task 01',{exact:true}).count(),1);assert.equal(await b('Load more saved tasks').count(),0);
+  assert.equal(reads[1].after_id,uuid(20));assert.equal(reads[1].after_day,dayOffset(initialDay,9));
+  await b('Next range').tap();await screen.getByText('No saved one-off tasks in this range.',{exact:true}).waitFor();
+  const count=reads.length;await jump(dayOffset(initialDay,6));await screen.getByText(/Choose a date from seven days ahead/).waitFor();assert.equal(reads.length,count);
+  await jump(dayOffset(initialDay,365));await screen.getByText('Far task',{exact:true}).waitFor();assert(await b('Next range').isDisabled());
+  foreign=true;await b('Refresh').tap();await screen.getByText(/Could not verify these saved tasks/).waitFor();assert.equal(await screen.getByText('Far task',{exact:true}).count(),0);
+  foreign=false;await b('Refresh saved tasks').tap();await screen.getByText('Far task',{exact:true}).waitFor();
+  // A late page cannot reappear after a profile day rollover.
+  let release;hold=new Promise(r=>release=r);await b('Refresh').tap();
+  for(let i=0;i<30&&!holdStarted;i++)await page.waitForTimeout(100);assert(holdStarted);
+  await page.clock.fastForward(15*60*60*1000);
+  await screen.getByText('Later task 09',{exact:true}).waitFor();release();await page.waitForTimeout(250);
+  assert.equal(await screen.getByText('Far task',{exact:true}).count(),0);assert.equal(await screen.getByText('Later task 01',{exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await b('Agenda').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).waitFor();
+  assert.equal(await page.getByRole('tab',{name:'Coming up',exact:true}).getAttribute('aria-selected'),'true');
+  await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));
+  await page.goto(site+'#/agenda-later');await page.reload();await screen.getByText('Birch secret later',{exact:true}).waitFor();
+  assert.equal(await screen.getByText('Later task 09',{exact:true}).count(),0);
+  // Explicit X query opens the same actual later view, not a pretend answer.
+  await page.goto(site+'#/chat');await page.reload();
+  const msg=page.getByRole('textbox',{name:'Message X',exact:true});await msg.waitFor();
+  await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));
+  await msg.fill('Show my later tasks');await b('Send message').tap();await screen.waitFor();
+  await screen.getByText('Birch secret later',{exact:true}).waitFor();await b('Chat').tap();await msg.waitFor();
+  assert.deepEqual(writes,[]);assert.deepEqual(errs,[]);
+  console.log('Later Agenda actual paginated read, 365-day jump, account/calendar switch, rejected response, X handoff, zero task writes PASS',width,height);
+ }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-fail-'+width+'.png'}).catch(()=>{});throw e;}
+ finally{await ctx.close();}
+}
+(async()=>{const browser=await chromium.launch({headless:true});try{for(const [w,h] of [[320,640],[390,844],[430,932]])await check(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,0 +1,96 @@
+import {useEffect,useRef,useState} from 'react';
+import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {formatProjectDate,laterAgendaClock,laterAgendaOffset,laterAgendaWindow,parseLaterAgendaPage,type LaterAgendaCursor,type LaterAgendaRow} from '@foundation/core';
+import {supabase} from '../lib/supabase';
+import BlueHourHeader from './BlueHourHeader';
+import {blueHourButtons as art} from '../theme/blueHourButtons';
+import {usePaletteStyles} from '../theme/PlayerPalette';
+import {theme} from '../theme/theme';
+import {blueHourHome as blue} from '../theme/blueHourHome';
+
+type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void};
+export default function LaterAgendaScreen(props:Props){
+ const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
+ const [offset,setOffset]=useState(7),[jump,setJump]=useState(''),[jumpOpen,setJumpOpen]=useState(false),[reload,setReload]=useState(0);
+ const [rows,setRows]=useState<LaterAgendaRow[]>([]),[more,setMore]=useState(false),[busy,setBusy]=useState(false);
+ const [error,setError]=useState(''),[verified,setVerified]=useState(false);
+ const generation=useRef(0),lock=useRef(false),range=laterAgendaWindow(props.today,offset);
+ const identity=JSON.stringify([props.owner,props.today,props.zone,props.ready,offset,reload]);
+ const currentIdentity=useRef(identity);currentIdentity.current=identity;
+ const [displayIdentity,setDisplayIdentity]=useState<string|null>(null);
+ const visible=displayIdentity===identity&&verified;
+ const load=async(after:LaterAgendaCursor|null=null)=>{
+  if(lock.current||!props.ready||!range||!supabase)return;
+  lock.current=true;setBusy(true);setError('');
+  const g=++generation.current,origin=identity;
+  const guard=()=>generation.current===g&&currentIdentity.current===origin&&current.current.owner===props.owner;
+  try{
+   const first=await supabase.auth.getSession();
+   if(!guard()||first.error||first.data.session?.user.id!==props.owner)throw Error('Account changed');
+   const {data,error:rpcError}=await supabase.rpc('later_agenda_snapshot',{expected_owner:props.owner,expected_today:props.today,expected_zone:props.zone,start_day:range.start,end_day:range.end,after_day:after?.day??null,after_id:after?.id??null});
+   const actual=await supabase.auth.getSession();
+   if(!guard()||rpcError||actual.error||actual.data.session?.user.id!==props.owner)throw Error('Unverified page');
+   const parsed=parseLaterAgendaPage(data,props.owner,props.today,props.zone,range,after);
+   if(!parsed||after&&parsed.rows.some(r=>rows.some(existing=>existing.id===r.id)))throw Error('Changed page');
+   if(!guard())return;
+   setRows(previous=>after?[...previous,...parsed.rows]:parsed.rows);setMore(parsed.hasMore);setVerified(true);setDisplayIdentity(identity);
+  }catch{
+   if(guard()){setError('Could not verify these saved tasks. Refresh the date range before relying on the list.');setMore(false);if(!after){setRows([]);setVerified(false);setDisplayIdentity(null);}}
+  }finally{if(guard()){lock.current=false;setBusy(false);}}
+ };
+ useEffect(()=>{
+  ++generation.current;lock.current=false;setBusy(false);setRows([]);setMore(false);setVerified(false);setDisplayIdentity(null);setError('');
+  if(props.ready&&range)void load();
+  return()=>{++generation.current;lock.current=false;};
+ },[identity]);
+ useEffect(()=>{setOffset(7);setJump('');setJumpOpen(false);},[props.owner,props.today,props.zone]);
+ const choose=(next:number)=>{if(next!==offset){setOffset(next);setJump('');}else setReload(n=>n+1);};
+ const refresh=()=>{if(!props.ready)props.onRefreshProfile();setReload(n=>n+1);};
+ const go=()=>{
+  const value=laterAgendaOffset(props.today,jump.trim());
+  if(value===null){setError('Choose a date from seven days ahead through the next 365 days. Use YYYY-MM-DD.');return;}
+  choose(value);setJumpOpen(false);
+ };
+ const button=(label:string,action:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}} style={[styles.button,primary?buttons.primary:buttons.tile,disabled&&styles.disabled]} onPress={action}><Text style={buttons.label}>{label}</Text></Pressable>;
+ const last=rows.at(-1);
+ return <View style={styles.root} testID="later-agenda-screen">
+  <BlueHourHeader title="Later tasks" back={{label:props.backLabel,onPress:props.onBack}} action={{label:'Refresh',onPress:refresh,disabled:busy}}/>
+  <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+   <View style={styles.hero}><Text style={styles.heroText}>Your saved one-off tasks beyond this week. Read-only.</Text></View>
+   <View style={styles.panel}>
+    <Text accessibilityRole="header" style={styles.heading}>Date range</Text>
+    {!!range&&<Text style={styles.copy} accessibilityLiveRegion="polite">{formatProjectDate(range.start)} to {formatProjectDate(range.end)} · {props.zone}</Text>}
+    <View style={styles.row}>{button('Previous range',()=>choose(Math.max(7,offset-30)),offset===7||busy)}{button('Next range',()=>choose(Math.min(365,offset+30)),offset+29>=365||busy)}</View>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded:jumpOpen}} onPress={()=>setJumpOpen(v=>!v)} style={[styles.button,buttons.tile]}><Text style={buttons.label}>{jumpOpen?'Hide date jump':'Jump to date'}</Text></Pressable>
+    {jumpOpen&&<><TextInput accessibilityLabel="Later task start date" placeholder="YYYY-MM-DD" placeholderTextColor={theme.colors.textMuted} value={jump} onChangeText={setJump} maxLength={10} style={styles.input}/>
+    {button('Show date range',go,busy,true)}</>}
+   </View>
+   {!props.ready?<View style={styles.panel}><Text style={styles.copy}>Your account calendar is not available yet. Refresh when connected.</Text>{button('Refresh calendar',refresh,busy)}</View>:null}
+   {!!error&&<View style={styles.panel}><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>{button('Refresh saved tasks',refresh,busy)}</View>}
+   {busy&&<Text style={styles.status} accessibilityLiveRegion="polite">Checking saved tasks…</Text>}
+   {visible&&<View style={styles.panel}>
+    <Text accessibilityRole="header" style={styles.heading}>Saved tasks · {rows.length} loaded{more?' +':''}</Text>
+    {!rows.length?<Text style={styles.copy}>No saved one-off tasks in this range.</Text>:rows.map((task,i)=><View key={task.id} style={styles.task}>
+     {(i===0||rows[i-1].day!==task.day)&&<Text accessibilityRole="header" style={styles.day}>{formatProjectDate(task.day)}</Text>}
+     <Text style={styles.taskTitle}>{task.title}</Text>
+     <Text style={styles.copy}>{laterAgendaClock(task,props.zone)} · {task.minutes===null?'No length set':task.minutes+' min'} · Effort {task.effort}/5</Text>
+     <Text style={styles.copy}>{task.important?'Important · ':''}{task.status==='done'?'Completed':task.status==='skipped'?'Skipped':'Pending'}</Text>
+    </View>)}
+    {more&&last&&button('Load more saved tasks',()=>void load({day:last.day,id:last.id}),busy,true)}
+    {!!rows.length&&!more&&!error&&<Text style={styles.copy}>All saved one-off tasks in this date range are shown.</Text>}
+   </View>}
+   <View style={styles.panel}><Text style={styles.copy}>Routine definitions and their start dates are shown under Agenda → Coming up. This longer view is read-only; it does not move or complete your tasks.</Text>{button('Back to '+props.backLabel,props.onBack)}</View>
+  </ScrollView>
+ </View>;
+}
+const base=StyleSheet.create({
+ root:{flex:1,backgroundColor:blue.night},content:{padding:16,gap:12,paddingBottom:28},
+ hero:{padding:10,borderRadius:10,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,gap:8},
+ heroText:{fontSize:14,color:blue.cream,lineHeight:20},
+ panel:{padding:14,borderRadius:12,backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,gap:10},
+ heading:{fontSize:16,fontWeight:'700',color:theme.colors.textPrimary},copy:{fontSize:13,lineHeight:18,color:theme.colors.textSecondary},
+ input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,paddingHorizontal:12,color:theme.colors.textPrimary,backgroundColor:theme.colors.surfaceMuted},
+ row:{flexDirection:'row',flexWrap:'wrap',gap:8},button:{minHeight:44,paddingHorizontal:12,paddingVertical:8,alignItems:'center',justifyContent:'center',flexGrow:1},disabled:{opacity:.48},
+ task:{paddingVertical:8,gap:4,borderTopWidth:1,borderColor:theme.colors.border},day:{fontSize:13,fontWeight:'700',color:theme.colors.textSecondary},taskTitle:{fontSize:16,fontWeight:'700',color:theme.colors.textPrimary},
+ error:{fontSize:13,color:theme.colors.errorText},status:{color:theme.colors.textInverse,paddingHorizontal:8,fontSize:13}
+});

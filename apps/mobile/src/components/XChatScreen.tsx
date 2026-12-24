@@ -78,6 +78,7 @@ type ChatProps = {
   onProgress?:()=>void;
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number)=>void;
+  onLaterAgenda?:()=>void;
   onWeeklyTimeline?:()=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
@@ -86,7 +87,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -412,6 +413,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
       setNameMoment(true);return;
+    }
+    if(/^(?:(?:show|open|view) (?:me )?(?:my )?(?:later tasks|tasks beyond this week|long.range agenda)|what tasks do i have later)[.?!]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Finish or close the current review first. Nothing changed.');return;}
+      if(!onLaterAgenda||offlineAgenda||agendaLoading){say('Open Agenda’s later dates when the saved calendar is available.');return;}
+      say('Let’s look at the tasks you’ve already saved beyond this week. Nothing will be scheduled or changed.');onLaterAgenda();return;
     }
     const batchPlanRequest=/^(?:please )?plan (?:several|multiple) tasks(?: (today|tomorrow))?[.?!]?$/i.exec(trimmed);
     if(batchPlanRequest){

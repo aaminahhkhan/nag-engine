@@ -38,6 +38,7 @@ type AgendaScreenProps = {
   routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];
   onOpenBatchPlanner?:(offset:number)=>void;
+  onOpenLaterAgenda?:()=>void;
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
@@ -76,7 +77,7 @@ export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today', initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,onRecoveryActive,onRecoveredTask,
-  todayDate, timeZone, restPreference, onOpenBatchPlanner,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
+  todayDate, timeZone, restPreference, onOpenBatchPlanner,onOpenLaterAgenda,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,
@@ -233,6 +234,8 @@ export default function AgendaScreen({
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}
           {initialRecovery&&freeTimeCard}</>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
+          {showUpcoming&&!loading&&!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda}
+            style={[review.panel,{gap:6}]}><Text style={review.heading}>Later tasks</Text><Text style={review.body}>Browse saved one-off tasks beyond the next week.</Text><View style={review.lightButton}><Text style={review.actionText}>See later dates</Text></View></Pressable>}
           {showUpcoming && !loading && upcomingOccurrences.length>0 && <View style={[styles.taskCard, styles.seriesPanel, blueHourReview && review.panel]} accessible={false}>
             <View style={styles.taskInfo}>
               <Text accessibilityRole="header" style={[styles.taskTitle, blueHourReview && review.heading]}>Coming up</Text>

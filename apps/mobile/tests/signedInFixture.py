@@ -398,6 +398,32 @@ class Handler(BaseHTTPRequestHandler):
             ids = [add_task(a, row["title"], row["day"], row["effort"], row["important"], row["durationMinutes"]) for row in rows]
             a["batch_receipts"][request_id] = {"rows": rows, "ids": ids}
             return self.respond({"task_ids": ids})
+        if action == "later_agenda_snapshot":
+            owner=a["user"]["id"]
+            if set(b)!={"expected_owner","expected_today","expected_zone","start_day","end_day","after_day","after_id"} or b["expected_owner"]!=owner:
+                return self.reject("Exact later Agenda owner required",403)
+            current=now().date()
+            if b["expected_today"]!=current.isoformat() or b["expected_zone"]!=a["profile"]["timezone"]:
+                return self.reject("Calendar changed",400)
+            try:
+                start=calendar_date.fromisoformat(b["start_day"]);end=calendar_date.fromisoformat(b["end_day"])
+            except (ValueError,TypeError):return self.reject("Invalid date range")
+            if not current+timedelta(days=7)<=start<=end<=min(start+timedelta(days=29),current+timedelta(days=365)):
+                return self.reject("Invalid range")
+            cursor=(b["after_day"],b["after_id"])
+            if (cursor[0] is None)!=(cursor[1] is None):return self.reject("Invalid cursor")
+            rows=[]
+            for o in a["occurrences"].values():
+                t=a["tasks"].get(o["task_id"])
+                if not t or t["kind"]!="one_off" or not start.isoformat()<=o["occurrence_date"]<=end.isoformat():continue
+                rows.append({"id":o["id"],"task_id":t["id"],"day":o["occurrence_date"],"title":t["title"],"effort":t["effort"],"important":t["important"],
+                    "minutes":t["duration_min"],"status":o["status"],"clock":o.get("planned_clock"),"at":o.get("scheduled_at")})
+            rows.sort(key=lambda row:(row["day"],row["id"]))
+            if cursor[1] is not None:
+                if not any((r["day"],r["id"])==cursor for r in rows):return self.reject("Page changed",409)
+                rows=[r for r in rows if (r["day"],r["id"])>cursor]
+            return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":a["profile"]["timezone"],"start":start.isoformat(),"end":end.isoformat(),
+                "after_day":cursor[0],"after_id":cursor[1],"rows":rows[:20],"has_more":len(rows)>20})
         if action == "save_reviewed_task_creation":
             if set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_review"} or b["expected_owner"]!=a["user"]["id"]:
                 return self.reject("Exact creation owner and request required",403)

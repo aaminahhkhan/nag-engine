@@ -333,7 +333,7 @@ export default function AddTaskModal({
               {[{label:'Today',day:clockReview.day},{label:'Tomorrow',day:new Date(Date.parse(clockReview.day+'T00:00:00Z')+86400000).toISOString().slice(0,10)}].map(choice=><Pressable key={choice.label} accessibilityRole="button" accessibilityState={{selected:targetDay===choice.day}} onPress={()=>{setTargetDay(choice.day);setQuickSelection(null);setLocalError(null);}} style={[styles.repeatPreset,targetDay===choice.day&&buttonArt.selected]}><Text style={[buttonArt.label,targetDay===choice.day&&buttonArt.selectedLabel]}>{choice.label}</Text></Pressable>)}
             </View>
             <TextInput accessibilityLabel="Task date" placeholder="YYYY-MM-DD" value={targetDay} onChangeText={value=>{setTargetDay(value);setQuickSelection(null);setLocalError(null);}} maxLength={10} style={styles.input}/>
-            <Text style={styles.hint}>Choose up to 365 days ahead. Dates beyond the next week appear as they approach.</Text>
+            <Text style={styles.hint}>Choose up to 365 days ahead. Use Agenda → Later tasks to see dates beyond the next week.</Text>
           </View>}
           {(!task||routineEdit) && <>
           <View style={styles.scheduleHeader}>
