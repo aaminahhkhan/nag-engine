@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {createElement,useEffect,useRef,useState} from 'react';
 import {Platform,Pressable,StyleSheet,Text,View} from 'react-native';
@@ -8,7 +9,7 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {StudyAction} from './StudySessionForm';
 import type {useProjectCards} from '../lib/useProjectCards';
 
-type Props={projects:ReturnType<typeof useProjectCards>;today:string;initialOpen?:boolean};
+type Props={projects:ReturnType<typeof useProjectCards>;today:string;initialOpen?:boolean;onClose?:()=>void};
 function same(a:FileClue|undefined,b:FileClue){return a?.name===b.name&&a.modifiedAt===b.modifiedAt;}
 const stamp=(value:number|null,zone:string)=>{
  if(value===null)return 'File date unavailable';
@@ -18,12 +19,13 @@ const stamp=(value:number|null,zone:string)=>{
 
 /** The real browser picker is invoked only by an explicit user gesture.
  * It emits local metadata, not file handles, paths, bytes or network requests. */
-export default function FolderEvidenceReview({projects,today,initialOpen=false}:Props){
+export default function FolderEvidenceReview({projects,today,initialOpen=false,onClose}:Props){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [open,setOpen]=useState(initialOpen),[review,setReview]=useState<FolderReview|null>(null);
  const [selection,setSelection]=useState<FolderReviewSelection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
+ useProjectDraftGuard(open&&!!review);
  const context:FolderReviewContext={owner:projects.ownerId,day:today,zone:projects.timeZone};
  const latest=useRef({projects,context});latest.current={projects,context};
  const live=useRef(true),lock=useRef(false);
@@ -91,7 +93,7 @@ export default function FolderEvidenceReview({projects,today,initialOpen=false}:
  return <View style={styles.panel} testID="folder-evidence-review">
   <Text accessibilityRole="header" style={styles.heading}>Check work in a folder</Text>
   <Text style={styles.note}>Review filenames for {available} active {available===1?'card':'cards'} at once. Only the folder you choose is checked. No file contents, paths or uploads.</Text>
-  <StudyAction label={open?'Close folder review':'Check project files'} disabled={disabled} onPress={()=>{setOpen(!open);reset();}}/>
+  <StudyAction label={open?'Close folder review':'Check project files'} disabled={disabled} onPress={()=>{if(open&&onClose){onClose();return;}setOpen(!open);reset();}}/>
   {open&&<>
    {createElement('input',{
     ref:picker,type:'file',webkitdirectory:'',multiple:true,disabled,

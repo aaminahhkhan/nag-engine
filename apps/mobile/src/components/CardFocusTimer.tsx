@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {AccessibilityInfo,AppState,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
@@ -49,6 +50,7 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   const session=card.focusSession;
   const [now,setNow]=useState(Date.now),[confirmDiscard,setConfirmDiscard]=useState(false),[review,setReview]=useState<FocusLogReview|null>(null),
     [saving,setSaving]=useState(false),[error,setError]=useState('');
+  useProjectDraftGuard(!!review||confirmDiscard);
   const lock=useRef(false),alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const remaining=session?focusRemainingMs(session,now):0;

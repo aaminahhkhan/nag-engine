@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useLayoutEffect,useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -38,6 +39,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   const [round, setRound] = useState<Round | null>(null);
   const [scope,setScope]=useState<string|null>(null);
   const [error,setError]=useState('');
+  useProjectDraftGuard(open&&!!(editor||removeId||round&&!round.logged));
   // The parent navigation lock must be committed with the round UI,
   // before a newly visible question can be followed by a second tap.
   useLayoutEffect(()=>{onRoundActive?.(!!round&&!round.logged);},[round,onRoundActive]);

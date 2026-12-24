@@ -91,7 +91,7 @@ const command='Add recall cards to Software testing: '+text;
    await b('Back to questions').tap();
    if(w===320){
     await b('Log progress').tap();await f('Progress note').fill('Unsaved important note');
-    assert.equal(await b('Add several recall cards').isEnabled(),false);assert.equal(await f('Progress note').inputValue(),'Unsaved important note');await b('Cancel note').tap();
+    assert.equal(await b('Add several recall cards').count(),0);assert.equal(await page.getByTestId('project-card-detail').isVisible(),false);assert.equal(await f('Progress note').inputValue(),'Unsaved important note');await b('Cancel note').tap();
    }
    await b('Add several recall cards').tap();await t('Draft several recall cards').waitFor();
    await f('Recall card list').fill('Q: Unique draft | A: Good; Q: Old question | A: not a replacement');await b('Review recall cards').tap();await b('Save selected recall cards').tap();await page.getByText(/question or card ID is already saved/).waitFor();assert.deepEqual((await stored()).find(row=>row.id==='exam'),practised);

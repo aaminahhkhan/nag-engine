@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import { createElement, useState } from 'react';
 import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { checkSavedFilename, type FileClue, type SavedFileCheck, folderFileMetadata, findFileClues, normalizeFileClue, type ProjectFileEvidence } from '@foundation/core';
@@ -17,6 +18,7 @@ export default function ProjectEvidence({saved, title, disabled, onChange}: {
   const [recheck,setRecheck] = useState<{result:SavedFileCheck;at:number;name:string}|null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [pendingClue, setPendingClue] = useState<ProjectFileEvidence | null>(null);
+  useProjectDraftGuard(open&&!!(manual.trim()||result||recheck||confirmRemove||pendingClue));
   const web = Platform.OS === 'web' && typeof document !== 'undefined' && 'webkitdirectory' in document.createElement('input');
 
   function clearReview() {

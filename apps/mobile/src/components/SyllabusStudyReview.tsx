@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
@@ -21,6 +22,7 @@ export default function SyllabusStudyReview({cards,card,today,zone,saving,onSave
 
  const [open,setOpen]=useState(false),[days,setDays]=useState<number[]>([]),[minutes,setMinutes]=useState('');
  const [horizon,setHorizon]=useState<7|14|28>(7),[review,setReview]=useState<SyllabusReview|null>(null),[notice,setNotice]=useState('');
+ useProjectDraftGuard(open&&(!!review||days.length>0||!!minutes.trim()||horizon!==7));
  function build(availability:SyllabusAvailability){
   const draft=proposeSyllabusPlan(cards,card.id,today,availability);
   setReview({day:today,zone,deadline:card.dueDate,availability,draft,ids:draft.rows.map(()=>Crypto.randomUUID())});

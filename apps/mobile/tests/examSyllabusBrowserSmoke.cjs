@@ -1,3 +1,4 @@
+const {openProjectCard}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {chromium}=require('playwright');
@@ -82,7 +83,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await go('agenda');await page.getByRole('tab',{name:'Study',exact:true}).tap();
    await page.getByText('Software quality: Regression',{exact:true}).first().waitFor();
    assert.equal(await page.getByRole('checkbox',{name:'Studied: Software quality: Regression',exact:true}).first().isEnabled(),false);
-   await go('cards');await shell.getByRole('button',{name:'Open syllabus',exact:true}).tap();
+   await go('cards');await openProjectCard(page,'January exam');await shell.getByRole('button',{name:'Open syllabus',exact:true}).tap();
    await syllabus.getByText('0 studied · 90 planned · 0 min unplanned',{exact:true}).waitFor();
    assert.equal(await syllabus.getByRole('button',{name:'Remove chapter: Regression',exact:true}).count(),0);
    await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
@@ -116,7 +117,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await button('Review due cards').tap();await page.getByRole('heading',{name:'What is acceptance testing?',exact:true}).waitFor();
    await button('Reveal answer').tap();await button('Practise again').tap();await button('Log revision result').tap();await button('Revision result saved').waitFor();
    assert.equal((await exam()).revisionQuestions[1].schedule.stage,0);
-   await go('cards');await shell.getByRole('button',{name:'View recall details',exact:true}).first().tap();
+   await go('cards');await openProjectCard(page,'January exam');await shell.getByRole('button',{name:'View recall details',exact:true}).first().tap();
    await shell.getByText('Needs another look',{exact:true}).waitFor();await shell.getByRole('button',{name:'Hide recall details',exact:true}).tap();
    await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();await shell.getByText('0 due · 2 total',{exact:true}).waitFor();
    await page.clock.fastForward(14*60*60000+60000);await shell.getByText('2 due · 2 total',{exact:true}).waitFor();
@@ -128,7 +129,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    const studied=page.getByRole('checkbox',{name:'Studied: Software quality: Regression',exact:true}).first();
    await studied.waitFor();assert.equal(await studied.isEnabled(),true);await studied.tap();
    await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).find(c=>c.title==='January exam').studyPlan.sessions.some(s=>s.complete),key(A));
-   await go('cards');await shell.getByRole('button',{name:'Open syllabus',exact:true}).tap();
+   await go('cards');await openProjectCard(page,'January exam');await shell.getByRole('button',{name:'Open syllabus',exact:true}).tap();
    await syllabus.getByText('45 studied · 45 planned · 0 min unplanned',{exact:true}).waitFor();
    if(w===320){
     await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
@@ -163,7 +164,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await qb('Retry missed questions').tap();await quiz.getByRole('radio',{name:/Answer [A-D]: Regression/}).tap();await qb('Check answer').tap();await quiz.getByText('Correct!',{exact:true}).waitFor();
    await qb('Next question').tap();await qb('Log revision result').tap();await qb('Revision result saved').waitFor();
    assert.equal((await saved()).find(c=>c.title==='Quiz exam').revisionQuestions[0].schedule.stage,0,'Early MCQ rehearsal cannot advance the due date');
-   await go('cards');await quiz.getByRole('button',{name:'View recall details',exact:true}).first().tap();await quiz.getByText('Chose: Regression · Correct: Regression',{exact:true}).waitFor();
+   await go('cards');await openProjectCard(page,'Quiz exam');await quiz.getByRole('button',{name:'View recall details',exact:true}).first().tap();await quiz.getByText('Chose: Regression · Correct: Regression',{exact:true}).waitFor();
    // Another account cannot see or mutate the local syllabus/revision history.
    if(w===430){
     owner=B;await page.evaluate(({authKey,s})=>localStorage.setItem(authKey,JSON.stringify(s)),{authKey,s:session(B)});

@@ -877,6 +877,7 @@ def study_card_smoke():
     # Kill and relaunch the activity: the actual chapter, date-only study and
     # saved graded history must survive, without needing a test seed.
     open_native_study()
+    study_tap("Open card: Native QA exam")
     study_find("Native QA exam")
     study_tap("Open syllabus")
     study_find("Regression")
@@ -896,6 +897,7 @@ def study_card_smoke():
     study_find("No cards yet. Add an exam or ongoing project when you’re ready.")
     assert matching_node(ui_tree(), "Native QA exam", exact=True, checkable=False) is None
     tap("Switch fictional study owner")
+    study_tap("Open card: Native QA exam")
     study_find("Native QA exam")
     print("PASS: native actual exam/chapter, date-only study, authored graded quiz, exact persisted result/reload and local account isolation")
 
@@ -940,6 +942,7 @@ def study_card_smoke():
     find("Native study alarms: 0 verified")
     tap("Switch fictional study owner")
     find("Native study alarms: 1 verified")
+    study_tap("Open card: Native QA exam")
     study_tap("Weekly study plan")
     study_tap("Edit study session Quiet QA")
     study_tap("Set a reminder")
@@ -947,6 +950,7 @@ def study_card_smoke():
     study_find("Study time: 20:00 · No alert")
     find("Native study alarms: 0 verified")
     open_native_study()
+    study_tap("Open card: Native QA exam")
     study_tap("Weekly study plan")
     study_find("Study time: 20:00 · No alert")
     find("Native study alarms: 0 verified")
@@ -962,6 +966,7 @@ def study_card_smoke():
     study_find("Focus session paused")
     capture("native-focus-paused")
     open_native_study()
+    study_tap("Open card: Native QA exam")
     study_find("Resume focus")
     study_tap("Resume focus")
     study_find("Focus session running")
@@ -1003,6 +1008,7 @@ def study_card_smoke():
     study_find(deadline_text)
     find("Native study alarms: 0 verified")
     open_native_study()
+    study_tap("Open card: Native QA exam")
     study_find(deadline_text)
     study_tap("Weekly study plan")
     study_tap("Edit study session Quiet QA")
@@ -1196,6 +1202,7 @@ def learning_path_native_smoke():
     study_find("Checked (1)")
     assert study_find("Complete learning: Practice QA").get("enabled") == "true"
     open_native_study()
+    study_tap("Open card: Kotlin QA course")
     study_tap("Open learning path")
     study_find("Checked (1)")
     study_find("Ready now (1)")

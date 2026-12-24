@@ -43,7 +43,7 @@ const baseline=[
 
    const week=page.getByTestId('recall-week'),link=b('Open recall week');
    const day=(date,count,prefix='')=>page.getByRole('radio',{name:prefix+date+': '+count+(count===1?' question':' questions'),exact:true});
-   await page.goto(site+'#/cards');await heading('January exam').waitFor();await b('View recall week').tap();await week.waitFor();
+   await page.goto(site+'#/cards');await b('Open card: January exam').waitFor();await b('View recall week').tap();await week.waitFor();
    await heading('Recall over the next 7 days').waitFor();await t('4 questions on the saved recall schedule.').waitFor();
    assert.equal(await week.getByRole('radio').count(),7);await day(today,3,'Today, ').waitFor();await day('2026-12-24',1).tap();
    await b('Practise early 1: Later exam').tap();await heading('Later exam').waitFor();await b('Open revision practice').tap();await t('0 due · 1 total').waitFor();

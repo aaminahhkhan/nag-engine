@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
@@ -21,6 +22,7 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
  const path=card.learningPath??[],summary=learningPathSummary(path);
  const [open,setOpen]=useState(initialOpen),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
        [notice,setNotice]=useState(''),[pending,setPending]=useState(false),[roadmapOpen,setRoadmapOpen]=useState(false);
+ useProjectDraftGuard(open&&!!(draft||review||roadmapOpen));
  const lock=useRef(false),disabled=saving||pending||!ready||!!card.completed;
  const byId=new Map(path.map(s=>[s.id,s]));
  const patch=(v:Partial<LearningStepInput>)=>setDraft(old=>old?{...old,input:{...old.input,...v}}:null);

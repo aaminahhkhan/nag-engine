@@ -47,7 +47,7 @@ const baseline=[
    await b('Open revision practice').tap();await b('Review due cards').tap();await heading('What is an array?').waitFor();assert.equal(await t('Ordered data').count(),0);
    assert.equal(await b('Back to recall queue').isEnabled(),false,'Unsaved round is protected');await b('End round').tap();await b('Back to recall queue').tap();await queue.waitFor();
    assert.deepEqual(await stored(),baseline);await queue.getByRole('heading').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/due-queue-'+w+'.png'});
-   await b('Close recall queue').tap();await heading('January exam').waitFor();await chat();
+   await b('Close recall queue').tap();await b('Open card: January exam').waitFor();assert.equal(await page.getByTestId('project-card-detail').count(),0);await chat();
    if(w===320){
     await send('Add: Keep this draft');await f('Draft task title').waitFor();await send('What should I revise today?');
     await page.getByText(/You have 3 recall cards due today/).waitFor();assert.equal(await dueLink.count(),0);assert.equal(await f('Draft task title').inputValue(),'Keep this draft');await b('Discard draft').tap();
@@ -79,7 +79,7 @@ const baseline=[
     await dueLink.tap();await heading('Later exam').waitFor();currentUser=other;
     const otherCards=[otherCard,...Array.from({length:21},(_,i)=>({id:'extra-'+i,kind:'project',title:'Extra recall '+i,dueDate:'2027-02-01',nextStep:'',progress:[],revisionQuestions:[question('extra-q-'+i,'Question '+i,'Answer '+i)]}))];
     await page.evaluate(({otherAuth,otherKey,otherCards})=>{localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(otherAuth));localStorage.setItem(otherKey,JSON.stringify(otherCards));},{otherAuth,otherKey,otherCards});await page.reload();
-    await heading('Other exam').waitFor();assert.equal(await heading('Later exam').count(),0);assert.equal(await queue.count(),0);assert.deepEqual(await stored(),final);
+    await b('Open card: Other exam').waitFor();assert.equal(await b('Open card: Later exam').count(),0);assert.equal(await page.getByTestId('project-card-detail').count(),0);assert.equal(await queue.count(),0);assert.deepEqual(await stored(),final);
     await b("Open today's recall queue").tap();await queue.waitFor();await t('23 due across 22 saved cards.').waitFor();
     assert.equal(await queue.getByRole('button',{name:/^Review due card /}).count(),20);await b('Show more due cards (2)').tap();assert.equal(await queue.getByRole('button',{name:/^Review due card /}).count(),22);
     assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),otherKey),otherCards);

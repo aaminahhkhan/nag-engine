@@ -213,7 +213,8 @@ async function check(browser,width,height) {
     await page.getByRole('heading',{name:'Term project',exact:true}).waitFor();
     assert.equal(await page.getByRole('heading',{name:'NCST sample exam',exact:true}).count(),0);
     await control('Show all cards').tap();
-    await page.getByRole('heading',{name:'NCST sample exam',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Open card: NCST sample exam',exact:true}).waitFor();
+    assert.equal(await page.getByTestId('project-card-detail').count(),0);
     await control('Back to Timeline').tap();
     await timeline.getByText('Term project',{exact:true}).waitFor();
     await tab('Study').tap();

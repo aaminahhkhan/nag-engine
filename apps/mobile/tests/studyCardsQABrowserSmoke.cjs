@@ -1,3 +1,4 @@
+const {openProjectCard}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-study-qa-shots';
@@ -21,10 +22,10 @@ fs.mkdirSync(out,{recursive:true});
  await page.getByRole('radio',{name:'Correct option B',exact:true}).tap();await f('Revision explanation').fill('CorrectQA follows the recorded rule.');await b('Link question to Regression').tap();await b('Save question').tap();
  await t('1 due · 1 total').waitFor();await b('Review due cards').tap();assert.equal(await t('CorrectQA follows the recorded rule.').count(),0);await page.getByRole('radio',{name:/WrongQA/}).tap();await b('Check answer').tap();await t('Not quite.').waitFor();await t('Answer: CorrectQA').waitFor();await t('CorrectQA follows the recorded rule.').waitFor();
  await page.screenshot({path:out+'/study-qa-graded-'+w+'.png'});await b('Next question').tap();await t('0 of 1 correct').waitFor();await b('Log revision result').tap();await b('Revision result saved').waitFor();await b('Back to questions').tap();await t('0 due · 1 total').waitFor();
- await page.reload();await t('Native QA exam').waitFor();await b('Open syllabus').tap();await t('0 studied · 30 planned · 0 min unplanned').waitFor();await t('Confidence: Needs practice').waitFor();await t('Study method: Active recall').waitFor();await b('Edit chapter: Regression').tap();await page.getByRole('radio',{name:'Getting there',exact:true}).tap();await page.getByRole('radio',{name:'Practice problems',exact:true}).tap();await b('Save chapter').tap();await t('Confidence: Getting there').waitFor();await t('Study method: Practice problems').waitFor();await b('Hide syllabus').tap();await b('Weekly study plan').tap();await t('Study method: Active recall').waitFor();await b('Hide study plan').tap();await b('Open revision practice').tap();await t('0 due · 1 total').waitFor();await b('Close revision practice').tap();await t('Revision practice: 0 of 1 correct.').waitFor();await b('View recall details').tap();await t('Chose: WrongQA · Correct: CorrectQA').waitFor();await t('Explanation: CorrectQA follows the recorded rule.').waitFor();
+ await page.reload();await openProjectCard(page,'Native QA exam');await b('Open syllabus').tap();await t('0 studied · 30 planned · 0 min unplanned').waitFor();await t('Confidence: Needs practice').waitFor();await t('Study method: Active recall').waitFor();await b('Edit chapter: Regression').tap();await page.getByRole('radio',{name:'Getting there',exact:true}).tap();await page.getByRole('radio',{name:'Practice problems',exact:true}).tap();await b('Save chapter').tap();await t('Confidence: Getting there').waitFor();await t('Study method: Practice problems').waitFor();await b('Hide syllabus').tap();await b('Weekly study plan').tap();await t('Study method: Active recall').waitFor();await b('Hide study plan').tap();await b('Open revision practice').tap();await t('0 due · 1 total').waitFor();await b('Close revision practice').tap();await t('Revision practice: 0 of 1 correct.').waitFor();await b('View recall details').tap();await t('Chose: WrongQA · Correct: CorrectQA').waitFor();await t('Explanation: CorrectQA follows the recorded rule.').waitFor();
  await page.getByText('Chose: WrongQA · Correct: CorrectQA',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/study-qa-history-'+w+'.png'});
  await b('Switch fictional study owner').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();assert.equal(await t('Native QA exam').count(),0);
- await b('Switch fictional study owner').tap();await t('Native QA exam').waitFor();
+ await b('Switch fictional study owner').tap();await openProjectCard(page,'Native QA exam');
  // Finish and explicitly review a real local focus timer. The timer alone
  // never credits a chapter or a reward. Cancel and reload preserve it.
  const savedCard=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/offline-android-study-owner-a'))[0]);
@@ -34,7 +35,7 @@ fs.mkdirSync(out,{recursive:true});
  await page.clock.runFor(1200);assert.notEqual(await clock.textContent(),initialClock,'Visual seconds move without changing saved timer');
  assert.deepEqual((await savedCard()).focusSession,savedTimer);
  await page.clock.fastForward(5*60_000-1200);await b('Pause focus').tap();await b('Resume focus').waitFor();
- await page.reload();await b('Resume focus').waitFor();await b('Resume focus').tap();await b('Pause focus').waitFor();
+ await page.reload();await openProjectCard(page,'Native QA exam');await b('Resume focus').waitFor();await b('Resume focus').tap();await b('Pause focus').waitFor();
  await page.clock.fastForward(10*60_000);await b('Log focus session').tap();
  const review=page.getByTestId('focus-log-review');await review.waitFor();
  assert.equal((await savedCard()).studyPlan.sessions.filter(s=>s.complete).length,0);
@@ -56,11 +57,11 @@ fs.mkdirSync(out,{recursive:true});
  await b('Confirm focus log').tap();await b('Focus for 15 min').waitFor();
  saved=await savedCard();assert.equal(saved.studyPlan.sessions.length,3);assert.equal(saved.studyPlan.sessions.filter(s=>s.complete).length,2);
  assert.equal(saved.studyPlan.sessions.find(s=>s.topic==='Focus match').complete,true);
- await page.reload();await b('Focus for 15 min').waitFor();
+ await page.reload();await openProjectCard(page,'Native QA exam');await b('Focus for 15 min').waitFor();
  assert.equal((await savedCard()).progress.filter(p=>p.focusLog).length,2);
  await b('Weekly study plan').tap();await t('This week: 30 min studied · 30 min still planned').waitFor();
  await b('Switch fictional study owner').tap();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();
- await b('Switch fictional study owner').tap();await b('Focus for 15 min').waitFor();
+ await b('Switch fictional study owner').tap();await openProjectCard(page,'Native QA exam');await b('Focus for 15 min').waitFor();
  assert.deepEqual(errors,[]);assert.deepEqual(network,[]);console.log('Study QA '+w+'px: actual local card/chapter, date-only study, graded quiz, reviewed completed timer, exact planned/new chapter credit, reload, owner isolation and zero network PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close()}

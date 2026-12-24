@@ -691,6 +691,7 @@ async function checkRevision(browser, width, height) {
     await button('Add question').click();
     await saveQuestion(second, 'The cell membrane.');
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open card: Cell biology exam').click();
     await button('Open revision practice').click();
     await button('Start revision').click();
     await page.getByRole('heading', { name: first, exact: true }).waitFor();
@@ -723,6 +724,7 @@ async function checkRevision(browser, width, height) {
       return card?.revisionQuestions?.length===1&&card.revisionQuestions[0].prompt===first&&card.revisionQuestions[0].answer==='Generate cellular ATP.'&&!card.revisionQuestions.some(q=>q.prompt===second);},{first,second});
     await button('Edit question: ' + second).waitFor({ state: 'detached' });
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open card: Cell biology exam').click();
     await button('Open revision practice').click();
     await button('Start revision').click();
     await page.getByText('Question 1 of 1', { exact: true }).waitFor();
@@ -735,6 +737,7 @@ async function checkRevision(browser, width, height) {
     await button('Pause focus').click();
     await button('Resume focus').waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open card: Cell biology exam').click();
     await button('Resume focus').waitFor();
     await button('Resume focus').click();
     await button('Pause focus').waitFor();
@@ -745,6 +748,7 @@ async function checkRevision(browser, width, height) {
     await button('Confirm focus log').click();
     await page.getByText('Focus session: 15 min.', { exact: true }).waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
+    await button('Open card: Cell biology exam').click();
     await button('Focus for 15 min').waitFor();
     assert.equal(await page.getByText('Focus session: 15 min.', { exact: true }).count(), 1);
     assert.deepEqual(errors, []);

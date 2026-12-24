@@ -276,6 +276,7 @@ jobs:
             recallWeekBrowserSmoke.cjs \
             learningTaskDraftBrowserSmoke.cjs \
             projectBriefBrowserSmoke.cjs \
+            projectLibraryBrowserSmoke.cjs \
             progressJournalBrowserSmoke.cjs \
             confirmedMoveNagBrowserSmoke.cjs \
             eveningReviewBrowserSmoke.cjs \

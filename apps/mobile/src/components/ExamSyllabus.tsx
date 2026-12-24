@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -28,6 +29,7 @@ export default function ExamSyllabus({card,today,timeZone,saving,onSave,onRemove
  const [open,setOpen]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[expected,setExpected]=useState<ExamChapter|null>(null),[prefs,setPrefs]=useState(false);
  const [plan,setPlan]=useState<{chapter:ExamChapter;id:string;day:string;minutes:string;reviewDay:string;zone:string}|null>(null);
  const [removing,setRemoving]=useState<ExamChapter|null>(null),[message,setMessage]=useState('');
+ useProjectDraftGuard(open&&!!(draft||plan||removing));
  const chapters=card.chapters??[];
  const reviewed=chapters.filter(c=>c.status==='reviewed').length;
  const total=chapters.reduce((sum,c)=>sum+c.estimatedMinutes,0);

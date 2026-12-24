@@ -72,7 +72,7 @@ const baseline=[card('calc','Calculus','exam',{progress:[{id:'note',date:today,n
     await send('I have Databases exam tomorrow');await review.waitFor();await page.clock.fastForward(16*60*60*1000);
     await save.tap();await page.getByText(/saved cards or profile calendar changed/).waitFor();assert.equal((await stored()).some(c=>c.title==='Databases exam'),false);await discard.tap();
    }
-   await page.goto(site+'#/cards');await page.getByRole('heading',{name:'Networks exam',exact:true}).waitFor();
+   await page.goto(site+'#/cards');await page.getByRole('button',{name:'Open card: Networks exam',exact:true}).waitFor();
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(ai,[]);
    console.log(w+'px natural exam date: ambiguous options, name and choice required, exact existing alias backfill, dated/duplicate refusal, unknown date, peer/day guard and no model/tasks/rewards PASS');
   }catch(error){console.error('Relative exam '+w+'px:',await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/relative-failure-'+w+'.png'}).catch(()=>{});throw error;}

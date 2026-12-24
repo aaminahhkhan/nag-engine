@@ -1,3 +1,4 @@
+const {openProjectCard}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-deadline-review-shots';
@@ -44,7 +45,7 @@ const original={id:'exam',title:'Sample deadline exam',kind:'exam',dueDate:'2026
  },{key,card:original,signed,session});
  await page.goto(target);await t(original.title).waitFor();
  const stored=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key))[0],key);
- const open=async()=>{await b('Edit '+original.title).tap();await f('Deadline').fill('2026-12-26');};
+ const open=async()=>{await openProjectCard(page,original.title);await b('Edit '+original.title).tap();await f('Deadline').fill('2026-12-26');};
  const setDates=async()=>{await f('New date for Arrays on 2026-12-29').fill('2026-12-24');await b('Use exam date for Queues').tap();};
  const review=async()=>{await setDates();await b('Review exam and study moves').tap();await t('Review exam and study changes').waitFor();};
  await open();await b('Review exam and study moves').tap();await t('Choose a new date for every listed session, and only those sessions.').waitFor();

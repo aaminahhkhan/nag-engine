@@ -1,3 +1,4 @@
+const {openProjectCard}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-folder-review-shots';
@@ -72,6 +73,7 @@ const other=[card('private-b','Other owner only',evidence('B private name.txt'))
   assert.equal(await select('Physics Notes final.pdf','Physics Notes').isChecked(),false);
   assert.equal(await select('Physics Notes draft.pdf','Physics Notes').isChecked(),true);
   await panel.getByText('2 selected · only these filename clues will change.',{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'Close folder review',exact:true}).tap();await page.getByTestId('project-draft-leave').waitFor();await b('Keep editing').tap();await panel.getByText('2 selected · only these filename clues will change.',{exact:true}).waitFor();assert.equal(await select('Physics Notes draft.pdf','Physics Notes').isChecked(),true);
   await panel.getByRole('button',{name:'Save selected file clues',exact:true}).scrollIntoViewIfNeeded();
   await page.screenshot({path:out+'/review-'+w+'.png'});assert.deepEqual(await saved(A),seed);
   await panel.getByRole('button',{name:'Discard folder review',exact:true}).tap();assert.deepEqual(await saved(A),seed);
@@ -82,7 +84,7 @@ const other=[card('private-b','Other owner only',evidence('B private name.txt'))
    await panel.getByRole('button',{name:'Save selected file clues',exact:true}).tap();
    await t('Saved cards or the review changed. Reload the cards before retrying; nothing was overwritten.').waitFor();
    assert.equal((await saved(A))[0].fileEvidence.name,'GRADE 10 TEST.pdf');assert.equal((await saved(A))[2].progress[0].note,'Concurrent edit kept');
-   await b('Try again').tap();await open();await choose(normal);await panel.getByRole('button',{name:'Select exact matches',exact:true}).tap();await select('Physics Notes draft.pdf','Physics Notes').tap();
+   await b('Try again').tap();await panel.getByRole('button',{name:'Choose a folder',exact:true}).waitFor();await choose(normal);await panel.getByRole('button',{name:'Select exact matches',exact:true}).tap();await select('Physics Notes draft.pdf','Physics Notes').tap();
   }
   if(w===320){
    await page.evaluate(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('@lifequest/project-cards/v1/')){Storage.prototype.setItem=original;throw new DOMException('QA write failure','QuotaExceededError')}return original.call(this,k,v);};});
@@ -94,8 +96,8 @@ const other=[card('private-b','Other owner only',evidence('B private name.txt'))
   assert.equal(result[0].completed,false);assert.equal(result[1].completed,false);
   for(let i=2;i<result.length;i++)assert.deepEqual(result[i],w===390&&i===2?{...seed[i],progress:[{id:'other-tab',date:'2026-12-23',note:'Concurrent edit kept'}]}:seed[i]);
   assert.deepEqual(await saved(B),other);
-  await page.reload();await t('File clue: Grade 10 Test.pdf. This does not mark Grade 10 test complete.').waitFor();
-  if(w===430){owner=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await page.getByRole('heading',{name:'Other owner only',exact:true}).waitFor();assert.equal(await page.getByRole('heading',{name:'Grade 10 test',exact:true}).count(),0);assert.deepEqual(await saved(A),result);assert.deepEqual(await saved(B),other);}
+  await page.reload();await openProjectCard(page,'Grade 10 test');await t('File clue: Grade 10 Test.pdf. This does not mark Grade 10 test complete.').waitFor();
+  if(w===430){owner=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await b('Open card: Other owner only').waitFor();assert.equal(await b('Open card: Grade 10 test').count(),0);assert.equal(await page.getByTestId('project-card-detail').count(),0);assert.deepEqual(await saved(A),result);assert.deepEqual(await saved(B),other);}
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
   assert(!JSON.stringify(requests).includes('Physics Notes draft.pdf'));assert(!JSON.stringify(requests).includes('PRIVATE FILE CONTENT'));

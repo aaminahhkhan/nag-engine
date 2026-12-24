@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -23,12 +24,13 @@ export default function WeeklyStudyPlan({ plan = empty, deadline, today, timeZon
   const [editing, setEditing] = useState<string | null>(null);
   const [goal, setGoal] = useState(plan.targetMinutes ? String(plan.targetMinutes) : '');
   const [error, setError] = useState('');
+  useProjectDraftGuard(open&&(!!editing||goal!==(plan.targetMinutes?String(plan.targetMinutes):'')));
   const summary = studyWeekSummary(plan, today);
 
   async function saveGoal() {
     const targetMinutes = goal.trim() ? studyMinutes(goal, 2400) : 0;
     if (targetMinutes === null) { setError('Enter a weekly goal from 1 to 2400 minutes, or leave it blank.'); return; }
-    if (await onSave(before => ({ ...before, targetMinutes }))) setError('');
+    if (await onSave(before => ({ ...before, targetMinutes }))) {setError('');setGoal(targetMinutes?String(targetMinutes):'');}
   }
 
   return <View style={styles.root}>

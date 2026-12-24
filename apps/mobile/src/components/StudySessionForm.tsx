@@ -1,3 +1,4 @@
+import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useRef, useState } from 'react';
@@ -33,6 +34,7 @@ export default function StudySessionForm({session, today, deadline, timeZone, sa
   const [time, setTime] = useState(session?studySessionClock(session)??'':'');
   const [error, setError] = useState('');
   const [added, setAdded] = useState(false);
+  useProjectDraftGuard(!added&&(!!session||day!==today||minutes!=='25'||!!topic.trim()||onAgenda||planOn||reminderOn||!!time));
   const pending = useRef(false);
   const tomorrow=studySlotDay(today,1);
   const quickDays=[{label:"Today",date:studySlotDay(today,0)},{label:"Tomorrow",date:tomorrow}];
