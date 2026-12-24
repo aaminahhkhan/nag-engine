@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-local-ai-shots';
@@ -46,7 +47,7 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
   const saved=id=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key(id));
   await page.goto(site);await b('Settings').tap();await t('Profile & Settings').waitFor();
-  await b('Set up local AI').tap();await f('Local Ollama server URL').fill('https://public.example');await f('Local Ollama model').fill(model);
+  await openSettingsSection(page,'localAI');await b('Set up local AI').tap();await f('Local Ollama server URL').fill('https://public.example');await f('Local Ollama model').fill(model);
   assert.equal(await b('Enable local AI on this device').isEnabled(),false);assert.equal(network.length,0);
   await f('Local Ollama server URL').fill(origin);await f('Local Ollama model').fill('gemma4:cloud');assert.equal(await b('Enable local AI on this device').isEnabled(),false);await f('Local Ollama model').fill(model);modelPresent=false;await b('Test server and model').tap();await t('Server responded, but this exact model was not listed. Check the model name.').waitFor();
   modelPresent=true;remoteModel=true;await b('Test server and model').tap();await t('That model is remote or cloud-hosted. Choose a downloaded local model.').waitFor();
@@ -81,7 +82,7 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   const wrong=quiz.getByRole('radio',{name:'Option 2: A column',exact:true});await wrong.scrollIntoViewIfNeeded();await wrong.tap();await page.waitForFunction(()=>document.querySelector('[aria-label="Option 2: A column"]')?.getAttribute('aria-checked')==='true');await b('Check local AI answer').tap();await quiz.getByText('Model answer: A row',{exact:true}).waitFor();
   await quiz.getByText('The model expected a different answer.',{exact:true}).waitFor();assert.equal(network.filter(n=>n[0]==='POST').length,3);
   await page.screenshot({path:out+'/local-ai-study-quiz-'+w+'.png'});await b('Close practice question').tap();await quiz.waitFor({state:'detached'});
-  await page.goto(site);await page.reload();await b('Settings').tap();await b('Turn off local AI').tap();
+  await page.goto(site);await page.reload();await b('Settings').tap();await openSettingsSection(page,'localAI');await b('Turn off local AI').tap();
   await t('Local AI turned off. Rules are still available.').waitFor();assert.deepEqual(await saved(A),{version:1,enabled:false});
   await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · No AI required').waitFor();
   await f('Message X').fill('Today please help me prepare the slides for 20 minutes');await b('Send message').tap();

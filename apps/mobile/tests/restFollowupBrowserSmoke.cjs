@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {chromium}=require('playwright');
@@ -87,7 +88,7 @@ const fixture={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    await page.clock.fastForward(5*60000);await page.getByText('5 min of your chosen rest still reserved.',{exact:true}).waitFor();
    await page.clock.fastForward(5*60000);await page.getByText('Read a chapter · about 10 min',{exact:true}).waitFor();
    assert.equal(await page.getByText(/of your chosen rest still reserved/).count(),0);
-   await page.goto(site);await b('Settings').tap();
+   await page.goto(site);await b('Settings').tap();await openSettingsSection(page,'reminders');
    if(w===390){
     const [start,end]=await page.evaluate(()=>[5,30].map(min=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Karachi',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(Date.now()+min*60000))));
     await page.getByRole('textbox',{name:'Quiet hours start'}).fill(start);await page.getByRole('textbox',{name:'Quiet hours end'}).fill(end);

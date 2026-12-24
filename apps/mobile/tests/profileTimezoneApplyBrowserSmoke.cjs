@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const assert=require('node:assert/strict');const {chromium}=require('playwright');const fs=require('node:fs');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-zone-apply-shots';fs.mkdirSync(out,{recursive:true});
 (async()=>{const browser=await chromium.launch({headless:true});try{for(const [width,height] of [[360,780],[390,844],[430,900]]){
@@ -35,7 +36,7 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';const out=proc
   return route.fulfill({status:200,headers,json:data});
  });
  const btn=name=>page.getByRole('button',{name,exact:true});
- await page.goto(site);await btn('Settings').tap();await btn('Review timezone change').tap();
+ await page.goto(site);await btn('Settings').tap();await openSettingsSection(page,'calendar');await btn('Review timezone change').tap();
  await btn('Select time zone Asia/Karachi').tap();await btn('Review timezone impact').tap();
  await page.getByText('Not safe to change yet',{exact:true}).waitFor();
  assert.equal(await btn('Save reviewed timezone').isEnabled(),false);assert.equal(applies,0);

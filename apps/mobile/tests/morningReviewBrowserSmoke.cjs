@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const {passiveClaimFixture}=require('./passiveClaimFixture.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
@@ -74,10 +75,10 @@ async function wait(pred){for(let i=0;i<140;i++){if(pred())return;await new Prom
    const settings=async()=>{await b('Settings').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor()};
 
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();assert.equal(shown.length,0);
-   await settings();await f('Morning check-in time').fill('24:00');await b('Save changes').tap();
+   await settings();await openSettingsSection(page,'checkins');await f('Morning check-in time').fill('24:00');await b('Save changes').tap();
    await page.getByText('Enter a morning check-in time in 24-hour HH:MM format, or leave it blank.',{exact:true}).waitFor();assert.equal(patches.length,0);
    await f('Morning check-in time').fill('08:00');await b('Save changes').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});assert.equal(profile.morning_review_time,'08:00:00');
-   await settings();assert.equal(await f('Morning check-in time').inputValue(),'08:00');
+   await settings();await openSettingsSection(page,'checkins');assert.equal(await f('Morning check-in time').inputValue(),'08:00');
    await f('Morning check-in time').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/setting-'+w+'.png'});
    await page.clock.fastForward(6*60000);assert.equal(shown.length,0);
    const readsBefore=agendaReads.length;await b('Close settings').tap();await wait(()=>shown.length===1);
@@ -93,9 +94,9 @@ async function wait(pred){for(let i=0;i<140;i++){if(pred())return;await new Prom
    await b('Home').tap();await page.reload();await page.getByText('Nora',{exact:true}).waitFor();
    await page.clock.fastForward(60000);assert.equal(shown.length,1,'same-day receipt survives reload');
    if(w===390){
-    await settings();await f('Quiet hours start').fill('07:00');await f('Quiet hours end').fill('09:00');await b('Save changes').tap();
+    await settings();await openSettingsSection(page,'reminders');await f('Quiet hours start').fill('07:00');await f('Quiet hours end').fill('09:00');await b('Save changes').tap();
    }else if(w===430){
-    await settings();await b('Turn off morning check-in').tap();await b('Save changes').tap();
+    await settings();await openSettingsSection(page,'checkins');await b('Turn off morning check-in').tap();await b('Save changes').tap();
    }else{
     // Tomorrow's manually completed local review must suppress the cue even
     // though no morning nag receipt exists for that date.

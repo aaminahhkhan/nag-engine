@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
@@ -99,7 +100,7 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    await page.getByRole('button',{name:'Settings',exact:true}).tap();
    await page.getByRole('textbox',{name:'Display name',exact:true}).fill('Unsaved name');
    assert.equal(await page.getByText('Developer tools',{exact:true}).count(),0);
-   await page.getByRole('button',{name:'Prayer location',exact:true}).tap();
+   await openSettingsSection(page,'calendar');await page.getByRole('button',{name:'Prayer location',exact:true}).tap();
    await modal.getByRole('radio',{name:'Lahore',exact:true}).tap();
    await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
    await modal.getByText(/Today’s recorded timetable stays as it is/).waitFor();
@@ -107,9 +108,10 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    await modal.getByText(/Location saved from/).waitFor();
    assert.equal(profile.prayer_location.effective_date,next);assert.equal(JSON.stringify(days[today]),original);
    await modal.getByRole('button',{name:'Done',exact:true}).tap();
-   await page.getByRole('textbox',{name:'Display name',exact:true}).waitFor();
+   await openSettingsSection(page,'profile');await page.getByRole('textbox',{name:'Display name',exact:true}).waitFor();
    assert.equal(await page.getByRole('textbox',{name:'Display name',exact:true}).inputValue(),'Unsaved name');
    await page.getByRole('button',{name:'Close settings',exact:true}).tap();
+   await page.getByRole('button',{name:'Discard changes and continue',exact:true}).tap();
    currentDay=next;outage=true;
    await page.clock.setSystemTime(new Date(next+'T16:00:00+05:00'));
    await page.reload();

@@ -1,9 +1,10 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -55,6 +56,8 @@ type ProfileSettingsModalProps = {
 const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } : {};
 
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
+type SettingsSection='profile'|'calendar'|'reminders'|'checkins'|'localAI';
+type LeaveSettings='close'|'privacy'|'timezone'|'signOut'|'dev';
 
 export default function ProfileSettingsModal({
   profile,localAI,
@@ -91,33 +94,93 @@ export default function ProfileSettingsModal({
   const [alertNotice,setAlertNotice]=useState('');
   const [alertBusy,setAlertBusy]=useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [openSection,setOpenSection]=useState<SettingsSection|null>('profile');
+  const [leaveReview,setLeaveReview]=useState<LeaveSettings|null>(null);
+  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
+  const offsets=useRef<Partial<Record<SettingsSection,number>>>({});
+  const pendingScroll=useRef<SettingsSection|null>(null);
+  const formScroll=useRef(0),beforeLeaveScroll=useRef(0);
+  const beforeLeaveFocus=useRef<HTMLElement|null>(null);
+  const scrollToSection=(id:SettingsSection)=>{
+    const y=offsets.current[id];if(y!==undefined)scroll.current?.scrollTo({y:Math.max(0,y-2),animated:false});
+  };
+  const reveal=(id:SettingsSection)=>{
+    if(openSection===id){scrollToSection(id);return;}
+    pendingScroll.current=id;setOpenSection(id);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{if(pendingScroll.current===id){scrollToSection(id);pendingScroll.current=null;}}));
+  };
+  const opened=baseline.current,clockPart=(value:string|null|undefined)=>value?.slice(0,5)??'';
+  const profileDirty=(displayName.trim()||null)!==opened.display_name||gender!==opened.gender;
+  const calendarDirty=prayers!==opened.prayersEnabled;
+  const remindersDirty=nagsEnabled!==opened.nags_enabled||intensity!==opened.intensity||quietStart.trim()!==clockPart(opened.quiet_hours_start)||quietEnd.trim()!==clockPart(opened.quiet_hours_end);
+  const checkinsDirty=morningTime.trim()!==clockPart(opened.morning_review_time)||eveningTime.trim()!==clockPart(opened.evening_review_time);
+  const anyDirty=profileDirty||calendarDirty||remindersDirty||checkinsDirty;
+  const summaryClock=(value:string)=>value.trim()?(HHMM_REGEX.test(value.trim())?value.trim():'needs review'):'off';
+  const quietSummary=!quietStart.trim()&&!quietEnd.trim()?'Quiet off':HHMM_REGEX.test(quietStart.trim())&&HHMM_REGEX.test(quietEnd.trim())?'Quiet '+quietStart.trim()+'–'+quietEnd.trim():'Quiet hours need review';
+  const section=(id:SettingsSection,title:string,name:string,summary:string,dirty:boolean,children:ReactNode)=>{
+    const expanded=openSection===id;
+    return <View key={id} testID={'settings-section-'+id} style={styles.group} onLayout={e=>{offsets.current[id]=e.nativeEvent.layout.y;if(pendingScroll.current===id)requestAnimationFrame(()=>{if(pendingScroll.current===id){scrollToSection(id);pendingScroll.current=null;}});}}>
+      <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityHint={summary+(dirty?' · Unsaved edits':'')} accessibilityState={{expanded,disabled:busy}} aria-expanded={expanded}
+        disabled={busy} onPress={()=>{if(expanded){pendingScroll.current=null;setOpenSection(null);}else reveal(id);}}
+        style={({pressed})=>[styles.groupHeader,expanded&&styles.groupHeaderOpen,pressed&&styles.pressed]}>
+        <View style={styles.groupCopy}><Text style={styles.groupTitle}>{title}{dirty?' · Edited':''}</Text><Text style={styles.groupSummary}>{summary}</Text></View>
+        <Text accessible={false} aria-hidden style={styles.groupChevron}>{expanded?'−':'+'}</Text>
+      </Pressable>
+      <View testID={'settings-content-'+id} style={[styles.groupContent,!expanded&&styles.hiddenContent]} accessibilityElementsHidden={!expanded} importantForAccessibility={expanded?'auto':'no-hide-descendants'} aria-hidden={!expanded}>{children}</View>
+    </View>;
+  };
   const submitting = useRef(false);
+  const leaveDescriptions:Record<LeaveSettings,string>={close:'close Settings',privacy:'open your data and privacy',timezone:'review another time zone',signOut:'sign out',dev:'open developer tools'};
+  const runLeave=(target:LeaveSettings)=>{
+    if(target==='privacy'){onOpenPrivacy();return;}
+    if(target==='timezone'){onOpenTimezoneReview?.();return;}
+    onClose();if(target==='signOut')onSignOut();if(target==='dev')onOpenDev();
+  };
+  const currentWebScroll=()=>Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.():null;
+  const requestLeave=(target:LeaveSettings)=>{
+    if(submitting.current||busy)return;
+    if(anyDirty){
+      beforeLeaveScroll.current=currentWebScroll()?.scrollTop??formScroll.current;
+      beforeLeaveFocus.current=Platform.OS==='web'&&typeof document!=='undefined'&&document.activeElement instanceof HTMLElement?document.activeElement:null;
+      if(Platform.OS!=='web')Keyboard.dismiss();
+      setLeaveReview(target);
+    }else runLeave(target);
+  };
+  const keepEditing=()=>{
+    const y=beforeLeaveScroll.current;setLeaveReview(null);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      const node=currentWebScroll();if(node){node.scrollTop=y;const target=beforeLeaveFocus.current;if(target?.isConnected&&target!==document.body)target.focus({preventScroll:true});}else scroll.current?.scrollTo({y,animated:false});
+    }));
+  };
   const requestClose = () => {
-    if (!submitting.current && !busy) onClose();
+    if(submitting.current||busy)return;
+    if(leaveReview){keepEditing();return;}
+    requestLeave('close');
   };
 
-  const handleSave = async () => {
+  const handleSave = async (afterSave?:LeaveSettings) => {
     if (submitting.current || busy) return;
+    setLeaveReview(null);
     setLocalError(null);
     const trimmedStart = quietStart.trim();
     const trimmedEnd = quietEnd.trim();
 
     if ((trimmedStart && !trimmedEnd) || (!trimmedStart && trimmedEnd)) {
-      setLocalError('Set both quiet-hours start and end (HH:MM), or leave both blank.');
+      setLocalError('Set both quiet-hours start and end (HH:MM), or leave both blank.');reveal('reminders');
       return;
     }
     if (trimmedStart && (!HHMM_REGEX.test(trimmedStart) || !HHMM_REGEX.test(trimmedEnd))) {
-      setLocalError('Quiet hours must be in 24-hour HH:MM format (e.g. 22:00 and 07:00).');
+      setLocalError('Quiet hours must be in 24-hour HH:MM format (e.g. 22:00 and 07:00).');reveal('reminders');
       return;
     }
 
     const evening=eveningTime.trim();
     if(evening&&!HHMM_REGEX.test(evening)){
-      setLocalError('Enter an evening review time in 24-hour HH:MM format, or leave it blank.');return;
+      setLocalError('Enter an evening review time in 24-hour HH:MM format, or leave it blank.');reveal('checkins');return;
     }
     const morning=morningTime.trim();
     if(morning&&!HHMM_REGEX.test(morning)){
-      setLocalError('Enter a morning check-in time in 24-hour HH:MM format, or leave it blank.');return;
+      setLocalError('Enter a morning check-in time in 24-hour HH:MM format, or leave it blank.');reveal('checkins');return;
     }
     submitting.current = true;
     try {
@@ -132,7 +195,7 @@ export default function ProfileSettingsModal({
         eveningReviewTime:evening,expectedTimezone:openedZone.current,
         morningReviewTime:morning,baseline:baseline.current,
       });
-      if (ok) onClose();
+      if (ok) {if(afterSave)runLeave(afterSave);else onClose();}
     } finally {
       submitting.current = false;
     }
@@ -157,7 +220,16 @@ export default function ProfileSettingsModal({
             </View>
           )}
 
-          <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+          <Text accessibilityLiveRegion="polite" style={styles.dirtyNotice}>{anyDirty?"Unsaved changes · Save changes to apply":"No unsaved profile changes"}</Text>
+          {leaveReview&&<View testID="settings-unsaved-review" style={styles.leaveReview}>
+            <Text accessibilityRole="header" style={styles.groupTitle}>Save your changes first?</Text>
+            <Text style={styles.hint}>You are about to {leaveDescriptions[leaveReview]}. The profile edits in this sheet have not been saved.</Text>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void handleSave(leaveReview)} style={styles.saveBtn}><Text style={styles.saveBtnText}>Save changes and continue</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={()=>runLeave(leaveReview)} style={[styles.linkBtn,buttonArt.danger]}><Text style={buttonArt.dangerLabel}>Discard changes and continue</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={keepEditing} style={styles.linkBtn}><Text style={styles.linkText}>Keep editing</Text></Pressable>
+          </View>}
+          <ScrollView ref={scroll} testID="settings-form-scroll" onScroll={e=>{if(!leaveReview)formScroll.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={80} style={leaveReview?styles.hiddenContent:undefined} accessibilityElementsHidden={!!leaveReview} importantForAccessibility={leaveReview?'no-hide-descendants':'auto'} aria-hidden={!!leaveReview} contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+            {section('profile','Profile','Profile settings','Name and personal preferences',profileDirty,<>
             {/* Display Name */}
             <View style={styles.field}>
               <Text style={styles.label}>Display name</Text>
@@ -204,6 +276,8 @@ export default function ProfileSettingsModal({
               </View>
             </View>
 
+            </>)}
+            {section('calendar','Prayer & calendar','Prayer and calendar settings','Prayer tracking '+(prayers?'on':'off')+' · '+profile.timezone,calendarDirty,<>
             {/* Prayer Tracking */}
             <View style={styles.switchRow}>
               <View style={styles.switchInfo}>
@@ -212,6 +286,8 @@ export default function ProfileSettingsModal({
               </View>
               <Switch
                 accessibilityLabel="Daily Prayer Tracker"
+                style={styles.switchTarget}
+                hitSlop={8}
                 disabled={busy||profile.prayer_location?.timezone_review_required===true}
                 onValueChange={setPrayers}
                 {...webSwitchColors}
@@ -227,6 +303,17 @@ export default function ProfileSettingsModal({
               <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenPrayerLocation} style={styles.linkBtn}><Text style={styles.linkText}>Prayer location</Text></Pressable>
             </View>
 
+              {!!onOpenTimezoneReview&&<View style={styles.field}>
+                <Text style={styles.label}>Time zone</Text>
+                <Text style={styles.hint}>Saved time zone: {profile.timezone}. Review a different zone before changing your calendar.</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Review timezone change" disabled={busy} onPress={()=>requestLeave('timezone')}
+                  style={({pressed})=>[{...buttonArt.tile,minHeight:44,alignItems:'center',justifyContent:'center',padding:8},pressed&&buttonArt.pressed]}>
+                  <Text style={buttonArt.label}>Review timezone change</Text>
+                </Pressable>
+              </View>}
+
+            </>)}
+            {section('reminders','X reminders & tone','Reminder settings','Reminders '+(nagsEnabled?'on':'off')+' · '+(intensity===1?'Gentle':intensity===3?'Direct':'Regular')+' · '+quietSummary,remindersDirty,<>
             {/* Nags Enabled */}
             <View style={styles.switchRow}>
               <View style={styles.switchInfo}>
@@ -235,6 +322,8 @@ export default function ProfileSettingsModal({
               </View>
               <Switch
                 accessibilityLabel="X reminders"
+                style={styles.switchTarget}
+                hitSlop={8}
                 disabled={busy}
                 onValueChange={setNagsEnabled}
                 {...webSwitchColors}
@@ -282,15 +371,6 @@ export default function ProfileSettingsModal({
               </View>
             </View>
 
-              {!!onOpenTimezoneReview&&<View style={styles.field}>
-                <Text style={styles.label}>Time zone</Text>
-                <Text style={styles.hint}>Saved time zone: {profile.timezone}. Review a different zone before changing your calendar.</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Review timezone change" disabled={busy} onPress={onOpenTimezoneReview}
-                  style={({pressed})=>[{...buttonArt.tile,minHeight:44,alignItems:'center',justifyContent:'center',padding:8},pressed&&buttonArt.pressed]}>
-                  <Text style={buttonArt.label}>Review timezone change</Text>
-                </Pressable>
-              </View>}
-
             {/* Quiet Hours */}
             <View style={styles.field}>
               <Text style={styles.label}>Quiet hours</Text>
@@ -300,7 +380,7 @@ export default function ProfileSettingsModal({
                   maxLength={5}
                   accessibilityLabel="Quiet hours start"
                   editable={!busy}
-                  onChangeText={setQuietStart}
+                  onChangeText={value=>{setQuietStart(value);setLocalError(null);}}
                   placeholder="22:00"
                   placeholderTextColor={theme.colors.textMuted}
                   style={[styles.input, styles.flex1]}
@@ -311,7 +391,7 @@ export default function ProfileSettingsModal({
                   maxLength={5}
                   accessibilityLabel="Quiet hours end"
                   editable={!busy}
-                  onChangeText={setQuietEnd}
+                  onChangeText={value=>{setQuietEnd(value);setLocalError(null);}}
                   placeholder="07:00"
                   placeholderTextColor={theme.colors.textMuted}
                   style={[styles.input, styles.flex1]}
@@ -320,35 +400,36 @@ export default function ProfileSettingsModal({
               </View>
             </View>
 
+            </>)}
+            {section('checkins','Daily check-ins','Daily check-in settings','Morning '+summaryClock(morningTime)+' · Evening '+summaryClock(eveningTime),checkinsDirty,<>
             <View style={styles.field}>
               <Text style={styles.label}>Morning check-in time</Text>
               <Text style={styles.hint}>Optional. If LifeQuest is open around this time, X can invite you to review your day. No phone alarm, automatic tasks or changes to your plan. Quiet hours and X reminders still apply.</Text>
               <TextInput accessibilityLabel="Morning check-in time" maxLength={5} placeholder="Off · e.g. 08:00" placeholderTextColor={theme.colors.textMuted}
-                editable={!busy} onChangeText={setMorningTime} style={styles.input} value={morningTime}/>
+                editable={!busy} onChangeText={value=>{setMorningTime(value);setLocalError(null);}} style={styles.input} value={morningTime}/>
               <Text style={styles.hint}>Leave blank to keep it off. Uses {profile.timezone}.</Text>
-              {!!morningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off morning check-in" disabled={busy} onPress={()=>setMorningTime('')} style={styles.pillBtn}><Text style={styles.pillText}>Turn off morning check-in</Text></Pressable>}
+              {!!morningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off morning check-in" disabled={busy} onPress={()=>{setMorningTime('');setLocalError(null);}} style={styles.pillBtn}><Text style={styles.pillText}>Turn off morning check-in</Text></Pressable>}
             </View>
             <View style={styles.field}>
               <Text style={styles.label}>Evening review time</Text>
               <Text style={styles.hint}>Optional. At your chosen time, X can point out unfinished tasks if you have LifeQuest open. This is a gentle check-in, not a phone alarm or a day closure. Quiet hours and X reminders still apply.</Text>
               <TextInput accessibilityLabel="Evening review time" maxLength={5} placeholder="Off · e.g. 21:00" placeholderTextColor={theme.colors.textMuted}
-                editable={!busy} onChangeText={setEveningTime} style={styles.input} value={eveningTime}/>
+                editable={!busy} onChangeText={value=>{setEveningTime(value);setLocalError(null);}} style={styles.input} value={eveningTime}/>
               <Text style={styles.hint}>Leave blank to keep it off. Uses {profile.timezone}.</Text>
-              {!!eveningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off evening review" disabled={busy} onPress={()=>setEveningTime('')} style={styles.pillBtn}><Text style={styles.pillText}>Turn off evening review</Text></Pressable>}
+              {!!eveningTime&&<Pressable accessibilityRole="button" accessibilityLabel="Turn off evening review" disabled={busy} onPress={()=>{setEveningTime('');setLocalError(null);}} style={styles.pillBtn}><Text style={styles.pillText}>Turn off evening review</Text></Pressable>}
             </View>
 
-            {localAI&&<LocalAISettings state={localAI}/>}
+            </>)}
+            {localAI&&section('localAI','Optional local AI','Optional local AI settings',!localAI.ready?'Checking this device…':localAI.config?(localAI.preconfigured?'Build-configured · approval per message':'Configured · approval per message'):'Off · rule-based chat works',false,<LocalAISettings state={localAI}/>)}
             <View style={styles.footerLinks}>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenPrivacy} style={styles.linkBtn}>
+              <Text accessibilityRole="header" style={styles.groupTitle}>Account &amp; data</Text>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={()=>requestLeave('privacy')} style={styles.linkBtn}>
                 <Text style={styles.linkText}>Your data &amp; privacy</Text>
               </Pressable>
               {process.env.EXPO_PUBLIC_DEV_TOOLS==='true'&&<Pressable
                 accessibilityRole="button"
                 disabled={busy}
-                onPress={() => {
-                  onClose();
-                  onOpenDev();
-                }}
+                onPress={()=>requestLeave('dev')}
                 style={styles.linkBtn}
               >
                 <Text style={styles.linkText}>Developer tools</Text>
@@ -356,17 +437,14 @@ export default function ProfileSettingsModal({
               <Pressable
                 accessibilityRole="button"
                 disabled={busy}
-                onPress={() => {
-                  onClose();
-                  onSignOut();
-                }}
+                onPress={()=>requestLeave('signOut')}
                 style={[styles.linkBtn, buttonArt.danger]}
               >
                 <Text style={[styles.dangerLinkText, buttonArt.dangerLabel]}>Sign out</Text>
               </Pressable>
             </View>
           </ScrollView>
-          <Pressable
+          {!leaveReview&&<Pressable
             accessibilityRole="button"
             accessibilityLabel={busy ? "Saving changes" : "Save changes"}
             disabled={busy}
@@ -378,7 +456,7 @@ export default function ProfileSettingsModal({
             ) : (
               <Text style={styles.saveBtnText}>Save changes</Text>
             )}
-          </Pressable>
+          </Pressable>}
 
         </View>
       </View>
@@ -397,6 +475,7 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 370,
+    height: '88%',
     maxHeight: '88%',
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radii.xl,
@@ -435,9 +514,20 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
   },
   form: {
-    gap: theme.spacing.md,
+    gap: 8,
     paddingBottom: theme.spacing.xs,
   },
+  group:{borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,overflow:'hidden',backgroundColor:blue.paper},
+  groupHeader:{minHeight:52,paddingHorizontal:10,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:8},
+  groupHeaderOpen:{backgroundColor:theme.colors.surfaceMuted,borderBottomWidth:1,borderBottomColor:blue.paperBorder},
+  groupCopy:{flex:1,minWidth:0,gap:3},
+  groupTitle:{fontSize:14,fontWeight:'800',color:theme.colors.textPrimary},
+  groupSummary:{fontSize:12,color:theme.colors.textMuted,lineHeight:17},
+  groupChevron:{fontSize:19,color:blue.secondary,fontWeight:'700',paddingHorizontal:4},
+  groupContent:{padding:10,gap:12},
+  hiddenContent:{display:'none'},
+  dirtyNotice:{fontSize:12,fontWeight:'700',color:blue.secondary},
+  leaveReview:{flex:1,gap:12,padding:12,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,backgroundColor:blue.paper},
   field: {
     gap: 6,
     paddingBottom: theme.spacing.xs,
@@ -484,6 +574,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: theme.spacing.sm,
   },
+  switchTarget:{minWidth:44,minHeight:44,alignSelf:"center"},
   switchInfo: {
     flex: 1,
     gap: 2,
@@ -511,8 +602,8 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.md,
   },
   footerLinks: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexDirection: 'column',
+    gap:6,
     borderTopWidth: 1,
     borderTopColor: theme.colors.borderSubtle,
     paddingTop: theme.spacing.sm,

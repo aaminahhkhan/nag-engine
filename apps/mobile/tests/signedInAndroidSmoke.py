@@ -119,12 +119,14 @@ def profile_settings_peer():
         receipt=call("/rest/v1/profiles?"+urlencode(q),changes,token,"PATCH")
         assert receipt=={"user_id":owner}
     button("Settings");ui.find("Profile & Settings")
-    button("Direct",scroll=True)
+    button("Reminder settings",scroll=True);button("Direct",scroll=True)
+    button("Prayer and calendar settings",scroll=True);button("Reminder settings",scroll=True)
+    ui.capture("settings-grouped-draft-retained")
     peer_edit({"quiet_hours_start":"22:00:00","quiet_hours_end":"07:00:00"})
     button("Save changes",scroll=True);ui.find("Returning River")
     saved=current();assert saved["intensity"]==3 and saved["nags_enabled"] is False
     assert saved["quiet_hours_start"]=="22:00:00" and saved["quiet_hours_end"]=="07:00:00"
-    ui.launch_clean_qa();ui.find("Returning River");button("Settings")
+    ui.launch_clean_qa();ui.find("Returning River");button("Settings");button("Reminder settings",scroll=True)
     # Check the real restored clock fields without toggling anything.
     start=ui.study_find("Quiet hours start",actionable=False)
     end=ui.study_find("Quiet hours end",actionable=False)
@@ -135,7 +137,7 @@ def profile_settings_peer():
     button("Save changes",scroll=True)
     ui.find("These settings changed on another device.",exact=False)
     assert current()["intensity"]==2
-    ui.capture("settings-stale-field-refused");button("Close settings")
+    ui.capture("settings-stale-field-refused");button("Close settings");button("Discard changes and continue")
     peer_edit({"intensity":1,"quiet_hours_start":None,"quiet_hours_end":None})
     call("/auth/v1/logout",{},token)
     ui.launch_clean_qa();ui.find("Returning River")

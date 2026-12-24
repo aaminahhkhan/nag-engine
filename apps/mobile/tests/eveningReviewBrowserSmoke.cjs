@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const {passiveClaimFixture}=require('./passiveClaimFixture.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
@@ -73,11 +74,11 @@ async function wait(pred){for(let i=0;i<140;i++){if(pred())return;await new Prom
    const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true});
    const settings=async()=>{await b('Settings').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor()};
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();assert.equal(shown.length,0);
-   await settings();await f('Evening review time').fill('24:00');await b('Save changes').tap();
+   await settings();await openSettingsSection(page,'checkins');await f('Evening review time').fill('24:00');await b('Save changes').tap();
    await page.getByText('Enter an evening review time in 24-hour HH:MM format, or leave it blank.',{exact:true}).waitFor();assert.equal(patches.length,0);
    await f('Evening review time').fill('21:00');await b('Save changes').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});assert.equal(profile.evening_review_time,'21:00:00');
    // Settings protects the selected review. Closing it in the window requires a fresh visible canonical snapshot.
-   await settings();assert.equal(await f('Evening review time').inputValue(),'21:00');
+   await settings();await openSettingsSection(page,'checkins');assert.equal(await f('Evening review time').inputValue(),'21:00');
    await f('Evening review time').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/evening-setting-'+w+'.png'});
    await page.clock.fastForward(6*60000);assert.equal(shown.length,0);
    const readsBefore=agendaReads.length;
@@ -94,10 +95,10 @@ async function wait(pred){for(let i=0;i<140;i++){if(pred())return;await new Prom
    }
    await page.goto(site);await page.reload();await page.getByText('Nora',{exact:true}).waitFor();await page.clock.fastForward(1*60000);assert.equal(shown.length,1,'same-date receipt survives reload');
    if(w===390){
-    await settings();await f('Quiet hours start').fill('20:00');await f('Quiet hours end').fill('22:30');await b('Save changes').tap();
+    await settings();await openSettingsSection(page,'reminders');await f('Quiet hours start').fill('20:00');await f('Quiet hours end').fill('22:30');await b('Save changes').tap();
     await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});
    }else if(w===430){
-    await settings();await b('Turn off evening review').tap();await b('Save changes').tap();
+    await settings();await openSettingsSection(page,'checkins');await b('Turn off evening review').tap();await b('Save changes').tap();
     await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});assert.equal(profile.evening_review_time,null);
    }
    if(w!==320){day='2026-12-24';await page.clock.fastForward(24*60*60000);await page.reload();await page.getByText('Nora',{exact:true}).waitFor();await page.clock.fastForward(1*60000);assert.equal(shown.length,1,'quiet hours or explicit off suppress the next review');}

@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const {passiveClaimFixture}=require('./passiveClaimFixture.cjs');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
@@ -89,9 +90,9 @@ const wait=async predicate=>{for(let i=0;i<200;i++){if(predicate())return;await 
    // Off switch while a held phase exists, then later back on; no stale replay.
    await go('home');await btn('Settings').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor();
    await forward(2.5);await forward(7);
-   await page.getByRole('switch',{name:'X reminders',exact:true}).tap();await btn('Save changes').tap();
+   await openSettingsSection(page,'reminders');await page.getByRole('switch',{name:'X reminders',exact:true}).tap();await btn('Save changes').tap();
    await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});assert.equal(profile.nags_enabled,false);
-   await btn('Settings').tap();await page.getByRole('switch',{name:'X reminders',exact:true}).tap();
+   await btn('Settings').tap();await openSettingsSection(page,'reminders');await page.getByRole('switch',{name:'X reminders',exact:true}).tap();
    await field('Quiet hours start').fill('12:44');await field('Quiet hours end').fill('13:00');
    await btn('Save changes').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});assert.equal(profile.nags_enabled,true);
    await go('help');await page.getByRole('heading',{name:'Help',exact:true}).waitFor();

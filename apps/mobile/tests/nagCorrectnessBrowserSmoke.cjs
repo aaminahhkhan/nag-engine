@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const {passiveClaimFixture}=require('./passiveClaimFixture.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -106,14 +107,14 @@ const wait=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await 
     if(w===390){
       await page.goto(site);
       await page.getByRole('button',{name:'Settings',exact:true}).tap();
-      await page.getByRole('switch',{name:'X reminders',exact:true}).tap();
+      await openSettingsSection(page,'reminders');await page.getByRole('switch',{name:'X reminders',exact:true}).tap();
       await page.getByRole('button',{name:'Save changes',exact:true}).tap();
       await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});
       await page.goto(site+'#/chat');
       await page.clock.fastForward(3*60000);assert.equal(shown.length,3,'Off switch prevents a new task nag');
       await page.goto(site);
       await page.getByRole('button',{name:'Settings',exact:true}).tap();
-      await page.getByRole('switch',{name:'X reminders',exact:true}).tap();
+      await openSettingsSection(page,'reminders');await page.getByRole('switch',{name:'X reminders',exact:true}).tap();
       await page.getByRole('textbox',{name:'Quiet hours start',exact:true}).fill('12:00');
       await page.getByRole('textbox',{name:'Quiet hours end',exact:true}).fill('13:00');
       await page.getByRole('button',{name:'Save changes',exact:true}).tap();

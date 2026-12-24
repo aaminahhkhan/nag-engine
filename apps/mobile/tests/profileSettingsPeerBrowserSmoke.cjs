@@ -38,13 +38,30 @@ fs.mkdirSync(out,{recursive:true});
   };
   const sheet=({page})=>page.getByRole('heading',{name:'Profile & Settings',exact:true});
   const open=async d=>{await d.b('Settings').tap();await sheet(d).waitFor()};
+  const group=async(d,name)=>{const row=d.b(name);await row.waitFor();if(await row.getAttribute('aria-expanded')!=='true')await row.tap();assert.equal(await row.getAttribute('aria-expanded'),'true');};
   const save=async d=>{await d.b('Save changes').tap();await sheet(d).waitFor({state:'hidden'})};
-  const close=async d=>{await d.b('Close settings').tap();await sheet(d).waitFor({state:'hidden'})};
+  const close=async d=>{await d.b('Close settings').tap();await d.b('Discard changes and continue').tap();await sheet(d).waitFor({state:'hidden'})};
   try{
    const a=await create(),b=await create();
-   await open(a);await a.f('Display name').fill('Nora edited');
+   await open(a);const footer=await a.b('Save changes').boundingBox();assert(footer?.height>=44&&footer.y+footer.height<=h);await a.page.screenshot({path:out+'/settings-overview-'+w+'.png'});
+   await a.f('Display name').fill('Nora edited');
+   assert.equal(await a.f('Quiet hours start').count(),0,'Unrelated settings stay collapsed');
+   if(w===430){await a.b('Reminder settings').focus();await a.page.keyboard.press('Enter');await a.page.getByTestId('settings-content-reminders').waitFor();}else await group(a,'Reminder settings');
+   const reminderTarget=await a.sw('X reminders').boundingBox();assert(reminderTarget&&reminderTarget.height>=44&&reminderTarget.width>=44,'Reminder switch target is reachable');await a.f('Quiet hours start').fill('25:00');await a.f('Quiet hours end').fill('07:00');
+   await group(a,'Profile settings');assert.equal(await a.f('Display name').inputValue(),'Nora edited');await a.b('Save changes').tap();
+   await a.page.getByText(/Quiet hours must be in 24-hour/).waitFor();assert.equal(await a.b('Reminder settings').getAttribute('aria-expanded'),'true');
+   assert.equal(patches.length,0,'Collapsed invalid values must not be silently saved');
+   await a.f('Quiet hours start').fill('');await a.f('Quiet hours end').fill('');assert.equal(await a.page.getByText(/Quiet hours must be in 24-hour/).count(),0,'Corrected validation must not leave a stale error');await group(a,'Profile settings');
+   assert.equal(await a.f('Display name').inputValue(),'Nora edited');assert.deepEqual(await a.b('Save changes').boundingBox(),footer);
+   await a.page.screenshot({path:out+'/profile-focus-'+w+'.png'});
+   await group(a,'Prayer and calendar settings');await a.b('Review timezone change').scrollIntoViewIfNeeded();const oldY=await a.page.getByTestId('settings-form-scroll').evaluate(el=>el.scrollTop);if(w===430){await a.b('Review timezone change').focus();await a.page.keyboard.press('Enter');}else await a.b('Review timezone change').tap();
+   const leave=a.page.getByTestId('settings-unsaved-review');await leave.waitFor();await a.page.screenshot({path:out+'/settings-leave-review-'+w+'.png'});
+   assert.equal(await a.page.getByRole('heading',{name:'Time zone review'}).count(),0);
+   await a.b('Keep editing').tap();await leave.waitFor({state:'hidden'});assert.equal(await a.b('Prayer and calendar settings').getAttribute('aria-expanded'),'true');
+   await a.page.waitForFunction(y=>Math.abs(document.querySelector('[data-testid="settings-form-scroll"]').scrollTop-y)<8,oldY);if(w===430)await a.page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Review timezone change');await group(a,'Profile settings');
+   assert.equal(await a.f('Display name').inputValue(),'Nora edited');assert.equal(patches.length,0);
    // A second real app context edits four controls while the first editor is open.
-   await open(b);await b.sw('X reminders').tap();await b.r('Gentle').tap();await b.sw('Daily Prayer Tracker').tap();
+   await open(b);await group(b,'Reminder settings');await b.sw('X reminders').tap();await b.r('Gentle').tap();await group(b,'Prayer and calendar settings');const prayerTarget=await b.sw('Daily Prayer Tracker').boundingBox();assert(prayerTarget&&prayerTarget.height>=44&&prayerTarget.width>=44,'Prayer switch target is reachable');await b.sw('Daily Prayer Tracker').tap();await group(b,'Reminder settings');assert.equal(await b.r('Gentle').getAttribute('aria-checked'),'true');await b.page.screenshot({path:out+'/settings-reminders-'+w+'.png'});
    await b.f('Quiet hours start').fill('22:00');await b.f('Quiet hours end').fill('07:00');await save(b);
    assert.deepEqual(patches[0].fields,{nags_enabled:false,intensity:1,prayer_location:{enabled:false,method:1,school:1},quiet_hours_start:'22:00:00',quiet_hours_end:'07:00:00'});
    assert.equal(patches[0].filters.nags_enabled,'eq.true');assert.equal(patches[0].filters.quiet_hours_start,'is.null');assert.equal(patches[0].filters.quiet_hours_end,'is.null');
@@ -57,18 +74,24 @@ fs.mkdirSync(out,{recursive:true});
    await a.page.screenshot({path:out+'/stale-'+w+'.png'});await close(a);
    await a.page.reload();await a.page.getByText('Peer name',{exact:true}).waitFor();await open(a);await save(a);assert.equal(patches.length,4,'No-op Settings save must not write');
    // A half of a quiet-hour interval is not independent. Both old clocks must match.
-   await open(a);await a.f('Quiet hours start').fill('21:00');
-   await open(b);await b.f('Quiet hours end').fill('08:00');await save(b);
+   await open(a);await group(a,'Reminder settings');await a.f('Quiet hours start').fill('21:00');
+   await open(b);await group(b,'Reminder settings');await b.f('Quiet hours end').fill('08:00');await save(b);
    await a.b('Save changes').tap();await a.page.getByText(/These settings changed on another device/).waitFor();
    assert.equal(profile.quiet_hours_start,'22:00:00');assert.equal(profile.quiet_hours_end,'08:00:00');
    assert.equal(patches[5].filters.quiet_hours_start,'eq.22:00:00');assert.equal(patches[5].filters.quiet_hours_end,'eq.07:00:00');await close(a);
    // Explicit change after failure retains draft and retries just that field.
-   await a.page.reload();await a.page.getByText('Peer name',{exact:true}).waitFor();await open(a);await a.r('Direct').tap();failNext=true;
+   await a.page.reload();await a.page.getByText('Peer name',{exact:true}).waitFor();await open(a);await group(a,'Reminder settings');await a.r('Direct').tap();failNext=true;
    await a.b('Save changes').tap();await a.page.getByText('Temporary save error',{exact:true}).waitFor();assert.equal(profile.intensity,1);
    await save(a);assert.equal(profile.intensity,3);assert.deepEqual(patches[6].fields,{intensity:3});assert.deepEqual(patches[7].fields,{intensity:3});
    assert.equal(profile.nags_enabled,false);assert.equal(profile.prayer_location.enabled,false);
-   await open(a);assert.equal(await a.r('Direct').getAttribute('aria-checked'),'true');await a.page.screenshot({path:out+'/saved-'+w+'.png'});await close(a);
-   assert.deepEqual(errors,[]);console.log(w+'px two real app contexts: untouched controls preserved, same-field and quiet-window conflicts refused, no-op, save retry and persisted controls PASS');
+   await open(a);await group(a,'Reminder settings');assert.equal(await a.r('Direct').getAttribute('aria-checked'),'true');await a.page.screenshot({path:out+'/saved-'+w+'.png'});await a.b('Close settings').tap();await sheet(a).waitFor({state:'hidden'});
+   // Leaving for the actual account-data route must not silently discard an edit.
+   await open(a);await a.f('Display name').fill('Saved before privacy');
+   await a.b('Your data & privacy').tap();await leave.waitFor();assert.equal(patches.length,8);
+   await a.b('Save changes and continue').tap();await a.page.getByRole('heading',{name:'Your data',exact:true}).waitFor();
+   assert.equal(profile.display_name,'Saved before privacy');assert.deepEqual(patches[8].fields,{display_name:'Saved before privacy'});
+   assert.equal(patches[8].filters.display_name,'eq.Peer name');
+   assert.deepEqual(errors,[]);console.log(w+'px grouped Settings: fixed Save, hidden invalid-clock reveal, preserve section edits, explicit leave review, exact save-and-go, two real contexts, no-op, stale peer/CAS and retry PASS');
   }catch(e){console.error('Settings peer failure',w,await contexts[0]?.pages()[0]?.locator('body').innerText().catch(()=>''));throw e;}
   finally{for(const ctx of contexts)await ctx.close()}
  }

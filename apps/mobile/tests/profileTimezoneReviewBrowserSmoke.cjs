@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const fs=require('node:fs');
@@ -58,7 +59,7 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-tz-review-shots';fs.mkdirSync
    const btn=name=>page.getByRole('button',{name,exact:true});
    await page.goto(site);
    await btn('Settings').tap();
-   await btn('Review timezone change').tap();
+   await openSettingsSection(page,'calendar');await btn('Review timezone change').tap();
    await page.getByRole('heading',{name:'Time zone review',exact:true}).waitFor();
    const input=page.getByRole('textbox',{name:'Proposed timezone',exact:true});
    assert.equal(await input.inputValue(),'Asia/Karachi');

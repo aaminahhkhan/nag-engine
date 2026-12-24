@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const {passiveClaimFixture}=require('./passiveClaimFixture.cjs');
@@ -118,7 +119,7 @@ const show=page=>page.getByTestId('x-global-nag');
     }else if(scenario==='disabled'||scenario==='quiet'){
      await go(p,'home');await p.getByRole('button',{name:'Settings',exact:true}).tap();
      await p.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor();
-     if(scenario==='disabled')await p.getByRole('switch',{name:'X reminders',exact:true}).tap();
+     await openSettingsSection(p,'reminders');if(scenario==='disabled')await p.getByRole('switch',{name:'X reminders',exact:true}).tap();
      else{
       await p.getByRole('textbox',{name:'Quiet hours start',exact:true}).fill('12:00');
       await p.getByRole('textbox',{name:'Quiet hours end',exact:true}).fill('13:00');

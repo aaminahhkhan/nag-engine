@@ -1,3 +1,4 @@
+const {openSettingsSection}=require('./settingsNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-live-ai-shots';
@@ -49,7 +50,7 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin),'Use only a disposable loopbac
   });
   const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
   const posts=()=>network.filter(x=>x[0]==='POST').length;
-  await page.goto(site);await b('Settings').tap();await b('Set up local AI').tap();
+  await page.goto(site);await b('Settings').tap();await openSettingsSection(page,'localAI');await b('Set up local AI').tap();
   await f('Local Ollama server URL').fill(origin);await f('Local Ollama model').fill('qa-missing-local-model');
   await b('Test server and model').tap();await t('Server responded, but this exact model was not listed. Check the model name.').waitFor();assert.equal(posts(),0);await f('Local Ollama model').fill(model);
   await b('Test server and model').tap();await t('Server lists this model. A real response still needs your chat approval.').waitFor();
@@ -69,7 +70,7 @@ assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin),'Use only a disposable loopbac
   const choices=quiz.getByRole('radio');assert((await choices.count())>=2);
   await choices.first().tap();await b('Check local AI answer').tap();await quiz.getByText(/Model answer:/).waitFor();
   assert.equal(posts(),4);await page.screenshot({path:out+'/live-model-'+w+'.png'});
-  await page.goto(site);await page.reload();await b('Settings').tap();await b('Turn off local AI').tap();await t('Local AI turned off. Rules are still available.').waitFor();await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · No AI required').waitFor();
+  await page.goto(site);await page.reload();await b('Settings').tap();await openSettingsSection(page,'localAI');await b('Turn off local AI').tap();await t('Local AI turned off. Rules are still available.').waitFor();await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · No AI required').waitFor();
   await f('Message X').fill('Quiz me with local AI: databases');await b('Send message').tap();await t('Local AI is off or not configured. You can still practise your own saved questions in Cards.').waitFor();assert.equal(posts(),4);
   assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
   console.log('LIVE Ollama '+model+' '+w+'px: metadata probe, real consented draft '+draft+', explanation, quiz, no account writes PASS');
