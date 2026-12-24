@@ -26,7 +26,7 @@ import {projectBrief,projectBriefIntent,validProjectDate,type ProjectBriefReques
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
-import {captureProtectedTime,learningChatIntent,learningForChat,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
+import {captureProtectedTime,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -324,6 +324,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
   const [chapterTarget,setChapterTarget]=useState<string|null>(null);
   const syllabus=useChatSyllabusReview(ownerId,projects,projectsReady&&!busy,onCaptureSyllabus,say,setChapterTarget);
+  const learningDraftLive=useRef({projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,blocked:false,input:''});
+  learningDraftLive.current={projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,
+    blocked:!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||deadlineChoices||deadlineLock.current),input};
+
   const sayAction=(reaction:ChatActionReaction)=>setMessages(previous=>[...previous,{from:'x',text:chatActionReply(reaction,previous.filter(m=>m.from==='x').map(m=>m.text),voice)}]);
   useEffect(()=>{
     if(!statusCheck||saving||busy||agendaLoading)return;
@@ -685,6 +689,32 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const learning=learningChatIntent(trimmed);
     if(learning){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(learning==='draft'){
+        if(learningDraftLive.current.blocked){say('Finish or close your current review first. Nothing changed.');return;}
+        if(!projectsReady||busy||agendaLoading||taskError||offlineAgenda||!onVerifyCards||profileDayKey(new Date(Date.now()),timeZone)!==today){
+          say('I can’t verify the saved learning path and Agenda right now. Try again after they load. Nothing was added.');return;
+        }
+        const candidate=nextLearningTaskDraft(projects,today,tasks);
+        if(!candidate){say('I couldn’t find a ready saved learning step for today. Open your learning paths to see what is waiting.');setShowCardsLink(true);return;}
+        const serial=briefSerial.current,scope=briefScope;
+        void onVerifyCards(projects).then(ok=>{
+          if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
+          const live=learningDraftLive.current;
+          if(!ok||!live.active||live.ownerId!==ownerId||live.today!==today||live.timeZone!==timeZone||!live.projectsReady||
+            live.agendaLoading||live.busy||live.taskError||live.offlineAgenda||live.blocked||profileDayKey(new Date(Date.now()),timeZone)!==today){
+            say('Your saved path or Agenda changed. Reload and ask again. Nothing was added.');setShowCardsLink(true);return;
+          }
+          const current=nextLearningTaskDraft(live.projects,today,live.tasks);
+          if(!current||JSON.stringify(current.card)!==JSON.stringify(candidate.card)||JSON.stringify(current.step)!==JSON.stringify(candidate.step)){
+            say('The next saved learning step changed. Ask again when you’re ready. Nothing was added.');return;
+          }
+          if(current.duplicate){say('You already have “'+current.step.title+'” in today’s Agenda. I won’t draft another copy.');return;}
+          if(live.input.trim()&&live.input.trim()!==trimmed){say('You started another message. I’ve kept it; ask for the learning draft again when you’re ready.');return;}
+          setDraft({title:current.step.title,duration:current.step.minutes===null?'':String(current.step.minutes),day:today});setShowError(false);
+          say('I drafted “'+current.step.title+'” from '+current.card.title+(current.step.minutes===null?' without an estimate': ' for '+current.step.minutes+' min')+'. Edit or add it to Agenda if it suits you. This task is separate from your learning progress.');
+        }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify your saved learning path. Nothing was added.');});
+        return;
+      }
       if(!projectsReady){say('I can’t open your saved learning paths right now.');return;}
       const courses=learningForChat(projects);
       if(!courses.length){say('No active learning path is saved yet. Start one on a project card; you choose the steps.');setShowCardsLink(true);return;}
@@ -1304,6 +1334,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Show my exams',action:()=>quickSubmit('What exams do I have?')},
       ...(onExamDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')}]:[]),
       {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
+      {label:'Draft next learning task',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!!taskError||!batchReady,action:()=>quickSubmit('Draft my next learning task')},
       ...(onLearningRoadmap?[{label:'Draft learning roadmap',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add learning steps to ','Try “Add learning steps to Kotlin course: Lesson: Collections; Practice: Build a list”. Nothing is saved until you review.')}]:[]),
     ]},
     {id:'checkins',label:'Check-ins',description:'A private pause or a look back at your day.',tools:[

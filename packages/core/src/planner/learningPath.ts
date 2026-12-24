@@ -22,7 +22,7 @@ function validStep(value:unknown):value is LearningStep{
    s.prerequisites.every(validId)&&new Set(s.prerequisites).size===s.prerequisites.length&&!s.prerequisites.includes(s.id)&&
    (s.completedOn===undefined||typeof s.completedOn==='string'&&validProjectDate(s.completedOn));
 }
-const identity=(s:LearningStep)=>s.title.trim().replace(/\s+/g,' ').toLowerCase();
+const identity=(s:Pick<LearningStep,'title'>)=>s.title.trim().replace(/\s+/g,' ').toLowerCase();
 /** A valid path is a bounded DAG; every completed step has complete prerequisites. */
 export function validLearningPath(value:unknown):value is LearningStep[]{
  if(!Array.isArray(value)||value.length>MAX_STEPS||!value.every(validStep)||new Set(value.map(s=>s.id)).size!==value.length||
@@ -75,9 +75,10 @@ export function applyLearningChange(card:ProjectCard,change:LearningChange,today
  if(!validLearningPath(next))return {error:'That change would create a circular prerequisite, missing step or invalid learning history.'};
  return {card:{...card,learningPath:next}};
 }
-export function learningChatIntent(message:string):'next'|'progress'|null{
+export function learningChatIntent(message:string):'next'|'progress'|'draft'|null{
  const text=message.trim().replace(/[?.!]$/,'').toLowerCase();
  if(/^(what should i learn next|what is next in my learning path|what's next in my learning path|what is my next learning step|what's my next learning step)$/.test(text))return 'next';
+ if(/^(?:please )?(?:draft (?:my )?next learning (?:task|step)|plan (?:my )?next learning step|add (?:my )?next learning step to (?:my )?agenda)$/.test(text))return 'draft';
  if(/^(show my learning progress|how is my learning going|how's my learning going)$/.test(text))return 'progress';
  return null;
 }
@@ -85,4 +86,21 @@ export function learningForChat(cards:readonly ProjectCard[]){
  return cards.filter(c=>c.kind==='project'&&!c.completed&&c.learningPath?.length&&validLearningPath(c.learningPath))
    .sort((a,b)=>(a.dueDate||'9999').localeCompare(b.dueDate||'9999')||a.title.localeCompare(b.title)||a.id.localeCompare(b.id))
    .map(card=>({card,...learningPathSummary(card.learningPath!)}));
+}
+
+/** One suggested ready step in the same order as the read-only learning recap.
+ * A task is an independent, reviewed Agenda record, not a learning completion. */
+export function nextLearningTaskDraft(cards:readonly ProjectCard[],today:string,tasks:readonly {title:string;occurrence_date:string}[]){
+ if(!validProjectDate(today))return null;
+ const counts=new Map<string,number>();
+ for(const card of cards)counts.set(card.id,(counts.get(card.id)??0)+1);
+ for(const course of learningForChat(cards)){
+  if(counts.get(course.card.id)!==1)continue;
+  const path=course.card.learningPath!;
+  const step=course.ready.find(s=>s.prerequisites.every(id=>path.some(p=>p.id===id&&!!p.completedOn&&p.completedOn<=today)));
+  if(!step)continue;
+  const duplicate=tasks.some(task=>task.occurrence_date===today&&identity(task)===identity(step));
+  return {card:course.card,step,duplicate};
+ }
+ return null;
 }

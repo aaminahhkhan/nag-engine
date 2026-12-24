@@ -454,6 +454,14 @@ def multi_day_study():
     ui.capture("chat-roadmap-restored");button("Home");ui.find("0 Coins")
     print("PASS: installed Chat learning roadmap prefilled exact text, cancel/review/explicit chain and cold restore, no new reward.",flush=True)
 
+    # Existing ready learning step opens the canonical ordinary task draft.
+    button("Chat with X",scroll=True);fill("Message X","Draft my next learning task",clear=True);button("Send message")
+    assert ui.editable_input("Draft task title").get("text")=="Arrays"
+    assert ui.editable_input("Draft task minutes").get("text","") in ("","Leave blank")
+    ui.capture("learning-task-draft");button("Discard draft",scroll=True);button("Home");ui.find("0 Coins")
+    print("PASS: installed ready learning step task draft uses exact title and no invented estimate; cancelled without reward.",flush=True)
+
+
 
 
 
