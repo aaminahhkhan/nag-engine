@@ -20,6 +20,8 @@ import FreeTimeCard from './FreeTimeCard';
 import AgendaStudySection from './AgendaStudySection';
 import StudySlotPlanner from './StudySlotPlanner';
 import AgendaTimeline from './AgendaTimeline';
+import AgendaTaskFilter from './AgendaTaskFilter';
+import {filterAgendaTasks,type AgendaTaskView} from '@foundation/core';
 import PreviousDayRecovery from './PreviousDayRecovery';
 import type { useProjectCards } from '../lib/useProjectCards';
 
@@ -115,6 +117,12 @@ export default function AgendaScreen({
   const [deleteRoutine,setDeleteRoutine] = useState<string|null>(null);
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
+  const [taskView,setTaskView]=useState<AgendaTaskView>('all'),[taskQuery,setTaskQuery]=useState(''),[taskSearchOpen,setTaskSearchOpen]=useState(false);
+  const resetTaskFilters=()=>{setTaskView('all');setTaskQuery('');setTaskSearchOpen(false);setTaskActionsId(null);};
+  useEffect(()=>{resetTaskFilters();},[todayDate,timeZone]);
+  const displayedTasks=blueHourReview?filterAgendaTasks(sortedTasks,taskView,taskQuery):sortedTasks;
+  const filtering=taskView!=='all'||!!taskQuery.trim();
+
   const studyClockIssues=projects.ready?unresolvedStudySessions(projects.cards,todayDate,timeZone):[];
 
   const completedCount = sortedTasks.filter(task => task.status === 'done').length;
@@ -165,16 +173,16 @@ export default function AgendaScreen({
 
       {/* Compact Stats Bar */}
       <View style={[styles.statsStrip, blueHourReview && review.vitals]}>
-        <Text style={[styles.statText, blueHourReview && review.vitalText]}>Lv.{userState?.level ?? 1}</Text>
+        <Text style={[styles.statText, blueHourReview && review.vitalText]}>Lv.{userState?.level ?? '—'}</Text>
         <Text style={styles.statDivider}>·</Text>
-        <Text style={[styles.statText, blueHourReview && review.vitalText]}>{userState?.xp_total ?? 0} XP</Text>
+        <Text style={[styles.statText, blueHourReview && review.vitalText]}>{userState?.xp_total ?? '—'} XP</Text>
         <Text style={styles.statDivider}>·</Text>
-        <Text style={[styles.statText, blueHourReview && review.vitalText]}>{userState?.coins ?? 0} Coins</Text>
+        <Text style={[styles.statText, blueHourReview && review.vitalText]}>{userState?.coins ?? '—'} Coins</Text>
       </View>
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setTaskActionsId(null);}}
+          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);resetTaskFilters();}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
@@ -219,7 +227,7 @@ export default function AgendaScreen({
                 {!showingPlan && <Text accessibilityLiveRegion="polite" style={review.streamMeta}>{completedCount} of {trackCount} done</Text>}
               </View>
               <Pressable testID="agenda-planner-toggle" accessibilityRole="button" accessibilityState={{expanded:plannerOpen}}
-                onPress={()=>{if(plannerOpen)setIncomingWindow(undefined);setPlannerOpen(open=>!open);setTaskActionsId(null);}} style={({pressed})=>[review.plannerToggle,pressed&&buttonArt.pressed]}>
+                onPress={()=>{if(plannerOpen)setIncomingWindow(undefined);setPlannerOpen(open=>!open);resetTaskFilters();}} style={({pressed})=>[review.plannerToggle,pressed&&buttonArt.pressed]}>
                 <Text style={review.navText}>{showingPlan ? 'Back to tasks' : 'Plan or rest'}</Text>
               </Pressable>
             </View>
@@ -321,13 +329,27 @@ export default function AgendaScreen({
             <ActivityIndicator color={theme.colors.primary} />
             <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Loading today’s tasks…</Text>
           </View> : showToday && !showingPlan && !loading && <>
-            {sortedTasks.length === 0 && (
-              <View style={styles.stateBox}>
-                <Text style={[styles.emptyTitle,blueHourReview&&review.streamHeading]}>No tasks today</Text>
-                <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Add a task to start your list.</Text>
-              </View>
-            )}
-            {sortedTasks.map((task) => {
+            {blueHourReview&&(sortedTasks.length>=2||filtering||taskSearchOpen)&&<AgendaTaskFilter
+              view={taskView} query={taskQuery} searchOpen={taskSearchOpen} total={sortedTasks.length} pending={pendingCount} done={completedCount}
+              skipped={sortedTasks.length-trackCount} shown={displayedTasks.length}
+              onView={value=>{setTaskView(value);setTaskActionsId(null);}}
+              onQuery={value=>{setTaskQuery(value);setTaskActionsId(null);}}
+              onSearch={()=>{setTaskSearchOpen(value=>!value);if(taskSearchOpen)setTaskQuery('');setTaskActionsId(null);}}
+              onReset={resetTaskFilters}/>}
+            {sortedTasks.length===0&&!filtering&&(blueHourReview?<View style={review.panel}>
+              <Text style={review.eyebrow}>A LITTLE BREATHING ROOM</Text>
+              <Text accessibilityRole="header" style={review.heading}>No tasks today</Text>
+              <Text style={review.body}>There’s room in your day. Add something if you want, or leave the time free.</Text>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenAddTask} style={[review.lightButton,{alignSelf:'flex-start'},busy&&{opacity:.5}]}><Text style={review.actionText}>Add your first task</Text></Pressable>
+            </View>:<View style={styles.stateBox}>
+              <Text style={styles.emptyTitle}>No tasks today</Text>
+              <Text style={styles.stateText}>Add a task to start your list.</Text>
+            </View>)}
+            {blueHourReview&&filtering&&!displayedTasks.length&&<View style={review.panel}>
+              <Text accessibilityRole="header" style={review.heading}>No matching tasks</Text>
+              <Text style={review.body}>{taskView==='pending'&&!taskQuery.trim()?'Nothing open in this view. Switch to Done if you need to undo a check.':'Try another status or task name. Your saved list is still there.'}</Text>
+            </View>}
+            {displayedTasks.map((task) => {
               const locked = isTaskLocked(task.task_id);
               const isDone = task.status === 'done';
               const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time);

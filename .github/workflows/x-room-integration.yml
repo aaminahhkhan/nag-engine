@@ -224,6 +224,7 @@ jobs:
             prayerCarryoverBrowserSmoke.cjs \
             prayerPlanningBrowserSmoke.cjs \
             agendaWindowBrowserSmoke.cjs \
+            agendaTaskFilterBrowserSmoke.cjs \
             agendaBatchPlannerBrowserSmoke.cjs \
             multiAgendaBatchPlannerBrowserSmoke.cjs \
             chatMultiAgendaWindowsBrowserSmoke.cjs \

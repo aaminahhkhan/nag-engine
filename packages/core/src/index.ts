@@ -138,6 +138,7 @@ export * from './planner/profileTimezoneReview';
 
 export * from './planner/revisionPlan';
 export * from './planner/revisionBatch';
+export * from './planner/agendaTaskFilter';
 
 export * from './planner/chatSyllabus';
 export * from './game/playerTitles';
