@@ -192,3 +192,4 @@ export * from './promises/prayerPromiseRecovery';
 export * from './promises/savedTaskPromiseComparison';
 
 export * from './planner/chatStudyWindows';
+export * from './planner/chatExamDeadline';

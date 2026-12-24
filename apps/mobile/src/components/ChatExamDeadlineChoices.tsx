@@ -1,0 +1,41 @@
+import {Pressable,StyleSheet,Text,View} from 'react-native';
+import {usePaletteStyles} from '../theme/PlayerPalette';
+import {blueHourButtons} from '../theme/blueHourButtons';
+import {theme} from '../theme/theme';
+import {formatProjectDate,type ProjectCard} from '@foundation/core';
+
+export default function ChatExamDeadlineChoices({cards,deadline,selected,disabled,stale,onSelect,onOpen,onClose}:{
+  cards:ProjectCard[];deadline:string;selected:string|null;disabled:boolean;stale:boolean;
+  onSelect:(id:string)=>void;onOpen:()=>void;onClose:()=>void;
+}){
+  const styles=usePaletteStyles(base);
+  return <View style={styles.panel} testID="chat-exam-deadline-choices">
+    <Text accessibilityRole="header" style={styles.title}>Which exam did you mean?</Text>
+    <Text style={styles.copy}>New date: {formatProjectDate(deadline)}. Pick the saved exam; nothing changes yet.</Text>
+    {stale?<Text accessibilityLiveRegion="polite" style={styles.copy}>The account, calendar or saved cards changed. Close this review and ask again.</Text>:
+      cards.map((card,index)=><Pressable key={card.id} accessibilityRole="radio" accessibilityLabel={`Exam ${index+1}: ${card.title}, ${card.dueDate?formatProjectDate(card.dueDate):'no date'}`} accessibilityState={{checked:selected===card.id,disabled}} aria-checked={selected===card.id}
+        disabled={disabled} onPress={()=>onSelect(card.id)} style={[styles.option,selected===card.id&&styles.selected]}>
+        <Text style={styles.optionTitle}>{selected===card.id?'✓ ':''}{index+1}. {card.title}</Text>
+        <Text style={styles.copy}>Current date: {card.dueDate?formatProjectDate(card.dueDate):'Not set'}</Text>
+        {!!card.nextStep&&<Text style={styles.copy}>Next: {card.nextStep}</Text>}
+        <Text style={styles.copy}>{card.studyPlan?.sessions.length??0} study sessions · {card.progress.length} progress entries</Text>
+      </Pressable>)}
+    <Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||stale||!selected}} disabled={disabled||stale||!selected}
+      onPress={onOpen} style={[styles.action,styles.primary,(disabled||stale||!selected)&&styles.disabled]}>
+      <Text style={styles.actionText}>Review selected exam</Text>
+    </Pressable>
+    <Pressable accessibilityRole="button" onPress={onClose} style={styles.action}><Text style={styles.actionText}>Close exam review</Text></Pressable>
+  </View>;
+}
+const base=StyleSheet.create({
+  panel:{backgroundColor:theme.colors.surfaceMuted,borderColor:theme.colors.border,borderWidth:1,borderRadius:14,padding:12,gap:8},
+  title:{fontSize:17,fontWeight:'700',color:theme.colors.textPrimary},
+  copy:{fontSize:14,lineHeight:20,color:theme.colors.textSecondary},
+  option:{minHeight:44,gap:3,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,padding:10,backgroundColor:theme.colors.surface},
+  selected:{borderColor:theme.colors.textPrimary,borderWidth:2,padding:9},
+  optionTitle:{fontSize:15,fontWeight:'700',color:theme.colors.textPrimary},
+  action:{...blueHourButtons.tile,minHeight:44,justifyContent:'center',paddingHorizontal:12},
+  primary:{...blueHourButtons.primary},
+  actionText:{...blueHourButtons.label},
+  disabled:{opacity:.5}
+});

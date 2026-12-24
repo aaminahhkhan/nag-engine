@@ -398,6 +398,38 @@ def multi_day_study():
     ui.capture("multi-day-study-restarted");button("Home");ui.find("0 Coins")
     print("PASS: installed authored multi-day study chat handoff with different hours by date, explicit review and cold-restored quiet clocks without reminders.",flush=True)
 
+    # X's explicit exam date request must open the actual existing card as
+    # an unsaved draft and reuse the atomic displaced-study review.
+    def open_exam_move():
+        fill("Message X","Move my Cedar study week exam to "+dates[0],clear=True);button("Send message")
+        ui.scroll_find("Review exam date from Chat")
+        assert ui.editable_input("Deadline").get("text")==dates[0]
+        ui.scroll_find("Cedar study week")
+        button("Use exam date for Cedar graphs",scroll=True)
+        button("Review exam and study moves",scroll=True)
+        ui.scroll_find("Review exam and study changes")
+        ui.scroll_find("Old planned time removed.")
+    button("Chat with X",scroll=True);open_exam_move()
+    ui.capture("chat-exam-deadline-review")
+    button("Cancel",scroll=True);ui.scroll_find("No deadline set")
+    button("Chat");open_exam_move()
+    button("Confirm exam and study moves",scroll=True)
+    date_label=datetime.fromisoformat(dates[0]).strftime("%-d %b %Y")
+    ui.scroll_find("Deadline: "+date_label)
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    ui.scroll_find("Deadline: "+date_label);button("Weekly study plan",scroll=True)
+    ui.scroll_find("Study time: 06:00 · No alert")
+    button("Edit study session Cedar graphs",scroll=True)
+    assert ui.editable_input("Study day").get("text")==dates[0]
+    ui.scroll_find("Choose a study start time")
+    assert ui.find("Choose a study start time",checkable=True).get("checked")=="false"
+    ui.scroll_find("Set a reminder")
+    assert ui.find("Set a reminder",checkable=True).get("checked")=="false"
+    button("Cancel edit",scroll=True);ui.capture("chat-exam-deadline-restored")
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed Chat existing-exam date handoff, cancel retained original, exact atomic moves and cold restore, no new reward.",flush=True)
+
+
 
 def passive_nag_claim():
     credentials(PASSIVE_USER,"fixturepass123");ui.find("Reminder Birch");ui.find("0 Coins")

@@ -19,6 +19,8 @@ import ChatTaskBatchReview, { type ChatTaskReviewRow } from './ChatTaskBatchRevi
 import DailyReviewPanel from './DailyReviewPanel';
 import WeeklyOverviewPanel from './WeeklyOverviewPanel';
 import ProjectBriefPanel from './ProjectBriefPanel';
+import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
+import {parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,type ChatExamDeadlineRequest,type ChatExamDeadlineSeed} from '@foundation/core';
 import {projectBrief,projectBriefIntent,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
@@ -87,10 +89,11 @@ type ChatProps = {
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
   onCards: (cardId?:string) => void;
+  onExamDeadline?:(seed:ChatExamDeadlineSeed)=>void;
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -215,6 +218,34 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
   const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy);
   const briefRows=useMemo(()=>briefContext&&!briefStale?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
+  const [deadlineChoices,setDeadlineChoices]=useState<{owner:string;day:string;zone:string;request:ChatExamDeadlineRequest;cards:ProjectCard[];selected:string|null}|null>(null);
+  const [deadlineOpening,setDeadlineOpening]=useState(false);
+  const deadlineSerial=useRef(0),deadlineLock=useRef(false);
+  const deadlineLive=useRef({ownerId,today,timeZone,active,projects,projectsReady});deadlineLive.current={ownerId,today,timeZone,active,projects,projectsReady};
+  const deadlineStale=!!deadlineChoices&&(deadlineChoices.owner!==ownerId||deadlineChoices.day!==today||deadlineChoices.zone!==timeZone||!projectsReady||
+    deadlineChoices.cards.some(card=>!verifyChatExamDeadlineSeed({owner:deadlineChoices.owner,day:deadlineChoices.day,zone:deadlineChoices.zone,original:card,deadline:deadlineChoices.request.deadline},ownerId,today,timeZone,projects)));
+  function closeDeadlineChoices(){
+    ++deadlineSerial.current;deadlineLock.current=false;setDeadlineOpening(false);setDeadlineChoices(null);
+  }
+  useEffect(()=>{closeDeadlineChoices();return()=>{++deadlineSerial.current;deadlineLock.current=false;};},[ownerId,active]);
+  async function openExamDeadline(card:ProjectCard,request:ChatExamDeadlineRequest){
+    if(deadlineLock.current||!onExamDeadline||!onVerifyCards||!projectsReady||busy||agendaLoading||offlineAgenda)return;
+    const seed:ChatExamDeadlineSeed={owner:ownerId,day:today,zone:timeZone,original:card,deadline:request.deadline};
+    const exact=()=>{const live=deadlineLive.current;return live.active&&live.projectsReady&&live.ownerId===seed.owner&&live.today===seed.day&&live.timeZone===seed.zone&&
+      profileDayKey(new Date(Date.now()),seed.zone)===seed.day&&!!verifyChatExamDeadlineSeed(seed,live.ownerId,live.today,live.timeZone,live.projects);};
+    if(!exact()){say('That exam or profile date changed. Open a new review. Nothing was saved.');closeDeadlineChoices();return;}
+    const serial=++deadlineSerial.current;deadlineLock.current=true;setDeadlineOpening(true);
+    try{
+      const ok=await onVerifyCards(projects);
+      if(serial!==deadlineSerial.current)return;
+      if(!ok||!exact()){say('Your saved exam or calendar changed. Reload Cards and ask again. Nothing was saved.');setShowCardsLink(true);setDeadlineChoices(null);return;}
+      setDeadlineChoices(null);
+      if(card.dueDate===seed.deadline){say('That exam already has '+formatProjectDate(seed.deadline)+' saved. Nothing changed.');return;}
+      say('I’ve opened “'+card.title+'” with '+formatProjectDate(seed.deadline)+' as a draft. Check the exam and any study moves before saving.');
+      onExamDeadline(seed);
+    }catch{if(serial===deadlineSerial.current){say('I couldn’t check the saved exam. Nothing was changed.');setDeadlineChoices(null);}}
+    finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}
+  }
   const [revisionTarget,setRevisionTarget]=useState<{id:string;day:string}|null>(null);
   const [showError, setShowError] = useState(false);
   const sendLock = useRef(false);
@@ -325,7 +356,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active,aiIdentity]);
   const useAI=async()=>{
-    if(!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
+    if(deadlineChoices||deadlineLock.current||!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
     const identity=aiIdentity,message=aiOffer;setAIOffer(null);
@@ -398,14 +429,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       const follow=restFollowRef.current;if(!follow)return;
       const status=restFollowUpState(follow,ownerId,today,timeZone,Date.now());
       if(status==='expired'||!restAllowedNow()||!isAppForeground()||(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')){cancelRestFollow();return;}
-      if(status!=='ready'||input.trim()||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
+      if(status!=='ready'||input.trim()||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
       restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(follow);
       say('That bit of rest is over. Still free, or would you rather stay put? Your call.');
     };
     advance();
     const id=setInterval(advance,1000);
     return()=>clearInterval(id);
-  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame]);
+  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening]);
   useEffect(()=>{
     if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
   },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
@@ -430,9 +461,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!restSuggestionPending)return;
     const pending=restSuggestionPending;
     setRestSuggestionPending(null);
-    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
+    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
     suggestWork(pending.until,true);
-  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame]);
+  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
@@ -478,6 +509,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
     }
+    if(deadlineChoices||deadlineLock.current){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(/^(cancel|close|discard|stop)(?: (?:the |my )?exam review)?[.!?]?$/i.test(trimmed)){closeDeadlineChoices();say('Closed the exam review. Nothing was saved.');}
+      else say('Choose or close the exam review before starting another one. Nothing changed.');
+      return;
+    }
     if(/^(cancel|stop) (my )?rest check-in[.!?]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);cancelRestFollow();say('Okay, no check-in for this break.');return;
     }
@@ -497,6 +534,24 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(gameRequest==='menu'){setBreakMenu(true);say('Sure. Riddles, or two truths and a lie?');}
       else openBreak(gameRequest);
       return;
+    }
+    const deadlineIntent=parseChatExamDeadline(trimmed,today);
+    if(deadlineIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close your current review first. Nothing changed.');return;
+      }
+      if(deadlineIntent.kind==='clarify'){say('Tell me the exact exam name and a future date, like “Move my Software testing exam to 2027-01-20”. Nothing was changed.');return;}
+      if(!projectsReady||busy||agendaLoading||offlineAgenda||!onExamDeadline||!onVerifyCards||profileDayKey(new Date(Date.now()),timeZone)!==today){
+        say('I can’t verify the saved exam or calendar right now. Open Cards or try again when it loads.');return;
+      }
+      const request=deadlineIntent.request,matches=chatExamDeadlineMatches(projects,request);
+      if(!matches.length){say('I couldn’t find an active exam with that exact name. Open Cards to check the name. I haven’t added or changed a card.');setShowCardsLink(true);return;}
+      setShowCardsLink(false);
+      if(matches.length===1){void openExamDeadline(matches[0],request);return;}
+      if(matches.length>8){say('There are too many exams with that exact name. Open Cards and rename or choose the card there. Nothing was changed.');setShowCardsLink(true);return;}
+      setDeadlineChoices({owner:ownerId,day:today,zone:timeZone,request,cards:matches,selected:null});
+      say('I found more than one matching exam. Pick the saved card you mean.');return;
     }
     const promiseRequest=promiseChatIntent(trimmed);
     if(promiseRequest){
@@ -1214,6 +1269,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onStudySlots?[{label:'Plan quiet study time',action:()=>quickSubmit('Plan quiet study time')}]:[]),
       ...(onCaptureSyllabus?[{label:'Draft exam chapters',action:()=>fillComposer('Add chapters: ')}]:[]),
       {label:'Show my exams',action:()=>quickSubmit('What exams do I have?')},
+      ...(onExamDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')}]:[]),
       {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
     ]},
     {id:'checkins',label:'Check-ins',description:'A private pause or a look back at your day.',tools:[
@@ -1434,6 +1490,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             </>}
           </>}
         </View>}
+        {deadlineOpening&&!deadlineChoices&&<View style={styles.draft}>
+          <Text accessibilityLiveRegion="polite" style={styles.draftInfo}>Checking the saved exam…</Text>
+          <Pressable accessibilityRole="button" onPress={()=>{closeDeadlineChoices();say('Closed the exam review. Nothing was saved.');}} style={styles.link}><Text style={styles.linkText}>Close exam review</Text></Pressable>
+        </View>}
+        {deadlineChoices&&deadlineChoices.owner===ownerId&&<ChatExamDeadlineChoices cards={deadlineChoices.cards} deadline={deadlineChoices.request.deadline}
+          selected={deadlineChoices.selected} disabled={deadlineOpening||busy||agendaLoading||offlineAgenda} stale={deadlineStale}
+          onSelect={id=>setDeadlineChoices(current=>current?{...current,selected:id}:null)}
+          onOpen={()=>{const card=deadlineChoices.cards.find(item=>item.id===deadlineChoices.selected);if(card&&!deadlineStale){
+            void openExamDeadline(card,deadlineChoices.request);
+          }}}
+          onClose={()=>{closeDeadlineChoices();say('Closed the exam review. Nothing was saved.');}}/>}
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}

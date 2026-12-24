@@ -17,7 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,creationPrivateReview,routineEditPrivateReview,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow,type StudySlotDayWindow,type ChatAgendaWindowSeed, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,creationPrivateReview,routineEditPrivateReview,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow,type StudySlotDayWindow,type ChatAgendaWindowSeed, type ChatExamDeadlineSeed, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -182,6 +182,8 @@ function SignedInShell({
   const [returnToStudy, setReturnToStudy] = useState(false);
   const [folderReviewRequested,setFolderReviewRequested]=useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
+  const [examDeadlineSeed,setExamDeadlineSeed]=useState<ChatExamDeadlineSeed|undefined>();
+  useEffect(()=>{if(route!=='cards')setExamDeadlineSeed(undefined);},[route]);
   const [returnToTimeline,setReturnToTimeline] = useState(false);
   const [returnToProofPromise,setReturnToProofPromise]=useState(false);
   useEffect(()=>{if(route!=='achievements')setReturnToProofPromise(false);},[route]);
@@ -429,7 +431,8 @@ function SignedInShell({
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} onVerifyCards={projects.verifyCurrent} projectsReady={projects.ready&&!projects.error} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.agendaUnavailable?'Live Agenda is unavailable.':data.error} offlineAgenda={data.agendaUnavailable} onOfflineDrafts={()=>setRoute('offline-plan')} onParkDraft={parkChatDraft} onPromises={draft=>{setPromiseFromChat(true);setPromiseChatDraft(draft);setRoute('promises');}}
           onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(undefined);setInitialRecovery(true);setRoute('agenda');}} onDayWindow={(start,end)=>{setReturnToTimeline(false);setReturnToStudy(false);setDayWindowDraft({day:data.todayDate,zone:data.timezone,start,end});setRoute('agenda');}} onStudySlots={(window,windows)=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window,windows,day:data.todayDate,zone:data.timezone});setRoute('agenda');}} onProgress={()=>setRoute('progress')} onFocusEarn={()=>openFocus('chat')} onAgendaBatch={(offset,windows)=>openAgendaBatch(offset,'chat',windows)} onLaterAgenda={()=>openLaterAgenda('chat')} onWeeklyTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onProtectedDraft={draft=>{setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} ownerId={session.user.id} onTaskCreationDraft={(draft,reply)=>{setChatTaskCreation({draft,day:data.todayDate,zone:data.timezone,reply});setAddModalOpen(true);}} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
-          onCards={(cardId) => {setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
+          onCards={(cardId) => {setExamDeadlineSeed(undefined);setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
+          onExamDeadline={seed=>{setExamDeadlineSeed(seed);setTimelineCardId(seed.original.id);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             if(!protectedReady||!await verifyPlanSnapshot())return 'protected';
             const blocks=[...protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone),...upcomingPrivateReminderBlocks(privateReminders,data.now)];
             // Timed study proposals may not silently overwrite personal windows.
@@ -528,7 +531,7 @@ function SignedInShell({
           onHome={()=>setRoute('home')} onCards={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecoveryDay(undefined);setInitialRecovery(true);setRoute('agenda');}}/>
       ) : route === 'cards' ? (
-        <ProjectCardsScreen projects={projects} today={data.todayDate} initialFolderReview={folderReviewRequested} selectedCardId={timelineCardId} returnToTimeline={returnToTimeline} onHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}} onAgenda={() => {setTimelineCardId(undefined);setRoute('agenda');}} />
+        <ProjectCardsScreen key={session.user.id} projects={projects} today={data.todayDate} initialFolderReview={folderReviewRequested} selectedCardId={timelineCardId} initialDeadlineSeed={examDeadlineSeed} returnToTimeline={returnToTimeline} onHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setExamDeadlineSeed(undefined);setRoute(examDeadlineSeed?'chat':'home');}} onAgenda={() => {setTimelineCardId(undefined);setExamDeadlineSeed(undefined);setRoute('agenda');}} />
       ) : route==='agenda-batch' ? (
         <AgendaBatchPlannerScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone} now={data.now}
           initialOffset={agendaBatchOffset} initialSeed={agendaBatchSeed} defaultRest={restPreference} ready={!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.calendarChanging&&!data.loading&&!data.busy&&projects.ready&&protectedReady}
