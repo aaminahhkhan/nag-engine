@@ -41,14 +41,14 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    assert.equal(await b('Draft timed task').count(),0);
    const composerStart=await visible(input);assert(composerStart.height>=44);assert((await visible(b('Quick actions'))).height>=44);
    for(const name of ['X’s memory','Chat history']){const r=await visible(b(name));assert(r.height>=44&&r.width>=44,name+' is a visible utility, not hidden in another menu');}
-   const thread=page.getByTestId('chat-thread-content');
+   const thread=page.getByTestId('chat-thread-content'),utilityFeed=page.getByTestId('chat-utility-feed');
    assert(await thread.isVisible());
    await visible(page.getByText('Hey. What’s on your plate?',{exact:true}));
    await page.screenshot({path:out+'/chat-empty-'+w+'.png'});
    await input.fill('Unsent idea');await b('Quick actions').focus();await page.keyboard.press('Enter');
    await tray.waitFor();assert.equal(await b('Close quick actions').getAttribute('aria-expanded'),'true');
    assert.equal(await thread.isVisible(),false,'Action browsing must not display the conversation or its review underneath');
-   assert.equal(await thread.getAttribute('aria-hidden'),'true');
+   assert.equal(await thread.getAttribute('aria-hidden'),'true');await utilityFeed.waitFor();assert.equal(await feed.getAttribute('aria-hidden'),'true');assert.equal(await thread.isVisible(),false);
    const composerWithActions=await visible(input);assert.equal(composerWithActions.y,composerStart.y,'Opening a utility keeps the composer at the same bottom edge');
    for(const name of ['Today','Tasks','Study','Check-ins','X & me']){const box=await visible(tab(name));assert(box.width>=44&&box.height>=44,name+' category target');}
    assert.equal(await input.inputValue(),'Unsent idea');
@@ -106,8 +106,8 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);
    // Opening and dismissing tools does not yank a reader away from history.
    const old=await feed.evaluate(el=>el.scrollTop);
-   await open('Today');await b('Chat history').tap();await page.getByTestId('device-chat-history').waitFor();
-   assert.equal(await thread.isVisible(),false);assert.equal(await tray.count(),0);
+   await open('Today');await utilityFeed.waitFor();await b('Chat history').tap();await page.getByTestId('device-chat-history').waitFor();
+   assert.equal(await thread.isVisible(),false);assert.equal(await tray.count(),0);assert.equal(await feed.evaluate(el=>el.scrollTop),old);
    await b('Quick actions').tap();await tray.waitFor();assert.equal(await page.getByTestId('device-chat-history').count(),0);
    await b('Close quick actions').tap();
    await page.waitForFunction(({old})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-old)<8,{old});
@@ -121,8 +121,21 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    const near=await feed.evaluate(el=>{el.scrollTop=el.scrollHeight-el.clientHeight-50;return el.scrollTop;});
    await page.waitForFunction(({near})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-near)<8,{near});
    await b('Jump to latest message').waitFor();
-   await open('Today');await b('Close quick actions').tap();
-   await page.waitForFunction(({near})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-near)<8,{near});
+   // Reopen repeatedly, change the utility's actual scroll range, then close
+   // immediately and after a delayed resize. The underlying feed must retain
+   // its content height and exact reading offset even while hidden.
+   const size=await feed.evaluate(el=>({height:el.scrollHeight,viewport:el.clientHeight}));
+   for(let i=0;i<3;i++){
+    await open(i===1?'Tasks':'Today');await utilityFeed.waitFor();
+    assert.deepEqual(await feed.evaluate(el=>({height:el.scrollHeight,viewport:el.clientHeight})),size);
+    await utilityFeed.evaluate(el=>{el.scrollTop=el.scrollHeight});
+    assert.ok(Math.abs(await feed.evaluate(el=>el.scrollTop)-near)<8,'Utility scroll must not move the conversation');
+    if(i===1){await b('Chat history').tap();await page.getByTestId('device-chat-history').waitFor();await page.keyboard.press('Escape');}
+    else await b('Close quick actions').tap();
+    await utilityFeed.waitFor({state:'hidden'});
+    await page.waitForFunction(({near})=>Math.abs(document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop-near)<8,{near});
+    await page.waitForTimeout(250);assert.ok(Math.abs(await feed.evaluate(el=>el.scrollTop)-near)<8,'Late layout must not jump a near-bottom reader');
+   }
    await b('Jump to latest message').tap();await b('Jump to latest message').waitFor({state:'hidden'});
    await visible(input);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
