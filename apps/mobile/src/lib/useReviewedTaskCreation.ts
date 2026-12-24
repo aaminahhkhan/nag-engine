@@ -8,7 +8,7 @@ type Options={status?:(request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreati
  verify?:(request:ReviewedTaskCreation)=>Promise<CreationPrivateResult|null>;today?:string;zone?:string};
 export function useReviewedTaskCreation(owner:string|undefined,submit?: (request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>,options:Options={}){
  const latest=useRef(options);latest.current=options;
- const [conflict,setConflict]=useState<{kind:'private'|'remote';request:ReviewedTaskCreation}|null>(null);
+ const [conflict,setConflict]=useState<{kind:'private'|'remote';request:ReviewedTaskCreation;message?:string}|null>(null);
  const [cancelReview,setCancelReview]=useState(false);
  const key=owner?'@lifequest/task-creation-review/v1/'+owner:null;
  const [ready,setReady]=useState(!key),[pending,setPending]=useState<ReviewedTaskCreation|null>(null);
@@ -37,7 +37,7 @@ export function useReviewedTaskCreation(owner:string|undefined,submit?: (request
      if(cancel)return false;
      const privateReview=await latest.current.verify?.(request);
      if(!guard())return false;
-     if(privateReview){if(privateReview.kind==='conflict')setConflict({kind:'private',request});else setNotice(privateReview.message);return false;}
+     if(privateReview){if(privateReview.kind==='conflict')setConflict({kind:'private',request,message:privateReview.message});else setNotice(privateReview.message);return false;}
      if(!await AsyncStorage.compareAndSetItem(key,null,bytes,guard)){
       if(guard()){setReady(false);setNotice('Another task recovery is waiting. Reload before saving.');}
       return false;

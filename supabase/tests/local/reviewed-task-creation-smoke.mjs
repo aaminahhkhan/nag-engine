@@ -91,6 +91,28 @@ try {
  const overnight={...draft,title:'Manual late task',clock:'23:50',duration:30,target_day:startDay,conflict_policy:'check'};
  assert.equal((await save(id(18),overnight)).outcome,'conflict');
 
+ // Later fixed and virtual routine conflicts outside the first active
+ // week must enter the same explicit exact override review.
+ const shift=(date,n)=>new Date(Date.parse(date+'T00:00Z')+n*86400000).toISOString().slice(0,10);
+ const late=shift(startDay,28),laterStart=shift(startDay,70);
+ await val("select task_id from create_task('Fixed four weeks later','one_off',2::smallint,false,'16:10'::time,25,null,$1::date)",[late]);
+ const year={...repeat,title:'Later fixed conflict',days:[d1],clock:'16:00',duration:30};
+ const originalCount=await val("select count(*)::int from tasks");
+ const yearConflict=await save(id(20),year);assert.equal(yearConflict.outcome,'conflict');
+ assert.deepEqual(await save(id(20),year),yearConflict);assert.equal(await val("select count(*)::int from tasks"),originalCount);
+ const yearOverride=await save(id(21),{...year,conflict_policy:'allow'});assert.equal(yearOverride.outcome,'saved');
+ const virtual=await save(id(22),{...repeat,title:'Starts ten weeks later',days:[d1],clock:'17:00',duration:30,target_day:laterStart,conflict_policy:'allow'});
+ assert.equal(virtual.outcome,'saved');
+ assert.equal(await val("select count(*)::int from task_occurrences where task_id=$1",[virtual.task_id]),0);
+ const againstVirtual={...repeat,title:'Later virtual conflict',days:[d1],clock:'16:55',duration:20};
+ assert.equal((await save(id(23),againstVirtual)).outcome,'conflict');
+ const edge=shift(tomorrow,364);
+ await val("select task_id from create_task('One year boundary','one_off',2::smallint,false,'21:05'::time,15,null,$1::date)",[edge]);
+ const edgeReview={...repeat,title:'Boundary routine',days:[weekday],clock:'21:00',duration:20,target_day:tomorrow};
+ assert.equal((await save(id(25),edgeReview)).outcome,'conflict');
+ const started=performance.now();
+ const noOverlap=await save(id(24),{...repeat,title:'No collision year review',days:[1,2,3,4,5,6,7],clock:'20:15',duration:20});
+ assert.equal(noOverlap.outcome,'saved');console.log('365-day no-conflict review elapsed ms:',Math.round(performance.now()-started));
  // Isolated dev clock only: exercise the actual canonical missing and
  // repeated IANA wall-clock paths, not a guessed local-client equivalent.
  await db.exec('reset role');await db.query("update profiles set timezone='America/New_York' where user_id=$1",[B]);
@@ -106,5 +128,16 @@ try {
   const actual=await val("select scheduled_at from task_occurrences where id=$1",[timed.occurrence_id]);
   assert.equal(actual.toISOString(),date+'T08:30:00.000Z'.replace('08:30',date==='2027-03-14'?'07:30':'08:30'));
  }
+ // The efficient internal exact wall-clock calculation must agree with
+ // the canonical clock helper on gaps, repeated hours, fractional shifts.
+ await db.exec('reset role');
+ for(const [day,clock,zone] of [['2027-03-14','02:15','America/New_York'],['2027-11-07','01:15','America/New_York'],['2027-04-04','01:45','Australia/Lord_Howe'],['2027-03-14','02:15','Asia/Karachi']]){
+  const pair=(await db.query("select lifequest_private.task_wall_instant($1::date,$2::time,$3) as a,lifequest_private.creation_wall_instant_known_zone($1::date,$2::time,$3) as b",[day,clock,zone])).rows[0];
+  assert.deepEqual(pair.a,pair.b);
+ }
+ await db.query("update config set value=to_jsonb(round(extract(epoch from ('2027-02-28T05:30:00Z'::timestamptz-clock_timestamp()))/60)::integer) where key='dev_clock_offset_minutes'");
+ await actor(B);
+ const laterGap={...draft,title:'Future DST gap is reviewed later',kind:'routine',days:[7],clock:'02:15',duration:20,conflict_policy:'check'};
+ assert.equal((await save(id(26),laterGap,B,'2027-02-28','America/New_York')).outcome,'saved');
  console.log('PASS server exact task creation, routine clocks, owner/calendar, lost response, DST, no duplicate or reward');
 } finally {await db.close();}
