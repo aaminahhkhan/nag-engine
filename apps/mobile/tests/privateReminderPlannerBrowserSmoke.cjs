@@ -106,7 +106,7 @@ const make=(id,time,more={})=>({id,name:'PRIVATE-NAME-'+id,dose:'PRIVATE-DOSE',u
    const peer=await ctx.newPage();await peer.goto(peerUrl);
    await peer.evaluate(({key,reminder})=>{const value=JSON.parse(localStorage.getItem(key));value.reminders.push(reminder);localStorage.setItem(key,JSON.stringify(value));},{key,reminder:make('NEW','11:20')});
    await page.getByText('Private reminder needs review',{exact:true}).waitFor();
-   await btn('Save selected study times').tap();await t('Wait for Agenda, study plans and protected time to load.').waitFor();
+   await btn('Save selected study times').tap();await t('Your saved plan or calendar changed or is unavailable. No study times were saved. Reload before reviewing again.').waitFor();
    assert.equal((await savedStudy()).plannedTime,undefined);assert.equal((await read()).reminders.length,2);
    await btn('Review private reminders').tap();await btn('Retry records').tap();
    await page.getByText('Schedule timezone: UTC · 2026-12-23',{exact:true}).first().waitFor();

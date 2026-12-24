@@ -1,3 +1,4 @@
+import {parseChatStudyWindows,type ChatStudyWindowDraft} from './chatStudyWindows';
 import {CHAT_CLOCK_SOURCE,normalizeChatClockRange,splitChatDuration,containsUnresolvedChatSchedule} from './chatTimeWords';
 import type {StudySlotWindow} from './studySlots';
 import { parseTaskMoveRequest, type ChatTaskMoveRequest } from './taskMove';
@@ -17,6 +18,7 @@ export type PlannerChatIntent =
   | { kind: 'study_catch_up' }
   | { kind:'day_window'; start:string;end:string }
   | { kind:'study_slots'; window?:StudySlotWindow }
+  | { kind:'study_slots_batch'; drafts:ChatStudyWindowDraft[] }
   | { kind: 'move_task'; request: ChatTaskMoveRequest }
   | { kind: 'day_check_in'; stage: CheckInStage }
   | { kind: 'file_clue'; project: string }
@@ -51,6 +53,8 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (/^(?:help me catch up(?: on (?:my )?(?:study|studying|missed study sessions))?|catch up on (?:my )?study|reschedule (?:my )?missed study(?: sessions)?|i(?: am|'m|’m) behind on (?:my )?(?:study|studying))[.!?]?$/i.test(message)) {
     return {kind:'study_catch_up'};
   }
+  const studyBatch=parseChatStudyWindows(text);
+  if(studyBatch)return studyBatch==='invalid'?{kind:'clarify',reason:'window_clock'}:{kind:'study_slots_batch',drafts:studyBatch};
   // A clock request opens a review, never silently enables reminders or
   // invents AM/PM. A single explicit tomorrow window is supported;
   // mixed dates or vague multi-day requests never create a draft.

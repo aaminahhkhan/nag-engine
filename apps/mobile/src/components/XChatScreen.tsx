@@ -29,7 +29,7 @@ import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimed
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
@@ -75,7 +75,7 @@ type ChatProps = {
   onHome: () => void;
   onAgenda: () => void;
   onRecovery?:()=>void;
-  onStudySlots?:(window?:StudySlotWindow)=>void;
+  onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[])=>void;
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
   onProgress?:()=>void;
@@ -702,12 +702,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       sayAction({kind:'day_window_review'});onDayWindow(studySlots.start,studySlots.end);return;
     }
-    if(studySlots.kind==='study_slots'){
+    if(studySlots.kind==='study_slots'||studySlots.kind==='study_slots_batch'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck){
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving){
         say('Finish your open review first. Your study plan is unchanged.');return;
       }
       if(!onStudySlots){say('Open Agenda’s Study tab to choose a study window. Nothing was saved.');return;}
+      if(studySlots.kind==='study_slots_batch'){
+        const windows=resolveChatStudyWindows(studySlots.drafts,today);
+        if(!windows){say('Choose two to seven different dates in the next seven days, with exact hours on each. I haven’t changed the plan.');return;}
+        if(agendaLoading||taskError||!projectsReady||!protectedReady||busy||profileDayKey(now,timeZone)!==today){say('I can’t verify your commitments right now. Your study plan is unchanged.');return;}
+        setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+        say('I’ll put those dates and hours in your study review. Pick the sessions you want to keep. Nothing is saved yet.');onStudySlots(undefined,windows);return;
+      }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       sayAction({kind:'study_slots_review'});onStudySlots(studySlots.window);return;
     }

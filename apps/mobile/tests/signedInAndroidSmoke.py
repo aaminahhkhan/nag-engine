@@ -344,17 +344,19 @@ def multi_day_study():
     assert ui.editable_input("Study day").get("text")==dates[1]
     # Show-in-Agenda stays selected after the previous save.
     button("Add study session",scroll=True);ui.scroll_find("Cedar graphs")
-    button("Open Agenda",scroll=True);button("Study");button("Plan quiet study time",scroll=True);button("Plan several study days",scroll=True)
-    for day in dates:button("Study day "+day,scroll=True)
-    fill("Free window start","06:00",clear=True);fill("Free window end","07:30",clear=True)
-    button("Use different hours by day",scroll=True)
-    fill("Free window start for "+dates[1],"07:15",clear=True);fill("Free window end for "+dates[1],"08:30",clear=True)
+    button("Home");button("Chat with X",scroll=True)
+    fill("Message X","Plan study tomorrow from 6 am to 7:30 am and on "+dates[1]+" from 7:15 am to 8:30 am",clear=True);button("Send message")
+    assert ui.editable_input("Free window start for "+dates[0]).get("text")=="06:00"
+    assert ui.editable_input("Free window end for "+dates[0]).get("text")=="07:30"
+    assert ui.editable_input("Free window start for "+dates[1]).get("text")=="07:15"
+    assert ui.editable_input("Free window end for "+dates[1]).get("text")=="08:30"
+    ui.capture("multi-day-study-chat-prefill")
     button("Review study times",scroll=True);ui.scroll_find("Choose Cedar arrays at 06:00 on "+dates[0]);ui.scroll_find("Choose Cedar graphs at 07:15 on "+dates[1])
     ui.capture("multi-day-study-reviewed");button("Save selected study times",scroll=True);ui.scroll_find("Study times saved. No reminders were enabled.")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True);button("Weekly study plan",scroll=True)
     ui.scroll_find("Cedar arrays");ui.scroll_find("Study time: 06:00 · No alert");ui.scroll_find("Cedar graphs");ui.scroll_find("Study time: 07:15 · No alert")
     ui.capture("multi-day-study-restarted");button("Home");ui.find("0 Coins")
-    print("PASS: installed authored multi-day study agenda with different hours by date, explicit review and cold-restored quiet clocks without reminders.",flush=True)
+    print("PASS: installed authored multi-day study chat handoff with different hours by date, explicit review and cold-restored quiet clocks without reminders.",flush=True)
 
 
 def passive_nag_claim():

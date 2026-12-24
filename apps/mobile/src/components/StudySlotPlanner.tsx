@@ -1,13 +1,13 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,Text,TextInput,View,StyleSheet} from 'react-native';
-import {applyStudySlots,parseStudySlotSnapshot,proposeStudySlots,applyStudySlotBatch,parseStudySlotBatchSnapshot,proposeStudySlotBatch,type StudySlotDayPlan,type StudySlotDayWindow,profileDayKey,studySlotDay,formatProjectDate,type NamedStudyBlock,type StudySlot,type StudySlotWindow} from '@foundation/core';
+import {applyStudySlots,parseStudySlotSnapshot,proposeStudySlots,applyStudySlotBatch,parseStudySlotBatchSnapshot,proposeStudySlotBatch,type StudySlotDayPlan,type StudySlotDayWindow,verifyChatStudyWindowSeed,profileDayKey,studySlotDay,formatProjectDate,type NamedStudyBlock,type StudySlot,type StudySlotWindow} from '@foundation/core';
 import type {useProjectCards} from '../lib/useProjectCards';
 import {supabase} from '../lib/supabase';
 import {agendaReview as review} from '../theme/blueHourAgendaReview';
 import {blueHourButtons} from '../theme/blueHourButtons';
 
-type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;projects:ReturnType<typeof useProjectCards>;protectedBlocks:NamedStudyBlock[];verifyPrivatePlan?:()=>Promise<boolean>;initialOpen?:boolean;initialWindow?:StudySlotWindow;onActiveChange?:(active:boolean)=>void};
+type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;projects:ReturnType<typeof useProjectCards>;protectedBlocks:NamedStudyBlock[];verifyPrivatePlan?:()=>Promise<boolean>;initialOpen?:boolean;initialWindow?:StudySlotWindow;initialWindows?:StudySlotDayWindow[];initialDay?:string;initialZone?:string;onActiveChange?:(active:boolean)=>void};
 const slotKey=(s:StudySlot)=>JSON.stringify([s.cardId,s.sessionId]);
 
 /** An explicit review of local time reservations; never creates task or alarm. */
@@ -19,15 +19,17 @@ export default function StudySlotPlanner(props:Props){
  const [open,setOpen]=useState(props.initialOpen===true),[start,setStart]=useState(props.initialWindow?.start??''),[end,setEnd]=useState(props.initialWindow?.end??'');
  const [offset,setOffset]=useState<number>(props.initialWindow?.dayOffset??0);
  const target=studySlotDay(props.today,offset)??props.today;
- const [multi,setMulti]=useState(false),[offsets,setOffsets]=useState<number[]>([]);
- const [separate,setSeparate]=useState(false),[dayWindows,setDayWindows]=useState<Record<string,StudySlotWindow>>({});
+ const incoming=verifyChatStudyWindowSeed(props.initialWindows,props.today,props.zone,props.initialDay,props.initialZone);
+ const [multi,setMulti]=useState(!!incoming),[offsets,setOffsets]=useState<number[]>(()=>incoming?.map(w=>Array.from({length:7},(_,i)=>studySlotDay(props.today,i)).indexOf(w.day)).filter(i=>i>=0)??[]);
+ const [separate,setSeparate]=useState(!!incoming),[dayWindows,setDayWindows]=useState<Record<string,StudySlotWindow>>(()=>Object.fromEntries((incoming??[]).map(w=>[w.day,w.window])));
  const [plan,setPlan]=useState<{day:string;days?:StudySlotDayPlan[];windows?:StudySlotDayWindow[];window:StudySlotWindow;slots:StudySlot[];left:number}|null>(null);
- const [selected,setSelected]=useState<string[]>([]),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const [selected,setSelected]=useState<string[]>([]),[notice,setNotice]=useState(props.initialWindows&&!incoming?'The profile day or zone changed. Choose your study dates again.':''),[busy,setBusy]=useState(false);
  const latest=useRef(props);latest.current=props;
  const live=useRef(true),lock=useRef(false);
  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
  useEffect(()=>{props.onActiveChange?.(open);return()=>props.onActiveChange?.(false)},[open,props.onActiveChange]);
- useEffect(()=>{setPlan(null);setSelected([]);setNotice('');setDayWindows({});setSeparate(false);},[props.owner,props.today,props.zone]);
+ const initialIdentity=useRef([props.owner,props.today,props.zone].join('|'));
+ useEffect(()=>{const identity=[props.owner,props.today,props.zone].join('|');if(initialIdentity.current===identity)return;initialIdentity.current=identity;setPlan(null);setSelected([]);setNotice('The calendar changed. Choose your study dates again.');setDayWindows({});setSeparate(false);setMulti(false);setOffsets([]);},[props.owner,props.today,props.zone]);
  function validOrigin(origin:Props){
   const p=latest.current;
   return live.current&&p.owner===origin.owner&&p.today===origin.today&&p.zone===origin.zone&&p.ready&&p.projects.ready&&!p.projects.saving&&!p.projects.error&&profileDayKey(p.now,p.zone)===p.today;

@@ -243,6 +243,7 @@ jobs:
             studySlotsBrowserSmoke.cjs \
             multiDayStudySlotsBrowserSmoke.cjs \
             perDayStudySlotsBrowserSmoke.cjs \
+            chatMultiDayStudySlotsBrowserSmoke.cjs \
             studyClockReviewBrowserSmoke.cjs \
             folderEvidenceBrowserSmoke.cjs \
             chatTaskStatusBrowserSmoke.cjs \
