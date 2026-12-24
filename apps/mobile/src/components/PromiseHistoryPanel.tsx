@@ -25,7 +25,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canC
    const session=await supabase.auth.getSession();
    if(token!==generation.current)return;
    if(session.error||session.data.session?.user.id!==owner){setStatus('Account changed. No results were opened.');return;}
-   const {data,error}=await supabase.from('promise_results').select('id,user_id,promise_id,result_date,result,trust_delta')
+   const {data,error}=await supabase.from('promise_results').select('id,user_id,promise_id,result_date,result,trust_delta,recovery_evidence')
     .eq('user_id',owner).eq('promise_id',promiseId).order('result_date',{ascending:false}).limit(31);
    const parsed=!error&&parsePromiseHistory(data,owner,promiseId);
    if(token!==generation.current)return;
@@ -107,6 +107,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canC
      return <View style={styles.row} key={row.id}>
       <Text style={styles.title}>{weekly?'Week ending ':''}{formatProjectDate(row.day)} · {row.result==='kept'?'Kept':'Broken'}</Text>
       <Text style={styles.copy}>Recorded trust change: {row.trustDelta>0?'+':''}{row.trustDelta}</Text>
+      {row.recovery&&<Text style={styles.copy}>Reviewed later from the exact saved completed task: {row.recovery.task_title}. Recorded without retroactive Trust.</Text>}
       {correction&&<View style={styles.corrected}><Text style={styles.title}>Corrected to {correction.result==='kept'?'Kept':'Broken'}</Text>
        <Text style={styles.copy}>Correction trust change: {correction.trustDelta}. Original result retained.</Text></View>}
       {prayerCorrection&&<View style={styles.corrected}><Text style={styles.title}>Prayer evidence corrected to {prayerCorrection.result==='kept'?'Kept':'Broken'}</Text>

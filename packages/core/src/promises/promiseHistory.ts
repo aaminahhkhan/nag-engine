@@ -1,5 +1,5 @@
 import {validProjectDate} from '../planner/projects';
-export type PromiseHistoryRow={id:string;day:string;result:'kept'|'broken';trustDelta:number};
+export type PromiseHistoryRow={id:string;day:string;result:'kept'|'broken';trustDelta:number;recovery?:HistoricalPromiseCandidate};
 export type PromiseHistory={rows:PromiseHistoryRow[];more:boolean};
 /** The stored result is a historical receipt, not a recomputation from today's
  * checklist. The saved trust delta may be zero because of ceilings/caps. */
@@ -12,7 +12,14 @@ export function parsePromiseHistory(rows:unknown,owner:string,promiseId:string):
   if(r.user_id!==owner||r.promise_id!==promiseId||typeof r.id!=='string'||!r.id||ids.has(r.id)||
     typeof r.result_date!=='string'||!validProjectDate(r.result_date)||
     prior!==null&&r.result_date>=prior||(r.result!=='kept'&&r.result!=='broken')||typeof r.trust_delta!=='number'||!Number.isSafeInteger(r.trust_delta))return null;
-  ids.add(r.id);prior=r.result_date;out.push({id:r.id,day:r.result_date,result:r.result,trustDelta:r.trust_delta});
+  let recovery:HistoricalPromiseCandidate|undefined;
+  if(r.recovery_evidence!==null&&r.recovery_evidence!==undefined){
+   const e=r.recovery_evidence as Record<string,unknown>;
+   const parsed=parseHistoricalPromiseCandidate(e,owner,promiseId,typeof e.review_day==='string'?e.review_day:'',typeof e.zone==='string'?e.zone:'');
+   if(!parsed||parsed.source_day!==r.result_date||r.result!=='kept'||r.trust_delta!==0)return null;
+   recovery=parsed;
+  }
+  ids.add(r.id);prior=r.result_date;out.push({id:r.id,day:r.result_date,result:r.result,trustDelta:r.trust_delta,...(recovery?{recovery}:{})});
  }
  return {rows:out.slice(0,30),more:out.length>30};
 }
@@ -101,4 +108,41 @@ export function parsePromiseRecentEvidence(raw:unknown,owner:string,promiseId:st
   rows.push({startDay:start,endDay:end,kind,observed:r.observed as number|null,completed:r.completed as number|null,unknown:r.unknown as number|null,target:r.target as number|null,expectedSlots:r.expected_slots as number|null});previous=start;
  }
  return {mode:v.mode,rows};
+}
+
+export type HistoricalPromiseCandidate={owner_id:string;promise_id:string;review_day:string;zone:string;task_id:string;occurrence_id:string;source_day:string;completed_at:string;task_title:string;rule:'selected'|'deadline'};
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+export function parseHistoricalPromiseCandidate(value:unknown,owner:string,promiseId:string,day:string,zone:string):HistoricalPromiseCandidate|null{
+ if(!value||typeof value!=='object'||!uuid(owner)||!uuid(promiseId)||!validProjectDate(day)||!zone)return null;
+ const v=value as Record<string,unknown>;
+ if(Object.keys(v).length!==10||v.owner_id!==owner||v.promise_id!==promiseId||v.review_day!==day||v.zone!==zone||
+    !uuid(v.task_id)||!uuid(v.occurrence_id)||typeof v.source_day!=='string'||!validProjectDate(v.source_day)||
+    typeof v.completed_at!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(v.completed_at)||
+    !Number.isFinite(Date.parse(v.completed_at))||typeof v.task_title!=='string'||!v.task_title.trim()||v.task_title.length>200||
+    (v.rule!=='selected'&&v.rule!=='deadline'))return null;
+ const older=(Date.parse(day+'T00:00:00Z')-Date.parse(v.source_day+'T00:00:00Z'))/86400000;
+ if(older<2||older>30)return null;
+ try{const shown=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(v.completed_at));
+  const part=(type:string)=>shown.find(p=>p.type===type)?.value;
+  if(part('year')+'-'+part('month')+'-'+part('day')!==v.source_day)return null;
+ }catch{return null;}
+ return {owner_id:owner,promise_id:promiseId,review_day:day,zone,task_id:v.task_id,occurrence_id:v.occurrence_id,source_day:v.source_day,completed_at:v.completed_at,task_title:v.task_title,rule:v.rule};
+}
+export function parseHistoricalPromiseReview(raw:unknown,owner:string,promiseId:string,day:string,zone:string):{candidate:HistoricalPromiseCandidate|null}|null{
+ if(!raw||typeof raw!=='object')return null;
+ const v=raw as Record<string,unknown>;
+ if(v.owner_id!==owner||v.promise_id!==promiseId||v.today!==day||v.zone!==zone)return null;
+ if(v.candidate===null)return {candidate:null};
+ const candidate=parseHistoricalPromiseCandidate(v.candidate,owner,promiseId,day,zone);
+ return candidate?{candidate}:null;
+}
+export function parseHistoricalPromiseReceipt(raw:unknown,requestId:string,expected:HistoricalPromiseCandidate):'saved'|'changed'|null{
+ if(!raw||typeof raw!=='object'||!uuid(requestId))return null;
+ const v=raw as Record<string,unknown>;
+ if(v.owner_id!==expected.owner_id||v.promise_id!==expected.promise_id||v.request_id!==requestId)return null;
+ if(v.outcome==='changed')return 'changed';
+ if(v.outcome!=='saved'||!v.result||typeof v.result!=='object')return null;
+ const parsed=parsePromiseHistory([v.result],expected.owner_id,expected.promise_id);
+ const row=parsed?.rows[0];
+ return row&&row.id===requestId&&row.day===expected.source_day&&row.result==='kept'&&row.trustDelta===0&&row.recovery&&JSON.stringify(row.recovery)===JSON.stringify(expected)?'saved':null;
 }

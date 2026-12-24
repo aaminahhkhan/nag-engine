@@ -830,3 +830,38 @@ with psycopg.connect(DSN,autocommit=True) as control:
     for row in plans[1-winning]["rows"]:
         assert control.execute("select scheduled_at from task_occurrences where id=%s",(UUID(row["id"]),)).fetchone()[0] is None
 print("PASS: competing agenda batch reviews save one complete set; loser rolls back all times/events and exact retry stays one receipt.")
+
+# Explicit recovery of genuine older closed one-off evidence is repeatable,
+# but competing review IDs must not duplicate the promise outcome or reward.
+HISTORICAL_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'historical-one-off-race@example.invalid')",(HISTORICAL_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(HISTORICAL_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    historical_day=today-timedelta(days=4)
+    task_id=control.execute("insert into tasks(user_id,title,kind,effort,important,created_at) values(%s,'Historical report','one_off',1,false,%s::date-10) returning id",(HISTORICAL_OWNER,today)).fetchone()[0]
+    occurrence_id=control.execute("insert into task_occurrences(user_id,task_id,occurrence_date,status,completed_at) values(%s,%s,%s,'done',%s::date+time '09:00') returning id",(HISTORICAL_OWNER,task_id,historical_day,historical_day)).fetchone()[0]
+    rule={"task_goal":"selected","task_id":str(task_id),"task_title":"Historical report","task_kind":"one_off"}
+    promise_id=control.execute("insert into promises(user_id,text,check_type,params,starts_at) values(%s,'Finish historical report','task_linked',%s::jsonb,%s::date-10) returning id",(HISTORICAL_OWNER,json.dumps(rule),today)).fetchone()[0]
+    control.execute("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values(%s,%s,1,1,true)",(HISTORICAL_OWNER,historical_day))
+    candidate=actor(control,HISTORICAL_OWNER,"select review_missed_one_off_promise(%s,'UTC',%s,%s)",(HISTORICAL_OWNER,today,promise_id))[0]["candidate"]
+    assert candidate["occurrence_id"]==str(occurrence_id)
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(HISTORICAL_OWNER,)).fetchone()
+    ids=[uuid4(),uuid4()]
+    def resolve(conn,request):
+        return actor(conn,HISTORICAL_OWNER,"select confirm_missed_one_off_promise(%s,'UTC',%s,%s,%s,%s::jsonb)",(HISTORICAL_OWNER,today,promise_id,request,json.dumps(candidate)))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(HISTORICAL_OWNER),))
+            f1=pool.submit(resolve,a,ids[0]);wait_wallet(a,f1)
+            f2=pool.submit(resolve,b,ids[1]);wait_wallet(b,f2)
+            gate.commit()
+            results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["outcome"] for r in results)==["changed","saved"]
+    winner=next(i for i,r in enumerate(results) if r["outcome"]=="saved")
+    assert resolve(control,ids[winner])==results[winner]
+    assert control.execute("select count(*),sum(trust_delta) from promise_results where user_id=%s",(HISTORICAL_OWNER,)).fetchone()==(1,0)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(HISTORICAL_OWNER,)).fetchone()==before
+    assert control.execute("select count(*) from trust_ledger where user_id=%s",(HISTORICAL_OWNER,)).fetchone()[0]==0
+print("PASS: competing historical promise reviews produce one exact kept receipt and zero retroactive Trust/rewards.")

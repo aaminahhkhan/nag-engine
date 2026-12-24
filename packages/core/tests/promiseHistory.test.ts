@@ -50,3 +50,20 @@ it('verifies exact calendar and source-only unrecorded periods rather than inven
  expect(parse({...payload,mode:'weekly',rows:[{...weekly,end_day:'2026-12-19'}]})).toBeNull();
  expect(parse({...payload,mode:'none',rows:[]})).toEqual({mode:'none',rows:[]});
 });
+
+import {parseHistoricalPromiseCandidate,parseHistoricalPromiseReview,parseHistoricalPromiseReceipt} from '../src/promises/promiseHistory';
+it('keeps exact older one-off evidence and only accepts zero-Trust saved receipts',()=>{
+ const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+ const owner=id(1),promise=id(2),request=id(3),day='2026-12-24',zone='Asia/Karachi';
+ const evidence={owner_id:owner,promise_id:promise,review_day:day,zone,task_id:id(4),occurrence_id:id(5),source_day:'2026-12-20',completed_at:'2026-12-20T14:00:00+05:00',task_title:'Actual report',rule:'selected' as const};
+ expect(parseHistoricalPromiseCandidate(evidence,owner,promise,day,zone)).toEqual(evidence);
+ for(const bad of [{...evidence,source_day:'2026-12-23'},{...evidence,completed_at:'2026-12-19T12:00:00Z'},{...evidence,owner_id:id(9)},{...evidence,zone:'UTC'},{...evidence,extra:'secret'}])expect(parseHistoricalPromiseCandidate(bad,owner,promise,day,zone)).toBeNull();
+ expect(parseHistoricalPromiseReview({owner_id:owner,promise_id:promise,today:day,zone,candidate:evidence},owner,promise,day,zone)?.candidate).toEqual(evidence);
+ expect(parseHistoricalPromiseReview({owner_id:owner,promise_id:promise,today:day,zone,candidate:null},owner,promise,day,zone)).toEqual({candidate:null});
+ const row={id:request,user_id:owner,promise_id:promise,result_date:evidence.source_day,result:'kept',trust_delta:0,recovery_evidence:evidence};
+ const receipt={owner_id:owner,promise_id:promise,request_id:request,outcome:'saved',result:row};
+ expect(parseHistoricalPromiseReceipt(receipt,request,evidence)).toBe('saved');
+ for(const bad of [{...receipt,owner_id:id(9)},{...receipt,request_id:id(9)},{...receipt,result:{...row,trust_delta:2}},{...receipt,result:{...row,result_date:'2026-12-21'}},{...receipt,result:{...row,recovery_evidence:{...evidence,task_title:'Wrong task'}}}])expect(parseHistoricalPromiseReceipt(bad,request,evidence)).toBeNull();
+ expect(parsePromiseHistory([row],owner,promise)?.rows[0].recovery).toEqual(evidence);
+ expect(parsePromiseHistory([{...row,trust_delta:1}],owner,promise)).toBeNull();
+});
