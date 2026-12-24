@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, KEY, PORT
 from urllib.request import Request, urlopen
 import json
 import agendaAndroidSmoke as ui
@@ -123,6 +123,30 @@ def offline_agenda():
     checked("Offline cedar notes", False)
     ui.capture("offline-draft-reconciled")
     button("← Home")
+
+
+def reviewed_agenda_schedule():
+    credentials(AGENDA_USER,"fixturepass123");button("Sign in");ui.find("Agenda Birch");ui.find("0 Coins")
+    button("Agenda");button("Plan several tasks",scroll=True);ui.find("Plan several tasks")
+    button("Next day",scroll=True);ui.scroll_find("Tomorrow",exact=False)
+    fill("Window start","09:00",clear=True);fill("Window end","13:00",clear=True);fill("Rest minutes at start","15",clear=True)
+    button("Review available task times",scroll=True)
+    ui.scroll_find("Select suggested time for Birch read chapter · 09:15 – 09:45 · 30 min",exact=False)
+    second=ui.study_find("Select suggested time for Birch write notes · 10:55 – 11:25 · 30 min",exact=False,actionable=True)
+    assert second.get("checkable")=="true" and second.get("checked")=="true","Suggested task must be a selected accessible checkbox"
+    ui.touch(second);ui.scroll_find("Save 1 selected task time")
+    ui.study_tap("Select suggested time for Birch write notes · 10:55 – 11:25 · 30 min",exact=False);ui.scroll_find("Save 2 selected task times")
+    ui.capture("reviewed-agenda-batch-times")
+    button("Save 2 selected task times",scroll=True);ui.scroll_find("2 task times saved together.")
+    ui.capture("reviewed-agenda-batch-receipt");button("View Agenda",scroll=True)
+    ui.scroll_find("Birch read chapter");ui.scroll_find("09:15",exact=False)
+    ui.scroll_find("Birch write notes");ui.scroll_find("10:55",exact=False)
+    button("← Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Agenda");button("Coming up")
+    ui.scroll_find("Birch read chapter");ui.scroll_find("09:15",exact=False)
+    ui.scroll_find("Birch write notes");ui.scroll_find("10:55",exact=False)
+    ui.capture("reviewed-agenda-batch-restart");button("← Home");ui.find("0 Coins");sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
 
 
 def prayer_break():
@@ -261,9 +285,10 @@ def run():
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
+    reviewed_agenda_schedule()
     prayer_break()
     focus_earning()
-    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, verified private prayer break, verified focus start/claim/cold restart, and logout", flush=True)
+    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, verified atomic reviewed Agenda schedule/cold restart, verified private prayer break, verified focus start/claim/cold restart, and logout", flush=True)
 
 
 if __name__ == "__main__":

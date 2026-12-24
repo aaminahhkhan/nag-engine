@@ -72,7 +72,7 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
     await review.getByText(/PRIVATE LOCAL REST/).waitFor();assert.equal(await review.getByText(/09:15.*09:45/).count(),1);assert.equal(await review.getByText(/12:10.*12:40/).count(),1);
    };
    await reviewTomorrow(w===430);
-   assert.equal(attempts.length,0);const check=review.getByRole('checkbox',{name:'Select suggested time for Write notes'});
+   assert.equal(attempts.length,0);const check=review.getByRole('checkbox',{name:'Select suggested time for Write notes · 12:10 – 12:40 · 30 min',exact:true});
    await check.tap();await b('Save 1 selected task time').waitFor();await check.tap();await b('Save 2 selected task times').waitFor();assert.equal(attempts.length,0);
    await review.getByText('Review your suggested times').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/batch-review-'+w+'.png'});
    if(w===320){

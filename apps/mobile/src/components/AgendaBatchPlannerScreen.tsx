@@ -189,7 +189,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
    {!!preview&&!pending&&<View style={styles.panel} testID="agenda-batch-review">
     <Text accessibilityRole="header" style={styles.heading}>Review your suggested times</Text>
     <Text style={styles.copy}>{formatProjectDate(preview.plan.day)} · {preview.plan.start} – {preview.plan.end} · {preview.plan.rest} min rest. Ten-minute gaps around assigned tasks are preserved. Up to eight in one save; review more later.</Text>
-    {preview.plan.rows.map(r=><Pressable accessibilityRole="checkbox" accessibilityLabel={'Select suggested time for '+r.title} accessibilityState={{checked:selected.includes(r.id),disabled:busy}} disabled={busy}
+    {preview.plan.rows.map(r=><Pressable accessibilityRole="checkbox" accessibilityLabel={'Select suggested time for '+r.title+' · '+timeRange(r.at,r.end_at)+' · '+r.minutes+' min'} accessibilityState={{checked:selected.includes(r.id),disabled:busy}} disabled={busy}
       onPress={()=>setSelected(v=>v.includes(r.id)?v.filter(id=>id!==r.id):[...v,r.id])} style={[styles.task,selected.includes(r.id)&&styles.selected]}>
        <Text style={styles.heading}>{selected.includes(r.id)?'✓':'○'} {r.title}</Text><Text style={styles.copy}>{timeRange(r.at,r.end_at)} · {r.minutes} min</Text></Pressable>)}
     {!preview.plan.rows.length&&<Text style={styles.copy}>No untimed one-off task fits this window. Leave it free or choose another window.</Text>}

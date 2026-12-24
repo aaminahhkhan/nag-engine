@@ -17,6 +17,7 @@ PASSWORD = "fixturepass123"
 EXISTING = "returning@example.invalid"
 FRESH = "fresh@example.invalid"
 PRAYER_USER = "prayer@example.invalid"
+AGENDA_USER = "agenda@example.invalid"
 LOCK = threading.RLock()
 
 
@@ -38,7 +39,7 @@ def account(email, name=None):
                   "trust": 0, "streak_current": 0, "streak_best": 0, "shutdowns_today": 0,
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
-        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
+        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
     }
 
 
@@ -88,6 +89,38 @@ def add_task(a, title, date, effort=1, important=False, duration=None):
 
 
 add_task(ACCOUNTS[EXISTING], "River private task", now().date().isoformat())
+
+def agenda_account():
+    a=account(AGENDA_USER,"Agenda Birch")
+    day=(now().date()+timedelta(days=1)).isoformat()
+    add_task(a,"Birch read chapter",day,important=True,duration=30)
+    add_task(a,"Birch write notes",day,duration=30)
+    fixed=add_task(a,"Birch fixed class",day,duration=45)
+    a["tasks"][fixed]["schedule_time"]="10:00"
+    item=next(o for o in a["occurrences"].values() if o["task_id"]==fixed)
+    item["planned_clock"]="10:00"
+    item["scheduled_at"]=day+"T10:00:00+00:00"
+    return a
+
+
+def agenda_plan_rows(a,target):
+    day=target.isoformat();prior=(target-timedelta(days=1)).isoformat();rows=[]
+    for item in a["occurrences"].values():
+        if item["status"]!="pending" or item["occurrence_date"] not in (day,prior) or item["occurrence_date"] in a["closures"]:continue
+        if item["occurrence_date"]==prior and not (item["scheduled_at"] or item["planned_clock"]):continue
+        task=a["tasks"][item["task_id"]]
+        rows.append({"id":item["id"],"task_id":task["id"],"title":task["title"],"day":item["occurrence_date"],
+                     "clock":item["planned_clock"],"at":item["scheduled_at"],"minutes":task["duration_min"],"kind":task["kind"],
+                     "important":task["important"],"locked":False,"virtual":False})
+    return sorted(rows,key=lambda r:(r["day"],r["id"]))
+
+
+def utc_clock(day,value):
+    if not isinstance(value,str) or len(value)!=5 or value[2]!=":":raise ValueError("Invalid clock")
+    result=datetime.fromisoformat(day.isoformat()+"T"+value+":00+00:00")
+    if result.strftime("%H:%M")!=value:raise ValueError("Invalid clock")
+    return result
+
 
 
 def get_filtered(rows, q):
@@ -168,12 +201,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"advanced":seconds})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                if email not in (EXISTING, FRESH, PRAYER_USER) or b.get("password") != PASSWORD:
+                if email not in (EXISTING, FRESH, PRAYER_USER, AGENDA_USER) or b.get("password") != PASSWORD:
                     return self.reject("Invalid login credentials", 400)
                 if u.path.endswith("/signup"):
                     if email != FRESH or email in ACCOUNTS:
                         return self.reject("Synthetic account already registered")
                     ACCOUNTS[email] = account(email)
+                if email==AGENDA_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=agenda_account()
                 if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
                     return self.reject("Invalid login credentials")
                 return self.respond(session(email))
@@ -274,6 +309,61 @@ class Handler(BaseHTTPRequestHandler):
                 task=a["tasks"][item["task_id"]]
                 tasks.append({"id":item["id"],"day":item["occurrence_date"],"clock":item["planned_clock"],"at":item["scheduled_at"],"minutes":task["duration_min"]})
             return self.respond({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":now().isoformat(),"tasks":tasks})
+        if action=="reviewed_agenda_plan_snapshot":
+            owner=a["user"]["id"];current=now().date()
+            if set(b)!={"expected_owner","expected_zone","expected_today","target_day"} or b.get("expected_owner")!=owner or b.get("expected_zone")!="UTC" or b.get("expected_today")!=current.isoformat():
+                return self.reject("Fixture calendar changed",403)
+            try:target=calendar_date.fromisoformat(b["target_day"])
+            except (TypeError,ValueError):return self.reject("Invalid target day")
+            if target.isoformat()!=b["target_day"] or not current<=target<=current+timedelta(days=6):return self.reject("Invalid review range")
+            return self.respond({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":now().isoformat(),"rows":agenda_plan_rows(a,target)})
+        if action in {"reviewed_agenda_schedule_status","save_reviewed_agenda_schedule"}:
+            owner=a["user"]["id"];current=now().date();rid=b.get("p_request_id")
+            fields={"expected_owner","p_request_id"} if action.endswith("_status") else {"expected_owner","expected_zone","expected_today","p_request_id","p_plan"}
+            if set(b)!=fields or b.get("expected_owner")!=owner:return self.reject("Exact fixture owner and request needed",403)
+            try:
+                if str(uuid.UUID(rid))!=rid:return self.reject("Invalid request identity")
+            except (TypeError,ValueError,AttributeError):return self.reject("Invalid request identity")
+            previous=a["schedule_receipts"].get(rid)
+            envelope={"owner_id":owner,"request_id":rid}
+            if action.endswith("_status"):return self.respond(previous or {**envelope,"outcome":"none"})
+            review={"zone":b["expected_zone"],"today":b["expected_today"],"plan":b["p_plan"]}
+            if previous is not None:
+                if previous["review"]!=review:return self.reject("Request identity changed",409)
+                return self.respond(previous)
+            if b["expected_zone"]!="UTC" or b["expected_today"]!=current.isoformat():return self.reject("Fixture calendar changed",403)
+            plan=b["p_plan"]
+            if not isinstance(plan,dict) or set(plan)!={"day","start","end","rest","rows"} or not isinstance(plan["rows"],list) or not 1<=len(plan["rows"])<=8 or type(plan["rest"]) is not int or not 0<=plan["rest"]<=120:
+                return self.reject("Invalid exact reviewed plan")
+            try:
+                target=calendar_date.fromisoformat(plan["day"])
+                start=utc_clock(target,plan["start"]);end=utc_clock(target,plan["end"])
+            except (ValueError,TypeError):return self.reject("Invalid reviewed time window")
+            changed={**envelope,"outcome":"changed"}
+            if not current<=target<=current+timedelta(days=6) or start<=now() or start+timedelta(minutes=plan["rest"])>=end:return self.respond(changed)
+            fixed=[];seen=set();accepted=[]
+            for row in agenda_plan_rows(a,target):
+                if row["at"] is not None:
+                    at=datetime.fromisoformat(row["at"])
+                    fixed.append((at,at+timedelta(minutes=row["minutes"] or 1440)))
+                elif row["clock"] is not None:return self.respond(changed)
+            for r in plan["rows"]:
+                if not isinstance(r,dict) or set(r)!={"id","task_id","title","minutes","time","at","end_at"}:return self.reject("Invalid reviewed row")
+                item=a["occurrences"].get(r["id"]);task=a["tasks"].get(r["task_id"])
+                if not item or not task or item["task_id"]!=r["task_id"] or item["occurrence_date"]!=plan["day"] or item["status"]!="pending" or item["scheduled_at"] is not None or item["planned_clock"] is not None or task["title"]!=r["title"] or task["duration_min"]!=r["minutes"] or type(r["minutes"]) is not int or not 1<=r["minutes"]<=1440 or r["id"] in seen:return self.respond(changed)
+                try:
+                    at=utc_clock(target,r["time"]);until=at+timedelta(minutes=r["minutes"])
+                    if at!=datetime.fromisoformat(r["at"]) or until!=datetime.fromisoformat(r["end_at"]):return self.respond(changed)
+                except (ValueError,TypeError):return self.reject("Invalid reviewed clock")
+                if at<start+timedelta(minutes=plan["rest"]) or until>end or any(at<hi+timedelta(minutes=10) and lo<until+timedelta(minutes=10) for lo,hi in fixed):return self.respond(changed)
+                fixed.append((at,until));seen.add(r["id"]);accepted.append((item,r,at,until))
+            # Validate every row before any mutation, like the canonical atomic request.
+            result=[]
+            for item,r,at,until in accepted:
+                item["scheduled_at"]=at.isoformat();item["planned_clock"]=r["time"]
+                result.append({"id":r["id"],"task_id":r["task_id"],"at":at.isoformat(),"end_at":until.isoformat()})
+            saved={**envelope,"outcome":"saved","review":review,"rows":result};a["schedule_receipts"][rid]=saved
+            return self.respond(saved)
         if action == "create_chat_task_batch":
             if set(b) != {"p_expected_owner", "p_request_id", "p_rows"} or b.get("p_expected_owner") != a["user"]["id"]:
                 return self.reject("Exact owner and reviewed batch required", 403)

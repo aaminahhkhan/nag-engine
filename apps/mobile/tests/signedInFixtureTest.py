@@ -105,6 +105,36 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/rpc/study_slot_snapshot",other,request)[0],403)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
 
+    def test_reviewed_agenda_schedule_receipt_is_atomic_and_owner_bound(self):
+        from datetime import timedelta
+        from uuid import uuid4
+        token,owner=self.login(fixture.AGENDA_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();target=today+timedelta(days=1)
+        review={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"target_day":target.isoformat()}
+        path="/rest/v1/rpc/reviewed_agenda_plan_snapshot"
+        self.assertEqual(self.call(path,foreign,review)[0],403)
+        state,source=self.call(path,token,review);self.assertEqual(state,200);self.assertEqual(len(source["rows"]),3)
+        selected={r["title"]:r for r in source["rows"] if r["clock"] is None}
+        def row(title,clock):
+            r=selected[title];at=fixture.utc_clock(target,clock);end=at+timedelta(minutes=r["minutes"])
+            return {"id":r["id"],"task_id":r["task_id"],"title":r["title"],"minutes":r["minutes"],"time":clock,"at":at.isoformat(),"end_at":end.isoformat()}
+        a,b=row("Birch read chapter","09:15"),row("Birch write notes","10:55")
+        req={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"p_request_id":str(uuid4()),"p_plan":{"day":target.isoformat(),"start":"09:00","end":"13:00","rest":15,"rows":[a,b]}}
+        save="/rest/v1/rpc/save_reviewed_agenda_schedule"
+        invalid={**req,"p_request_id":str(uuid4()),"p_plan":{**req["p_plan"],"rows":[a,row("Birch write notes","10:20")]}}
+        self.assertEqual(self.call(save,token,invalid)[1]["outcome"],"changed")
+        self.assertEqual(sum(r["clock"] is None for r in self.call(path,token,review)[1]["rows"]),2)
+        actual=self.call(save,token,req);self.assertEqual(actual[1]["outcome"],"saved");self.assertEqual(self.call(save,token,req),actual)
+        self.assertEqual(self.call(save,foreign,req)[0],403)
+        status=self.call("/rest/v1/rpc/reviewed_agenda_schedule_status",token,{"expected_owner":owner,"p_request_id":req["p_request_id"]})
+        self.assertEqual(status,actual)
+        self.assertEqual(self.call(save,token,{**req,"p_plan":{**req["p_plan"],"rest":16}})[0],409)
+        saved=self.call(path,token,review)[1]["rows"]
+        self.assertEqual({r["title"]:r["clock"] for r in saved},{"Birch read chapter":"09:15","Birch fixed class":"10:00","Birch write notes":"10:55"})
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
+
     def test_account_separation_and_unsupported_mutation(self):
         returning, owner = self.login(fixture.EXISTING)
         status, result = self.call("/auth/v1/signup", data={"email": fixture.FRESH, "password": fixture.PASSWORD})
