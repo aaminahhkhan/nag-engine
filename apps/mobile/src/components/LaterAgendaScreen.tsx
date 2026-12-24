@@ -8,14 +8,14 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {theme} from '../theme/theme';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
-type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void};
+type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void};
 export default function LaterAgendaScreen(props:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
  const [offset,setOffset]=useState(7),[jump,setJump]=useState(''),[jumpOpen,setJumpOpen]=useState(false),[reload,setReload]=useState(0);
  const [rows,setRows]=useState<LaterAgendaRow[]>([]),[more,setMore]=useState(false),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[verified,setVerified]=useState(false);
  const generation=useRef(0),lock=useRef(false),range=laterAgendaWindow(props.today,offset);
- const identity=JSON.stringify([props.owner,props.today,props.zone,props.ready,offset,reload]);
+ const identity=JSON.stringify([props.owner,props.today,props.zone,props.ready,offset,reload,props.revision??0]);
  const currentIdentity=useRef(identity);currentIdentity.current=identity;
  const [displayIdentity,setDisplayIdentity]=useState<string|null>(null);
  const visible=displayIdentity===identity&&verified;
@@ -56,7 +56,7 @@ export default function LaterAgendaScreen(props:Props){
  return <View style={styles.root} testID="later-agenda-screen">
   <BlueHourHeader title="Later tasks" back={{label:props.backLabel,onPress:props.onBack}} action={{label:'Refresh',onPress:refresh,disabled:busy}}/>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   <View style={styles.hero}><Text style={styles.heroText}>Your saved one-off tasks beyond this week. Read-only.</Text></View>
+   <View style={styles.hero}><Text style={styles.heroText}>Your saved one-off tasks beyond this week. Review a task to edit or archive it.</Text></View>
    <View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Date range</Text>
     {!!range&&<Text style={styles.copy} accessibilityLiveRegion="polite">{formatProjectDate(range.start)} to {formatProjectDate(range.end)} · {props.zone}</Text>}
@@ -75,11 +75,12 @@ export default function LaterAgendaScreen(props:Props){
      <Text style={styles.taskTitle}>{task.title}</Text>
      <Text style={styles.copy}>{laterAgendaClock(task,props.zone)} · {task.minutes===null?'No length set':task.minutes+' min'} · Effort {task.effort}/5</Text>
      <Text style={styles.copy}>{task.important?'Important · ':''}{task.status==='done'?'Completed':task.status==='skipped'?'Skipped':'Pending'}</Text>
+     {task.status==='pending'&&props.onReviewTask&&<Pressable accessibilityRole="button" accessibilityLabel={'Review task '+task.title} disabled={busy} onPress={()=>props.onReviewTask?.(task.id)} style={[styles.button,buttons.tile,busy&&styles.disabled]}><Text style={buttons.label}>Review task</Text></Pressable>}
     </View>)}
     {more&&last&&button('Load more saved tasks',()=>void load({day:last.day,id:last.id}),busy,true)}
     {!!rows.length&&!more&&!error&&<Text style={styles.copy}>All saved one-off tasks in this date range are shown.</Text>}
    </View>}
-   <View style={styles.panel}><Text style={styles.copy}>Routine definitions and their start dates are shown under Agenda → Coming up. This longer view is read-only; it does not move or complete your tasks.</Text>{button('Back to '+props.backLabel,props.onBack)}</View>
+   <View style={styles.panel}><Text style={styles.copy}>Routine definitions and their start dates are shown under Agenda → Coming up. Nothing changes without your review.</Text>{props.onReviewRecovery&&button('Check unfinished edit',props.onReviewRecovery,busy)}{button('Back to '+props.backLabel,props.onBack)}</View>
   </ScrollView>
  </View>;
 }

@@ -39,7 +39,7 @@ def account(email, name=None):
                   "trust": 0, "streak_current": 0, "streak_best": 0, "shutdowns_today": 0,
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
-        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
+        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "one_off_edit_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
     }
 
 
@@ -424,6 +424,63 @@ class Handler(BaseHTTPRequestHandler):
                 rows=[r for r in rows if (r["day"],r["id"])>cursor]
             return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":a["profile"]["timezone"],"start":start.isoformat(),"end":end.isoformat(),
                 "after_day":cursor[0],"after_id":cursor[1],"rows":rows[:20],"has_more":len(rows)>20})
+        if action in {"review_one_off_edit","reviewed_one_off_edit_status","save_reviewed_one_off_edit","cancel_reviewed_one_off_edit"}:
+            owner=a["user"]["id"]
+            if b.get("expected_owner")!=owner:return self.reject("Exact edit owner required",403)
+            current=now().date();zone=a["profile"]["timezone"]
+            def source(oid):
+                o=a["occurrences"].get(oid)
+                t=a["tasks"].get(o["task_id"]) if o else None
+                if not t or t["kind"]!="one_off" or o["status"]!="pending":return None
+                return {"id":o["id"],"task_id":t["id"],"day":o["occurrence_date"],"title":t["title"],"effort":t["effort"],"important":t["important"],"minutes":t["duration_min"],"status":o["status"],"clock":o.get("planned_clock"),"task_clock":t.get("schedule_time"),"at":o.get("scheduled_at"),"override":bool(o.get("clock_override",False))}
+            if action=="review_one_off_edit":
+                if set(b)!={"expected_owner","expected_today","expected_zone","occurrence_id"} or b["expected_today"]!=current.isoformat() or b["expected_zone"]!=zone:return self.reject("Stale edit calendar")
+                saved=source(b["occurrence_id"])
+                out={"owner_id":owner,"today":current.isoformat(),"zone":zone,"occurrence_id":b["occurrence_id"],"outcome":"review" if saved else "unavailable"}
+                return self.respond({**out,**({"source":saved} if saved else {})})
+            req_id=b.get("p_request_id")
+            try:
+                if str(uuid.UUID(req_id))!=req_id:return self.reject("Invalid edit identity")
+            except (ValueError,TypeError,AttributeError):return self.reject("Invalid edit identity")
+            base={"owner_id":owner,"request_id":req_id}
+            previous=a["one_off_edit_receipts"].get(req_id)
+            if action=="reviewed_one_off_edit_status":
+                if set(b)!={"expected_owner","p_request_id"}:return self.reject("Invalid status request")
+                return self.respond(previous["result"] if previous else {**base,"outcome":"none"})
+            if set(b)!={"expected_owner","expected_today","expected_zone","p_request_id","p_source","p_change"}:return self.reject("Invalid exact edit")
+            if previous:
+                if previous["payload"]!=b:return self.reject("Changed edit identity")
+                return self.respond(previous["result"])
+            identity={"zone":b["expected_zone"],"today":b["expected_today"],"source":b["p_source"],"change":b["p_change"]}
+            if action=="cancel_reviewed_one_off_edit":
+                result={**base,"outcome":"cancelled","review":identity}
+            else:
+                if b["expected_today"]!=current.isoformat() or b["expected_zone"]!=zone:return self.respond({**base,"outcome":"calendar_changed"})
+                old=b["p_source"];change=b["p_change"]
+                if not isinstance(old,dict) or source(old.get("id"))!=old:return self.respond({**base,"outcome":"changed"})
+                tid,oid=old["task_id"],old["id"];task=a["tasks"][tid];occ=a["occurrences"][oid]
+                result={**base,"task_id":tid,"occurrence_id":oid,"review":identity}
+                if change=={"action":"archive"}:
+                    del a["tasks"][tid];del a["occurrences"][oid];result["outcome"]="archived"
+                else:
+                    if not isinstance(change,dict) or set(change)!={"action","title","effort","important","minutes","day","clock"} or change["action"]!="edit" or not 1<=len(change["title"].strip())<=120 or type(change["effort"]) is not int or not 1<=change["effort"]<=5 or type(change["important"]) is not bool:return self.reject("Invalid edit fields")
+                    if change["minutes"] is not None and (type(change["minutes"]) is not int or not 1<=change["minutes"]<=1440):return self.reject("Invalid length")
+                    try:target=calendar_date.fromisoformat(change["day"])
+                    except (ValueError,TypeError):return self.reject("Invalid edit date")
+                    if not current<=target<=current+timedelta(days=365):return self.respond({**base,"outcome":"date_unavailable"})
+                    clock=change["clock"];at=None
+                    if clock is not None:
+                        if zone!="UTC":return self.reject("Only UTC fixture supported")
+                        try:parsed=datetime.strptime(clock,"%H:%M").time()
+                        except (ValueError,TypeError):return self.reject("Invalid edit clock")
+                        dt=datetime.combine(target,parsed,tzinfo=timezone.utc)
+                        if dt<=now():return self.respond({**base,"outcome":"clock_unavailable"})
+                        at=dt.isoformat()
+                    task.update({"title":change["title"],"effort":change["effort"],"important":change["important"],"duration_min":change["minutes"],"schedule_time":clock})
+                    occ.update({"occurrence_date":target.isoformat(),"planned_clock":clock,"scheduled_at":at})
+                    result.update({"outcome":"saved","day":target.isoformat(),"clock":clock,"at":at})
+            a["one_off_edit_receipts"][req_id]={"payload":b,"result":result}
+            return self.respond(result)
         if action == "save_reviewed_task_creation":
             if set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_review"} or b["expected_owner"]!=a["user"]["id"]:
                 return self.reject("Exact creation owner and request required",403)

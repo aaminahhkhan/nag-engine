@@ -16,7 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -51,6 +51,7 @@ import HelpScreen from './src/components/HelpScreen';
 import AgendaScreen from './src/components/AgendaScreen';
 import AgendaBatchPlannerScreen from './src/components/AgendaBatchPlannerScreen';
 import LaterAgendaScreen from './src/components/LaterAgendaScreen';
+import ReviewedOneOffEditor from './src/components/ReviewedOneOffEditor';
 import TaskMoveForm from './src/components/TaskMoveForm';
 import PromisesScreen from './src/components/PromisesScreen';
 import SelectedUsageScreen from './src/components/SelectedUsageScreen';
@@ -156,6 +157,8 @@ function SignedInShell({
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
+  const [oneOffEditor,setOneOffEditor]=useState<{id:string|null;archive?:boolean}|null>(null);
+  const [laterRevision,setLaterRevision]=useState(0);
   const [chatTaskCreation,setChatTaskCreation]=useState<{draft:ChatTaskCreationDraft;day:string;zone:string;reply:(saved:ReviewedTaskCreation)=>void}|null>(null);
   const [initialRecovery,setInitialRecovery]=useState(false);
   const [recoveryQuiet,setRecoveryQuiet]=useState(false);
@@ -187,7 +190,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='agenda-batch'||route==='agenda-later'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet;
+  const suspendNags=route==='agenda-batch'||route==='agenda-later'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
@@ -521,7 +524,7 @@ function SignedInShell({
         <LaterAgendaScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
           ready={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading&&!data.agendaUnavailable}
           backLabel={laterAgendaBack==='chat'?'Chat':'Agenda'} onBack={()=>{setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(laterAgendaBack==='agenda');setRoute(laterAgendaBack);}}
-          onRefreshProfile={()=>void data.refreshData({silent:true})}/>
+          onRefreshProfile={()=>void data.refreshData({silent:true})} revision={laterRevision} onReviewTask={id=>setOneOffEditor({id})} onReviewRecovery={()=>setOneOffEditor({id:null})}/>
       ) : route === 'agenda' ? (
         <AgendaScreen
           recoveryOwner={session.user.id} initialRecovery={initialRecovery} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}
@@ -557,8 +560,9 @@ function SignedInShell({
           onRefresh={() => void data.refreshData()}
           onBackHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);setRoute('home');}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
-          onDeleteTask={(taskId) => void data.deleteTask(taskId)}
-          onEditTask={(task) => { data.clearError(); setEditedTask(task); }}
+          onDeleteTask={(taskId) => {const task=data.occurrences.find(t=>t.task_id===taskId&&t.kind==='one_off'&&t.status==='pending');if(task)setOneOffEditor({id:task.id,archive:true});else void data.deleteTask(taskId);}}
+          onEditTask={(task) => {data.clearError();const occurrence=task as HomeTaskItem;if(occurrence.kind==='one_off'&&occurrence.id)setOneOffEditor({id:occurrence.id});else setEditedTask(task);}}
+          onReviewEditRecovery={()=>setOneOffEditor({id:null})}
           onOpenAddTask={() => setAddModalOpen(true)}
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles} onOpenMorningCheckIn={openMorningCheckIn}
@@ -664,6 +668,20 @@ function SignedInShell({
           }
           return error;
         }}/>}
+      {!appLocked&&!!data.profile&&oneOffEditor&&<ReviewedOneOffEditor
+        key={session.user.id+':'+(oneOffEditor.id??'recovery')}
+        owner={session.user.id} today={data.todayDate} zone={data.timezone} occurrenceId={oneOffEditor.id} initialArchive={oneOffEditor.archive}
+        verify={async(request:ReviewedOneOffEdit)=>{
+          const origin=currentPlan.current;
+          if(origin.owner!==request.owner||origin.day!==request.day||origin.zone!==request.zone||data.calendarChanging)return 'Your account calendar changed. Open a fresh review.';
+          if(request.change.action==='archive'||!oneOffEditScheduleChanged(request)||request.change.clock===null)return null;
+          if(!await verifyPlanSnapshot())return 'Saved private commitments could not be verified. Refresh your plans first.';
+          const problem=oneOffEditPrivateCheck(request,origin.cards,origin.protectedPlan,origin.store);
+          return samePlanSnapshot(origin)?problem:'Your private plan changed. Review the time again.';
+        }}
+        onClose={()=>setOneOffEditor(null)}
+        onSaved={()=>{setOneOffEditor(null);setLaterRevision(n=>n+1);void data.refreshData({silent:true});}}/>}
+
       {!appLocked && !!data.profile && (addModalOpen || !!editedTask) && <AddTaskModal
         key={editedTask?.task_id ?? 'new'}
         task={editedTask}

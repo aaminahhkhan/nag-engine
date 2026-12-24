@@ -39,6 +39,7 @@ type AgendaScreenProps = {
   prayers?: PrayerOccurrenceItem[];
   onOpenBatchPlanner?:(offset:number)=>void;
   onOpenLaterAgenda?:()=>void;
+  onReviewEditRecovery?:()=>void;
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
@@ -77,7 +78,7 @@ export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today', initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,onRecoveryActive,onRecoveredTask,
-  todayDate, timeZone, restPreference, onOpenBatchPlanner,onOpenLaterAgenda,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
+  todayDate, timeZone, restPreference, onOpenBatchPlanner,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,
@@ -236,6 +237,7 @@ export default function AgendaScreen({
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
           {showUpcoming&&!loading&&!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda}
             style={[review.panel,{gap:6}]}><Text style={review.heading}>Later tasks</Text><Text style={review.body}>Browse saved one-off tasks beyond the next week.</Text><View style={review.lightButton}><Text style={review.actionText}>See later dates</Text></View></Pressable>}
+          {showUpcoming&&!loading&&onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
           {showUpcoming && !loading && upcomingOccurrences.length>0 && <View style={[styles.taskCard, styles.seriesPanel, blueHourReview && review.panel]} accessible={false}>
             <View style={styles.taskInfo}>
               <Text accessibilityRole="header" style={[styles.taskTitle, blueHourReview && review.heading]}>Coming up</Text>
@@ -246,6 +248,7 @@ export default function AgendaScreen({
                     <Text style={[styles.taskTitle, blueHourReview && review.ink]}>{task.title}</Text>
                     <Text style={[styles.metaText, blueHourReview && review.body]}>{formatProjectDate(task.occurrence_date)} · {taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
                   </View>
+                  {task.kind==='one_off'&&task.status==='pending'&&<Pressable accessibilityRole="button" accessibilityLabel={`Edit upcoming ${task.title}`} disabled={busy||isTaskLocked(task.task_id)} onPress={()=>onEditTask(task)} style={[styles.editBtn,blueHourReview&&review.lightButton]}><Text style={[styles.editText,blueHourReview&&review.actionText]}>Edit</Text></Pressable>}
                   {(task.kind==='one_off'||task.kind==='routine'&&taskClockNeedsReview(task)) && task.status==='pending' && <Pressable accessibilityLabel={task.kind==='routine'?`Review upcoming time for ${task.title}`:`Move upcoming ${task.title}`} accessibilityRole="button"
                     disabled={busy||isTaskLocked(task.task_id)} style={({pressed})=>[styles.editBtn,blueHourReview&&review.lightButton,pressed&&buttonArt.pressed]}
                     onPress={()=>{setTaskActionsId(null);setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}>
@@ -334,10 +337,11 @@ export default function AgendaScreen({
                 new Date(task.scheduled_at!).getTime() <= now.getTime();
 
               const actions = <>
+                  {task.kind==='one_off'&&task.status!=='pending'?<Text style={[styles.metaText,blueHourReview&&review.body]}>Settled records stay unchanged. Undo today’s completion to edit.</Text>:
                   <Pressable accessibilityLabel={`Edit ${task.title}`} accessibilityRole="button" disabled={busy}
                     onPress={() => {setTaskActionsId(null);onEditTask(task);}} style={[styles.editBtn, blueHourReview && review.lightButton]}>
                     <Text style={[styles.editText, blueHourReview && review.actionText]}>Edit</Text>
-                  </Pressable>
+                  </Pressable>}
                   {(task.kind==='one_off'||task.kind==='routine'&&taskClockNeedsReview(task)) && task.status==='pending' && <Pressable
                     accessibilityLabel={task.kind==='routine'?`Review time for ${task.title}`:`Move ${task.title}`} accessibilityRole="button" disabled={busy||locked}
                     onPress={()=>{setTaskActionsId(null);setMoveNotice('');onPreviewMove(task,notice=>{if(notice)setMoveNotice(notice);});}}

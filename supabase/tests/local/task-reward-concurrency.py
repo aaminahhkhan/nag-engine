@@ -966,3 +966,33 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select occurrence_date,planned_clock::text from task_occurrences where user_id=%s",(FUTURE_OWNER,)).fetchall()==[(target,"09:30:00")]
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(FUTURE_OWNER,)).fetchone()==before
 print("PASS: competing future-start routine receipt is unique, first occurrence is on the exact future date, zero rewards.")
+
+# Exact edit and cancellation contend on the same owner calendar lock.
+# Whichever request commits first determines the receipt, not network order.
+EDIT_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'oneoff-edit@example.invalid')",(EDIT_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(EDIT_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    far=today+timedelta(days=25);target=today+timedelta(days=100);request=uuid4()
+    tid,oid=actor(control,EDIT_OWNER,"select * from create_task('Exact later edit','one_off',2::smallint,false,null,25,null,%s)",(far,))
+    source=actor(control,EDIT_OWNER,"select review_one_off_edit(%s,'UTC',%s,%s)",(EDIT_OWNER,today,oid))[0]["source"]
+    change={"action":"edit","title":"Reviewed later edit","effort":3,"important":True,"minutes":30,"day":target.isoformat(),"clock":"14:00"}
+    def apply_edit(conn,cancel=False):
+        function="cancel_reviewed_one_off_edit" if cancel else "save_reviewed_one_off_edit"
+        return actor(conn,EDIT_OWNER,f"select {function}(%s,'UTC',%s,%s,%s::jsonb,%s::jsonb)",(EDIT_OWNER,today,request,json.dumps(source),json.dumps(change)))[0]
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(EDIT_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(EDIT_OWNER),))
+            f1=pool.submit(apply_edit,a);wait_wallet(a,f1)
+            f2=pool.submit(apply_edit,b,True);wait_wallet(b,f2)
+            gate.commit()
+            first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert first==second and first["outcome"] in ("saved","cancelled")
+    expected=(target,"14:00:00","Reviewed later edit") if first["outcome"]=="saved" else (far,None,"Exact later edit")
+    assert control.execute("select o.occurrence_date,o.planned_clock::text,t.title from task_occurrences o join tasks t on t.id=o.task_id where o.id=%s",(oid,)).fetchone()==expected
+    assert control.execute("select count(*) from one_off_edit_receipts where user_id=%s",(EDIT_OWNER,)).fetchone()==(1,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(EDIT_OWNER,)).fetchone()==before
+print("PASS: competing long-range edit/cancel produce one decisive receipt, preserve occurrence identity and wallet.")

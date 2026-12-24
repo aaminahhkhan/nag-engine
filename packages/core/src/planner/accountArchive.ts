@@ -20,7 +20,7 @@ type DeviceGroup=Extract<ArchiveGroup,`device-${string}`>;
 type CloudGroup=Extract<ArchiveGroup,`cloud-${string}`>;
 
 const devicePrefixes:Record<Exclude<DeviceGroup,'device-photos'>,readonly string[]>={
- 'device-plans':['offline-agenda-draft','project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','chat-syllabus-review','promise-creation-review','task-creation-review','desk-focus','onboarding-draft','protected-time','local-ai'],
+ 'device-plans':['offline-agenda-draft','project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','chat-syllabus-review','promise-creation-review','task-creation-review','one-off-edit-review','desk-focus','onboarding-draft','protected-time','local-ai'],
  'device-room':['room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing','falling-stars','paper-star-jar'],
  'device-health':['medications','daily-care'],
 };

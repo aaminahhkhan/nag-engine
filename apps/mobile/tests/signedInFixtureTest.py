@@ -176,6 +176,19 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(page[0],200)
         self.assertEqual([row["title"] for row in page[1]["rows"]],["Later clock"])
         self.assertEqual(self.call(page_path,returning,args)[0],403)
+        later_id=page[1]["rows"][0]["id"]
+        review_path="/rest/v1/rpc/review_one_off_edit"
+        review=self.call(review_path,fresh,{"expected_owner":fresh_owner,"expected_today":date,"expected_zone":"UTC","occurrence_id":later_id})
+        self.assertEqual(review[0],200)
+        edit={**{"expected_owner":fresh_owner,"expected_today":date,"expected_zone":"UTC","p_request_id":str(uuid.uuid4())},
+              "p_source":review[1]["source"],"p_change":{"action":"edit","title":"Later revised","effort":3,"important":True,"minutes":25,"day":later,"clock":"11:45"}}
+        save_path="/rest/v1/rpc/save_reviewed_one_off_edit"
+        result=self.call(save_path,fresh,edit)
+        self.assertEqual(result[0],200);self.assertEqual(result[1]["outcome"],"saved")
+        self.assertEqual(result,self.call(save_path,fresh,edit))
+        self.assertEqual(self.call(save_path,returning,edit)[0],403)
+        self.assertEqual(self.call(page_path,fresh,args)[1]["rows"][0]["title"],"Later revised")
+
 
         receipt = {"p_occurrence_id":rows[0]["id"],"p_client_event_id":"r1"}
         self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",returning,receipt)[0],403)

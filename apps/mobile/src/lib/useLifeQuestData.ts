@@ -1361,6 +1361,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     async (task: EditableTask, input: CreateTaskInput): Promise<boolean> => {
       const taskId=task.task_id;
       if (!supabase) return false;
+      if(task.kind!=='routine'){setError('Open a fresh reviewed edit for a pending one-off task. Completed records stay unchanged.');return false;}
       const title = input.title.trim();
       if (!title || !Number.isInteger(input.effort) || input.effort < 1 || input.effort > 5) {
         setError('Enter a title and effort from 1 to 5.');
@@ -1388,11 +1389,6 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           });
           if(editError) throw editError;
           if(data!=='saved') throw new Error('This routine changed. Close the form, refresh Agenda, and try again.');
-        } else {
-          const { data, error: updateError } = await supabase.from('tasks')
-            .update(changes).eq('id', taskId).is('archived_at', null).select('id').maybeSingle();
-          if (updateError) throw updateError;
-          if (!data) throw new Error('This task is no longer available.');
         }
         setOccurrences((existing) => existing.map((item) => item.task_id === taskId
           ? { ...item, ...changes } : item));
