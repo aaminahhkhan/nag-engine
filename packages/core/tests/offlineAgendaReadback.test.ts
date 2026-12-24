@@ -5,7 +5,7 @@ const task:HomeTaskItem={id:'occ',task_id:'task',title:'Review lecture',kind:'on
 describe('last confirmed Agenda: private read model only',()=>{
  it('captures canonical local clock, status and duration, but no wallet or task mutation data',()=>{
   const result=makeAgendaReadback(owner,zone,day,at,[task])!;
-  expect(result.rows).toEqual([{id:'occ',title:'Review lecture',day,time:'16:00',minutes:20,status:'done',clockNeedsReview:false}]);
+  expect(result.rows).toEqual([{id:'occ',title:'Review lecture',day,time:'16:00',minutes:20,status:'done',clockNeedsReview:false,kind:'one_off'}]);
   expect(JSON.stringify(result)).not.toMatch(/xp_awarded|coins_awarded|effort|important|task_id/);
   expect(readAgendaReadback(JSON.stringify(result),owner)).toEqual(result);
   expect(readAgendaReadback(JSON.stringify(result),other)).toBeNull();

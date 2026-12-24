@@ -91,14 +91,14 @@ async function check(browser,width,height){
   if(width===430){
    const original=await raw(queue(A));offline=false;
    await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();
-   await page.evaluate(()=>location.hash='#/agenda');await page.getByRole('checkbox',{name:/Other account private/}).waitFor();
+   const foreign=page.getByRole('checkbox',{name:/Other account private/});await foreign.or(b('Home')).or(b('Agenda')).first().waitFor({timeout:60000});if(!await foreign.isVisible()){if(!await b('Agenda').isVisible())await b('Home').tap();await b('Agenda').tap();}await foreign.waitFor();
    assert.equal(await t('Complete: Read notes').count(),0);assert.equal(await raw(queue(A)),original);assert.equal(await raw(queue(B)),null);
    await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(A));offline=true;await page.reload();
    await panel.getByText('Complete: Read notes',{exact:true}).waitFor({timeout:60000});
   }
   // Peer change happens while offline. Reconnect must send zero writes.
   rows.find(r=>r.title==='Peer changed').task_revision=id(revision++);
-  offline=false;await b('Refresh').tap();await b('Check live task Read notes').or(b('Review offline checks')).first().waitFor({timeout:60000});if(await b('Review offline checks').isVisible())await b('Review offline checks').tap();await b('Check live task Read notes').waitFor({timeout:60000});assert.equal(requests.length,0);
+  offline=false;await b('Refresh').tap();const readyCheck=b('Check live task Read notes').and(page.locator(':not([disabled])'));await readyCheck.or(b('Review offline checks')).first().waitFor({timeout:60000});if(await b('Review offline checks').isVisible())await b('Review offline checks').tap();await readyCheck.waitFor({timeout:60000});assert.equal(requests.length,0);
   wrongReceipt=true;await b('Check live task Read notes').tap();
   await t('The exact result was not confirmed. Keep this intention and check again.').waitFor();assert.equal(await b('Apply completion for Read notes').count(),0);
   await b('Check live task Read notes').tap();await b('Apply completion for Read notes').waitFor();

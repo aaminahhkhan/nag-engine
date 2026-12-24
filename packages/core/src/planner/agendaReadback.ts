@@ -4,7 +4,7 @@ import {validProjectDate} from './projects';
 import {taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
 import {validReminderTime} from '../notifications/studyReminders';
 
-export type AgendaReadbackRow={id:string;title:string;day:string;time:string|null;minutes:number|null;status:'pending'|'done'|'skipped';clockNeedsReview:boolean;offlineSource?:OfflineStatusSource};
+export type AgendaReadbackRow={id:string;title:string;day:string;time:string|null;minutes:number|null;status:'pending'|'done'|'skipped';clockNeedsReview:boolean;kind?:'routine'|'one_off';offlineSource?:OfflineStatusSource};
 export type AgendaReadback={version:1;owner:string;zone:string;day:string;confirmedAt:string;rows:AgendaReadbackRow[]};
 const nextDay=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,7 +21,7 @@ export function makeAgendaReadback(owner:string,zone:string,day:string,confirmed
   const exact=task.scheduled_at?Date.parse(task.scheduled_at):NaN;
   const time=Number.isFinite(exact)?fmt.format(exact):task.schedule_time?.slice(0,5)??null;
   return {id:task.id,title:task.title,day:task.occurrence_date,time:clockNeedsReview?null:time,
-    minutes:task.duration_min??null,status:task.status,clockNeedsReview};
+    minutes:task.duration_min??null,status:task.status,clockNeedsReview,...(task.kind==='one_off'||task.kind==='routine'?{kind:task.kind}:{})};
  });
  const copy={version:1 as const,owner,zone,day,confirmedAt,rows};
  return validAgendaReadback(copy,owner)?copy:null;
@@ -35,7 +35,7 @@ export function validAgendaReadback(value:unknown,owner:string):value is AgendaR
  for(const r of s.rows){
   if(!r||typeof r.id!=='string'||!r.id||seen.has(r.id)||typeof r.title!=='string'||!r.title.trim()||r.title.length>120||
      !validProjectDate(r.day)||r.day<s.day||r.day>last||(r.time!==null&&!validReminderTime(r.time))||
-     (r.minutes!==null&&(!Number.isInteger(r.minutes)||r.minutes<1||r.minutes>1440))||!['pending','done','skipped'].includes(r.status)||typeof r.clockNeedsReview!=='boolean'||
+     (r.minutes!==null&&(!Number.isInteger(r.minutes)||r.minutes<1||r.minutes>1440))||!['pending','done','skipped'].includes(r.status)||typeof r.clockNeedsReview!=='boolean'||(r.kind!==undefined&&r.kind!=='one_off'&&r.kind!=='routine')||
      (r.clockNeedsReview&&r.time!==null)||r.offlineSource!==undefined&&(!validOfflineStatusSource(r.offlineSource,s.day)||!offlineSourceMatchesRow(r.offlineSource,r,s.zone)))return false;
   seen.add(r.id);
  }

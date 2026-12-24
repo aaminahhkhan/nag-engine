@@ -76,6 +76,7 @@ import {capturePrayerBreak,prayerProgressLabel,parseStudySlotSnapshot,samePrayer
 import OfflineAgendaScreen from './src/components/OfflineAgendaScreen';
 import {useOfflineAgendaDraft} from './src/lib/useOfflineAgendaDraft';
 import {useOfflineTaskStatus} from './src/lib/useOfflineTaskStatus';
+import {useOfflineMoveIntent} from './src/lib/useOfflineMoveIntent';
 import {profileDayKey,appendOfflineAgendaDraft,type ChatTaskBatch} from '@foundation/core';
 import {useProtectedTime} from './src/lib/useProtectedTime';
 import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft} from '@foundation/core';
@@ -164,7 +165,7 @@ function SignedInShell({
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
-  const [oneOffEditor,setOneOffEditor]=useState<{id:string|null;archive?:boolean;chatSeed?:ChatMoveSeed;reply?:(notice:string)=>void}|null>(null);
+  const [oneOffEditor,setOneOffEditor]=useState<{id:string|null;archive?:boolean;chatSeed?:ChatMoveSeed;offlineMoveId?:string;reply?:(notice:string)=>void}|null>(null);
   const [laterRevision,setLaterRevision]=useState(0);
   const [chatTaskCreation,setChatTaskCreation]=useState<{draft:ChatTaskCreationDraft;day:string;zone:string;reply:(saved:ReviewedTaskCreation)=>void}|null>(null);
   const [initialRecovery,setInitialRecovery]=useState(false);
@@ -212,6 +213,7 @@ function SignedInShell({
   const draftDay=draftZone?profileDayKey(data.now,draftZone):null;
   const draftOnline=!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.loading&&!data.calendarChanging;
   const offlineStatus=useOfflineTaskStatus({owner:session.user.id,online:draftOnline,today:draftDay,zone:draftZone,snapshot:data.lastConfirmedAgenda,onConfirmed:()=>void data.refreshData({silent:true})});
+  const offlineMoves=useOfflineMoveIntent({owner:session.user.id,online:draftOnline,today:draftDay,zone:draftZone,snapshot:data.lastConfirmedAgenda,onReview:(seed,note)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,offlineMoveId:note.id}),onRecover:note=>setOneOffEditor({id:null,offlineMoveId:note.id})});
   const parkScope=JSON.stringify([session.user.id,draftDay,draftZone]);
   const latestParkScope=useRef(parkScope);latestParkScope.current=parkScope;
   async function parkChatDraft(batch:ChatTaskBatch){
@@ -424,6 +426,10 @@ function SignedInShell({
         <Text style={styles.guestImportText}>{offlineStatus.damaged||!offlineStatus.ready?'Offline checks need review':offlineStatus.items.length+' offline check intention'+(offlineStatus.items.length===1?'':'s')}</Text>
         <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review offline checks</Text></Pressable>
       </View>}
+      {draftOnline&&route!=='offline-plan'&&(route==='home'||route==='agenda')&&(offlineMoves.items.length>0||offlineMoves.damaged||!offlineMoves.ready&&!!offlineMoves.notice)&&<View style={styles.guestImportBanner}>
+        <Text style={styles.guestImportText}>{offlineMoves.damaged||!offlineMoves.ready?'Offline move notes need review':offlineMoves.items.length+' offline move note'+(offlineMoves.items.length===1?'':'s')}</Text>
+        <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review offline moves</Text></Pressable>
+      </View>}
       {!data.agendaUnavailable&&route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
         <StarterInvite pending={starter.state.stage==='pending'} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} onOpen={()=>setRoute('starter')} onSkip={()=>{if(starter.state&&starter.state.stage!=='pending')
           void starter.save({...starter.state,stage:'skipped'},starter.state.stage);}}/>}
@@ -475,7 +481,7 @@ function SignedInShell({
       </View>
       {route === 'chat' || appLocked ? null : route==='offline-plan'||data.agendaUnavailable&&(route==='home'||route==='agenda')?(
         <OfflineAgendaScreen owner={session.user.id} online={draftOnline} refreshing={data.loading||data.busy}
-          snapshot={data.lastConfirmedAgenda} today={draftDay} zone={draftZone} drafts={offlineDrafts} statusIntent={offlineStatus} explicit={route==='offline-plan'}
+          snapshot={data.lastConfirmedAgenda} today={draftDay} zone={draftZone} drafts={offlineDrafts} statusIntent={offlineStatus} moveIntent={offlineMoves} explicit={route==='offline-plan'}
           onHome={()=>setRoute('home')} onOpen={()=>setRoute('offline-plan')} onRetry={()=>void data.refreshData()}
           onChat={()=>setRoute('chat')} onCards={()=>setRoute('cards')} onAgenda={()=>setRoute('agenda')} onSignOut={onLocalSignOut}
           onHealth={data.profile?()=>{setMedicationFromAgenda(false);setRoute('medications');}:undefined}
@@ -701,7 +707,7 @@ function SignedInShell({
           return samePlanSnapshot(origin)?problem:'Your private plan changed. Review the time again.';
         }}
         onClose={()=>{oneOffEditor.reply?.('Review closed. You can check any unfinished edit in Agenda.');setOneOffEditor(null);}}
-        onSaved={(outcome,request)=>{const change=request.change;oneOffEditor.reply?.(outcome==='archived'||change.action==='archive'?`“${request.source.title}” was archived.`:`“${change.title}” is saved for ${formatProjectDate(change.day)}${change.clock?' at '+change.clock.slice(0,5):' (no fixed time)'}.`);setOneOffEditor(null);setLaterRevision(n=>n+1);void data.refreshData({silent:true});}}/>}
+        onSaved={(outcome,request)=>{const change=request.change;if(outcome==='saved'&&oneOffEditor.offlineMoveId&&offlineMoves.items.some(note=>note.id===oneOffEditor.offlineMoveId&&note.owner===request.owner&&note.source.id===request.source.id&&note.source.task_id===request.source.task_id))void offlineMoves.remove(oneOffEditor.offlineMoveId,true);oneOffEditor.reply?.(outcome==='archived'||change.action==='archive'?`“${request.source.title}” was archived.`:`“${change.title}” is saved for ${formatProjectDate(change.day)}${change.clock?' at '+change.clock.slice(0,5):' (no fixed time)'}.`);setOneOffEditor(null);setLaterRevision(n=>n+1);void data.refreshData({silent:true});}}/>}
 
       {!appLocked && !!data.profile && (addModalOpen || !!editedTask) && <AddTaskModal
         key={editedTask?.task_id ?? 'new'}

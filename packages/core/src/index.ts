@@ -86,6 +86,7 @@ export * from './game/achievementProof';
 
 export * from './planner/agendaTimeline';
 export * from './planner/agendaReadback';
+export * from './planner/offlineMoveIntent';
 export * from './planner/offlineAgendaDraft';
 export * from './planner/weeklyOverview';
 

@@ -153,6 +153,12 @@ def offline_agenda():
         ui.find("Cedar private task", timeout=35)
         assert not ui.matching_node(ui.ui_tree(), "Cedar private task", exact=False, checkable=True), "Cached task is read-only"
         ui.capture("offline-confirmed-agenda")
+        move_day=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+        button("Record move note for Cedar private task",scroll=True)
+        fill("Proposed task date",move_day,clear=True)
+        button("Record move note",scroll=True)
+        ui.scroll_find("Move note saved on this device.",exact=False)
+        ui.capture("offline-move-note")
         button("Record completion intention for Cedar private task",scroll=True)
         ui.scroll_find("Intention recorded on this device.",exact=False)
         assert not ui.matching_node(ui.ui_tree(),"Cedar private task",exact=False,checkable=True),"Offline intention cannot create a false checkmark"
@@ -176,6 +182,14 @@ def offline_agenda():
     ui.find("Fresh Cedar", timeout=90)
     button("Review offline checks", scroll=True)
     ui.find("Saved offline work")
+    button("Review live move for Cedar private task",scroll=True)
+    ui.find("Review saved task")
+    proposed=ui.study_find("Task date",actionable=False)
+    assert proposed.get("text")==move_day,"Offline move note must preserve the reviewed date"
+    ui.capture("offline-move-live-review")
+    button("Close")
+    button("Discard move note for Cedar private task",scroll=True)
+    ui.scroll_find("The local move note is closed.",exact=False)
     button("Check live task Cedar private task",scroll=True)
     ui.scroll_find("The live task still matches. You decide whether to apply this check.")
     button("Apply completion for Cedar private task",scroll=True)

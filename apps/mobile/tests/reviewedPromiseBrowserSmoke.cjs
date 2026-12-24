@@ -84,7 +84,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    });
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),form=page.getByRole('textbox',{name:'Promise text',exact:true}),review=page.getByTestId('promise-creation-review');
    await page.goto(site);await t('Nora').waitFor();await b('Promises').tap();await t('0 / 5 active promises').waitFor();
-   await b('Home').tap();level=5;reached=5;await b('Refresh').tap();await t('Lv.5').waitFor();await b('Promises').tap();await t('0 / 6 active promises').waitFor();await t('Another slot unlocks at level 10. There’s no need to fill them.').waitFor();assert.equal(await t('Another slot unlocks at level 10. There’s no need to fill them.').evaluate(el=>getComputedStyle(el).color),'rgb(81, 68, 103)');
+   await b('Home').tap();level=5;reached=5;await b('Refresh').tap();await t('Lv.5').waitFor();await b('Promises').tap();await t('0 / 6 active promises').waitFor();await t('Next slot: level 10. No need to fill every slot.').waitFor();assert.equal(await t('Next slot: level 10. No need to fill every slot.').evaluate(el=>getComputedStyle(el).color),'rgb(81, 68, 103)');
    await form.fill('Finish two saved tasks');await page.getByRole('radio',{name:'At least a number',exact:true}).tap();
    const target=page.getByRole('textbox',{name:'Minimum tasks per day',exact:true});await target.fill('26');await b('Log Promise').tap();await t('Choose a whole task count from 1 to 25.').waitFor();assert.equal(requests.length,0);
    await target.fill('2');await b('Log Promise').tap();await review.getByText('At least 2 tasks marked done each day',{exact:true}).waitFor();assert.equal(requests.length,0);
