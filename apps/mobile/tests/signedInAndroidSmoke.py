@@ -13,6 +13,7 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, KEY, PORT
 from urllib.request import Request, urlopen
+from urllib.parse import urlencode
 import json
 import agendaAndroidSmoke as ui
 
@@ -97,6 +98,48 @@ def checked(label, expected):
 
 def absent(label):
     assert not ui.matching_node(ui.ui_tree(), label, exact=False, checkable=False), f"Different account's text appeared: {label}"
+
+
+def profile_settings_peer():
+    # A distinct authenticated fictional client updates the same account while
+    # the installed app has a real Settings sheet open. No production or OS alert.
+    def call(path, body=None, token=None, method=None):
+        headers={"apikey":KEY,"Content-Type":"application/json"}
+        if token:headers["Authorization"]="Bearer "+token
+        req=Request(f"http://127.0.0.1:{PORT}"+path,
+                    json.dumps(body).encode() if body is not None else None,headers,method=method)
+        with urlopen(req,timeout=5) as response:return json.load(response)
+    peer=call("/auth/v1/token?grant_type=password",{"email":EXISTING,"password":"fixturepass123"})
+    token=peer["access_token"];owner=peer["user"]["id"]
+    current=lambda:call("/rest/v1/profiles",token=token)
+    def peer_edit(changes):
+        saved=current()
+        q={"user_id":"eq."+owner,"timezone":"eq."+saved["timezone"],"select":"user_id"}
+        for key in changes:q[key]="is.null" if saved.get(key) is None else "eq."+str(saved[key])
+        receipt=call("/rest/v1/profiles?"+urlencode(q),changes,token,"PATCH")
+        assert receipt=={"user_id":owner}
+    button("Settings");ui.find("Profile & Settings")
+    button("Direct",scroll=True)
+    peer_edit({"quiet_hours_start":"22:00:00","quiet_hours_end":"07:00:00"})
+    button("Save changes",scroll=True);ui.find("Returning River")
+    saved=current();assert saved["intensity"]==3 and saved["nags_enabled"] is False
+    assert saved["quiet_hours_start"]=="22:00:00" and saved["quiet_hours_end"]=="07:00:00"
+    ui.launch_clean_qa();ui.find("Returning River");button("Settings")
+    # Check the real restored clock fields without toggling anything.
+    start=ui.study_find("Quiet hours start",actionable=False)
+    end=ui.study_find("Quiet hours end",actionable=False)
+    assert start.get("text")=="22:00" and end.get("text")=="07:00"
+    ui.capture("settings-peer-preserved")
+    button("Gentle",scroll=True)
+    peer_edit({"intensity":2})
+    button("Save changes",scroll=True)
+    ui.find("These settings changed on another device.",exact=False)
+    assert current()["intensity"]==2
+    ui.capture("settings-stale-field-refused");button("Close settings")
+    peer_edit({"intensity":1,"quiet_hours_start":None,"quiet_hours_end":None})
+    call("/auth/v1/logout",{},token)
+    ui.launch_clean_qa();ui.find("Returning River")
+    print("PASS: native Settings saved only the edited intensity, preserved peer quiet clocks after restart and refused a conflicting intensity.",flush=True)
 
 
 def offline_agenda():
@@ -551,6 +594,7 @@ def run():
     ui.launch_clean_qa()
     ui.find("Returning River")
     ui.find("River private task", exact=False)
+    profile_settings_peer()
     sign_out()
     button("Create an account")
     credentials("fresh@example.invalid", "fixturepass123")

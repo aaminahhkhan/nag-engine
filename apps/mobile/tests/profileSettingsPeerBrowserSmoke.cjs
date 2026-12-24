@@ -1,0 +1,75 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-settings-peer-shots';
+const owner='00000000-0000-4000-8000-000000000211',today='2026-12-24';
+const user={id:owner,aud:'authenticated',role:'authenticated',email:'settings-peer@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
+const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+fs.mkdirSync(out,{recursive:true});
+(async()=>{const browser=await chromium.launch({headless:true});try{
+ for(const [w,h] of [[320,700],[390,844],[430,900]]){
+  const contexts=[],patches=[],errors=[];
+  let profile={user_id:owner,display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:2,nags_enabled:true,quiet_hours_start:null,quiet_hours_end:null,evening_review_time:null,morning_review_time:null},failNext=false;
+  const create=async()=>{
+   const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});contexts.push(ctx);
+   const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(today+'T12:00:00+05:00')});
+   await page.addInitScript(s=>{localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));},session);
+   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+    const u=new URL(route.request().url()),method=route.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+    const reply=(data,status=200)=>route.fulfill({status,headers,json:data});
+    if(method==='OPTIONS')return route.fulfill({status:200,headers});
+    let data=[];
+    if(u.pathname==='/auth/v1/user')data=user;
+    if(u.pathname.endsWith('/rest/v1/profiles')){
+     if(method==='PATCH'){
+      const fields=route.request().postDataJSON(),filters=Object.fromEntries(u.searchParams);patches.push({fields,filters});
+      assert.equal(filters.user_id,'eq.'+owner);assert.equal(filters.timezone,'eq.Asia/Karachi');
+      if(failNext){failNext=false;return reply({code:'XX000',message:'Temporary save error'},500);}
+      const match=[...u.searchParams].filter(([k])=>k!=='select').every(([k,v])=>v==='is.null'?profile[k]===null:v.startsWith('eq.')?(typeof profile[k]==='object'?JSON.stringify(profile[k]):String(profile[k]))===v.slice(3):true);
+      if(!match)return reply({code:'PGRST116',message:'The profile changed while you were editing.'},406);
+      profile={...profile,...fields};return reply({user_id:owner});
+     }data=profile;
+    }
+    if(u.pathname.endsWith('/rest/v1/user_state'))data={user_id:owner,level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
+    if(u.pathname.endsWith('/rpc/log_owned_event')){const a=route.request().postDataJSON();data={client_event_id:a.p_client_event_id,logged:true};}
+    return reply(data);
+   });
+   await page.goto(site);await page.getByText(profile.display_name,{exact:true}).waitFor();
+   return {page,b:name=>page.getByRole('button',{name,exact:true}),f:name=>page.getByRole('textbox',{name,exact:true}),r:name=>page.getByRole('radio',{name,exact:true}),sw:name=>page.getByRole('switch',{name,exact:true})};
+  };
+  const sheet=({page})=>page.getByRole('heading',{name:'Profile & Settings',exact:true});
+  const open=async d=>{await d.b('Settings').tap();await sheet(d).waitFor()};
+  const save=async d=>{await d.b('Save changes').tap();await sheet(d).waitFor({state:'hidden'})};
+  const close=async d=>{await d.b('Close settings').tap();await sheet(d).waitFor({state:'hidden'})};
+  try{
+   const a=await create(),b=await create();
+   await open(a);await a.f('Display name').fill('Nora edited');
+   // A second real app context edits four controls while the first editor is open.
+   await open(b);await b.sw('X reminders').tap();await b.r('Gentle').tap();await b.sw('Daily Prayer Tracker').tap();
+   await b.f('Quiet hours start').fill('22:00');await b.f('Quiet hours end').fill('07:00');await save(b);
+   assert.deepEqual(patches[0].fields,{nags_enabled:false,intensity:1,prayer_location:{enabled:false,method:1,school:1},quiet_hours_start:'22:00:00',quiet_hours_end:'07:00:00'});
+   assert.equal(patches[0].filters.nags_enabled,'eq.true');assert.equal(patches[0].filters.quiet_hours_start,'is.null');assert.equal(patches[0].filters.quiet_hours_end,'is.null');
+   await save(a);assert.deepEqual(patches[1].fields,{display_name:'Nora edited'});
+   assert.equal(profile.nags_enabled,false);assert.equal(profile.intensity,1);assert.equal(profile.prayer_location.enabled,false);assert.equal(profile.quiet_hours_start,'22:00:00');assert.equal(profile.quiet_hours_end,'07:00:00');
+   await open(a);await a.f('Display name').fill('Stale name');
+   await b.page.reload();await b.page.getByText('Nora edited',{exact:true}).waitFor();await open(b);await b.f('Display name').fill('Peer name');await save(b);
+   await a.b('Save changes').tap();await a.page.getByText(/These settings changed on another device/).waitFor();
+   assert.equal(profile.display_name,'Peer name');assert.deepEqual(patches[3].fields,{display_name:'Stale name'});assert.equal(patches[3].filters.display_name,'eq.Nora edited');
+   await a.page.screenshot({path:out+'/stale-'+w+'.png'});await close(a);
+   await a.page.reload();await a.page.getByText('Peer name',{exact:true}).waitFor();await open(a);await save(a);assert.equal(patches.length,4,'No-op Settings save must not write');
+   // A half of a quiet-hour interval is not independent. Both old clocks must match.
+   await open(a);await a.f('Quiet hours start').fill('21:00');
+   await open(b);await b.f('Quiet hours end').fill('08:00');await save(b);
+   await a.b('Save changes').tap();await a.page.getByText(/These settings changed on another device/).waitFor();
+   assert.equal(profile.quiet_hours_start,'22:00:00');assert.equal(profile.quiet_hours_end,'08:00:00');
+   assert.equal(patches[5].filters.quiet_hours_start,'eq.22:00:00');assert.equal(patches[5].filters.quiet_hours_end,'eq.07:00:00');await close(a);
+   // Explicit change after failure retains draft and retries just that field.
+   await a.page.reload();await a.page.getByText('Peer name',{exact:true}).waitFor();await open(a);await a.r('Direct').tap();failNext=true;
+   await a.b('Save changes').tap();await a.page.getByText('Temporary save error',{exact:true}).waitFor();assert.equal(profile.intensity,1);
+   await save(a);assert.equal(profile.intensity,3);assert.deepEqual(patches[6].fields,{intensity:3});assert.deepEqual(patches[7].fields,{intensity:3});
+   assert.equal(profile.nags_enabled,false);assert.equal(profile.prayer_location.enabled,false);
+   await open(a);assert.equal(await a.r('Direct').getAttribute('aria-checked'),'true');await a.page.screenshot({path:out+'/saved-'+w+'.png'});await close(a);
+   assert.deepEqual(errors,[]);console.log(w+'px two real app contexts: untouched controls preserved, same-field and quiet-window conflicts refused, no-op, save retry and persisted controls PASS');
+  }catch(e){console.error('Settings peer failure',w,await contexts[0]?.pages()[0]?.locator('body').innerText().catch(()=>''));throw e;}
+  finally{for(const ctx of contexts)await ctx.close()}
+ }
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1})

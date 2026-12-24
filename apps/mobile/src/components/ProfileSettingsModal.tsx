@@ -15,7 +15,7 @@ import {
   View,
 } from 'react-native';
 import {requestNotificationPermissions} from '../lib/notifications';
-import type { GenderOption, ProfileData } from '../lib/useLifeQuestData';
+import type { GenderOption, ProfileData, ProfileSettingsBaseline } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import LocalAISettings from './LocalAISettings';
 import type {useLocalAISettings} from '../lib/useLocalAISettings';
@@ -29,10 +29,11 @@ export type ProfileSettingsInput = {
   quietHoursStart: string;
   quietHoursEnd: string;
   eveningReviewTime?:string;
-  expectedEveningReviewTime?:string|null;
+
   morningReviewTime?:string;
-  expectedMorningReviewTime?:string|null;
+
   expectedTimezone?:string;
+  baseline:ProfileSettingsBaseline;
 };
 
 type ProfileSettingsModalProps = {
@@ -76,10 +77,17 @@ export default function ProfileSettingsModal({
   const [quietStart, setQuietStart] = useState(profile.quiet_hours_start?.slice(0, 5) ?? '');
   const [quietEnd, setQuietEnd] = useState(profile.quiet_hours_end?.slice(0, 5) ?? '');
   const [eveningTime,setEveningTime]=useState(profile.evening_review_time?.slice(0,5)??'');
-  const openedEvening=useRef(profile.evening_review_time??null);
   const [morningTime,setMorningTime]=useState(profile.morning_review_time?.slice(0,5)??'');
-  const openedMorning=useRef(profile.morning_review_time??null);
   const openedZone=useRef(profile.timezone);
+  // Each edit is measured against the profile shown when this sheet opened.
+  // A refresh must not turn untouched controls into writes.
+  const baseline=useRef<ProfileSettingsBaseline>({
+    display_name:profile.display_name??null,gender:profile.gender??'unset',
+    prayer_location:profile.prayer_location??null,prayersEnabled,
+    intensity:profile.intensity??2,nags_enabled:profile.nags_enabled??true,
+    quiet_hours_start:profile.quiet_hours_start??null,quiet_hours_end:profile.quiet_hours_end??null,
+    morning_review_time:profile.morning_review_time??null,evening_review_time:profile.evening_review_time??null,
+  });
   const [alertNotice,setAlertNotice]=useState('');
   const [alertBusy,setAlertBusy]=useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -121,8 +129,8 @@ export default function ProfileSettingsModal({
         nagsEnabled,
         quietHoursStart: trimmedStart,
         quietHoursEnd: trimmedEnd,
-        eveningReviewTime:evening,expectedEveningReviewTime:openedEvening.current,expectedTimezone:openedZone.current,
-        morningReviewTime:morning,expectedMorningReviewTime:openedMorning.current,
+        eveningReviewTime:evening,expectedTimezone:openedZone.current,
+        morningReviewTime:morning,baseline:baseline.current,
       });
       if (ok) onClose();
     } finally {

@@ -91,6 +91,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/confirmed-task-moves-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/evening-review-preference-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/morning-review-preference-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/profile-settings-peer-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-titles-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-companions-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/earned-player-themes-smoke.mjs
@@ -271,6 +272,7 @@ jobs:
             confirmedMoveNagBrowserSmoke.cjs \
             eveningReviewBrowserSmoke.cjs \
             morningReviewBrowserSmoke.cjs \
+            profileSettingsPeerBrowserSmoke.cjs \
             restFollowupBrowserSmoke.cjs \
             playerTitlesBrowserSmoke.cjs \
             playerThemesBrowserSmoke.cjs \
@@ -284,7 +286,11 @@ jobs:
             xVoiceBrowserSmoke.cjs \
           ; do
             echo "::group::Signed-in QA: $script"
-            if timeout 180s node "apps/mobile/tests/$script"; then
+            # This cross-device suite opens two complete signed-in app contexts
+            # at each of three widths; the measured local run needed ~190s.
+            per_script_seconds=180
+            if [[ "$script" == "profileSettingsPeerBrowserSmoke.cjs" ]]; then per_script_seconds=270; fi
+            if timeout "${per_script_seconds}s" node "apps/mobile/tests/$script"; then
               printf '%s\tPASS\n' "$script" >> "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
             else
               rc=$?

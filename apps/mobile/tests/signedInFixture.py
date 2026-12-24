@@ -408,8 +408,28 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "PATCH" and endpoint == "profiles":
                 allowed = {"display_name", "gender", "timezone", "nags_enabled", "quiet_hours_start",
                            "quiet_hours_end", "prayer_location", "onboarded_at"}
-                if not set(b) <= allowed or b.get("nags_enabled") is not False or not b.get("onboarded_at"):
-                    return self.reject("Only exact synthetic onboarding with alerts off is allowed")
+                if b.get("onboarded_at") and set(b) <= allowed and b.get("nags_enabled") is False:
+                    a["profile"].update(b)
+                    return self.respond({"user_id": owner})
+                # Only the dedicated returning-account Settings test may edit
+                # harmless intensity and quiet hours; never enable OS alerts.
+                settings=set(b)
+                quiet={"quiet_hours_start","quiet_hours_end"}
+                if email!=EXISTING or not settings or not settings <= (quiet|{"intensity"}) or (settings&quiet and settings&quiet!=quiet):
+                    return self.reject("Only exact synthetic onboarding or safe Settings edit is allowed")
+                if q.get("user_id")!=["eq."+owner] or q.get("timezone")!=["eq."+a["profile"]["timezone"]]:
+                    return self.reject("Exact Settings owner and zone required",403)
+                if "intensity" in b and (type(b["intensity"]) is not int or b["intensity"] not in (1,2,3)):
+                    return self.reject("Invalid fixture intensity")
+                if settings&quiet:
+                    clocks=(b["quiet_hours_start"],b["quiet_hours_end"])
+                    if clocks not in ((None,None),("22:00:00","07:00:00")):
+                        return self.reject("Invalid synthetic quiet-hour pair")
+                for key in settings:
+                    prior=a["profile"].get(key)
+                    expected="is.null" if prior is None else "eq."+str(prior)
+                    if q.get(key)!=[expected]:
+                        return self.respond({"code":"PGRST116","message":"Settings changed"},406)
                 a["profile"].update(b)
                 return self.respond({"user_id": owner})
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)

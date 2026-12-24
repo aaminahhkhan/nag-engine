@@ -80,6 +80,10 @@ export type ProfileData = {
   nags_enabled: boolean;
 };
 
+export type ProfileSettingsBaseline=Pick<ProfileData,
+  'display_name'|'gender'|'prayer_location'|'intensity'|'nags_enabled'|'quiet_hours_start'|'quiet_hours_end'|'morning_review_time'|'evening_review_time'
+>&{prayersEnabled:boolean};
+
 export type UserStateData = {
   xp_total: number;
   level: number;
@@ -1687,10 +1691,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       quietHoursStart: string;
       quietHoursEnd: string;
       eveningReviewTime?:string;
-      expectedEveningReviewTime?:string|null;
+
       morningReviewTime?:string;
-      expectedMorningReviewTime?:string|null;
+
       expectedTimezone?:string;
+      baseline:ProfileSettingsBaseline;
     }): Promise<boolean> => {
       if (!supabase) {
         setError('Supabase client is not configured.');
@@ -1706,42 +1711,56 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       if(input.expectedTimezone&&latestRef.current.profile?.timezone!==input.expectedTimezone){
         setError('Your calendar time zone changed. Reopen Settings before saving.');return false;
       }
+      const opened=input.baseline;
+      const changes:Record<string,unknown>={};
+      const conditions:Record<string,unknown>={};
+      const setChanged=(key:string,newValue:unknown,oldValue:unknown)=>{
+        if(newValue===oldValue)return;
+        changes[key]=newValue;
+        conditions[key]=oldValue;
+      };
+      const clock=(value:string)=>value?value+':00':null;
+      const clockPart=(value:string|null|undefined)=>value?.slice(0,5)??'';
+      // Save only controls deliberately edited by the user, and compare the
+      // original server value of each affected field in the same update.
+      setChanged('display_name',input.displayName||null,opened.display_name);
+      setChanged('gender',input.gender,opened.gender);
+      setChanged('intensity',input.intensity,opened.intensity);
+      setChanged('nags_enabled',input.nagsEnabled,opened.nags_enabled);
+      if(input.prayersEnabled!==opened.prayersEnabled){
+        const location=opened.prayer_location??{};
+        changes.prayer_location={...location,enabled:input.prayersEnabled,
+          method:typeof location.method==='number'?location.method:1,
+          school:typeof location.school==='number'?location.school:1};
+        conditions.prayer_location=opened.prayer_location??null;
+      }
+      if(input.quietHoursStart!==clockPart(opened.quiet_hours_start)||input.quietHoursEnd!==clockPart(opened.quiet_hours_end)){
+        changes.quiet_hours_start=clock(input.quietHoursStart);
+        changes.quiet_hours_end=clock(input.quietHoursEnd);
+        conditions.quiet_hours_start=opened.quiet_hours_start;
+        conditions.quiet_hours_end=opened.quiet_hours_end;
+      }
+      if(input.eveningReviewTime!==undefined&&input.eveningReviewTime!==clockPart(opened.evening_review_time)){
+        changes.evening_review_time=clock(input.eveningReviewTime);
+        conditions.evening_review_time=opened.evening_review_time??null;
+      }
+      if(input.morningReviewTime!==undefined&&input.morningReviewTime!==clockPart(opened.morning_review_time)){
+        changes.morning_review_time=clock(input.morningReviewTime);
+        conditions.morning_review_time=opened.morning_review_time??null;
+      }
+      if(!Object.keys(changes).length){await refreshData({silent:true});return true;}
       setBusy(true);
       setError(null);
-      const previouslyEnabled=latestRef.current.profile?.nags_enabled===true;
       try {
-        const rawPrayerLocation=latestRef.current.profile?.prayer_location??null;
-        const existingPrayerLocation=rawPrayerLocation??{};
-        const update=supabase
-          .from('profiles')
-          .update({
-            display_name: input.displayName || null,
-            gender: input.gender,
-            prayer_location: {
-              ...existingPrayerLocation,
-              enabled: input.prayersEnabled,
-              method: typeof existingPrayerLocation?.method === 'number' ? existingPrayerLocation.method : 1,
-              school: typeof existingPrayerLocation?.school === 'number' ? existingPrayerLocation.school : 1,
-            },
-            intensity: input.intensity,
-            nags_enabled: input.nagsEnabled,
-            quiet_hours_start: input.quietHoursStart ? `${input.quietHoursStart}:00` : null,
-            quiet_hours_end: input.quietHoursEnd ? `${input.quietHoursEnd}:00` : null,
-            ...(input.eveningReviewTime!==undefined?{evening_review_time:input.eveningReviewTime?`${input.eveningReviewTime}:00`:null}:{}),
-            ...(input.morningReviewTime!==undefined?{morning_review_time:input.morningReviewTime?`${input.morningReviewTime}:00`:null}:{}),
-          })
-          .eq('user_id',session.user.id);
-        // Avoid overwriting a newly reviewed location from another device.
-        let checkedUpdate=rawPrayerLocation===null?update.is('prayer_location',null):update.eq('prayer_location',JSON.stringify(rawPrayerLocation));
+        let checkedUpdate=supabase.from('profiles').update(changes).eq('user_id',session.user.id);
         if(input.expectedTimezone)checkedUpdate=checkedUpdate.eq('timezone',input.expectedTimezone);
-        if(input.expectedEveningReviewTime!==undefined)checkedUpdate=input.expectedEveningReviewTime===null?
-          checkedUpdate.is('evening_review_time',null):checkedUpdate.eq('evening_review_time',input.expectedEveningReviewTime);
-        if(input.expectedMorningReviewTime!==undefined)checkedUpdate=input.expectedMorningReviewTime===null?
-          checkedUpdate.is('morning_review_time',null):checkedUpdate.eq('morning_review_time',input.expectedMorningReviewTime);
+        for(const [key,value] of Object.entries(conditions)){
+          checkedUpdate=value==null?checkedUpdate.is(key,null):checkedUpdate.eq(key,typeof value==='object'?JSON.stringify(value):value);
+        }
         const {data:updated,error:updateErr}=await checkedUpdate.select('user_id').single();
 
         if (updateErr) {
-          setError(updateErr.message);
+          setError(updateErr.code==='PGRST116'?'These settings changed on another device. Close and reopen Settings to review the current values. Nothing was saved.':updateErr.message);
           return false;
         }
 
@@ -1750,7 +1769,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           return false;
         }
 
-        if(input.nagsEnabled&&!previouslyEnabled&&Platform.OS!=='web')await requestNotificationPermissions().catch(()=>false);
+        if(changes.nags_enabled===true&&Platform.OS!=='web')await requestNotificationPermissions().catch(()=>false);
         await refreshData({ silent: true });
         return true;
       } catch (err) {

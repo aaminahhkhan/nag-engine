@@ -43,6 +43,24 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_settings_peer_compare(self):
+        token,owner=self.login(fixture.EXISTING)
+        other,_=self.login(fixture.EXISTING)
+        foreign,_=self.login(fixture.PASSIVE_USER)
+        base="/rest/v1/profiles?user_id=eq."+owner+"&timezone=eq.UTC&select=user_id"
+        path=base+"&quiet_hours_start=is.null&quiet_hours_end=is.null"
+        pair={"quiet_hours_start":"22:00:00","quiet_hours_end":"07:00:00"}
+        self.assertEqual(self.call(path,other,pair,"PATCH")[0],200)
+        self.assertEqual(self.call(base+"&intensity=eq.1",token,{"intensity":3},"PATCH")[0],200)
+        saved=self.call("/rest/v1/profiles",token)[1]
+        self.assertEqual((saved["quiet_hours_start"],saved["quiet_hours_end"],saved["intensity"],saved["nags_enabled"]),("22:00:00","07:00:00",3,False))
+        self.assertEqual(self.call(base+"&intensity=eq.1",other,{"intensity":2},"PATCH")[0],406)
+        self.assertEqual(self.call(path,token,{"quiet_hours_start":None,"quiet_hours_end":None},"PATCH")[0],406)
+        self.assertEqual(self.call(base,foreign,{"intensity":1},"PATCH")[0],403)
+        self.assertEqual(self.call(base,token,{"nags_enabled":True},"PATCH")[0],400)
+        self.assertEqual(self.call(base,token,{"quiet_hours_start":None},"PATCH")[0],400)
+        self.assertEqual(self.call("/rest/v1/profiles",token)[1],saved)
+
     def test_focus_receipts(self):
         from uuid import uuid4
         token,owner=self.login(fixture.EXISTING)

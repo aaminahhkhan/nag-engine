@@ -39,7 +39,11 @@ async function wait(pred){for(let i=0;i<140;i++){if(pred())return;await new Prom
       const args=route.request().postDataJSON();patches.push(args);
       assert.equal(u.searchParams.get('user_id'),'eq.'+owner);
       assert.equal(u.searchParams.get('timezone'),'eq.Asia/Karachi');
-      assert.equal(u.searchParams.get('evening_review_time'),profile.evening_review_time===null?'is.null':'eq.'+profile.evening_review_time);
+      // Every changed column must have an exact old-value predicate; untouched review clocks must not be written.
+      for(const key of Object.keys(args)){
+       const saved=profile[key]??null;
+       assert.equal(u.searchParams.get(key),saved===null?'is.null':'eq.'+(typeof saved==='object'?JSON.stringify(saved):String(saved)),key);
+      }
       profile={...profile,...args};data={user_id:owner};
      }else data=profile;
     }
