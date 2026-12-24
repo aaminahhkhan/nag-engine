@@ -38,6 +38,9 @@ const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-ref
    const b=name=>page.getByRole('button',{name,exact:true}),r=name=>page.getByRole('radio',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),task=title=>page.getByRole('checkbox',{name:new RegExp(title)}),filter=page.getByTestId('agenda-task-filter'),query=page.getByRole('textbox',{name:"Search today's tasks"});
    await page.goto(site+'#/agenda');await filter.waitFor();await t('1 of 4 done').waitFor();
    const dock=await b('Add task').boundingBox();assert(dock&&dock.height>=44&&dock.y+dock.height<=h);
+   assert.equal(await filter.getByRole('radio').count(),0,'Task filters stay collapsed until requested');
+   await page.screenshot({path:out+'/agenda-focused-'+w+'.png'});
+   if(w===430){await b('Filter & find').focus();await page.keyboard.press('Enter');}else await b('Filter & find').tap();
    assert.equal(await filter.getByRole('radio').count(),4);
    const controls=await Promise.all(['Show all tasks','Show open tasks','Show done tasks','Show skipped tasks'].map(name=>r(name).boundingBox()));controls.push(await b('Find tasks').boundingBox());
    assert(controls.every(x=>x&&x.height>=44&&x.width>=44),'All task controls have usable tap targets');assert(Math.max(...controls.map(x=>x.y))-Math.min(...controls.map(x=>x.y))<=1,'Status and Find stay on one row even with skipped history at narrow widths');
@@ -46,6 +49,8 @@ const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-ref
    await r('Show open tasks').tap();await t('Showing 3 of 5 tasks').waitFor();assert.equal(await task('Grade 10 answer key').count(),0);
    await b('Find tasks').tap();await query.fill('GRADE  10');await t('Showing 1 of 5 tasks').waitFor();assert.equal(await task('Read software notes').count(),0);assert.equal(await task('Grade 10 Physics test').count(),1);
    await page.screenshot({path:out+'/agenda-search-'+w+'.png'});
+   await b('Filter & find').tap();assert.equal(await query.count(),0);await t('Showing 1 of 5 tasks').waitFor();assert.equal(await task('Read software notes').count(),0);
+   await b('Filter & find').tap();assert.equal(await query.inputValue(),'GRADE  10');
    assert.deepEqual(mutations,[]);
    await task('Grade 10 Physics test').tap();await t('2 of 4 done').waitFor();await t('No matching tasks').waitFor();assert.equal(await task('Grade 10 Physics test').count(),0);
    await r('Show done tasks').tap();await t('Showing 2 of 5 tasks').waitFor();assert.equal(await task('Grade 10 Physics test').getAttribute('aria-checked'),'true');
@@ -53,11 +58,11 @@ const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-ref
    await b('Clear task filters').tap();await task('Grade 10 Physics test').waitFor();assert.equal(await query.count(),0);assert.equal(await task('Old skipped task').count(),1);
    await r('Show skipped tasks').tap();await t('Showing 1 of 5 tasks').waitFor();assert.equal(await task('Old skipped task').count(),1);assert.equal(await task('Grade 10 answer key').count(),0);
    await b('Clear task filters').tap();await b('Find tasks').tap();await query.fill('no match ever');await t('No matching tasks').waitFor();await b('Clear task filters').tap();assert.equal(await task('Grade 10 Physics test').count(),1);
-   await r('Show done tasks').tap();await b('Plan or rest').tap();await page.getByText('Plan your day',{exact:true}).waitFor();assert.equal(await filter.count(),0);await b('Back to tasks').tap();assert.equal(await r('Show all tasks').getAttribute('aria-checked'),'true');
-   await r('Show skipped tasks').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();assert.equal(await r('Show all tasks').getAttribute('aria-checked'),'true');
+   await r('Show done tasks').tap();await b('Plan or rest').tap();await page.getByText('Plan your day',{exact:true}).waitFor();assert.equal(await filter.count(),0);await b('Back to tasks').tap();assert.equal(await filter.getByRole('radio').count(),0);await b('Filter & find').tap();assert.equal(await r('Show all tasks').getAttribute('aria-checked'),'true');
+   await r('Show skipped tasks').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();assert.equal(await filter.getByRole('radio').count(),0);await b('Filter & find').tap();assert.equal(await r('Show all tasks').getAttribute('aria-checked'),'true');
    assert.deepEqual(mutations,[['complete_occurrence','occ-a'],['uncomplete_occurrence','occ-a']]);assert.deepEqual(await b('Add task').boundingBox(),dock);
    await filter.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/agenda-status-'+w+'.png'});
-   await r('Show skipped tasks').tap();await page.reload();await filter.waitFor();assert.equal(await r('Show all tasks').getAttribute('aria-checked'),'true');
+   await r('Show skipped tasks').tap();await page.reload();await filter.waitFor();assert.equal(await filter.getByRole('radio').count(),0);await b('Filter & find').tap();assert.equal(await r('Show all tasks').getAttribute('aria-checked'),'true');
    empty=true;await b('Refresh').tap();await t('No tasks today').waitFor();assert.equal(await filter.count(),0);await b('Add your first task').tap();await page.getByRole('textbox',{name:'Task title'}).waitFor();assert.deepEqual(mutations,[['complete_occurrence','occ-a'],['uncomplete_occurrence','occ-a']]);
    assert.deepEqual(errors,[]);console.log(w+'px Agenda filters: full counts, search, status, exact complete/undo, skipped history, reset and empty-state entry PASS');
   }catch(e){console.error(await page.locator('body').innerText().catch(()=>''));throw e;}finally{await ctx.close();}

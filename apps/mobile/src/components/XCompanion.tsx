@@ -1,6 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import XPortrait from './XPortrait';
-import { Image, type ImageSourcePropType, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, type ImageSourcePropType, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { BubbleMessage } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -32,38 +32,9 @@ export default function XCompanion({
 
   const inFooter = placement === 'footer';
   const inline = placement === 'inline';
-  return (
-    <View pointerEvents="box-none" style={inline?styles.inlineAnchor:inFooter ? styles.footerAnchor : styles.anchor}>
-      {bubbles.length > 0 && (
-        <View style={[styles.bubbleStack, inFooter && styles.footerBubbleStack]}>
-        <Pressable
-          accessibilityLabel="Dismiss X messages"
-          accessibilityRole="button"
-          onPress={onDismissBubbles}
-          style={styles.bubbleContent}
-        >
-          {bubbles.map((bubble, idx) => (
-            <View
-              key={bubble.id}
-              style={[
-                styles.bubble,
-                idx === bubbles.length - 1 && styles.bubbleLast,
-              ]}
-            >
-              <Text accessibilityLiveRegion="polite" style={styles.bubbleText}>
-                {bubble.text}
-              </Text>
-            </View>
-          ))}
-        </Pressable>
-        {onOpenMorningCheckIn&&bubbles.some(b=>b.ruleId==='B6_morning_review')&&
-          <Pressable accessibilityRole="button" onPress={onOpenMorningCheckIn} style={styles.morningAction}>
-            <Text style={styles.morningActionText}>Open morning check-in</Text>
-          </Pressable>}
-        </View>
-      )}
-
-      <Pressable
+  const homeInline=inline&&homeBlueHour;
+  const avatar=(
+<Pressable
         accessibilityLabel={onPoke?'Poke X':'X is taking a break'}
         accessibilityRole="button"
         disabled={!onPoke}
@@ -77,8 +48,56 @@ export default function XCompanion({
           <XPortrait size={theme.layout.xAvatarSize-4}/>
         )}
       </Pressable>
+  );
+  const messageContent=<XMessageStack bubbles={bubbles} onDismissBubbles={onDismissBubbles}
+    onOpenMorningCheckIn={onOpenMorningCheckIn} fullWidth={homeInline}/>;
+  return (
+    <View testID={homeInline?"home-x-companion":undefined} pointerEvents="box-none" style={homeInline?styles.homeInline:inline?styles.inlineAnchor:inFooter ? styles.footerAnchor : styles.anchor}>
+      {homeInline&&avatar}
+      {homeInline&&bubbles.length===0&&<View style={styles.homeQuiet}><Text style={styles.homeName}>X</Text><Text style={styles.homeHint}>{onPoke?"Tap to say hi.":"Taking a little break."}</Text></View>}
+      {bubbles.length>0&&(homeInline
+        ?<ScrollView style={styles.homeBubbles} contentContainerStyle={styles.homeBubbleContent}
+            showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">{messageContent}</ScrollView>
+        :<View style={[styles.bubbleStack,inFooter&&styles.footerBubbleStack]}>{messageContent}</View>)}
+
+      {!homeInline&&avatar}
+
     </View>
   );
+}
+
+/** Shared speech content; a screen chooses whether it flows or overlays. */
+export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,fullWidth=false}:{
+  bubbles:BubbleMessage[];onDismissBubbles:()=>void;onOpenMorningCheckIn?:()=>void;fullWidth?:boolean;
+}){
+  const styles=usePaletteStyles(paletteBase_styles);
+  return <>
+<Pressable
+          accessibilityLabel="Dismiss X messages"
+          accessibilityRole="button"
+          onPress={onDismissBubbles}
+          style={[styles.bubbleContent,fullWidth&&styles.homeBubbleContent]}
+        >
+          {bubbles.map((bubble, idx) => (
+            <View
+              key={bubble.id}
+              style={[
+                styles.bubble,
+                fullWidth&&styles.homeBubble,
+                idx === bubbles.length - 1 && styles.bubbleLast,
+              ]}
+            >
+              <Text accessibilityLiveRegion="polite" style={styles.bubbleText}>
+                {bubble.text}
+              </Text>
+            </View>
+          ))}
+        </Pressable>
+        {onOpenMorningCheckIn&&bubbles.some(b=>b.ruleId==='B6_morning_review')&&
+          <Pressable accessibilityRole="button" onPress={onOpenMorningCheckIn} style={styles.morningAction}>
+            <Text style={styles.morningActionText}>Open morning check-in</Text>
+          </Pressable>}
+  </>;
 }
 
 const styles = StyleSheet.create({
@@ -90,6 +109,13 @@ const styles = StyleSheet.create({
     maxWidth: 270,
     zIndex: 20,
   },
+  homeInline:{flexDirection:'row',alignItems:'flex-end',gap:10,paddingHorizontal:theme.spacing.md,paddingVertical:4,backgroundColor:blue.night,borderTopWidth:1,borderTopColor:blue.tileBorder},
+  homeQuiet:{flex:1,minWidth:0,alignSelf:'center',gap:2},
+  homeName:{fontSize:14,fontWeight:'700',color:blue.cream},
+  homeHint:{fontSize:13,color:blue.cream},
+  homeBubbles:{flex:1,minWidth:0,maxHeight:122},
+  homeBubbleContent:{alignItems:'stretch',gap:theme.spacing.xs},
+  homeBubble:{maxWidth:undefined,minWidth:0},
   inlineAnchor:{position:'relative',flexShrink:0,alignItems:'flex-start',maxWidth:270,zIndex:20},
   footerAnchor: {
     position: 'relative',

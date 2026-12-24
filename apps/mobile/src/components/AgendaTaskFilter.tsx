@@ -1,3 +1,4 @@
+import {useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -10,8 +11,17 @@ export default function AgendaTaskFilter({view,query,searchOpen,total,pending,do
 }){
  const styles=usePaletteStyles(base),art=usePaletteStyles(buttons);
  const options:{id:AgendaTaskView;label:string;count:number}[]=[{id:'all',label:'All',count:total},{id:'pending',label:'Open',count:pending},{id:'done',label:'Done',count:done},...(skipped||view==='skipped'?[{id:'skipped' as const,label:'Skipped',count:skipped}]:[])];
+ const [expanded,setExpanded]=useState(false);
  const filtered=view!=='all'||!!query.trim();
  return <View testID="agenda-task-filter" style={styles.panel}>
+  <View style={styles.summary}>
+   <Text style={styles.copy}>{filtered?'Filtered tasks':`All ${total} tasks`}</Text>
+   <Pressable accessibilityRole="button" accessibilityLabel="Filter & find" accessibilityState={{expanded}}
+    onPress={()=>setExpanded(value=>!value)} style={({pressed})=>[styles.disclosure,pressed&&art.pressed]}>
+    <Text style={styles.disclosureLabel}>{expanded?'Hide filters ↑':'Filter & find ↓'}</Text>
+   </Pressable>
+  </View>
+  {expanded&&<>
   <View accessibilityRole="radiogroup" accessibilityLabel="Today's task status filter" style={styles.row}>
    {options.map(option=>{
     const checked=view===option.id;
@@ -25,6 +35,7 @@ export default function AgendaTaskFilter({view,query,searchOpen,total,pending,do
   </View>
   {searchOpen&&<TextInput accessibilityLabel="Search today's tasks" value={query} onChangeText={onQuery} placeholder="Find a task by name" placeholderTextColor={blue.secondary} style={styles.input}
    maxLength={120} returnKeyType="search" autoCorrect={false}/>}
+  </>}
   {filtered&&<View style={styles.summary}>
     <Text accessibilityLiveRegion="polite" style={styles.copy}>Showing {shown} of {total} tasks</Text>
     <Pressable accessibilityRole="button" accessibilityLabel="Clear task filters" onPress={onReset} style={styles.reset}><Text style={styles.label}>Clear</Text></Pressable>
@@ -32,7 +43,7 @@ export default function AgendaTaskFilter({view,query,searchOpen,total,pending,do
  </View>;
 }
 const base=StyleSheet.create({
- panel:{gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:4},
+ panel:{gap:6},disclosure:{minHeight:44,minWidth:44,justifyContent:'center',paddingHorizontal:7},disclosureLabel:{fontSize:13,fontWeight:'700',color:blue.cream},row:{flexDirection:'row',flexWrap:'wrap',gap:4},
  status:{...buttons.tile,flex:1,flexBasis:0,minWidth:48,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:2},
  find:{...buttons.tile,minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:8},
  label:{...buttons.label,fontSize:12,textAlign:'center'},

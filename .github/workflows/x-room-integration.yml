@@ -192,6 +192,7 @@ jobs:
           # the overall step remains failed until every test passes.
           for script in \
             blueHourScreensBrowserSmoke.cjs \
+            focusedHomeBrowserSmoke.cjs \
             achievementProofBrowserSmoke.cjs \
             achievementBackupBrowserSmoke.cjs \
             promiseHistoryBrowserSmoke.cjs \

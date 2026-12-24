@@ -444,6 +444,7 @@ def smoke():
     capture("today")
     tap("Draft the Grade 10 test", exact=False, checkable=True)
     find("1 of 5 done")
+    tap("Filter & find")
     tap("Show done tasks")
     find("Showing 1 of 5 tasks")
     undo_completed_task("Draft the Grade 10 test")

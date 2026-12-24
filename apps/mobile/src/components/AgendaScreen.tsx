@@ -15,7 +15,7 @@ import { formatProjectDate, sortTasksUrgentFirst, unresolvedStudySessions, taskC
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
-import XCompanion from './XCompanion';
+import XCompanion,{XMessageStack} from './XCompanion';
 import FreeTimeCard from './FreeTimeCard';
 import AgendaStudySection from './AgendaStudySection';
 import StudySlotPlanner from './StudySlotPlanner';
@@ -218,23 +218,29 @@ export default function AgendaScreen({
             }}><Text style={review.actionText}>Review study clock</Text></Pressable>
           </View>}
           {!loading && !blueHourReview && freeTimeCard}
-          {!loading&&blueHourReview&&(showToday||showUpcoming)&&!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" onPress={()=>onOpenBatchPlanner(showUpcoming?1:0)}
-            style={[review.lightButton,{alignSelf:'flex-start',minHeight:44}]}><Text style={review.actionText}>Plan several tasks</Text></Pressable>}
           {!loading && blueHourReview && showToday && <View style={review.todayBanner}>
             <View style={review.taskHeader}>
               <View style={styles.taskOverview}>
                 <Text accessibilityRole="header" style={review.streamHeading}>{showingPlan ? 'Plan your day' : 'Today’s tasks'}</Text>
                 {!showingPlan && <Text accessibilityLiveRegion="polite" style={review.streamMeta}>{completedCount} of {trackCount} done</Text>}
               </View>
-              <Pressable testID="agenda-planner-toggle" accessibilityRole="button" accessibilityState={{expanded:plannerOpen}}
-                onPress={()=>{if(plannerOpen)setIncomingWindow(undefined);setPlannerOpen(open=>!open);resetTaskFilters();}} style={({pressed})=>[review.plannerToggle,pressed&&buttonArt.pressed]}>
-                <Text style={review.navText}>{showingPlan ? 'Back to tasks' : 'Plan or rest'}</Text>
-              </Pressable>
+              {showingPlan&&<Pressable testID="agenda-planner-toggle" accessibilityRole="button" accessibilityState={{expanded:true}}
+                onPress={()=>{setIncomingWindow(undefined);setPlannerOpen(false);resetTaskFilters();}} style={({pressed})=>[review.plannerToggle,pressed&&buttonArt.pressed]}>
+                <Text style={review.navText}>Back to tasks</Text>
+              </Pressable>}
             </View>
             {!showingPlan && trackCount > 0 && <BlueHourProgress count={completedCount} total={trackCount}/>}
             {!showingPlan && nextCommitment && nextTime && <Text testID="agenda-next-commitment" style={review.streamMeta}>
               Next · {nextTime} {nextCommitment.title}
             </Text>}
+            {!showingPlan&&<View style={styles.planningActions}>
+              <Pressable testID="agenda-planner-toggle" accessibilityRole="button" accessibilityState={{expanded:false}}
+                onPress={()=>{setPlannerOpen(true);resetTaskFilters();}} style={({pressed})=>[review.plannerToggle,styles.planningAction,pressed&&buttonArt.pressed]}>
+                <Text style={review.navText}>Plan or rest</Text>
+              </Pressable>
+              {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(0)}
+                style={({pressed})=>[review.lightButton,styles.planningAction,pressed&&buttonArt.pressed]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
+            </View>}
           </View>}
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
           {recoveryOwner&&<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} onActiveChange={onRecoveryActive}
@@ -243,9 +249,6 @@ export default function AgendaScreen({
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}
           {initialRecovery&&freeTimeCard}</>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
-          {showUpcoming&&!loading&&!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda}
-            style={[review.panel,{gap:6}]}><Text style={review.heading}>Later tasks</Text><Text style={review.body}>Browse saved one-off tasks beyond the next week.</Text><View style={review.lightButton}><Text style={review.actionText}>See later dates</Text></View></Pressable>}
-          {showUpcoming&&!loading&&onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
           {showUpcoming && !loading && upcomingOccurrences.length>0 && <View style={[styles.taskCard, styles.seriesPanel, blueHourReview && review.panel]} accessible={false}>
             <View style={styles.taskInfo}>
               <Text accessibilityRole="header" style={[styles.taskTitle, blueHourReview && review.heading]}>Coming up</Text>
@@ -288,6 +291,14 @@ export default function AgendaScreen({
           {blueHourReview && section === 'Coming up' && !loading && upcomingOccurrences.length===0 &&
             <View style={review.panel}><Text accessibilityRole="header" style={review.heading}>Nothing coming up</Text>
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
+          {blueHourReview&&showUpcoming&&!loading&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={review.todayBanner}>
+            <Text accessibilityRole="header" style={review.streamHeading}>Plan ahead</Text>
+            <View style={styles.planningActions}>
+              {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(1)} style={[review.lightButton,styles.planningAction]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
+              {!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda} style={[review.lightButton,styles.planningAction]}><Text style={review.actionText}>See later dates</Text></Pressable>}
+            </View>
+            {!!onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
+          </View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
@@ -445,11 +456,17 @@ export default function AgendaScreen({
         </ScrollView>
       </BlueHourReveal>
 
+      {/* Speech occupies its own bounded row; it never covers actionable tasks. */}
+      {blueHourReview&&bubbles.length>0&&<View testID="agenda-x-messages" style={styles.flowMessages}>
+        <ScrollView style={styles.flowMessageScroll} contentContainerStyle={styles.flowMessageContent} keyboardShouldPersistTaps="handled">
+          <XMessageStack bubbles={bubbles} onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn} fullWidth/>
+        </ScrollView>
+      </View>}
       {/* Dock the portrait outside the scroll region to keep study rows readable. */}
       <View style={[styles.bottomBar, blueHourReview && review.bottom]}>
         <XCompanion
           placement="footer"
-          bubbles={bubbles}
+          bubbles={blueHourReview?[]:bubbles}
           onPoke={onPokeX}
           onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn}
         />
@@ -476,6 +493,12 @@ export default function AgendaScreen({
 }
 
 const styles = StyleSheet.create({
+  flowMessages:{paddingHorizontal:theme.spacing.md,paddingVertical:4},
+  flowMessageScroll:{maxHeight:132,flexGrow:0},
+  flowMessageContent:{gap:5},
+  planningLabel:{textAlign:"center",fontSize:13},
+  planningActions:{flexDirection:"row",flexWrap:"wrap",gap:6},
+  planningAction:{flex:1,minWidth:112,alignSelf:"stretch",alignItems:"center"},
   root: {
     flex: 1,
     minHeight: 0,

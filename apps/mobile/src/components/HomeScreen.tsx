@@ -73,22 +73,26 @@ type HomeScreenProps = {
   onOpenMorningCheckIn?:()=>void;
 };
 
-const RIGHT_MENU_ITEMS = [
-  { id: 'chat', label: 'Chat with X', icon: '✎', active: true },
-  { id: 'agenda', label: 'Agenda', icon: '☰', active: true },
-  { id: 'promises', label: 'Promises', icon: '◈', active: true },
-  { id: 'focus', label: 'Focus & earn', icon: '◷', active: true },
-  { id: 'daily_gift', label: 'Daily gift', icon: '✦', active: true },
-  { id: 'shop', label: 'Shop', icon: '◇', active: true },
-  { id: 'x_room', label: "X's room", icon: '▣', active: true },
-  { id: 'medications', label: 'Health log', icon: '+', active: true },
-  { id: 'progress', label: 'Progress journal', icon: '▥', active: true },
+const PRIMARY_DESTINATIONS = [
+  {id:'agenda',label:'Agenda',short:'Agenda',icon:'☰'},
+  {id:'chat',label:'Chat with X',short:'Chat',icon:'✎'},
+  {id:'x_room',label:"X's room",short:'Room',icon:'▣'},
 ] as const;
 
-const BOTTOM_LINKS = [
-  { id: 'achievements', label: 'Achievements', icon: '★' },
-  { id: 'cards', label: 'Cards', icon: '▤' },
-  { id: 'help', label: 'Help', icon: '?' },
+const SECONDARY_GROUPS = [
+  {title:'Plan & care',items:[
+    {id:'cards',label:'Cards',icon:'▤'},
+    {id:'focus',label:'Focus & earn',icon:'◷'},
+    {id:'promises',label:'Promises',icon:'◈'},
+    {id:'medications',label:'Health log',icon:'+'},
+    {id:'progress',label:'Progress journal',icon:'▥'},
+  ]},
+  {title:'Collections & extras',items:[
+    {id:'daily_gift',label:'Daily gift',icon:'✦'},
+    {id:'shop',label:'Shop',icon:'◇'},
+    {id:'achievements',label:'Achievements',icon:'★'},
+    {id:'help',label:'Help',icon:'?'},
+  ]},
 ] as const;
 
 function formatScheduleLabel(scheduleTime?: string | null): string | null {
@@ -150,6 +154,18 @@ export default function HomeScreen({
 
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const totalCount = occurrences.length;
+  const completedCount=occurrences.filter(task=>task.status==='done').length;
+  const actionableCount=occurrences.filter(task=>task.status==='pending'||task.status==='done').length;
+  const destinations={
+    agenda:onOpenAgenda,chat:onOpenChat,x_room:onOpenRoom,cards:onOpenCards,focus:onOpenFocusEarn,
+    promises:onOpenPromises,medications:onOpenMedication,progress:onOpenProgress,daily_gift:onOpenGift,
+    shop:onOpenShop,achievements:onOpenAchievements,help:onOpenHelp,
+  };
+  const prayerStrip=prayersEnabled?<PrayerStrip
+    busy={busy} dayLocked={prayerDayLocked} earlyAttempts={prayerEarlyAttempts}
+    hasLocation={hasPrayerLocation} now={now} onOpenLocation={onOpenPrayerLocation}
+    onTogglePrayer={onTogglePrayer} prayers={prayerOccurrences} timeZone={prayerTimeZone}
+    selectedPrayerId={selectedPrayerId}/>:null;
   const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);
   const character=equippedPlayerCharacter(userState?.equipped_character,userState?.title_level_reached,userState?.player_look_owned);
   const starIcons=!!equippedPlayerIconSkin(userState?.equipped_icon_skin,userState?.title_level_reached,userState?.player_style_owned);
@@ -228,26 +244,16 @@ export default function HomeScreen({
         trust={userState?.trust ?? null}
       />
 
-      {/* Main Content Area: Center Today's Tasks + Right-side Menu Rail */}
-      <View style={styles.mainBody}>
-        <View style={styles.centerColumn}>
-          {prayersEnabled && (
-            <PrayerStrip
-              busy={busy}
-              dayLocked={prayerDayLocked}
-              earlyAttempts={prayerEarlyAttempts}
-              hasLocation={hasPrayerLocation}
-              now={now}
-              onOpenLocation={onOpenPrayerLocation}
-              onTogglePrayer={onTogglePrayer}
-              prayers={prayerOccurrences}
-              timeZone={prayerTimeZone}
-              selectedPrayerId={selectedPrayerId}
-            />
-          )}
+      {/* One reading order: today's work, prayer care, then secondary destinations. */}
+      <ScrollView testID="home-content" style={styles.mainBody} contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
+        {!!selectedPrayerId&&prayerStrip}
           <View style={styles.taskCard} testID="home-task-paper">
             <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>Today</Text>
+              <View style={styles.cardTitleBlock}>
+                <Text accessibilityRole="header" style={styles.cardTitle}>Today</Text>
+                {!loading&&actionableCount>0&&<Text style={styles.cardMeta} accessibilityLiveRegion="polite">{completedCount} of {actionableCount} done</Text>}
+              </View>
               <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.refreshBtn}>
                 <Text style={styles.refreshText}>Refresh</Text>
               </Pressable>
@@ -261,13 +267,10 @@ export default function HomeScreen({
             ) : homeTasks.length === 0 ? (
               <View style={styles.stateBox}>
                 <Text style={styles.emptyTitle}>No tasks today</Text>
-                <Text style={styles.stateText}>Tap + to add your first task.</Text>
+                <Text style={styles.stateText}>A little breathing room. Add a task if you need to, or leave the time free.</Text>
               </View>
             ) : (
-              <ScrollView
-                contentContainerStyle={styles.taskList}
-                showsVerticalScrollIndicator={false}
-              >
+              <View style={styles.taskList}>
                 {homeTasks.map((task) => {
                   const locked = isTaskLocked(task.task_id);
                   const lockRemainingMs = locked ? getTaskLockRemainingMs(task.task_id) : 0;
@@ -297,7 +300,6 @@ export default function HomeScreen({
                       </View>
                       <View style={styles.taskInfo}>
                         <Text
-                          numberOfLines={2}
                           style={[styles.taskTitle, isDone && styles.taskTitleDone]}
                         >
                           {task.title}
@@ -321,7 +323,7 @@ export default function HomeScreen({
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
             )}
 
             <Pressable
@@ -334,73 +336,34 @@ export default function HomeScreen({
               </Text>
             </Pressable>
           </View>
-        </View>
+        {!selectedPrayerId&&prayerStrip}
+        {SECONDARY_GROUPS.map(group=><View key={group.title} style={styles.destinationGroup}>
+          <Text accessibilityRole="header" style={styles.groupHeading}>{group.title}</Text>
+          <View style={styles.destinationGrid}>
+            {group.items.filter(item=>!!destinations[item.id]).map(item=><Pressable key={item.id}
+              accessibilityRole="button" accessibilityLabel={item.label}
+              onPress={destinations[item.id]}
+              style={({pressed})=>[styles.destinationTile,pressed&&buttonArt.pressed]}>
+              {starIcons?<StarlightIcon id={item.id}/>:<Text style={styles.railIcon}>{item.icon}</Text>}
+              <Text style={styles.destinationLabel}>{item.label}</Text>
+            </Pressable>)}
+          </View>
+        </View>)}
+      </ScrollView>
 
-        {/* Right-side vertical menu rail */}
-        <ScrollView
-          contentContainerStyle={styles.rightRailContent}
-          showsVerticalScrollIndicator={false}
-          style={styles.rightRail}
-        >
-          {RIGHT_MENU_ITEMS.filter(item=>item.id!=='focus'||!!onOpenFocusEarn).map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityLabel={item.active ? item.label : `${item.label} (coming soon)`}
-              accessibilityRole="button"
-              disabled={!item.active}
-              onPress={
-                item.id === 'agenda'
-                  ? onOpenAgenda
-                  : item.id === 'promises'
-                    ? onOpenPromises
-                    : item.id === 'chat' ? onOpenChat
-                      : item.id === 'daily_gift' ? onOpenGift
-                      : item.id === 'shop' ? onOpenShop
-                      : item.id === 'focus' ? onOpenFocusEarn
-                      : item.id === 'medications' ? onOpenMedication : item.id==='progress'?onOpenProgress:onOpenRoom
-              }
-              style={({ pressed }) => [
-                styles.railItem,
-                !item.active && styles.railItemDisabled,
-                item.id === 'x_room' && styles.roomEntry,
-                pressed && item.active && buttonArt.pressed,
-              ]}
-            >
-              {starIcons?<StarlightIcon id={item.id}/>:<Text style={[styles.railIcon, !item.active && styles.railTextMuted]}>
-                {item.icon}
-              </Text>}
-              <Text
-                numberOfLines={2}
-                style={[styles.railLabel, !item.active && styles.railTextMuted]}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Bottom-left X Companion (icon + bubbles cleanly right above it) */}
-      <XCompanion
-        homeBlueHour
-        bubbles={bubbles}
-        onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn}
-        onPoke={onPokeX}
-      />
-
-      {/* Bottom navigation and add-task button */}
-      <View style={styles.bottomBar}>
+      {/* This is a real layout row, not an overlay. X stays reachable when today's list is long. */}
+      <XCompanion homeBlueHour placement="inline" bubbles={bubbles}
+        onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn} onPoke={onPokeX}/>
+      {/* Persistent destinations for the three most frequent activities and one creation action. */}
+      <View testID="home-primary-dock" style={styles.bottomBar}>
         <View style={styles.bottomLinks}>
-          {BOTTOM_LINKS.map((item) => (
-            <Pressable key={item.id} accessibilityLabel={item.label} accessibilityRole="button"
-              onPress={item.id==='cards' ? onOpenCards : item.id==='help' ? onOpenHelp : onOpenAchievements}
-              style={[styles.bottomItem,item.id==='achievements'&&styles.bottomItemWide]}>
-              {starIcons?<StarlightIcon id={item.id} dock/>:<Text style={styles.bottomIcon}>{item.icon}</Text>}
-              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.bottomLabel,item.id==='achievements'&&styles.bottomLabelCompact]}>{item.label}</Text>
-            </Pressable>
-          ))}
+          {PRIMARY_DESTINATIONS.map(item=><Pressable key={item.id} accessibilityRole="button"
+            accessibilityLabel={item.label} onPress={destinations[item.id]}
+            style={({pressed})=>[styles.dockItem,pressed&&buttonArt.pressed]}>
+            {starIcons?<StarlightIcon id={item.id} dock/>:<Text style={styles.railIcon}>{item.icon}</Text>}
+            <Text numberOfLines={1} style={styles.railLabel}>{item.short}</Text>
+          </Pressable>)}
         </View>
-
         <Pressable
           accessibilityLabel="Add task"
           accessibilityRole="button"
@@ -424,7 +387,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     minHeight: 0,
-    justifyContent: 'space-between',
     overflow: 'hidden',
     backgroundColor: blue.night,
   },
@@ -541,23 +503,9 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     fontWeight: theme.typography.weight.bold,
   },
-  mainBody: {
-    flex: 1,
-    minHeight: 0,
-    flexDirection: 'row',
-    paddingHorizontal: theme.spacing.md,
-    paddingBottom: theme.layout.xAvatarSize + theme.spacing.md,
-    gap: theme.spacing.sm,
-  },
-  centerColumn: {
-    flex: 1,
-    minHeight: 0,
-    justifyContent: 'flex-start',
-    gap: theme.spacing.xs,
-  },
+  mainBody: {flex:1,minHeight:0},
+  content:{paddingHorizontal:theme.spacing.md,paddingTop:4,paddingBottom:theme.spacing.md,gap:theme.spacing.sm},
   taskCard: {
-    flexShrink: 1,
-    minHeight: 0,
     backgroundColor: blue.paper,
     borderRadius: theme.radii.lg,
     borderWidth: 1,
@@ -565,19 +513,21 @@ const styles = StyleSheet.create({
     borderColor: blue.paperBorder,
     padding: theme.spacing.md,
     gap: theme.spacing.sm,
-    maxHeight: '100%',
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  cardTitleBlock:{flex:1,gap:2,minWidth:0},
+  cardMeta:{fontSize:12,color:blue.secondary},
   cardTitle: {
     color: blue.ink,
-    fontSize: theme.typography.size.base,
+    fontSize: 21,
     fontWeight: theme.typography.weight.bold,
   },
   refreshBtn: {
+    minHeight:44,justifyContent:"center",
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: theme.spacing.xxs,
   },
@@ -612,8 +562,7 @@ const styles = StyleSheet.create({
     minHeight: 45,
     paddingVertical: theme.spacing.sm,
     paddingHorizontal: theme.spacing.sm,
-    borderRadius: theme.radii.md,
-    borderWidth: 1,
+    borderBottomWidth: 1,
     borderColor: blue.paperBorder,
     backgroundColor: blue.paper,
   },
@@ -686,9 +635,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.semibold,
   },
   agendaLink: {
-    paddingTop: theme.spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: blue.paperBorder,
+    minHeight:44,justifyContent:"center",
     alignItems: 'center',
   },
   agendaLinkText: {
@@ -696,48 +643,15 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
     fontWeight: theme.typography.weight.bold,
   },
-  rightRail: {
-    width: theme.layout.rightRailWidth,
-    flexGrow: 0,
-    minHeight: 0,
-  },
-  rightRailContent: {
-    gap: theme.spacing.xs,
-    alignItems: 'stretch',
-  },
-  railItem: { ...buttonArt.tile,
-    minHeight: 44,
-
-    paddingVertical: theme.spacing.xs,
-    paddingHorizontal: theme.spacing.xxs,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  roomEntry: { backgroundColor: blue.ember },
-  railItemDisabled: {
-    backgroundColor: theme.colors.surfaceDisabled,
-    borderColor: theme.colors.borderSubtle,
-    opacity: 0.65,
-  },
-  railIcon: {
-    color: blue.gold,
-    fontSize: theme.typography.size.base,
-    fontWeight: theme.typography.weight.bold,
-  },
-  railLabel: {
-    color: blue.cream,
-    fontSize: 10,
-    fontWeight: theme.typography.weight.semibold,
-    textAlign: 'center',
-  },
-  railTextMuted: {
-    color: theme.colors.textMuted,
-  },
-  trustRailSlot: {
-    marginTop: theme.spacing.sm,
-    alignItems: 'center',
-  },
+  destinationGroup:{gap:6,marginTop:theme.spacing.sm},
+  groupHeading:{color:blue.cream,fontWeight:'700',fontSize:13,letterSpacing:.3},
+  destinationGrid:{flexDirection:'row',flexWrap:'wrap',gap:6},
+  destinationTile:{...buttonArt.tile,flexBasis:'48%',flexGrow:1,minHeight:48,paddingHorizontal:10,
+    flexDirection:'row',alignItems:'center',gap:8},
+  destinationLabel:{color:blue.cream,fontSize:13,fontWeight:'600',flex:1},
+  railIcon:{color:blue.gold,fontSize:16,fontWeight:'700'},
+  railLabel:{color:blue.cream,fontSize:11,fontWeight:'600',textAlign:'center'},
+  dockItem:{...buttonArt.tile,flex:1,minWidth:44,minHeight:46,alignItems:'center',justifyContent:'center',gap:2},
   bottomBar: {
     height: theme.layout.bottomBarHeight,
     flexDirection: 'row',
@@ -750,41 +664,15 @@ const styles = StyleSheet.create({
     borderTopColor: blue.tileBorder,
     gap: theme.spacing.sm,
   },
-  bottomLinks: {
-    flex: 1,
-    minWidth:0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-  },
-  bottomItem: {
-    flex:1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 44,
-    minWidth: 44,
-    gap: 2,
-  },
-  bottomItemWide:{flex:1.45,minWidth:76},
-  bottomLabelCompact:{fontSize:10},
-  bottomIcon: {
-    color: blue.ink,
-    fontSize: theme.typography.size.base,
-  },
-  bottomLabel: {
-    color: blue.ink,
-    textAlign:'center',
-    fontSize: 12,
-    fontWeight: theme.typography.weight.bold,
-  },
+  bottomLinks: {flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:5},
   addButton: { ...buttonArt.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     height: 46,
 
-    paddingHorizontal: theme.spacing.lg,
-
+    paddingHorizontal: theme.spacing.sm,
+    minWidth:82,
     gap: theme.spacing.xs,
   },
   addButtonPlus: {

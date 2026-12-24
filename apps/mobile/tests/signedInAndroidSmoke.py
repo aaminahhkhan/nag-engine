@@ -705,6 +705,13 @@ def account_phase():
     absent("PRAYERS")
     button("Not now")
     absent("River private task")
+    # Home's primary destinations and X remain visible without a swipe.
+    for label in ("Agenda", "Chat with X", "X's room", "Add task", "Poke X"):
+        assert ui.visible_bounds(ui.find(label)), f"Missing visible Home destination: {label}"
+    ui.capture("focused-home-dock")
+    button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
+    button("Home");ui.find("Fresh Cedar");ui.find("Add task")
+    print("PASS: installed Home exposes the primary dock and reaches grouped Help without losing navigation.",flush=True)
     button("Add task")
     fill("Task title", "Cedar private task")
     button("Add task",scroll=True)
