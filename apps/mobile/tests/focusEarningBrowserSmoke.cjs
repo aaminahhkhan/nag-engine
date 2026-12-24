@@ -13,7 +13,7 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
   try{
    const page=await ctx.newPage(),errors=[],actions=[],taskWrites=[];
    page.on('pageerror',e=>errors.push(e.message));
-   let now=Date.parse(day+'T11:00:00Z'),owner=A,wrongReceipt=false,loseStart=true,loseClaim=true,status='pending';
+   let now=Date.parse(day+'T11:00:00Z'),owner=A,wrongReceipt=false,wrongRecovery=false,loseStart=true,loseClaim=true,status='pending';
    const balances={[A]:{xp:800,coins:70},[B]:{xp:0,coins:0}},sessions=new Map();
    await page.clock.install({time:new Date(now)});
    await page.addInitScript(({session,key,B})=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({version:1,owner:B,id:'00000000-0000-4000-8000-000000000999',minutes:25,stage:'known'}));},{session:session(A),key:key(B),B});
@@ -54,6 +54,11 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
       data={owner_id:wrongReceipt?(owner===A?B:A):owner,outcome,id:row?.id??null,...(row?{duration_minutes:row.minutes,server_now:iso(now),confirm_at:iso(row.half),ends_at:iso(row.ends),confirmed_at:row.confirmed?iso(row.confirmed):null,xp_awarded:row.xp,coins_awarded:row.coins}:{})};
       if(abort)return route.abort('failed');
      }
+     if(name==='reviewed_focus_reward_recovery'){
+      assert.deepEqual(req,{expected_owner:owner});const iso=t=>new Date(t).toISOString();
+      const rows=[...sessions.values()].filter(r=>r.owner===owner).sort((a,b)=>b.start-a.start).map(r=>({id:r.id,duration_minutes:r.minutes,starts_at:iso(r.start),confirmed_at:r.confirmed?iso(r.confirmed):null,closed_at:r.status==='active'?null:iso(r.closed??now),status:r.status,xp_awarded:r.xp,coins_awarded:r.coins}));
+      data={owner_id:wrongRecovery?(owner===A?B:A):owner,active:rows.find(r=>r.status==='active')??null,latest:rows[0]??null};
+     }
      if(name==='reviewed_focus_reward_history'){
       assert.equal(req.expected_owner,owner);assert.equal(req.p_limit,20);
       const iso=t=>new Date(t).toISOString();
@@ -72,6 +77,13 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
    const mutations=()=>actions.filter(r=>r.p_action!=='view');
    await page.goto(site+'#/agenda');const task=page.getByRole('checkbox',{name:/Read a chapter/});await task.waitFor();await task.tap();await t('Done · Progress recorded').waitFor();assert.equal(balances[A].coins,70);
    await b('← Home').tap();await b('Focus & earn').tap();await panel.waitFor();
+   if(w===320){
+    await page.evaluate(k=>localStorage.setItem(k,'{damaged no active'),key(A));await page.reload();
+    await t('Recover your saved session').waitFor();assert.equal(await b('Start focus session').count(),0);
+    wrongRecovery=true;await b('Review saved server session').tap();await t('Couldn’t confirm the session. Your exact saved request is kept. Check the server before trying again.').waitFor();assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),'{damaged no active');
+    wrongRecovery=false;await b('Review saved server session').tap();await t('No active session was saved at this check.').waitFor();await page.screenshot({path:out+'/focus-recovery-'+w+'.png'});assert.equal(mutations().length,0);
+    await b('Close damaged retry copy and check').tap();await b('Start focus session').waitFor();assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
+   }
    await b('Start focus session').waitFor();assert.equal(await b('Start focus session').isEnabled(),false);assert.equal(mutations().length,0);
    await b('15 min').tap();await b('Start focus session').tap();
    await t('Couldn’t confirm the session. Your exact saved request is kept. Check the server before trying again.').waitFor();
@@ -82,6 +94,19 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
    if(w===390)assert.equal(mutations()[1].p_session_id,pending.id);
    assert.equal((await read(A)).stage,'known');assert.equal(mutations().length,w===390?2:1);assert.equal(sessions.size,1);
    assert.equal(await b('Confirm halfway check-in').isEnabled(),false);assert.equal(await b('Claim focus reward').isEnabled(),false);
+   if(w===390||w===430){
+    const before=mutations().length;
+    await page.evaluate(k=>localStorage.setItem(k,'{damaged active'),key(A));await page.reload();await t('Recover your saved session').waitFor();
+    await b('Review saved server session').tap();await t('A saved 15-minute active session was found. Its current timing still needs a Check.').waitFor();await t('Recover your saved session').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/focus-recovery-'+w+'.png'});
+    if(w===430){
+     await page.evaluate(k=>localStorage.setItem(k,'{new damaged bytes'),key(A));
+     await b('Restore and check session').tap();await t('The saved session changed in another window. Check it again before acting.').waitFor();
+     assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),'{new damaged bytes');
+     await b('Check').tap();await t('Recover your saved session').waitFor();await b('Review saved server session').tap();await t('A saved 15-minute active session was found. Its current timing still needs a Check.').waitFor();
+    }
+    await b('Restore and check session').tap();await b('Confirm halfway check-in').waitFor();
+    assert.equal((await read(A)).id,pending.id);assert.equal(mutations().length,before);assert.equal(sessions.size,1);
+   }
    // Changing only the device clock cannot unlock a server-clock claim.
    await page.clock.setSystemTime(new Date(now+3600000));assert.equal(await b('Claim focus reward').isEnabled(),false);
    await page.clock.setSystemTime(new Date(now));

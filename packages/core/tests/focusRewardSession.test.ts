@@ -48,3 +48,12 @@ it('shows only owner-bound ordered actual session history without deriving outco
  expect(parseFocusRewardHistory({...payload,rows:[{...actual,coins_awarded:9}]},id)).toBeNull();
  expect(parseFocusRewardHistory({...payload,rows:[{...actual,status:'active',closed_at:null,confirmed_at:null,xp_awarded:0,coins_awarded:0}]},id)?.rows[0].status).toBe('active');
 });
+import {parseFocusRecoverySnapshot} from '../src/game/focusRewardSession';
+it('recovers only consistent owner-bound saved active and latest records; no inferred claim',()=>{
+ const other='00000000-0000-4000-8000-000000000002';
+ const active={id:other,duration_minutes:15,starts_at:base.server_now,confirmed_at:null,closed_at:null,status:'active',xp_awarded:0,coins_awarded:0};
+ const payload={owner_id:id,active,latest:active};
+ expect(parseFocusRecoverySnapshot(payload,id)?.active).toMatchObject({id:other,status:'active',xp:0,coins:0});
+ expect(parseFocusRecoverySnapshot({owner_id:id,active:null,latest:null},id)).toEqual({active:null,latest:null});
+ for(const invalid of [{...payload,owner_id:other},{...payload,active:null},{...payload,latest:null},{...payload,latest:{...active,duration_minutes:25}},{...payload,active:{...active,xp_awarded:15}}])expect(parseFocusRecoverySnapshot(invalid,id)).toBeNull();
+});

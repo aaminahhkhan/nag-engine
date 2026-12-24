@@ -78,3 +78,19 @@ export function parseFocusRewardHistory(value:unknown,owner:string):FocusRewardH
  }
  return {rows,hasMore:v.has_more};
 }
+
+export type FocusRecoverySnapshot={active:FocusHistoryRow|null;latest:FocusHistoryRow|null};
+/** Read-only saved-state recovery: an active record can still need an explicit
+ * server Check. The latest record does not identify a lost local request. */
+export function parseFocusRecoverySnapshot(value:unknown,owner:string):FocusRecoverySnapshot|null{
+ if(!value||typeof value!=='object'||!uuid(owner))return null;
+ const v=value as Record<string,unknown>;
+ if(v.owner_id!==owner||!('active'in v)||!('latest'in v))return null;
+ const read=(item:unknown)=>item===null?null:parseFocusRewardHistory({owner_id:owner,rows:[item],has_more:false},owner)?.rows[0]??undefined;
+ const active=read(v.active),latest=read(v.latest);
+ if(active===undefined||latest===undefined)return null;
+ if(active&&(active.status!=='active'||!latest||active.start>latest.start))return null;
+ if(latest?.status==='active'&&(!active||active.id!==latest.id))return null;
+ if(active&&latest?.id===active.id&&JSON.stringify(active)!==JSON.stringify(latest))return null;
+ return {active,latest};
+}

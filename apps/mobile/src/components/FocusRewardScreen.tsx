@@ -1,8 +1,8 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {AppState,Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {FOCUS_REWARD_MINUTES,decodeFocusRewardJournal,ownedFocusRewardReceipt,focusRewardPhase,parseFocusRewardHistory,
- type FocusRewardMinutes,type FocusRewardJournal,type FocusRewardReceipt,type FocusRewardHistory} from '@foundation/core';
+import {FOCUS_REWARD_MINUTES,decodeFocusRewardJournal,ownedFocusRewardReceipt,focusRewardPhase,parseFocusRewardHistory,parseFocusRecoverySnapshot,
+ type FocusRewardMinutes,type FocusRewardJournal,type FocusRewardReceipt,type FocusRewardHistory,type FocusRecoverySnapshot} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import storage from '../lib/accountStorage';
 import BlueHourHeader from './BlueHourHeader';
@@ -10,7 +10,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 
-type Action='view'|'start'|'confirm'|'claim'|'cancel';
+type Action='view'|'start'|'confirm'|'claim'|'cancel'|'review_recovery'|'apply_recovery';
 type Receipt=Extract<FocusRewardReceipt,{id:string}>;
 type Props={owner:string;coins?:number;level?:number;onBack:()=>void;backLabel?:string;onWalletChanged:()=>void};
 const isTerminal=(r:FocusRewardReceipt|null)=>!!r&&'id'in r&&['claimed','cancelled','expired'].includes(r.outcome);
@@ -26,16 +26,18 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  const [ready,setReady]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
  const [anchor,setAnchor]=useState(0),[tick,setTick]=useState(0);
  const [cancelReview,setCancelReview]=useState(false);
+ const [damaged,setDamaged]=useState(false),[recovery,setRecovery]=useState<FocusRecoverySnapshot|null>(null);
+ const recoveryRef=useRef<FocusRecoverySnapshot|null>(null);
  const [history,setHistory]=useState<FocusRewardHistory|null>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
  const historyLock=useRef(false);
- const current=useRef({journal:null as FocusRewardJournal|null,bytes:null as string|null,loaded:false,receipt:null as FocusRewardReceipt|null});
+ const current=useRef({journal:null as FocusRewardJournal|null,bytes:null as string|null,loaded:false,damaged:false,receipt:null as FocusRewardReceipt|null});
  const life=useRef(0),mounted=useRef(false),locked=useRef(false);
  const walletChanged=useRef(onWalletChanged);walletChanged.current=onWalletChanged;
  const valid=(generation:number)=>mounted.current&&life.current===generation;
 
  const invalidate=useCallback(()=>{
   ++life.current;current.current.loaded=false;current.current.receipt=null;
-  locked.current=false;historyLock.current=false;setHistoryBusy(false);setHistory(null);setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setError('The saved session changed in another window. Check it again before acting.');
+  locked.current=false;historyLock.current=false;setHistoryBusy(false);setHistory(null);setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setDamaged(false);setRecovery(null);recoveryRef.current=null;setError('The saved session changed in another window. Check it again before acting.');
  },[]);
 
  const perform=useCallback(async(action:Action,minutes?:FocusRewardMinutes)=>{
@@ -64,9 +66,33 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
    const bytes=await storage.getItem(key);
    if(!live())return;
    if(!current.current.loaded){
-    const saved=decodeFocusRewardJournal(bytes,owner);
-    current.current={journal:saved,bytes,loaded:true,receipt:null};setJournal(saved);
+    try{
+     const saved=decodeFocusRewardJournal(bytes,owner);
+     current.current={journal:saved,bytes,loaded:true,damaged:false,receipt:null};setJournal(saved);setDamaged(false);
+    }catch{
+     current.current={journal:null,bytes,loaded:true,damaged:true,receipt:null};setDamaged(true);
+    }
    }else if(bytes!==current.current.bytes){invalidate();return;}
+   if(current.current.damaged){
+    if(action!=='review_recovery'&&action!=='apply_recovery'){
+     setError('This device’s retry record could not be read. Review your saved server session before replacing it.');return;
+    }
+    const {data,error:reviewError}=await supabase.rpc('reviewed_focus_reward_recovery',{expected_owner:owner});
+    await confirmOwner();
+    const snapshot=reviewError?null:parseFocusRecoverySnapshot(data,owner);
+    if(!snapshot)throw Error('Unverified recovery');
+    if(action==='review_recovery'){
+     recoveryRef.current=snapshot;setRecovery(snapshot);return;
+    }
+    if(!recoveryRef.current||JSON.stringify(snapshot)!==JSON.stringify(recoveryRef.current)){
+     recoveryRef.current=null;setRecovery(null);setError('The saved server session changed. Review it again; the local copy is unchanged.');return;
+    }
+    const next:FocusRewardJournal|null=snapshot.active?{version:1,owner,id:snapshot.active.id,minutes:snapshot.active.minutes,stage:'known'}:null;
+    await persist(next);await confirmOwner();current.current.damaged=false;setDamaged(false);recoveryRef.current=null;setRecovery(null);
+    // This explicit recovery action now checks the actual server session.
+    // It may report its expiry but does not start, claim or cancel anything.
+    action='view';
+   }else if(action==='review_recovery'||action==='apply_recovery')throw Error('No damaged record');
    let prior=current.current.journal;
    if(action==='start'){
     if(prior?.stage==='start_pending'){
@@ -113,8 +139,8 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  },[key,owner,invalidate]);
 
  useEffect(()=>{
-  mounted.current=true;++life.current;current.current={journal:null,bytes:null,loaded:false,receipt:null};locked.current=false;
-  setReady(false);setReceipt(null);setJournal(null);void perform('view');
+  mounted.current=true;++life.current;current.current={journal:null,bytes:null,loaded:false,damaged:false,receipt:null};locked.current=false;
+  setReady(false);setReceipt(null);setJournal(null);setDamaged(false);setRecovery(null);recoveryRef.current=null;void perform('view');
   return()=>{mounted.current=false;++life.current;locked.current=false;};
  },[perform]);
  useEffect(()=>{
@@ -162,13 +188,24 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
     {coins!==undefined&&level!==undefined&&<Text style={styles.wallet}>Lv. {level} · {coins} Coins</Text>}
    </View>
    <View style={styles.panel}>
-    <Text accessibilityRole="header" style={styles.heading}>{running?'Your focus session':'Your pace, your choice'}</Text>
+    <Text accessibilityRole="header" style={styles.heading}>{damaged?'Your saved session':running?'Your focus session':'Your pace, your choice'}</Text>
     {!!active&&isTerminal(active)&&<View style={styles.result}><Text accessibilityRole="header" style={styles.heading}>{active.outcome==='claimed'?'Reward received':active.outcome==='cancelled'?'Session cancelled':'Session expired'}</Text>
      {active.outcome==='claimed'?<Text style={styles.reward}>+{active.xp} XP · +{coinText(active.coins)}</Text>:<Text style={styles.copy}>No reward was earned. Your task list and prior balance stay intact.</Text>}</View>}
-    {!running&&<Text style={styles.copy}>Choose 15, 25 or 45 minutes. Check in during the second half, then claim when the server time has elapsed. X does not watch your apps or verify your work. Cancelling never costs anything.</Text>}
-    {!ready&&!error&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Checking the saved session…</Text>}
+    {!running&&!damaged&&<Text style={styles.copy}>Choose 15, 25 or 45 minutes. Check in during the second half, then claim when the server time has elapsed. X does not watch your apps or verify your work. Cancelling never costs anything.</Text>}
+    {!ready&&!error&&!damaged&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Checking the saved session…</Text>}
     {receipt?.outcome==='disabled'&&<Text style={styles.copy}>This earning model is not available on this build yet. Your existing task and wallet history stays intact.</Text>}
     {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+    {damaged&&<View style={styles.result}>
+      <Text style={styles.heading}>Recover your saved session</Text>
+      <Text style={styles.copy}>Only this device’s retry copy is unreadable. Reviewing will not change the server, claim a reward or start a new session.</Text>
+      {button('Review saved server session',()=>void perform('review_recovery'))}
+      {recovery&&<>
+       <Text style={styles.copy}>{recovery.active?'A saved '+recovery.active.minutes+'-minute active session was found. Its current timing still needs a Check.':'No active session was saved at this check.'}</Text>
+       {recovery.latest&&<Text style={styles.copy}>Latest saved record: {recovery.latest.minutes} min · {recovery.latest.status} · {recovery.latest.xp} XP · {coinText(recovery.latest.coins)}. This may not be the lost request.</Text>}
+       {button(recovery.active?'Restore and check session':'Close damaged retry copy and check',()=>void perform('apply_recovery'),false,true)}
+       {button('Keep local copy',()=>{recoveryRef.current=null;setRecovery(null);})}
+      </>}
+    </View>}
     {pending&&<><Text style={styles.copy}>The earlier {journal?.minutes}-minute start was not found. Retry its exact ID to avoid duplicate sessions.</Text>{button('Retry saved start',()=>void perform('start'),false,true)}</>}
     {safeStart&&<><View style={styles.choices}>{FOCUS_REWARD_MINUTES.map(n=><View key={n} style={styles.choice}>{button(n+' min',()=>setChoice(n),false,false,choice===n)}<Text style={styles.copy}>{n} XP · {coinText(Math.floor(n/15))}</Text></View>)}</View>
      {button('Start focus session',()=>void perform('start',choice??undefined),choice===null,true)}
