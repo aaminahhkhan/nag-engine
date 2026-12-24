@@ -256,8 +256,13 @@ async function checkDevices(browser){
   await two.b('Close cloud memory').tap();
   await two.page.getByText(remoteNew.text,{exact:true}).locator('..').getByRole('button',{name:'Edit memory',exact:true}).tap();
   await two.page.getByRole('textbox',{name:'Memory note'}).fill('My independent revision');
-  await two.b('Save memory').tap();await two.page.getByText('My independent revision',{exact:true}).waitFor();
-  assert.deepEqual((await two.local()).managedIds,['same']);
+  await two.b('Save memory').tap();
+  // The draft's textarea can already contain the new words before AsyncStorage commits.
+  // Wait for the editor to close and the actual persisted note card, not draft text.
+  await two.page.getByTestId('memory-note-editor').waitFor({state:'hidden'});
+  await two.page.getByTestId('saved-memory-note').getByText('My independent revision',{exact:true}).waitFor();
+  const independentlySaved=await two.local();assert.deepEqual(independentlySaved.managedIds,['same']);
+  assert.equal(independentlySaved.entries.find(v=>v.id==='shared-study').text,'My independent revision');
   // First device holds a review while second explicitly publishes its own note.
   await one.b('Manage cloud copies').tap();await one.b('Review cloud changes').tap();
   await reveal(two,'Check cloud memory',2);await two.b('Manage cloud copies').tap();

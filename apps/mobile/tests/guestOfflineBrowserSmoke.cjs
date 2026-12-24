@@ -7,7 +7,7 @@ const user=id=>({id,aud:'authenticated',role:'authenticated',email:'guest-import
 const session=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
 (async()=>{
  const browser=await chromium.launch({headless:true});
- try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
+ try{for(const[w,h]of[[320,700],[390,844],[430,900]].filter(([width])=>!process.env.LIFEQUEST_QA_WIDTH||width===Number(process.env.LIFEQUEST_QA_WIDTH))){
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:zone,reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage();
  const errors=[],imports=[],checks=[],rewardCalls=[],receipts=new Map();let currentOwner=owner,failDaily=true;
  page.on('pageerror',e=>errors.push(e.message));
@@ -52,20 +52,84 @@ const session=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-q
   const b=name=>page.getByRole('button',{name,exact:true}),r=name=>page.getByRole('radio',{name,exact:true}),c=name=>page.getByRole('checkbox',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
   const stored=()=>page.evaluate(()=>{const id=localStorage.getItem('@lifequest/guest-installation/v1');return JSON.parse(localStorage.getItem('@lifequest/guest-plan/v1/'+id));});
   await page.goto(url);await b('Plan offline as guest').tap();await page.getByRole('heading',{name:'Plan here, even offline.'}).waitFor();
-  await f('Offline task title').fill('Prepare exam');await b('Add offline task').tap();await t('Prepare exam').waitFor();await c('Complete Prepare exam').tap();await t('✓ Prepare exam').waitFor();
-  await b('New task').tap();await f('Offline task title').fill('Email notes');await f('Offline task date').fill('2026-12-24');await f('Offline task time').fill('17:30');await f('Offline task duration').fill('25');await c('Priority').tap();await b('Add offline task').tap();await t('Email notes').waitFor();
+  const tab=name=>page.getByRole('tab',{name,exact:true});
+  assert.equal(await f('Offline task title').count(),0,'Empty guest opens a focused Today view, not an unsolicited form');
+  if(w===430){
+   await tab('Today').focus();await page.keyboard.press('ArrowRight');assert.equal(await tab('Upcoming').getAttribute('aria-selected'),'true');
+   await tab('Upcoming').focus();await page.keyboard.press('End');assert.equal(await tab('History').getAttribute('aria-selected'),'true');
+   await tab('History').focus();await page.keyboard.press('Home');assert.equal(await tab('Today').getAttribute('aria-selected'),'true');
+  }
+  await page.screenshot({path:shots+'/guest-empty-'+w+'.png'});
+  await b('New task').tap();await f('Offline task title').fill('Unsent draft');
+  assert.equal(await tab('Today').count(),0,'No list competes with the actual editor');assert.equal(await f('Offline task duration').count(),0,'Optional timing stays collapsed until requested');
+  await b('Close form').tap();await page.getByTestId('guest-draft-leave').waitFor();await b('Keep editing').tap();
+  assert.equal(await f('Offline task title').inputValue(),'Unsent draft');
+  await b('Cancel local task').tap();await b('Discard draft and continue').tap();await tab('Today').waitFor();
+  assert.equal((await stored())?.tasks?.length??0,0);
+  await b('New task').tap();await f('Offline task title').fill('Prepare exam');await b('Add offline task').tap();await t('Prepare exam').waitFor();
+  if(w===430){
+   const peer=await ctx.newPage();
+   try{
+    await peer.clock.install({time:new Date('2026-12-23T10:00:00+05:00')});await peer.goto(url);
+    const otherCheck=peer.getByRole('checkbox',{name:'Complete Prepare exam',exact:true});await otherCheck.waitFor();
+    await page.evaluate(()=>new Promise(resolve=>{const id=localStorage.getItem('@lifequest/guest-installation/v1');navigator.locks.request('lifequest:@lifequest/guest-plan/v1/'+id,async()=>{await new Promise(release=>{window.__qaReleaseGuestLock=release;resolve();});});}));
+    try{await Promise.all([c('Complete Prepare exam').tap(),otherCheck.tap()]);}
+    finally{await page.evaluate(()=>window.__qaReleaseGuestLock());}
+    await peer.getByText('✓ Prepare exam',{exact:true}).waitFor();await t('✓ Prepare exam').waitFor();
+    assert.equal((await stored()).tasks.find(x=>x.title==='Prepare exam').completedOn,'2026-12-23');
+   }finally{await peer.close();}
+  }else{await c('Complete Prepare exam').tap();await t('✓ Prepare exam').waitFor();}
+  await b('New task').tap();await f('Offline task title').fill('Email notes');await f('Offline task date').fill('2026-12-24');await b('Timing and effort details').tap();await f('Offline task time').fill('17:30');await f('Offline task duration').fill('25');await c('Priority').tap();await b('Add offline task').tap();await t('Email notes').waitFor();
   assert.equal(await c('Complete Email notes').isEnabled(),false,'Future one-off cannot be completed before its day');
-  await b('Edit Email notes').tap();await f('Offline task duration').fill('30');await b('Save local changes').tap();await t('Email notes').waitFor();await page.waitForFunction(()=>{const id=localStorage.getItem('@lifequest/guest-installation/v1');return JSON.parse(localStorage.getItem('@lifequest/guest-plan/v1/'+id)).tasks.find(t=>t.title==='Email notes').durationMinutes===30;});
-  await b('New task').tap();await f('Offline task title').fill('Daily reading');await r('Daily routine').tap();await r('Custom days').tap();await c('Repeat Wednesday').tap();await c('Repeat Thursday').tap();await page.screenshot({path:shots+'/guest-routine-editor-'+w+'.png'});await b('Add offline task').tap();await t('Daily reading').waitFor();await c('Complete Daily reading').tap();await t('✓ Daily reading').waitFor();await page.getByRole('heading',{name:'Checked locally · 2',exact:true}).waitFor();assert.equal(await f('Offline task title').count(),0);
+  assert.equal(await tab('Upcoming').getAttribute('aria-selected'),'true');
+  assert.equal(await t('✓ Prepare exam').count(),0,'Upcoming does not render completed Today cards');
+  await b('Task options: Email notes').tap();await b('Edit Email notes').tap();await f('Offline task duration').fill('31');
+  // A real second tab uses the same local planner. The first unsent editor
+  // must stay mounted; an old exact edit must not overwrite the peer.
+  const peer=await ctx.newPage();
+  try{
+   await peer.clock.install({time:new Date('2026-12-23T10:00:00+05:00')});
+   await peer.goto(url);const pb=name=>peer.getByRole('button',{name,exact:true});
+   await peer.getByRole('tab',{name:'Upcoming',exact:true}).tap();
+   await pb('Task options: Email notes').tap();await pb('Edit Email notes').tap();
+   await peer.getByRole('textbox',{name:'Offline task duration'}).fill('28');
+   await pb('Save local changes').tap();await peer.getByText('Local changes saved.',{exact:true}).waitFor();
+   await page.getByText(/The saved task changed in another window/).waitFor();
+   assert.equal(await f('Offline task duration').inputValue(),'31');
+   assert.equal(await b('Save local changes').isEnabled(),false);
+   assert.equal((await stored()).tasks.find(x=>x.title==='Email notes').durationMinutes,28);
+   // Leaving guest in another tab cannot force this one to abandon the form.
+   await pb('Account').tap();await pb('Plan offline as guest').waitFor();
+   assert.equal(await f('Offline task duration').inputValue(),'31');
+  }finally{await peer.close();}
+  await b('Cancel local edit').tap();await b('Discard draft and continue').tap();
+  await b('Task options: Email notes').tap();await b('Edit Email notes').tap();
+  assert.equal(await f('Offline task duration').inputValue(),'28');
+  await f('Offline task duration').fill('30');await b('Save local changes').tap();await t('Email notes').waitFor();await page.waitForFunction(()=>{const id=localStorage.getItem('@lifequest/guest-installation/v1');return JSON.parse(localStorage.getItem('@lifequest/guest-plan/v1/'+id)).tasks.find(t=>t.title==='Email notes').durationMinutes===30;});
+  await b('New task').tap();await f('Offline task title').fill('Daily reading');await r('Daily routine').tap();await r('Custom days').tap();await c('Repeat Wednesday').tap();await c('Repeat Thursday').tap();const footer=page.getByTestId('guest-editor-footer');await footer.waitFor();const bounds=await b('Add offline task').boundingBox();assert(bounds&&bounds.y+bounds.height<=h&&bounds.height>=44,'Save stays visible and touchable while editing');await page.screenshot({path:shots+'/guest-routine-editor-'+w+'.png'});await b('Add offline task').tap();await t('Daily reading').waitFor();await c('Complete Daily reading').tap();await t('✓ Daily reading').waitFor();await page.getByRole('heading',{name:'Checked locally · 2',exact:true}).waitFor();assert.equal(await f('Offline task title').count(),0);
   await page.screenshot({path:shots+'/guest-day1-'+w+'.png'});
   await page.clock.fastForward(24*60*60*1000);await t('Daily reading').waitFor();assert.equal(await c('Complete Daily reading').getAttribute('aria-checked'),'false');await c('Complete Daily reading').tap();await t('✓ Daily reading').waitFor();
   await b('History: Daily reading').tap();await t('✓ 23 Dec 2026').waitFor();await t('✓ 24 Dec 2026').waitFor();
-  await page.reload();await t('✓ Prepare exam').waitFor();await t('✓ Daily reading').waitFor();await t('Email notes').waitFor();assert.equal(await c('Complete Email notes').isEnabled(),true);
+  // This tab retains its choice through reload after the peer left guest mode.
+  await page.reload();await t('✓ Daily reading').waitFor();await t('Email notes').waitFor();assert.equal(await c('Complete Email notes').isEnabled(),true);
+  assert.equal(await t('✓ Prepare exam').count(),0,'Yesterday’s completed one-off is not counted in Today');
+  await page.getByRole('heading',{name:'Checked locally · 1',exact:true}).waitFor();
+  await tab('History').tap();await t('✓ Prepare exam').waitFor();await t('✓ Daily reading').waitFor();
+  await page.screenshot({path:shots+'/guest-history-'+w+'.png'});
+  assert.equal(await t('Email notes').count(),0,'History does not render uncompleted tasks');
   let s=await stored();assert.equal(s.tasks.find(x=>x.title==='Prepare exam').completedOn,'2026-12-23');assert.deepEqual(s.tasks.find(x=>x.title==='Daily reading').completedDays,['2026-12-23','2026-12-24']);assert.deepEqual(s.tasks.find(x=>x.title==='Daily reading').routineDays,[3,4]);assert.equal(imports.length,0);
   await b('Sign in or create account to import').tap();await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(owner)});await page.reload();await page.getByRole('heading',{name:'Import your offline plan?'}).waitFor();await page.getByText('Original date 23 Dec 2026 has passed. This review starts the account task on 24 Dec 2026; the original date stays in local history.',{exact:true}).waitFor();await page.getByText('Original date 23 Dec 2026 has passed. This review starts the account routine on 24 Dec 2026; the original date stays in local history.',{exact:true}).waitFor();const sheet=page.getByTestId('guest-import-sheet');await sheet.waitFor();assert.equal(await sheet.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(246, 237, 214)');await page.screenshot({path:shots+'/guest-import-'+w+'.png'});
+  // Inject a synthetic peer storage update while the real signed-in import review is open.
+  // It is not a user-approved review just because a different local tab changed its source.
+  const importPeer=await ctx.newPage();try{
+   await importPeer.goto(url);
+   await importPeer.evaluate(()=>{const id=localStorage.getItem('@lifequest/guest-installation/v1'),key='@lifequest/guest-plan/v1/'+id,plan=JSON.parse(localStorage.getItem(key));plan.tasks.find(x=>x.title==='Email notes').durationMinutes=35;localStorage.setItem(key,JSON.stringify(plan));});
+   await sheet.getByText(/A selected local task changed or was removed/).waitFor();assert.equal(await b('Import all local tasks').isEnabled(),false);assert.equal(imports.length,0);
+   await b('Refresh local review').tap();await sheet.getByText(/35 min/).waitFor();assert.equal(await b('Import all local tasks').isEnabled(),true);assert.equal(imports.length,0);
+  }finally{await importPeer.close();}
   await b('Import all local tasks').tap();await t('2 imported. The remaining local tasks were kept for retry.').waitFor();
   assert.equal(await c('Import Prepare exam').count(),0);assert.equal(await c('Import Email notes').count(),0);await c('Import Daily reading').waitFor();
-  assert.equal(imports.length,3);assert.equal(imports[0].p_occurrence_date,'2026-12-24');assert.equal(imports[1].p_duration_min,30);assert.equal(imports[1].p_important,true);assert.deepEqual(imports[2].p_recurrence,{days:[3,4]});assert.equal(imports[2].p_occurrence_date,'2026-12-24');
+  assert.equal(imports.length,3);assert.equal(imports[0].p_occurrence_date,'2026-12-24');assert.equal(imports[1].p_duration_min,35);assert.equal(imports[1].p_important,true);assert.deepEqual(imports[2].p_recurrence,{days:[3,4]});assert.equal(imports[2].p_occurrence_date,'2026-12-24');
   s=await stored();assert.equal(s.importArchive.length,2);assert.equal(s.tasks.length,1);assert.equal(s.pendingImports.length,1);const retryId=imports[2].p_import_id;
   if(w===390){
    // A different signed-in account cannot finish the first account's
@@ -81,7 +145,7 @@ const session=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-q
    await b('Import all local tasks').tap();await t('1 local task was imported without changing your reward ledger.').waitFor();assert.equal(imports.length,4);assert.equal(imports[3].p_import_id,retryId);
   }
   s=await stored();assert.equal(s.tasks.length,0);assert.equal(s.pendingImports.length,0);assert.equal(s.importArchive.length,3);assert.deepEqual(s.importArchive.find(a=>a.task.title==='Daily reading').task.completedDays,['2026-12-23','2026-12-24']);assert.equal(receipts.size,3);assert.deepEqual(rewardCalls,[]);assert.deepEqual(errors,[]);
-  console.log('Guest '+w+'px PASS: dated recurring local history, future date/priority/duration editing, reviewed pending import, exact receipt and lossless local archive, owner isolation and zero reward mutations.');
+  console.log('Guest '+w+'px PASS: focused guest sections, retained/discarded draft, real peer stale edit refusal, dated recurring local history, future date/priority/duration editing, reviewed pending import, exact receipt and lossless local archive, owner isolation and zero reward mutations.');
  }finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

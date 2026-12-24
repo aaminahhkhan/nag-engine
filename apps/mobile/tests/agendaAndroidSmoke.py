@@ -1126,18 +1126,25 @@ def offline_guest_native_smoke():
         scroll_tap("Open offline guest QA")
         find("Offline plan")
     open_guest()
+    study_tap("New task")
     study_find("Add to your plan")
     study_input("Offline task title", "Guest notes QA")
+    study_tap("Close form")
+    study_tap("Keep editing")
+    assert study_find("Offline task title").get("text") == "Guest notes QA"
+    study_tap("Timing and effort details")
     study_input("Offline task duration", "15")
     study_tap("Effort 3")
     study_tap("Priority")
     study_tap("Add offline task")
     study_find("Complete Guest notes QA")
+    study_tap("Task options: Guest notes QA")
     study_tap("Edit Guest notes QA")
     study_replace_input("Offline task duration", "25", 2)
     study_find("Offline task duration")
     assert study_find("Offline task duration").get("text") == "25"
     study_tap("Save local changes")
+    study_tap("Task options: Guest notes QA")
     study_tap("Edit Guest notes QA")
     assert study_find("Offline task duration").get("text") == "25", "Edited guest duration did not persist"
     study_tap("Cancel local edit")
@@ -1163,6 +1170,7 @@ def offline_guest_native_smoke():
     assert study_find("Complete Guest daily QA").get("checked") == "true"
     study_tap("History: Guest daily QA")
     study_find("Local completion history · 1 dated check-ins")
+    study_tap("Task options: Guest daily QA")
     study_tap("Delete Guest daily QA")
     study_tap("Keep local task")
     assert study_find("Complete Guest daily QA").get("checked") == "true"
