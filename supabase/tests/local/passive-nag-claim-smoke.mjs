@@ -11,22 +11,43 @@ try{
  const dir=new URL('../../migrations/',import.meta.url);
  for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
  await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);
- await db.exec("update config set value='false'::jsonb where key='dev_tools_enabled';update profiles set onboarded_at=now(),timezone='UTC',nags_enabled=true");
- // Pick a synthetic mid-day clock using the existing isolated dev-clock fixture.
- const desired='2026-12-24T12:01:00Z';
+ // Canonical calendar movement intentionally uses the real server clock, not
+ // the dev-only nag clock. Pick a fixed-offset profile zone in which the
+ // actual server time is midday, on whatever date/hour CI happens to run.
+ // The synthetic clock stays close to noon in the *same* profile calendar.
+ // This does not change the server clock or weaken the actual past-time guard.
+ const middayProfile=instant=>{
+  const offsetHours=12-instant.getUTCHours(),offsetMs=offsetHours*3600000;
+  const zone=offsetHours===0?'UTC':'Etc/GMT'+(offsetHours>0?'-':'+')+Math.abs(offsetHours);
+  const local=value=>new Date(value.getTime()+offsetMs).toISOString();
+  return {zone,offsetMs,local,day:local(instant).slice(0,10)};
+ };
+ // Exercise every UTC hour, including the sign reversal of Etc/GMT names,
+ // against the actual PostgreSQL time-zone conversion, not an assumed host TZ.
+ for(let hour=0;hour<24;hour++){
+  const instant=new Date(Date.UTC(2026,11,24,hour,42)),fixture=middayProfile(instant);
+  assert.equal(await val("select to_char($1::timestamptz at time zone $2,'YYYY-MM-DD HH24:MI')",[instant.toISOString(),fixture.zone]),fixture.day+' 12:42');
+ }
+ const realNow=await val('select clock_timestamp()');
+ const {zone,offsetMs,local,day:realDay}=middayProfile(realNow);
+ const desired=new Date(Date.parse(realDay+'T12:01:00Z')-offsetMs).toISOString();
+ await db.exec("update config set value='false'::jsonb where key='dev_tools_enabled'");
+ await db.query("update profiles set onboarded_at=now(),timezone=$1,nags_enabled=true",[zone]);
+ assert.equal(await val("select (clock_timestamp() at time zone $1)::date::text",[zone]),realDay);
  await db.query("update config set value=to_jsonb(round(extract(epoch from ($1::timestamptz-clock_timestamp()))/60)::integer) where key='dev_clock_offset_minutes'",[desired]);
  await db.exec("update config set value='true'::jsonb where key='dev_tools_enabled';update profiles set morning_review_time='12:00',evening_review_time='12:00'");
- const now=await val('select public._now()');const starts=new Date(Math.floor(now.getTime()/60000)*60000),day=starts.toISOString().slice(0,10),clock=starts.toISOString().slice(11,16);
+ const now=await val('select public._now()');const starts=new Date(Math.floor(now.getTime()/60000)*60000),day=local(starts).slice(0,10),clock=local(starts).slice(11,16);
+ assert.equal(day,realDay);
  await db.query("insert into tasks(id,user_id,title,kind,schedule_time,duration_min) values($1,$2,'Test','one_off',$3::time,10),($4,$2,'Other','one_off',null,null),($5,$2,'Another','one_off',null,null)",[id(201),A,clock,id(202),id(203)]);
  await db.query("insert into task_occurrences(id,user_id,task_id,occurrence_date,scheduled_at,planned_clock) values($1,$2,$3,$4::date,$5,$6::time),($7,$2,$8,$4::date,null,null),($9,$2,$10,$4::date,null,null)",[id(301),A,id(201),day,starts.toISOString(),clock,id(302),id(202),id(303),id(203)]);
  await actor(A);
  const claim=r=>val("select public.claim_passive_nag($1::jsonb)",[r]);
- const r={owner_id:A,claim_id:id(401),day,zone:'UTC',rule_id:'B1_task_due_at_time',reminder_key:JSON.stringify([id(201),id(301),starts.getTime()]),target:{kind:'task',task_id:id(201),occurrence_id:id(301),start_ms:starts.getTime(),deferred:false}};
+ const r={owner_id:A,claim_id:id(401),day,zone,rule_id:'B1_task_due_at_time',reminder_key:JSON.stringify([id(201),id(301),starts.getTime()]),target:{kind:'task',task_id:id(201),occurrence_id:id(301),start_ms:starts.getTime(),deferred:false}};
  assert.equal((await claim(r)).outcome,'claimed');
  assert.equal((await claim(r)).outcome,'already_claimed');
  assert.equal((await claim({...r,claim_id:id(402)})).outcome,'already_claimed');
  assert.equal((await claim({...r,claim_id:id(403),rule_id:'B1_task_due_unmarked'})).outcome,'ineligible');
- const due=Date.parse(day+'T12:00:00Z'),review={owner_id:A,claim_id:id(410),day,zone:'UTC',rule_id:'B6_morning_review',reminder_key:'morning-review/'+day,target:{kind:'morning',clock:'12:00',at_ms:due}};
+ const due=Date.parse(day+'T12:00:00Z')-offsetMs,review={owner_id:A,claim_id:id(410),day,zone,rule_id:'B6_morning_review',reminder_key:'morning-review/'+day,target:{kind:'morning',clock:'12:00',at_ms:due}};
  assert.equal((await claim(review)).outcome,'claimed');
  assert.equal((await claim({...review,claim_id:id(411)})).outcome,'already_claimed');
  const evening={...review,claim_id:id(412),rule_id:'B3_evening_review',reminder_key:'evening-review/'+day,target:{kind:'evening',clock:'12:00',at_ms:due,total:2,pending:2}};
@@ -107,13 +128,19 @@ try{
  const makeMove=async(n)=>{
   const date=future(n),task=(await db.query("select * from create_task('Move test','one_off',2::smallint,false,$1::time,15,null,$2::date)",[n===0?'14:00':'08:00',date])).rows[0];
   let at=await val("select scheduled_at::text from task_occurrences where id=$1",[task.occurrence_id]);
+  if(n===0){
+   const rejected=await val("select move_reviewed_one_off_task($4,$1::date,$2,$3::timestamptz,15,$1::date,$1::date,'10:00','[]')",[day,task.occurrence_id,at,zone]);
+   assert.equal(rejected.outcome,'time','a real past same-day target must still be rejected');
+   assert.equal(await val("select scheduled_at::text from task_occurrences where id=$1",[task.occurrence_id]),at);
+   assert.equal(await val("select count(*)::int from events where type='task_move_confirmed' and payload->>'occurrence_id'=$1",[task.occurrence_id]),0);
+  }
   for(const time of n===0?['15:00','16:00','17:00']:['09:00','10:00','11:00']){
-   const moved=await val("select move_reviewed_one_off_task('UTC',$1::date,$2,$3::timestamptz,15,$4::date,$4::date,$5::time,'[]')",[day,task.occurrence_id,at,date,time]);
+   const moved=await val("select move_reviewed_one_off_task($6,$1::date,$2,$3::timestamptz,15,$4::date,$4::date,$5::time,'[]')",[day,task.occurrence_id,at,date,time,zone]);
    assert.equal(moved.outcome,'moved');at=moved.scheduled_at;
    await new Promise(r=>setTimeout(r,5));
   }
   const event=(await db.query("select client_event_id,floor(extract(epoch from occurred_at)*1000)::bigint::text as ms from events where type='task_move_confirmed' and payload->>'occurrence_id'=$1 and payload->>'later_count'='3'",[task.occurrence_id])).rows[0];
-  return {owner_id:A,claim_id:id(500+n),day,zone:'UTC',rule_id:'B5_repeated_move',reminder_key:'move/'+event.client_event_id,target:{kind:'move',task_id:task.task_id,occurrence_id:task.occurrence_id,event_id:event.client_event_id,target_day:date,target_ms:Date.parse(at),event_ms:Number(event.ms)}};
+  return {owner_id:A,claim_id:id(500+n),day,zone,rule_id:'B5_repeated_move',reminder_key:'move/'+event.client_event_id,target:{kind:'move',task_id:task.task_id,occurrence_id:task.occurrence_id,event_id:event.client_event_id,target_day:date,target_ms:Date.parse(at),event_ms:Number(event.ms)}};
  };
  const first=await makeMove(1);
  assert.equal((await claim({...first,claim_id:id(530),target:{...first.target,target_ms:first.target.target_ms+60000}})).outcome,'ineligible');
@@ -132,7 +159,7 @@ try{
  const third=await makeMove(3),fourth=await makeMove(4);
  assert.equal((await claim(third)).outcome,'claimed');assert.equal((await claim(fourth)).outcome,'daily_cap');
  // Latest exact target invalidates old receipt even before duplicate/cap.
- const later=await val("select move_reviewed_one_off_task('UTC',$1::date,$2,$3::timestamptz,15,$4::date,$4::date,'12:00','[]')",[day,fourth.target.occurrence_id,new Date(fourth.target.target_ms).toISOString(),fourth.target.target_day]);
+ const later=await val("select move_reviewed_one_off_task($5,$1::date,$2,$3::timestamptz,15,$4::date,$4::date,'12:00','[]')",[day,fourth.target.occurrence_id,new Date(fourth.target.target_ms).toISOString(),fourth.target.target_day,zone]);
  assert.equal(later.outcome,'moved');assert.equal((await claim(fourth)).outcome,'ineligible');
  // Even after undoing a genuine completion the old postponement cannot
  // accuse the user again. An expired receipt is not an eligible candidate.
