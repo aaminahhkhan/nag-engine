@@ -2,12 +2,14 @@ import {taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
 import type { ProjectCard } from './projects';
 import {prayerVisibleOnDay,type PrayerOccurrenceItem} from '../prayers/prayerSchedule';
 import {profileDayKey} from '../clock/profileDay';
+import {privateReminderBlock} from './privateReminderPlanning';
+import type {NamedStudyBlock} from './taskMove';
 import {protectedLabels,protectedTimelineOccurrences,type ProtectedTime} from './protectedTime';
 import { studySessionClock, studyClockNeedsReview,type StudySessionRef } from './studyWeek';
 
 export type TimelineEntry = {
   key: string;
-  source: 'task' | 'study' | 'prayer' | 'deadline' | 'personal';
+  source: 'task' | 'study' | 'prayer' | 'deadline' | 'personal' | 'private-reminder';
   title: string;
   detail: string;
   day: string;
@@ -34,6 +36,7 @@ export function agendaTimeline(
   today: string,
   timeZone: string,
   protectedTimes:readonly ProtectedTime[]=[],
+  privateReminders:readonly NamedStudyBlock[]=[],
 ): TimelineEntry[] {
   const format = new Intl.DateTimeFormat('en-GB', {
     timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -87,6 +90,14 @@ export function agendaTimeline(
       detail:'Protected · '+protectedLabels[entry.kind]+(date<today?' (continues today)':'')+(endDay!==day?' · ends '+endDay:''),
       day,time:date<today?'00:00':at(startsAt),endTime:at(endsAt),duration:entry.minutes,
       status:'pending',protectedId:entry.id});
+  }
+  for(const point of privateReminders){
+    if(!privateReminderBlock(point))continue;
+    const day=profileDayKey(point.starts_at,timeZone),time=at(point.starts_at);
+    if(!day||day<today||!time)continue;
+    // This is a fixed calendar point, not a task or a claim of adherence.
+    rows.set(point.id,{key:point.id,source:'private-reminder',title:point.title,
+      detail:'Fixed reminder · schedule only',day,time,status:'pending'});
   }
   return [...rows.values()].sort((a,b)=>a.day.localeCompare(b.day)
     || (a.time ?? '99:99').localeCompare(b.time ?? '99:99')

@@ -48,7 +48,7 @@ type ChatProps = {
   onCreateBatch: (batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;
   onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
-  restPreference:number;protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];
+  restPreference:number;protectedBlocks?:NamedStudyBlock[];privateReminders?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];
   upcomingTasks: HomeTaskItem[];
   onPreviewMove: (draft:ChatTaskMoveDraft,onResult:(notice:string|null)=>void) => void;
   projects: ProjectCard[];
@@ -78,7 +78,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -146,8 +146,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [showCardsLink,setShowCardsLink] = useState(false);
   const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string}|null>(null);
   const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
-  const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone):[],
-    [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone]);
+  const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
+    [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone,privateReminders]);
   const [revisionTarget,setRevisionTarget]=useState<{id:string;day:string}|null>(null);
   const [showError, setShowError] = useState(false);
   const sendLock = useRef(false);

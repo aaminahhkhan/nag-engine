@@ -19,7 +19,7 @@ export default function WeeklyOverviewPanel({days,zone,stale,selectedDay,onClose
   <Text accessibilityRole="header" style={styles.title}>{selectedDay?"Your plan for "+formatProjectDate(selectedDay):"Your next seven days"}</Text>
   {stale||days.length!==7||!shown.length?<Text style={styles.copy}>Your saved calendar changed or couldn’t load. Close this and ask again after refreshing.</Text>:<>
    <Text style={styles.copy}>{selectedDay?'Saved times · '+zone:formatProjectDate(days[0].day)+' – '+formatProjectDate(days[6].day)+' · '+zone}</Text>
-   <Text style={styles.copy}>{selectedDay?'Saved tasks, study, protected time and deadlines. Prayer tracking is separate.':'Saved Agenda tasks, study blocks (including unlinked ones), protected time and deadlines. Prayer tracking stays separate. No plan or reminder changes here.'}</Text>
+   <Text style={styles.copy}>{selectedDay?'Saved tasks, study, protected time, private reminders and deadlines. Prayer tracking is separate.':'Saved Agenda tasks, study blocks (including unlinked ones), protected time, private reminders and deadlines. Prayer tracking stays separate. No plan or reminder changes here.'}</Text>
    {shown.map(day=><View key={day.day} style={styles.day} testID={'week-day-'+day.day}>
     <Pressable accessibilityRole="button" accessibilityLabel={'Details for '+formatProjectDate(day.day)} accessibilityState={{expanded:expanded===day.day}}
      onPress={()=>setExpanded(v=>v===day.day?null:day.day)} style={styles.dayHead}>

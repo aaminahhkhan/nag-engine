@@ -2,25 +2,28 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatProjectDate } from '@foundation/core';
 import { agendaTimeline, type TimelineEntry } from '@foundation/core';
-import type { HomeTaskItem, PrayerOccurrenceItem, ProjectCard,ProtectedTime } from '@foundation/core';
+import type { HomeTaskItem, PrayerOccurrenceItem, ProjectCard,ProtectedTime,NamedStudyBlock } from '@foundation/core';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttons } from '../theme/blueHourButtons';
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],onProtectedTime}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
-  projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];onProtectedTime?:()=>void;
+  projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const entries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes);
+  const entries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders);
   return <View testID="agenda-timeline" style={styles.root}>
+    <View style={styles.actions}>
     {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.retry]}><Text style={review.actionText}>Manage protected time</Text></Pressable>}
+    {!!onPrivateReminders&&<Pressable accessibilityRole="button" onPress={onPrivateReminders} style={[review.lightButton,styles.retry]}><Text style={review.actionText}>Private reminders</Text></Pressable>}
+    </View>
     {!!projectError&&<View style={review.panel}>
       <Text accessibilityLiveRegion="polite" style={review.body}>{projectError}</Text>
       {!!onRetryProjects&&<Pressable accessibilityRole="button" onPress={onRetryProjects} style={({pressed})=>[review.lightButton,styles.retry,pressed&&buttons.pressed]}>
@@ -58,6 +61,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
 }
 const styles=StyleSheet.create({
   root:{gap:8},
+  actions:{flexDirection:'row',flexWrap:'wrap',gap:8},
   date:{color:blue.gold,fontSize:14,fontWeight:'800',paddingVertical:6},
   entry:{flexDirection:'row',alignItems:'center',minHeight:58,gap:5,padding:8},
   open:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:7,minHeight:44},

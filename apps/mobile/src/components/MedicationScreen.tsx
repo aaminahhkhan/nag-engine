@@ -31,8 +31,8 @@ function Action({label,displayLabel,onPress,disabled=false,primary=false}:{label
   </Pressable>;
 }
 
-export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,onOpenCare,profileReady=true}:{
-  log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;onShowToday?:()=>void;onOpenCare?:()=>void;profileReady?:boolean;
+export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,onOpenCare,backLabel='Home',profileReady=true}:{
+  log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;backLabel?:string;onShowToday?:()=>void;onOpenCare?:()=>void;profileReady?:boolean;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -114,12 +114,12 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       {Platform.OS!=='web'&&log.notificationStatus==='permission'&&<Action label="Allow medication alerts" onPress={()=>void askAlerts()} disabled={log.saving}/>}
       </View>;
   return <View style={styles.root}>
-    <BlueHourHeader title="Medication & supplements" back={{label:'Home',onPress:onHome,disabled:log.saving}}
+    <BlueHourHeader title="Medication & supplements" back={{label:backLabel,onPress:onHome,disabled:log.saving}}
       action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(medicationDateInZone(new Date(),timeZone)??today));setFormZone(timeZone);setValidation('');},disabled:!log.ready||!profileReady||log.saving||!!selected}}/>
     <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {!selected&&!!onOpenCare&&<View style={styles.card}><Text style={styles.heading}>Daily care</Text><Text style={styles.copy}>Keep a private record of water and sleep, separate from medication reminders.</Text><Action label="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/></View>}
       {!selected&&safetyPanel}
-      <Text style={styles.meta}>Every reminder keeps its saved timezone, even if your profile timezone changes. Medication actions give no XP, Coins or trust.</Text>
+      <Text style={styles.meta}>Every reminder keeps its saved timezone, even if your profile timezone changes. Agenda keeps the saved reminder minute free, showing only a private reminder label. This is not a medication duration or a record of taking it. Medication actions give no XP, Coins or trust.</Text>
       {selected&&<View accessibilityLabel={'Opened medication reminder for '+selected.scheduledTime+' on '+selected.scheduledDate}
         style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>
         <Text style={styles.copy}>{selected.scheduledTime} · {selected.scheduledDate}</Text>{!!slot&&<Text style={styles.cardMeta}>Original schedule timezone: {slot.zone}</Text>}<Text style={styles.copy}>{slot?'Record only what you did for this scheduled time. If unsure, choose Not sure.':log.ready&&profileReady?'This reminder is not available in these records. Nothing can be recorded here.':'Opening the saved reminder…'}</Text>

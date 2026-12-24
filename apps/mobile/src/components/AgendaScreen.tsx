@@ -31,7 +31,8 @@ type AgendaScreenProps = {
   todayDate: string;
   timeZone: string;
   restPreference:number;
-  protectedTimes?:ProtectedTime[];protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;onProtectedTime?:(id?:string,fromTimeline?:boolean)=>void;
+  protectedTimes?:ProtectedTime[];protectedBlocks?:NamedStudyBlock[];protectedReady?:boolean;
+  privateReminders?:NamedStudyBlock[];privateReminderIssue?:boolean;verifyPrivatePlan?:()=>Promise<boolean>;onPrivateReminders?:(fromTimeline:boolean)=>void;onProtectedTime?:(id?:string,fromTimeline?:boolean)=>void;
   upcomingOccurrences: HomeTaskItem[];
   routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];
@@ -75,7 +76,7 @@ export default function AgendaScreen({
   recoveryOwner,initialRecovery=false,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
-  protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,
+  protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,
   userState,
   occurrences,
@@ -188,6 +189,11 @@ export default function AgendaScreen({
       {/* Full Task List */}
       <BlueHourReveal trigger={section} still={!blueHourReview} style={styles.listContainer} testID="agenda-panel-motion">
         <ScrollView ref={list} key={blueHourReview?section:'legacy'} contentContainerStyle={[styles.listContent, blueHourReview && review.stream]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          {privateReminderIssue&&<View style={review.panel}>
+            <Text accessibilityLiveRegion="polite" style={review.heading}>Private reminder needs review</Text>
+            <Text style={review.body}>Saved reminder times could not be checked. Work suggestions are paused until the records are available and the times are clear.</Text>
+            {!!onPrivateReminders&&<Pressable accessibilityRole="button" style={review.lightButton} onPress={()=>onPrivateReminders(section==='Timeline')}><Text style={review.actionText}>Review private reminders</Text></Pressable>}
+          </View>}
           {!!studyClockIssues.length&&<View style={review.panel}>
             <Text accessibilityLiveRegion="polite" style={review.heading}>Study clock needs review</Text>
             <Text style={review.body}>I can’t safely plan around {studyClockIssues[0].title} yet. Choose a valid study time or leave it untimed.</Text>
@@ -263,7 +269,7 @@ export default function AgendaScreen({
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
-            today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
+            today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
             projectError={projects.error} onRetryProjects={projects.retryLoad}
             getToggle={entry=>{
               if(entry.day!==todayDate||entry.status==='skipped')return null;
@@ -282,6 +288,7 @@ export default function AgendaScreen({
               setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);
               if(entry.source==='study'&&entry.studyRef){setSelectedStudy(entry.studyRef);setSection('Study');}
               else if(entry.source==='deadline'&&entry.cardId)onOpenCards(entry.cardId);
+              else if(entry.source==='private-reminder'){onPrivateReminders?.(true);}
               else if(entry.source==='personal'&&entry.protectedId){onProtectedTime?.(entry.protectedId,true);}
               else if(entry.source==='prayer'){if(entry.prayerId&&onOpenPrayer)onOpenPrayer(entry.prayerId);else onBackHome();}
               else {
@@ -295,7 +302,7 @@ export default function AgendaScreen({
                 else setSection('Coming up');
               }
             }} />}
-          {showStudy && recoveryOwner && <StudySlotPlanner key={recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} onActiveChange={onStudySlotsActive}/>}
+          {showStudy && recoveryOwner && <StudySlotPlanner key={recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} onActiveChange={onStudySlotsActive}/>}
           {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />}
           {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />

@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {AppState} from 'react-native';
+import {AppState,Platform} from 'react-native';
 import AsyncStorage from './accountStorage';
 import {decodeMedicationStore,emptyMedicationStore,pinLegacyMedicationZones,type MedicationStore} from '@foundation/core';
 import {clearMedicationReminders,syncMedicationReminders} from './notifications';
@@ -15,29 +15,58 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
   const [retry,setRetry]=useState(0);
   const latest=useRef<MedicationStore>(emptyMedicationStore());
   const locked=useRef(false);
+  const openedKey=useRef<string|null>(null),rawBytes=useRef<string|null>(null),generation=useRef(0);
+  const invalidate=useCallback(()=>{++generation.current;openedKey.current=null;locked.current=false;setSaving(false);setReady(false);setStore(emptyMedicationStore());setError('Private reminder records changed. Reload before making changes. Nothing was overwritten.');},[]);
   const syncGeneration=useRef(0);
 
   useEffect(()=>{
-    let active=true;setReady(false);setError('');
+    let active=true;const version=++generation.current;openedKey.current=null;locked.current=false;setSaving(false);setReady(false);setStore(emptyMedicationStore());setError('');
+    const current=()=>active&&version===generation.current;
     if(!profileReady)return ()=>{active=false;};
     // Read and pin legacy implicit profile-clock schedules once, before
     // any future profile timezone editing. Do not adjust recorded doses.
     void AsyncStorage.getItem(key).then(async raw=>{
-      if(!active)return;
+      if(!current())return;
       const restored=decodeMedicationStore(raw);
       const pinned=pinLegacyMedicationZones(restored,legacyTimeZone);
       if(pinned!==restored){
-        try{await AsyncStorage.setItem(key,JSON.stringify(pinned));}
-        catch{if(active){setError('Could not confirm saved reminder timezones. Device alerts were not changed; retry before adjusting the profile timezone.');setNotificationStatus('error');}return;}
+        try{
+          const bytes=JSON.stringify(pinned);
+          const commit=()=>AsyncStorage.compareAndSetItem(key,raw,bytes,current);
+          const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
+            await navigator.locks.request('lifequest:'+key,commit):await commit();
+          if(!current())return;
+          if(!saved){invalidate();return;}
+          rawBytes.current=bytes;
+        }
+        catch{if(current()){setError('Could not confirm saved reminder timezones. Device alerts were not changed; retry before adjusting the profile timezone.');setNotificationStatus('error');}return;}
       }
-      if(!active)return;
-      latest.current=pinned;setStore(pinned);setReady(true);
+      if(!current())return;
+      if(pinned===restored)rawBytes.current=raw;
+      openedKey.current=key;latest.current=pinned;setStore(pinned);setReady(true);
     }).catch(()=>{
-      if(active){setError('Could not open saved medication records. Nothing was overwritten.');
+      if(current()){setError('Could not open saved medication records. Nothing was overwritten.');
         setNotificationStatus('error');void clearMedicationReminders();}
     });
-    return()=>{active=false;};
-  },[key,retry,profileReady,legacyTimeZone]);
+    return()=>{active=false;++generation.current;openedKey.current=null;};
+  },[key,retry,profileReady,legacyTimeZone,invalidate]);
+
+  useEffect(()=>{
+    if(Platform.OS!=='web'||typeof window==='undefined')return;
+    const peer=(event:StorageEvent)=>{if(event.key===key||event.key===null)invalidate();};
+    window.addEventListener('storage',peer);return()=>window.removeEventListener('storage',peer);
+  },[key,invalidate]);
+
+  const verifyCurrent=useCallback(async(expected:MedicationStore)=>{
+    const version=generation.current;
+    if(!ready||openedKey.current!==key||locked.current||!profileReady||latest.current!==expected)return false;
+    try{
+      const raw=await AsyncStorage.getItem(key);
+      if(version!==generation.current||openedKey.current!==key||locked.current||latest.current!==expected)return false;
+      if(raw!==rawBytes.current){invalidate();return false;}
+      return true;
+    }catch{if(version===generation.current)invalidate();return false;}
+  },[key,ready,profileReady,invalidate]);
 
   useEffect(()=>{
     if(!ready||!profileReady)return;
@@ -58,20 +87,28 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
   useEffect(()=>()=>{syncGeneration.current++;void clearMedicationReminders();},[]);
 
   const write=useCallback(async(change:(before:MedicationStore)=>MedicationStore)=>{
-    if(!ready||locked.current)return false;
+    if(!ready||openedKey.current!==key||locked.current)return false;
+    const version=generation.current;
+    const current=()=>version===generation.current&&openedKey.current===key;
     locked.current=true;setSaving(true);setError('');
     try{
       const next=change(latest.current);
       if(next===latest.current)return true;
-      await AsyncStorage.setItem(key,JSON.stringify(next));
-      latest.current=next;setStore(next);return true;
+      const bytes=JSON.stringify(next);
+      decodeMedicationStore(bytes); // refuse malformed updates before replacing anything
+      const commit=()=>AsyncStorage.compareAndSetItem(key,rawBytes.current,bytes,current);
+      const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
+        await navigator.locks.request('lifequest:'+key,commit):await commit();
+      if(!current())return false;
+      if(!saved){invalidate();return false;}
+      rawBytes.current=bytes;latest.current=next;setStore(next);return true;
     }catch{
-      setError('Could not save medication records. Your previous data is unchanged.');
+      if(current())setError('Could not save medication records. Your previous data is unchanged.');
       return false;
     }finally{
-      locked.current=false;setSaving(false);
+      if(current()){locked.current=false;setSaving(false);}
     }
-  },[key,ready]);
+  },[key,ready,invalidate]);
 
-  return {store,ready,saving,error,notificationStatus,write,refreshAlerts:()=>setPermissionRevision(v=>v+1),retry:()=>setRetry(value=>value+1)};
+  return {store,ready,saving,error,notificationStatus,write,verifyCurrent,refreshAlerts:()=>setPermissionRevision(v=>v+1),retry:()=>setRetry(value=>value+1)};
 }

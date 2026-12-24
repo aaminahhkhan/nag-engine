@@ -7,7 +7,7 @@ import {supabase} from '../lib/supabase';
 import {agendaReview as review} from '../theme/blueHourAgendaReview';
 import {blueHourButtons} from '../theme/blueHourButtons';
 
-type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;projects:ReturnType<typeof useProjectCards>;protectedBlocks:NamedStudyBlock[];initialOpen?:boolean;initialWindow?:StudySlotWindow;onActiveChange?:(active:boolean)=>void};
+type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;projects:ReturnType<typeof useProjectCards>;protectedBlocks:NamedStudyBlock[];verifyPrivatePlan?:()=>Promise<boolean>;initialOpen?:boolean;initialWindow?:StudySlotWindow;onActiveChange?:(active:boolean)=>void};
 const slotKey=(s:StudySlot)=>JSON.stringify([s.cardId,s.sessionId]);
 
 /** An explicit review of local time reservations; never creates task or alarm. */
@@ -46,9 +46,14 @@ export default function StudySlotPlanner(props:Props){
   if(!confirm){setPlan(null);setSelected([]);}
   try{
    const selectedDay=confirm&&plan?plan.day:target;
+   if(origin.verifyPrivatePlan&&!await origin.verifyPrivatePlan()){if(live.current)setNotice('Private reminder records changed. Review them before planning.');return;}
    const fresh=await snapshot(origin,selectedDay);
    if(!fresh||!validOrigin(origin)){if(live.current)setNotice(selectedDay===origin.today?'Couldn’t confirm today’s schedule. No changes saved. Refresh Agenda and try again.':'Couldn’t confirm that day’s schedule. No changes saved. Refresh Agenda and try again.');return;}
+   const checked=latest.current;
+   if(checked.verifyPrivatePlan&&!await checked.verifyPrivatePlan()){if(live.current)setNotice('Private reminder records changed. Review them before planning.');return;}
+   if(!validOrigin(origin))return;
    const p=latest.current;
+   if(JSON.stringify(p.protectedBlocks)!==JSON.stringify(checked.protectedBlocks)){setNotice('Your commitments changed. Review the available times again.');return;}
    if(!confirm){
     const proposal=proposeStudySlots(p.projects.cards,fresh,window,p.protectedBlocks,p.now);
     if('error'in proposal){setNotice(proposal.error);return;}
@@ -74,7 +79,7 @@ export default function StudySlotPlanner(props:Props){
  const control=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled} style={[blueHourButtons.tile,styles.control,disabled&&styles.disabled]}><Text style={blueHourButtons.label}>{label}</Text></Pressable>;
  return <View style={[review.panel,styles.root]} testID="study-slot-planner">
   <Text style={review.heading} accessibilityRole="header">Find time to study</Text>
-  <Text style={review.body}>Choose when you're free over the next seven days. X finds space for your untimed Agenda study on that day, around timed tasks, routines, study and protected breaks. Leave time free if you prefer.</Text>
+  <Text style={review.body}>Choose when you're free over the next seven days. X finds space for your untimed Agenda study on that day, around timed tasks, routines, study, protected breaks and private reminders. Leave time free if you prefer.</Text>
   {control(open?'Close time planner':'Plan quiet study time',()=>{setOpen(!open);setPlan(null);setSelected([]);setNotice('');},busy)}
   {open&&<>
    <View style={styles.dateRow}>

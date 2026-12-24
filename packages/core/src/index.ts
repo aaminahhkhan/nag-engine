@@ -92,6 +92,7 @@ export * from './game/roomHideSeek';
 export * from './game/roomPhotos';
 
 export * from './planner/medication';
+export * from './planner/privateReminderPlanning';
 
 export * from './planner/routineDays';
 

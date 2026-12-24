@@ -16,7 +16,7 @@ export default function AgendaDayPreview({ blueHourReview = false, plan, timeZon
   return (
     <View testID="agenda-day-preview" style={[styles.preview, blueHourReview && review.proposal]} accessibilityLiveRegion="polite">
       <Text accessibilityRole="header" style={[styles.heading, blueHourReview && review.heading]}>Rest of today</Text>
-      <Text style={[styles.body, blueHourReview && review.body]}>Based on your Agenda and timed study sessions. Nothing moves until you confirm a suggestion.</Text>
+      <Text style={[styles.body, blueHourReview && review.body]}>Based on your Agenda, protected time and timed study sessions. Nothing moves until you confirm a suggestion.</Text>
       {!!plan.restMinutes && <Text style={[styles.body, blueHourReview && review.body]}>First {plan.restMinutes} min kept free of new suggestions.</Text>}
       {!hasDetails && <Text style={[styles.body, blueHourReview && review.body]}>Nothing to plan right now. You can leave the time open.</Text>}
       {!!plan.overlaps.length && <View style={styles.group}>
@@ -31,7 +31,7 @@ export default function AgendaDayPreview({ blueHourReview = false, plan, timeZon
           return (
           <View key={slot.id} style={[styles.row, blueHourReview && review.planRow]}>
             <Text style={[styles.heading, blueHourReview && review.heading]}>{slot.title}</Text>
-            <Text style={[styles.body, blueHourReview && (slot.fixed ? review.fixed : review.suggested)]}>{time(slot.startAt)} – {time(slot.endAt)} · {slot.fixed ? 'Already scheduled' : 'Suggestion'}</Text>
+            <Text style={[styles.body, blueHourReview && (slot.fixed ? review.fixed : review.suggested)]}>{slot.domain==='medication'?time(slot.startAt)+' · Fixed reminder (not a duration)':time(slot.startAt)+' – '+time(slot.endAt)+' · '+(slot.fixed?'Already scheduled':'Suggestion')}</Text>
             {suggestion && onReview && <Pressable accessibilityRole="button"
               accessibilityLabel={`Review time for ${slot.title}`} onPress={()=>onReview(suggestion)} style={[styles.review, blueHourReview && review.lightLink]}>
               <Text style={[styles.reviewText, blueHourReview && review.actionText]}>Review time</Text>
