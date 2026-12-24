@@ -49,7 +49,7 @@ async function until(test){for(let i=0;i<100;i++){if(test())return;await new Pro
  });
  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
  await page.goto(site+'#/chat');await page.getByRole('textbox',{name:'Message X'}).waitFor();assert.equal(reads.length,0);
- if(w===320)await b('Review yesterday').tap();else{await page.getByRole('textbox',{name:'Message X'}).fill('Review yesterday');await b('Send message').tap();}
+ if(w===320){await b('Quick actions').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Review yesterday').tap();}else{await page.getByRole('textbox',{name:'Message X'}).fill('Review yesterday');await b('Send message').tap();}
  const panel=page.getByTestId('previous-day-recovery');await panel.waitFor();await panel.getByText('A pending historical task',{exact:true}).waitFor();
  assert.deepEqual(reads,[yesterday]);
  const top=await panel.boundingBox();assert(top&&top.y<350,'direct X route should open the prior-day section above the day planner');

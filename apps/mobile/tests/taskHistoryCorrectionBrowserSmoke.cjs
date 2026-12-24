@@ -45,7 +45,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
  return reply(data);
  });
  const b=name=>page.getByRole('button',{name,exact:true});
- const open=async()=>{await page.goto(site+'#/chat');await page.getByRole('textbox',{name:'Message X'}).waitFor();await b('Review yesterday').tap();};
+ const open=async()=>{await page.goto(site+'#/chat');await page.getByRole('textbox',{name:'Message X'}).waitFor();await b('Quick actions').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Review yesterday').tap();};
  await open();
  const panel=page.getByTestId('previous-day-recovery');await panel.waitFor();
  const choose=async()=>{await b('Correct history: '+title).tap();await b('I finished this task').tap();};

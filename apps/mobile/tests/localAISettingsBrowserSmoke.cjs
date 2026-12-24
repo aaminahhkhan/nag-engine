@@ -56,8 +56,10 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   await b('Enable local AI on this device').tap();await t('Local AI configured. Each message still needs approval.').waitFor();
   assert.deepEqual(await saved(A),{version:1,enabled:true,origin,model});assert.deepEqual(await saved(B),{version:1,enabled:false});
   await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · Local AI optional').waitFor();
-  const hint=page.getByText(/Try “Explain with local AI: recursion”/);await hint.waitFor();
-  assert.equal(await hint.evaluate(e=>getComputedStyle(e).color),'rgb(255, 240, 206)','AI help must be readable on the dark chat header');
+  await b('Quick actions').tap();await page.getByRole('tab',{name:'X & me',exact:true}).tap();
+  const hint=page.getByText(/Local AI is optional. X asks before sending only your current message/);await hint.waitFor();
+  assert.equal(await hint.evaluate(e=>getComputedStyle(e).color),'rgb(255, 240, 206)','AI help must be readable on the dark quick-actions panel');
+  await b('Ask local AI to explain').tap();assert.equal(await f('Message X').inputValue(),'Explain with local AI: ');assert.equal(network.filter(n=>n[0]==='POST').length,0);
   await f('Message X').fill('Today please help me prepare the slides for 20 minutes');await b('Send message').tap();await b('Ask local AI').waitFor();
   assert.equal(network.filter(n=>n[0]==='POST').length,0);
   remoteModel=true;await b('Ask local AI').tap();await t('The local AI could not respond. You can still use every rule-based planner action without it. Nothing was saved.').waitFor();

@@ -45,7 +45,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
  return reply(data);
  });
  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
- await page.goto(site+'#/chat');await page.getByRole('textbox',{name:'Message X'}).waitFor();await b('Review yesterday').tap();
+ await page.goto(site+'#/chat');await page.getByRole('textbox',{name:'Message X'}).waitFor();await b('Quick actions').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Review yesterday').tap();
  const panel=page.getByTestId('previous-day-recovery');await panel.waitFor();
  await b('Bring forward: '+title).tap();const review=page.getByTestId('carry-forward-review');await review.waitFor();
  await review.getByText('No time set · Effort 2/5 · Important · 25 min',{exact:true}).waitFor();
