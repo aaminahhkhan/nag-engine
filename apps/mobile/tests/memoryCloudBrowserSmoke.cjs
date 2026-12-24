@@ -127,10 +127,12 @@ async function check(browser,width,height){
    await button('Confirm device copies').tap();
    await panel.getByText(/Selected copies saved on this device/).waitFor();
    assert.deepEqual(await local(),[remoteEdit,privateNote,JSON.parse(JSON.stringify(remoteNew))]);
-   assert.equal(await page.getByText(/Imported cloud copy/).count(),2);
+   // Device notes are a separate view; imported identity is visible there.
+   assert.equal(await page.getByTestId('saved-memory-note').count(),0);
    // Explicit local edit detaches a copied note. A remote revoke and reconnect
    // remove only the still-managed copy, not device-authored work.
    await button('Close cloud memory').tap();
+   assert.equal(await page.getByText(/Imported cloud copy/).count(),2);
    await page.getByText(remoteNew.text,{exact:true}).locator('..').getByRole('button',{name:'Edit memory',exact:true}).tap();
    await page.getByRole('textbox',{name:'Memory note'}).fill('My own revised study note');
    await button('Save memory').tap();
@@ -164,7 +166,14 @@ async function check(browser,width,height){
      assert.equal(await page.getByRole('textbox',{name:'Memory note'}).inputValue(),'My unsaved old edit');
      assert.equal(await button('Save memory').isEnabled(),false);
      assert.deepEqual(await local(),expected.entries);
-     await button('Close draft and reload saved memory').tap();await page.getByText('Newer peer edit',{exact:true}).waitFor();
+     await button('Reload saved memory').tap();
+     await page.getByText(/The original saved note changed or was removed/).waitFor();
+     assert.equal(await page.getByRole('textbox',{name:'Memory note'}).inputValue(),'My unsaved old edit');
+     assert.equal(await button('Save memory').isEnabled(),false);
+     await button('Cancel').tap();await button('Keep editing').tap();
+     assert.equal(await page.getByRole('textbox',{name:'Memory note'}).inputValue(),'My unsaved old edit');
+     await button('Cancel').tap();await button('Discard draft and continue').tap();
+     await page.getByText('Newer peer edit',{exact:true}).waitFor();
      assert.equal(await page.getByText('My unsaved old edit',{exact:true}).count(),0);
    }
    if(width===390){

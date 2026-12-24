@@ -89,8 +89,8 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await open('Today');await b('Show my week').tap();await page.getByTestId('weekly-life-overview').waitFor();
    // Keep existing conversational content as the user moves to memory and back.
    await input.fill('Keep this draft');await b('X’s memory').tap();await page.getByRole('heading',{name:'X’s memory',exact:true}).waitFor();
-   // The real memory screen returns to chat via its header action.
-   await b('Home').tap();
+   // The real memory screen now labels its actual destination.
+   await b('Chat').tap();
    await input.waitFor();assert.equal(await input.inputValue(),'Keep this draft');
    if(await page.getByText('Rules · Local AI optional',{exact:true}).count()){
     await open('X & me');await b('Ask local AI to explain').tap();await replace.waitFor();await b('Use template').tap();assert.equal(await input.inputValue(),'Explain with local AI: ');

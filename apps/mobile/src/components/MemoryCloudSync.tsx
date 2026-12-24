@@ -1,39 +1,47 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { applyMemorySync, sameMemoryNote, type MemoryEntry,type MemorySyncView } from '@foundation/core';
 import { readCloudMemory,writeCloudMemory } from '../lib/memoryCloud';
 import type {usePlannerMemory} from '../lib/usePlannerMemory';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {BlueHourReveal} from './BlueHourMotion';
+import BlueHourHeader from './BlueHourHeader';
+import type {MemoryLeaveGuard} from './MemoryScreen';
 
 type Review =
   {kind:'enable'|'disable';revision:number}|
   {kind:'replace'|'import';revision:number;notes:MemoryEntry[];deviceSnapshot:string};
 
-export default function MemoryCloudSync({owner,today,memory}:{
-  owner:string;today:string;memory:ReturnType<typeof usePlannerMemory>;
+export default function MemoryCloudSync({owner,today,memory,onClose,onReload,registerLeave}:{
+  owner:string;today:string;memory:ReturnType<typeof usePlannerMemory>;onClose:()=>void;onReload:()=>void;registerLeave:(guard:MemoryLeaveGuard|null)=>void;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const s=usePaletteStyles(paletteBase_s);
 
-  const [open,setOpen]=useState(false);
   const [cloud,setCloud]=useState<MemorySyncView|null>(null);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState('');
   const [mode,setMode]=useState<'upload'|'download'|null>(null);
   const [picked,setPicked]=useState<Record<string,'local'|'cloud'>>({});
   const [review,setReview]=useState<Review|null>(null);
+  const [leave,setLeave]=useState<(()=>void)|null>(null);
+  const selectionSnapshot=useRef<string|null>(null);
+  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const live=useRef(true),lock=useRef(false);
-  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
-  const action=(label:string,onPress:()=>void,disabled=busy,primary=false,selected=false)=>
+  useEffect(()=>{live.current=true;void refresh();return()=>{live.current=false;};},[]);
+  const guard:MemoryLeaveGuard=next=>{if(lock.current||busy||memory.busy||leave)return true;if(mode||review){setLeave(()=>next);return true;}return false;};
+  useLayoutEffect(()=>{registerLeave(guard);return()=>registerLeave(null);});
+  useEffect(()=>{scroll.current?.scrollTo({y:0,animated:false});},[mode,review?.kind,leave]);
+  const request=(next:()=>void)=>{if(!guard(next))next();};
+  const action=(label:string,onPress:()=>void,disabled=busy,primary=false,selected=false,danger=false)=>
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}}
       disabled={disabled} onPress={onPress} style={({pressed})=>[
-        s.button,primary&&buttons.primary,selected&&buttons.selected,disabled&&s.disabled,pressed&&buttons.pressed]}>
-      <Text style={buttons.label}>{label}</Text></Pressable>;
+        s.button,primary&&buttons.primary,selected&&buttons.selected,danger&&s.danger,disabled&&s.disabled,pressed&&buttons.pressed]}>
+      <Text style={[danger?s.dangerLabel:buttons.label,s.buttonLabel]}>{label}</Text></Pressable>;
 
-  function clearDraft(){setMode(null);setPicked({});setReview(null);}
+  function clearDraft(){setMode(null);setPicked({});setReview(null);selectionSnapshot.current=null;}
   async function refresh(){
     if(lock.current)return;
     lock.current=true;setBusy(true);setNotice('');clearDraft();
@@ -46,12 +54,12 @@ export default function MemoryCloudSync({owner,today,memory}:{
   }
   function beginUpload(){
     if(!cloud?.enabled)return;
-    setMode('upload');setReview(null);setNotice('');
+    selectionSnapshot.current=JSON.stringify(memory.entries);setMode('upload');setReview(null);setNotice('');
     // Default to preserving the current cloud state. No local note is selected
     // for upload until the player chooses it (even if chat consent is enabled).
     setPicked(Object.fromEntries(cloud.notes.map(note=>[note.id,'cloud'])));
   }
-  function beginImport(){setMode('download');setReview(null);setPicked({});setNotice('');}
+  function beginImport(){selectionSnapshot.current=JSON.stringify(memory.entries);setMode('download');setReview(null);setPicked({});setNotice('');}
   function choose(id:string,side:'local'|'cloud'){
     setPicked(before=>{
       if(before[id]===side){const next={...before};delete next[id];return next;}
@@ -59,7 +67,8 @@ export default function MemoryCloudSync({owner,today,memory}:{
     });
   }
   function constructReview(){
-    if(!cloud?.enabled||!mode)return;
+    if(!cloud?.enabled||!mode||!memory.ready||memory.busy)return;
+    if(selectionSnapshot.current!==JSON.stringify(memory.entries)){clearDraft();setNotice('Device notes changed. Choose the current versions again.');return;}
     const notes=Object.entries(picked).flatMap(([id,side])=>{
       const note=(side==='cloud'?cloud.notes:memory.entries).find(note=>note.id===id);
       return note?[note]:[];
@@ -118,29 +127,32 @@ export default function MemoryCloudSync({owner,today,memory}:{
   }
   function noteText(note:MemoryEntry){
     return <><Text style={s.noteTitle}>{note.text}</Text>
-      <Text style={s.detail}>{note.scope} · {note.kind} · {note.useInChat?'X can use in chat':'Private from chat'}
+      <Text style={s.detail}>{note.scope} · {note.kind} · {note.expiresOn&&note.expiresOn<today?'Expired · Not used in chat':note.useInChat?'X can use in chat':'Private from chat'}
         {note.expiresOn?' · Until '+note.expiresOn:''}{note.plannerRestMinutes?' · '+note.plannerRestMinutes+' min rest':''}</Text></>;
   }
   const deviceById=new Map(memory.entries.map(note=>[note.id,note]));
   const cloudById=new Map((cloud?.notes??[]).map(note=>[note.id,note]));
   const allIds=[...new Set([...(cloud?.notes??[]).map(n=>n.id),...memory.entries.map(n=>n.id)])];
-  return <View style={s.panel} testID="memory-cloud-sync">
-    <Text accessibilityRole="header" style={s.title}>Private cloud memory</Text>
-    <Text style={s.copy}>Off by default. Choose notes to share with your own signed-in devices. Editing an imported note keeps it local. Revoking removes untouched copies on reconnect.</Text>
-    {!open?action('Check cloud memory',()=>{setOpen(true);void refresh();},!memory.ready||memory.busy,true):<>
-      <View style={s.row}>{action('Refresh cloud status',()=>void refresh())}
-        {action('Close cloud memory',()=>{setOpen(false);setCloud(null);setNotice('');clearDraft();})}</View>
+  return <View style={s.root} testID="memory-cloud-sync">
+    <BlueHourHeader title="Private cloud memory" back={{label:'Close cloud memory',visibleLabel:'Device notes',onPress:()=>request(onClose),disabled:busy||memory.busy||!!leave}}/>
+    {leave?<View style={s.leave} testID="memory-cloud-leave"><Text accessibilityRole="header" style={s.title}>Leave this cloud selection?</Text><Text style={s.copy}>Nothing will be shared or erased. Keep your current choices, or discard them.</Text>
+      {action('Keep selection',()=>setLeave(null),false,false,true)}{action('Discard cloud selection and continue',()=>{const next=leave;clearDraft();setLeave(null);next();},false,false,false,true)}</View>:<><ScrollView ref={scroll} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+    <View style={s.panel}>
+      {!mode&&!review&&<><Text accessibilityRole="header" style={s.title}>Your signed-in devices</Text><Text style={s.copy}>Off by default. Share only the notes you choose. Cloud sharing never grants chat consent.</Text></>}
+      {!!memory.error&&<><Text accessibilityRole="alert" style={s.notice}>{memory.error}</Text>{!memory.ready&&action('Reload saved memory',()=>request(onReload),busy||memory.busy)}</>}
+      {!mode&&!review&&action('Refresh cloud status',()=>request(()=>void refresh()))}
       {!!notice&&<Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
       {busy&&<Text accessibilityLiveRegion="polite" style={s.detail}>Checking…</Text>}
       {cloud&&<Text style={s.status}>{cloud.enabled?'Sync enabled · '+cloud.notes.length+' cloud notes':'Sync off · no cloud notes'}</Text>}
-      {cloud&&!review&&!mode&&<View style={s.row}>
+      {cloud&&!review&&!mode&&memory.ready&&<View style={s.actions}>
         {!cloud.enabled?action('Enable private sync',()=>setReview({kind:'enable',revision:cloud.revision}),busy,true):<>
-          {action('Manage cloud copies',beginUpload,busy,true)}
+          {action('Manage cloud copies',beginUpload,busy||memory.busy,true)}
           {action('Copy notes to this device',beginImport,busy||!cloud.notes.length||memory.busy)}
-          {action('Disable and erase cloud memory',()=>setReview({kind:'disable',revision:cloud.revision}))}
+          {action('Disable and erase cloud memory',()=>setReview({kind:'disable',revision:cloud.revision}),busy||memory.busy)}
         </>}
       </View>}
       {cloud&&mode&&!review&&<>
+        <Text accessibilityRole="header" style={s.title}>{mode==='upload'?'Choose cloud copies':'Choose device copies'}</Text>
         <Text style={s.copy}>{mode==='upload'?
           'Current cloud copies are kept by default. Select device notes to add or replace, and deselect cloud notes to remove them.':
           'Choose cloud notes to copy. A matching ID replaces the device version only if you choose it.'}</Text>
@@ -154,13 +166,11 @@ export default function MemoryCloudSync({owner,today,memory}:{
             </>}
             {mode==='upload'&&local&&!same&&<>
               <Text style={s.tag}>DEVICE NOTE</Text>{noteText(local)}
-              {action(picked[id]==='local'?'Share device note ✓':remote?'Use device version':'Share device note',()=>choose(id,'local'),busy,false,picked[id]==='local')}
+              {action(picked[id]==='local'?'Share device note ✓':remote?'Use device version':'Share device note',()=>choose(id,'local'),busy||!!local.expiresOn&&local.expiresOn<today,false,picked[id]==='local')}
             </>}
           </View>;
         })}
         <Text style={s.detail}>{Object.keys(picked).length} selected</Text>
-        <View style={s.row}>{action(mode==='upload'?'Review cloud changes':'Review device copies',constructReview,busy,true)}
-          {action('Cancel selection',clearDraft)}</View>
       </>}
       {review&&<BlueHourReveal trigger={review.kind} enter style={s.review}>
         <Text style={s.title}>{review.kind==='enable'?'Enable private cloud memory?':review.kind==='disable'?
@@ -173,20 +183,28 @@ export default function MemoryCloudSync({owner,today,memory}:{
               'Copy '+review.notes.length+' selected notes to this device. Other notes stay unchanged.'}</Text>
             {review.notes.map(note=><View key={note.id} style={s.note}>{noteText(note)}</View>)}
           </>)}
-        <View style={s.row}>{action(review.kind==='enable'?'Confirm enable sync':review.kind==='disable'?'Confirm erase cloud notes':
-          review.kind==='replace'?'Confirm cloud changes':'Confirm device copies',()=>void confirm(),busy||memory.busy,true)}
-          {action('Cancel cloud review',()=>setReview(null))}</View>
       </BlueHourReveal>}
+    </View>
+    {!mode&&!review&&<Text style={s.light}>Editing an imported note keeps it local. Revoking removes untouched copies on reconnect. Independent device notes stay.</Text>}
+    </ScrollView>
+    {(review||mode)&&<View style={s.footer} testID="memory-cloud-actions"><View style={s.row}>
+      <View style={s.footerChoice}>{action(review?'Cancel cloud review':'Cancel selection',review?()=>setReview(null):clearDraft,busy||memory.busy)}</View>
+      <View style={s.footerChoice}>{review?action(review.kind==='enable'?'Confirm enable sync':review.kind==='disable'?'Confirm erase cloud notes':
+        review.kind==='replace'?'Confirm cloud changes':'Confirm device copies',()=>void confirm(),busy||memory.busy||!memory.ready,review.kind!=='disable',false,review.kind==='disable'):
+        action(mode==='upload'?'Review cloud changes':'Review device copies',constructReview,busy||memory.busy||!memory.ready,true)}</View>
+    </View></View>}
     </>}
   </View>;
 }
 const s=StyleSheet.create({
+  root:{flex:1,minHeight:0,backgroundColor:blue.night},body:{padding:10,gap:10,paddingBottom:24},light:{color:blue.cream,fontSize:13,lineHeight:19},
+  leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},actions:{gap:8,alignItems:'stretch'},
   panel:{borderWidth:1,borderColor:blue.paperBorder,borderRadius:10,padding:12,gap:8,backgroundColor:blue.paper},
   title:{fontSize:17,color:blue.ink,fontWeight:'800'},copy:{fontSize:14,lineHeight:20,color:blue.ink},
   detail:{fontSize:12,color:blue.secondary,lineHeight:18},notice:{fontSize:13,lineHeight:19,color:blue.ember,fontWeight:'700'},
-  status:{fontSize:14,fontWeight:'800',color:blue.violet},row:{flexDirection:'row',flexWrap:'wrap',gap:6},
-  button:{...buttons.tile,paddingHorizontal:9,paddingVertical:6,minHeight:44,justifyContent:'center',alignSelf:'flex-start'},
-  disabled:{opacity:.55},note:{backgroundColor:'#fff8e7',borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,padding:9,gap:4},
+  status:{fontSize:14,fontWeight:'800',color:blue.violet},row:{flexDirection:'row',gap:6,alignItems:'stretch'},footer:{padding:10,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},footerChoice:{flex:1,minWidth:0,justifyContent:'center'},
+  button:{...buttons.tile,paddingHorizontal:9,paddingVertical:6,minHeight:44,justifyContent:'center',alignSelf:'stretch',alignItems:'center'},
+  buttonLabel:{textAlign:'center'},danger:{backgroundColor:blue.paper,borderColor:blue.ember},dangerLabel:{...buttons.label,color:blue.ember},disabled:{opacity:.55},note:{backgroundColor:'#fff8e7',borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,padding:9,gap:4},
   noteTitle:{fontSize:14,fontWeight:'700',color:blue.ink},tag:{fontSize:10,fontWeight:'800',color:blue.ember,letterSpacing:1},
   review:{borderWidth:2,borderColor:blue.violet,borderRadius:8,padding:10,gap:8},
 });

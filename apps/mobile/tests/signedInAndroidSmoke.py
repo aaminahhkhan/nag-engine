@@ -848,6 +848,29 @@ def private_reminder_chat():
     print("PASS: installed private reminder handoff, exact schedule, explicit cancel/save, focused schedule and private water record/restart; no inferred dose.",flush=True)
 
 
+def focused_memory():
+    # Normal installed X chat handoff; no cloud opt-in or real data.
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Chat with X",scroll=True)
+    note="Native private memory QA"
+    fill("Message X","Remember for study: "+note,clear=True);button("Send message")
+    ui.find("New memory");assert ui.editable_input("Memory note").get("text")==note
+    button("Chat");ui.find("Leave this unfinished note?")
+    button("Keep editing");assert ui.editable_input("Memory note").get("text")==note
+    ui.capture("memory-private-edit")
+    button("Save memory",scroll=True);ui.scroll_find(note);ui.scroll_find("Not used in chat")
+    ui.capture("memory-device-library")
+    button("Chat");fill("Message X","What do you remember about my study?",clear=True);button("Send message")
+    ui.scroll_find("No current notes are enabled for chat in that selection.")
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Chat with X",scroll=True);button("X’s memory")
+    ui.scroll_find(note);button("Edit memory",scroll=True);assert ui.editable_input("Memory note").get("text")==note
+    button("Save memory",scroll=True);ui.scroll_find("No changes to save.")
+    button("Forget memory",scroll=True);ui.find("Forget this exact note?");button("Keep memory",scroll=True);ui.scroll_find(note)
+    button("Forget memory",scroll=True);button("Confirm forget",scroll=True);ui.scroll_find("No saved memories yet.")
+    ui.capture("memory-forgotten")
+    button("Chat");button("Home");sign_out()
+    print("PASS: installed focused device memory from X, draft keep, private save/readback, cold restore, no-op and explicit forget.",flush=True)
+
+
 def domain_phase():
     reviewed_agenda_schedule()
     historical_repeating_promise()
@@ -855,6 +878,7 @@ def domain_phase():
     focus_earning()
     passive_nag_claim()
     private_reminder_chat()
+    focused_memory()
     print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
 
 

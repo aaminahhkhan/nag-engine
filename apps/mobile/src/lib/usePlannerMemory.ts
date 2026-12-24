@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import AsyncStorage from './accountStorage';
-import { importManagedMemory, reconcileManagedMemory, retainManagedMemory, type MemoryEntry, type MemorySyncView } from '@foundation/core';
+import { importManagedMemory, reconcileManagedMemory, retainManagedMemory, validateMemoryEntry, type MemoryEntry, type MemorySyncView } from '@foundation/core';
 import { readCloudMemory } from './memoryCloud';
 
 type StoredMemory={version:2;entries:MemoryEntry[];managedIds:string[]};
@@ -10,7 +10,14 @@ function decode(raw:string|null):StoredMemory{
   const parsed:unknown=raw?JSON.parse(raw):[];
   const saved:StoredMemory|null=Array.isArray(parsed)?{version:2,entries:parsed,managedIds:[]}:(parsed as StoredMemory|null);
   if(!saved||saved.version!==2||!Array.isArray(saved.entries)||!Array.isArray(saved.managedIds)||
-    saved.entries.some(v=>!v||typeof v.id!=='string'||typeof v.text!=='string'||typeof v.updatedAt!=='string'||typeof v.useInChat!=='boolean')||
+    saved.entries.some(v=>!v||typeof v.id!=='string'||!v.id||typeof v.text!=='string'||
+      typeof v.updatedAt!=='string'||!Number.isFinite(Date.parse(v.updatedAt))||typeof v.useInChat!=='boolean'||
+      !['study','routine','rest'].includes(v.scope)||!['preference','commitment','temporary'].includes(v.kind)||
+      (v.kind==='temporary'?typeof v.expiresOn!=='string':v.expiresOn!==null)||
+      // Expired notes remain valid history. A malformed note must never silently
+      // become chat context or a rest rule; refuse the blob without replacing it.
+      !!validateMemoryEntry(v,v.expiresOn??'2000-01-01'))||
+    new Set(saved.entries.map(note=>note.id)).size!==saved.entries.length||
     saved.managedIds.some(id=>typeof id!=='string'||!saved.entries.some(note=>note.id===id))||
     new Set(saved.managedIds).size!==saved.managedIds.length)throw Error('Invalid memory');
   return saved;

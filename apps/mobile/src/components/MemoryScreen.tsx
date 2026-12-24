@@ -1,124 +1,218 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
-import { useState } from 'react';
+import FocusedSectionTabs from './FocusedSectionTabs';
+import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react';
 import * as Crypto from 'expo-crypto';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { saveMemoryEntry, validateMemoryEntry, type MemoryDraft, type MemoryEntry } from '@foundation/core';
-import { theme } from '../theme/theme';
+import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Switch,Text,TextInput,View} from 'react-native';
+import {saveMemoryEntry,sameMemoryNote,validateMemoryEntry,type MemoryDraft,type MemoryEntry} from '@foundation/core';
 import MemoryCloudSync from './MemoryCloudSync';
-import type { usePlannerMemory } from '../lib/usePlannerMemory';
+import type {usePlannerMemory} from '../lib/usePlannerMemory';
 
-const scopes = { study:'Study', routine:'Routine', rest:'Rest' } as const;
-function blankMemory(draft?:MemoryDraft): MemoryEntry {
-  return {id:Crypto.randomUUID(),text:draft?.text ?? '',scope:draft?.scope ?? 'study',kind:'preference',updatedAt:'',expiresOn:null,useInChat:false};
+const scopes={study:'Study',routine:'Routine',rest:'Rest'} as const;
+const kinds={preference:'Preference',commitment:'Commitment',temporary:'Temporary'} as const;
+type Filter='all'|MemoryEntry['scope'];
+const filters=[{id:'all',label:'All'},{id:'study',label:'Study'},{id:'routine',label:'Routine'},{id:'rest',label:'Rest'}] as const;
+function blankMemory(draft?:MemoryDraft):MemoryEntry{
+ return {id:Crypto.randomUUID(),text:draft?.text??'',scope:draft?.scope??'study',kind:'preference',updatedAt:'',expiresOn:null,useInChat:false};
 }
+export type MemoryLeaveGuard=(next:()=>void)=>boolean;
+const exact=(a:MemoryEntry|undefined,b:MemoryEntry)=>!!a&&sameMemoryNote(a,b);
 
-const kinds = { preference:'Preference', commitment:'Commitment', temporary:'Temporary' } as const;
-
-export default function MemoryScreen({ memory, today, onHome, draft,ownerId }: {
-  memory: ReturnType<typeof usePlannerMemory>; today: string; onHome: () => void; draft?:MemoryDraft;ownerId:string;
-}) {
-  const styles=usePaletteStyles(paletteBase_styles);
-
-  const [edit,setEdit]=useState<MemoryEntry|null>(()=>draft?blankMemory(draft):null);
-  const [forget,setForget]=useState<string|null>(null);
-  const [validation,setValidation]=useState('');
-  const [notice,setNotice]=useState('');
-  const [restMinutes,setRestMinutes]=useState('');
-  const update=(patch:Partial<MemoryEntry>)=>setEdit(current=>current?{...current,...patch}:current);
-  const action=(label:string,onPress:()=>void,disabled=memory.busy, selected?:boolean)=>
-    <Pressable accessibilityRole="button" accessibilityState={{disabled,selected}} disabled={disabled}
-      style={[styles.action,selected&&styles.selected,disabled&&styles.disabled]} onPress={onPress}>
-      <Text style={styles.link}>{label}</Text></Pressable>;
-
-  async function save() {
-    if (!edit) return;
-    const minutes=edit.scope==='rest'&&edit.kind!=='commitment'&&restMinutes.trim()
-      ? /^\d{1,3}$/.test(restMinutes.trim()) ? Number(restMinutes) : NaN : undefined;
-    const planned={...edit,plannerRestMinutes:minutes};
-    const error=validateMemoryEntry(planned,today);
-    if(error){setValidation(error);return;}
-    const entry={...planned,updatedAt:new Date().toISOString()};
-    let duplicate=false;
-    if(await memory.write(items=>{
-      const next=saveMemoryEntry(items,entry,today);
-      if('error' in next)return items;
-      duplicate=next.outcome==='duplicate';
-      return next.entries;
-    })){
-      setEdit(null);setValidation('');
-      setNotice(duplicate?'This exact memory is already saved.':
-        entry.useInChat?'Saved on this device. X can use it in chat.':'Saved on this device. X won’t use it in chat.');
-    }
+export default function MemoryScreen({memory,today,onHome,draft,ownerId,registerLeave}:{
+ memory:ReturnType<typeof usePlannerMemory>;today:string;onHome:()=>void;draft?:MemoryDraft;ownerId:string;
+ registerLeave?:(guard:MemoryLeaveGuard|null)=>void;
+}){
+ const s=usePaletteStyles(base),art=usePaletteStyles(buttons);
+ const [edit,setEdit]=useState<MemoryEntry|null>(()=>draft?blankMemory(draft):null);
+ const [original,setOriginal]=useState<MemoryEntry|null>(null);
+ const [forget,setForget]=useState<MemoryEntry|null>(null);
+ const [validation,setValidation]=useState(''),[notice,setNotice]=useState('');
+ const [restMinutes,setRestMinutes]=useState('');
+ const [filter,setFilter]=useState<Filter>('all'),[search,setSearch]=useState('');
+ const [cloud,setCloud]=useState(false),[leave,setLeave]=useState<(()=>void)|null>(null);
+ const cloudExit=useRef<MemoryLeaveGuard|null>(null),lock=useRef(false),alive=useRef(true);
+ const scroll=useRef<ComponentRef<typeof ScrollView>>(null),offset=useRef(0),restoreOffset=useRef(false);
+ const registerCloud=(guard:MemoryLeaveGuard|null)=>{cloudExit.current=guard;};
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+ useLayoutEffect(()=>{
+  if(!edit&&!cloud&&!forget&&!leave&&restoreOffset.current){
+   const frame=requestAnimationFrame(()=>{scroll.current?.scrollTo({y:offset.current,animated:false});restoreOffset.current=false;});
+   return()=>cancelAnimationFrame(frame);
   }
-  return <View style={styles.root}>
-    <BlueHourHeader title="X’s memory" back={{label:'Home',onPress:onHome}} />
-    <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-      <Text style={styles.copy}>X remembers only notes you save. They stay on this device unless you choose to share them. You choose which X can use in chat. Nothing is sent to AI.</Text>
-      {!!memory.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{memory.error}</Text>}
-      {!memory.ready&&!!memory.error&&action(edit?'Close draft and reload saved memory':'Reload saved memory',()=>{setEdit(null);setForget(null);setValidation('');setNotice('');memory.retry();},memory.busy)}
-      {!!memory.syncNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{memory.syncNotice}</Text>}
-      {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
-      {!edit&&memory.ready&&<MemoryCloudSync key={ownerId} owner={ownerId} today={today} memory={memory}/>}
-      {action('Add memory',()=>{setEdit(blankMemory());setRestMinutes('');setForget(null);setValidation('');setNotice('');},!memory.ready||memory.busy)}
-      {edit&&<View style={styles.card}>
-        {draft&&<Text style={styles.copy}>Review this note before saving. This won’t create a task or reminder.</Text>}
-        <Text style={styles.label}>What should X remember?</Text>
-        <TextInput accessibilityLabel="Memory note" style={styles.input} value={edit.text}
-          onChangeText={text=>update({text})} maxLength={180} placeholder="e.g. I prefer quiet evenings" />
-        <View style={styles.row}>{Object.entries(scopes).map(([key,label])=><View key={key}>{action(label,
-          ()=>update({scope:key as MemoryEntry['scope']}),memory.busy,edit.scope===key)}</View>)}</View>
-        <View style={styles.row}>{Object.entries(kinds).map(([key,label])=><View key={key}>{action(label,
-          ()=>update({kind:key as MemoryEntry['kind'],expiresOn:key==='temporary'?edit.expiresOn??today:null}),
-          memory.busy,edit.kind===key)}</View>)}</View>
-        {edit.kind==='temporary'&&<TextInput accessibilityLabel="Expires on" style={styles.input} value={edit.expiresOn??''}
-          onChangeText={expiresOn=>update({expiresOn})} placeholder="YYYY-MM-DD" maxLength={10}/>}
-        {edit.scope==='rest' && edit.kind!=='commitment' && <>
-          <Text style={styles.label}>Rest before flexible work (optional)</Text>
-          <TextInput accessibilityLabel="Minutes to keep for rest" style={styles.input} value={restMinutes}
-            onChangeText={setRestMinutes} keyboardType="number-pad" maxLength={3} placeholder="e.g. 15"/>
-          <Text style={styles.copy}>A number gives X and Agenda permission to keep that many minutes for rest in each new free window. The newest active setting wins. Leave blank for no rule on this note. Your note text stays private unless you share it below.</Text>
-        </>}
-        <View style={styles.row}><Text style={styles.label}>Let X use this in chat</Text>
-          <Switch accessibilityLabel="Let X use this in chat" value={edit.useInChat}
-            onValueChange={useInChat=>update({useInChat})}/></View>
-        {!!validation&&<Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
-        <View style={styles.row}>{action('Save memory',()=>void save(),!memory.ready||memory.busy)}
-          {action('Cancel',()=>{setEdit(null);setValidation('');})}</View>
-      </View>}
-      {memory.ready&&!memory.entries.length&&!edit&&<Text style={styles.copy}>No saved memories yet.</Text>}
-      {memory.entries.map(entry=><View style={styles.card} key={entry.id}>
-        <Text style={styles.label}>{scopes[entry.scope]} · {kinds[entry.kind]}</Text>
-        <Text style={styles.copy}>{entry.text}</Text>
-        {memory.managedIds.includes(entry.id)&&<Text style={styles.copy}>Imported cloud copy · removed if revoked; editing makes it device-only.</Text>}
-        <Text style={styles.copy}>{entry.useInChat?'Can be used in chat':'Not used in chat'}
-          {entry.expiresOn?entry.expiresOn<today?' · Expired':` · Until ${entry.expiresOn}`:''}</Text>
-        {!!entry.plannerRestMinutes&&<Text style={styles.copy}>{entry.plannerRestMinutes} min rest setting</Text>}
-        {forget===entry.id?<View style={styles.row}>{action('Confirm forget',()=>void memory.write(items=>
-          items.filter(item=>item.id!==entry.id)).then(ok=>{if(ok){setForget(null);setEdit(null);}}))}
-          {action('Keep memory',()=>setForget(null))}</View>
-          :<View style={styles.row}>{action('Edit memory',()=>{setEdit(entry);setRestMinutes(entry.plannerRestMinutes===undefined?'':String(entry.plannerRestMinutes));setForget(null);setValidation('');setNotice('');})}
-            {action('Forget memory',()=>setForget(entry.id))}</View>}
-      </View>)}
-    </ScrollView>
-  </View>;
+ },[edit,cloud,forget,leave]);
+ const update=(patch:Partial<MemoryEntry>)=>{setValidation('');setEdit(current=>current?{...current,...patch}:current);};
+ const stale=!!original&&memory.ready&&!exact(memory.entries.find(entry=>entry.id===original.id),original);
+ const forgetStale=!!forget&&memory.ready&&!exact(memory.entries.find(entry=>entry.id===forget.id),forget);
+ const editable=memory.ready&&!memory.busy&&!stale;
+ const minutes=edit&&edit.scope==='rest'&&edit.kind!=='commitment'&&restMinutes.trim()
+  ? /^\d{1,3}$/.test(restMinutes.trim())?Number(restMinutes):NaN:undefined;
+ const planned=edit?{...edit,text:edit.text.trim(),expiresOn:edit.kind==='temporary'?edit.expiresOn:null,plannerRestMinutes:minutes}:null;
+ const unchanged=!!original&&!!planned&&sameMemoryNote(original,{...planned,updatedAt:original.updatedAt});
+ const editing=!!edit||!!forget;
+ const dirty=!!edit&&(original?!unchanged:!!edit.text.trim()||edit.scope!=='study'||edit.kind!=='preference'||edit.useInChat||!!restMinutes.trim());
+ const action=(label:string,fn:()=>void,disabled=memory.busy,style:'tile'|'primary'|'danger'='tile',selected=false,fill=false,compact=false)=>
+  <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled}
+   onPress={fn} style={({pressed})=>[s.action,style==='primary'&&art.primary,style==='danger'&&s.danger,selected&&art.selected,fill&&s.fill,(label==='Add memory'||label==='Check cloud memory')&&s.startAction,disabled&&s.disabled,pressed&&art.pressed]}>
+   <Text style={[style==='danger'?s.dangerLabel:art.label,compact&&s.compactLabel]}>{label}</Text>
+  </Pressable>;
+ function clearEditor(){setEdit(null);setOriginal(null);setForget(null);setRestMinutes('');setValidation('');setLeave(null);restoreOffset.current=true;}
+ function start(entry?:MemoryEntry){
+  setNotice('');setValidation('');setForget(null);setOriginal(entry??null);setEdit(entry?{...entry}:blankMemory());
+  setRestMinutes(entry?.plannerRestMinutes===undefined?'':String(entry.plannerRestMinutes));restoreOffset.current=true;
+ }
+ function guard(next:()=>void){
+  if(cloud)return cloudExit.current?.(next)??memory.busy;
+  if(memory.busy||lock.current)return true;
+  if(leave)return true;
+  if(dirty){setLeave(()=>next);return true;}
+  return false;
+ }
+ useLayoutEffect(()=>{registerLeave?.(guard);return()=>registerLeave?.(null);});
+ useEffect(()=>{
+  if(Platform.OS==='web')return;
+  const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{
+   if(cloud){const next=()=>{setCloud(false);restoreOffset.current=true;};if(!guard(next))next();}
+   else if(edit){if(!guard(clearEditor))clearEditor();}
+   else if(forget)clearEditor();else if(!guard(onHome))onHome();
+   return true;
+  });
+  return()=>subscription.remove();
+ });
+ function back(){if(!guard(onHome))onHome();}
+ async function save(){
+  if(!planned||!editable||lock.current)return;
+  const error=validateMemoryEntry(planned,today);
+  if(error){setValidation(error);return;}
+  if(unchanged){clearEditor();setNotice('No changes to save.');return;}
+  lock.current=true;setValidation('');
+  let result:{outcome:'saved'|'duplicate'}|{error:string}|null=null;
+  try{
+   const entry={...planned,updatedAt:new Date().toISOString()};
+   const ok=await memory.write(items=>{
+    if(original&&!exact(items.find(item=>item.id===original.id),original)){
+     result={error:'This saved note changed or was removed. Open its current version before editing.'};return items;
+    }
+    if(!original&&items.some(item=>item.id===entry.id)){
+     result={error:'This draft identity is already in use. Start a new note.'};return items;
+    }
+    const next=saveMemoryEntry(items,entry,today);
+    if('error' in next){result=next;return items;}
+    result={outcome:next.outcome};return next.entries;
+   });
+   if(!alive.current||!ok)return;
+   const outcome=result as {outcome:'saved'|'duplicate'}|{error:string}|null;
+   if(!outcome||'error' in outcome){setValidation(outcome?.error??'Memory was not saved. Try again.');return;}
+   clearEditor();
+   // Show the saved note rather than leaving it hidden by the previous filter.
+   if(filter!=='all'&&filter!==entry.scope)setFilter('all');
+   if(search&&!entry.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))setSearch('');
+   setNotice(outcome.outcome==='duplicate'?'This exact memory is already saved.':entry.useInChat?'Saved on this device. X can use it in chat.':'Saved on this device. X won’t use it in chat.');
+  }finally{lock.current=false;}
+ }
+ async function confirmForget(){
+  if(!forget||!memory.ready||memory.busy||forgetStale||lock.current)return;
+  lock.current=true;let removed=false;
+  try{
+   const ok=await memory.write(items=>{
+    if(!exact(items.find(item=>item.id===forget.id),forget))return items;
+    removed=true;return items.filter(item=>item.id!==forget.id);
+   });
+   if(!alive.current||!ok)return;
+   if(!removed){setValidation('This saved note changed or was removed. Choose it again.');return;}
+   clearEditor();setNotice('Forgot this device note. Cloud copies are managed separately.');
+  }finally{lock.current=false;}
+ }
+ const current=memory.entries.filter(entry=>!entry.expiresOn||entry.expiresOn>=today);
+ const shared=current.filter(entry=>entry.useInChat).length;
+ const visible=memory.entries.filter(entry=>(filter==='all'||entry.scope===filter)&&entry.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+ const noteMeta=(entry:MemoryEntry)=><>
+  <Text style={s.kind}>{scopes[entry.scope]} · {kinds[entry.kind]}</Text>
+  <Text style={s.noteText}>{entry.text}</Text>
+  <Text style={s.detail}>{entry.expiresOn&&entry.expiresOn<today?'Expired · Not used in chat':(entry.useInChat?'Can be used in chat':'Not used in chat')+(entry.expiresOn?` · Until ${entry.expiresOn}`:'')}</Text>
+  {!!entry.plannerRestMinutes&&<Text style={s.detail}>{entry.plannerRestMinutes} min rest setting</Text>}
+  {memory.managedIds.includes(entry.id)&&<Text style={s.detail}>Imported cloud copy · removed if revoked; editing makes it device-only.</Text>}
+ </>;
+ if(cloud)return <MemoryCloudSync owner={ownerId} today={today} memory={memory} registerLeave={registerCloud}
+  onClose={()=>{setCloud(false);restoreOffset.current=true;}} onReload={()=>{setCloud(false);restoreOffset.current=true;memory.retry();}}/>;
+ return <View style={s.root} testID="memory-screen">
+  <BlueHourHeader title="X’s memory" back={{label:'Chat',onPress:back,disabled:memory.busy||!!leave}}/>
+  {leave?<View style={s.leave} testID="memory-leave-review">
+   <Text accessibilityRole="header" style={s.heading}>Leave this unfinished note?</Text>
+   <Text style={s.copy}>Nothing will be saved. Keep editing to retain your draft.</Text>
+   {action('Keep editing',()=>setLeave(null),false,'tile',true,true)}
+   {action('Discard draft and continue',()=>{const next=leave;clearEditor();next();},false,'danger',false,true)}
+  </View>:<>
+   <ScrollView key={editing?'editor':'library'} ref={scroll} onScroll={event=>{if(!editing&&!restoreOffset.current)offset.current=event.nativeEvent.contentOffset.y;}} scrollEventThrottle={32}
+    contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+    {!!memory.error&&<View style={s.card}><Text accessibilityRole="alert" style={s.error}>{memory.error}</Text>
+     {!memory.ready&&action('Reload saved memory',()=>{setValidation('');memory.retry();},memory.busy,'tile',false,true)}
+     {!memory.ready&&!!edit&&<Text style={s.detail}>Your unfinished note stays here. If the saved original changed or disappeared, reopen it before saving.</Text>}
+    </View>}
+    {!memory.ready&&!memory.error&&<Text style={s.light}>Opening private notes…</Text>}
+    {!!memory.syncNotice&&<Text accessibilityLiveRegion="polite" style={s.light}>{memory.syncNotice}</Text>}
+    {edit?<View style={s.card} testID="memory-note-editor">
+     <Text accessibilityRole="header" style={s.heading}>{original?'Edit saved note':'New memory'}</Text>
+     {!original&&draft&&<Text style={s.detail}>Review this note from chat. It won’t create a task or reminder.</Text>}
+     {stale&&<Text accessibilityRole="alert" style={s.error}>The original saved note changed or was removed. Your draft cannot overwrite or recreate it. Keep this text if needed, then discard and choose the current note.</Text>}
+     <Text style={s.label}>What should X remember?</Text>
+     <TextInput accessibilityLabel="Memory note" style={[s.input,s.noteInput]} value={edit.text} editable={!memory.busy}
+      onChangeText={text=>update({text})} maxLength={180} multiline placeholder="e.g. I prefer quiet evenings"/>
+     <Text style={s.detail}>{edit.text.length}/180 characters</Text>
+     <Text style={s.label}>Category</Text>
+     <View style={s.row}>{Object.entries(scopes).map(([key,label])=><View style={s.choice} key={key}>{action(label,()=>update({scope:key as MemoryEntry['scope']}),memory.busy,'tile',edit.scope===key,true)}</View>)}</View>
+     <Text style={s.label}>Type of note</Text>
+     <View style={s.row}>{Object.entries(kinds).map(([key,label])=><View style={s.choice} key={key}>{action(label,()=>update({kind:key as MemoryEntry['kind'],expiresOn:key==='temporary'?edit.expiresOn??today:null}),memory.busy,'tile',edit.kind===key,true,true)}</View>)}</View>
+     {edit.kind==='temporary'&&<><Text style={s.label}>Expires on (YYYY-MM-DD)</Text><TextInput accessibilityLabel="Expires on" style={s.input} value={edit.expiresOn??''} editable={!memory.busy} onChangeText={expiresOn=>update({expiresOn})} placeholder="YYYY-MM-DD" maxLength={10}/></>}
+     {edit.scope==='rest'&&edit.kind!=='commitment'&&<><Text style={s.label}>Minutes to keep for rest (optional)</Text>
+      <TextInput accessibilityLabel="Minutes to keep for rest" style={s.input} value={restMinutes} editable={!memory.busy} onChangeText={v=>{setRestMinutes(v);setValidation('');}} keyboardType="number-pad" maxLength={3} placeholder="e.g. 15"/>
+      <Text style={s.detail}>The newest active rest setting reserves this time before flexible work. Leave blank for no rule.</Text></>}
+     <View style={s.consent}><View style={s.consentText}><Text style={s.label}>Let X use this in chat</Text><Text style={s.detail}>Off keeps the note out of chat. Cloud sharing is separate.</Text></View>
+      <Switch accessibilityLabel="Let X use this in chat" value={edit.useInChat} disabled={memory.busy} onValueChange={useInChat=>update({useInChat})}/></View>
+     {!!validation&&<Text accessibilityRole="alert" style={s.error}>{validation}</Text>}
+    </View>:forget?<View style={s.card} testID="memory-forget-review">
+     <Text accessibilityRole="header" style={s.heading}>Forget this exact note?</Text>{noteMeta(forget)}
+     <Text style={s.copy}>This removes the device note and stops X recalling it. It does not erase an independently shared cloud copy.</Text>
+     {(forgetStale||validation)&&<Text accessibilityRole="alert" style={s.error}>{validation||'This note changed. Choose its current version before removing it.'}</Text>}
+    </View>:memory.ready?<>
+     <View style={s.intro}><Text style={s.kicker}>YOUR DEVICE</Text><Text accessibilityRole="header" style={s.title}>What X remembers</Text>
+      <Text style={s.light}>Only notes you choose. Nothing here is sent to AI.</Text>
+      <View style={s.summary}><View style={s.stat}><Text style={s.number}>{memory.entries.length}</Text><Text style={s.light}>Saved notes</Text></View><View style={s.stat}><Text style={s.number}>{shared}</Text><Text style={s.light}>Enabled in chat</Text></View></View>
+      <View style={s.row}><View style={s.startChoice}>{action('Add memory',()=>start(),memory.busy,'tile',false,true)}</View><View style={s.startChoice}>{action('Check cloud memory',()=>{setCloud(true);restoreOffset.current=true;},memory.busy,'tile',false,true)}</View></View>
+     </View>
+     {!!notice&&<Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
+     <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Device notes</Text>
+      {!!memory.entries.length&&<><FocusedSectionTabs sections={filters} selected={filter} onSelect={setFilter} label="Memory categories" disabled={memory.busy}/>
+       <TextInput accessibilityLabel="Search saved notes" style={s.input} value={search} onChangeText={setSearch} placeholder="Find a note" maxLength={180}/></>}
+      {!memory.entries.length?<Text style={s.copy}>No saved memories yet.</Text>:!visible.length?<Text style={s.copy}>No notes match this view.</Text>:visible.map(entry=>
+       <View style={s.record} key={entry.id} testID="saved-memory-note">{noteMeta(entry)}
+        <View style={s.row}><View style={s.choice}>{action('Edit memory',()=>start(entry),memory.busy,'tile',false,true)}</View>
+          <View style={s.choice}>{action('Forget memory',()=>{setForget(entry);setNotice('');setValidation('');restoreOffset.current=true;},memory.busy,'tile',false,true)}</View></View>
+       </View>)}
+     </View>
+     <Text style={s.light}>Notes stay on this device unless you explicitly share them. Copying to the cloud does not grant chat consent.</Text>
+    </>:null}
+   </ScrollView>
+   {editing&&<View style={s.footer} testID="memory-editor-actions"><View style={s.row}>
+    <View style={s.choice}>{action(edit?'Cancel':'Keep memory',()=>{if(edit){if(!guard(clearEditor))clearEditor();}else clearEditor();},memory.busy,'tile',false,true)}</View>
+    <View style={s.choice}>{edit?action('Save memory',()=>void save(),!editable,'primary',false,true):action('Confirm forget',()=>void confirmForget(),!memory.ready||memory.busy||forgetStale,'danger',false,true)}</View>
+   </View></View>}
+  </>}
+ </View>;
 }
-
-const styles=StyleSheet.create({
-  root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
-  body:{padding:14,gap:12},
-  card:{backgroundColor:theme.colors.surfaceMuted,borderColor:theme.colors.border,borderWidth:1,borderRadius:12,padding:12,gap:7},
-  label:{fontWeight:'700',color:theme.colors.textPrimary},
-  copy:{fontSize:15,lineHeight:22,color:theme.colors.textPrimary},
-  row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},
-  action:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:9,alignSelf:'flex-start',justifyContent:'center' },
-  link:{ ...buttonArt.label },
-  selected:{ ...buttonArt.selected },
-  disabled:{opacity:0.55},
-  error:{color:theme.colors.errorText},
-  input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,paddingHorizontal:10,
-    color:theme.colors.textPrimary,backgroundColor:theme.colors.surface},
+const base=StyleSheet.create({
+ root:{flex:1,minHeight:0,backgroundColor:blue.night},body:{padding:10,gap:10,paddingBottom:24},
+ intro:{padding:12,gap:8,borderWidth:1,borderColor:blue.violet,borderRadius:10,backgroundColor:'#302b48'},
+ kicker:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:23,fontWeight:'800'},
+ light:{fontSize:13,lineHeight:19,color:blue.cream},summary:{flexDirection:'row',gap:8},stat:{flex:1,padding:8,backgroundColor:blue.tile,borderRadius:6},number:{color:blue.gold,fontSize:22,fontWeight:'800'},
+ card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:11,gap:9},
+ heading:{fontSize:17,fontWeight:'800',color:blue.ink},label:{fontSize:13,fontWeight:'700',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.ink},detail:{fontSize:12,lineHeight:17,color:blue.secondary},
+ row:{flexDirection:'row',gap:7,alignItems:'center'},choice:{flex:1,minWidth:0},startChoice:{flex:1,minWidth:0,height:52},compactLabel:{fontSize:12,textAlign:'center'},action:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},fill:{alignSelf:'stretch'},startAction:{flex:1},
+ disabled:{opacity:.55},error:{color:blue.ember,fontWeight:'700',lineHeight:19},notice:{color:blue.gold,fontSize:13,fontWeight:'700',lineHeight:19},
+ record:{borderTopWidth:1,borderColor:blue.paperBorder,paddingVertical:10,gap:6},kind:{fontSize:12,fontWeight:'800',color:blue.ember},noteText:{fontSize:15,lineHeight:21,color:blue.ink,fontWeight:'700'},
+ input:{minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,paddingHorizontal:10,paddingVertical:8,fontSize:15,color:blue.ink,backgroundColor:'#fff8e7'},
+ noteInput:{minHeight:100,textAlignVertical:'top'},consent:{flexDirection:'row',alignItems:'center',gap:8,borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:10},consentText:{flex:1},
+ footer:{padding:10,gap:8,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},
+ danger:{backgroundColor:blue.paper,borderColor:blue.ember},dangerLabel:{...buttons.label,color:blue.ember}
 });
-
-const paletteBase_styles=styles;

@@ -39,7 +39,7 @@ import { useProjectCards } from './src/lib/useProjectCards';
 import ProjectCardsScreen from './src/components/ProjectCardsScreen';
 import RewardsScreen, { type RewardsPage } from './src/components/RewardsScreen';
 import FocusRewardScreen from './src/components/FocusRewardScreen';
-import MemoryScreen from './src/components/MemoryScreen';
+import MemoryScreen,{type MemoryLeaveGuard} from './src/components/MemoryScreen';
 import { usePlannerMemory } from './src/lib/usePlannerMemory';
 import { useMedicationLog } from './src/lib/useMedicationLog';
 import XChatScreen from './src/components/XChatScreen';
@@ -144,7 +144,14 @@ function SignedInShell({
   onDeleteAccount:(password:string,confirmation:string)=>Promise<void>;
   guest: GuestPlannerState;
 }) {
-  const [route, setRoute] = useState<AppRoute>(readInitialWebRoute);
+  const [route, setRouteRaw] = useState<AppRoute>(readInitialWebRoute);
+  const routeRef=useRef(route);routeRef.current=route;
+  const memoryLeave=useRef<MemoryLeaveGuard|null>(null);
+  const registerMemoryLeave=useCallback((guard:MemoryLeaveGuard|null)=>{memoryLeave.current=guard;},[]);
+  const setRoute=useCallback((next:AppRoute)=>{
+    if(routeRef.current==='memory'&&next!=='memory'&&memoryLeave.current?.(()=>setRouteRaw(next)))return false;
+    setRouteRaw(next);return true;
+  },[]);
   const [agendaBatchOffset,setAgendaBatchOffset]=useState(0);
   const [returnToUpcoming,setReturnToUpcoming]=useState(false);
   useEffect(()=>{if(route!=='agenda')setReturnToUpcoming(false);},[route]);
@@ -203,6 +210,7 @@ function SignedInShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prayerLocationOpen,setPrayerLocationOpen]=useState(false);
   const [memoryDraft,setMemoryDraft] = useState<MemoryDraft|undefined>();
+  useEffect(()=>{if(route!=='memory'&&memoryDraft)setMemoryDraft(undefined);},[route]);
   const [moving,setMoving] = useState<{draft:MoveDraft; reply:(notice:string|null)=>void;reviewZone:string;reviewDay:string}|null>(null);
   const [guestImportOpen,setGuestImportOpen]=useState(false);
   const [promiseFromChat,setPromiseFromChat]=useState(false);
@@ -210,7 +218,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='agenda-batch'||route==='agenda-later'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet;
+  const suspendNags=route==='agenda-batch'||route==='agenda-later'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
@@ -341,7 +349,11 @@ function SignedInShell({
       const next=readInitialWebRoute();
       if(next!==route){
         setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);
-        setRoute(next);
+        if(!setRoute(next)&&route==='memory'){
+          // A browser Back/hash change must not unmount an unfinished private note.
+          // Replace the URL rather than inserting a new history entry.
+          window.history.replaceState(null,'',window.location.pathname+window.location.search+'#/memory');
+        }
       }
     };
     window.addEventListener('hashchange', onHashOrPop);
@@ -511,8 +523,8 @@ function SignedInShell({
           tasks={[...data.occurrences,...data.upcomingOccurrences].filter(task=>task.status==='pending').map(task=>({id:task.id,day:task.occurrence_date,clock:task.schedule_time?.slice(0,5)??null,at:task.scheduled_at??null,minutes:task.duration_min??null}))}
           onVerify={verifyPrayerBreak} onBack={()=>{setReturnToTimeline(true);setRoute('agenda');}}/>
       ) : route === 'memory' ? (
-        <MemoryScreen memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id}
-          onHome={() => {setMemoryDraft(undefined);setRoute('chat');}} />
+        <MemoryScreen key={session.user.id} memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id} registerLeave={registerMemoryLeave}
+          onHome={() => {setMemoryDraft(undefined);setRouteRaw('chat');}} />
       ) : route === 'protected' ? (
         <ProtectedTimeScreen key={chatProtectedEdit?'chat-edit':chatProtectedDraft?'chat-draft':protectedId??'all'} chatDraft={chatProtectedDraft} chatEdit={chatProtectedEdit} onEditSaved={title=>protectedEditReply.current?.(title)} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} owner={session.user.id} notificationTarget={protectedTarget} alertStatus={protectedAlertStatus} profileReady={!!data.profile} onBack={()=>{setProtectedId(undefined);setChatProtectedDraft(undefined);setChatProtectedEdit(undefined);setRoute(chatProtectedDraft||chatProtectedEdit?'chat':'agenda');}}/>
       ) : route === 'timezone-review' ? (
