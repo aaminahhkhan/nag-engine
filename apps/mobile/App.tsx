@@ -568,7 +568,15 @@ function SignedInShell({
           onAgenda={()=>{setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
           onCards={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}/>
       ) : route === 'help' ? (
-        <HelpScreen onHome={() => setRoute('home')} onOpen={page=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute(page);}} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
+        <HelpScreen onHome={() => setRoute('home')} onOpen={page=>{
+          setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);
+          if(page==='focus-earn'){openFocus('home');return;}
+          if(page==='memory')setMemoryDraft(undefined);
+          if(page==='medications'){setMedicationTarget(undefined);setMedicationFromAgenda(false);setMedicationFromChat(false);setMedicationChatSeed(undefined);}
+          if(page==='protected'){setProtectedId(undefined);setProtectedTarget(undefined);setChatProtectedDraft(undefined);setChatProtectedEdit(undefined);}
+          if(page==='promises'){setPromiseFromChat(false);setPromiseChatDraft(undefined);}
+          setRoute(page);
+        }} onSettings={() => { data.clearError(); setSettingsOpen(true); }} />
       ) : route === 'progress' ? (
         <ProgressJournalScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone}
           profileReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} userState={data.userState} cards={projects.cards} studyReady={projects.ready&&!projects.error}

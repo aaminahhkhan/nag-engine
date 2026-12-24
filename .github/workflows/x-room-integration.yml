@@ -269,6 +269,7 @@ jobs:
             deferredReminderBrowserSmoke.cjs \
             safeCooldownBrowserSmoke.cjs \
             starterPlanBrowserSmoke.cjs \
+            helpGuideBrowserSmoke.cjs \
             examSyllabusBrowserSmoke.cjs \
             chatSyllabusBrowserSmoke.cjs \
             learningPathBrowserSmoke.cjs \

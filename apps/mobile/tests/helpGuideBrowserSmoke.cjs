@@ -1,0 +1,62 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-help-shots';
+fs.mkdirSync(out,{recursive:true});
+const day='2026-12-24',owner='00000000-0000-4000-8000-000000000071';
+const user={id:owner,aud:'authenticated',role:'authenticated',email:'guide@example.invalid',app_metadata:{},user_metadata:{},created_at:day+'T00:00:00Z'};
+const session={access_token:'guide-fixture-only',refresh_token:'guide-fixture-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+const topics=[['Daily life','plan',[['Agenda','heading','Agenda'],['First plan','id','starter-plan-screen'],['Protected time','id','protected-time-screen'],['Health reminders','heading','Medication & supplements']]],
+ ['Study','study',[['Study & project cards','heading','Project cards'],['Focus sessions','id','focus-reward-screen'],['Progress journal','id','progress-journal'],['Chat with X','id','x-chat-screen']]],
+ ['X & room','x',[['Chat with X','id','x-chat-screen'],['X’s room','id','room-chair-art'],['Promises','heading','Promises'],['Daily Gift','heading','Daily gift'],['Shop','heading','Shop'],['Achievements','heading','Achievements']]],
+ ['Settings','settings',[['Settings','id','profile-settings-sheet'],['X’s memory','id','memory-screen'],['Your data & privacy','id','account-privacy-screen']]]];
+async function check(browser,w,h){
+ const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':'Asia/Karachi',reducedMotion:w===430?'reduce':'no-preference'}),page=await ctx.newPage(),errors=[],mutations=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ try{
+  await page.clock.install({time:new Date(day+'T12:00:00+05:00')});
+  await page.addInitScript(s=>{if(location.hostname==='127.0.0.1')localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));},session);
+  await ctx.route('https://lifequest-demo.invalid/**',async route=>{
+   const req=route.request(),u=new URL(req.url()),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};
+   if(req.method()==='OPTIONS')return route.fulfill({status:200,headers});
+   let data=[];
+   if(u.pathname==='/auth/v1/user')data=user;
+   if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:day+'T00:00:00Z',prayer_location:null,intensity:2,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
+   if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0};
+   if(u.pathname.includes('/rpc/')){
+    const name=u.pathname.split('/').at(-1),args=req.postDataJSON()??{};data={};
+    if(name==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
+    if(name==='x_rewards_action'){assert.equal(args.expected_owner,owner);data={owner_id:owner,coins:4,level:2,tasks:3,best_streak:0,gift_day:1,claimed_today:false,room_open:true,owned:['lamp'],claimed:[],equipped:'lamp',outfit_owned:['starter_coat'],equipped_outfit:'starter_coat',outcome:'view'};}
+    if(/(save_reviewed|create_task|create_chat_task|complete_occurrence|uncomplete_occurrence|adjust_trust|delete_account|award|purchase)/.test(name) || ((name==='x_rewards_action'||name.includes('focus'))&&['buy','claim','earn','purchase','complete'].includes(args.action??args.p_action)))mutations.push([name,args]);
+   }
+   if(req.method()==='PATCH')mutations.push([u.pathname,req.method()]);
+   return route.fulfill({status:200,headers,json:data});
+  });
+  const help=page.getByTestId('lifequest-help');
+  const b=name=>page.getByRole('button',{name,exact:true});
+  const tab=name=>page.getByRole('tab',{name,exact:true});
+  async function openHelp(){await page.goto(site+'#/help');await help.waitFor();}
+  await page.goto(site);await b('Help').tap();await help.waitFor();
+  assert.equal(await tab('Daily life').getAttribute('aria-selected'),'true');
+  for(const [label] of topics){const r=await tab(label).boundingBox();assert(r&&r.width>=44&&r.height>=44&&r.x>=0&&r.x+r.width<=w,'Minimum guide tab target '+label);}
+  await tab('Daily life').focus();await page.keyboard.press('End');await page.getByTestId('help-topic-settings').waitFor();assert.equal(await tab('Settings').getAttribute('aria-selected'),'true');
+  await page.keyboard.press('Home');await page.getByTestId('help-topic-plan').waitFor();assert.equal(await tab('Daily life').getAttribute('aria-selected'),'true');
+  for(const [label,id,links] of topics){
+   await tab(label).tap();const panel=page.getByTestId('help-topic-'+id);await panel.waitFor();
+   for(const [,other] of topics)if(other!==id)assert.equal(await page.getByTestId('help-topic-'+other).count(),0);
+   assert.equal(await tab(label).getAttribute('aria-selected'),'true');await page.screenshot({path:out+'/help-'+id+'-'+w+'.png'});
+   for(const [link,kind,target] of links){
+    const choice=panel.getByRole('button',{name:link,exact:true});const r=await choice.boundingBox();assert(r&&r.height>=44&&r.width>=44,'Guide action target '+link);
+    await choice.tap();
+    const destination=kind==='id'?page.getByTestId(target):page.getByRole('heading',{name:target,exact:true});
+    await destination.waitFor();
+    // Settings opens as a modal, other actions leave Help for the real route.
+    if(link==='Settings'){await page.getByRole('button',{name:'Close settings',exact:true}).tap();await destination.waitFor({state:'hidden'});}
+    await openHelp();await tab(label).tap();await panel.waitFor();
+   }
+  }
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
+  console.log(w+'px focused guide: four exclusive topics, keyboard navigation, all real destinations, no business mutations PASS');
+ }catch(e){await page.screenshot({path:out+'/help-failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
+}
+(async()=>{const browser=await chromium.launch({headless:true});try{const widths=process.env.LIFEQUEST_QA_WIDTH?[[+process.env.LIFEQUEST_QA_WIDTH,+process.env.LIFEQUEST_QA_HEIGHT]]:[[320,640],[390,844],[430,932]];for(const [w,h] of widths)await check(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

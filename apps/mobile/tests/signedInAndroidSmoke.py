@@ -964,10 +964,15 @@ def focused_achievements():
 def focused_first_plan():
     # Real installed optional first plan through Help; all inputs are fictional.
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch")
-    def open_plan():
+    def open_plan(check_guide=False):
         button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
+        if check_guide:
+            button("Study");ui.find("Study in your own rhythm")
+            ui.capture("native-guide-study")
+            button("X & room");ui.find("Spend a moment with X")
+            button("Daily life");ui.find("Make room for today")
         button("First plan",scroll=True);ui.find("First plan")
-    open_plan();button("Start optional plan",scroll=True)
+    open_plan(check_guide=True);button("Start optional plan",scroll=True)
     fill("First task","First plan Native QA",clear=True)
     # Validate the authored widget text before leaving so input-method behavior is not confused with storage loss.
     assert ui.editable_input("First task").get("text")=="First plan Native QA"
