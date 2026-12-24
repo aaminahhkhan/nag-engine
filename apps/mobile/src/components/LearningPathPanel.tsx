@@ -2,24 +2,26 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {formatProjectDate,learningKindLabels,learningPathSummary,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard} from '@foundation/core';
+import {formatProjectDate,learningKindLabels,learningPathSummary,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard,type LearningRoadmapReview} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {StudyAction} from './StudySessionForm';
+import LearningRoadmapEditor from './LearningRoadmapEditor';
 
 type Draft={expected:LearningStep|null;input:LearningStepInput};
 type Review={kind:'complete'|'undo'|'remove';expected:LearningStep;day:string;zone:string};
-export default function LearningPathPanel({card,today,zone,saving,onChange}:{
- card:ProjectCard;today:string;zone:string;saving:boolean;
+export default function LearningPathPanel({card,owner,today,zone,ready,saving,onChange,onBatchChange}:{
+ card:ProjectCard;owner:string;today:string;zone:string;ready:boolean;saving:boolean;
  onChange:(change:LearningChange,reviewDay:string,reviewZone:string)=>Promise<{ok:boolean;error?:string}>;
+ onBatchChange:(review:LearningRoadmapReview)=>Promise<{ok:boolean;error?:string}>;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
  const path=card.learningPath??[],summary=learningPathSummary(path);
  const [open,setOpen]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
-       [notice,setNotice]=useState(''),[pending,setPending]=useState(false);
- const lock=useRef(false),disabled=saving||pending||!!card.completed;
+       [notice,setNotice]=useState(''),[pending,setPending]=useState(false),[roadmapOpen,setRoadmapOpen]=useState(false);
+ const lock=useRef(false),disabled=saving||pending||!ready||!!card.completed;
  const byId=new Map(path.map(s=>[s.id,s]));
  const patch=(v:Partial<LearningStepInput>)=>setDraft(old=>old?{...old,input:{...old.input,...v}}:null);
  const finish=async(change:LearningChange,day=today,z=zone)=>{
@@ -45,7 +47,7 @@ export default function LearningPathPanel({card,today,zone,saving,onChange}:{
  const row=(step:LearningStep)=>{
   const missing=step.prerequisites.filter(id=>!byId.get(id)?.completedOn),done=!!step.completedOn,locked=!done&&missing.length>0;
   const reviewing=review?.expected.id===step.id;
-  const available=!disabled&&!draft&&!review;
+  const available=!disabled&&!draft&&!review&&!roadmapOpen;
   return <View key={step.id} style={styles.step}>
    <View style={styles.row}><Text style={styles.tag}>{learningKindLabels[step.kind]}</Text><Text style={[styles.badge,done?styles.done:locked?styles.locked:styles.ready]}>{done?'Checked':locked?'Waiting':'Ready'}</Text></View>
    <Text accessibilityRole="header" style={styles.subtitle}>{step.title}</Text>
@@ -66,11 +68,17 @@ export default function LearningPathPanel({card,today,zone,saving,onChange}:{
  };
  return <View testID={'learning-path-'+card.id} style={styles.panel}>
   <View style={styles.headingRow}><View style={styles.headingText}><Text accessibilityRole="header" style={styles.title}>Learning path</Text><Text style={styles.copy}>{path.length?summary.complete.length+' of '+path.length+' checked · '+summary.ready.length+' ready':'Make your own course, skills and milestones.'}</Text></View>
-   <StudyAction label={open?'Hide learning path':path.length?'Open learning path':'Build learning path'} disabled={saving||pending} onPress={()=>{setOpen(v=>!v);setDraft(null);setReview(null);setNotice('');}}/></View>
+   <StudyAction label={open?'Hide learning path':path.length?'Open learning path':'Build learning path'} disabled={saving||pending||roadmapOpen} onPress={()=>{setOpen(v=>!v);setDraft(null);setReview(null);setNotice('');}}/></View>
   {!!path.length&&<View accessibilityRole="progressbar" accessibilityLabel="Learning steps completed" accessibilityValue={{min:0,max:path.length,now:summary.complete.length}} style={styles.track}><View style={[styles.fill,{width:`${summary.complete.length/path.length*100}%`}]}/></View>}
   {open&&<>
    <Text style={styles.copy}>Choose skills, lessons, practice, review and milestones. A step waits until its chosen prerequisites are checked. No automatic rewards or tasks.</Text>
-   {!card.completed&&!draft&&<StudyAction label="Add learning step" disabled={disabled||!!review} onPress={newStep}/>}
+   {!card.completed&&!draft&&!roadmapOpen&&<View style={styles.row}>
+     <StudyAction label="Add learning step" disabled={disabled||!!review} onPress={newStep}/>
+     <StudyAction label="Add several learning steps" disabled={disabled||!!review} onPress={()=>{setNotice('');setRoadmapOpen(true);}}/>
+   </View>}
+   {roadmapOpen&&<LearningRoadmapEditor card={card} owner={owner} today={today} zone={zone} ready={ready} saving={saving||pending}
+     onClose={()=>{setRoadmapOpen(false);setNotice('');}}
+     onSave={async batch=>{const result=await onBatchChange(batch);if(result.ok){setRoadmapOpen(false);setNotice('Learning roadmap saved. No tasks or rewards were added.');}return result;}}/>}
    {draft&&<View style={styles.review} testID="learning-step-editor">
     <Text accessibilityRole="header" style={styles.subtitle}>{draft.expected?'Edit learning step':'New learning step'}</Text>
     <Text style={styles.label}>Type</Text><View style={styles.row}>{(Object.keys(learningKindLabels) as LearningKind[]).map(k=>controls(learningKindLabels[k],draft.input.kind===k,()=>patch({kind:k}),true,k))}</View>

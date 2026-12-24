@@ -4,7 +4,7 @@ import BlueHourHeader from './BlueHourHeader';
 import {useRef,useState} from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatExamDeadlineSeed, type ChatExamDeadlineSeed, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatExamDeadlineSeed, type ChatExamDeadlineSeed, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
@@ -280,7 +280,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           onChange={(sessionId, change) => changeStudy({cardId:card.id, sessionId}, change, today)}
           onSave={change => write(existing => existing.map(item => item.id === card.id
             ? { ...item, studyPlan: change(item.studyPlan ?? { targetMinutes: 0, sessions: [] }) } : item))} />}
-        {card.kind==='project'&&<LearningPathPanel card={card} today={today} zone={projects.timeZone} saving={saving}
+        {card.kind==='project'&&<LearningPathPanel card={card} owner={projects.ownerId} today={today} zone={projects.timeZone} ready={ready} saving={saving}
           onChange={async(change,reviewDay,reviewZone)=>{
             let changed=false,blocker='';
             const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.today===reviewDay&&focusScope.current.zone===reviewZone&&profileDayKey(new Date(),reviewZone)===reviewDay;
@@ -289,6 +289,19 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
               if(item.id!==card.id)return item;
               const result=applyLearningChange(item,change,reviewDay);if('error'in result){blocker=result.error;return item;}changed=true;return result.card;
             }),guard);
+            return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This project is no longer available.':undefined)};
+          }}
+          onBatchChange={async review=>{
+            let changed=false,blocker='';
+            const guard=()=>focusScope.current.owner===review.owner&&focusScope.current.today===review.day&&focusScope.current.zone===review.zone&&profileDayKey(new Date(),review.zone)===review.day;
+            if(!guard())return {ok:false,error:'The account or profile calendar changed. Open a new roadmap review.'};
+            const ok=await write(existing=>{
+              const matches=existing.filter(item=>item.id===review.original.id);
+              if(matches.length!==1||JSON.stringify(matches[0])!==JSON.stringify(review.original)){blocker='The saved project changed. Reload before reviewing the roadmap again.';return existing;}
+              const result=applyLearningRoadmap(matches[0],review.rows,review.chain,review.day);
+              if('error'in result){blocker=result.error;return existing;}
+              changed=true;return existing.map(item=>item.id===review.original.id?result.card:item);
+            },guard);
             return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This project is no longer available.':undefined)};
           }}/>}
         {(!card.completed || card.focusSession) && <CardFocusTimer card={card} today={today} zone={projects.timeZone} disabled={saving}

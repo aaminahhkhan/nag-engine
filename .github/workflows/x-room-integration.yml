@@ -260,6 +260,7 @@ jobs:
             examSyllabusBrowserSmoke.cjs \
             chatSyllabusBrowserSmoke.cjs \
             learningPathBrowserSmoke.cjs \
+            learningRoadmapBrowserSmoke.cjs \
             projectBriefBrowserSmoke.cjs \
             progressJournalBrowserSmoke.cjs \
             confirmedMoveNagBrowserSmoke.cjs \
