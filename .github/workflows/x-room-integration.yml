@@ -219,6 +219,7 @@ jobs:
             confirmedMoveNagBrowserSmoke.cjs \
             eveningReviewBrowserSmoke.cjs \
             morningReviewBrowserSmoke.cjs \
+            restFollowupBrowserSmoke.cjs \
             playerTitlesBrowserSmoke.cjs \
             playerThemesBrowserSmoke.cjs \
             playerStylesBrowserSmoke.cjs \

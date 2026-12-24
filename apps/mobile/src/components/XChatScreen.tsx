@@ -19,7 +19,9 @@ import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} fr
 import {captureProtectedTime,learningChatIntent,learningForChat,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {isAppForeground} from '../lib/notifications';
+import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import type { CreateTaskInput } from '../lib/useLifeQuestData';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
@@ -35,6 +37,9 @@ type TaskDraft = { title: string; durationMinutes: number | null };
 const noRecentSuggestions: ReadonlySet<string> = new Set();
 type ChatProps = {
   active?: boolean;
+  restCheckInAllowed?:boolean;
+  restQuietHours?:{start:string;end:string};
+  onRefreshRestPlan?:()=>Promise<void>;
   morningRequest?:{owner:string;day:string;id:string}|null;
   onMorningRequestHandled?:()=>void;
   localAI?:LocalAIConfig|null;
@@ -73,10 +78,11 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
+  const restAllowedNow=()=>restCheckInAllowed&&!isQuietHours(new Date(),restQuietHours,timeZone);
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [nameMoment,setNameMoment]=useState(false);
@@ -100,6 +106,13 @@ export default function XChatScreen({ active=true,morningRequest,onMorningReques
   );
   const [freeUntil, setFreeUntil] = useState<number | null>(null);
   const [restOfferUntil,setRestOfferUntil] = useState<number|null>(null);
+  const [restOfferEnds,setRestOfferEnds]=useState<number|null>(null);
+  const [restFollowUp,setRestFollowUp]=useState<RestFollowUp|null>(null);
+  const [restFollowUpReady,setRestFollowUpReady]=useState<RestFollowUp|null>(null);
+  const restFollowRef=useRef<RestFollowUp|null>(null);
+  const [restSuggestionPending,setRestSuggestionPending]=useState<RestFollowUp|null>(null);
+  const refreshRestRef=useRef(false),restGeneration=useRef(0);
+  const cancelRestFollow=()=>{++restGeneration.current;restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(null);setRestSuggestionPending(null)};
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
@@ -185,7 +198,7 @@ export default function XChatScreen({ active=true,morningRequest,onMorningReques
     onPreviewMove(move,notice=>{if(notice)say(notice);else sayAction({kind:'move_cancelled'});});
   };
   const suggestWork = (until: number,skipPreference=false) => {
-    setRestOfferUntil(null);
+    setRestOfferUntil(null);setRestOfferEnds(null);
     const current = new Date();
     if (until <= current.getTime()) {
       say('That window has passed. How much time do you have now?');
@@ -202,7 +215,10 @@ export default function XChatScreen({ active=true,morningRequest,onMorningReques
       reserveFirstMinutes: skipPreference ? 0 : restPreference,
       commitments: [...activeStudyBlocks(projects, now, timeZone),...protectedBlocks],timeZone,
     });
-    if(choice.reservedRestMinutes) setRestOfferUntil(until);
+    if(choice.reservedRestMinutes){
+      setRestOfferUntil(until);
+      if(choice.kind==='task')setRestOfferEnds(current.getTime()+choice.reservedRestMinutes*60000);
+    }
     if (choice.kind === 'rest_buffer') say('Your rest preference covers this gap. I haven’t scheduled any work.');
     else if (choice.kind === 'task') sayAction({kind:'work_suggestion',title:choice.task.title,minutes:choice.task.duration_min!,restMinutes:choice.reservedRestMinutes??0});
     else if (choice.kind === 'missing_duration') say('I need a time estimate to know what fits. You can add one in Agenda.');
@@ -215,6 +231,55 @@ export default function XChatScreen({ active=true,morningRequest,onMorningReques
     else say('Nothing on today’s list fits. No need to fill the gap.');
   };
 
+  const requestRestFollow=()=>{
+    if(restOfferUntil===null||restOfferEnds===null||!restAllowedNow()||!active)return;
+    const next=makeRestFollowUp(ownerId,today,timeZone,Date.now(),restOfferUntil,restOfferEnds);
+    if(!next){setRestOfferUntil(null);setRestOfferEnds(null);say('That little window is already ending. Let’s leave it free.');return;}
+    restFollowRef.current=next;setRestFollowUp(next);setRestFollowUpReady(null);setRestOfferUntil(null);setRestOfferEnds(null);
+    say('Alright, I’ll check in when that bit of rest is over, if you keep this chat open. No phone alarm, and nothing gets scheduled.');
+  };
+  useEffect(()=>{
+    if(!active||!restAllowedNow()){cancelRestFollow();return;}
+    if(!restFollowRef.current)return;
+    const advance=()=>{
+      const follow=restFollowRef.current;if(!follow)return;
+      const status=restFollowUpState(follow,ownerId,today,timeZone,Date.now());
+      if(status==='expired'||!restAllowedNow()||!isAppForeground()||(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')){cancelRestFollow();return;}
+      if(status!=='ready'||input.trim()||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
+      restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(follow);
+      say('That bit of rest is over. Still free, or would you rather stay put? Your call.');
+    };
+    advance();
+    const id=setInterval(advance,1000);
+    return()=>clearInterval(id);
+  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame]);
+  useEffect(()=>{
+    if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
+  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
+  useEffect(()=>{
+    const sub=AppState.addEventListener('change',state=>{if(state!=='active')cancelRestFollow()});
+    const hidden=()=>{if(document.visibilityState==='hidden')cancelRestFollow()};
+    if(Platform.OS==='web'&&typeof document!=='undefined')document.addEventListener('visibilitychange',hidden);
+    return()=>{sub.remove();if(Platform.OS==='web'&&typeof document!=='undefined')document.removeEventListener('visibilitychange',hidden)};
+  },[]);
+  const refreshRestSuggestion=async(follow:RestFollowUp)=>{
+    if(refreshRestRef.current)return;
+    setRestFollowUpReady(null);
+    if(restFollowUpState(follow,ownerId,today,timeZone,Date.now())!=='ready'||!restAllowedNow()||!onRefreshRestPlan){
+      say('I can’t verify this window now. It’s fine to leave it free.');return;
+    }
+    refreshRestRef.current=true;const generation=++restGeneration.current;
+    try{await onRefreshRestPlan();if(restGeneration.current===generation)setRestSuggestionPending(follow);}
+    catch{if(restGeneration.current===generation)say('Couldn’t check the current plan. Keep the time free for now.');}
+    finally{refreshRestRef.current=false;}
+  };
+  useEffect(()=>{
+    if(!restSuggestionPending)return;
+    const pending=restSuggestionPending;
+    setRestSuggestionPending(null);
+    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
+    suggestWork(pending.until,true);
+  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
@@ -245,17 +310,21 @@ export default function XChatScreen({ active=true,morningRequest,onMorningReques
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving) return;
-    cancelAI();setNameMoment(false);
+    cancelAI();setNameMoment(false);setRestFollowUpReady(null);
+    if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);
     setInput('');
     const support = detectChatSupport(trimmed);
     if (support) {
-      keepBreak(null);setBreakMenu(false);
+      cancelRestFollow();keepBreak(null);setBreakMenu(false);
       setMessages(previous => [...previous, {from:'you', text:trimmed}]);
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    if(/^(cancel|stop) (my )?rest check-in[.!?]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);cancelRestFollow();say('Okay, no check-in for this break.');return;
     }
     const gameRequest=breakGameIntent(trimmed),currentGame=breakRef.current;
     if(currentGame){
@@ -621,6 +690,7 @@ export default function XChatScreen({ active=true,morningRequest,onMorningReques
       setDraft(intent);
       say('I drafted a task for today. Check it before I put it on your list.');
     } else if (intent.kind === 'free_time') {
+      cancelRestFollow();
       const until = Date.now() + intent.minutes * 60_000;
       if (intent.preference === 'rest') {
         sayAction({kind:'rest'});
@@ -912,8 +982,21 @@ export default function XChatScreen({ active=true,morningRequest,onMorningReques
             <Text style={styles.linkText}>{move.task.title} · {formatProjectDate(move.task.occurrence_date)} · {move.task.schedule_time?.slice(0,5) || 'No time set'}</Text>
           </Pressable>
         ))}</View>}
-        {restOfferUntil!==null && !!restPreference && <Pressable accessibilityRole="button" style={styles.link}
-          onPress={()=>suggestWork(restOfferUntil,true)}><Text style={styles.linkText}>Skip rest this time</Text></Pressable>}
+        {restOfferUntil!==null && !!restPreference && <View style={styles.examples}>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>suggestWork(restOfferUntil,true)}><Text style={styles.linkText}>Skip rest this time</Text></Pressable>
+          {restOfferEnds!==null&&restAllowedNow()&&makeRestFollowUp(ownerId,today,timeZone,Date.now(),restOfferUntil,restOfferEnds)&&<Pressable accessibilityRole="button" style={styles.link} onPress={requestRestFollow}><Text style={styles.linkText}>Check in after my rest</Text></Pressable>}
+        </View>}
+        {!!restFollowUp&&<View testID="rest-followup-waiting" style={styles.aiPanel}>
+          <Text style={styles.draftInfo}>{remainingReservedRest(restFollowUp.restEndsAt,Date.now())?`Rest check-in in about ${remainingReservedRest(restFollowUp.restEndsAt,Date.now())} min.`:'Waiting for a quiet moment.'}</Text>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{cancelRestFollow();say('No more check-in for this break.')}}><Text style={styles.linkText}>Cancel rest check-in</Text></Pressable>
+        </View>}
+        {!!restFollowUpReady&&<View testID="rest-followup-ready" style={styles.aiPanel}>
+          <Text style={styles.draftInfo}>Still have time? You decide what to do next.</Text>
+          <Pressable accessibilityRole="button" style={styles.primary} onPress={()=>void refreshRestSuggestion(restFollowUpReady)}>
+            <Text style={styles.primaryText}>Suggest a task after rest</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setRestFollowUpReady(null);say('Okay. Keep the rest of the time for yourself.')}}><Text style={styles.linkText}>Keep resting</Text></Pressable>
+        </View>}
         {freeUntil !== null && <View style={styles.examples}>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('rest')}>
             <Text style={styles.linkText}>Rest</Text>

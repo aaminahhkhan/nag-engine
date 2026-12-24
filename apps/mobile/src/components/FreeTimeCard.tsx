@@ -1,7 +1,7 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { activeStudyBlocks, chooseFreeTimeTask, previewAgendaDay, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard } from '@foundation/core';
+import { activeStudyBlocks, chooseFreeTimeTask,remainingReservedRest, previewAgendaDay, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard } from '@foundation/core';
 import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -18,10 +18,10 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
 
   const [dayOpen, setDayOpen] = useState(false);
   const [extraRest, setExtraRest] = useState(false);
-  const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; skipPreference?:boolean } | null>(null);
+  const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; restEndsAt:number; skipPreference?:boolean } | null>(null);
   const studyBlocks = [...(dayPlanner ? activeStudyBlocks(dayPlanner.cards, now, dayPlanner.timeZone) : []),...protectedBlocks];
   const result = choice && (ready||choice.rest) && choice.until.getTime() > now.getTime()
-    ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:restPreference,commitments:studyBlocks,timeZone:timeZone??dayPlanner?.timeZone})
+    ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:remainingReservedRest(choice.restEndsAt,now.getTime()),commitments:studyBlocks,timeZone:timeZone??dayPlanner?.timeZone})
     : null;
   const dayRest = extraRest ? Math.max(restPreference, 25) : restPreference;
   const dayPlan = ready&&dayOpen && dayPlanner
@@ -38,7 +38,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
     message=conflict?'Time is set aside for '+conflict.title+'. Keep the gap free.':'Nothing fits around your scheduled tasks. Keep the gap free.';
   }
   if (result?.kind === 'no_fit') message = 'Nothing on today’s list fits. It’s okay to leave the time open.';
-  const pick = (minutes: number, rest = false) => setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes });
+  const pick = (minutes: number, rest = false) => setChoice({ until: new Date(now.getTime() + minutes * 60_000), rest, minutes,restEndsAt:now.getTime()+Math.min(minutes,Math.max(0,restPreference))*60_000 });
   return (
     <View style={[styles.card, blueHourReview && review.panel]}>
       {blueHourReview && <Text style={review.eyebrow}>A MOMENT WITH X</Text>}
@@ -64,7 +64,7 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
               Fits with time to spare.</Text>
           )}
           {!!result?.reservedRestMinutes && <>
-            <Text style={[styles.caption, blueHourReview && review.body]}>{result.reservedRestMinutes} min kept free for rest.</Text>
+            <Text style={[styles.caption, blueHourReview && review.body]}>{result.reservedRestMinutes} min of your chosen rest still reserved.</Text>
             <Pressable accessibilityRole="button" style={[styles.clear, blueHourReview && review.lightLink]}
               onPress={()=>setChoice(current=>current?{...current,skipPreference:true}:null)}>
               <Text style={[styles.optionText, blueHourReview && review.actionText]}>Skip rest this time</Text>

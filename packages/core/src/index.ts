@@ -162,3 +162,4 @@ export * from './promises/reviewedPromise';
 
 export * from "./game/streakGrace";
 export * from './planner/chatBreakGame';
+export * from './planner/restFollowUp';
