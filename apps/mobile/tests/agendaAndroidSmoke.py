@@ -22,11 +22,13 @@ def adb(*args):
 
 def foreground_package(window_dump):
     """Use the actual current window, not an installed app or task back stack."""
-    for field in ("mCurrentFocus=", "mFocusedApp="):
-        for line in window_dump.splitlines():
-            if field not in line:continue
-            match=re.search(r"\bu\d+\s+([A-Za-z0-9_.]+)/",line)
-            if match:return match[1]
+    # Android 36 prints mCurrentFocus in the display/root part of the
+    # full window dump, not in the "windows" subcommand. FocusedApp alone
+    # can remain cached while a different system window owns focus.
+    for line in window_dump.splitlines():
+        if "mCurrentFocus=" not in line:continue
+        match=re.search(r"\bu\d+\s+([A-Za-z0-9_.]+)/",line)
+        if match:return match[1]
     return None
 
 
@@ -60,9 +62,12 @@ def launch_clean_qa():
         deadline=time.monotonic()+8
         foreground=None
         while time.monotonic()<deadline:
-            dump=adb("shell","dumpsys","window","windows").decode(errors="replace")
+            dump=adb("shell","dumpsys","window").decode(errors="replace")
             foreground=foreground_package(dump)
             if foreground==PACKAGE:
+                after=adb("shell","dumpsys","activity","exit-info",PACKAGE).decode(errors="replace")
+                if new_crash_exit(baseline,after):
+                    raise AssertionError("Native QA activity recorded a crash/ANR during launch")
                 with log.open("a",encoding="utf-8") as f:f.write("Verified foreground QA activity.\n")
                 return
             time.sleep(.4)
@@ -1168,7 +1173,7 @@ def record_failure(stage):
         (OUTPUT/"logcat.txt").write_bytes(log)
         # Dedicated crash/exit diagnostics survive the noisy UIAutomator
         # main log buffer. Never turn an unavailable diagnostic into a pass.
-        for name,args in ((f"crash-{stage}.txt",("logcat","-b","crash","-d")),(f"exit-info-{stage}.txt",("shell","dumpsys","activity","exit-info",PACKAGE)),(f"foreground-{stage}.txt",("shell","dumpsys","window","windows"))):
+        for name,args in ((f"crash-{stage}.txt",("logcat","-b","crash","-d")),(f"exit-info-{stage}.txt",("shell","dumpsys","activity","exit-info",PACKAGE)),(f"foreground-{stage}.txt",("shell","dumpsys","window"))):
             try:(OUTPUT/name).write_bytes(adb(*args))
             except (subprocess.CalledProcessError,subprocess.TimeoutExpired):pass
         xml=ET.tostring(ui_tree(),encoding="utf-8")

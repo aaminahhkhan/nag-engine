@@ -27,34 +27,66 @@ export function usePlannerMemory(userId:string,today:string){
   const [syncNotice,setSyncNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const latest=useRef<StoredMemory>(empty());
-  const lock=useRef(false);
+  const raw=useRef<string|null>(null);
+  const lock=useRef(false),generation=useRef(0),opened=useRef(false);
+  const [reload,setReload]=useState(0);
   const alive=useRef(true);
   const currentKey=useRef(key);
   currentKey.current=key;
+  const invalidate=useCallback(()=>{
+    ++generation.current;opened.current=false;lock.current=false;
+    setReady(false);setBusy(false);setStored(empty());setSyncNotice('');
+    setError('Saved memory changed in another window. Reload before editing. Nothing was overwritten.');
+  },[]);
   useEffect(()=>{
-    let active=true;alive.current=true;
-    setReady(false);setStored(empty());setError('');setSyncNotice('');
-    void AsyncStorage.getItem(key).then(raw=>{
-      if(!active)return;
-      latest.current=decode(raw);setStored(latest.current);setReady(true);
-    }).catch(()=>{if(active)setError('Memory could not load. No data was replaced.');});
-    return()=>{active=false;alive.current=false;};
-  },[key]);
+    const token=++generation.current;alive.current=true;opened.current=false;lock.current=false;
+    setReady(false);setBusy(false);setStored(empty());setError('');setSyncNotice('');
+    void AsyncStorage.getItem(key).then(bytes=>{
+      if(token!==generation.current)return;
+      latest.current=decode(bytes);raw.current=bytes;opened.current=true;setStored(latest.current);setReady(true);
+    }).catch(()=>{if(token===generation.current)setError('Memory could not load. No data was replaced.');});
+    return()=>{++generation.current;opened.current=false;alive.current=false;};
+  },[key,reload]);
+  useEffect(()=>{
+    if(Platform.OS!=='web'||typeof window==='undefined')return;
+    const peer=(event:StorageEvent)=>{if(event.key===key||event.key===null)invalidate();};
+    window.addEventListener('storage',peer);return()=>window.removeEventListener('storage',peer);
+  },[key,invalidate]);
+
+  const verifyCurrent=useCallback(async(expectedSnapshot?:string)=>{
+    if(!ready||!opened.current||lock.current||currentKey.current!==key)return false;
+    const token=generation.current;
+    try{
+      const bytes=await AsyncStorage.getItem(key);
+      if(token!==generation.current||!opened.current||lock.current)return false;
+      if(bytes!==raw.current){invalidate();return false;}
+      return expectedSnapshot===undefined||JSON.stringify(latest.current.entries)===expectedSnapshot;
+    }catch{if(token===generation.current)setError('Could not verify saved memory. No data was replaced.');return false;}
+  },[key,ready,invalidate]);
 
   const commit=useCallback(async(change:(before:StoredMemory)=>StoredMemory)=>{
-    if(!ready||lock.current||currentKey.current!==key)return false;
+    if(!ready||!opened.current||lock.current||currentKey.current!==key)return false;
+    const token=generation.current;
+    const current=()=>token===generation.current&&opened.current&&currentKey.current===key;
     lock.current=true;setBusy(true);setError('');
     try{
+      const expected=raw.current;
       const next=change(latest.current);
-      if(next===latest.current)return true;
-      await AsyncStorage.setItem(key,JSON.stringify(next));
-      if(alive.current&&currentKey.current===key){latest.current=next;setStored(next);}
+      const write=async()=>{
+        if(!current())return false;
+        if(next===latest.current)return await AsyncStorage.getItem(key)===expected&&current();
+        return AsyncStorage.compareAndSetItem(key,expected,JSON.stringify(next),current);
+      };
+      const ok=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,write):await write();
+      if(!current())return false;
+      if(!ok){invalidate();return false;}
+      if(next!==latest.current){raw.current=JSON.stringify(next);latest.current=next;setStored(next);}
       return true;
     }catch{
-      if(alive.current&&currentKey.current===key)setError('Memory could not save. Try again.');
+      if(current())setError('Memory could not save. Try again.');
       return false;
-    }finally{lock.current=false;if(alive.current&&currentKey.current===key)setBusy(false);}
-  },[key,ready]);
+    }finally{if(current()){lock.current=false;setBusy(false);}}
+  },[key,ready,invalidate]);
 
   const write=useCallback((change:(before:MemoryEntry[])=>MemoryEntry[])=>commit(before=>{
     const next=change(before.entries);
@@ -130,5 +162,5 @@ export function usePlannerMemory(userId:string,today:string){
     };
   },[ready,stored.managedIds.length,userId,today,reconcileCloud]);
 
-  return {entries:stored.entries,managedIds:stored.managedIds,ready,error,syncNotice,busy,write,importCloud,reconcileCloud};
+  return {entries:stored.entries,managedIds:stored.managedIds,ready,error,syncNotice,busy,write,importCloud,reconcileCloud,verifyCurrent,retry:()=>setReload(v=>v+1)};
 }

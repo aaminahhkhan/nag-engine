@@ -866,3 +866,44 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(HISTORICAL_OWNER,)).fetchone()==before
     assert control.execute("select count(*),coalesce(sum(delta),0) from trust_ledger where user_id=%s",(HISTORICAL_OWNER,)).fetchone()==trust_before
 print("PASS: competing historical promise reviews produce one exact kept receipt and zero retroactive Trust/rewards.")
+
+# The private-memory collection is a separately consented exact revision.
+# Two genuinely concurrent device reviews must not silently replace each other.
+MEMORY_OWNER, MEMORY_OTHER=uuid4(),uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'memory-one@example.invalid'),(%s,'memory-other@example.invalid')",(MEMORY_OWNER,MEMORY_OTHER))
+    control.execute("update profiles set timezone='UTC' where user_id in (%s,%s)",(MEMORY_OWNER,MEMORY_OTHER))
+    def read_memory(conn,owner):
+        return actor(conn,owner,"select lifequest_memory_sync_read(%s)",(owner,))[0]
+    def write_memory(conn,owner,action,rev,notes=None):
+        return actor(conn,owner,"select lifequest_memory_sync_write(%s,%s,%s,%s::jsonb)",(owner,action,rev,json.dumps(notes) if notes is not None else None))[0]
+    assert write_memory(control,MEMORY_OWNER,'enable',0)=={"revision":1,"enabled":True}
+    assert write_memory(control,MEMORY_OTHER,'enable',0)=={"revision":1,"enabled":True}
+    note=lambda label:{"id":label,"text":"Review "+label,"scope":"study","kind":"commitment","useInChat":False,"updatedAt":"2026-12-09T00:00:00.000Z","expiresOn":None}
+    variants=[[note('first-device')],[note('second-device')]]
+    def publish(conn,index):
+        try:return ("saved",index,write_memory(conn,MEMORY_OWNER,'replace',1,variants[index]))
+        except psycopg.errors.RaiseException as err:
+            assert 'stale_review' in str(err),str(err)
+            return ("stale",index,None)
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select owner_id from lifequest_private.memory_sync where owner_id=%s for update",(MEMORY_OWNER,))
+            f1=pool.submit(publish,a,0);wait_wallet(a,f1)
+            f2=pool.submit(publish,b,1);wait_wallet(b,f2)
+            # An unrelated owner can publish while the first collection is locked.
+            assert write_memory(control,MEMORY_OTHER,'replace',1,[note('unrelated')])=={"revision":2,"enabled":True}
+            gate.commit()
+            results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r[0] for r in results)==["saved","stale"]
+    winner=next(r[1] for r in results if r[0]=="saved")
+    assert read_memory(control,MEMORY_OWNER)=={"revision":2,"enabled":True,"notes":variants[winner]}
+    assert read_memory(control,MEMORY_OTHER)=={"revision":2,"enabled":True,"notes":[note('unrelated')]}
+    assert write_memory(control,MEMORY_OWNER,'disable',2)=={"revision":3,"enabled":False}
+    assert read_memory(control,MEMORY_OWNER)=={"revision":3,"enabled":False,"notes":[]}
+    try:write_memory(control,MEMORY_OWNER,'replace',2,variants[1-winner])
+    except psycopg.errors.RaiseException as err:assert 'stale_review' in str(err)
+    else:raise AssertionError("Stale post-revocation review resurrected a private cloud note")
+    assert read_memory(control,MEMORY_OTHER)["notes"]==[note('unrelated')]
+print("PASS: competing private-memory edits save exactly one revision, independent owner continues, revoked collection cannot be restored by stale review.")

@@ -55,11 +55,12 @@ export default function MemoryScreen({ memory, today, onHome, draft,ownerId }: {
   return <View style={styles.root}>
     <BlueHourHeader title="X’s memory" back={{label:'Home',onPress:onHome}} />
     <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-      <Text style={styles.copy}>Only what you save here. Stored on this device for this account unless you explicitly share cloud copies, not sent to AI. Notes are private to this screen unless you allow X to use them in chat.</Text>
+      <Text style={styles.copy}>X remembers only notes you save. They stay on this device unless you choose to share them. You choose which X can use in chat. Nothing is sent to AI.</Text>
       {!!memory.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{memory.error}</Text>}
+      {!memory.ready&&!!memory.error&&action(edit?'Close draft and reload saved memory':'Reload saved memory',()=>{setEdit(null);setForget(null);setValidation('');setNotice('');memory.retry();},memory.busy)}
       {!!memory.syncNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{memory.syncNotice}</Text>}
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
-      {!edit&&<MemoryCloudSync key={ownerId} owner={ownerId} today={today} memory={memory}/>}
+      {!edit&&memory.ready&&<MemoryCloudSync key={ownerId} owner={ownerId} today={today} memory={memory}/>}
       {action('Add memory',()=>{setEdit(blankMemory());setRestMinutes('');setForget(null);setValidation('');setNotice('');},!memory.ready||memory.busy)}
       {edit&&<View style={styles.card}>
         {draft&&<Text style={styles.copy}>Review this note before saving. This won’t create a task or reminder.</Text>}

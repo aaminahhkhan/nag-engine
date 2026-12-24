@@ -73,7 +73,7 @@ export default function MemoryCloudSync({owner,today,memory}:{
       notes:[...checked.state.notes],deviceSnapshot:JSON.stringify(memory.entries)});
   }
   async function confirm(){
-    if(!review||lock.current)return;
+    if(!review||lock.current||!memory.ready)return;
     lock.current=true;setBusy(true);setNotice('');
     try{
       if(review.kind==='import'){
@@ -96,9 +96,10 @@ export default function MemoryCloudSync({owner,today,memory}:{
         }
         return;
       }
-      if(review.kind==='replace'&&JSON.stringify(memory.entries)!==review.deviceSnapshot){
-        clearDraft();setNotice('Device notes changed. Review your selection again.');return;
+      if(review.kind==='replace'&&!await memory.verifyCurrent(review.deviceSnapshot)){
+        if(live.current){clearDraft();setNotice('Device notes changed. Review your selection again.');}return;
       }
+      if(!live.current)return;
       const result=await writeCloudMemory(owner,today,review.kind,review.revision,
         review.kind==='replace'?review.notes:undefined);
       if(!live.current)return;
@@ -125,7 +126,7 @@ export default function MemoryCloudSync({owner,today,memory}:{
   const allIds=[...new Set([...(cloud?.notes??[]).map(n=>n.id),...memory.entries.map(n=>n.id)])];
   return <View style={s.panel} testID="memory-cloud-sync">
     <Text accessibilityRole="header" style={s.title}>Private cloud memory</Text>
-    <Text style={s.copy}>Optional. Your notes stay on this device unless you explicitly review and share them. Cloud copies are for the same signed-in account only. Imported copies are removed when revoked; independently edited device notes stay.</Text>
+    <Text style={s.copy}>Off by default. Choose notes to share with your own signed-in devices. Editing an imported note keeps it local. Revoking removes untouched copies on reconnect.</Text>
     {!open?action('Check cloud memory',()=>{setOpen(true);void refresh();},!memory.ready||memory.busy,true):<>
       <View style={s.row}>{action('Refresh cloud status',()=>void refresh())}
         {action('Close cloud memory',()=>{setOpen(false);setCloud(null);setNotice('');clearDraft();})}</View>
@@ -165,7 +166,7 @@ export default function MemoryCloudSync({owner,today,memory}:{
         <Text style={s.title}>{review.kind==='enable'?'Enable private cloud memory?':review.kind==='disable'?
           'Erase cloud memory?':review.kind==='replace'?'Review exact cloud selection':'Review device copies'}</Text>
         {review.kind==='enable'?<Text style={s.copy}>Enabling creates an empty private collection. You choose which notes to upload separately.</Text>
-          :review.kind==='disable'?<Text style={s.copy}>All cloud copies are erased and stale upload drafts are invalidated. Independent device notes remain. Imported copies are removed when those devices reconnect.</Text>
+          :review.kind==='disable'?<Text style={s.copy}>Erase all cloud notes and invalidate older reviews. Independent device notes stay. Untouched imported copies disappear on reconnect.</Text>
           :('notes' in review&&<>
             <Text style={s.copy}>{review.kind==='replace'?
               'Only these '+review.notes.length+' selected notes will remain in the cloud. Unselected cloud notes will be removed.':
