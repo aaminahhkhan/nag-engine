@@ -995,7 +995,28 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select o.occurrence_date,o.planned_clock::text,t.title from task_occurrences o join tasks t on t.id=o.task_id where o.id=%s",(oid,)).fetchone()==expected
     assert control.execute("select count(*) from one_off_edit_receipts where user_id=%s",(EDIT_OWNER,)).fetchone()==(1,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(EDIT_OWNER,)).fetchone()==before
-print("PASS: competing long-range edit/cancel produce one decisive receipt, preserve occurrence identity and wallet.")
+    events=control.execute("select payload from events where user_id=%s and type='task_move_confirmed'",(EDIT_OWNER,)).fetchall()
+    assert len(events)==(1 if first["outcome"]=="saved" else 0)
+    if events:assert events[0][0]["later"] is False and events[0][0]["later_count"]==0
+    # A new timed source and two exact parallel save retries must record one
+    # genuine postponement, regardless of which response the client receives.
+    tid,oid=actor(control,EDIT_OWNER,"select * from create_task('Timed later task','one_off',2::smallint,false,'09:00',25,null,%s)",(far,))
+    source=actor(control,EDIT_OWNER,"select review_one_off_edit(%s,'UTC',%s,%s)",(EDIT_OWNER,today,oid))[0]["source"]
+    request=uuid4()
+    change={"action":"edit","title":"Timed later task","effort":2,"important":False,"minutes":25,"day":target.isoformat(),"clock":"16:00"}
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(EDIT_OWNER),))
+            f1=pool.submit(apply_edit,a);wait_wallet(a,f1)
+            f2=pool.submit(apply_edit,b);wait_wallet(b,f2)
+            gate.commit()
+            first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert first==second and first["outcome"]=="saved" and first["occurrence_id"]==str(oid)
+    events=control.execute("select payload from events where user_id=%s and type='task_move_confirmed' and payload->>'occurrence_id'=%s",(EDIT_OWNER,str(oid))).fetchall()
+    assert len(events)==1 and events[0][0]["later"] is True and events[0][0]["later_count"]==1
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(EDIT_OWNER,)).fetchone()==before
+print("PASS: competing long-range edit/cancel and identical saves produce decisive receipts, one genuine move event, preserve occurrence identity and wallet.")
 
 # Two separate manual timed requests for the same unoccupied interval race.
 # The calendar lock lets one create; the other gets a durable reviewable
