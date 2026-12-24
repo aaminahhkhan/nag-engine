@@ -37,6 +37,7 @@ type AgendaScreenProps = {
   upcomingOccurrences: HomeTaskItem[];
   routines?: EditableTask[];
   prayers?: PrayerOccurrenceItem[];
+  onOpenBatchPlanner?:(offset:number)=>void;
   onReviewSuggestion: (suggestion:AgendaSuggestion, onResult:(notice:string|null)=>void)=>void;
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
@@ -75,7 +76,7 @@ export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today', initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,onRecoveryActive,onRecoveredTask,
-  todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
+  todayDate, timeZone, restPreference, onOpenBatchPlanner,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
   onOpenCards,
@@ -207,6 +208,8 @@ export default function AgendaScreen({
             }}><Text style={review.actionText}>Review study clock</Text></Pressable>
           </View>}
           {!loading && !blueHourReview && freeTimeCard}
+          {!loading&&blueHourReview&&(showToday||showUpcoming)&&!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" onPress={()=>onOpenBatchPlanner(showUpcoming?1:0)}
+            style={[review.lightButton,{alignSelf:'flex-start',minHeight:44}]}><Text style={review.actionText}>Plan several tasks</Text></Pressable>}
           {!loading && blueHourReview && showToday && <View style={review.todayBanner}>
             <View style={review.taskHeader}>
               <View style={styles.taskOverview}>

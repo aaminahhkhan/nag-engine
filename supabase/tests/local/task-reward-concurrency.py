@@ -792,3 +792,41 @@ with psycopg.connect(DSN,autocommit=True) as control:
     actor(control,FOCUS_OWNER,"select uncomplete_occurrence(%s,%s)",(occ,uuid4()))
     assert control.execute("select xp_total,coins from user_state where user_id=%s",(FOCUS_OWNER,)).fetchone()==(mins,mins//15)
 print("PASS: competing starts share one actual session; concurrent focus claims and zero-credit checkbox complete once, exact ledger and undo isolation.")
+
+# Two overlapping multi-task reviews contend on one account calendar. Each
+# would be valid in isolation, but the loser must never retain its first row
+# or its confirmed move event when the second row conflicts.
+from datetime import datetime,timezone
+BATCH_PLAN_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'batch-plan-race@example.invalid')",(BATCH_PLAN_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(BATCH_PLAN_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    target=today+timedelta(days=1)
+    def create_plan_task(title,time):
+        tid,oid=actor(control,BATCH_PLAN_OWNER,"select task_id,occurrence_id from create_task(%s,'one_off',2::smallint,false,null,25,null,%s)",(title,target))
+        start=datetime.fromisoformat(str(target)+"T"+time+":00+00:00")
+        return {"id":str(oid),"task_id":str(tid),"title":title,"minutes":25,"time":time,"at":start.isoformat(),"end_at":(start+timedelta(minutes=25)).isoformat()}
+    plans=[{"day":str(target),"start":"08:00","end":"12:00","rest":0,"rows":[create_plan_task("Plan A first","09:00"),create_plan_task("Plan A second","10:00")]},
+           {"day":str(target),"start":"08:00","end":"12:00","rest":0,"rows":[create_plan_task("Plan B first","08:00"),create_plan_task("Plan B second","10:10")]}]
+    requests=[uuid4(),uuid4()]
+    def schedule_batch(conn,i):
+        return actor(conn,BATCH_PLAN_OWNER,"select save_reviewed_agenda_schedule(%s,'UTC',%s,%s,%s::jsonb)",(BATCH_PLAN_OWNER,today,requests[i],json.dumps(plans[i])))[0]
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(BATCH_PLAN_OWNER),))
+            f1=pool.submit(schedule_batch,a,0);wait_wallet(a,f1)
+            f2=pool.submit(schedule_batch,b,1);wait_wallet(b,f2)
+            gate.commit()
+            results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["outcome"] for r in results)==["changed","saved"]
+    winning=next(i for i,r in enumerate(results) if r["outcome"]=="saved")
+    assert schedule_batch(control,winning)==results[winning]
+    assert control.execute("select count(*) from agenda_schedule_receipts where user_id=%s",(BATCH_PLAN_OWNER,)).fetchone()[0]==1
+    assert control.execute("select count(*) from task_occurrences where user_id=%s and scheduled_at is not null",(BATCH_PLAN_OWNER,)).fetchone()[0]==2
+    assert control.execute("select count(*) from events where user_id=%s and type='task_move_confirmed'",(BATCH_PLAN_OWNER,)).fetchone()[0]==2
+    assert control.execute("select xp_total,coins from user_state where user_id=%s",(BATCH_PLAN_OWNER,)).fetchone()==(0,0)
+    for row in plans[1-winning]["rows"]:
+        assert control.execute("select scheduled_at from task_occurrences where id=%s",(UUID(row["id"]),)).fetchone()[0] is None
+print("PASS: competing agenda batch reviews save one complete set; loser rolls back all times/events and exact retry stays one receipt.")

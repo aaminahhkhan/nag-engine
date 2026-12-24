@@ -21,7 +21,11 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      const k=(part,id)=>'@lifequest/'+part+'/v1/'+id;
      localStorage.setItem(k('project-cards',A),'[]');
      localStorage.setItem(k('offline-agenda-draft',A),'{A-private-offline-draft');
+     localStorage.setItem(k('focus-reward-retry',A),'{A-private-focus-reward-retry');
+     localStorage.setItem(k('agenda-schedule-retry',A),'{A-private-agenda-schedule-retry');
      localStorage.setItem(k('offline-agenda-draft',B),'{B-private-offline-draft');
+     localStorage.setItem(k('focus-reward-retry',B),'{B-private-focus-reward-retry');
+     localStorage.setItem(k('agenda-schedule-retry',B),'{B-private-agenda-schedule-retry');
      localStorage.setItem(k('agenda-readback',A),'{A-private-readback');
      localStorage.setItem(k('agenda-readback',B),'{B-private-readback');
      localStorage.setItem(k('chat-syllabus-review',A),'{A-private-syllabus-review');
@@ -66,7 +70,8 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    const confirm=page.getByRole('textbox',{name:'Type DELETE to confirm',exact:true});
    const read=k=>page.evaluate(key=>localStorage.getItem(key),k);
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();
-   await btn('Settings').tap();await btn('Your data & privacy').tap();
+   await btn('Settings').scrollIntoViewIfNeeded();await btn('Settings').tap();
+   try{await page.getByTestId('profile-settings-sheet').waitFor();await btn('Your data & privacy').scrollIntoViewIfNeeded();await btn('Your data & privacy').tap();}catch(e){console.error('Settings navigation failure',w,await page.locator('body').innerText());await page.screenshot({path:'/tmp/lq-delete-settings-fail-'+w+'.png'});throw e;}
    await btn('Review account deletion').tap();
    if(w===390){await page.getByTestId('account-deletion-review').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/lifequest-deletion-review-390.png'});}
    await pbox.fill('fictional-wrong-password');await confirm.fill('yes');
@@ -83,13 +88,13 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    outcome='uncertain';await pbox.fill('fictional-password');await btn('Permanently delete account').tap();
    await page.getByText(/Account deletion was not confirmed. Your device records were kept/).waitFor();
    assert.equal(await read(key('planner-memory',A)),'{A-private-damaged-note');
-   assert.equal(await read(key('chat-syllabus-review',A)),'{A-private-syllabus-review');assert.equal(await read(key('offline-agenda-draft',A)),'{A-private-offline-draft');
+   assert.equal(await read(key('chat-syllabus-review',A)),'{A-private-syllabus-review');assert.equal(await read(key('offline-agenda-draft',A)),'{A-private-offline-draft');assert.equal(await read(key('focus-reward-retry',A)),'{A-private-focus-reward-retry');assert.equal(await read(key('agenda-schedule-retry',A)),'{A-private-agenda-schedule-retry');
    outcome='confirmed';await pbox.fill('fictional-password');await btn('Permanently delete account').tap();
    await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
    await page.getByText(/Account deleted. Its saved data on this device was removed/).waitFor();
    assert.equal(await read(receipt),'confirmed');
    assert.equal(await read(key('planner-memory',A)),null);assert.equal(await read(key('chat-syllabus-review',A)),null);assert.equal(await read(key('chat-syllabus-review',B)),'{B-private-syllabus-review');assert.equal(await read(key('medications',A)),null);assert.equal(await read(key('daily-care',A)),null);assert.equal(await read(key('daily-care',B)),'{B-private-care');
-   assert.equal(await read(key('achievement-proof',A)+'/corrupt/child'),null);assert.equal(await read(key('offline-agenda-draft',A)),null);assert.equal(await read(key('agenda-readback',A)),null);assert.equal(await read(key('offline-agenda-draft',B)),'{B-private-offline-draft');assert.equal(await read(key('agenda-readback',B)),'{B-private-readback');
+   assert.equal(await read(key('achievement-proof',A)+'/corrupt/child'),null);assert.equal(await read(key('offline-agenda-draft',A)),null);assert.equal(await read(key('focus-reward-retry',A)),null);assert.equal(await read(key('focus-reward-retry',B)),'{B-private-focus-reward-retry');assert.equal(await read(key('agenda-schedule-retry',A)),null);assert.equal(await read(key('agenda-schedule-retry',B)),'{B-private-agenda-schedule-retry');assert.equal(await read(key('agenda-readback',A)),null);assert.equal(await read(key('offline-agenda-draft',B)),'{B-private-offline-draft');assert.equal(await read(key('agenda-readback',B)),'{B-private-readback');
    assert.equal(await read(key('planner-memory',B)),'{B-private-damaged-note');assert.equal(await read(key('achievement-proof',B)+'/proof-2'),'B proof');
    assert.equal(await read('@lifequest/event_queue'),'legacy-unknown-owner');assert.equal(await read('@lifequest/guest-installation/v1'),'guest-installation');
    assert.deepEqual(attempts,['wrong-password','wrong-receipt','uncertain','confirmed']);

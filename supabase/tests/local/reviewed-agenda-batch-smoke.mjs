@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import {readdir,readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000831',B='00000000-0000-4000-8000-000000000832';
+const val=async(sql,params=[])=>Object.values((await db.query(sql,params)).rows[0])[0];
+const actor=async uid=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[uid]);await db.exec('set role authenticated');};
+const uuid=()=>crypto.randomUUID(),shift=(day,n)=>new Date(Date.parse(day+'T00:00Z')+n*86400000).toISOString().slice(0,10);
+try{
+ await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated;");
+ const dir=new URL('../../migrations/',import.meta.url);for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
+ await db.query("insert into auth.users(id,email) values($1,'plan-a@example.invalid'),($2,'plan-b@example.invalid')",[A,B]);await db.exec("update profiles set timezone='UTC';update config set value='false'::jsonb where key='dev_tools_enabled'");
+ const today=await val("select (public._now() at time zone 'UTC')::date::text"),day=shift(today,1),old=shift(today,-1),zone='UTC';
+ const task=async(title,date=day,minutes=30,clock=null)=>(await db.query("select * from create_task($1,'one_off',2::smallint,false,$2::time,$3,null,$4::date)",[title,clock,minutes,date])).rows[0];
+ const snapshot=(owner=A,date=day)=>val('select reviewed_agenda_plan_snapshot($1,$2,$3,$4)',[owner,zone,today,date]);
+ const save=(request,plan,owner=A,reviewToday=today)=>val('select save_reviewed_agenda_schedule($1,$2,$3,$4,$5::jsonb)',[owner,zone,reviewToday,request,JSON.stringify(plan)]);
+ const status=(request,owner=A)=>val('select reviewed_agenda_schedule_status($1,$2)',[owner,request]);
+ const row=(task,title,time,minutes=30,date=day)=>{const from=new Date(date+'T'+time+':00Z');return {id:task.occurrence_id,task_id:task.task_id,title,minutes,time,at:from.toISOString(),end_at:new Date(from.getTime()+minutes*60000).toISOString()};};
+ const plan=(rows,start='08:00',end='15:00',rest=10,date=day)=>({day:date,start,end,rest,rows});
+ const wallet=()=>val("select to_jsonb(s) from user_state s where user_id=auth.uid()");
+ const at=async t=>val("select scheduled_at::text from task_occurrences where id=$1",[t.occurrence_id]);
+ await actor(A);
+ const a=await task('Read chapter'),b=await task('Write notes'),c=await task('Practice questions'),d=await task('Review slides');
+ const fixed=await task('Fixed class',day,60,'10:00');
+ const carried=await task('Late commitment',today,90,'23:30');
+ const settled=await task('Closed old commitment',old,120,'23:45');
+ const weekday=new Date(day+'T00:00Z').getUTCDay()||7;
+ const routine=await val("select task_id from create_task('Future routine','routine',1::smallint,false,'13:00',30,jsonb_build_object('days',jsonb_build_array($1::int)),null)",[weekday]);
+ await val("select close_day($1::date)",[old]);
+ const initial=await wallet(),first=await snapshot();
+ assert.equal(first.owner_id,A);assert.equal(first.day,day);
+ assert(first.rows.some(r=>r.id===a.occurrence_id&&r.at===null));
+ assert(first.rows.some(r=>r.id===fixed.occurrence_id&&r.clock==='10:00'));
+ assert(first.rows.some(r=>r.id===carried.occurrence_id&&r.day===today));
+ assert(first.rows.some(r=>r.virtual&&r.task_id===routine&&r.day===day));
+ assert(!(await snapshot(A,today)).rows.some(r=>r.id===settled.occurrence_id),'settled old row cannot block today');
+ assert(!(await val('select study_slot_snapshot($1,$2,$3)',[A,zone,today])).tasks.some(r=>r.id===settled.occurrence_id),'study uses same settled history exclusion');
+ assert.deepEqual(await wallet(),initial);
+ await assert.rejects(snapshot(B),/account_changed/);
+ // Single move uses the shared prior-day guard, even outside the batch.
+ const priorMove=await val('select move_reviewed_one_off_task($1,$2,$3,null,30,$4,$4,$5::time,\'[]\'::jsonb)',[zone,today,c.occurrence_id,day,'00:15']);
+ assert.equal(priorMove.outcome,'conflict');assert.equal(await at(c),null);
+ // First move would succeed, second overlaps fixed class; savepoint undoes both.
+ const badId=uuid(),bad=plan([row(a,'Read chapter','09:00'),row(b,'Write notes','10:10')]);
+ assert.equal((await save(badId,bad)).outcome,'changed');assert.equal(await at(a),null);assert.equal(await at(b),null);assert.equal((await status(badId)).outcome,'none');
+ assert.equal(await val("select count(*)::int from events where type='task_move_confirmed'"),0);
+ const near=plan([row(a,'Read chapter','09:25'),row(b,'Write notes','11:10')]);
+ assert.equal((await save(uuid(),near)).outcome,'changed','fixed commitments retain the ten-minute gap before them');
+ assert.equal(await at(a),null);assert.equal(await at(b),null);
+ const okay=plan([row(a,'Read chapter','09:00'),row(b,'Write notes','11:10')]),request=uuid();
+ const result=await save(request,okay);assert.equal(result.outcome,'saved');assert.equal(result.rows.length,2);
+ assert.deepEqual(await save(request,okay),result);assert.deepEqual(await status(request),result);
+ // Exact durable owner retry is checked before an obsolete calendar review.
+ assert.deepEqual(await save(request,okay,A,today),result);
+ await assert.rejects(save(request,{...okay,rest:11}),/request_identity_changed/);
+ await assert.rejects(status(request,B),/account_changed/);
+ assert.equal(await val("select count(*)::int from events where type='task_move_confirmed'"),2);
+ assert.equal(await val("select count(*)::int from task_occurrences where id in ($1,$2) and status='pending' and xp_awarded=0 and coins_awarded=0",[a.occurrence_id,b.occurrence_id]),2);
+ assert.deepEqual(await wallet(),initial);
+ assert(!((await snapshot()).rows.find(r=>r.id===a.occurrence_id).at===null));
+ // New plan cannot select an old assigned task or skip a detected late commitment.
+ assert.equal((await save(uuid(),plan([row(c,'Practice questions','00:15')],'00:00','03:00',0))).outcome,'changed');
+ assert.equal((await save(uuid(),plan([row(c,'Practice questions','12:50')],'12:30','15:00',0))).outcome,'changed','virtual future routine collision');
+ assert.equal((await save(uuid(),plan([row(c,'Practice questions','12:00'),row(d,'Review slides','12:30')],'11:30','15:00',0))).outcome,'changed','ten minute buffer between selected slots is enforced atomically');
+ assert.equal(await at(c),null);assert.equal(await at(d),null);
+ await db.exec('reset role');await db.query("update tasks set title='Changed title' where id=$1",[d.task_id]);await actor(A);
+ assert.equal((await save(uuid(),plan([row(c,'Practice questions','12:00'),row(d,'Review slides','14:00')],'11:30','15:00',0))).outcome,'changed');assert.equal(await at(c),null);assert.equal(await at(d),null);
+ await assert.rejects(db.query('select * from agenda_schedule_receipts'),/permission denied/);
+ await actor(B);assert.deepEqual((await snapshot(B)).rows,[]);assert.equal((await status(request,B)).outcome,'none');
+ assert.equal((await save(uuid(),okay,B)).outcome,'changed');assert.equal(await val("select count(*)::int from task_occurrences"),0);
+ await db.exec('reset role');await db.query('delete from auth.users where id=$1',[A]);assert.equal(await val('select count(*)::int from agenda_schedule_receipts where user_id=$1',[A]),0);
+ await db.exec('set role anon');await assert.rejects(snapshot(A),/permission denied/i);
+ console.log('Agenda batch PASS: read-only today/future snapshot, closed history exclusion, prior-midnight and virtual routine conflicts, atomic rollback, exact one receipt, stale title, buffers, no reward, other-owner and deletion isolation.');
+}finally{await db.close();}
