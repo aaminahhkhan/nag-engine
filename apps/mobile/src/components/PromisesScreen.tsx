@@ -34,7 +34,7 @@ import StreakPromiseProgress from './StreakPromiseProgress';
 import ProofPromisePanel,{ProofPromiseReceipt} from './ProofPromisePanel';
 
 type PromisesScreenProps = {
-  ownerId:string; today:string;zone:string;initialChatDraft?:string;backLabel?:string;onChatDraftConsumed?:()=>void;onReloadPromises?:()=>void;
+  ownerId:string; today:string;zone:string;initialChatDraft?:string;backLabel?:string;onChatDraftConsumed?:()=>void;onReloadPromises?:()=>void;onAgendaHistory?:(date:string)=>void;
   routines?:EditableTask[]; taskOccurrences?:HomeTaskItem[]; prayersEnabled?:boolean;
   userState: UserStateData | null;
   promises: PromiseItem[];
@@ -69,7 +69,7 @@ const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
 ];
 
 export default function PromisesScreen({
-  ownerId,today,zone,initialChatDraft,backLabel='Home',onChatDraftConsumed,onReloadPromises,userState,routines=[],taskOccurrences=[],prayersEnabled=true,
+  ownerId,today,zone,initialChatDraft,backLabel='Home',onChatDraftConsumed,onReloadPromises,onAgendaHistory,userState,routines=[],taskOccurrences=[],prayersEnabled=true,
   promises,
   tasksDoneToday,
   tasksTotalToday,
@@ -344,7 +344,7 @@ export default function PromisesScreen({
                     {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!historicalReview||!!(correctionReview&&correctionReview!==p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onOpenShelf={onOpenProofShelf} onSaved={onReloadPromises}/>}
                     {p.check_type==='task_linked'&&(taskRule.task_goal==='selected'||taskRule.task_goal==='deadline')&&taskRule.task_kind==='one_off'&&<HistoricalOneOffPromisePanel owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={onReloadPromises}/>}
                     {(p.check_type==='prayer_linked'||p.check_type==='task_linked'&&!(('task_kind' in taskRule)&&taskRule.task_kind==='one_off'))&&<HistoricalRepeatingPromisePanel prayer={p.check_type==='prayer_linked'} owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={()=>{setHistoryRevision(prev=>({...prev,[p.id]:(prev[p.id]??0)+1}));onReloadPromises?.();}}/>}
-                    <PromiseHistoryPanel refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&!historicalReview&&(!correctionReview||correctionReview===p.id)} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                    <PromiseHistoryPanel refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&!historicalReview&&(!correctionReview||correctionReview===p.id)} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={onAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     {!!feedback && !p.today_corrected && (
                       <Text
                         style={[
@@ -375,7 +375,7 @@ export default function PromisesScreen({
                       </Text>
                       {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
                       {p.check_type==='proof'&&<ProofPromiseReceipt owner={ownerId} promiseId={p.id}/>}
-                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} taskEvidence={p.check_type==='task_linked'} canReviewTask={p.check_type==='task_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onAgendaHistory={onAgendaHistory} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     </View>
                   </View>
                 ))}

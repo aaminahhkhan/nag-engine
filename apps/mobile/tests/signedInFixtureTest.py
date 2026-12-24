@@ -217,6 +217,16 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(path,token,args)[1]["dates"],[])
         self.assertEqual(self.call("/rest/v1/promises",token)[1][0]["status"],"active")
         self.assertEqual(self.call("/rest/v1/promise_results",token)[1][0]["trust_delta"],0)
+        review_args={**args,"expected_result_id":request["p_request_id"],"expected_result":"kept","expected_delta":0}
+        path="/rest/v1/rpc/review_saved_task_promise_records"
+        status,compared=self.call(path,token,review_args);self.assertEqual(status,200)
+        self.assertEqual(compared["original_delta"],0)
+        report=next(row for row in compared["rows"] if row["personal_report"])
+        self.assertEqual(report["canonical_status"],"done")
+        self.assertEqual(report["personal_report"]["reported_status"],"pending")
+        self.assertEqual(self.call(path,foreign,review_args)[0],403)
+        self.assertNotEqual(self.call(path,token,{**review_args,"expected_delta":2})[0],200)
+
 
     def test_prayer_promise_exact_older_receipt(self):
         from uuid import uuid4

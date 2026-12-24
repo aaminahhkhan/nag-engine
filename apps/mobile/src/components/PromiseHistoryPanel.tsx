@@ -1,3 +1,4 @@
+import SavedTaskPromiseComparisonPanel from './SavedTaskPromiseComparisonPanel';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Text,View,StyleSheet} from 'react-native';
@@ -9,15 +10,16 @@ import RecentPromiseEvidencePanel from './RecentPromiseEvidencePanel';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type Review={row:PromiseHistoryRow;requestId:string;prayer?:PrayerEvidenceReview};
-export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refreshVersion=0,canCorrect=false,prayerEvidence=false,canReviewPrayer=false,weekly=false,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;refreshVersion?:number;canCorrect?:boolean;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
+export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refreshVersion=0,canCorrect=false,taskEvidence=false,canReviewTask=false,onAgendaHistory,prayerEvidence=false,canReviewPrayer=false,weekly=false,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;refreshVersion?:number;canCorrect?:boolean;taskEvidence?:boolean;canReviewTask?:boolean;onAgendaHistory?:(date:string)=>void;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [open,setOpen]=useState(false),[result,setResult]=useState<PromiseHistory|null>(null),[corrections,setCorrections]=useState<VowCorrection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
  const [prayerCorrections,setPrayerCorrections]=useState<PrayerEvidenceCorrection[]>([]);
+ const [taskComparison,setTaskComparison]=useState<string|null>(null);
  const [review,setReview]=useState<Review|null>(null),[correctionStatus,setCorrectionStatus]=useState('');
  const generation=useRef(0),locked=useRef(false),reviewChanged=useRef(onReviewChange);reviewChanged.current=onReviewChange;
- const clearReview=()=>{setReview(null);reviewChanged.current?.(false);};
- const previousVersion=useRef(refreshVersion);useEffect(()=>{if(previousVersion.current===refreshVersion||locked.current||review)return;previousVersion.current=refreshVersion;if(open)void load();},[refreshVersion,busy,open,review]);
+ const clearReview=()=>{setTaskComparison(null);setReview(null);reviewChanged.current?.(false);};
+ const previousVersion=useRef(refreshVersion);useEffect(()=>{if(previousVersion.current===refreshVersion||locked.current||review||taskComparison)return;previousVersion.current=refreshVersion;if(open)void load();},[refreshVersion,busy,open,review,taskComparison]);
  useEffect(()=>{++generation.current;locked.current=false;setOpen(false);setResult(null);setCorrections([]);setPrayerCorrections([]);clearReview();setCorrectionStatus('');setStatus('');setBusy(false);return()=>{++generation.current;reviewChanged.current?.(false);};},[owner,promiseId,day,zone]);
  async function load(){
   if(locked.current||!supabase)return;
@@ -99,7 +101,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
    <Text accessibilityRole="header" style={styles.title}>Saved promise results</Text>
    <Text style={styles.copy}>These are recorded results, not a new evaluation. Missing dates are not assumed broken.</Text>
    {busy&&<Text style={styles.copy}>{review?'Checking correction…':'Opening saved results…'}</Text>}
-   {!!status&&<><Text accessibilityLiveRegion="polite" style={styles.copy}>{status}</Text><StudyAction label="Retry saved results" disabled={busy} onPress={()=>void load()}/></>}
+   {!!status&&<><Text accessibilityLiveRegion="polite" style={styles.copy}>{status}</Text><StudyAction label="Retry saved results" disabled={busy||!!taskComparison} onPress={()=>void load()}/></>}
    {!!correctionStatus&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{correctionStatus}</Text>}
    {result&&<>
     {!result.rows.length&&<Text style={styles.copy}>No saved results for this promise yet.</Text>}
@@ -113,6 +115,8 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
        <Text style={styles.copy}>Correction trust change: {correction.trustDelta}. Original result retained.</Text></View>}
       {prayerCorrection&&<View style={styles.corrected}><Text style={styles.title}>Prayer evidence corrected to {prayerCorrection.result==='kept'?'Kept':'Broken'}</Text>
        <Text style={styles.copy}>Correction trust change: {prayerCorrection.trustDelta>0?'+':''}{prayerCorrection.trustDelta}. Original result retained.</Text></View>}
+      {taskEvidence&&canReviewTask&&!review&&!taskComparison&&<StudyAction label="Compare saved task records" accessibilityLabel={'Compare saved task records for '+row.day} disabled={busy} onPress={()=>{setTaskComparison(row.id);reviewChanged.current?.(true);}}/>}
+      {taskComparison===row.id&&<SavedTaskPromiseComparisonPanel owner={owner} promiseId={promiseId} day={day} zone={zone} original={row} onClose={clearReview} onAgendaHistory={onAgendaHistory}/>}
       {prayerEvidence&&canReviewPrayer&&!prayerCorrection&&!review&&<StudyAction label="Review saved prayer evidence" disabled={busy} onPress={()=>void reviewPrayer(row)}/>}
       {canCorrect&&row.day===day&&!correction&&row.trustDelta>=0&&row.trustDelta<=1&&!review&&<StudyAction label="Correct today’s check-in" disabled={busy} onPress={()=>{reviewChanged.current?.(true);setReview({row,requestId:Crypto.randomUUID()});setCorrectionStatus('');}}/>}
       {review?.row.id===row.id&&<View style={styles.corrected}>
@@ -124,8 +128,8 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
      </View>;
     })}
     {result.more&&<Text style={styles.copy}>Showing latest 30 saved results. Older history is retained in your account export.</Text>}
-    <StudyAction label="Refresh saved results" disabled={busy} onPress={()=>void load()}/>
-    {recentEvidence&&<RecentPromiseEvidencePanel owner={owner} promiseId={promiseId} day={day} zone={zone} disabled={busy||!!review}/>}
+    <StudyAction label="Refresh saved results" disabled={busy||!!taskComparison} onPress={()=>void load()}/>
+    {recentEvidence&&<RecentPromiseEvidencePanel owner={owner} promiseId={promiseId} day={day} zone={zone} disabled={busy||!!review||!!taskComparison}/>}
    </>}
   </View>}
  </View>;

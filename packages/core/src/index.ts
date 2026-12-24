@@ -189,3 +189,4 @@ export * from './planner/deviceChatHistory';
 
 export * from './promises/repeatingPromiseRecovery';
 export * from './promises/prayerPromiseRecovery';
+export * from './promises/savedTaskPromiseComparison';

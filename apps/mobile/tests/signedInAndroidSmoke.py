@@ -192,6 +192,11 @@ def historical_repeating_promise():
     ui.launch_clean_qa();ui.find("Promise Willow");button("Promises",scroll=True)
     button("View saved results for Willow daily work",scroll=True);ui.scroll_find("Recorded trust change: 0")
     ui.capture("older-repeat-promise-restart")
+    button("Compare saved task records for "+source,scroll=True)
+    ui.scroll_find("Current saved status: Completed",exact=False)
+    ui.scroll_find("Reported: Pending · originally Completed")
+    ui.scroll_find("For your own history only; no game result or reward change.")
+    ui.capture("saved-task-promise-personal-report");button("Close task history comparison",scroll=True)
     button("Check older saved prayer marks",scroll=True)
     button("Review period ending "+source,scroll=True)
     ui.scroll_find("Isha · Marked late")
@@ -317,7 +322,7 @@ def quick_chat_tools():
     ui.scroll_find("History is off")
     button("Back to chat",scroll=True)
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
-    assert ui.editable_input("Message X").get("text","") in ("","Message X")
+    assert ui.editable_input("Message X").get("text","") in ("","Tell X what’s on your plate")
     tree=ui.ui_tree()
     for label in ("Hello X","I am bored","Earlier saved messages · read-only"):
         assert ui.matching_node(tree,label,exact=True,checkable=False) is None

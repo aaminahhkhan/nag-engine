@@ -371,6 +371,21 @@ class Handler(BaseHTTPRequestHandler):
         if action=="get_lifequest_promise_capacity":
             if b!={"expected_owner":a["user"]["id"]}:return self.reject("Exact promise owner required",403)
             return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":len(a["promises"]),"next_level":5})
+        if action=="review_saved_task_promise_records":
+            owner=a["user"]["id"];today=now().date().isoformat()
+            keys={"expected_owner","expected_zone","expected_day","expected_promise","expected_result_id","expected_result","expected_delta"}
+            if set(b)!=keys or b["expected_owner"]!=owner or b["expected_day"]!=today or b["expected_zone"]!="UTC":return self.reject("Exact review owner/calendar required",403)
+            p=a["promises"].get(b["expected_promise"]);receipt=a["repeat_receipts"].get(b["expected_result_id"])
+            if not p or p["check_type"]!="task_linked" or not receipt or receipt["promise_id"]!=p["id"]:return self.reject("Exact saved result required",403)
+            r=receipt["result"];day=r["result_date"]
+            if b["expected_result"]!=r["result"] or b["expected_delta"]!=r["trust_delta"]:return self.reject("Changed result",409)
+            rows=[]
+            for o in a["occurrences"].values():
+                if o["occurrence_date"]!=day:continue
+                t=a["tasks"][o["task_id"]]
+                report={"revision":1,"recorded_at":now().isoformat(),"reviewed_title":t["title"],"original_status":"done","reported_status":"pending"} if t["title"]=="Past reading" else None
+                rows.append({"occurrence_id":o["id"],"task_id":t["id"],"day":day,"title":t["title"],"title_source":"current","canonical_status":o["status"],"completed_at":o["completed_at"],"evidence":"saved_completion" if o["status"]=="done" and o["completed_at"] else "not_completed","personal_report":report})
+            return self.respond({"owner_id":owner,"promise_id":p["id"],"result_id":r["id"],"result_date":day,"original_result":r["result"],"original_delta":r["trust_delta"],"review_day":today,"zone":"UTC","rule":"count","start_day":day,"end_day":day,"scope_status":"available" if rows else "no_records","target":2,"cutoff":None,"source_task_id":None,"contract_start":p["starts_at"],"rows":sorted(rows,key=lambda x:x["occurrence_id"])})
         if action in {"list_missed_repeating_promise_dates","review_missed_repeating_promise","confirm_missed_repeating_promise","list_missed_prayer_promise_dates","review_missed_prayer_promise","confirm_missed_prayer_promise"}:
             owner=a["user"]["id"];today=now().date().isoformat();pid=b.get("expected_promise")
             common={"expected_owner","expected_zone","expected_day","expected_promise"}

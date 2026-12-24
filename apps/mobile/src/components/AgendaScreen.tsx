@@ -25,7 +25,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
   blueHourReview?: boolean;
-  recoveryOwner?:string;initialRecovery?:boolean;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
+  recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   initialSection?: AgendaSection;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow};onStudySlotsActive?:(active:boolean)=>void;
@@ -55,7 +55,7 @@ type AgendaScreenProps = {
   getTaskLockRemainingMs: (taskId: string) => number;
   onClearError: () => void;
   onRefresh: () => void;
-  onBackHome: () => void;
+  onBackHome: () => void;backLabel?:string;
   onOpenPrayer?:(id:string)=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
@@ -77,7 +77,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 export default function AgendaScreen({
   blueHourReview = false,
   initialSection = 'Today', initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
-  recoveryOwner,initialRecovery=false,onRecoveryActive,onRecoveredTask,
+  recoveryOwner,initialRecovery=false,initialRecoveryDay,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
@@ -93,7 +93,7 @@ export default function AgendaScreen({
   getTaskLockRemainingMs,
   onClearError,
   onRefresh,
-  onBackHome,
+  onBackHome,backLabel='← Home',
   onOpenPrayer,onPlanPrayer,canPlanPrayer,
   onToggleTask,
   onDeleteTask,
@@ -152,7 +152,7 @@ export default function AgendaScreen({
       {/* Header */}
       <View style={[styles.header, blueHourReview && review.header]}>
         <Pressable accessibilityRole="button" onPress={onBackHome} style={[styles.backBtn, blueHourReview && review.navButton]}>
-          <Text style={[styles.backText, blueHourReview && review.navText]}>← Home</Text>
+          <Text style={[styles.backText, blueHourReview && review.navText]}>{backLabel}</Text>
         </Pressable>
         <View style={styles.headerCenter}>
           <Text accessibilityRole="header" style={[styles.title, blueHourReview && review.title]}>Agenda</Text>
@@ -229,7 +229,7 @@ export default function AgendaScreen({
             </Text>}
           </View>}
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
-          {recoveryOwner&&<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} onActiveChange={onRecoveryActive}
+          {recoveryOwner&&<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} onActiveChange={onRecoveryActive}
             onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
             onViewToday={()=>{setPlannerOpen(false);setIncomingWindow(undefined);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}

@@ -7,13 +7,13 @@ import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {supabase} from '../lib/supabase';
 
-export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,onStudy,onTodayPlan,onViewToday,onRecovered,onActiveChange,initialOpen=false}:{
- owner:string;today:string;zone:string;cards:readonly ProjectCard[];studyReady:boolean;onStudy:(study:RecoveryStudy)=>void;onTodayPlan:()=>void;onViewToday:()=>void;onRecovered?:()=>Promise<void>|void;onActiveChange?:(active:boolean)=>void;initialOpen?:boolean;
+export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,onStudy,onTodayPlan,onViewToday,onRecovered,onActiveChange,initialOpen=false,initialDay}:{
+ owner:string;today:string;zone:string;cards:readonly ProjectCard[];studyReady:boolean;onStudy:(study:RecoveryStudy)=>void;onTodayPlan:()=>void;onViewToday:()=>void;onRecovered?:()=>Promise<void>|void;onActiveChange?:(active:boolean)=>void;initialOpen?:boolean;initialDay?:string;
 }){
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [open,setOpen]=useState(initialOpen),[index,setIndex]=useState(0),[reload,setReload]=useState(0);
+ const [open,setOpen]=useState(initialOpen),[index,setIndex]=useState(()=>initialDay?recoveryDays(today).indexOf(initialDay):0),[reload,setReload]=useState(0);
  const [snapshot,setSnapshot]=useState<RecoverySnapshot|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const request=useRef(0),savingRef=useRef(false),mounted=useRef(false);
  const [carry,setCarry]=useState<CarryReview|null>(null),[saving,setSaving]=useState(false),[carryNotice,setCarryNotice]=useState('');
@@ -120,8 +120,9 @@ export default function PreviousDayRecovery({owner,today,zone,cards,studyReady,o
   accessibilityState={{disabled:disabled||saving}} onPress={action} style={({pressed})=>[styles.button,(disabled||saving)&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={buttonArt.label}>{label}</Text></Pressable>;
  return <View style={styles.panel} testID="previous-day-recovery">
   <View style={styles.row}><Text accessibilityRole="header" style={styles.heading}>A fresh start</Text>
-   {button(open?'Close previous day review':'Review a previous day',()=>{++request.current;setSnapshot(null);resetCarry();resetCorrection();setOpen(v=>!v)},!day)}</View>
+   {button(open?'Close previous day review':'Review a previous day',()=>{++request.current;setSnapshot(null);resetCarry();resetCorrection();setOpen(v=>!v)},!open&&!day&&index!==-1)}</View>
   <Text style={styles.copy}>A rough day doesn’t erase your progress. Look back only if it helps you.</Text>
+  {open&&!day&&<><Text accessibilityLiveRegion="polite" style={styles.error}>That exact date is outside the current review window. No other date was opened.</Text>{button('Choose a recent day',()=>change(0),!days.length)}</>}
   {open&&day&&<>
    <View style={styles.day}><Text style={styles.date}>{formatProjectDate(day)}{index===0?' · Yesterday':''}</Text><Text style={styles.copy}>{zone}</Text></View>
    <View style={styles.row}>{button('Earlier day',()=>change(index+1),index===days.length-1)}{button('Later day',()=>change(index-1),index===0)}{button('Refresh previous day',()=>{++request.current;setSnapshot(null);resetCarry();resetCorrection();setReload(v=>v+1)},loading)}</View>
