@@ -53,18 +53,43 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();await open();
    await water.getByText('0 mL',{exact:true}).waitFor();assert.equal(await page.getByText(/777 mL/).count(),0);
    await recordWater('250','17:00');await page.getByText(/Record water you actually drank/).waitFor();
+   await btn('Health log').tap();await page.getByTestId('care-draft-leave').waitFor();await btn('Keep editing').tap();assert.equal(await field('Amount (mL)').inputValue(),'250');assert.equal(await field('Water time').inputValue(),'17:00');
    await field('Water time').fill('15:00');await btn('250 mL').tap();
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null,'preset is not a record');
    await btn('Save care record').tap();await water.getByText('250 mL',{exact:true}).waitFor();
    await recordWater('500','15:10');await water.getByText('750 mL',{exact:true}).waitFor();
    await page.getByRole('button',{name:'Edit water record',exact:true}).first().tap();
-   await field('Amount (mL)').fill('300');await btn('Save care record').tap();await water.getByText('800 mL',{exact:true}).waitFor();
+   await field('Amount (mL)').fill('300');
+   if(w===320||w===390){
+     const mutate=k=>{const data=JSON.parse(localStorage.getItem(k));data.entries[0].ml=275;localStorage.setItem(k,JSON.stringify(data));return localStorage.getItem(k);};
+     let peer,bytes;
+     if(w===390){const peerUrl=site+'care-peer-qa.html';await ctx.route(peerUrl,r=>r.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Care fixture peer</title>'}));peer=await ctx.newPage();await peer.goto(peerUrl);bytes=await peer.evaluate(mutate,key(A));}
+     else {bytes=await page.evaluate(mutate,key(A));await btn('Save care record').tap();}
+     await page.getByText('Daily care records changed. Reload before making changes. Nothing was overwritten.',{exact:true}).waitFor();
+     assert.equal(await field('Amount (mL)').inputValue(),'300');assert.equal(await btn('Save care record').isEnabled(),false);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),bytes);
+     await btn('Retry daily care').tap();await page.waitForFunction(()=>!document.querySelector('[aria-label="Amount (mL)"]').disabled);
+     assert.equal(await field('Amount (mL)').inputValue(),'300');await btn('Save care record').tap();await page.getByText('This record changed since you opened it. Close this edit and choose the saved record again.',{exact:true}).waitFor();
+     assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),bytes);if(peer)await peer.close();
+     await btn('Cancel care record').tap();await water.getByText('775 mL',{exact:true}).waitFor();await btn('Edit water record').first().tap();await field('Amount (mL)').fill('300');
+   }
+   await btn('Save care record').tap();await water.getByText('800 mL',{exact:true}).waitFor();
    await page.getByRole('button',{name:'Remove water record',exact:true}).last().tap();await btn('Keep care record').tap();
    await water.getByText('800 mL',{exact:true}).waitFor();
-   await page.getByRole('button',{name:'Remove water record',exact:true}).last().tap();await btn('Confirm remove care record').tap();
-   await water.getByText('300 mL',{exact:true}).waitFor();
+   await page.getByRole('button',{name:'Remove water record',exact:true}).last().tap();
+   if(w===430){
+     const bytes=await page.evaluate(k=>{const data=JSON.parse(localStorage.getItem(k));data.entries[1].ml=550;localStorage.setItem(k,JSON.stringify(data));return localStorage.getItem(k);},key(A));
+     await btn('Confirm remove care record').tap();await page.getByText('Daily care records changed. Reload before making changes. Nothing was overwritten.',{exact:true}).waitFor();
+     assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),bytes);
+     await btn('Retry daily care').tap();await water.getByText('850 mL',{exact:true}).waitFor();await btn('Confirm remove care record').tap();
+     await page.getByText('This record changed. Close this review and choose the saved record again.',{exact:true}).waitFor();assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),bytes);
+     await btn('Keep care record').tap();assert.equal(await page.getByText('This record changed. Close this review and choose the saved record again.',{exact:true}).count(),0);await btn('Remove water record').last().tap();
+   }
+   await btn('Confirm remove care record').tap();await water.getByText('300 mL',{exact:true}).waitFor();
    await btn('Record sleep').tap();await field('Sleep start time').fill('23:00');await field('Wake time').fill('07:30');
    await page.getByText('8h 30m',{exact:true}).waitFor();await btn('Save care record').tap();await sleep.getByText('8h 30m',{exact:true}).waitFor();
+   await page.getByRole('tab',{name:'Water',exact:true}).tap();assert.equal(await btn('Edit sleep record').count(),0);await btn('Edit water record').waitFor();
+   await page.getByRole('tab',{name:'Sleep',exact:true}).tap();assert.equal(await btn('Edit water record').count(),0);await btn('Edit sleep record').waitFor();await water.getByText('300 mL',{exact:true}).waitFor();
+   await page.getByRole('tab',{name:'All records',exact:true}).tap();
    await btn('Record sleep').tap();await field('Sleep start time').fill('23:30');await field('Wake time').fill('07:00');
    await btn('Save care record').tap();await page.getByText(/overlaps another saved sleep interval/).waitFor();await btn('Cancel care record').tap();
    await sleep.getByText('8h 30m',{exact:true}).waitFor();

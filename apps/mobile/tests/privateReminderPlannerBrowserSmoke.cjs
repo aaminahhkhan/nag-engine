@@ -132,6 +132,7 @@ const make=(id,time,more={})=>({id,name:'PRIVATE-NAME-'+id,dose:'PRIVATE-DOSE',u
     assert.equal(await btn('Suggest work for 25 minutes').isDisabled(),true);
     await btn('Review private reminders').tap();
     await page.getByText('PRIVATE-NAME-CLOCK · 2027-03-14 02:30 · America/Los_Angeles',{exact:true}).waitFor();
+    await page.getByRole('tab',{name:'Saved schedules',exact:true}).tap();
     await btn('Pause reminder: PRIVATE-NAME-CLOCK').tap();
     await t('Reminder paused. Your records are unchanged.').waitFor();
     await btn('Agenda').tap();await btn('Plan or rest').tap();

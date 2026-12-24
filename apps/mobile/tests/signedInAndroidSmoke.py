@@ -1,3 +1,4 @@
+import re
 """Actual app entry/auth/navigation through a loopback fictional backend.
 
 No fixture switch or injected auth token in the app. Only QA APK, emulator and
@@ -834,9 +835,17 @@ def private_reminder_chat():
     button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
     ui.capture("private-reminder-redacted-chat-receipt")
     fill("Message X","Open private reminders",clear=True);button("Send message")
-    ui.scroll_find("Synthetic private reminder · Scheduled");ui.capture("private-reminder-saved-list")
-    button("Chat");button("Home");sign_out()
-    print("PASS: installed private reminder handoff, exact schedule, explicit cancel/save and private reopen; no inferred dose.",flush=True)
+    button("Saved schedules");ui.scroll_find("Synthetic private reminder · Scheduled");ui.capture("private-reminder-saved-list")
+    button("Today’s reminders");button("Water & sleep log",scroll=True);ui.find("Daily care")
+    ui.scroll_find("0 mL");button("Record water",scroll=True)
+    assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Water time").get("text","")),"Actual water clock was not prefilled"
+    button("250 mL",scroll=True);button("Save care record",scroll=True);ui.scroll_find("250 mL")
+    ui.capture("private-daily-care-water")
+    ui.launch_clean_qa();ui.find("Agenda Birch");button("Health log",scroll=True);button("Water & sleep log",scroll=True)
+    ui.scroll_find("250 mL");button("Water");ui.scroll_find("Water · 250 mL")
+    ui.capture("private-daily-care-restart")
+    button("Health log");button("Home");sign_out()
+    print("PASS: installed private reminder handoff, exact schedule, explicit cancel/save, focused schedule and private water record/restart; no inferred dose.",flush=True)
 
 
 def domain_phase():

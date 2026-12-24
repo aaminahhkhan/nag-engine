@@ -5,9 +5,12 @@ import * as Crypto from 'expo-crypto';
 import {careDay,careDuration,careSummary,formatProjectDate,MAX_CARE_ENTRIES,reviewedCareEntry,validProjectDate,type CareEntry,type CareInput} from '@foundation/core';
 import {useDailyCareLog} from '../lib/useDailyCareLog';
 import BlueHourHeader from './BlueHourHeader';
+import FocusedSectionTabs from './FocusedSectionTabs';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
+type RecordView='all'|'water'|'sleep';
+const careSections=[{id:'all',label:'All records'},{id:'water',label:'Water'},{id:'sleep',label:'Sleep'}] as const;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 export default function DailyCareScreen({owner,today,zone,now,profileReady,onBack}:{owner:string;today:string;zone:string;now:Date;profileReady:boolean;onBack:()=>void}){
   const buttons=usePaletteStyles(paletteBase_buttons);
@@ -15,20 +18,23 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
 
  const log=useDailyCareLog(owner);
  const [day,setDay]=useState(today),[dayDraft,setDayDraft]=useState(today),[editor,setEditor]=useState<CareInput|null>(null);
- const [editing,setEditing]=useState<CareEntry|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[removeId,setRemoveId]=useState<string|null>(null);
+ const [editing,setEditing]=useState<CareEntry|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[removing,setRemoving]=useState<CareEntry|null>(null);
+ const [recordView,setRecordView]=useState<RecordView>('all'),[leave,setLeave]=useState(false);
  const previousToday=useRef(today),locked=useRef(false);
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  useEffect(()=>{if(day===previousToday.current&&!editor){setDay(today);setDayDraft(today);}previousToday.current=today;},[today]);
  const editable=log.ready&&profileReady&&!log.saving;
  const summary=careSummary(log.entries,day);
+ const dated=log.entries.filter(entry=>careDay(entry)===day);
+ const visible=dated.filter(entry=>recordView==='all'||entry.kind===recordView).sort((a,b)=>(a.kind==='water'?a.at:a.endsAt).localeCompare(b.kind==='water'?b.at:b.endsAt));
  const clockNow=()=>{try{return new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);}catch{return '';}};
  const showDay=(candidate:string)=>{
    if(!validProjectDate(candidate)||candidate>today){setError('Choose today or a date in the past.');return;}
-   setDay(candidate);setDayDraft(candidate);setError('');setNotice('');setRemoveId(null);
+   setDay(candidate);setDayDraft(candidate);setError('');setNotice('');setRemoving(null);
  };
  const start=(kind:CareInput['kind'],entry?:CareEntry)=>{
    if(!editable||locked.current)return;
-   setRemoveId(null);setEditing(entry??null);setError('');setNotice('');
+   setRemoving(null);setEditing(entry??null);setError('');setNotice('');
    if(entry?.kind==='water')setEditor({kind:'water',day:entry.day,time:entry.time,ml:String(entry.ml)});
    else if(entry?.kind==='sleep')setEditor({kind:'sleep',startDay:entry.startDay,startTime:entry.startTime,wakeDay:entry.wakeDay,wakeTime:entry.wakeTime});
    else if(kind==='water')setEditor({kind,day,time:day===today?clockNow():'',ml:''});
@@ -36,10 +42,11 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
    scroll.current?.scrollTo({y:0,animated:false});
  };
  const editZone=editing?.zone??zone;
- const preview=editor?reviewedCareEntry(editor,editZone,editing?.id??'preview',now,log.entries):null;
+ const preview=editor&&log.ready?reviewedCareEntry(editor,editZone,editing?.id??'preview',now,log.entries):null;
  const save=async()=>{
    if(!editor||!editable||locked.current)return;
    if(!editing&&log.entries.length>=MAX_CARE_ENTRIES){setError('The local log is full. Export your records, then remove entries you no longer need.');return;}
+   if(editing&&!log.entries.some(row=>JSON.stringify(row)===JSON.stringify(editing))){setError('This record changed since you opened it. Close this edit and choose the saved record again.');return;}
    const id=editing?.id??Crypto.randomUUID();
    const reviewed=reviewedCareEntry(editor,editZone,id,now,log.entries);
    if('error' in reviewed){setError(reviewed.error);return;}
@@ -47,27 +54,34 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
    try{
      const ok=await log.write(rows=>{
        const latest=reviewedCareEntry(editor,editZone,id,now,rows);
-       if('error' in latest||editing&&!rows.some(row=>row.id===editing.id))throw Error('Care entry changed');
+       if('error' in latest||editing&&!rows.some(row=>JSON.stringify(row)===JSON.stringify(editing)))throw Error('Care entry changed');
        return editing?rows.map(row=>row.id===id?latest.value:row):[...rows,latest.value];
      });
-     if(ok){setDay(careDay(reviewed.value));setDayDraft(careDay(reviewed.value));setNotice(editing?'Record updated.':'Recorded.');setEditor(null);setEditing(null);}
+     if(ok){if(recordView!=='all'&&recordView!==editor.kind)setRecordView(editor.kind);setDay(careDay(reviewed.value));setDayDraft(careDay(reviewed.value));setNotice(editing?'Record updated.':'Recorded.');setEditor(null);setEditing(null);}
    }finally{locked.current=false;}
  };
- const remove=async(id:string)=>{
+ const remove=async(entry:CareEntry)=>{
    if(!editable||locked.current)return;
-   locked.current=true;
-   try{if(await log.write(rows=>rows.filter(row=>row.id!==id))){setRemoveId(null);setNotice('Record removed.');}}finally{locked.current=false;}
+   if(!log.entries.some(row=>JSON.stringify(row)===JSON.stringify(entry))){setError('This record changed. Close this review and choose the saved record again.');return;}
+   locked.current=true;setError('');
+   try{if(await log.write(rows=>{
+     if(!rows.some(row=>JSON.stringify(row)===JSON.stringify(entry)))throw Error('Care entry changed');
+     return rows.filter(row=>row.id!==entry.id);
+   })){setRemoving(null);setNotice('Record removed.');}}finally{locked.current=false;}
  };
- const action=(label:string,fn:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={fn} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
+ const cancelEditor=()=>{setEditing(null);setEditor(null);setError('');};
+ const back=()=>{if(log.saving)return;if(editor){setLeave(true);return;}onBack();};
+
+ const action=(label:string,fn:()=>void,primary=false,disabled=false,danger=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={fn} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,danger&&styles.dangerAction,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={danger?styles.dangerText:buttons.label}>{label}</Text></Pressable>;
  const field=(label:string,value:string,change:(v:string)=>void,placeholder?:string,number=false,maxLength=10)=><View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} editable={editable} value={value} onChangeText={v=>{setError('');change(v);}} style={styles.input} placeholder={placeholder} keyboardType={number?'number-pad':'default'} maxLength={maxLength}/></View>;
  return <View style={styles.root} testID="daily-care-screen">
-  <BlueHourHeader title="Daily care" back={{label:'Health log',onPress:onBack,disabled:log.saving}}/>
+  <BlueHourHeader title={editor?'Review care record':'Daily care'} back={{label:'Health log',onPress:back,disabled:log.saving||leave}}/>
+  {leave?<View style={styles.leave} testID="care-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished record?</Text><Text style={styles.copy}>Your saved log stays unchanged. Keep editing to retain this draft.</Text>{action('Keep editing',()=>setLeave(false))}{action('Discard draft and continue',()=>{setLeave(false);cancelEditor();onBack();},false,false,true)}</View>:<>
   <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   <View style={styles.intro}><Text style={styles.kicker}>A LITTLE CARE, EVERY DAY</Text><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.lightCopy}>Record what happened, when you feel like it. These private records are not tasks and never earn or remove rewards.</Text></View>
+   {!editor&&<View style={styles.intro}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.lightCopy}>Private records of what happened. No tasks, goals or rewards.</Text></View>}
    {!!log.error&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{log.error}</Text>{!log.ready&&action('Retry daily care',log.retry)}</View>}
    {!log.ready&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.lightCopy}>Opening private records…</Text>}
-   {profileReady&&log.ready&&<>
-    {editor?<View style={styles.card} testID="daily-care-editor">
+   {editor?<View style={styles.card} testID="daily-care-editor">
       <Text accessibilityRole="header" style={styles.heading}>{editing?'Edit record':editor.kind==='water'?'Record water':'Record sleep'}</Text>
       <Text style={styles.hint}>Actual dates and times · {editZone}{editing&&editZone!==zone?' (original record timezone)':''}</Text>
       {editor.kind==='water'?<>
@@ -80,9 +94,8 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
         <Text style={styles.label}>Woke up</Text><View style={styles.row}>{field('Wake date',editor.wakeDay,value=>setEditor({...editor,wakeDay:value}),'YYYY-MM-DD')}{field('Wake time',editor.wakeTime,value=>setEditor({...editor,wakeTime:value}),'HH:MM',false,5)}</View>
         {!!preview&&'value' in preview&&preview.value.kind==='sleep'&&<View style={styles.preview}><Text style={styles.heading}>{careDuration((Date.parse(preview.value.endsAt)-Date.parse(preview.value.startsAt))/60000)}</Text><Text style={styles.hint}>Calculated elapsed time · appears on the date you woke.</Text></View>}
       </>}
-      {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      <View style={styles.row}>{action('Save care record',()=>void save(),true,!editable)}{action('Cancel care record',()=>{setEditing(null);setEditor(null);setError('');},false,log.saving)}</View>
-    </View>:<>
+      {!log.ready&&<Text style={styles.hint}>Your unsaved draft stays here. Retry the private records before saving.</Text>}
+    </View>:profileReady&&log.ready?<>
       <View style={styles.card}>
        <View style={styles.dateHead}>{action('Previous day',()=>showDay(shift(day,-1)))}<Text accessibilityRole="header" style={styles.heading}>{day===today?'Today':formatProjectDate(day)}</Text>{action('Next day',()=>showDay(shift(day,1)),false,day===today)}</View>
        <View style={styles.row}>{field('View date',dayDraft,setDayDraft,'YYYY-MM-DD')}{action('Show date',()=>showDay(dayDraft))}{day!==today&&action('Today',()=>showDay(today))}</View>
@@ -94,22 +107,24 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
       </View>
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       <View style={styles.card}><Text accessibilityRole="header" style={styles.heading}>Your records</Text>
-       {log.entries.filter(entry=>careDay(entry)===day).length===0&&<Text style={styles.copy}>Nothing recorded for this day. It doesn’t mean you did nothing.</Text>}
-       {log.entries.filter(entry=>careDay(entry)===day).sort((a,b)=>(a.kind==='water'?a.at:a.endsAt).localeCompare(b.kind==='water'?b.at:b.endsAt)).map(entry=><View key={entry.id} style={styles.record}>
+       <FocusedSectionTabs sections={careSections} selected={recordView} label="Care record views" onSelect={view=>{setRecordView(view);setRemoving(null);setError('');}} disabled={log.saving}/>
+       {!dated.length?<Text style={styles.copy}>Nothing recorded for this day. It doesn’t mean you did nothing.</Text>:!visible.length?<Text style={styles.copy}>Nothing recorded in this category for the selected day.</Text>:null}
+       {visible.map(entry=><View key={entry.id} style={styles.record}>
          <Text style={styles.heading}>{entry.kind==='water'?'Water · '+entry.ml+' mL':'Sleep · '+careDuration((Date.parse(entry.endsAt)-Date.parse(entry.startsAt))/60000)}</Text>
          <Text style={styles.copy}>{entry.kind==='water'?entry.time:formatProjectDate(entry.startDay)+' '+entry.startTime+' → '+formatProjectDate(entry.wakeDay)+' '+entry.wakeTime}</Text>
          <Text style={styles.hint}>{entry.zone}</Text>
-         {removeId===entry.id?<><Text style={styles.error}>Remove only this record?</Text><View style={styles.row}>{action('Confirm remove care record',()=>void remove(entry.id),true,!editable)}{action('Keep care record',()=>setRemoveId(null),false,log.saving)}</View></>:
-          <View style={styles.row}>{action('Edit '+(entry.kind==='water'?'water':'sleep')+' record',()=>start(entry.kind,entry),false,!editable)}{action('Remove '+(entry.kind==='water'?'water':'sleep')+' record',()=>setRemoveId(entry.id),false,!editable)}</View>}
+         {removing?.id===entry.id?<><Text style={styles.error}>Remove only this record?</Text><View style={styles.row}>{action('Confirm remove care record',()=>void remove(removing),false,!editable,true)}{action('Keep care record',()=>{setRemoving(null);setError('');},false,log.saving)}</View></>:
+          <View style={styles.row}>{action('Edit '+(entry.kind==='water'?'water':'sleep')+' record',()=>start(entry.kind,entry),false,!editable)}{action('Remove '+(entry.kind==='water'?'water':'sleep')+' record',()=>{setRemoving(entry);setError('');},false,!editable)}</View>}
        </View>)}
       </View><Text style={styles.lightCopy}>Only your entered records are counted. No automatic water goal, sleep judgement, calendar changes or phone alerts. Stored on this device; export or delete from Your data & privacy.</Text>
-    </>}
-   </>}
+    </>:null}
   </ScrollView>
+  {!!editor&&<View style={styles.footer} testID="care-review-actions">{!!error&&<Text accessibilityRole="alert" style={styles.footerError}>{error}</Text>}<View style={styles.footerRow}><View style={styles.cancel}>{action('Cancel care record',cancelEditor,false,log.saving)}</View><View style={styles.save}>{action('Save care record',()=>void save(),true,!editable)}</View></View></View>}
+  </>}
  </View>;
 }
 const styles=StyleSheet.create({
- root:{flex:1,backgroundColor:blue.night},content:{padding:10,gap:10,paddingBottom:24},intro:{padding:10,gap:5,borderWidth:1,borderColor:blue.violet,borderRadius:12,backgroundColor:'#302b48'},
+ root:{flex:1,minHeight:0,backgroundColor:blue.night},footer:{padding:12,gap:8,borderTopWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:7},cancel:{flex:1},save:{flex:1.3},footerError:{color:'#ffe1c1',fontSize:13,lineHeight:18},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:10,gap:10,paddingBottom:24},intro:{padding:10,gap:5,borderWidth:1,borderColor:blue.violet,borderRadius:12,backgroundColor:'#302b48'},
  kicker:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:24,fontWeight:'800'},lightCopy:{color:blue.cream,fontSize:13,lineHeight:19},
  card:{backgroundColor:blue.paper,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,padding:11,gap:9},
  heading:{color:blue.ink,fontSize:17,fontWeight:'800'},label:{color:blue.ink,fontSize:12,fontWeight:'700'},copy:{color:blue.ink,fontSize:14,lineHeight:20},hint:{color:blue.ink,fontSize:12,lineHeight:17,opacity:.85},
@@ -117,7 +132,7 @@ const styles=StyleSheet.create({
  dateHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:5},statRow:{flexDirection:'row',gap:7},
  stat:{flex:1,minWidth:0,padding:10,borderRadius:11,borderWidth:1,borderColor:blue.paperBorder,gap:9,justifyContent:'space-between'},
  water:{backgroundColor:'#dbe5ed'},sleep:{backgroundColor:'#ecdff5'},statIcon:{color:blue.ink,fontSize:12,fontWeight:'800',letterSpacing:1},statValue:{color:blue.ink,fontSize:21,fontWeight:'800'},
- primary:{...buttons.primary,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},
+ primary:{...buttons.selected,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},
  disabled:{opacity:.5},amount:{minHeight:44,justifyContent:'center',borderWidth:1,borderColor:blue.paperBorder,borderRadius:7,padding:8},amountActive:{backgroundColor:'#dbe5ed',borderColor:blue.violet,borderWidth:2,padding:7},amountText:{color:blue.ink,fontSize:13,fontWeight:'800'},
  preview:{padding:8,backgroundColor:'#ecdff5',borderColor:blue.paperBorder,borderRadius:7,borderWidth:1,gap:4},
  notice:{color:blue.gold,fontSize:14,fontWeight:'700'},error:{color:blue.ember,fontSize:13,lineHeight:19,fontWeight:'700'},record:{borderColor:blue.paperBorder,borderTopWidth:1,paddingTop:9,gap:6},

@@ -55,6 +55,7 @@ fs.mkdirSync(out,{recursive:true});
    await btn('Not sure: Sample reminder at 05:00').tap();
    await page.getByText('05:00 · Not sure',{exact:true}).waitFor();
    const recorded=await read();assert.equal(recorded.records.at(-1).scheduledDate,'2026-12-23');assert.deepEqual(recorded.records[0],previous);
+   await page.getByRole('tab',{name:'Correction history',exact:true}).tap();
    await btn('Review Sample reminder on 2026-12-22 at 05:00').tap();
    await page.getByText('Original schedule timezone: Asia/Karachi',{exact:true}).waitFor();
    assert.equal(await btn('Snoozed: Sample reminder at 05:00').count(),0);
