@@ -20,7 +20,10 @@ try{
  await assert.rejects(create(B,await uuid(),'Not my proof'),/account_changed/);
  const originalState=(await db.query('select xp_total,coins,trust from user_state')).rows[0];
  const start=(await db.query('select starts_at from promises where id=$1',[p.promise_id])).rows[0].starts_at;
- const created=new Date(Date.parse(start)+1000).toISOString();
+ const secondStart=(await db.query('select starts_at from promises where id=$1',[second.promise_id])).rows[0].starts_at;
+ // The same evidence must be eligible for both promise windows before we
+ // specifically test the duplicate-evidence guard (slow CI can separate starts).
+ const created=new Date(Math.max(Date.parse(start),Date.parse(secondStart))+1000).toISOString();
  const badDate=new Date(Date.parse(start)-1000).toISOString();
  const link=(owner,promise,request,source,id,date,token=null)=>val("select complete_proof_promise($1,'UTC',$2::date,$3,$4,$5,$6,$7::timestamptz,$8)",[owner,day,promise,request,source,id,date,token]);
  const linkReq=await uuid();await assert.rejects(link(B,p.promise_id,linkReq,'device','local-proof',created),/account_changed/);
@@ -33,7 +36,7 @@ try{
  await assert.rejects(link(A,second.promise_id,await uuid(),'device','local-proof',created),/proof_already_linked/);
  assert.equal(await val('select status from promises where id=$1',[p.promise_id]),'kept');
  assert.equal(await val('select trust_delta from promise_results where promise_id=$1',[p.promise_id]),0);
- const privateCard={id:'account-proof',title:'Private memory title',note:'Private photo note',createdAt:new Date(Date.parse((await db.query('select starts_at from promises where id=$1',[second.promise_id])).rows[0].starts_at)+1000).toISOString(),photo:{mime:'image/png',base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='}};
+ const privateCard={id:'account-proof',title:'Private memory title',note:'Private photo note',createdAt:new Date(Date.parse(secondStart)+1000).toISOString(),photo:{mime:'image/png',base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=='}};
  const backup=await val('select lifequest_save_achievement_backup($1,0,$2::jsonb)',[A,JSON.stringify(privateCard)]);assert.equal(backup.outcome,'saved');
  await assert.rejects(link(A,second.promise_id,await uuid(),'backup',privateCard.id,privateCard.createdAt,await uuid()),/proof_backup_changed/);
  const backupLink=await link(A,second.promise_id,await uuid(),'backup',privateCard.id,privateCard.createdAt,backup.token);

@@ -24,7 +24,7 @@ import {
   type HistoryCursor,
   type GuestImportReview,guestImportPayload,verifiedGuestImportReceipt,
   type ChatTaskBatch,
-  validateChatTaskBatch,makeAgendaReadback,
+  validateChatTaskBatch,makeAgendaReadback,parseOfflineStatusSnapshot,attachOfflineStatusSources,
   type EditableTask,
   validateOnboardingPreferences,
   ISO_WEEKDAYS,
@@ -976,7 +976,23 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           setAgendaUnavailable(false);
           if(nextProfile.onboarded_at){
             const snapshot=makeAgendaReadback(session.user.id,activeTimezone,occurrenceDate,new Date().toISOString(),mergedRows);
-            if(snapshot)void agendaReadback.persist(snapshot,isCurrent);
+            if(snapshot){
+              // Preserve the ordinary readback even if the optional status
+              // snapshot is unavailable. A legacy/partial cache never gains
+              // an actionable identity by guessing.
+              const client=supabase;
+              void (async()=>{
+                await agendaReadback.persist(snapshot,isCurrent);
+                if(!isCurrent()||!client)return;
+                const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),5000);
+                try{
+                  const response=await client.rpc('offline_status_snapshot',calendarGuard).abortSignal(timeout.signal);
+                  if(!isCurrent()||timeout.signal.aborted||response.error)return;
+                  const rows=parseOfflineStatusSnapshot(response.data,session.user.id,occurrenceDate,activeTimezone);
+                  if(rows)await agendaReadback.persist(attachOfflineStatusSources(snapshot,rows),isCurrent);
+                }catch{/* Readback stays passive. */}finally{clearTimeout(timer);}
+              })();
+            }
           }
         }
         // Sync native reminders (no-op on web)

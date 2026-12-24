@@ -1,9 +1,10 @@
+import {validOfflineStatusSource,type OfflineStatusSource} from './offlineTaskStatus';
 import {validLifeQuestTimezone} from './onboarding';
 import {validProjectDate} from './projects';
 import {taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
 import {validReminderTime} from '../notifications/studyReminders';
 
-export type AgendaReadbackRow={id:string;title:string;day:string;time:string|null;minutes:number|null;status:'pending'|'done'|'skipped';clockNeedsReview:boolean};
+export type AgendaReadbackRow={id:string;title:string;day:string;time:string|null;minutes:number|null;status:'pending'|'done'|'skipped';clockNeedsReview:boolean;offlineSource?:OfflineStatusSource};
 export type AgendaReadback={version:1;owner:string;zone:string;day:string;confirmedAt:string;rows:AgendaReadbackRow[]};
 const nextDay=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,7 +36,7 @@ export function validAgendaReadback(value:unknown,owner:string):value is AgendaR
   if(!r||typeof r.id!=='string'||!r.id||seen.has(r.id)||typeof r.title!=='string'||!r.title.trim()||r.title.length>120||
      !validProjectDate(r.day)||r.day<s.day||r.day>last||(r.time!==null&&!validReminderTime(r.time))||
      (r.minutes!==null&&(!Number.isInteger(r.minutes)||r.minutes<1||r.minutes>1440))||!['pending','done','skipped'].includes(r.status)||typeof r.clockNeedsReview!=='boolean'||
-     (r.clockNeedsReview&&r.time!==null))return false;
+     (r.clockNeedsReview&&r.time!==null)||r.offlineSource!==undefined&&(!validOfflineStatusSource(r.offlineSource,s.day)||!offlineSourceMatchesRow(r.offlineSource,r,s.zone)))return false;
   seen.add(r.id);
  }
  return true;
@@ -43,4 +44,20 @@ export function validAgendaReadback(value:unknown,owner:string):value is AgendaR
 export function readAgendaReadback(raw:string|null,owner:string):AgendaReadback|null{
  if(!raw)return null;
  try{const value:unknown=JSON.parse(raw);return validAgendaReadback(value,owner)?value:null;}catch{return null;}
+}
+
+/** Optional canonical source attached only to a matching, authoritative
+ * readback row. Previously cached v1 rows remain strictly read-only. */
+function offlineSourceMatchesRow(source:OfflineStatusSource,row:AgendaReadbackRow,zone:string):boolean{
+ if(source.id!==row.id||source.title!==row.title||source.day!==row.day||source.status!==row.status||source.minutes!==row.minutes)return false;
+ const missing=source.status==='pending'&&source.clock!==null&&source.at===null;
+ const time=missing?null:source.at?new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(source.at)):source.clock?.slice(0,5)??null;
+ return row.clockNeedsReview===missing&&row.time===time;
+}
+export function attachOfflineStatusSources(snapshot:AgendaReadback,sources:readonly OfflineStatusSource[]):AgendaReadback{
+ const byId=new Map(sources.map(source=>[source.id,source]));
+ return {...snapshot,rows:snapshot.rows.map(row=>{
+   const {offlineSource:_,...plain}=row,source=byId.get(row.id);
+   return source&&validOfflineStatusSource(source,snapshot.day)&&offlineSourceMatchesRow(source,row,snapshot.zone)?{...plain,offlineSource:source}:plain;
+ })};
 }

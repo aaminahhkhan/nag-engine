@@ -90,6 +90,25 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/auth/v1/logout", token, {})[0], 200)
         self.assertEqual(self.call("/rest/v1/profiles", token)[0], 401)
 
+    def test_offline_status_review_is_exact_owner_bound(self):
+        token,owner=self.login(fixture.EXISTING)
+        foreign,_=self.login(fixture.PASSIVE_USER)
+        with fixture.LOCK:fixture.add_task(fixture.ACCOUNTS[fixture.EXISTING],"Offline check",fixture.now().date().isoformat())
+        today=fixture.now().date().isoformat()
+        source=self.call("/rest/v1/rpc/offline_status_snapshot",token,{"expected_owner":owner,"expected_today":today,"expected_zone":"UTC"})[1]["rows"][0]
+        req={"owner_id":owner,"request_id":str(uuid.uuid4()),"day":today,"zone":"UTC","desired":"done","source":source}
+        path="/rest/v1/rpc/review_offline_task_status"
+        self.assertEqual(self.call(path,foreign,{"p_mode":"check","p_request":req})[0],403)
+        self.assertEqual(self.call(path,token,{"p_mode":"check","p_request":req})[1]["outcome"],"ready")
+        self.assertEqual(self.call("/rest/v1/task_occurrences",token)[1][0]["status"],"pending")
+        result=self.call(path,token,{"p_mode":"apply","p_request":req})
+        self.assertEqual(result[1]["outcome"],"saved")
+        self.assertEqual(self.call(path,token,{"p_mode":"check","p_request":req}),result)
+        self.assertEqual(self.call(path,token,{"p_mode":"cancel","p_request":req}),result)
+        self.assertEqual(self.call("/rest/v1/task_occurrences",token)[1][0]["status"],"done")
+        self.assertEqual(self.call(path,token,{"p_mode":"apply","p_request":{**req,"request_id":str(uuid.uuid4())}})[1]["outcome"],"changed")
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
     def test_offline_review_batch_is_exact_owner_bound_and_idempotent(self):
         token, owner = self.login(fixture.EXISTING)
         payload = {"p_expected_owner": owner, "p_request_id": "00000000-0000-4000-8000-000000000121",

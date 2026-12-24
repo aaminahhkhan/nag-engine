@@ -739,6 +739,28 @@ def room_smoke():
     print("PASS: native isolated X Room loaded and restored earned photo, and physical hide-and-seek on both room sides")
 
 
+def matching_editable_input(tree,label):
+    # A form often has a separate visible Text label and an identically
+    # named accessibility input. Never read the static label as its value.
+    for node in tree.iter("node"):
+        if node.get("class")!="android.widget.EditText" or label not in (node.get("content-desc",""),node.get("text","")):
+            continue
+        bounds=visible_bounds(node)
+        if bounds and bounds[3]-bounds[1]>=28 and node.get("enabled","true")=="true":
+            return node
+    return None
+
+
+def editable_input(label):
+    for down in (True,False):
+        for _ in range(12):
+            tree=ui_tree()
+            node=matching_editable_input(tree,label)
+            if node is not None:return node
+            if not swipe_agenda_list(tree,down=down):break
+    raise AssertionError(f"No visible editable input {label!r}")
+
+
 def study_find(label, exact=True, actionable=False):
     # Project cards can have several real collapsible sections.
     return find_scrolled(label, exact=exact, actionable=actionable, max_swipes=12)

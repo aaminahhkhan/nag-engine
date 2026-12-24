@@ -89,7 +89,7 @@ def absent(label):
 def offline_agenda():
     # Remove only the synthetic service's adb tunnel, not the emulator's
     # actual Wi-Fi or unrelated connections. The installed APK still opens.
-    time.sleep(1)
+    time.sleep(3)
     ui.adb("reverse", "--remove", "tcp:18765")
     try:
         ui.launch_clean_qa()
@@ -97,6 +97,10 @@ def offline_agenda():
         ui.find("Cedar private task", timeout=35)
         assert not ui.matching_node(ui.ui_tree(), "Cedar private task", exact=False, checkable=True), "Cached task is read-only"
         ui.capture("offline-confirmed-agenda")
+        button("Record completion intention for Cedar private task",scroll=True)
+        ui.scroll_find("Intention recorded on this device.",exact=False)
+        assert not ui.matching_node(ui.ui_tree(),"Cedar private task",exact=False,checkable=True),"Offline intention cannot create a false checkmark"
+        ui.capture("offline-status-intention")
         button("New task draft", scroll=True)
         fill("Task 1 title", "Offline cedar notes", clear=True)
         fill("Task 1 date", datetime.now(timezone.utc).date().isoformat(), clear=True)
@@ -106,6 +110,7 @@ def offline_agenda():
         ui.capture("offline-draft-saved")
         ui.launch_clean_qa()
         ui.find("Agenda unavailable", timeout=90)
+        ui.scroll_find("Complete: Cedar private task")
         title=ui.study_find("Task 1 title", actionable=False)
         assert title.get("text")=="Offline cedar notes", "Offline task title must survive process restart"
         ui.capture("offline-draft-restored")
@@ -113,15 +118,21 @@ def offline_agenda():
         ui.adb("reverse", "tcp:18765", "tcp:18765")
     button("Refresh")
     ui.find("Fresh Cedar", timeout=90)
-    button("Review drafts", scroll=True)
-    ui.find("Saved task drafts")
+    button("Review offline checks", scroll=True)
+    ui.find("Saved offline work")
+    button("Check live task Cedar private task",scroll=True)
+    ui.scroll_find("The live task still matches. You decide whether to apply this check.")
+    button("Apply completion for Cedar private task",scroll=True)
+    ui.scroll_find("The exact task update was confirmed in your account.",exact=False)
     button("Review and add selected tasks", scroll=True)
     ui.scroll_find("Tasks confirmed in Agenda. No reminders were created.")
     button("Home")
     ui.find("0 Coins")
     button("Agenda")
     checked("Offline cedar notes", False)
+    checked("Cedar private task",True)
     ui.capture("offline-draft-reconciled")
+    print("PASS: installed offline cache recorded a local intention, cold restarted, explicitly checked and applied on reconnect without rewards.",flush=True)
     button("← Home")
 
 
@@ -232,7 +243,7 @@ def quick_chat_tools():
     # Real typed natural time opens the canonical reviewed editor, not a
     # guess or a date-only task. The user can inspect and cancel first.
     for label,value in [("Task title","Cedar native tea"),("Task date",(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()),("Schedule time","15:00"),("Work time in minutes","60")]:
-        node=ui.study_find(label,actionable=False)
+        node=ui.editable_input(label)
         assert node.get("text")==value,f"Natural clock review {label}: {node.get('text')!r}"
     ui.capture("chat-natural-time-reviewed")
     button("Close");ui.find("Message X")

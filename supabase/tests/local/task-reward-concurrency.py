@@ -1133,3 +1133,47 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from events where user_id=%s and type='nag_shown'",(NAG_OWNER,)).fetchone()==(0,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(NAG_OWNER,)).fetchone()==before
 print("PASS: competing repeated-move cues reserve one exact canonical third move without fake delivery, reward or Trust change.")
+
+# Offline intentions must serialize against each other and ordinary task
+# changes on the same calendar. No stale snapshot can create a second check.
+OFFLINE_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'offline-status@example.invalid')",(OFFLINE_OWNER,))
+    control.execute("update profiles set timezone='UTC',onboarded_at=now() where user_id=%s",(OFFLINE_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    def offline_source(title):
+        tid,oid=actor(control,OFFLINE_OWNER,"select * from create_task(%s,'one_off',2::smallint,false,null,20,null,%s)",(title,today))
+        rows=actor(control,OFFLINE_OWNER,"select offline_status_snapshot(%s,'UTC',%s)",(OFFLINE_OWNER,today))[0]["rows"]
+        return oid,next(row for row in rows if row["id"]==str(oid))
+    def make_offline_request(source,request_id=None):
+        return {"owner_id":str(OFFLINE_OWNER),"request_id":str(request_id or uuid4()),"day":today.isoformat(),"zone":"UTC","desired":"done" if source["status"]=="pending" else "pending","source":source}
+    def review_offline(conn,mode,request):
+        return actor(conn,OFFLINE_OWNER,"select review_offline_task_status(%s,%s::jsonb)",(mode,json.dumps(request)))[0]
+    oid,source=offline_source("Competing exact offline checks")
+    one,two=make_offline_request(source),make_offline_request(source)
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(OFFLINE_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(OFFLINE_OWNER),))
+            f1=pool.submit(review_offline,a,"apply",one);wait_wallet(a,f1)
+            f2=pool.submit(review_offline,b,"apply",two);wait_wallet(b,f2)
+            gate.commit();first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert sorted([first["outcome"],second["outcome"]])==["changed","saved"]
+    assert review_offline(control,"check",one)==first and review_offline(control,"apply",two)==second
+    assert control.execute("select status from task_occurrences where id=%s",(oid,)).fetchone()==("done",)
+    assert control.execute("select count(*) from occurrence_action_results where user_id=%s and occurrence_id=%s",(OFFLINE_OWNER,oid)).fetchone()==(1,)
+    other,source=offline_source("Exact offline apply/cancel")
+    request=make_offline_request(source)
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(OFFLINE_OWNER),))
+            f1=pool.submit(review_offline,a,"apply",request);wait_wallet(a,f1)
+            f2=pool.submit(review_offline,b,"cancel",request);wait_wallet(b,f2)
+            gate.commit();first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert first==second and first["outcome"] in ("saved","cancelled")
+    assert control.execute("select status from task_occurrences where id=%s",(other,)).fetchone()==(("done" if first["outcome"]=="saved" else "pending"),)
+    assert control.execute("select count(*) from occurrence_action_results where user_id=%s and occurrence_id=%s",(OFFLINE_OWNER,other)).fetchone()==((1 if first["outcome"]=="saved" else 0),)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(OFFLINE_OWNER,)).fetchone()==before
+print("PASS: competing offline task intentions and exact apply/cancel resolve one real check or cancellation, stable receipts and no synthetic rewards.")

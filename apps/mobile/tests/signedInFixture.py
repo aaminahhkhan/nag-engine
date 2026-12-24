@@ -41,7 +41,7 @@ def account(email, name=None):
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
         "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "one_off_edit_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
-        "passive_claims": {}, "passive_attempts": 0, "passive_shown": [],
+        "passive_claims": {}, "passive_attempts": 0, "passive_shown": [], "offline_status_receipts": {},
     }
 
 
@@ -83,11 +83,21 @@ def add_task(a, title, date, effort=1, important=False, duration=None):
     tid, oid = str(uuid.uuid4()), str(uuid.uuid4())
     a["tasks"][tid] = {"id": tid, "title": title, "kind": "one_off", "effort": effort,
                        "important": important, "schedule_time": None, "duration_min": duration,
-                       "recurrence": None}
+                       "recurrence": None, "offline_revision": str(uuid.uuid4())}
     a["occurrences"][oid] = {"id": oid, "task_id": tid, "occurrence_date": date,
                              "status": "pending", "xp_awarded": 0, "coins_awarded": 0,
-                             "scheduled_at": None, "planned_clock": None, "clock_override": False}
+                             "scheduled_at": None, "planned_clock": None, "clock_override": False, "offline_revision": str(uuid.uuid4())}
     return tid
+
+
+def offline_status_source(a, oid):
+    row=a["occurrences"].get(oid)
+    task=a["tasks"].get(row["task_id"]) if row else None
+    if not row or not task or task.get("archived_at") or row["status"] not in ("pending","done"):
+        return None
+    return {"id":row["id"],"task_id":task["id"],"title":task["title"],"day":row["occurrence_date"],
+            "status":row["status"],"clock":row.get("planned_clock"),"at":row.get("scheduled_at"),"minutes":task.get("duration_min"),
+            "task_revision":task["offline_revision"],"occurrence_revision":row["offline_revision"]}
 
 
 add_task(ACCOUNTS[EXISTING], "River private task", now().date().isoformat())
@@ -305,6 +315,44 @@ class Handler(BaseHTTPRequestHandler):
             a["closures"].add(date)
             return self.respond({"date": date, "already_closed": existed, "tasks_total": 0,
                                  "good_day": False, "streak_before": 0, "streak_current": 0})
+        if action=="offline_status_snapshot":
+            owner=a["user"]["id"];today=now().date().isoformat()
+            if set(b)!={"expected_owner","expected_today","expected_zone"} or b.get("expected_owner")!=owner:
+                return self.reject("Exact snapshot owner required",403)
+            if b["expected_today"]!=today or b["expected_zone"]!=a["profile"]["timezone"]:
+                return self.reject("Fixture calendar changed",409)
+            rows=[source for oid,o in a["occurrences"].items() if o["occurrence_date"]==today
+                  and (source:=offline_status_source(a,oid)) is not None]
+            return self.respond({"owner_id":owner,"day":today,"zone":b["expected_zone"],"outcome":"snapshot","rows":rows})
+        if action=="review_offline_task_status":
+            owner=a["user"]["id"];today=now().date().isoformat()
+            if set(b)!={"p_mode","p_request"} or b.get("p_mode") not in ("check","apply","cancel") or not isinstance(b.get("p_request"),dict):
+                return self.reject("Exact offline status request required")
+            mode,r=b["p_mode"],b["p_request"]
+            if r.get("owner_id")!=owner:return self.reject("Different fixture owner",403)
+            if set(r)!={"owner_id","request_id","day","zone","desired","source"} or not isinstance(r["source"],dict):
+                return self.reject("Invalid exact offline request")
+            source=r["source"]
+            if set(source)!={"id","task_id","title","day","status","clock","at","minutes","task_revision","occurrence_revision"} or source["day"]!=r["day"] or (source["status"],r["desired"]) not in (("pending","done"),("done","pending")):
+                return self.reject("Invalid offline source")
+            try:uuid.UUID(r["request_id"]);uuid.UUID(source["id"]);uuid.UUID(source["task_revision"]);uuid.UUID(source["occurrence_revision"])
+            except (ValueError,TypeError,AttributeError):return self.reject("Invalid offline identity")
+            previous=a["offline_status_receipts"].get(r["request_id"])
+            if previous:
+                if previous["request"]!=r:return self.reject("Request identity changed",409)
+                return self.respond(previous)
+            if r["request_id"] in a["complete"]:return self.reject("Request identity changed",409)
+            if mode=="cancel":outcome="cancelled"
+            elif r["day"]!=today or r["zone"]!=a["profile"]["timezone"]:outcome="calendar_changed"
+            elif r["day"] in a["closures"]:outcome="day_closed"
+            elif offline_status_source(a,source["id"])!=source:outcome="changed"
+            elif mode=="check":outcome="ready"
+            else:
+                a["occurrences"][source["id"]].update(status=r["desired"],xp_awarded=0,coins_awarded=0,offline_revision=str(uuid.uuid4()))
+                a["complete"].add(r["request_id"]);outcome="saved"
+            result={"request":r,"outcome":outcome}
+            if mode!="check":a["offline_status_receipts"][r["request_id"]]=result
+            return self.respond(result)
         if action=="claim_passive_nag":
             if set(b)!={"p_request"} or not isinstance(b["p_request"],dict):
                 return self.reject("Exact claim required")
@@ -420,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
             # Validate every row before any mutation, like the canonical atomic request.
             result=[]
             for item,r,at,until in accepted:
-                item["scheduled_at"]=at.isoformat();item["planned_clock"]=r["time"]
+                item["scheduled_at"]=at.isoformat();item["planned_clock"]=r["time"];item["offline_revision"]=str(uuid.uuid4())
                 result.append({"id":r["id"],"task_id":r["task_id"],"at":at.isoformat(),"end_at":until.isoformat()})
             saved={**envelope,"outcome":"saved","review":review,"rows":result};a["schedule_receipts"][rid]=saved
             return self.respond(saved)
@@ -536,8 +584,8 @@ class Handler(BaseHTTPRequestHandler):
                         dt=datetime.combine(target,parsed,tzinfo=timezone.utc)
                         if dt<=now():return self.respond({**base,"outcome":"clock_unavailable"})
                         at=dt.isoformat()
-                    task.update({"title":change["title"],"effort":change["effort"],"important":change["important"],"duration_min":change["minutes"],"schedule_time":clock})
-                    occ.update({"occurrence_date":target.isoformat(),"planned_clock":clock,"scheduled_at":at})
+                    task.update({"title":change["title"],"effort":change["effort"],"important":change["important"],"duration_min":change["minutes"],"schedule_time":clock,"offline_revision":str(uuid.uuid4())})
+                    occ.update({"occurrence_date":target.isoformat(),"planned_clock":clock,"scheduled_at":at,"offline_revision":str(uuid.uuid4())})
                     result.update({"outcome":"saved","day":target.isoformat(),"clock":clock,"at":at})
             a["one_off_edit_receipts"][req_id]={"payload":b,"result":result}
             return self.respond(result)
@@ -610,7 +658,7 @@ class Handler(BaseHTTPRequestHandler):
             oid=next(o["id"] for o in a["occurrences"].values() if o["task_id"]==tid)
             if scheduled:
                 a["tasks"][tid]["schedule_time"]=row["clock"]
-                a["occurrences"][oid].update({"scheduled_at":scheduled.isoformat(),"planned_clock":row["clock"]})
+                a["occurrences"][oid].update({"scheduled_at":scheduled.isoformat(),"planned_clock":row["clock"],"offline_revision":str(uuid.uuid4())})
             result={**outcome("saved"),"task_id":tid,"occurrence_id":oid,"review":{"zone":b["expected_zone"],"today":b["expected_today"],"task":row}}
             a["creation_receipts"][request_id]={"payload":b,"result":result}
             return self.respond(result)
@@ -671,7 +719,7 @@ class Handler(BaseHTTPRequestHandler):
                 a["complete"].add(event)
                 new = "done" if action == "complete_occurrence" else "pending"
                 if new != item["status"]:
-                    item.update(status=new, xp_awarded=0, coins_awarded=0)
+                    item.update(status=new, xp_awarded=0, coins_awarded=0, offline_revision=str(uuid.uuid4()))
             return self.respond({})
         return self.reject("Unimplemented fixture RPC: " + action, 404)
 

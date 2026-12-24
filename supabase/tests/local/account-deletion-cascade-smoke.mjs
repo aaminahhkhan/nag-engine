@@ -47,6 +47,7 @@ try{
   await db.query("insert into chat_task_batch_receipts(user_id,request_id,request_fingerprint,result_ids) values($1,gen_random_uuid(),decode('abcd','hex'),array[$2::uuid])",[owner,task]);
   await db.query("insert into toggle_lock_receipts(user_id,trigger_event_id,occurrence_id,revert_event_id,result) values($1,gen_random_uuid(),$2,gen_random_uuid(),'{}')",[owner,occ]);
   await db.query("insert into cooldown_action_results(user_id,client_event_id,reason,cooldown_until,result) values($1,gen_random_uuid(),'fictional',now(),'{}')",[owner]);
+  await db.query("insert into lifequest_private.offline_status_receipts(user_id,request_id,request,result) values($1,gen_random_uuid(),'{}','{}')",[owner]);
   await db.query("insert into lifequest_private.passive_nag_claims(user_id,claim_id,rule_id,reminder_key,profile_day,claimed_at) values($1,gen_random_uuid(),'B6_morning_review','morning-review/2026-12-23','2026-12-23',now())",[owner]);
   await db.query("insert into lifequest_private.memory_sync(owner_id,enabled) values($1,true)",[owner]);
   await db.query("insert into lifequest_private.achievement_backup_state(user_id,revision) values($1,1)",[owner]);

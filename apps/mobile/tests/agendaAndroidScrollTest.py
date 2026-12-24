@@ -62,6 +62,13 @@ class ScrollContract(unittest.TestCase):
         node=smoke.matching_node(root,"Add",exact=True,checkable=False,min_height=28)
         self.assertEqual(smoke.visible_bounds(node),(0,50,100,94))
 
+    def test_editable_input_never_returns_static_matching_label(self):
+        root=ET.fromstring('<hierarchy><node class="android.widget.TextView" text="Task date" bounds="[0,0][200,44]"/><node class="android.widget.EditText" content-desc="Task date" text="2026-12-25" enabled="true" bounds="[0,50][200,100]"/></hierarchy>')
+        self.assertEqual(smoke.matching_editable_input(root,"Task date").get("text"),"2026-12-25")
+        with patch.object(smoke,"ui_tree",return_value=root),patch.object(smoke,"swipe_agenda_list") as swipe:
+            self.assertEqual(smoke.editable_input("Task date").get("text"),"2026-12-25")
+            swipe.assert_not_called()
+
     def test_missing_action_never_fakes_a_tap(self):
         with patch.object(smoke,"ui_tree",return_value=tree(2)),patch.object(smoke,"swipe_agenda_list",return_value=False),patch.object(smoke,"touch") as touch:
             with self.assertRaises(AssertionError):

@@ -75,6 +75,7 @@ import PrayerBreakReview from './src/components/PrayerBreakReview';
 import {capturePrayerBreak,prayerProgressLabel,parseStudySlotSnapshot,samePrayerBreakWindow,type PrayerBreakDraft,type PrayerOccurrenceItem} from '@foundation/core';
 import OfflineAgendaScreen from './src/components/OfflineAgendaScreen';
 import {useOfflineAgendaDraft} from './src/lib/useOfflineAgendaDraft';
+import {useOfflineTaskStatus} from './src/lib/useOfflineTaskStatus';
 import {profileDayKey,appendOfflineAgendaDraft,type ChatTaskBatch} from '@foundation/core';
 import {useProtectedTime} from './src/lib/useProtectedTime';
 import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft} from '@foundation/core';
@@ -197,6 +198,7 @@ function SignedInShell({
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
   const draftDay=draftZone?profileDayKey(data.now,draftZone):null;
   const draftOnline=!!data.profile?.onboarded_at&&!data.agendaUnavailable&&!data.loading&&!data.calendarChanging;
+  const offlineStatus=useOfflineTaskStatus({owner:session.user.id,online:draftOnline,today:draftDay,zone:draftZone,snapshot:data.lastConfirmedAgenda,onConfirmed:()=>void data.refreshData({silent:true})});
   const parkScope=JSON.stringify([session.user.id,draftDay,draftZone]);
   const latestParkScope=useRef(parkScope);latestParkScope.current=parkScope;
   async function parkChatDraft(batch:ChatTaskBatch){
@@ -405,6 +407,10 @@ function SignedInShell({
         <Text style={styles.guestImportText}>{offlineDrafts.record?'Saved offline task drafts':'Offline drafts need review'}</Text>
         <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review drafts</Text></Pressable>
       </View>}
+      {draftOnline&&route!=='offline-plan'&&(route==='home'||route==='agenda')&&(offlineStatus.items.length>0||offlineStatus.damaged||!offlineStatus.ready&&!!offlineStatus.notice)&&<View style={styles.guestImportBanner}>
+        <Text style={styles.guestImportText}>{offlineStatus.damaged||!offlineStatus.ready?'Offline checks need review':offlineStatus.items.length+' offline check intention'+(offlineStatus.items.length===1?'':'s')}</Text>
+        <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review offline checks</Text></Pressable>
+      </View>}
       {!data.agendaUnavailable&&route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
         <StarterInvite pending={starter.state.stage==='pending'} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} onOpen={()=>setRoute('starter')} onSkip={()=>{if(starter.state&&starter.state.stage!=='pending')
           void starter.save({...starter.state,stage:'skipped'},starter.state.stage);}}/>}
@@ -455,7 +461,7 @@ function SignedInShell({
       </View>
       {route === 'chat' || appLocked ? null : route==='offline-plan'||data.agendaUnavailable&&(route==='home'||route==='agenda')?(
         <OfflineAgendaScreen owner={session.user.id} online={draftOnline} refreshing={data.loading||data.busy}
-          snapshot={data.lastConfirmedAgenda} today={draftDay} zone={draftZone} drafts={offlineDrafts} explicit={route==='offline-plan'}
+          snapshot={data.lastConfirmedAgenda} today={draftDay} zone={draftZone} drafts={offlineDrafts} statusIntent={offlineStatus} explicit={route==='offline-plan'}
           onHome={()=>setRoute('home')} onOpen={()=>setRoute('offline-plan')} onRetry={()=>void data.refreshData()}
           onChat={()=>setRoute('chat')} onCards={()=>setRoute('cards')} onAgenda={()=>setRoute('agenda')} onSignOut={onLocalSignOut}
           onHealth={data.profile?()=>{setMedicationFromAgenda(false);setRoute('medications');}:undefined}
