@@ -20,13 +20,62 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], timeout=45)
 
 
+def foreground_package(window_dump):
+    """Use the actual current window, not an installed app or task back stack."""
+    for field in ("mCurrentFocus=", "mFocusedApp="):
+        for line in window_dump.splitlines():
+            if field not in line:continue
+            match=re.search(r"\bu\d+\s+([A-Za-z0-9_.]+)/",line)
+            if match:return match[1]
+    return None
+
+
+def launch_error(output):
+    return bool(re.search(r"(?im)^\s*(?:Error(?: type [0-9]+)?[: ]|Exception|SecurityException)",output))
+
+
+def new_crash_exit(before,after):
+    """A new recorded crash/ANR must never be hidden by a launch retry."""
+    previous=set(before.splitlines())
+    return any(line not in previous and re.search(r"(?i)reason=.*(?:CRASH|ANR|SIGNALED)",line) for line in after.splitlines())
+
+
 def launch_clean_qa():
-    # Android's am parser does not support --activity-new-task. Intent
-    # flags NEW_TASK (0x10000000) | CLEAR_TASK (0x00008000) clear the
-    # synthetic activity stack, not the device-local study/guest data.
-    adb("shell", "input", "keyevent", "KEYCODE_HOME")
-    adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "am", "start", "-W", "-f", "0x10008000", "-n", f"{PACKAGE}/.MainActivity")
+    # Only the isolated test app is affected. HOME + force-stop + new-task /
+    # clear-task flags reset the activity stack, not saved local records.
+    adb("shell","input","keyevent","KEYCODE_HOME")
+    adb("shell","am","force-stop",PACKAGE)
+    baseline=adb("shell","dumpsys","activity","exit-info",PACKAGE).decode(errors="replace")
+    OUTPUT.mkdir(parents=True,exist_ok=True)
+    log=OUTPUT/"launch-attempts.txt"
+    for attempt in range(1,3):
+        started=time.monotonic()
+        try:
+            output=adb("shell","am","start","-W","-f","0x10008000","-n",f"{PACKAGE}/.MainActivity").decode(errors="replace")
+        except subprocess.TimeoutExpired as err:
+            partial=err.output or b""
+            output="ADB am start timed out after 45 seconds; "+(partial.decode(errors="replace") if isinstance(partial,bytes) else str(partial))
+        with log.open("a",encoding="utf-8") as f:f.write(f"{PACKAGE} launch {attempt} elapsed={time.monotonic()-started:.2f}s\n{output}\n")
+        if launch_error(output):raise AssertionError("Native activity launch returned an explicit error: "+output[:500])
+        deadline=time.monotonic()+8
+        foreground=None
+        while time.monotonic()<deadline:
+            dump=adb("shell","dumpsys","window","windows").decode(errors="replace")
+            foreground=foreground_package(dump)
+            if foreground==PACKAGE:
+                with log.open("a",encoding="utf-8") as f:f.write("Verified foreground QA activity.\n")
+                return
+            time.sleep(.4)
+        after=adb("shell","dumpsys","activity","exit-info",PACKAGE).decode(errors="replace")
+        crashed=new_crash_exit(baseline,after)
+        with log.open("a",encoding="utf-8") as f:f.write(f"Foreground after launch {attempt}: {foreground or 'unknown'}; new crash/ANR={crashed}\n")
+        # One retry is allowed only for a verified launcher still on top,
+        # and no evidence of a new app crash/ANR. This does not satisfy any
+        # product assertion: callers must still see the actual app content.
+        if attempt==1 and foreground in ("com.google.android.apps.nexuslauncher","com.android.launcher3") and not crashed:
+            print("Native launch left the launcher foreground; retrying the exact QA activity once",flush=True)
+            continue
+        raise AssertionError(f"Native QA activity did not become foreground: {foreground or 'unknown'}; new crash/ANR={crashed}")
 
 
 def live_qa_tree():
@@ -1117,6 +1166,11 @@ def record_failure(stage):
         log=adb("logcat","-d","-t","5000")
         (OUTPUT/("logcat-"+stage+".txt")).write_bytes(log)
         (OUTPUT/"logcat.txt").write_bytes(log)
+        # Dedicated crash/exit diagnostics survive the noisy UIAutomator
+        # main log buffer. Never turn an unavailable diagnostic into a pass.
+        for name,args in ((f"crash-{stage}.txt",("logcat","-b","crash","-d")),(f"exit-info-{stage}.txt",("shell","dumpsys","activity","exit-info",PACKAGE)),(f"foreground-{stage}.txt",("shell","dumpsys","window","windows"))):
+            try:(OUTPUT/name).write_bytes(adb(*args))
+            except (subprocess.CalledProcessError,subprocess.TimeoutExpired):pass
         xml=ET.tostring(ui_tree(),encoding="utf-8")
         (OUTPUT/("failure-"+stage+"-ui.xml")).write_bytes(xml)
         (OUTPUT/"failure-ui.xml").write_bytes(xml)

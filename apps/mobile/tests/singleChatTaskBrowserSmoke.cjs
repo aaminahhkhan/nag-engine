@@ -36,6 +36,24 @@ const key=id=>'@lifequest/chat-task-review/v1/'+id;
    await f('Draft task title').fill('Read chapter revised');await f('Draft task minutes').fill('0');await b('Add to Agenda').tap();await t('Check the title and whole minutes (1–1440).').waitFor();assert.equal(attempts.length,0);
    await f('Draft task minutes').fill('35');assert.equal(attempts.length,0);
    await f('Draft task title').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/single-draft-'+w+'.png'});
+   await page.evaluate(k=>localStorage.setItem(k,'{damaged retry'),key(A));await b('Add to Agenda').tap();await b('Reload saved task review').tap();
+   await t('The saved task review could not be read. It was left untouched.').waitFor();assert.equal(attempts.length,0);
+   await b('Close damaged retry copy').tap();await b('Keep damaged copy').tap();assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),'{damaged retry');
+   if(w===430){
+    actor=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await f('Message X').waitFor();
+    assert.equal(await b('Close damaged retry copy').count(),0);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),'{damaged retry');
+    actor=A;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(A));await page.reload();await b('Close damaged retry copy').waitFor();
+    await f('Message X').fill('Add: Read chapter');await b('Send message').tap();await f('Draft task title').waitFor();await f('Draft task title').fill('Read chapter revised');await f('Draft task minutes').fill('35');assert.equal(await b('Add to Agenda').isEnabled(),false);
+   }
+   if(w===320){
+    await b('Close damaged retry copy').tap();await page.evaluate(k=>localStorage.setItem(k,'{new damaged retry'),key(A));await b('Confirm close damaged copy').tap();await t('The saved task review changed in another window. Reload it before retrying. Nothing new was sent.').waitFor();
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),'{new damaged retry');assert.equal(attempts.length,0);
+    await b('Reload saved task review').tap();
+   }
+   await b('Close damaged retry copy').tap();
+   await b('Confirm close damaged copy').evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:out+'/damaged-draft-review-'+w+'.png'});
+   await b('Confirm close damaged copy').tap();await t('Closed only the unreadable retry copy. Existing Agenda tasks were not changed.').waitFor();
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);assert.equal(await f('Draft task title').inputValue(),'Read chapter revised');assert.equal(attempts.length,0);
    if(w===320){
     const peer={id:'00000000-0000-4000-8000-000000000977',rows:[{title:'Peer task draft',day:today,effort:1,important:false,durationMinutes:null}]};
     await page.evaluate(({k,p})=>localStorage.setItem(k,JSON.stringify(p)),{k:key(A),p:peer});

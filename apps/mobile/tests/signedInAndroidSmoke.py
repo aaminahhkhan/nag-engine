@@ -215,7 +215,8 @@ def focus_earning():
 
 def run():
     ui.adb("install", "-r", sys.argv[1])
-    ui.adb("shell", "pm", "clear", ui.PACKAGE)
+    cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
+    assert "Success" in cleared, "Could not clear the isolated signed-in QA app: "+cleared
     ui.adb("reverse", "tcp:18765", "tcp:18765")
     ui.launch_clean_qa()
     ui.find("Sign in")

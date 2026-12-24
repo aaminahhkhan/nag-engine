@@ -35,7 +35,9 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: npm ci
       - name: Check fictional HTTP auth and owner contract
-        run: python3 apps/mobile/tests/signedInFixtureTest.py
+        run: |
+          python3 apps/mobile/tests/signedInFixtureTest.py
+          python3 apps/mobile/tests/nativeLaunchFixtureTest.py
       - name: Generate a separate signed-in QA project
         run: |
           npm exec --workspace mobile -- expo prebuild --platform android --no-install

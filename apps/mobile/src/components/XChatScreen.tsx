@@ -8,6 +8,7 @@ import {xNameIntent,breakGameIntent,startBreakGame,breakRound,breakGameAnswer,an
 import BlueHourHeader from './BlueHourHeader';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
+import {supabase} from '../lib/supabase';
 import * as Crypto from 'expo-crypto';
 import ChatSyllabusReview from './ChatSyllabusReview';
 import {useChatSyllabusReview} from '../lib/useChatSyllabusReview';
@@ -129,17 +130,25 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [batchReady,setBatchReady]=useState(false);
   const [batchError,setBatchError]=useState('');
   const [batchDismissConfirm,setBatchDismissConfirm]=useState(false);
+  const [batchDamaged,setBatchDamaged]=useState(false),[damagedConfirm,setDamagedConfirm]=useState(false);
   const batchBytes=useRef<string|null>(null),batchGeneration=useRef(0),batchOwner=useRef(ownerId);batchOwner.current=ownerId;
   const rowsForBatch=(value:ChatTaskBatch)=>value.rows.map((row,index)=>({...row,key:String(index),selected:true,duration:row.durationMinutes===null?'':String(row.durationMinutes)}));
   async function reloadBatch(reset=false){
-    const g=++batchGeneration.current;setBatchReady(false);setBatchError('');
+    const g=++batchGeneration.current;setBatchReady(false);setBatchError('');setBatchDamaged(false);setDamagedConfirm(false);
     if(reset){sendLock.current=false;setSaving(false);setFrozenBatch(null);setBatchRows(null);setDraft(null);batchBytes.current=null;}
     try{
       const raw=await AsyncStorage.getItem(batchKey);
       if(g!==batchGeneration.current||batchOwner.current!==ownerId)return;
       if(raw!==null){
-        const value:unknown=JSON.parse(raw);
-        if(!validateChatTaskBatch(value))throw Error('Invalid stored review');
+        let value:unknown;
+        try{value=JSON.parse(raw);}catch{value=null;}
+        if(!validateChatTaskBatch(value)){
+          // Keep the exact bytes until the owner explicitly closes this
+          // unreadable technical copy. No request identity can be guessed.
+          batchBytes.current=raw;setBatchDamaged(true);
+          if(frozenBatch)setBatchRows(null);setFrozenBatch(null);
+          setBatchError('The saved task review could not be read. It was left untouched.');return;
+        }
         setFrozenBatch(value);setBatchRows(rowsForBatch(value));
       }else{
         if(frozenBatch)setBatchRows(null);
@@ -149,12 +158,29 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     }catch{if(g===batchGeneration.current)setBatchError('The saved task review could not be read. It was left untouched.');}
   }
   useEffect(()=>{void reloadBatch(true);return()=>{++batchGeneration.current;};},[batchKey]);
-  function batchChanged(sent=false){setBatchReady(false);setBatchError(sent?'The local retry copy changed after the request. Check Agenda and reload it; nothing was overwritten.':'The saved task review changed in another window. Reload it before retrying. Nothing new was sent.');}
+  function batchChanged(sent=false){setBatchReady(false);setBatchDamaged(false);setDamagedConfirm(false);setBatchError(sent?'The local retry copy changed after the request. Check Agenda and reload it; nothing was overwritten.':'The saved task review changed in another window. Reload it before retrying. Nothing new was sent.');}
   async function replaceBatch(expected:string|null,next:string|null,g:number){
     const guard=()=>g===batchGeneration.current&&batchOwner.current===ownerId;
     const write=()=>next===null?expected===null?Promise.resolve(guard()):AsyncStorage.compareAndRemoveItem(batchKey,expected,guard):AsyncStorage.compareAndSetItem(batchKey,expected,next,guard);
     const ok=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+batchKey,write):await write();
     if(ok&&guard()){batchBytes.current=next;return true;}return false;
+  }
+  async function closeDamagedReview(){
+    if(!batchDamaged||!damagedConfirm||saving||sendLock.current||batchBytes.current===null||!supabase)return;
+    const g=batchGeneration.current,expected=batchBytes.current,live=()=>g===batchGeneration.current&&batchOwner.current===ownerId;
+    sendLock.current=true;setSaving(true);
+    try{
+      const before=await supabase.auth.getSession();
+      if(!live())return;
+      if(before.error||before.data.session?.user.id!==ownerId)throw Error('Account changed');
+      if(!await replaceBatch(expected,null,g)){if(live())batchChanged();return;}
+      const after=await supabase.auth.getSession();
+      if(!live())return;
+      if(after.error||after.data.session?.user.id!==ownerId){setBatchReady(false);setBatchError('Account changed. Reload the saved task review.');return;}
+      setBatchDamaged(false);setDamagedConfirm(false);setBatchReady(true);setBatchError('');setFrozenBatch(null);
+      say('Closed only the unreadable retry copy. Existing Agenda tasks were not changed.');
+    }catch{if(live())setBatchError('Could not verify and close the exact local copy. Reload before retrying.');}
+    finally{if(live()){sendLock.current=false;setSaving(false);}}
   }
   const [workload, setWorkload] = useState<WorkloadRow[] | null>(null);
   const [workloadError, setWorkloadError] = useState('');
@@ -1096,7 +1122,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           frozen={!!syllabus.frozen} saving={syllabus.saving} error={syllabus.error} onSelect={syllabus.select} onChange={syllabus.change}
           onSave={()=>void syllabus.save()} onDiscard={()=>void syllabus.discard()} onCards={()=>onCards(syllabus.review?.targetId??undefined)}/>}
         {!syllabus.review&&!syllabus.loaded&&!!syllabus.error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{syllabus.error}</Text>}
-        {!batchReady && !!batchError && <View style={styles.draft}><Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text><Pressable accessibilityRole="button" disabled={saving} onPress={()=>void reloadBatch()} style={styles.link}><Text style={styles.linkText}>Reload saved task review</Text></Pressable></View>}
+        {!batchReady && !!batchError && <View style={styles.draft}>
+          <Text style={styles.error} accessibilityLiveRegion="polite">{batchError}</Text>
+          <Pressable accessibilityRole="button" disabled={saving} onPress={()=>void reloadBatch()} style={styles.link}><Text style={styles.linkText}>Reload saved task review</Text></Pressable>
+          {batchDamaged&&<>
+            <Text style={styles.draftInfo}>This device's retry copy is unreadable. A previous task save might already have reached Agenda. Check your tasks before closing only this local copy.</Text>
+            <Pressable accessibilityRole="button" disabled={saving} onPress={onAgenda} style={styles.link}><Text style={styles.linkText}>Check Agenda before closing</Text></Pressable>
+            {!damagedConfirm?<Pressable accessibilityRole="button" disabled={saving} onPress={()=>setDamagedConfirm(true)} style={styles.link}><Text style={styles.linkText}>Close damaged retry copy</Text></Pressable>:<>
+             <Text style={styles.draftInfo}>Close this exact local copy? No saved task will be removed or automatically added. Review any missing task manually.</Text>
+             <Pressable accessibilityRole="button" disabled={saving} onPress={()=>void closeDamagedReview()} style={styles.primary}><Text style={styles.primaryText}>Confirm close damaged copy</Text></Pressable>
+             <Pressable accessibilityRole="button" disabled={saving} onPress={()=>setDamagedConfirm(false)} style={styles.link}><Text style={styles.linkText}>Keep damaged copy</Text></Pressable>
+            </>}
+          </>}
+        </View>}
         {statusReview&&<ChatTaskStatusReview choices={statusReview.choices} selected={statusReview.selected} desired={statusReview.request.desired}
           disabled={saving||busy} blockedReason={today!==statusReview.day?'Your profile day changed. Close this review and open a new one.':agendaLoading||taskError?'Agenda could not be verified. Close and refresh it first.':null} today={statusReview.day} onSelect={id=>setStatusReview(current=>current?{...current,selected:id}:null)}
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
@@ -1124,10 +1162,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <TextInput accessibilityLabel="Draft task minutes" value={draft.duration} maxLength={4} keyboardType="number-pad" placeholder="Leave blank" editable={!saving&&!syllabus.saving} onChangeText={duration=>{setDraft({...draft,duration});setShowError(false);}} style={styles.input}/>
           <Text style={styles.draftInfo}>{draft.day===today?'Today':formatProjectDate(draft.day)} · No reminder</Text>
           {draft.day!==today&&<Text style={styles.error}>Your profile day changed. Discard and request a new draft for today.</Text>}
+          {(!batchReady||!!batchRows)&&<Text style={styles.draftInfo}>Finish the saved task review above before adding this draft.</Text>}
           {showError && <Text accessibilityLiveRegion="polite" style={styles.error}>{batchError||taskError || 'Could not save. Your draft is still here.'}</Text>}
           <View style={styles.examples}>
             <Pressable accessibilityRole="button" disabled={saving || busy || !draft.title.trim() || !batchReady || !!batchRows || draft.day!==today}
-              style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => void saveDraft()}>
+              accessibilityState={{disabled:saving || busy || !draft.title.trim() || !batchReady || !!batchRows || draft.day!==today}}
+              style={({pressed})=>[styles.primary,(saving||busy||!draft.title.trim()||!batchReady||!!batchRows||draft.day!==today)&&{opacity:.5},pressed&&buttonArt.pressed]} onPress={() => void saveDraft()}>
               <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Add to Agenda'}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={saving} style={styles.link}

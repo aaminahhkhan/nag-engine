@@ -1,6 +1,8 @@
 """Fast QA harness contract test; does not simulate app behavior or Android delivery."""
 import unittest
 import base64
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 import agendaAndroidSmoke as smoke
@@ -12,9 +14,12 @@ def tree(height, text="Study start time"):
 
 class ScrollContract(unittest.TestCase):
     def test_clean_activity_launch_uses_supported_intent_flag_argument(self):
-        with patch.object(smoke,"adb") as adb:
+        foreground=f"mCurrentFocus=Window{{abc u0 {smoke.PACKAGE}/.MainActivity}}".encode()
+        with tempfile.TemporaryDirectory() as folder,patch.object(smoke,"OUTPUT",Path(folder)),patch.object(smoke,"adb",side_effect=[b"",b"",b"",b"Status: ok",foreground]) as adb:
             smoke.launch_clean_qa()
-            self.assertEqual(adb.call_args.args,("shell","am","start","-W","-f","0x10008000","-n",smoke.PACKAGE+"/.MainActivity"))
+            launches=[c.args for c in adb.call_args_list if c.args[:4]==("shell","am","start","-W")]
+            self.assertEqual(launches,[("shell","am","start","-W","-f","0x10008000","-n",smoke.PACKAGE+"/.MainActivity")])
+            self.assertEqual(adb.call_args.args,("shell","dumpsys","window","windows"))
 
     def test_ui_tree_never_accepts_stale_dump(self):
         fresh=b'<hierarchy><node text="Fresh" bounds="[0,0][44,44]"/></hierarchy>'
