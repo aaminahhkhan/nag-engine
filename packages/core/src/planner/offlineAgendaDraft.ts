@@ -21,3 +21,14 @@ export function decodeOfflineAgendaDraft(raw:string|null,owner:string):OfflineAg
  if(!validOfflineAgendaDraft(v,owner))throw Error('Saved offline task review is unreadable.');
  return v;
 }
+
+/** Park an explicitly reviewed set of date-only tasks in the existing private
+ * device queue. Never extend an uncertain request or silently rebase dates. */
+export function appendOfflineAgendaDraft(current:OfflineAgendaDraft|null,owner:string,day:string|null,zone:string|null,batch:ChatTaskBatch):OfflineAgendaDraft|null{
+ if(!day||!zone||!validProjectDate(day)||!validLifeQuestTimezone(zone)||!validateChatTaskBatch(batch))return null;
+ if(current&&(!validOfflineAgendaDraft(current,owner)||current.stage!=='draft'||current.savedDay!==day||current.savedZone!==zone))return null;
+ const limit=new Date(Date.parse(day+'T00:00Z')+365*86400000).toISOString().slice(0,10);
+ if(batch.rows.some(r=>r.day<day||r.day>limit))return null;
+ const next:OfflineAgendaDraft={version:1,owner,stage:'draft',savedDay:day,savedZone:zone,batch:{id:batch.id,rows:[...(current?.batch.rows??[]),...batch.rows]}};
+ return validOfflineAgendaDraft(next,owner)?next:null;
+}

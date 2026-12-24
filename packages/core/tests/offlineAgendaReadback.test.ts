@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {makeAgendaReadback,readAgendaReadback,validAgendaReadback,decodeOfflineAgendaDraft,validOfflineAgendaDraft,accountOwnerForStorageKey,archiveDeviceKeys,type HomeTaskItem,type OfflineAgendaDraft} from '../src';
+import {makeAgendaReadback,readAgendaReadback,validAgendaReadback,decodeOfflineAgendaDraft,validOfflineAgendaDraft,appendOfflineAgendaDraft,accountOwnerForStorageKey,archiveDeviceKeys,type HomeTaskItem,type OfflineAgendaDraft} from '../src';
 const owner='00000000-0000-4000-8000-000000000111',other='00000000-0000-4000-8000-000000000222',day='2026-12-23',zone='Asia/Karachi',at=day+'T11:00:00Z';
 const task:HomeTaskItem={id:'occ',task_id:'task',title:'Review lecture',kind:'one_off',important:true,effort:2,duration_min:20,scheduled_at:at,schedule_time:'16:00',occurrence_date:day,status:'done',xp_awarded:20,coins_awarded:4};
 describe('last confirmed Agenda: private read model only',()=>{
@@ -36,6 +36,19 @@ describe('reviewed offline task queue',()=>{
   expect(validOfflineAgendaDraft({...draft,batch:{...draft.batch,rows:[{...draft.batch.rows[0],kind:'routine',routineDays:[1]}]}},owner)).toBe(false);
   expect(validOfflineAgendaDraft({...draft,batch:{...draft.batch,rows:[{...draft.batch.rows[0],day:'bad'}]}},owner)).toBe(false);
   expect(validOfflineAgendaDraft({...draft,batch:{...draft.batch,rows:[{...draft.batch.rows[0],privateExtra:'not allowed'}]}},owner)).toBe(false);
+ });
+ it('parks additional reviewed date-only tasks without replacing earlier or uncertain copies',()=>{
+  const batch={id:'00000000-0000-4000-8000-000000000998',rows:[{...draft.batch.rows[0],title:'New private idea'}]};
+  const appended=appendOfflineAgendaDraft(draft,owner,day,zone,batch)!;
+  expect(appended.batch.rows.map(r=>r.title)).toEqual(['New lecture','New private idea']);
+  expect(draft.batch.rows).toHaveLength(1);
+  expect(appendOfflineAgendaDraft(null,owner,day,zone,batch)?.batch).toEqual(batch);
+  expect(appendOfflineAgendaDraft({...draft,stage:'uncertain'},owner,day,zone,batch)).toBeNull();
+  expect(appendOfflineAgendaDraft(draft,other,day,zone,batch)).toBeNull();
+  expect(appendOfflineAgendaDraft(draft,owner,'2026-12-24',zone,batch)).toBeNull();
+  expect(appendOfflineAgendaDraft(draft,owner,day,'UTC',batch)).toBeNull();
+  expect(appendOfflineAgendaDraft(draft,owner,day,zone,{...batch,rows:Array(8).fill(batch.rows[0])})).toBeNull();
+  expect(appendOfflineAgendaDraft(null,owner,day,zone,{...batch,rows:[{...batch.rows[0],kind:'routine' as const,routineDays:[1]}]})).toBeNull();
  });
  it('belongs to this account only and is included as selected personal plan data',()=>{
   const key='@lifequest/offline-agenda-draft/v1/'+owner,foreign='@lifequest/offline-agenda-draft/v1/'+other;

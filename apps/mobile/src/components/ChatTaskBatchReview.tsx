@@ -6,9 +6,9 @@ import type { ChatTaskBatchRow } from '@foundation/core';
 
 export type ChatTaskReviewRow = Omit<ChatTaskBatchRow,'durationMinutes'> & { key:string; duration:string; selected:boolean };
 
-export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false, error, today, saveLabel, saveDisabled=false, note, discardLabel, onChange, onSave, onDiscard, onAgenda}: {
+export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false, error, today, saveLabel, saveDisabled=false, note, discardLabel, onChange, onSave, onDiscard, onAgenda,onPark}: {
   rows:ChatTaskReviewRow[]; frozen:boolean; saving:boolean; blocked?:boolean; error:string; today:string; saveLabel?:string;saveDisabled?:boolean;note?:string;discardLabel?:string;
-  onChange:(key:string,patch:Partial<ChatTaskReviewRow>)=>void; onSave:()=>void; onDiscard:()=>void; onAgenda:()=>void;
+  onChange:(key:string,patch:Partial<ChatTaskReviewRow>)=>void; onSave:()=>void; onDiscard:()=>void; onAgenda:()=>void;onPark?:()=>void;
 }) {
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -44,6 +44,7 @@ export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false
       <Pressable accessibilityRole="button" disabled={saving||blocked||saveDisabled||count===0} onPress={onSave} style={[styles.control,art.primary,(saveDisabled||blocked)&&{opacity:.55}]}>
         <Text style={art.label}>{saving?'Saving…':saveLabel??(frozen?'Retry same review':'Add '+count+' selected task'+(count===1?'':'s'))}</Text>
       </Pressable>
+      {!!onPark&&!frozen&&<Pressable accessibilityRole="button" disabled={saving||blocked||count===0} onPress={onPark} style={[styles.control,art.tile]}><Text style={art.label}>Keep selected drafts on device</Text></Pressable>}
       <Pressable accessibilityRole="button" disabled={saving||blocked} onPress={onDiscard} style={[styles.control,art.tile]}><Text style={art.label}>{discardLabel??(frozen?'Close unconfirmed review':'Discard task review')}</Text></Pressable>
       {frozen&&<Pressable accessibilityRole="button" disabled={saving} onPress={onAgenda} style={[styles.control,art.tile]}><Text style={art.label}>Check Agenda</Text></Pressable>}
     </View>

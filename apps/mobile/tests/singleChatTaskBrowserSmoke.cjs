@@ -70,6 +70,34 @@ const key=id=>'@lifequest/chat-task-review/v1/'+id;
    await b('Retry same review').tap();await review.waitFor({state:'detached'});await t('Saved 1 task to your Agenda. No reminders set.').waitFor();
    assert.equal(attempts.length,2);assert.equal(canonical.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
    await b('Agenda').tap();await page.getByRole('checkbox',{name:/Read chapter revised/}).waitFor();assert.equal(await page.getByRole('checkbox',{name:/Read chapter revised/}).count(),1);assert.deepEqual(errors,[]);
+
+   // Park a new single and selected multi-task review locally without another RPC.
+   const offlineKey='@lifequest/offline-agenda-draft/v1/'+A;
+   await page.goto(site+'#/chat');await f('Message X').fill('Add: Practice Java');await b('Send message').tap();await f('Draft task title').waitFor();
+   await f('Draft task minutes').fill('25');await b('Keep draft on device').tap();
+   await t('Kept your tasks on this device. Nothing was added to Agenda. Open saved task drafts when you’re ready.').waitFor();
+   assert.equal(await f('Draft task title').count(),0);
+   await f('Message X').fill('Add tasks: Read notes; Review loops');await b('Send message').tap();await review.getByRole('textbox',{name:'Task 1 title'}).waitFor();
+   await review.getByRole('checkbox',{name:'Include task 2'}).tap();await b('Keep selected drafts on device').tap();await review.waitFor({state:'detached'});
+   const parked=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),offlineKey);
+   assert.deepEqual(parked.batch.rows.map(r=>[r.title,r.durationMinutes]),[['Practice Java',25],['Read notes',null]]);
+   assert.equal(attempts.length,2);
+   if(w===430){
+    actor=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await b('Open saved task drafts').tap();await page.getByTestId('offline-agenda').waitFor();await b('New task draft').waitFor();assert.equal(await review.count(),0);
+    assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),offlineKey),parked);
+    actor=A;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(A));await page.goto(site+'#/chat');
+   }
+   await page.reload();await b('Open saved task drafts').tap();await page.getByTestId('offline-agenda').waitFor();
+   assert.equal(await review.getByRole('textbox',{name:'Task 1 title'}).inputValue(),'Practice Java');
+   assert.equal(await review.getByRole('textbox',{name:'Task 2 title'}).inputValue(),'Read notes');
+   await page.screenshot({path:out+'/parked-chat-'+w+'.png'});
+   await b('Chat with X').tap();await f('Message X').fill('Add: Third idea');await b('Send message').tap();await f('Draft task title').waitFor();
+   const uncertain={...parked,stage:'uncertain'};
+   await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:offlineKey,v:uncertain});
+   await b('Keep draft on device').tap();await t('Could not keep these tasks. Check saved drafts, their dates and the eight-task limit. Your current draft is unchanged.').waitFor();
+   assert.equal(await f('Draft task title').inputValue(),'Third idea');
+   assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),offlineKey),uncertain);
+   assert.equal(attempts.length,2);assert.deepEqual(errors,[]);
    console.log(w+'px single chat draft: editable duration, invalid/stale refusal, exact durable receipt retry and one saved task PASS');
   }catch(e){console.error('Single chat QA failure',w,await ctx.pages()[0]?.locator('body').innerText().catch(()=>''));await ctx.pages()[0]?.screenshot({path:out+'/single-failed-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
  }}finally{await browser.close();}

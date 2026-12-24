@@ -59,7 +59,7 @@ type ChatProps = {
   onDraftMemory: (draft:MemoryDraft) => void;
   memoryReady: boolean;
   projectsReady: boolean;
-  agendaLoading: boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onPromises?:(draft?:string)=>void;
+  agendaLoading: boolean;offlineAgenda?:boolean;onOfflineDrafts?:()=>void;onParkDraft?:(batch:ChatTaskBatch)=>Promise<boolean>;onPromises?:(draft?:string)=>void;
   today: string;
   timeZone: string;
   now: Date;
@@ -82,7 +82,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -912,6 +912,34 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     }catch{if(live()){setBatchError('Could not confirm the save. Check Agenda or retry this exact review; it won’t create duplicate tasks.');if(singleTitle&&!batchBytes.current)setShowError(true);}}
     finally{if(live()){sendLock.current=false;setSaving(false);}}
   }
+  async function parkReview(batch:ChatTaskBatch,single:boolean){
+    if(!onParkDraft||sendLock.current||saving||busy||!batchReady||frozenBatch)return;
+    if(!validateChatTaskBatch(batch)){setBatchError('Check the title, date and whole minutes (1–1440).');if(single)setShowError(true);return;}
+    const g=batchGeneration.current,live=()=>g===batchGeneration.current&&batchOwner.current===ownerId;
+    sendLock.current=true;setSaving(true);setBatchError('');setShowError(false);
+    try{
+      if(await AsyncStorage.getItem(batchKey)!==batchBytes.current||!live()){if(live())batchChanged();return;}
+      if(batchBytes.current!==null){batchChanged();return;}
+      const saved=await onParkDraft(batch);
+      if(!live())return;
+      if(!saved){setBatchError('Could not keep these tasks. Check saved drafts, their dates and the eight-task limit. Your current draft is unchanged.');if(single)setShowError(true);return;}
+      if(single)setDraft(null);else setBatchRows(null);
+      say('Kept your tasks on this device. Nothing was added to Agenda. Open saved task drafts when you’re ready.');
+    }catch{if(live()){setBatchError('Could not keep these tasks. Your current draft is unchanged.');if(single)setShowError(true);}}
+    finally{if(live()){sendLock.current=false;setSaving(false);}}
+  }
+  function parkSingle(){
+    if(!draft||draft.day!==today||batchRows)return;
+    const minutes=draft.duration.trim();
+    if(minutes!==''&&!/^\d{1,4}$/.test(minutes)){setShowError(true);setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
+    void parkReview({id:Crypto.randomUUID(),rows:[{title:draft.title.trim(),day:draft.day,effort:2,important:false,durationMinutes:minutes===''?null:Number(minutes)}]},true);
+  }
+  function parkBatch(){
+    if(!batchRows||frozenBatch)return;
+    const selected=batchRows.filter(row=>row.selected);
+    if(selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){setBatchError('Enter whole minutes from 1 to 1440, or leave the estimate blank.');return;}
+    void parkReview({id:Crypto.randomUUID(),rows:selected.map(row=>({title:row.title.trim(),day:row.day.trim(),effort:row.effort,important:row.important,durationMinutes:row.duration===''?null:Number(row.duration)}))},false);
+  }
   async function saveBatch(){
     if(offlineAgenda){setBatchError('Connect to review this request. You can open the local task draft queue instead.');return;}
     if(sendLock.current||busy||saving||!batchRows||!batchReady)return;
@@ -964,9 +992,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       <View style={styles.memoryRail}>
         <Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text>
         {!!aiConfig&&<Text style={styles.railHint}>Try “Explain with local AI: recursion” or “Quiz me with local AI: databases”.</Text>}
-        <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
-          <Text style={styles.linkText}>X’s memory</Text>
-        </Pressable>
+        <View style={styles.examples}>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
+            <Text style={styles.linkText}>X’s memory</Text>
+          </Pressable>
+          {!offlineAgenda&&!!onOfflineDrafts&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onOfflineDrafts}>
+            <Text style={styles.linkText}>Open saved task drafts</Text>
+          </Pressable>}
+        </View>
       </View>
       <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
         keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
@@ -1153,7 +1186,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>}
         {batchRows && <ChatTaskBatchReview rows={batchRows} frozen={!!frozenBatch} saving={saving} blocked={!batchReady} error={batchError} today={today}
           onChange={(key,patch)=>setBatchRows(current=>current?.map(row=>row.key===key?{...row,...patch}:row)??null)}
-          onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}
+          onPark={!frozenBatch&&onParkDraft?parkBatch:undefined} onSave={()=>void saveBatch()} onDiscard={()=>void discardBatch()} onAgenda={onAgenda}/>}
         {draft && <View style={styles.draft}>
           <Text style={styles.heading}>Task draft</Text>
           <TextInput accessibilityLabel="Draft task title" value={draft.title} maxLength={120}
@@ -1170,6 +1203,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
               style={({pressed})=>[styles.primary,(saving||busy||!draft.title.trim()||!batchReady||!!batchRows||draft.day!==today)&&{opacity:.5},pressed&&buttonArt.pressed]} onPress={() => void saveDraft()}>
               <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Add to Agenda'}</Text>
             </Pressable>
+            {!!onParkDraft&&<Pressable accessibilityRole="button" disabled={saving||busy||!draft.title.trim()||!batchReady||!!batchRows||draft.day!==today}
+              style={[styles.link,(saving||busy||!batchReady||!!batchRows||draft.day!==today)&&{opacity:.5}]} onPress={parkSingle}><Text style={styles.linkText}>Keep draft on device</Text></Pressable>}
             <Pressable accessibilityRole="button" disabled={saving} style={styles.link}
               onPress={() => { setDraft(null); setShowError(false); sayAction({kind:'draft_discarded'}); }}>
               <Text style={styles.linkText}>Discard draft</Text>
