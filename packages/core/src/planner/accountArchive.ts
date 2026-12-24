@@ -1,3 +1,4 @@
+import {parseFocusRewardHistory} from '../game/focusRewardSession';
 import {parseMemorySyncView} from './memorySyncPolicy';
 /** An explicit, lossless export of selected, account-owned app records.
  * Never enumerate arbitrary installation keys or infer ownership by suffix.
@@ -9,6 +10,7 @@ export const archiveGroups = [
   {id:'device-photos',label:'Achievement proof photos and notes',detail:'Includes your saved images and descriptions. These can be large or sensitive.',source:'device'},
   {id:'cloud-plans',label:'Cloud profile, tasks and commitments',detail:'Profile settings, Agenda occurrence and carry-forward history, prayers, promises and results.',source:'cloud'},
   {id:'cloud-progress',label:'Cloud progression and wallet history',detail:'XP, Coins, trust, streaks, titles, room purchases, wardrobe, gifts and daily closures.',source:'cloud'},
+  {id:'cloud-focus',label:'Cloud focus earning history',detail:'Actual saved earning sessions, times, check-ins, outcomes and XP/Coins. Not proof of work.',source:'cloud'},
   {id:'cloud-memory',label:'Cloud synced memory notes',detail:'Only currently shared, unexpired notes. Includes notes not yet imported onto this device; no transcripts.',source:'cloud'},
   {id:'cloud-proofs',label:'Private cloud achievement backups',detail:'Only memories explicitly backed up to your account; includes private photos and notes.',source:'cloud'},
   {id:'cloud-activity',label:'Cloud X interaction history',detail:'Activity events and delivered nag history; may contain personal task titles.',source:'cloud'},
@@ -44,6 +46,7 @@ export const archiveCloudTables={
   {table:'user_state',key:'user_id'},{table:'x_rewards',key:'user_id'},{table:'xp_ledger',key:'id'},{table:'coin_ledger',key:'id'},
   {table:'trust_ledger',key:'id'},{table:'streak_grace_tokens',key:'id'},{table:'user_unlocks',key:'unlock_id'},{table:'day_closures',key:'date'},
  ],
+ 'cloud-focus':[], // owner-checked read-only history snapshot, no technical receipts
  'cloud-memory':[], // owner-checked read-only RPC, not a public table
  'cloud-proofs':[], // separately selected, owner-checked private RPC
  'cloud-activity':[{table:'events',key:'id'},{table:'nag_log',key:'id'}],
@@ -87,6 +90,28 @@ export function validateArchiveMemory(value:unknown,owner:string):ArchiveRow[]{
  const view=parseMemorySyncView(v,v.profile_day);
  if(!view)throw Error('Cloud memory returned unreadable notes. No partial file was prepared.');
  return view.notes.map(note=>({user_id:owner,...note}));
+}
+/** Validate the complete bounded snapshot without copying unknown response
+ * fields or leaking the technical retry journal. Reuse the strict history
+ * contract and additionally check identity/order across page-sized chunks. */
+export function validateArchiveFocus(value:unknown,owner:string):ArchiveRow[]{
+ if(!value||typeof value!=='object')throw Error('Cloud focus history returned unreadable account records.');
+ const v=value as Record<string,unknown>;
+ if(v.owner_id!==owner||!parseFocusRewardHistory({owner_id:owner,rows:[],has_more:false},owner))throw Error('Cloud account changed. Nothing was prepared.');
+ if(!Array.isArray(v.rows)||v.rows.length>5000)throw Error('Cloud focus history returned an unreadable or oversized snapshot. No partial file was prepared.');
+ const rows:ArchiveRow[]=[],seen=new Set<string>();let previous=Infinity;
+ for(let offset=0;offset<v.rows.length;offset+=20){
+  const chunk=v.rows.slice(offset,offset+20);
+  const parsed=parseFocusRewardHistory({owner_id:owner,rows:chunk,has_more:false},owner);
+  if(!parsed)throw Error('Cloud focus history returned unreadable sessions. No partial file was prepared.');
+  for(let i=0;i<parsed.rows.length;i++){
+   const p=parsed.rows[i],raw=chunk[i];
+   if((raw.user_id!==undefined&&raw.user_id!==owner)||seen.has(p.id)||p.start>previous)throw Error('Cloud focus history returned duplicate or unordered sessions. No partial file was prepared.');
+   seen.add(p.id);previous=p.start;
+   rows.push({user_id:owner,id:p.id,duration_minutes:p.minutes,starts_at:raw.starts_at,confirmed_at:raw.confirmed_at,closed_at:raw.closed_at,status:p.status,xp_awarded:p.xp,coins_awarded:p.coins});
+  }
+ }
+ return rows;
 }
 export function makeAccountArchive(sections:ArchiveSection[],createdAt:Date):{archive:AccountArchive;serialized:string}{
  if(!sections.length||!Number.isFinite(createdAt.getTime())||new Set(sections.map(s=>s.id)).size!==sections.length)

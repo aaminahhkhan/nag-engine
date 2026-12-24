@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {archiveDeviceKeys,archiveCloudTables,validateArchivePage,validateArchiveMemory,makeAccountArchive,checkArchiveSize} from '../src/planner/accountArchive';
+import {archiveDeviceKeys,archiveCloudTables,validateArchivePage,validateArchiveMemory,validateArchiveFocus,makeAccountArchive,checkArchiveSize} from '../src/planner/accountArchive';
 
 describe('account privacy archive',()=>{
  const a='owner-a',b='owner-ab',key=(kind:string,owner:string)=>`@lifequest/${kind}/v1/${owner}`;
@@ -31,6 +31,13 @@ describe('account privacy archive',()=>{
   expect(validateArchiveMemory({...response,enabled:false,notes:[]},a)).toEqual([]);
   for(const bad of [{...response,owner_id:b},{...response,profile_day:'invalid'},{...response,notes:[n,n]},{...response,notes:[{...n,expiresOn:'2026-12-22'}]},{...response,enabled:false}])expect(()=>validateArchiveMemory(bad,a)).toThrow();
   expect(archiveCloudTables['cloud-memory']).toEqual([]);
+ });
+ it('exports every validated earning session, including beyond the visible history limit, without extra receipt fields',()=>{
+  const uid='00000000-0000-4000-8000-000000000001',other='00000000-0000-4000-8000-000000000002';
+  const rows=Array.from({length:21},(_,i)=>({id:'00000000-0000-4000-8000-'+String(i+10).padStart(12,'0'),duration_minutes:15,starts_at:new Date(Date.parse('2026-12-24T10:00:00Z')-i*86400000).toISOString(),confirmed_at:null,closed_at:null,status:'active',xp_awarded:0,coins_awarded:0,private_receipt:'excluded'}));
+  const exported=validateArchiveFocus({owner_id:uid,rows},uid);expect(exported).toHaveLength(21);expect(exported[20]).toMatchObject({user_id:uid,id:rows[20].id,status:'active'});expect(exported[0]).not.toHaveProperty('private_receipt');
+  for(const bad of [{owner_id:other,rows},{owner_id:uid,rows:[...rows.slice(0,20),rows[0]]},{owner_id:uid,rows:[{...rows[0],user_id:other}]},{owner_id:uid,rows:[{...rows[0],xp_awarded:15}]},{owner_id:uid,rows:Array(5001).fill(rows[0])}])expect(()=>validateArchiveFocus(bad,uid)).toThrow();
+  expect(archiveCloudTables['cloud-focus']).toEqual([]);
  });
  it('retains damaged records verbatim and never calls a partial archive a full backup',()=>{
   const raw='{damaged but owned';

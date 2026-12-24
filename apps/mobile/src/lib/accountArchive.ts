@@ -1,5 +1,5 @@
 import AsyncStorage from './accountStorage';
-import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateArchivePage,validateArchiveMemory,validateProofArchive,makeAccountArchive,checkArchiveSize,
+import {archiveDeviceKeys,archiveCloudTables,archiveGroups,validateArchivePage,validateArchiveMemory,validateArchiveFocus,validateProofArchive,makeAccountArchive,checkArchiveSize,
  type ArchiveRow,type ArchiveSection,type ArchiveGroup,type ArchiveCloudTable} from '@foundation/core';
 import {supabase} from './supabase';
 
@@ -63,6 +63,14 @@ export async function prepareAccountArchive(owner:string,selection:readonly Arch
    sections.push({id:group.id,device:entries});
   }else{
    const tables:Record<string,ArchiveRow[]>={};
+   if(group.id==='cloud-focus'){
+    const {data,error}=await supabase!.rpc('reviewed_focus_reward_archive',{expected_owner:owner});
+    if(error)throw Error('Cloud focus history could not be read. No partial file was prepared. Try again or leave focus history unselected.');
+    await assertOwner(owner,stillCurrent);
+    tables.focus_reward_sessions=validateArchiveFocus(data,owner);
+    estimated+=JSON.stringify(tables.focus_reward_sessions).length;
+    if(estimated*3>24*1024*1024)throw Error('The selected export is too large. Choose fewer categories.');
+   }
    if(group.id==='cloud-memory'){
     const {data,error}=await supabase!.rpc('lifequest_memory_archive_read',{expected_owner:owner});
     if(error)throw Error('Cloud memory could not be read. No partial file was prepared. Try again or leave cloud memory unselected.');

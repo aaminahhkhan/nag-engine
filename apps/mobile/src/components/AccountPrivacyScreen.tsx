@@ -81,7 +81,7 @@ export default function AccountPrivacyScreen({owner,onBack,onDeleteAccount}:{own
       </Pressable>)}
     </View>)}
     <View style={styles.card}>
-      <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues and server-only receipts are not included. Cloud memory notes, saved room ownership and private achievement backups are included only when you choose their respective cloud categories. Expired or revoked synced notes are excluded. This is a personal export, not a restorable app backup.</Text>
+      <Text style={styles.copy}>Sign-in credentials, guest plans, technical queues and server-only receipts are not included. Cloud focus earning history, memory notes, saved room ownership and private achievement backups are included only when you choose their respective cloud categories. Expired or revoked synced notes are excluded. This is a personal export, not a restorable app backup.</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={busy==='prepare'?'Preparing export':'Prepare export'} accessibilityState={{disabled:!!busy||!selection.length}}
        disabled={!!busy||!selection.length} onPress={()=>void prepare()} style={[styles.primary,(!!busy||!selection.length)&&styles.disabled]}>
         {busy==='prepare'?<ActivityIndicator color={blue.paper}/>:<Text style={styles.primaryLabel}>Prepare export · {selection.length} selected</Text>}

@@ -95,10 +95,21 @@ try{
  const history=await val('select reviewed_focus_reward_history($1,20)',[A]);
  assert.equal(history.owner_id,A);assert.equal(history.rows.length,7);assert.equal(history.rows.find(r=>r.id===expired).status,'active','history does not expire a previously saved row');
  await assert.rejects(val('select reviewed_focus_reward_history($1,20)',[B]),/account_changed/);
+ const archive=await val('select reviewed_focus_reward_archive($1)',[A]);
+ assert.deepEqual(archive,{owner_id:A,rows:history.rows});assert.equal(archive.rows.find(r=>r.id===expired).status,'active');
+ await assert.rejects(val('select reviewed_focus_reward_archive($1)',[B]),/account_changed/);
  assert.equal((await focus(A,'view',expired)).outcome,'expired');assert.equal((await focus(A,'claim',expired)).outcome,'expired');assert.deepEqual(await wallet(),beforeCancel);
  const sums=await val("select jsonb_build_object('xp',(select coalesce(sum(delta),0) from xp_ledger),'coins',(select coalesce(sum(delta),0) from coin_ledger))");
  assert.equal(sums.xp,beforeCancel.xp);assert.equal(sums.coins,beforeCancel.coins);
- await assert.rejects(db.query('select * from focus_reward_sessions'),/permission denied/);await actor(B);assert.deepEqual(await wallet(),{xp:0,coins:0,level:1});assert.equal((await reward(B)).focus_sessions,0);assert.deepEqual((await val('select reviewed_focus_reward_history($1,20)',[B])).rows,[]);
- await db.exec('reset role;set role anon');await assert.rejects(focus(A,'view'),/permission denied/);
+ await assert.rejects(db.query('select * from focus_reward_sessions'),/permission denied/);await actor(B);assert.deepEqual(await wallet(),{xp:0,coins:0,level:1});assert.equal((await reward(B)).focus_sessions,0);assert.deepEqual((await val('select reviewed_focus_reward_history($1,20)',[B])).rows,[]);assert.deepEqual(await val('select reviewed_focus_reward_archive($1)',[B]),{owner_id:B,rows:[]});
+ await db.exec('reset role');
+ await db.query("insert into focus_reward_sessions(user_id,id,duration_minutes,starts_at,closed_at,status) select $1,gen_random_uuid(),15,clock_timestamp()-make_interval(days=>i),clock_timestamp()-make_interval(days=>i)+interval '1 minute','cancelled' from generate_series(30,51) i",[A]);
+ await actor(A);const larger=await val('select reviewed_focus_reward_archive($1)',[A]);assert.equal(larger.rows.length,29);
+ assert.equal((await val('select reviewed_focus_reward_history($1,20)',[A])).has_more,true);assert.equal((await val('select reviewed_focus_reward_history($1,20)',[A])).rows.length,20);
+ assert.deepEqual(await wallet(),beforeCancel);
+ await db.exec('reset role');
+ await db.query("insert into focus_reward_sessions(user_id,id,duration_minutes,starts_at,closed_at,status) select $1,gen_random_uuid(),15,clock_timestamp()-make_interval(days=>i),clock_timestamp()-make_interval(days=>i)+interval '1 minute','cancelled' from generate_series(100,5100) i",[A]);
+ await actor(A);await assert.rejects(val('select reviewed_focus_reward_archive($1)',[A]),/focus_archive_too_large/);
+ await db.exec('reset role;set role anon');await assert.rejects(focus(A,'view'),/permission denied/);await assert.rejects(val('select reviewed_focus_reward_archive($1)',[A]),/permission denied/);
  console.log('Focus earning model PASS: 1,000 instant and 25 normal checks, grandfathered entitlements/undo, strict owner/clock/receipt, 5 real claims, expiry/cancel, level/title, earned wardrobe, distinct days, actual gifts/shop and wallet ledger consistency.');
 }finally{await db.close();}
