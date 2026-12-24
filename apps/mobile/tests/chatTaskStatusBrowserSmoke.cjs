@@ -91,6 +91,16 @@ fs.mkdirSync(out,{recursive:true});
    const heightAtLatest=await feed.evaluate(el=>el.clientHeight);
    assert.equal(heightAway,heightAtLatest,'Latest control must not resize the review feed during a scroll: '+JSON.stringify({heightAtLatest,heightAway}));
    await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
+   // A delayed/skipped animation frame must not make Latest disappear before
+   // scrolling (the exact hosted 1485ddc run did this at an open review).
+   await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));await jump.waitFor();
+   await jump.evaluate(element=>{
+     const raf=window.requestAnimationFrame;
+     window.requestAnimationFrame=()=>0;
+     try{element.click();}finally{window.requestAnimationFrame=raf;}
+   });
+   await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
+   await jump.waitFor({state:'hidden'});
    assert.equal(await selected.getAttribute('aria-checked'),'true');assert.equal(await confirm.isEnabled(),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await review.getByRole('heading',{name:'Review task completion',exact:true}).scrollIntoViewIfNeeded();

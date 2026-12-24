@@ -266,6 +266,7 @@ jobs:
             chatLearningRoadmapBrowserSmoke.cjs \
             chatRevisionBatchBrowserSmoke.cjs \
             dueRecallQueueBrowserSmoke.cjs \
+            recallWeekBrowserSmoke.cjs \
             learningTaskDraftBrowserSmoke.cjs \
             projectBriefBrowserSmoke.cjs \
             progressJournalBrowserSmoke.cjs \

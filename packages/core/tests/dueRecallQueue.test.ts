@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {dueRecallQueue,makeDueRecallSeed,verifyDueRecallSeed} from '../src/planner/dueRecallQueue';
+import {dueRecallQueue,makeDueRecallSeed,verifyDueRecallSeed,recallWeek,makeRecallWeekSeed,verifyRecallWeekSeed} from '../src/planner/dueRecallQueue';
 import type {ProjectCard,RevisionQuestion} from '../src/planner/projects';
 const day='2026-12-24',zone='Asia/Karachi',owner='a';
 const due:RevisionQuestion={id:'q',prompt:'Regression?',answer:'Check existing behavior'};
@@ -23,5 +23,28 @@ describe('due recall queue and exact handoff',()=>{
   expect(verifyDueRecallSeed(seed,owner,day,zone,[a,a])).toBeNull();
   expect(makeDueRecallSeed([a],'missing',owner,day,zone)).toBeNull();
   expect(makeDueRecallSeed([{...a,completed:true}],'a',owner,day,zone)).toBeNull();
+ });
+});
+
+describe('saved seven-day recall forecast',()=>{
+ it('counts overdue/new today once, exact future dates only, including year rollover',()=>{
+  const nowDay='2026-12-29',q=(id:string,on:string,last='2026-12-20'):RevisionQuestion=>({id,prompt:id,answer:'Answer',schedule:{stage:1,dueOn:on,lastReviewedOn:last}});
+  const a=card('a','Exam','2027-01-14',{revisionQuestions:[due,q('overdue','2026-12-28'),q('today','2026-12-29'),q('future','2027-01-01'),q('beyond','2027-01-05')]});
+  const b=card('b','Learning','',{kind:'project',revisionQuestions:[q('second','2027-01-01')]});
+  const dup=card('dup','Ambiguous',''),bad=card('bad','Bad','',{revisionQuestions:[due,due]});
+  const data=[a,b,dup,dup,bad,{...b,id:'closed',completed:true}];
+  const before=JSON.stringify(data),week=recallWeek(data,nowDay);
+  expect(week.map(x=>[x.day,x.count])).toEqual([['2026-12-29',3],['2026-12-30',0],['2026-12-31',0],['2027-01-01',2],['2027-01-02',0],['2027-01-03',0],['2027-01-04',0]]);
+  expect(week[3].rows.map(x=>x.id)).toEqual(['a','b']);expect(JSON.stringify(data)).toBe(before);
+ });
+ it('supports a week with nothing due today, but refuses stale day, owner, zone or changed counts',()=>{
+  const a=card('a','Exam','',{revisionQuestions:[later]});const seed=makeRecallWeekSeed([a],owner,day,zone)!;
+  expect(seed.week[0].count).toBe(0);expect(seed.week[1].count).toBe(1);
+  expect(verifyRecallWeekSeed(seed,owner,day,zone,[a])).toBe(true);
+  expect(verifyRecallWeekSeed(seed,'b',day,zone,[a])).toBe(false);
+  expect(verifyRecallWeekSeed(seed,owner,day,'UTC',[a])).toBe(false);
+  expect(verifyRecallWeekSeed(seed,owner,'2026-12-25',zone,[a])).toBe(false);
+  expect(verifyRecallWeekSeed(seed,owner,day,zone,[{...a,revisionQuestions:[due]}])).toBe(false);
+  expect(makeRecallWeekSeed([a,a],owner,day,zone)).toBeNull();
  });
 });

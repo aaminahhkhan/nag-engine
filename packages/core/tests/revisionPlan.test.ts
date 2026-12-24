@@ -109,6 +109,8 @@ describe('reviewed multi-week syllabus planning',()=>{
 import { dueRevisionCards, interpretPlannerMessage } from '../src';
 it('recognizes clear read-only revision questions and uses only active saved due records',()=>{
  expect(interpretPlannerMessage('What should I revise today?')).toEqual({kind:'revision_due'});
+ expect(interpretPlannerMessage('What should I revise this week?')).toEqual({kind:'revision_week'});
+ expect(interpretPlannerMessage('Show my recall forecast')).toEqual({kind:'revision_week'});
  expect(interpretPlannerMessage('Do I have any flashcards due?')).toEqual({kind:'revision_due'});
  expect(interpretPlannerMessage('What should I study next?')).toEqual({kind:'study_next'});
  expect(dueRevisionCards([card,{...card,id:'closed',completed:true},{...card,id:'later',dueDate:'2027-02-01',revisionQuestions:[{...a,schedule:{stage:1,dueOn:'2026-12-24',lastReviewedOn:today}}]}],today))

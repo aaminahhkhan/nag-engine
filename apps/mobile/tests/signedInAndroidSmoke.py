@@ -540,8 +540,17 @@ def multi_day_study():
     button("Chat");button("Home");ui.find("0 Coins")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
     fill("Message X","What should I revise today?",clear=True);button("Send message")
-    ui.scroll_find("Nothing is due on your saved recall cards today.",exact=False);button("Home");ui.find("0 Coins")
-    print("PASS: installed X due recall handoff, real practice/result, updated queue and cold restore, no new reward.",flush=True)
+    ui.scroll_find("Nothing is due on your saved recall cards today.",exact=False)
+    fill("Message X","What should I revise this week?",clear=True);button("Send message")
+    ui.scroll_find("Nothing due today. One recall question is coming up",exact=False);button("Open recall week",scroll=True)
+    ui.scroll_find("Recall over the next 7 days")
+    tomorrow=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    button(tomorrow+": 1 question",scroll=True);ui.scroll_find("Cedar roadmap")
+    ui.capture("recall-week-tomorrow")
+    button("Practise early 1: Cedar roadmap",scroll=True);button("Open revision practice",scroll=True)
+    ui.scroll_find("0 due · 1 total");ui.capture("recall-week-early-detail")
+    button("Back to recall week",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed X due recall handoff, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
 
 
 

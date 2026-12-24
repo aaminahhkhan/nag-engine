@@ -20,7 +20,7 @@ import DailyReviewPanel from './DailyReviewPanel';
 import WeeklyOverviewPanel from './WeeklyOverviewPanel';
 import ProjectBriefPanel from './ProjectBriefPanel';
 import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
-import {dueRecallQueue,makeDueRecallSeed,verifyDueRecallSeed,type DueRecallSeed} from '@foundation/core';
+import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,verifyRecallNavigationSeed,type RecallNavigationSeed} from '@foundation/core';
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,type ChatExamDeadlineRequest,type ChatExamDeadlineSeed} from '@foundation/core';
@@ -95,7 +95,7 @@ type ChatProps = {
   onExamDeadline?:(seed:ChatExamDeadlineSeed)=>void;
   onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
   onRevisionBatch?:(seed:ChatRevisionBatchSeed)=>void;
-  onDueRecall?:(seed:DueRecallSeed)=>void;
+  onDueRecall?:(seed:RecallNavigationSeed)=>void;
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
@@ -268,12 +268,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     }catch{if(serial===deadlineSerial.current){say('I couldn’t check the saved '+subject+'. Nothing was changed.');setDeadlineChoices(null);}}
     finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}
   }
-  const [revisionTarget,setRevisionTarget]=useState<DueRecallSeed|null>(null),[openingDueRecall,setOpeningDueRecall]=useState(false);
+  const [revisionTarget,setRevisionTarget]=useState<RecallNavigationSeed|null>(null),[openingDueRecall,setOpeningDueRecall]=useState(false);
+  const recallTargetCurrent=useMemo(()=>projectsReady&&!!revisionTarget&&verifyRecallNavigationSeed(revisionTarget,ownerId,today,timeZone,projects),[projectsReady,revisionTarget,ownerId,today,timeZone,projects]);
   async function openDueRecall(){
     const seed=revisionTarget;
     if(!seed||openingDueRecall||!projectsReady||!onVerifyCards||!active)return;
     const exact=()=>{const live=deadlineLive.current;return live.active&&live.projectsReady&&live.ownerId===seed.owner&&live.today===seed.day&&live.timeZone===seed.zone&&
-      profileDayKey(new Date(Date.now()),seed.zone)===seed.day&&!!verifyDueRecallSeed(seed,live.ownerId,live.today,live.timeZone,live.projects);};
+      profileDayKey(new Date(Date.now()),seed.zone)===seed.day&&verifyRecallNavigationSeed(seed,live.ownerId,live.today,live.timeZone,live.projects);};
     if(!exact()){setRevisionTarget(null);say('Your saved recall cards changed. Ask me again for what is due.');return;}
     const serial=++briefSerial.current;setOpeningDueRecall(true);
     try{
@@ -281,7 +282,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(serial!==briefSerial.current)return;
       if(!ok||!exact()){setRevisionTarget(null);say('I couldn’t verify the saved recall cards. Reload Cards and ask again. Nothing was changed.');return;}
       setRevisionTarget(null);
-      if(onDueRecall)onDueRecall(seed);else onCards(seed.original.id);
+      if(onDueRecall)onDueRecall(seed);else onCards(isRecallWeekSeed(seed)?undefined:seed.original.id);
     }catch{if(serial===briefSerial.current){setRevisionTarget(null);say('I couldn’t open the saved recall cards. Nothing was changed.');}}
     finally{setOpeningDueRecall(false);}
   }
@@ -295,6 +296,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [atLatest,setAtLatest]=useState(true);
   const scrollY=useRef(0),beforeTools=useRef({y:0,latest:true}),stickToLatest=useRef(true);
   const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
+  const latestScrollAttempt=useRef(0);
   function restoreChatScroll(){
     const saved=beforeTools.current;pendingScrollRestore.current=saved;stickToLatest.current=saved.latest;setAtLatest(saved.latest);
   }
@@ -304,13 +306,29 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(returnFocus&&Platform.OS==='web')requestAnimationFrame(()=>{(quickButtonRef.current as unknown as {focus?:()=>void}|null)?.focus?.();});
   }
   function openQuickTools(){
+    ++latestScrollAttempt.current;
     setPendingTemplate(null);if(Platform.OS!=='web')Keyboard.dismiss();
     pendingScrollRestore.current=null;beforeTools.current={y:scrollY.current,latest:stickToLatest.current};
     setToolsOpen(true);
   }
+  function scrollLatestNow(){
+    if(Platform.OS==='web'){
+      const node=(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.();
+      if(node){node.scrollTop=node.scrollHeight;return;}
+    }
+    scroll.current?.scrollToEnd({animated:false});
+  }
   function latestMessage(){
-    pendingScrollRestore.current=null;stickToLatest.current=true;setAtLatest(true);
-    requestAnimationFrame(()=>scroll.current?.scrollToEnd({animated:false}));
+    pendingScrollRestore.current=null;stickToLatest.current=true;
+    // Scroll immediately. Keep Latest visible until the actual bottom is
+    // reached, not merely within the generous auto-stick threshold.
+    scrollLatestNow();
+    const attempt=++latestScrollAttempt.current;
+    const settle=()=>{if(latestScrollAttempt.current===attempt&&stickToLatest.current&&!pendingScrollRestore.current)scrollLatestNow();};
+    requestAnimationFrame(settle);
+    // Web focus/layout can restore a near-bottom offset after a press.
+    // A short bounded correction also works when a frame was skipped.
+    setTimeout(settle,60);
   }
   useEffect(()=>{
     if(!active)return;
@@ -330,7 +348,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       });
     });
   },[toolsOpen,active]);
-  useEffect(()=>{if(!active){if(toolsOpen)closeQuickTools(true);setPendingTemplate(null);}},[active]);
+  useEffect(()=>{if(!active){++latestScrollAttempt.current;if(toolsOpen)closeQuickTools(true);setPendingTemplate(null);}},[active]);
   useEffect(()=>{
     if(!toolsOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();closeQuickTools(true,true);}};
@@ -942,6 +960,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       say(daily==='morning'?'Let’s check the real plan before we choose anything. How much energy do you have?':daily==='evening'?'Let’s see what actually got done today. We don’t have to finish everything.':'Here are your private saved check-ins.');
       return;
     }
+    if (interpretPlannerMessage(trimmed).kind === 'revision_week') {
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(!projectsReady){say('I can’t open your saved recall dates right now.');return;}
+      const seed=makeRecallWeekSeed(projects,ownerId,today,timeZone);
+      if(!seed){say('No recall cards are saved on active cards yet. Add some inside an exam or project first.');return;}
+      const next=seed.week.slice(1).reduce((n,row)=>n+row.count,0),due=seed.week[0]?.count??0;
+      say(!due&&!next?'Nothing is due in the next seven days. You can leave that time free.':
+        !due?'Nothing due today. '+(next===1?'One recall question is':next+' recall questions are')+' coming up over the next six days. Want to see when?':
+        due+' recall question'+(due===1?'':'s')+' due today, '+next+' on your saved dates over the following six days. That may change after you practise. Want to see the days?');
+      setRevisionTarget(seed);return;
+    }
     if (interpretPlannerMessage(trimmed).kind === 'revision_due') {
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if (!projectsReady) say('I can’t open your saved revision cards right now.');
@@ -1377,6 +1406,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onExamDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')}]:[]),
       {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
       {label:'Review due recall',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
+      {label:'Recall this week',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise this week?')},
       {label:'Draft next learning task',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!!taskError||!batchReady,action:()=>quickSubmit('Draft my next learning task')},
       ...(onRevisionBatch?[{label:'Draft recall cards',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add recall cards to ','Try “Add recall cards to Software testing: Q: What is regression? | A: Rechecking existing behavior”. You can edit the list before saving.')}]:[]),
       ...(onLearningRoadmap?[{label:'Draft learning roadmap',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add learning steps to ','Try “Add learning steps to Kotlin course: Lesson: Collections; Practice: Build a list”. Nothing is saved until you review.')}]:[]),
@@ -1418,9 +1448,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>
       </View>
       <ScrollView ref={scroll} testID="chat-conversation-feed" style={styles.feed} contentContainerStyle={styles.feedContent}
-        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!toolsOpen)stickToLatest.current=false;}}
+        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!toolsOpen){++latestScrollAttempt.current;stickToLatest.current=false;}}}
         onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;scrollY.current=contentOffset.y;
-          if(!toolsOpen&&!pendingScrollRestore.current){const close=contentSize.height-layoutMeasurement.height-contentOffset.y<90;stickToLatest.current=close;setAtLatest(previous=>previous===close?previous:close);}}}
+          if(!toolsOpen&&!pendingScrollRestore.current){const remaining=contentSize.height-layoutMeasurement.height-contentOffset.y;stickToLatest.current=remaining<90;const reached=remaining<10;setAtLatest(previous=>previous===reached?previous:reached);}}}
         onContentSizeChange={()=>{if(!toolsOpen&&!pendingScrollRestore.current&&stickToLatest.current)scroll.current?.scrollToEnd({animated:false});}}>
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
           onAction={action=>{closeQuickTools(false);stickToLatest.current=true;setAtLatest(true);action();}}/>}
@@ -1573,10 +1603,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onChange={(id,update)=>setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null)}
           onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);say('Discarded the review. Nothing was saved.');}}/>}
         {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!deadlineChoices&&!deadlineOpening&&
-          verifyDueRecallSeed(revisionTarget,ownerId,today,timeZone,projects)&&
-          <Pressable accessibilityRole="button" accessibilityLabel="Open due revision card" disabled={openingDueRecall||busy||saving}
+          recallTargetCurrent&&
+          <Pressable accessibilityRole="button" accessibilityLabel={isRecallWeekSeed(revisionTarget)?"Open recall week":"Open due revision card"} disabled={openingDueRecall||busy||saving}
             style={({pressed})=>[styles.link,pressed&&buttonArt.pressed,(openingDueRecall||busy||saving)&&{opacity:.5}]} onPress={()=>void openDueRecall()}>
-            <Text style={styles.linkText}>{openingDueRecall?'Checking saved card…':'Review '+revisionTarget.original.title}</Text>
+            <Text style={styles.linkText}>{openingDueRecall?'Checking saved cards…':isRecallWeekSeed(revisionTarget)?'Open recall week':'Review '+revisionTarget.original.title}</Text>
           </Pressable>}
         {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>

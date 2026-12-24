@@ -1,5 +1,5 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import { useEffect,useState } from 'react';
+import { useLayoutEffect,useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { formatProjectDate, revisionDue, validRevisionQuestion, validRevisionChoices, revisionChoiceOrder, revisionResultLabel, type ExamChapter, type RevisionAnswer, type RevisionQuestion, type RevisionRound } from '@foundation/core';
@@ -38,8 +38,10 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   const [round, setRound] = useState<Round | null>(null);
   const [scope,setScope]=useState<string|null>(null);
   const [error,setError]=useState('');
-  useEffect(()=>{onRoundActive?.(!!round&&!round.logged);},[round,onRoundActive]);
-  useEffect(()=>()=>onRoundActive?.(false),[onRoundActive]);
+  // The parent navigation lock must be committed with the round UI,
+  // before a newly visible question can be followed by a second tap.
+  useLayoutEffect(()=>{onRoundActive?.(!!round&&!round.logged);},[round,onRoundActive]);
+  useLayoutEffect(()=>()=>onRoundActive?.(false),[onRoundActive]);
   const current = round?.questions[round.position];
   const activeScope=chapters.some(c=>c.id===scope)?scope:null;
   const scoped=questions.filter(q=>!activeScope||q.chapterId===activeScope);

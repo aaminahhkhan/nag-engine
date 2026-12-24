@@ -1,7 +1,7 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
-import {useRef,useState} from 'react';
+import {useMemo,useRef,useState} from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
 import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatExamDeadlineSeed, type ChatExamDeadlineSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput } from '@foundation/core';
@@ -15,7 +15,8 @@ import RevisionBatchEditor from './RevisionBatchEditor';
 import {applyRevisionBatch,verifyChatRevisionBatchSeed,type ChatRevisionBatchSeed,type RevisionBatchReview} from '@foundation/core';
 import RevisionPractice from './RevisionPractice';
 import DueRecallQueuePanel from './DueRecallQueuePanel';
-import {dueRecallQueue,verifyDueRecallSeed,type DueRecallSeed,type RevisionRound} from '@foundation/core';
+import RecallWeekPanel from './RecallWeekPanel';
+import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isRecallWeekSeed,verifyRecallWeekSeed,type RecallNavigationSeed,type RevisionRound} from '@foundation/core';
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
@@ -35,7 +36,7 @@ function Action({ label, onPress, primary, disabled }: {
 }
 
 export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatExamDeadlineSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:DueRecallSeed;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatExamDeadlineSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -52,12 +53,16 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const initialRevisionText=ready?verifyChatRevisionBatchSeed(initialRevisionSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [revisionEditor,setRevisionEditor]=useState<{id:string;original:ProjectCard;seed?:ChatRevisionBatchSeed}|null>(()=>initialRevisionText&&initialRevisionSeed?{id:initialRevisionSeed.original.id,original:initialRevisionSeed.original,seed:initialRevisionSeed}:null);
   const [revisionNotice,setRevisionNotice]=useState(''),[revealRevision,setRevealRevision]=useState<string|null>(null);
-  const initialDueCard=ready?verifyDueRecallSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards):null;
-  const [dueQueueOpen,setDueQueueOpen]=useState(!!initialDueCard),[dueCardId,setDueCardId]=useState<string|null>(initialDueCard?.id??null),[dueRoundActive,setDueRoundActive]=useState(false);
-  const dueRows=ready?dueRecallQueue(cards,today):[];
+  const initialWeek=ready&&isRecallWeekSeed(initialDueRecallSeed)&&verifyRecallWeekSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards);
+  const initialDueCard=ready&&!isRecallWeekSeed(initialDueRecallSeed)?verifyDueRecallSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards):null;
+  const [dueQueueOpen,setDueQueueOpen]=useState(!!initialDueCard||initialWeek),[dueCardId,setDueCardId]=useState<string|null>(initialDueCard?.id??null),[dueRoundActive,setDueRoundActive]=useState(false);
+  const [weekOpen,setWeekOpen]=useState(initialWeek),[weekDay,setWeekDay]=useState(today);
+  const dueRows=useMemo(()=>ready?dueRecallQueue(cards,today):[],[ready,cards,today]);
+  const weekRows=useMemo(()=>ready&&weekOpen?recallWeek(cards,today):[],[ready,weekOpen,cards,today]);
   const dueTotal=dueRows.reduce((n,row)=>n+row.due,0);
-  const dueCard=dueCardId&&cards.filter(card=>card.id===dueCardId).length===1?cards.find(card=>card.id===dueCardId&&!card.completed):undefined;
-  const hasRecall=cards.some(card=>!card.completed&&!!card.revisionQuestions?.length);
+  const recallCards=useMemo(()=>eligibleRecallCards(cards),[cards]);
+  const dueCard=dueCardId?recallCards.find(card=>card.id===dueCardId):undefined;
+  const hasRecall=recallCards.length>0;
 
   const [revealLearningPath,setRevealLearningPath]=useState<string|null>(null);
   const [chatDeadline,setChatDeadline]=useState<ChatExamDeadlineSeed|undefined>(()=>initialForm?initialDeadlineSeed:undefined);
@@ -68,7 +73,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
     focusScope.current.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day;
 
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
-  const [validation, setValidation] = useState(()=>initialDeadlineSeed&&!initialForm?'The exam or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
+  const [validation, setValidation] = useState(()=>initialDeadlineSeed&&!initialForm?'The exam or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
   const [recallDetails,setRecallDetails]=useState<string|null>(null);
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
   const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string}|null>(null);
@@ -196,9 +201,9 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       onLogResult={round=>saveRevisionRound(card.id,round,fromQueue)}
       onChange={update=>write(existing=>existing.map(item=>item.id===card.id?{...item,revisionQuestions:update(item.revisionQuestions??[])}:item))}/>;
   }
-  const leaveDueQueue=()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
+  const leaveDueQueue=()=>{setWeekOpen(false);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
   return <View style={styles.root}>
-    <BlueHourHeader title={dueQueueOpen?"Recall practice":"Project cards"} back={{label:initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:onHome,disabled:saving}}
+    <BlueHourHeader title={dueQueueOpen?"Recall practice":"Project cards"} back={{label:initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:onHome,disabled:saving||dueRoundActive}}
       action={dueQueueOpen?undefined:{label:'New card',onPress:()=>{ setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');clearMoves();setFocusCard(undefined);setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving||!!chatRoadmap||!!revisionEditor||dueQueueOpen}} />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {!dueQueueOpen&&<><Text style={styles.muted}>Keep your deadlines, next steps, and progress in one place. Cards are saved on this device for this account. Study reminders are optional.</Text>
@@ -213,13 +218,16 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       {ready&&!dueQueueOpen&&!focusCard&&!editing&&!progress&&!chatRoadmap&&!revisionEditor&&hasRecall&&<View style={styles.card}>
         <Text style={styles.heading}>Recall practice</Text>
         <Text style={styles.copy}>{dueTotal?dueTotal+' due across '+dueRows.length+(dueRows.length===1?' saved card.':' saved cards.'):'Nothing is due today.'}</Text>
-        <Action label="Open today's recall queue" primary disabled={saving} onPress={()=>{setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/>
+        <Action label="Open today's recall queue" primary disabled={saving} onPress={()=>{setWeekOpen(false);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/>
+        <Action label="View recall week" disabled={saving} onPress={()=>{setWeekOpen(true);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/>
       </View>}
       {dueQueueOpen&&<>
         {!dueCardId&&<Action label="Close recall queue" disabled={saving||dueRoundActive} onPress={leaveDueQueue}/>}
-        {!dueCardId&&<DueRecallQueuePanel rows={dueRows} disabled={!ready||saving} onOpen={id=>{if(dueRows.some(row=>row.id===id)){setDueCardId(id);setDueRoundActive(false);}}}/>}
+        {!dueCardId&&<Action label={weekOpen?"Today's recall queue":"View recall week"} disabled={saving} onPress={()=>setWeekOpen(value=>!value)}/>}
+        {!dueCardId&&(weekOpen?<RecallWeekPanel week={weekRows} selectedDay={weekDay} onSelectDay={setWeekDay} disabled={!ready||saving} onOpen={id=>{if(weekRows.some(day=>day.rows.some(row=>row.id===id))){setDueCardId(id);setDueRoundActive(false);}}} />:
+          <DueRecallQueuePanel rows={dueRows} disabled={!ready||saving} onOpen={id=>{if(dueRows.some(row=>row.id===id)){setDueCardId(id);setDueRoundActive(false);}}}/>)}
         {!!dueCardId&&<>
-          <Action label="Back to recall queue" disabled={saving||dueRoundActive} onPress={()=>{setDueCardId(null);setDueRoundActive(false);}}/>
+          <Action label={weekOpen?"Back to recall week":"Back to recall queue"} disabled={saving||dueRoundActive} onPress={()=>{setDueCardId(null);setDueRoundActive(false);}}/>
           {dueRoundActive&&<Text style={styles.muted}>End or save this round before switching cards.</Text>}
           {!ready||!dueCard?<Text accessibilityLiveRegion="polite" style={styles.error}>This saved recall card is no longer available. Return to the queue.</Text>:<View style={styles.card}>
             <Text style={styles.label}>{dueCard.kind==='exam'?'Exam':'Project'} · Recall queue</Text>
