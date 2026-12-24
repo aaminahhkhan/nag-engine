@@ -5,6 +5,7 @@ fs.mkdirSync(out,{recursive:true});
 const owner='00000000-0000-4000-8000-000000000601',day='2026-12-23',zone='Asia/Karachi';
 const user={id:owner,aud:'authenticated',role:'authenticated',email:'window@example.invalid',app_metadata:{},user_metadata:{},created_at:day+'T00:00Z'};
 const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+const taskId='00000000-0000-4000-8000-000000000602',occId='00000000-0000-4000-8000-000000000603';
 const tomorrow='2026-12-24',at=(time,date=day)=>new Date(date+'T'+time+':00+05:00').toISOString();
 (async()=>{
  const browser=await chromium.launch({headless:true});
@@ -14,9 +15,10 @@ const tomorrow='2026-12-24',at=(time,date=day)=>new Date(date+'T'+time+':00+05:0
    const page=await ctx.newPage(),errors=[],writes=[],moves=[];
    page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(day+'T16:00:00+05:00')});
    await page.addInitScript(session=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));},session);
-   let clock=null,scheduled=null,occurrenceDay=day;
+   let clock=null,scheduled=null,occurrenceDay=day;const receipts=new Map();
+   const source=()=>({id:occId,task_id:taskId,title:'Prepare lecture',day:occurrenceDay,effort:2,important:true,minutes:25,status:'pending',clock:clock?clock+':00':null,task_clock:clock?clock+':00':null,at:scheduled,override:false});
    const tasks=()=>[
-    {id:'task',title:'Prepare lecture',kind:'one_off',effort:2,important:true,schedule_time:clock,duration_min:25},
+    {id:taskId,title:'Prepare lecture',kind:'one_off',effort:2,important:true,schedule_time:clock,duration_min:25},
     {id:'long',title:'Long assignment',kind:'one_off',effort:2,important:false,schedule_time:null,duration_min:60},
     {id:'meeting',title:'Fixed meeting',kind:'one_off',effort:2,important:false,schedule_time:'18:20',duration_min:25},
     {id:'late',title:'Later class',kind:'one_off',effort:2,important:false,schedule_time:'20:00',duration_min:30}
@@ -31,16 +33,29 @@ const tomorrow='2026-12-24',at=(time,date=day)=>new Date(date+'T'+time+':00+05:0
     if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=tasks();
     if(u.pathname.endsWith('/rest/v1/task_occurrences')){
      const qs=u.searchParams.getAll('occurrence_date');
-     data=tasks().map(t=>{const date=t.id==='task'?occurrenceDay:day;return {id:'occ-'+t.id,task_id:t.id,occurrence_date:date,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:t.schedule_time?at(t.schedule_time,date):null,planned_clock:t.schedule_time};})
+     data=tasks().map(t=>{const date=t.id===taskId?occurrenceDay:day;return {id:t.id===taskId?occId:'occ-'+t.id,task_id:t.id,occurrence_date:date,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:t.schedule_time?at(t.schedule_time,date):null,planned_clock:t.schedule_time};})
       .filter(o=>qs.every(q=>q.startsWith('eq.')?o.occurrence_date===q.slice(3):q.startsWith('gt.')?o.occurrence_date>q.slice(3):q.startsWith('lte.')?o.occurrence_date<=q.slice(4):true));
     }
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
      if(action==='move_reviewed_one_off_task'){
-      moves.push(args);assert.equal(args.p_occurrence_id,'occ-task');assert.equal(args.p_expected_timezone,zone);
+      moves.push(args);assert.equal(args.p_occurrence_id,occId);assert.equal(args.p_expected_timezone,zone);
       if(moves.length===1){assert.equal(args.p_target_day,day);assert.equal(args.p_time,'18:55');assert.equal(args.p_expected_at,null);}
       else {assert.equal(moves.length,2);assert.equal(args.p_target_day,tomorrow);assert.equal(args.p_time,'18:00');assert.equal(args.p_expected_at,at('18:55'));}
       clock=args.p_time;occurrenceDay=args.p_target_day;scheduled=at(clock,occurrenceDay);data={outcome:'moved',scheduled_at:scheduled,occurrence_date:occurrenceDay};
+     }else if(action==='review_chat_move_sources'){
+      assert.equal(args.expected_owner,owner);assert.equal(args.p_title,'Prepare lecture');
+      data={owner_id:owner,today:day,zone,title:args.p_title,outcome:'review',sources:[source()]};
+     }else if(action==='review_one_off_edit'){
+      assert.equal(args.expected_owner,owner);assert.equal(args.occurrence_id,occId);
+      data={owner_id:owner,today:day,zone,occurrence_id:occId,outcome:'review',source:source()};
+     }else if(action==='reviewed_one_off_edit_status'){
+      data=receipts.get(args.p_request_id)??{owner_id:owner,request_id:args.p_request_id,outcome:'none'};
+     }else if(action==='save_reviewed_one_off_edit'){
+      assert.deepEqual(args.p_source,source());assert.equal(args.expected_owner,owner);assert.equal(args.p_change.day,tomorrow);assert.equal(args.p_change.clock,'18:00');
+      moves.push(args);clock=args.p_change.clock;occurrenceDay=args.p_change.day;scheduled=at(clock,occurrenceDay);
+      data={owner_id:owner,request_id:args.p_request_id,outcome:'saved',task_id:taskId,occurrence_id:occId,day:occurrenceDay,clock:clock+':00',at:scheduled,review:{zone:args.expected_zone,today:args.expected_today,source:args.p_source,change:args.p_change}};
+      receipts.set(args.p_request_id,data);
      }else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
      else if(/mark_prayer|complete_occurrence|create_task|purchase|award|create_reviewed_promise|adjust_trust/.test(action))writes.push(action);
     }else if(u.pathname.includes('/rest/v1/')&&method!=='GET')writes.push(u.pathname);
@@ -84,13 +99,13 @@ const tomorrow='2026-12-24',at=(time,date=day)=>new Date(date+'T'+time+':00+05:0
    await send('Move Prepare lecture to tomorrow at 3');await t(/Tell me the exact task name, day and time/).waitFor();assert.equal(moves.length,1);
    await send('Move Prepare lecture to Wednesday at 6pm');await t(/Choose today, tomorrow, or an exact date/).waitFor();assert.equal(moves.length,1);
    await send('Move Prepare lecture to Thursday at 6 pm');
-   const moveDialog=page.getByRole('dialog',{name:'Move task'});await moveDialog.waitFor();
-   assert.equal(await moveDialog.getByRole('textbox',{name:'New task time',exact:true}).inputValue(),'18:00');
-   await moveDialog.getByText('✓ 24 Dec 2026',{exact:true}).waitFor();assert.equal(moves.length,1);
+   const moveDialog=page.getByTestId('reviewed-one-off-editor');await moveDialog.waitFor();
+   assert.equal(await moveDialog.getByRole('textbox',{name:'Schedule time',exact:true}).inputValue(),'18:00');
+   assert.equal(await moveDialog.getByRole('textbox',{name:'Task date',exact:true}).inputValue(),tomorrow);assert.equal(moves.length,1);
    await page.screenshot({path:out+'/natural-x-move-'+w+'.png'});
-   await moveDialog.getByRole('button',{name:'Cancel move',exact:true}).tap();await moveDialog.waitFor({state:'hidden'});assert.equal(moves.length,1);
+   await moveDialog.getByRole('button',{name:'Close',exact:true}).tap();await moveDialog.waitFor({state:'hidden'});assert.equal(moves.length,1);
    await send('Move Prepare lecture to Thursday at 6pm');await moveDialog.waitFor();
-   await moveDialog.getByRole('button',{name:'Save new time',exact:true}).tap();await moveDialog.waitFor({state:'hidden'});assert.equal(moves.length,2);
+   await moveDialog.getByRole('button',{name:'Save reviewed changes',exact:true}).tap();await moveDialog.waitFor({state:'hidden'});assert.equal(moves.length,2);
    await b('Agenda').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).tap();await page.getByText('Prepare lecture',{exact:true}).waitFor();
    assert.equal(occurrenceDay,tomorrow);assert.equal(clock,'18:00');
    assert.equal(writes.length,0);assert.deepEqual(errors,[]);

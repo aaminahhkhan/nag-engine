@@ -1,3 +1,4 @@
+import type {ChatMoveSeed} from '@foundation/core';
 import {equippedPlayerCompanion} from '@foundation/core';
 import {PlayerPaletteProvider} from './src/theme/PlayerPalette';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
@@ -157,7 +158,7 @@ function SignedInShell({
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
-  const [oneOffEditor,setOneOffEditor]=useState<{id:string|null;archive?:boolean}|null>(null);
+  const [oneOffEditor,setOneOffEditor]=useState<{id:string|null;archive?:boolean;chatSeed?:ChatMoveSeed;reply?:(notice:string)=>void}|null>(null);
   const [laterRevision,setLaterRevision]=useState(0);
   const [chatTaskCreation,setChatTaskCreation]=useState<{draft:ChatTaskCreationDraft;day:string;zone:string;reply:(saved:ReviewedTaskCreation)=>void}|null>(null);
   const [initialRecovery,setInitialRecovery]=useState(false);
@@ -410,7 +411,7 @@ function SignedInShell({
       {!data.agendaUnavailable&&!appLocked&&!suspendNags&&!['home','agenda','promises','help','dev'].includes(route)&&<XNagStrip bubbles={data.bubbles} onDismiss={data.dismissBubbles}/>}
       <BlueHourReveal trigger={route} style={styles.routeStage} still={appLocked || route === 'room'} testID="lifequest-route-stage">
       <View style={{ flex: 1, display: route === 'chat' ? 'flex' : 'none' }}>
-        <XChatScreen onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} morningRequest={morningRequest} onMorningRequestHandled={()=>setMorningRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
+        <XChatScreen onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} morningRequest={morningRequest} onMorningRequestHandled={()=>setMorningRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewReviewedMove={(seed,reply)=>setOneOffEditor({id:seed.source.id,chatSeed:seed,reply})} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} onVerifyCards={projects.verifyCurrent} projectsReady={projects.ready&&!projects.error} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.agendaUnavailable?'Live Agenda is unavailable.':data.error} offlineAgenda={data.agendaUnavailable} onOfflineDrafts={()=>setRoute('offline-plan')} onParkDraft={parkChatDraft} onPromises={draft=>{setPromiseFromChat(true);setPromiseChatDraft(draft);setRoute('promises');}}
           onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onDayWindow={(start,end)=>{setReturnToTimeline(false);setReturnToStudy(false);setDayWindowDraft({day:data.todayDate,zone:data.timezone,start,end});setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onProgress={()=>setRoute('progress')} onFocusEarn={()=>openFocus('chat')} onAgendaBatch={offset=>openAgendaBatch(offset,'chat')} onLaterAgenda={()=>openLaterAgenda('chat')} onWeeklyTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onProtectedDraft={draft=>{setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} ownerId={session.user.id} onTaskCreationDraft={(draft,reply)=>{setChatTaskCreation({draft,day:data.todayDate,zone:data.timezone,reply});setAddModalOpen(true);}} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
@@ -670,7 +671,7 @@ function SignedInShell({
         }}/>}
       {!appLocked&&!!data.profile&&oneOffEditor&&<ReviewedOneOffEditor
         key={session.user.id+':'+(oneOffEditor.id??'recovery')}
-        owner={session.user.id} today={data.todayDate} zone={data.timezone} occurrenceId={oneOffEditor.id} initialArchive={oneOffEditor.archive}
+        owner={session.user.id} today={data.todayDate} zone={data.timezone} occurrenceId={oneOffEditor.id} initialArchive={oneOffEditor.archive} chatSeed={oneOffEditor.chatSeed}
         verify={async(request:ReviewedOneOffEdit)=>{
           const origin=currentPlan.current;
           if(origin.owner!==request.owner||origin.day!==request.day||origin.zone!==request.zone||data.calendarChanging)return 'Your account calendar changed. Open a fresh review.';
@@ -679,8 +680,8 @@ function SignedInShell({
           const problem=oneOffEditPrivateCheck(request,origin.cards,origin.protectedPlan,origin.store);
           return samePlanSnapshot(origin)?problem:'Your private plan changed. Review the time again.';
         }}
-        onClose={()=>setOneOffEditor(null)}
-        onSaved={()=>{setOneOffEditor(null);setLaterRevision(n=>n+1);void data.refreshData({silent:true});}}/>}
+        onClose={()=>{oneOffEditor.reply?.('Review closed. You can check any unfinished edit in Agenda.');setOneOffEditor(null);}}
+        onSaved={(outcome,request)=>{const change=request.change;oneOffEditor.reply?.(outcome==='archived'||change.action==='archive'?`“${request.source.title}” was archived.`:`“${change.title}” is saved for ${formatProjectDate(change.day)}${change.clock?' at '+change.clock.slice(0,5):' (no fixed time)'}.`);setOneOffEditor(null);setLaterRevision(n=>n+1);void data.refreshData({silent:true});}}/>}
 
       {!appLocked && !!data.profile && (addModalOpen || !!editedTask) && <AddTaskModal
         key={editedTask?.task_id ?? 'new'}

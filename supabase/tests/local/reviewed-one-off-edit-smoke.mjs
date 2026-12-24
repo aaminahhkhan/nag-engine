@@ -19,6 +19,16 @@ try{
  const review=(oid,owner=A,day=today,zone='UTC')=>val("select review_one_off_edit($1,$2,$3::date,$4)",[owner,zone,day,oid]);
  const edit=(req,source,change,owner=A,day=today,zone='UTC')=>val("select save_reviewed_one_off_edit($1,$2,$3::date,$4,$5::jsonb,$6::jsonb)",[owner,zone,day,req,source,change]);
  const status=(req,owner=A)=>val("select reviewed_one_off_edit_status($1,$2)",[owner,req]);
+ const lookup=(title,owner=A,day=today,zone='UTC')=>val("select review_chat_move_sources($1,$2,$3::date,$4)",[owner,zone,day,title]);
+ const exact=await create('Study   notes',far,'07:30'),secondExact=await create('study notes',later,'08:00');
+ await create('Study note',later,'08:45');
+ assert.deepEqual((await lookup('STUDY notes')).sources.map(r=>r.id),[exact.occurrence_id,secondExact.occurrence_id]);
+ await assert.rejects(lookup('Study notes',B),/account_changed/);
+ assert.deepEqual((await lookup('Study note s')).sources,[]);
+ for(let n=0;n<13;n++)await create('Repeated exact',shift(today,n+1),null);
+ assert.deepEqual(await lookup('Repeated exact'),{owner_id:A,today,zone:'UTC',title:'Repeated exact',outcome:'too_many',sources:[]});
+ await val("select delete_task($1,gen_random_uuid())",[exact.task_id]);
+ assert.deepEqual((await lookup('study notes')).sources.map(r=>r.id),[secondExact.occurrence_id]);
  const task=await create('Far task',far,'09:30'),source=(await review(task.occurrence_id)).source;
  assert.equal(source.clock,'09:30:00');assert.equal(source.status,'pending');
  const wallet=await val("select jsonb_build_object('xp',xp_total,'coins',coins,'trust',trust) from user_state where user_id=auth.uid()");

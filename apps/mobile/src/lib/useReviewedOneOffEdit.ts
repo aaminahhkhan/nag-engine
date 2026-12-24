@@ -10,7 +10,7 @@ const messages:Partial<Record<OneOffEditOutcome,string>>={
  date_unavailable:'Choose from today through the next 365 days.',clock_unavailable:'Choose a future valid wall clock and a length ending on the selected day.',
  conflict:'This time overlaps an existing scheduled commitment. Nothing moved.',cancelled:'The unsaved edit was closed. No task was changed.'
 };
-type Props={owner:string;today:string;zone:string;verify:(request:ReviewedOneOffEdit)=>Promise<string|null>;onResult:(outcome:'saved'|'archived')=>void};
+type Props={owner:string;today:string;zone:string;verify:(request:ReviewedOneOffEdit)=>Promise<string|null>;onResult:(outcome:'saved'|'archived',request:ReviewedOneOffEdit)=>void};
 export function useReviewedOneOffEdit(props:Props){
  const key='@lifequest/one-off-edit-review/v1/'+props.owner,current=useRef(props);current.current=props;
  const [pending,setPending]=useState<ReviewedOneOffEdit|null>(null),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
@@ -76,7 +76,7 @@ export function useReviewedOneOffEdit(props:Props){
     if(!outcome||outcome==='none'){setNotice('The edit was not confirmed. Retry this exact review; it cannot save twice.');return;}
     if(!await storage.compareAndRemoveItem(key,exact,guard)){if(guard())setNotice('A result arrived, but the saved recovery remains. Check it again.');return;}
     if(!guard())return;rawBytes.current=null;setPending(null);
-    if(outcome==='saved'||outcome==='archived'){current.current.onResult(outcome);return;}
+    if(outcome==='saved'||outcome==='archived'){current.current.onResult(outcome,request);return;}
     setNotice(messages[outcome]??'Nothing changed. Open a fresh review.');
    });
   }catch{if(guard())setNotice('Could not confirm the edit. Check the exact saved review when connected.');}

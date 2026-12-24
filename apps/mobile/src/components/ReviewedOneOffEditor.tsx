@@ -1,20 +1,20 @@
 import {useEffect,useRef,useState} from 'react';
 import {Modal,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {formatProjectDate,parseOneOffEditReview,validReviewedOneOffEdit,type OneOffEditSource,type ReviewedOneOffEdit,type OneOffEditChange} from '@foundation/core';
+import {formatProjectDate,parseOneOffEditReview,validReviewedOneOffEdit,sameChatMoveSource,type ChatMoveSeed,type OneOffEditSource,type ReviewedOneOffEdit,type OneOffEditChange} from '@foundation/core';
 import {useReviewedOneOffEdit} from '../lib/useReviewedOneOffEdit';
 import {supabase} from '../lib/supabase';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {theme} from '../theme/theme';
 
-type Props={owner:string;today:string;zone:string;occurrenceId:string|null;initialArchive?:boolean;verify:(request:ReviewedOneOffEdit)=>Promise<string|null>;onClose:()=>void;onSaved:(outcome:'saved'|'archived')=>void};
+type Props={owner:string;today:string;zone:string;occurrenceId:string|null;initialArchive?:boolean;chatSeed?:ChatMoveSeed;verify:(request:ReviewedOneOffEdit)=>Promise<string|null>;onClose:()=>void;onSaved:(outcome:'saved'|'archived',request:ReviewedOneOffEdit)=>void};
 export default function ReviewedOneOffEditor(props:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
  const [source,setSource]=useState<OneOffEditSource|null>(null),[sourceIdentity,setSourceIdentity]=useState('');
  const [title,setTitle]=useState(''),[day,setDay]=useState(''),[clock,setClock]=useState(''),[minutes,setMinutes]=useState(''),[effort,setEffort]=useState(2),[important,setImportant]=useState(false);
  const [archive,setArchive]=useState(!!props.initialArchive),[cancelPending,setCancelPending]=useState(false),[readBusy,setReadBusy]=useState(false),[readError,setReadError]=useState(''),[refresh,setRefresh]=useState(0);
- const generation=useRef(0),identity=JSON.stringify([props.owner,props.today,props.zone,props.occurrenceId,refresh]),identityRef=useRef(identity);identityRef.current=identity;
+ const generation=useRef(0),identity=JSON.stringify([props.owner,props.today,props.zone,props.occurrenceId,props.chatSeed??null,refresh]),identityRef=useRef(identity);identityRef.current=identity;
  const hook=useReviewedOneOffEdit({...props,onResult:props.onSaved});
  const currentSource=sourceIdentity===identity?source:null;
  useEffect(()=>{
@@ -30,8 +30,10 @@ export default function ReviewedOneOffEditor(props:Props){
     if(!guard()||error||actual.error||actual.data.session?.user.id!==props.owner)throw Error('Review changed');
     const row=parseOneOffEditReview(data,props.owner,props.today,props.zone,props.occurrenceId!);
     if(!row){if(data?.owner_id===props.owner&&data?.today===props.today&&data?.zone===props.zone&&data?.occurrence_id===props.occurrenceId&&data?.outcome==='unavailable')throw Error('settled');throw Error('Task unavailable');}
-    setSource(row);setSourceIdentity(identity);setTitle(row.title);setDay(row.day);setClock(row.clock?.slice(0,5)??'');setMinutes(row.minutes===null?'':String(row.minutes));setEffort(row.effort);setImportant(row.important);
-   })().catch(error=>{if(guard())setReadError(error instanceof Error&&error.message==='settled'?'This task is no longer pending. Completed history stays unchanged; undo today’s completion before editing.':'This pending task could not be verified. Refresh the saved task before editing.');}).finally(()=>{if(guard())setReadBusy(false);});
+    const seed=props.chatSeed;
+    if(seed&&(seed.owner!==props.owner||seed.today!==props.today||seed.zone!==props.zone||!sameChatMoveSource(seed.source,row)))throw Error('chat_source_changed');
+    setSource(row);setSourceIdentity(identity);setTitle(row.title);setDay(seed?.destination.day??row.day);setClock(seed?.destination.time??row.clock?.slice(0,5)??'');setMinutes(row.minutes===null?'':String(row.minutes));setEffort(row.effort);setImportant(row.important);
+   })().catch(error=>{if(guard())setReadError(error instanceof Error&&error.message==='settled'?'This task is no longer pending. Completed history stays unchanged; undo today’s completion before editing.':error instanceof Error&&error.message==='chat_source_changed'?'That saved task changed since X found it. Close this review and ask again. Nothing moved.':'This pending task could not be verified. Refresh the saved task before editing.');}).finally(()=>{if(guard())setReadBusy(false);});
   }
   return()=>{++generation.current;};
  },[identity]);
@@ -56,7 +58,7 @@ export default function ReviewedOneOffEditor(props:Props){
  useEffect(()=>setCancelPending(false),[frozen?.id]);
  const changeLine=(r:ReviewedOneOffEdit)=>r.change.action==='archive'?'Archive '+r.source.title:r.change.title+' · '+formatProjectDate(r.change.day)+' · '+(r.change.clock?.slice(0,5)??'Any time')+' · '+(r.change.minutes===null?'No length':r.change.minutes+' min');
  const field=(label:string,value:string,onChange:(text:string)=>void,placeholder:string,maxLength:number,keyboardType:'default'|'number-pad'='default')=><View style={styles.field}><Text style={styles.copy}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={theme.colors.textMuted} maxLength={maxLength} keyboardType={keyboardType} editable={!locked} style={styles.input}/></View>;
- return <Modal visible transparent animationType="fade" onRequestClose={()=>{if(!locked)props.onClose();}}>
+ return <Modal visible transparent animationType="none" onRequestClose={()=>{if(!locked)props.onClose();}}>
   <View style={styles.backdrop}><View style={styles.frame} testID="reviewed-one-off-editor">
    <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>{frozen?'Recover task edit':'Review saved task'}</Text>{button('Close',props.onClose,locked)}</View>
    <ScrollView style={styles.body} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

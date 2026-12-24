@@ -29,7 +29,7 @@ import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimed
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, reviewedChatMoveDay, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
@@ -57,7 +57,7 @@ type ChatProps = {
   tasks: HomeTaskItem[];
   restPreference:number;protectedBlocks?:NamedStudyBlock[];privateReminders?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];
   upcomingTasks: HomeTaskItem[];
-  onPreviewMove: (draft:ChatTaskMoveDraft,onResult:(notice:string|null)=>void) => void;
+  onPreviewReviewedMove: (seed:ChatMoveSeed,onResult:(notice:string)=>void) => void;
   projects: ProjectCard[];
   onVerifyCards?:(expected:ProjectCard[])=>Promise<boolean>;
   memories: MemoryEntry[];
@@ -89,7 +89,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -111,7 +111,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [aiPending,setAIPending]=useState(false);
   const aiRequest=useRef<AbortController|null>(null);
   const [catchUpOpen, setCatchUpOpen] = useState(false);
-  const [moveChoices,setMoveChoices] = useState<ChatTaskMoveDraft[]>([]);
+  const [moveChoices,setMoveChoices] = useState<ChatMoveSeed[]>([]);
+  const moveSerial=useRef(0),moveIdentity=JSON.stringify([ownerId,today,timeZone,active]),moveIdentityRef=useRef(moveIdentity);
+  moveIdentityRef.current=moveIdentity;
+  useEffect(()=>{++moveSerial.current;setMoveChoices([]);return()=>{++moveSerial.current;};},[moveIdentity]);
   const checkInSerial=useRef(0);
   const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;instance:number;values:CheckInValues;previewNonce:number} | null>(null);
   const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
@@ -303,9 +306,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     }else if(studyRequest)say('The local model did not return a valid explanation or practice question. Try again with a specific topic. Nothing was saved.');
     else say('Local AI could not identify one unscheduled task for today. Try “Add: task name” or use Agenda. Nothing was saved.');
   };
-  const openMove = (move: ChatTaskMoveDraft) => {
+  const openMove = (move: ChatMoveSeed) => {
     setMoveChoices([]);
-    onPreviewMove(move,notice=>{if(notice)say(notice);else sayAction({kind:'move_cancelled'});});
+    if(!active||move.owner!==ownerId||move.today!==today||move.zone!==timeZone){say('Your account or calendar changed. Ask me again for the task.');return;}
+    onPreviewReviewedMove(move,notice=>{if(moveIdentityRef.current===moveIdentity)say(notice);});
   };
   const suggestWork = (until: number,skipPreference=false) => {
     setRestOfferUntil(null);setRestOfferEnds(null);
@@ -420,6 +424,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving) return;
+    ++moveSerial.current;setMoveChoices([]);
     if(toolsOpen)closeQuickTools(false);pendingScrollRestore.current=null;setPendingTemplate(null);stickToLatest.current=true;setAtLatest(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
@@ -855,16 +860,26 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     } else if (intent.kind === 'move_task') {
       if (workload || draft || catchUpOpen) {say('Finish or close the open review first. Nothing moved.');return;}
       if (busy) {say('Agenda is saving another change. Try again in a moment.');return;}
-      if(reviewedChatMoveDay(intent.request,today)===null){say('Choose today, tomorrow, or an exact date in the coming week. For a later date, use the task’s reviewed editor in Agenda. Nothing moved.');return;}
-      const matches=matchMovableTasks([...tasks,...upcomingTasks],intent.request,today);
-      if (!matches.length) say('I couldn’t find an unfinished one-off task with that exact name in Today or Coming up. Check the name in Agenda. Nothing moved.');
-      else if (matches.length===1) {
-        say('Check the day and time before saving. I haven’t moved it.');
-        openMove(matches[0]);
-      } else {
-        setMoveChoices(matches);
-        say('More than one task has that name. Pick the one you mean. Nothing has moved.');
-      }
+      const destination=resolveChatMoveDestination(intent.request,today);
+      if(!destination){say('Choose today, tomorrow, or an exact date within the next 365 days. Nothing moved.');return;}
+      if(offlineAgenda||agendaLoading||taskError||!supabase){say('I can’t verify your saved tasks right now. Try again after Agenda refreshes. Nothing moved.');return;}
+      const client=supabase,serial=moveSerial.current,identity=moveIdentity,requested=intent.request.title;
+      const guard=()=>moveSerial.current===serial&&moveIdentityRef.current===identity;
+      say('Let me check the exact saved task, including later dates.');
+      void (async()=>{
+        const auth=await client.auth.getSession();
+        if(!guard()||auth.error||auth.data.session?.user.id!==ownerId)throw Error('Account changed');
+        const {data,error}=await client.rpc('review_chat_move_sources',{expected_owner:ownerId,expected_zone:timeZone,expected_today:today,p_title:requested});
+        const after=await client.auth.getSession();
+        if(!guard()||error||after.error||after.data.session?.user.id!==ownerId)throw Error('Review changed');
+        const result=parseChatMoveLookup(data,ownerId,today,timeZone,requested);
+        if(!result)throw Error('Invalid review');
+        if(result.outcome==='too_many'){say('There are too many saved tasks with that name to choose safely. Open the exact one in Agenda. Nothing moved.');return;}
+        const matches=result.sources.map(source=>({owner:ownerId,today,zone:timeZone,source,destination}));
+        if(!matches.length){say('I couldn’t find an unfinished one-off task with that exact name. Check the name in Agenda. Nothing moved.');return;}
+        if(matches.length===1){say('Check the date and time before saving. Nothing moved yet.');openMove(matches[0]);}
+        else{setMoveChoices(matches);say('More than one task has that name. Pick the exact date and time you mean. Nothing moved.');}
+      })().catch(()=>{if(guard())say('I couldn’t verify your saved tasks just now. Nothing moved.');});
     } else if (intent.kind === 'study_catch_up') {
       if (!projectsReady) say('I can’t read your study plans right now.');
       else if (workload || draft) say('Save or discard the review you’ve already opened first.');
@@ -1241,10 +1256,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Pressable accessibilityRole="button" onPress={()=>{setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);}} style={styles.link}><Text style={styles.linkText}>Close practice question</Text></Pressable>
         </View>}
         {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
-          <Pressable key={move.task.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>
-            <Text style={styles.linkText}>{move.task.title} · {formatProjectDate(move.task.occurrence_date)} · {move.task.schedule_time?.slice(0,5) || 'No time set'}</Text>
+          <Pressable key={move.source.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>
+            <Text style={styles.linkText}>{move.source.title} · {formatProjectDate(move.source.day)} · {move.source.clock?.slice(0,5) || 'No time set'}</Text>
           </Pressable>
-        ))}</View>}
+        ))}<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{++moveSerial.current;setMoveChoices([]);say('Okay. Nothing moved.')}}><Text style={styles.linkText}>Cancel task search</Text></Pressable></View>}
         {restOfferUntil!==null && !!restPreference && <View style={styles.examples}>
           <Pressable accessibilityRole="button" style={styles.link} onPress={()=>suggestWork(restOfferUntil,true)}><Text style={styles.linkText}>Skip rest this time</Text></Pressable>
           {restOfferEnds!==null&&restAllowedNow()&&makeRestFollowUp(ownerId,today,timeZone,Date.now(),restOfferUntil,restOfferEnds)&&<Pressable accessibilityRole="button" style={styles.link} onPress={requestRestFollow}><Text style={styles.linkText}>Check in after my rest</Text></Pressable>}

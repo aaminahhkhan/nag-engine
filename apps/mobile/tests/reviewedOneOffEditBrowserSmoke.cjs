@@ -10,7 +10,7 @@ async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'UTC':zone,isMobile:true,hasTouch:true});
  const page=await ctx.newPage(),errors=[],calls=[],written=[],receipts=new Map();
  let rows=[row(1,dayOffset(today,8),'Far essay',A,'09:30:00'),row(2,dayOffset(today,9),'Far project'),row(3,today,'Today work'),row(4,dayOffset(today,8),'Birch secret',B)];
- let drop='commit',serverConflict=false,reviewForeign=false;
+ let drop='commit',serverConflict=false,reviewForeign=false,lookupForeign=false,peerAfterLookup=false,tooMany=false;
  page.on('pageerror',e=>errors.push(e.message));
  const localProtected={version:1,entries:[{id:'private-class',title:'Private class',kind:'class',day:today,time:'14:10',minutes:60,days:[1,2,3,4,5,6,7]}]};
  try{
@@ -35,6 +35,12 @@ async function check(browser,width,height){
      assert.equal(args.expected_owner,owner);
      const all=rows.filter(r=>r.owner===owner&&r.day>=args.start_day&&r.day<=args.end_day).sort((a,b)=>a.day.localeCompare(b.day)||a.id.localeCompare(b.id));
      data={owner_id:owner,today:args.expected_today,zone,start:args.start_day,end:args.end_day,after_day:args.after_day,after_id:args.after_id,rows:all.map(({owner,task_clock,override,...r})=>({...r,clock:r.clock?.slice(0,5)??null})),has_more:false};
+    }else if(action==='review_chat_move_sources'){
+     assert.equal(args.expected_owner,owner);
+     const norm=t=>t.trim().replace(/\s+/g,' ').toLowerCase();
+     const found=rows.filter(r=>r.owner===owner&&norm(r.title)===norm(args.p_title)).sort((a,b)=>a.day.localeCompare(b.day)||a.id.localeCompare(b.id));
+     data={owner_id:lookupForeign?B:owner,today:args.expected_today,zone,title:args.p_title,outcome:tooMany?'too_many':'review',sources:tooMany?[]:found.map(({owner,...r})=>r)};
+     if(peerAfterLookup&&found.length){peerAfterLookup=false;found[0].minutes=45;}
     }else if(action==='review_one_off_edit'){
      assert.equal(args.expected_owner,owner);
      const task=rows.find(r=>r.owner===owner&&r.id===args.occurrence_id);
@@ -126,8 +132,28 @@ async function check(browser,width,height){
   await eb('Close').tap();await b('Check unfinished edit').tap();await eb('Close unreadable recovery').tap();await eb('Confirm close unreadable copy').tap();
   await editor.getByText('No unfinished task edit is saved on this device.',{exact:true}).waitFor();assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
   await eb('Close').tap();
+  // Actual X search spans all 365 days, including duplicate names outside
+  // the near-week snapshot. Source changed after search must never prefill.
+  rows.push(row(5,dayOffset(today,30),'Shared notes',A,'09:00:00'),row(6,dayOffset(today,70),'Shared notes',A,'10:00:00'));
+  await page.goto(site+'#/chat');const composer=page.getByRole('textbox',{name:'Message X',exact:true});await composer.waitFor();
+  const send=async value=>{await composer.fill(value);await b('Send message').tap();};
+  const target=dayOffset(today,120),moveText='Move Shared notes to '+target+' at 6 pm';
+  await send(moveText);await page.getByText('More than one task has that name. Pick the exact date and time you mean. Nothing moved.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/Shared notes.*09:00/}).tap();await f('Task title').waitFor();
+  assert.equal(await f('Task date').inputValue(),target);assert.equal(await f('Schedule time').inputValue(),'18:00');assert.equal(written.length,3);
+  if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/chat-far-review-'+width+'.png'});
+  await eb('Close').tap();await editor.waitFor({state:'hidden'});assert.equal(written.length,3);
+  await send(moveText);await page.getByRole('button',{name:/Shared notes.*10:00/}).tap();await f('Task title').waitFor();
+  assert.equal(await f('Task date').inputValue(),target);await eb('Save reviewed changes').tap();await editor.waitFor({state:'hidden'});
+  assert.equal(rows.find(r=>r.id===uuid(6)).day,target);assert.equal(rows.find(r=>r.id===uuid(5)).day,dayOffset(today,30));assert.equal(written.length,4);
+  await page.getByText(/Shared notes.*is saved for/).waitFor();
+  peerAfterLookup=true;await send('Move Revised essay to '+target+' at 7 pm');await editor.getByText(/saved task changed since X found it/).waitFor();
+  assert.equal(await f('Task title').count(),0);assert.equal(written.length,4);await eb('Close').tap();
+  lookupForeign=true;await send('Move Revised essay to '+target+' at 7 pm');await page.getByText('I couldn’t verify your saved tasks just now. Nothing moved.',{exact:true}).waitFor();lookupForeign=false;
+  assert.equal(await editor.count(),0);tooMany=true;await send(moveText);await page.getByText(/too many saved tasks with that name/).waitFor();tooMany=false;
+  assert.equal(written.length,4);
   assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-  console.log('Reviewed later and ordinary edit, private far-date conflict, lost response, stale source, cancel, archive, owner refusal PASS',width,height);
+  console.log('Reviewed later and ordinary edit, private far-date conflict, lost response, stale source, cancel, archive, owner refusal and exact X far-date lookup/duplicate choice PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/oneoff-fail-'+width+'.png'}).catch(()=>{});throw e;}
  finally{await ctx.close();}
 }
