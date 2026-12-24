@@ -91,7 +91,7 @@ const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-tz-review-shots';fs.mkdirSync
    await input.fill('UTC');assert.equal(await report.count(),0);
    assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).reminders[0].timeZone,'@lifequest/medications/v1/'+user.id),'Asia/Karachi');
    await btn('Settings').tap();
-   await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor();
+   await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor();await openSettingsSection(page,'calendar');
    await page.getByText(/Saved time zone: Asia\/Karachi/).waitFor();
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
    console.log(width+'px: reviewed cloud/local timezone impacts, fixed instant/date, DST, local study/protected/medication, failure/retry and no writes passed');

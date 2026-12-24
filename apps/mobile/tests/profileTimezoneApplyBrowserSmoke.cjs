@@ -49,7 +49,7 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';const out=proc
  await btn('Retry exact reviewed save').tap();await page.getByText(/Time zone saved: Asia\/Karachi/).waitFor();
  assert.equal(applies,2);assert.equal(profile.timezone,'Asia/Karachi');
  await page.screenshot({path:out+'/'+width+'-timezone-applied.png'});
- await btn('Settings').tap();await page.getByText(/Saved time zone: Asia\/Karachi/).waitFor();
+ await btn('Settings').tap();await openSettingsSection(page,'calendar');await page.getByText(/Saved time zone: Asia\/Karachi/).waitFor();
  await page.getByText(/The calendar clock changed. Review your location/).waitFor();
  assert.deepEqual(errors,[]);
  console.log(width+'px: blocked review, explicit confirmation, uncertain exact-ID retry, saved profile and prayer review warning passed');
