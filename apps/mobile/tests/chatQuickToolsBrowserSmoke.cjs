@@ -100,7 +100,20 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    for(let i=0;i<8;i++)await send('Hey X');
    await page.getByText('Hey X',{exact:true}).nth(7).waitFor({state:'attached'});
    await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight>100&&el.scrollHeight-el.clientHeight-el.scrollTop<10;});
-   await page.waitForTimeout(250);
+   // A real in-flight compositor movement from reading history followed by
+   // an explicit Send must land on the new reply, not an intermediate offset.
+   // The previous hosted browser stopped 23px short after this kind of send.
+   for(let i=0;i<3;i++){
+    await input.fill('Hey X');
+    await feed.evaluate(el=>{el.scrollTo({top:0,behavior:'smooth'});const send=document.querySelector('[aria-label="Send message"]');if(!send)throw Error('Send missing');send.click();});
+    await page.getByText('Hey X',{exact:true}).nth(8+i).waitFor({state:'attached'});
+    await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
+   }
+   // A new reader gesture retires any bounded follow corrections.
+   const readBox=await feed.boundingBox();assert(readBox);await page.mouse.move(readBox.x+readBox.width/2,readBox.y+readBox.height/2);await page.mouse.wheel(0,-8000);
+   await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);
+   await page.waitForTimeout(300);
+   await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);
    await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));
    await b('Jump to latest message').waitFor();
    await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);

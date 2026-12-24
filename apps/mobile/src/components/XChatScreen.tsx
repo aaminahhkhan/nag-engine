@@ -314,6 +314,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
   const latestScrollAttempt=useRef(0);
   const webJump=useRef<{attempt:number;until:number;remaining:number}|null>(null);
+  // A content-follow intent is separate from the explicit Latest jump. A send
+  // or a confirmed action can land before the browser/native layout catches
+  // up. Never interpret that transient old content range as a reading gesture.
+  type FollowPulse={attempt:number;until:number;remaining:number;anchor?:number};
+  const autoFollow=useRef<FollowPulse|null>(null);
+  const scrollActive=useRef(active);scrollActive.current=active;
+  const nativeGeometry=useRef({y:0,height:0,view:0});
+
   const webFeed=()=>Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.()??null:null;
   const maxScroll=(node:HTMLElement)=>Math.max(0,node.scrollHeight-node.clientHeight);
   const trackWebPosition=(node:HTMLElement)=>{
@@ -321,9 +329,22 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);
   };
   const departed=(node:HTMLElement,anchor:number)=>Math.abs(node.scrollTop-Math.min(anchor,maxScroll(node)))>2&&maxScroll(node)-node.scrollTop>=10;
+  const validFollow=(pulse:FollowPulse|null):pulse is FollowPulse=>!!pulse&&autoFollow.current===pulse&&
+    latestScrollAttempt.current===pulse.attempt&&performance.now()<=pulse.until&&scrollActive.current&&
+    stickToLatest.current&&!auxiliaryLive.current&&!pendingScrollRestore.current;
   function reconcileWebScroll(node:HTMLElement){
     if(auxiliaryLive.current){pinHiddenFeed();return;}
     if(pendingScrollRestore.current)return;
+    const pulse=autoFollow.current;
+    if(validFollow(pulse)){
+      const remaining=maxScroll(node)-node.scrollTop;
+      if(remaining<10){pulse.anchor=node.scrollTop;trackWebPosition(node);return;}
+      // A substantial independent reading movement is never overwritten; real
+      // wheel, touch, key and pointer gestures also retire this intent first.
+      if(pulse.anchor!==undefined&&departed(node,pulse.anchor)&&remaining>Math.min(160,node.clientHeight/3)){stopFollowing(node);return;}
+      if(pulse.remaining>0){pulse.remaining--;scrollLatestNow(true,true);pulse.anchor=node.scrollTop;}
+      return;
+    }
     // The compositor can deliver a final small residual scroll from the
     // previous smooth movement after Latest synchronously reached bottom.
     // A real new wheel/touch/key/scrollbar gesture clears this receipt before
@@ -342,13 +363,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     trackWebPosition(node);
   }
   const stopFollowing=(node?:HTMLElement|null)=>{
-    ++latestScrollAttempt.current;webJump.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;
+    ++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;
     if(node)trackWebPosition(node);
   };
-  const startFollowing=()=>{
-    ++latestScrollAttempt.current;webJump.current=null;pendingScrollRestore.current=null;const node=webFeed();
+  const startFollowing=(advance=false)=>{
+    ++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;const node=webFeed();
     if(node)scrollY.current=node.scrollTop;
     stickToLatest.current=true;setAtLatest(true);
+    if(advance&&scrollActive.current&&!auxiliaryLive.current)beginAutoFollow(true);
   };
   const pinHiddenFeed=()=>{
     const node=webFeed();if(!node||!auxiliaryLive.current)return;
@@ -372,7 +394,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(returnFocus)returnPanelFocus(historyButtonRef);
   }
   function prepareAuxiliaryPanel(){
-    ++latestScrollAttempt.current;webJump.current=null;
+    ++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;
     setPendingTemplate(null);if(Platform.OS!=='web')Keyboard.dismiss();
     // Switching between utilities retains the original conversation offset,
     // never the temporary utility panel's scroll position.
@@ -394,9 +416,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     // Restore the review after the conversation is actually laid out again;
     // scrolling the short utility feed before it closes can miss the Save row.
     if(toolsOpen)closeQuickTools(false);else closeChatHistory(false);
-    ++latestScrollAttempt.current;pendingScrollRestore.current={y:0,latest:true};stickToLatest.current=true;
+    ++latestScrollAttempt.current;autoFollow.current=null;pendingScrollRestore.current={y:0,latest:true};stickToLatest.current=true;
   }
-  function scrollLatestNow(interrupt=false){
+  function scrollLatestNow(interrupt=false,preserveFollow=false){
     const node=webFeed();
     if(node){
       const target=maxScroll(node);
@@ -408,9 +430,39 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       node.scrollTo({top:target,behavior:'instant'});
       if(interrupt||Math.abs(node.scrollTop-target)>1)node.scrollTo({top:target,behavior:'instant'});
       if(interrupt||Math.abs(node.scrollTop-target)>1)node.scrollTop=target;
-      if(!auxiliaryLive.current)trackWebPosition(node);return;
+      if(!auxiliaryLive.current){
+        if(preserveFollow){scrollY.current=node.scrollTop;if(target-node.scrollTop<10)setAtLatest(true);}
+        else trackWebPosition(node);
+      }
+      return;
     }
     scroll.current?.scrollToEnd({animated:false});
+  }
+  function pulseFollow(pulse:FollowPulse,interrupt=false){
+    if(!validFollow(pulse))return;
+    const node=webFeed();
+    if(node&&pulse.anchor!==undefined&&departed(node,pulse.anchor)&&maxScroll(node)-node.scrollTop>Math.min(160,node.clientHeight/3)){stopFollowing(node);return;}
+    scrollLatestNow(interrupt,true);
+    if(node)pulse.anchor=node.scrollTop;
+  }
+  function beginAutoFollow(interrupt=false){
+    if(!scrollActive.current||auxiliaryLive.current||pendingScrollRestore.current||!stickToLatest.current)return;
+    const pulse:FollowPulse={attempt:latestScrollAttempt.current,until:performance.now()+260,remaining:3};
+    autoFollow.current=pulse; pulseFollow(pulse,interrupt);
+    // Native scrollToEnd is a command dispatched before the next layout pass.
+    // Bounded retries handle asynchronous layout; the same receipt on web
+    // handles an explicit send interrupting a compositor motion. Nothing wins
+    // over a newer gesture, route or request.
+    requestAnimationFrame(()=>pulseFollow(pulse,true));
+    setTimeout(()=>pulseFollow(pulse,true),60);
+    setTimeout(()=>pulseFollow(pulse,true),160);
+    setTimeout(()=>{
+      if(autoFollow.current!==pulse||latestScrollAttempt.current!==pulse.attempt||!scrollActive.current||auxiliaryLive.current||pendingScrollRestore.current)return;
+      autoFollow.current=null;const node=webFeed();
+      if(node){trackWebPosition(node);return;}
+      const g=nativeGeometry.current;
+      if(g.view>0){const reached=g.height-g.view-g.y<10;stickToLatest.current=reached;setAtLatest(reached);}
+    },260);
   }
   function latestMessage(){
     const node=webFeed();
@@ -441,15 +493,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       },180);
       return;
     }
-    const attempt=++latestScrollAttempt.current;
-    let anchor=webFeed()?.scrollTop;
-    const settle=()=>{
-      if(latestScrollAttempt.current!==attempt||!stickToLatest.current||pendingScrollRestore.current||auxiliaryLive.current)return;
-      const node=webFeed();
-      if(node&&anchor!==undefined&&departed(node,anchor)){stopFollowing(node);return;}
-      scrollLatestNow();anchor=webFeed()?.scrollTop;
-    };
-    requestAnimationFrame(settle);setTimeout(settle,60);
+    beginAutoFollow();
   }
   useLayoutEffect(()=>{
     if(!active)return;
@@ -480,7 +524,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   },[toolsOpen,historyOpen,active]);
   useEffect(()=>{
     if(!active)return;const node=webFeed();if(!node)return;
-    const gesture=()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}};
+    const gesture=()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}};
     const keyboard=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;if(target?.matches('input,textarea,[contenteditable="true"]'))return;if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))gesture();};
     // React Native Web intentionally throttles its synthetic onScroll. A
     // jump followed straight away by another reading movement can therefore
@@ -491,7 +535,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     node.addEventListener('wheel',gesture,{passive:true});node.addEventListener('pointerdown',gesture,{passive:true});node.addEventListener('touchmove',gesture,{passive:true});node.addEventListener('keydown',keyboard);
     return()=>{node.style.overflowAnchor=oldAnchor;node.removeEventListener('scroll',sync);node.removeEventListener('wheel',gesture);node.removeEventListener('pointerdown',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
   },[active]);
-  useEffect(()=>{if(!active){++latestScrollAttempt.current;webJump.current=null;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}},[active]);
+  useEffect(()=>{scrollActive.current=active;if(!active){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}return()=>{scrollActive.current=false;autoFollow.current=null;++latestScrollAttempt.current;};},[active]);
   useEffect(()=>{
     if(!auxiliaryOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();if(toolsOpen)closeQuickTools(true,true);else closeChatHistory(true,true);}};
@@ -725,7 +769,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
     ++moveSerial.current;setMoveChoices([]);
-    if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing();
+    if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);++briefSerial.current;
@@ -1237,6 +1281,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
       say('Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
       onTaskCreationDraft(timedCreation.draft,saved=>{
+        startFollowing(true);
         const task=saved.task,day=task.target_day??saved.day;
         say(task.kind==='routine'
           ? 'Saved “'+task.title+'” for '+routineDaysLabel(task.days??[])+(task.clock?' at '+task.clock:'')+', starting '+formatProjectDate(day)+'.'
@@ -1694,20 +1739,26 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       <View style={styles.feedStage}>
       <ScrollView ref={scroll} testID="chat-conversation-feed" style={[styles.feed,auxiliaryOpen&&styles.threadHidden]} contentContainerStyle={styles.feedContent}
         pointerEvents={auxiliaryOpen?'none':'auto'} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}
-        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}}}
+        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onLayout={event=>{if(Platform.OS!=='web')nativeGeometry.current.view=event.nativeEvent.layout.height;}}
+        onScrollBeginDrag={()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}}}
         onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;
+          if(Platform.OS!=='web')nativeGeometry.current={y:contentOffset.y,height:contentSize.height,view:layoutMeasurement.height};
           if(auxiliaryLive.current){pinHiddenFeed();return;}
           if(pendingScrollRestore.current)return;
           const node=webFeed();
           if(node){reconcileWebScroll(node);return;}
-          scrollY.current=contentOffset.y;
           const remaining=contentSize.height-layoutMeasurement.height-contentOffset.y;
+          if(validFollow(autoFollow.current)){scrollY.current=contentOffset.y;if(remaining<10)setAtLatest(true);return;}
+          if(stickToLatest.current&&remaining>=10&&Math.abs(contentOffset.y-Math.min(scrollY.current,Math.max(0,contentSize.height-layoutMeasurement.height)))<=2)return;
+          scrollY.current=contentOffset.y;
           const reached=remaining<10;stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);}}
-        onContentSizeChange={()=>{
+        onContentSizeChange={(_width,height)=>{
+          if(Platform.OS!=='web')nativeGeometry.current.height=height;
           if(auxiliaryLive.current){pinHiddenFeed();return;}
           if(pendingScrollRestore.current||!stickToLatest.current)return;
+          const pulse=autoFollow.current;if(validFollow(pulse)){pulseFollow(pulse,true);return;}
           const node=webFeed();if(node&&departed(node,scrollY.current)){stopFollowing(node);return;}
-          scrollLatestNow();
+          beginAutoFollow();
         }}>
         <View testID="chat-thread-content" style={styles.threadContent} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}>
         {history.past.length>0&&<View style={styles.savedDivider}><Text style={styles.chatKicker}>Earlier saved messages · read-only</Text>

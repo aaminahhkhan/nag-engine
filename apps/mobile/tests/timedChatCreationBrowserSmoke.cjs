@@ -52,6 +52,19 @@ async function check(browser,width,height){
   const b=name=>page.getByRole('button',{name,exact:true}),dialog=()=>page.getByRole('dialog');
   const msg=page.getByRole('textbox',{name:'Message X',exact:true});
   const send=async(text)=>{await msg.fill(text);await b('Send message').tap();};
+  // A saved acknowledgement must be inside the actual scroll viewport.
+  // Playwright's visible state alone also accepts text clipped below it.
+  const visibleReceipt=async pattern=>{
+   const receipt=page.getByText(pattern);await receipt.waitFor();
+   await page.waitForFunction(({source,flags})=>{
+    const feed=document.querySelector('[data-testid="chat-conversation-feed"]');if(!feed)return false;
+    const re=new RegExp(source,flags);
+    const text=[...feed.querySelectorAll('div')].find(el=>el.childElementCount===0&&re.test(el.textContent||''));
+    if(!text)return false;const r=text.getBoundingClientRect(),f=feed.getBoundingClientRect();
+    return r.height>0&&r.top>=f.top-1&&r.bottom<=f.bottom+1&&feed.scrollHeight-feed.clientHeight-feed.scrollTop<10;
+   },{source:pattern.source,flags:pattern.flags});
+   await b('Jump to latest message').waitFor({state:'hidden'});
+  };
   const field=name=>dialog().getByRole('textbox',{name,exact:true});
   const save=async()=>dialog().getByRole('button',{name:'Add task',exact:true}).tap();
   const goChat=async()=>{await page.goto(url+'#/chat');await page.reload();await msg.waitFor();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();};
@@ -70,7 +83,7 @@ async function check(browser,width,height){
   const first=calls[0];assert.deepEqual(first.p_review,{title:'Read notes',kind:'one_off',effort:2,important:false,duration:30,clock:'15:10',days:null,conflict_policy:'check',target_day:tomorrow});
   await dialog().getByRole('button',{name:'Retry same task'}).tap();await dialog().waitFor({state:'hidden'});
   assert.deepEqual(statusReads,[{expected_owner:A,p_request_id:first.p_request_id}]);assert.equal(calls.length,1);assert.equal(tasks.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
-  await page.getByText(/Saved “Read notes” for .* at 15:10/).waitFor();
+  await visibleReceipt(/Saved “Read notes” for .* at 15:10/);
   await send('Add routine: Drink water every Monday and Friday starting on Friday at 9 am for 5 minutes');
   await field('Task title').waitFor();assert.equal(await field('Task title').inputValue(),'Drink water');
   assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await field('Schedule time').inputValue(),'09:00');
@@ -83,7 +96,7 @@ async function check(browser,width,height){
   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-routine-draft-'+width+'.png'});
   await save();await dialog().waitFor({state:'hidden'});
   assert.deepEqual(calls[1].p_review,{title:'Drink water',kind:'routine',effort:2,important:false,duration:5,clock:'09:00',days:[1,2,3,4,5],conflict_policy:'check',target_day:tomorrow});
-  await page.getByText(/Saved “Drink water” for .* at 09:00, starting/).waitFor();
+  await visibleReceipt(/Saved “Drink water” for .* at 09:00, starting/);
   // Noon/midnight and named dates are shown before any write.
   await send('Add task: Review slides on Monday at noon for 1 hour 30 minutes');await field('Task title').waitFor();
   assert.equal(await field('Task date').inputValue(),'2026-12-28');assert.equal(await field('Schedule time').inputValue(),'12:00');assert.equal(await field('Work time in minutes').inputValue(),'90');
