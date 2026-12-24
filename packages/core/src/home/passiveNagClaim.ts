@@ -1,13 +1,14 @@
 import {profileDayKey} from '../clock/profileDay';
 import type {Nag} from '../rules/types';
 
-export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review'] as const;
+export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move'] as const;
 export type ClaimedPassiveRule=typeof CLAIMED_PASSIVE_RULES[number];
 export function requiresPassiveNagClaim(rule:string):rule is ClaimedPassiveRule {
  return (CLAIMED_PASSIVE_RULES as readonly string[]).includes(rule);
 }
 type ClaimTarget=
  |{kind:'task';task_id:string;occurrence_id:string;start_ms:number;deferred:boolean}
+ |{kind:'move';task_id:string;occurrence_id:string;event_id:string;target_day:string;target_ms:number;event_ms:number}
  |{kind:'morning';clock:string;at_ms:number}
  |{kind:'evening';clock:string;at_ms:number;total:number;pending:number};
 export type PassiveNagClaim={owner_id:string;claim_id:string;day:string;zone:string;rule_id:ClaimedPassiveRule;reminder_key:string;target:ClaimTarget};
@@ -33,6 +34,12 @@ export function makePassiveNagClaim(nag:Nag,owner:string,id:string,now:Date,zone
    if(held&&(held.key!==key||held.day!==day||held.zone!==zone||
       held.phase!==(nag.rule_id==='B1_task_due_at_time'?'at_time':'unmarked_grace_passed')))return null;
    target={kind:'task',task_id:parts[0],occurrence_id:parts[1],start_ms:parts[2],deferred:!!held};
+ }else if(nag.rule_id==='B5_repeated_move'){
+   const move=nag.move_target,event=key.startsWith('move/')?key.slice(5):null;
+   if(!move||!isUuid(move.taskId)||!isUuid(move.occurrenceId)||!isUuid(event)||move.taskId!==nag.task_id||
+      !validMillis(move.scheduledAt)||!validMillis(move.at)||profileDayKey(new Date(move.scheduledAt),zone)!==move.day||
+      now.getTime()<move.at||now.getTime()>=move.at+90_000)return null;
+   target={kind:'move',task_id:move.taskId,occurrence_id:move.occurrenceId,event_id:event,target_day:move.day,target_ms:move.scheduledAt,event_ms:move.at};
  }else{
    const evening=nag.rule_id==='B3_evening_review';
    const review=evening?nag.evening_target:nag.morning_target;

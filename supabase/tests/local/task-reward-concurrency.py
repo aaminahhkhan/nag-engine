@@ -1101,3 +1101,35 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from events where user_id=%s and type='nag_shown'",(NAG_OWNER,)).fetchone()==(0,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(NAG_OWNER,)).fetchone()==before
 print("PASS: competing passive nags reserve one phase, another owner remains independent, a committed off-switch wins, no fake events or rewards.")
+
+# Same account, independent clients, exact real third move. Sharing a task's
+# move history is not enough: the reservation itself must serialize.
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("update profiles set nags_enabled=true where user_id=%s",(NAG_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    target=today+timedelta(days=1)
+    tid,oid=actor(control,NAG_OWNER,"select * from create_task('Real repeated move','one_off',2::smallint,false,'08:00',15,null,%s)",(target,))
+    for slot in ("09:00","10:00","11:00"):
+        at=control.execute("select scheduled_at from task_occurrences where id=%s",(oid,)).fetchone()[0]
+        moved=actor(control,NAG_OWNER,"select move_reviewed_one_off_task('UTC',%s,%s,%s,15,%s,%s,%s::time,'[]')",(today,oid,at,target,target,slot))[0]
+        assert moved["outcome"]=="moved"
+        time.sleep(.005)
+    eid,event_ms=control.execute("select client_event_id,floor(extract(epoch from occurred_at)*1000)::bigint from events where user_id=%s and type='task_move_confirmed' and payload->>'occurrence_id'=%s and payload->>'later_count'='3'",(NAG_OWNER,str(oid))).fetchone()
+    target_ms=control.execute("select floor(extract(epoch from scheduled_at)*1000)::bigint from task_occurrences where id=%s",(oid,)).fetchone()[0]
+    def move_request():
+        return {"owner_id":str(NAG_OWNER),"claim_id":str(uuid4()),"day":today.isoformat(),"zone":"UTC","rule_id":"B5_repeated_move","reminder_key":"move/"+str(eid),
+                "target":{"kind":"move","task_id":str(tid),"occurrence_id":str(oid),"event_id":str(eid),"target_day":target.isoformat(),"target_ms":target_ms,"event_ms":event_ms}}
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(NAG_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(NAG_OWNER),))
+            f1=pool.submit(claim,a,NAG_OWNER,move_request());wait_wallet(a,f1)
+            f2=pool.submit(claim,b,NAG_OWNER,move_request());wait_wallet(b,f2)
+            gate.commit()
+            results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["outcome"] for r in results)==["already_claimed","claimed"]
+    assert control.execute("select count(*) from lifequest_private.passive_nag_claims where user_id=%s and rule_id='B5_repeated_move'",(NAG_OWNER,)).fetchone()==(1,)
+    assert control.execute("select count(*) from events where user_id=%s and type='nag_shown'",(NAG_OWNER,)).fetchone()==(0,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(NAG_OWNER,)).fetchone()==before
+print("PASS: competing repeated-move cues reserve one exact canonical third move without fake delivery, reward or Trust change.")

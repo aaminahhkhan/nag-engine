@@ -100,5 +100,49 @@ try{
  assert.equal((await claim(held)).outcome,'claimed');
  await db.exec('reset role');await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,$2::date,1,0,false)",[B,day]);await actor(B);
  assert.equal((await claim({...held,claim_id:id(468)})).outcome,'ineligible');
- console.log('PASS exact passive claim, duplicate and phase gates, review counts, owner isolation, no fake events or rewards');
+ // Canonical repeated move across two clients: exact current third/fifth
+ // receipt, no guessing from UI telemetry, no stale or duplicate cue.
+ await actor(A);
+ const future=(n)=>new Date(Date.parse(day+'T00:00Z')+n*86400000).toISOString().slice(0,10);
+ const makeMove=async(n)=>{
+  const date=future(n),task=(await db.query("select * from create_task('Move test','one_off',2::smallint,false,$1::time,15,null,$2::date)",[n===0?'14:00':'08:00',date])).rows[0];
+  let at=await val("select scheduled_at::text from task_occurrences where id=$1",[task.occurrence_id]);
+  for(const time of n===0?['15:00','16:00','17:00']:['09:00','10:00','11:00']){
+   const moved=await val("select move_reviewed_one_off_task('UTC',$1::date,$2,$3::timestamptz,15,$4::date,$4::date,$5::time,'[]')",[day,task.occurrence_id,at,date,time]);
+   assert.equal(moved.outcome,'moved');at=moved.scheduled_at;
+   await new Promise(r=>setTimeout(r,5));
+  }
+  const event=(await db.query("select client_event_id,floor(extract(epoch from occurred_at)*1000)::bigint::text as ms from events where type='task_move_confirmed' and payload->>'occurrence_id'=$1 and payload->>'later_count'='3'",[task.occurrence_id])).rows[0];
+  return {owner_id:A,claim_id:id(500+n),day,zone:'UTC',rule_id:'B5_repeated_move',reminder_key:'move/'+event.client_event_id,target:{kind:'move',task_id:task.task_id,occurrence_id:task.occurrence_id,event_id:event.client_event_id,target_day:date,target_ms:Date.parse(at),event_ms:Number(event.ms)}};
+ };
+ const first=await makeMove(1);
+ assert.equal((await claim({...first,claim_id:id(530),target:{...first.target,target_ms:first.target.target_ms+60000}})).outcome,'ineligible');
+ assert.equal((await claim({...first,claim_id:id(531),reminder_key:'move/'+id(999),target:{...first.target,event_id:id(999)}})).outcome,'ineligible');
+ assert.equal((await claim(first)).outcome,'claimed');
+ assert.equal((await claim({...first,claim_id:id(532)})).outcome,'already_claimed');
+ const mark={rule_id:first.rule_id,reminder_key:first.reminder_key,passive_claim_id:first.claim_id,sequence_id:first.claim_id,beat_index:0,line_text:'Test move'};
+ assert.equal((await log(id(533),mark)).logged,true);
+ assert.equal((await log(id(534),mark)).outcome,'passive_claim_already_logged');
+ const second=await makeMove(2);
+ await actor(B);await assert.rejects(claim(second),/account_changed/);assert.equal((await claim({...second,owner_id:B})).outcome,'ineligible');await actor(A);
+ await db.exec('reset role');await db.query("update profiles set nags_enabled=false where user_id=$1",[A]);await actor(A);
+ assert.equal((await claim(second)).outcome,'ineligible');
+ await db.exec('reset role');await db.query("update profiles set nags_enabled=true where user_id=$1",[A]);await actor(A);
+ assert.equal((await claim(second)).outcome,'claimed');
+ const third=await makeMove(3),fourth=await makeMove(4);
+ assert.equal((await claim(third)).outcome,'claimed');assert.equal((await claim(fourth)).outcome,'daily_cap');
+ // Latest exact target invalidates old receipt even before duplicate/cap.
+ const later=await val("select move_reviewed_one_off_task('UTC',$1::date,$2,$3::timestamptz,15,$4::date,$4::date,'12:00','[]')",[day,fourth.target.occurrence_id,new Date(fourth.target.target_ms).toISOString(),fourth.target.target_day]);
+ assert.equal(later.outcome,'moved');assert.equal((await claim(fourth)).outcome,'ineligible');
+ // Even after undoing a genuine completion the old postponement cannot
+ // accuse the user again. An expired receipt is not an eligible candidate.
+ const completed=await makeMove(0);
+ await val("select complete_occurrence($1,gen_random_uuid())",[completed.target.occurrence_id]);
+ await val("select uncomplete_occurrence($1,gen_random_uuid())",[completed.target.occurrence_id]);
+ assert.equal((await claim(completed)).outcome,'ineligible');
+ await db.exec('reset role');await db.exec("update config set value=to_jsonb((value #>> '{}')::integer+2) where key='dev_clock_offset_minutes'");await actor(A);
+ assert.equal((await claim({...third,claim_id:id(555)})).outcome,'ineligible');
+ await db.exec('reset role');assert.equal(await val("select count(*)::int from lifequest_private.passive_nag_claims where rule_id='B5_repeated_move'"),3);
+ assert.equal(await val("select sum(coins)::int from user_state"),0);
+ console.log('PASS exact passive claim, duplicate and phase gates, review counts, actual repeated-move event/cap, owner isolation, no fake events or rewards');
 }finally{await db.close();}
