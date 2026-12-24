@@ -62,8 +62,18 @@ const other=[card('private-b','Other owner only',evidence('B private name.txt'))
   if(w===430){await choose(large);await panel.getByText('Choose a folder with at most 1,000 files. No partial check was made.',{exact:true}).waitFor();assert.deepEqual(await saved(A),seed);}
   await choose(normal);await panel.getByRole('heading',{name:'Review before saving'}).waitFor();
   await panel.getByText('7 files selected · 1 exact · 1 possible · 3 without a unique match',{exact:true}).waitFor();
+  const matchesTab=panel.getByRole('tab',{name:'Matches',exact:true}),attentionTab=panel.getByRole('tab',{name:'Needs attention',exact:true});
+  assert.equal(await matchesTab.getAttribute('aria-selected'),'true');
+  assert.equal(await panel.getByText('Class notes',{exact:true}).count(),0);
+  const savedock=panel.getByRole('button',{name:'Save selected file clues',exact:true});
+  const bounds=await savedock.boundingBox();assert(bounds&&bounds.height>=44&&bounds.y+bounds.height<=h,'Save must be visible before scrolling');
+  await attentionTab.tap();
   await panel.getByText('More than one file has this name. Choose a narrower folder; nothing will be guessed.',{exact:true}).waitFor();
   await panel.getByText('Not found in this folder. Your saved clue stays unchanged.',{exact:true}).waitFor();
+  assert.equal(await select('Grade 10 Test.pdf','Grade 10 test').count(),0);
+  await page.screenshot({path:out+'/attention-'+w+'.png'});
+  if(w===430){await attentionTab.focus();await page.keyboard.press('ArrowLeft');await matchesTab.waitFor();assert.equal(await matchesTab.getAttribute('aria-selected'),'true');}
+  else await matchesTab.tap();
   assert.equal(await select('Grade 10 Test.pdf','Grade 10 test').isChecked(),false);
   assert.equal(await panel.getByRole('button',{name:'Save selected file clues',exact:true}).isEnabled(),false);
   assert.equal(await panel.getByText('Closed card',{exact:true}).count(),0);
@@ -97,11 +107,36 @@ const other=[card('private-b','Other owner only',evidence('B private name.txt'))
   for(let i=2;i<result.length;i++)assert.deepEqual(result[i],w===390&&i===2?{...seed[i],progress:[{id:'other-tab',date:'2026-12-23',note:'Concurrent edit kept'}]}:seed[i]);
   assert.deepEqual(await saved(B),other);
   await page.reload();await openProjectCard(page,'Grade 10 test');await t('File clue: Grade 10 Test.pdf. This does not mark Grade 10 test complete.').waitFor();
+  await b('File evidence').tap();
+  const tabs=page.getByRole('tablist',{name:'File evidence sections'}),findTab=tabs.getByRole('tab',{name:'Find in folder'}),manualTab=tabs.getByRole('tab',{name:'Enter filename'});
+  assert.equal(await tabs.getByRole('tab',{name:'Saved clue'}).getAttribute('aria-selected'),'true');
+  const expectedStamp=await page.evaluate(({at,zone})=>new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:zone}).format(new Date(at)),{at:result[0].fileEvidence.checkedAt,zone});
+  await page.getByText('Filename checked '+expectedStamp+'. Ask X “File clue for Grade 10 test” to recall it.',{exact:true}).waitFor();
+  const oneChoose=async(label,folder)=>{const event=page.waitForEvent('filechooser');await b(label).tap();await(await event).setFiles(folder);};
+  await oneChoose('Choose folder to recheck saved filename',normal);await t('Found one file with this name. Its contents were not checked.').waitFor();
+  await b('Review folder check').tap();await page.getByRole('heading',{name:'Confirm folder check'}).waitFor();await page.screenshot({path:out+'/single-review-'+w+'.png'});await b('Discard file clue draft').tap();assert.deepEqual(await saved(A),result);
+  if(w===390){await b('Review folder check').tap();await b('Save folder check').tap();await b('Choose folder to recheck saved filename').waitFor();const refreshed=(await saved(A))[0].fileEvidence;assert.equal(refreshed.name,result[0].fileEvidence.name);assert.equal(refreshed.source,'folder');assert(refreshed.checkedAt>=result[0].fileEvidence.checkedAt);result[0].fileEvidence=refreshed;}
+  await findTab.tap();await f('Words to find in filenames').fill('old');
+  await oneChoose('Choose a folder to check',normal);await page.getByText(/No unique matching names found.*Duplicate filenames were excluded/).waitFor();
+  assert.equal(await b('Save clue: old.txt').count(),0);assert.deepEqual(await saved(A),result);
+  if(w===430){
+   await f('Words to find in filenames').fill('Grade 10 test');
+   const late=page.waitForEvent('filechooser');await b('Choose a folder to check').tap();const oldPicker=await late;
+   await f('Words to find in filenames').fill('Physics Notes');await oldPicker.setFiles(normal);await page.waitForTimeout(100);
+   assert.equal(await b('Save clue: Physics Notes draft.pdf').count(),0,'A stale picker result was applied to a changed search');
+  }
+  await manualTab.tap();await f('Filename to record manually').fill('private/path.txt');await b('Review filename').tap();await t('Enter the filename only, without any folders or path.').waitFor();
+  await f('Filename to record manually').fill('Teacher checklist.txt');await b('Review filename').tap();await b('Discard file clue draft').tap();assert.deepEqual(await saved(A),result);
+  await b('Review filename').tap();await b('Replace file clue').tap();await t('File clue: Teacher checklist.txt. This does not mark Grade 10 test complete.').waitFor();
+  result[0].fileEvidence=(await saved(A))[0].fileEvidence;
+  assert.equal(result[0].fileEvidence.name,'Teacher checklist.txt');assert.equal(result[0].fileEvidence.source,'manual');
+  assert.equal(result[0].completed,false);assert.deepEqual(await saved(A),result);
+  await page.reload();await openProjectCard(page,'Grade 10 test');await t('File clue: Teacher checklist.txt. This does not mark Grade 10 test complete.').waitFor();
   if(w===430){owner=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await b('Open card: Other owner only').waitFor();assert.equal(await b('Open card: Grade 10 test').count(),0);assert.equal(await page.getByTestId('project-card-detail').count(),0);assert.deepEqual(await saved(A),result);assert.deepEqual(await saved(B),other);}
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
   assert(!JSON.stringify(requests).includes('Physics Notes draft.pdf'));assert(!JSON.stringify(requests).includes('PRIVATE FILE CONTENT'));
-  console.log('Folder evidence '+w+'px: actual selected-folder metadata only, exact/suggested/ambiguous/missing, choose/discard, storage guard/retry or account isolation, persistence and no cloud writes PASS');
+  console.log('Folder evidence '+w+'px: actual selected-folder metadata only, exact/suggested/ambiguous/missing, choose/discard, storage guard/retry or account isolation, focused fixed action, one-card recheck/duplicate/manual review, persistence and no cloud writes PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close();fs.rmSync(root,{recursive:true,force:true})}
 })().catch(e=>{console.error(e);process.exitCode=1});

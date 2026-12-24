@@ -233,7 +233,9 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
     <BlueHourHeader title={dueQueueOpen?"Recall practice":"Project cards"} back={{label:initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>askLeave(initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
       action={(!dueQueueOpen&&!folderOpen&&!editorOpen)?{label:'New card',onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
     {leave&&<View style={styles.leavePanel} accessibilityRole="alert" testID="project-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished draft?</Text><Text style={styles.copy}>Your saved card will stay unchanged. The current unsaved choices will be lost if you {leave.label}.</Text><Action label="Keep editing" onPress={()=>setLeave(null)}/><Action label="Discard draft and continue" danger onPress={discardAndLeave}/></View>}
-    <ScrollView ref={scroll} scrollEventThrottle={16} onScroll={({nativeEvent})=>{if(libraryOpen&&restoringOffset.current===null)libraryOffset.current=nativeEvent.contentOffset.y;}} onContentSizeChange={()=>{if(restoringOffset.current!==null)scroll.current?.scrollTo({y:restoringOffset.current,animated:false});}} style={leave?styles.hidden:undefined} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    {folderOpen&&ready?<View style={[styles.folderStage,leave&&styles.hidden]} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave}>
+      <FolderEvidenceReview key={'folder-'+draftReset} projects={projects} today={today} onClose={()=>askLeave('close the folder review',openLibrary)}/>
+    </View>:<ScrollView ref={scroll} scrollEventThrottle={16} onScroll={({nativeEvent})=>{if(libraryOpen&&restoringOffset.current===null)libraryOffset.current=nativeEvent.contentOffset.y;}} onContentSizeChange={()=>{if(restoringOffset.current!==null)scroll.current?.scrollTo({y:restoringOffset.current,animated:false});}} style={leave?styles.hidden:undefined} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {libraryOpen&&<View style={styles.row}>
       <Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} onPress={()=>askLeave('open Agenda',onAgenda)} disabled={saving}/>
       {ready&&cards.length>0&&<Action label="Check project files" onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
@@ -243,7 +245,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!ready && <Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
       {!ready && !!error && <Action label="Try again" onPress={retryLoad} />}
-      {folderOpen&&<><Action label="Show all cards" onPress={()=>askLeave('return to cards',openLibrary)} disabled={saving}/>{ready&&<FolderEvidenceReview key={'folder-'+draftReset} projects={projects} today={today} initialOpen onClose={()=>askLeave('close the folder review',openLibrary)}/>}</>}
+      {folderOpen&&<Action label="Show all cards" onPress={()=>askLeave('return to cards',openLibrary)} disabled={saving}/>}
       {ready&&libraryOpen&&hasRecall&&<View style={styles.card}>
         <Text style={styles.heading}>Recall practice</Text>
         <Text style={styles.copy}>{dueTotal?dueTotal+' due across '+dueRows.length+(dueRows.length===1?' saved card.':' saved cards.'):'Nothing is due today.'}</Text>
@@ -455,8 +457,21 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local save; your timer remains available after reload.':undefined)};
           }}/>}
         {renderRevisionPractice(card)}
-        <ProjectEvidence saved={card.fileEvidence} title={card.title} disabled={saving}
-          onChange={fileEvidence => write(existing => existing.map(item => item.id === card.id ? { ...item, fileEvidence } : item))} />
+        <ProjectEvidence key={card.id} saved={card.fileEvidence} title={card.title} zone={projects.timeZone} disabled={saving}
+          scope={JSON.stringify([projects.ownerId,today,projects.timeZone,card.id,card.title,card.fileEvidence??null])}
+          onChange={async(fileEvidence,prior,scope)=>{
+            const expectedOwner=projects.ownerId,expectedDay=today,expectedZone=projects.timeZone;
+            const guard=()=>focusScope.current.owner===expectedOwner&&focusScope.current.today===expectedDay&&focusScope.current.zone===expectedZone&&profileDayKey(new Date(),expectedZone)===expectedDay;
+            if(!guard()||scope!==JSON.stringify([expectedOwner,expectedDay,expectedZone,card.id,card.title,prior??null]))return false;
+            let changed=false;
+            const ok=await write(existing=>{
+              const current=existing.find(item=>item.id===card.id);
+              if(!current||existing.filter(item=>item.id===card.id).length!==1||current.title!==card.title||
+                JSON.stringify(current.fileEvidence??null)!==JSON.stringify(prior??null))return existing;
+              changed=true;return existing.map(item=>item.id===card.id?{...item,fileEvidence}:item);
+            },guard);
+            return ok&&changed;
+          }}/>
         {card.progress.length > 0 && <Text style={styles.label}>Progress history</Text>}
         {card.progress.map(entry => <View key={entry.id} style={styles.entry}>
           <Text style={styles.muted}>{formatProjectDate(entry.date)}</Text>
@@ -474,7 +489,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           </>}
         </View>)}
       </View>)}
-    </ScrollView>
+    </ScrollView>}
   </View></ProjectDraftContext.Provider>;
 }
 
@@ -482,6 +497,7 @@ const styles = StyleSheet.create({
   root:{flex:1,minHeight:0,backgroundColor:theme.colors.surface},
   content:{padding:14,gap:12},
   hidden:{display:'none'},
+  folderStage:{flex:1,minHeight:0},
   leavePanel:{margin:14,gap:12,padding:16,borderRadius:14,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surfaceMuted},
   card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
     borderRadius:14,padding:14,gap:7},

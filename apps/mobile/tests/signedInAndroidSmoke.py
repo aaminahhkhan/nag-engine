@@ -684,6 +684,73 @@ def relative_exam_review():
     print("PASS: installed X ambiguous exam date choice, exact named card save, no reward.",flush=True)
 
 
+def native_folder_evidence():
+    # Only synthetic emulator files. The actual DocumentsUI activity is used,
+    # not injected metadata, app state, broad storage permission or a fake picker.
+    folder="/sdcard/Download/LifeQuestFolderQA"
+    ui.adb("shell","mkdir","-p",folder+"/nested")
+    fixture=ui.OUTPUT/"folder-fixture-content.txt"
+    fixture.write_text("FICTIONAL FILE: must never be read by LifeQuest",encoding="utf-8")
+    candidate=folder+"/nested/Cedar relative exam notes.txt"
+    ui.adb("push",str(fixture),candidate)
+    ui.adb("push",str(fixture),folder+"/unrelated fixture.txt")
+
+    def document_node(labels,timeout=25):
+        end=time.monotonic()+timeout
+        keys={label.casefold() for label in labels}
+        while time.monotonic()<end:
+            tree=ui.ui_tree()
+            parents={child:parent for parent in tree.iter("node") for child in parent}
+            for node in tree.iter("node"):
+                if "documentsui" not in node.get("package","").lower():continue
+                if not keys.intersection({node.get("text","").casefold(),node.get("content-desc","").casefold()}):continue
+                target=node
+                while target is not None and target.get("clickable")!="true":target=parents.get(target)
+                if target is not None and target.get("enabled")=="true" and ui.visible_bounds(target):return target
+            time.sleep(.2)
+        raise AssertionError("System folder picker did not expose "+str(labels))
+
+    button("Agenda");button("Study");button("Open project cards",scroll=True);button("Check project files")
+    button("Choose a folder")
+    # Require the real system picker before cancelling.
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline:
+        if any("documentsui" in node.get("package","").lower() for node in ui.ui_tree().iter("node")):break
+        time.sleep(.2)
+    else:raise AssertionError("Native folder action did not open Android DocumentsUI")
+    ui.adb("shell","input","keyevent","KEYCODE_BACK")
+    ui.find("Folder selection cancelled. Nothing was changed.")
+    button("Choose a folder")
+    try:
+        qa_folder=document_node(["LifeQuestFolderQA"],timeout=5)
+    except AssertionError:
+        ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=15))
+        ui.touch(document_node(["Downloads","Download"],timeout=15))
+        qa_folder=document_node(["LifeQuestFolderQA"])
+    ui.touch(qa_folder)
+    ui.touch(document_node(["Use this folder"]))
+    ui.touch(document_node(["Allow"]))
+    ui.find("Review before saving")
+    ui.find("2 files selected",exact=False)
+    ui.scroll_find("Cedar relative exam")
+    # Exact display name from a nested provider row, not an opaque URI ID.
+    ui.scroll_find("Select Cedar relative exam notes.txt for Cedar relative exam",exact=False)
+    ui.touch(checked("Select Cedar relative exam notes.txt for Cedar relative exam",False))
+    ui.find("1 selected · only these filename clues will change.")
+    ui.capture("native-folder-reviewed")
+    button("Save selected file clues")
+    ui.find("Saved 1 file clue. No card was marked complete.")
+    button("Close folder review");button("Open card: Cedar relative exam",scroll=True)
+    ui.scroll_find("File clue: Cedar relative exam notes.txt. This does not mark Cedar relative exam complete.")
+    ui.capture("native-folder-saved")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("Open card: Cedar relative exam",scroll=True)
+    ui.scroll_find("File clue: Cedar relative exam notes.txt. This does not mark Cedar relative exam complete.")
+    assert ui.adb("shell","cat",shlex.quote(candidate)).decode(errors="replace")==fixture.read_text(encoding="utf-8")
+    button("Home");ui.find("0 Coins")
+    print("PASS: installed system folder chooser cancel, nested filename metadata, explicit selected save and cold restore; no reward or fixture modification.",flush=True)
+
+
 def setup_native():
     ui.adb("install", "-r", sys.argv[1])
     cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
@@ -816,6 +883,7 @@ def account_phase():
     quick_chat_tools()
     multi_day_study()
     relative_exam_review()
+    native_folder_evidence()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")

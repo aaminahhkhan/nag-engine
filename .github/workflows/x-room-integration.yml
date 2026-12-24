@@ -51,7 +51,7 @@ jobs:
       - name: Task and study notification adapter tests
         run: |
           npm run test:notifications --workspace mobile
-          npm exec --workspace mobile -- vitest run tests/archiveFile.test.ts
+          npm exec --workspace mobile -- vitest run tests/archiveFile.test.ts tests/folderMetadata.test.ts
           node --experimental-strip-types --test supabase/tests/local/delete-account-handler.test.mjs
           node --experimental-strip-types --test supabase/tests/local/prayer-timing-provider.test.mjs
       - name: Test private memory and weekly routines in an isolated PostgreSQL runtime

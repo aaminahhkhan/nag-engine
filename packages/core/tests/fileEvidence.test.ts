@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSavedFilename, restoreFileEvidence, FILE_SCAN_LIMIT, findFileClues, interpretPlannerMessage, normalizeFileClue } from '../src';
+import { checkSavedFilename, restoreFileEvidence, FILE_SCAN_LIMIT, findFileClues, findUniqueFolderClues, interpretPlannerMessage, normalizeFileClue } from '../src';
 
 describe('local project file evidence', () => {
   it('only interprets an explicit named file clue request', () => {
@@ -19,6 +19,13 @@ describe('local project file evidence', () => {
     expect(findFileClues(files,'grade 10 test')).toEqual({
       matches:[files[1],files[0]], limited:false,
     });
+  });
+
+  it('refuses ambiguous folder candidates, even with identical timestamps, and never scans an oversized listing',()=>{
+    const files=[{name:'Grade test.pdf',modifiedAt:20},{name:'GRADE TEST.pdf',modifiedAt:20},{name:'Grade test final.pdf',modifiedAt:30}];
+    expect(findUniqueFolderClues(files,'grade test')).toEqual({kind:'ok',matches:[files[2]],limited:false,ambiguous:true});
+    expect(findUniqueFolderClues({length:FILE_SCAN_LIMIT+1,get 0():never{throw Error('no partial scan');}},'test')).toEqual({kind:'incomplete'});
+    expect(findUniqueFolderClues({length:2,0:files[0]},'test')).toEqual({kind:'incomplete'});
   });
 
   it('does not take paths or misleading filename controls', () => {

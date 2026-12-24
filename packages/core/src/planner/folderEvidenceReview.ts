@@ -22,7 +22,7 @@ function validContext(context:FolderReviewContext,at:number){
  try{new Intl.DateTimeFormat('en',{timeZone:context.zone});}catch{return false;}
  return profileDayKey(new Date(at),context.zone)===context.day;
 }
-/** Inspect only the browser metadata projection of one explicit folder choice.
+/** Inspect only the metadata projection of one explicit folder choice.
  * A partial folder cannot establish uniqueness or absence. Titles only suggest
  * a filename; a clue never proves contents, completion, or ownership. */
 export function reviewProjectFolder(cards:readonly ProjectCard[],files:ArrayLike<FileClue>,context:FolderReviewContext,checkedAt:number):{review:FolderReview}|{error:string}{
@@ -37,7 +37,7 @@ export function reviewProjectFolder(cards:readonly ProjectCard[],files:ArrayLike
  const byName=new Map<string,{count:number;file:FileClue}>();
  for(let i=0;i<files.length;i++){
   const f=files[i];
-  if(!f||typeof f.name!=='string')return {error:'The browser did not provide a complete folder selection. Choose it again.'};
+  if(!f||typeof f.name!=='string')return {error:'The selected folder did not provide a complete listing. Choose it again.'};
   const clue=normalizeFileClue(f.name,f.modifiedAt);
   if(!clue||clue.name!==f.name)continue;
   const k=key(clue.name),old=byName.get(k);
@@ -90,7 +90,8 @@ export function applyProjectFolderReview(cards:ProjectCard[],review:FolderReview
 /** Raw browser File references never leave this synchronous projection. */
 export function folderFileMetadata(files:ArrayLike<{name:string;lastModified:number}>):ArrayLike<FileClue>{
  const length=files.length;
- return {length,...Object.fromEntries(Array.from({length:Math.min(length,FILE_SCAN_LIMIT)},(_,i)=>[
+ if(!Number.isSafeInteger(length)||length<0||length>FILE_SCAN_LIMIT)return {length};
+ return {length,...Object.fromEntries(Array.from({length},(_,i)=>[
   i,{name:files[i].name,modifiedAt:files[i].lastModified},
  ]))};
 }

@@ -52,5 +52,6 @@ describe('reviewed one-folder evidence',()=>{
  it('projects only filename and last-modified metadata, never paths, data, or object references',()=>{
   const f={name:'test.pdf',lastModified:123,get webkitRelativePath(){throw Error('path accessed')},get size(){throw Error('size accessed')},arrayBuffer(){throw Error('bytes accessed')}};
   expect(folderFileMetadata([f])).toEqual({length:1,0:{name:'test.pdf',modifiedAt:123}});
+  expect(folderFileMetadata({length:FILE_SCAN_LIMIT+1,get 0():never{throw Error('No names from an oversized folder');}})).toEqual({length:FILE_SCAN_LIMIT+1});
  });
 });
