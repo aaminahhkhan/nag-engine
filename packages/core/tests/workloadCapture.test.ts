@@ -37,3 +37,19 @@ describe('X reviews an explicitly dated personal exam', () => {
       expect(captureWorkload(message)).toBeNull();
     });
 });
+
+import {captureRelativeExam} from '../src/planner/workloadCapture';
+describe('relative personal exam announcement',()=>{
+ const today='2026-12-24'; // Thursday, profile calendar
+ it('drafts clear days using the profile calendar',()=>{
+  expect(captureRelativeExam('I have Calculus exam tomorrow',today)?.item.dueDate).toBe('2026-12-25');
+  expect(captureRelativeExam('My Software testing exam is on Monday',today)?.item.dueDate).toBe('2026-12-28');
+  expect(captureRelativeExam('I have an exam today',today)).toMatchObject({needsTitle:true,item:{title:'Exam',dueDate:today}});
+ });
+ it('never guesses next or same-day weekdays, including across year boundaries',()=>{
+  expect(captureRelativeExam('I have an exam next Thursday',today)).toMatchObject({needsTitle:true,item:{dueDate:''},dateChoices:['2026-12-31','2027-01-07']});
+  expect(captureRelativeExam('My Calculus exam is next Friday',today)?.dateChoices).toEqual(['2026-12-25','2027-01-01']);
+  expect(captureRelativeExam('My Calculus exam is Thursday',today)?.dateChoices).toEqual([today,'2026-12-31']);
+ });
+ it.each(['I have no exam tomorrow','I have to make an exam tomorrow','I have student exams tomorrow','I have a test tomorrow','My exam was cancelled tomorrow'])('refuses %s',message=>expect(captureRelativeExam(message,today)).toBeNull());
+});

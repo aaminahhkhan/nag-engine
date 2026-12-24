@@ -463,13 +463,13 @@ function SignedInShell({
               return applied.cards;
             });
             return ok?outcome:'unconfirmed';
-          }} onCaptureCards={async items=>{
+          }} onCaptureCards={async (items,guard)=>{
             let result: ReviewedCardResult = {added:0,dated:0,skipped:0};
             const ok = await projects.write(before=>{
               const applied=applyReviewedCards(before,items,()=>Crypto.randomUUID());
               result=applied.result;
               return applied.cards;
-            });
+            },guard);
             return ok ? result : null;
           }} />
       </View>

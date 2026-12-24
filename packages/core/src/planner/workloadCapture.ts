@@ -1,4 +1,5 @@
 import { validProjectDate, type ProjectInput } from './projects';
+import {resolveChatTaskDay,CHAT_WEEKDAY_SOURCE} from './chatTimeWords';
 
 const months = 'January February March April May June July August September October November December'.split(' ');
 const gradeNames: Record<string,string> = {'9':'Grade 9','9th':'Grade 9','ix':'Grade 9','10':'Grade 10','10th':'Grade 10','x':'Grade 10',
@@ -65,4 +66,36 @@ export function captureWorkload(input: string): WorkloadCapture | null {
   }
   if (!results.length) return null;
   return {items:results.slice(0,6), needsSubjects:results.some(item=>item.kind==='exam')};
+}
+
+// A personal announcement is always an editable draft. Relative dates are
+// anchored to the current profile calendar; ambiguous weekday language
+// produces explicit options rather than silently picking a week.
+export type RelativeExamCapture={item:ProjectInput;phrase:string;dateChoices:string[];needsTitle:boolean};
+export function captureRelativeExam(input:string,today:string):RelativeExamCapture|null{
+ if(!validProjectDate(today))return null;
+ const text=input.trim().replace(/\s+/g,' ').replace(/[.!?]+$/,'');
+ const pattern=new RegExp('^(?:my (.{1,90}?) (?:is|are)|i have (?:an? |my )?(.{1,90}?)(?: is| are)?) (today|tomorrow|(?:on )?(?:(?:next|this) )?'+CHAT_WEEKDAY_SOURCE+')$','i');
+ const m=pattern.exec(text);
+ if(!m)return null;
+ const name=(m[1]??m[2]).trim();
+ if(!/\b(?:exam|exams|final|finals)$/i.test(name)||! /^[\p{L}\p{N} .&'-]+$/u.test(name)||/\b(?:no|not|cancelled|canceled|student(?:s)?|classes|scheduled for|make|prepare a)\b/i.test(name)||/^to\b/i.test(name))return null;
+ const title=name[0].toUpperCase()+name.slice(1),phrase=m[3],lower=phrase.toLowerCase().replace(/^on /,'');
+ const needsTitle=/^(?:exam|exams|final|finals)$/i.test(name);
+ let dueDate='',dateChoices:string[]=[];
+ if(lower==='today'||lower==='tomorrow')dueDate=resolveChatTaskDay(lower,today)??'';
+ else{
+  const qualifier=/^(next|this) /.exec(lower)?.[1],weekday=lower.replace(/^(next|this) /,'');
+  const target=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].indexOf(weekday);
+  if(target<0)return null;
+  const origin=new Date(today+'T00:00:00Z'),delta=(target-origin.getUTCDay()+7)%7;
+  const plus=(days:number)=>{const date=new Date(origin);date.setUTCDate(date.getUTCDate()+days);return date.toISOString().slice(0,10);};
+  if(!qualifier&&delta>0)dueDate=resolveChatTaskDay('on '+weekday,today)??'';
+  else{
+   const first=qualifier==='next'&&delta===0?7:delta;
+   dateChoices=[plus(first),plus(first+7)].filter(validProjectDate);
+  }
+ }
+ if(!dueDate&&!dateChoices.length)return null;
+ return {item:{kind:'exam',title,dueDate,nextStep:''},phrase,dateChoices,needsTitle};
 }

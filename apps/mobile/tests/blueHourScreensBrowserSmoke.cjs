@@ -48,6 +48,11 @@ fs.mkdirSync(out,{recursive:true});
        if(route.request().method()==='PATCH'){
          assert.equal(u.searchParams.get('user_id'),'eq.'+user.id,'Settings write stays account-scoped');
          const update=route.request().postDataJSON(); writes.push(update);
+         assert.equal(u.searchParams.get('timezone'),'eq.'+profile.timezone,'Settings calendar must remain exact');
+         for(const field of Object.keys(update)){
+           const before=profile[field]??null;
+           assert.equal(u.searchParams.get(field),before===null?'is.null':'eq.'+(typeof before==='object'?JSON.stringify(before):String(before)),field+' has the previous value guard');
+         }
          if(rejectProfileWrite){rejectProfileWrite=false;return route.fulfill({json:{message:'Test save failed'},headers,status:400});}
          profile={...profile,...update};
          return route.fulfill({json:{user_id:user.id},headers,status:200});
@@ -242,7 +247,7 @@ fs.mkdirSync(out,{recursive:true});
    await save.tap();
    await modal.waitFor({state:'hidden'});
    assert.deepEqual(writes.at(-1),{display_name:'Nora QA',gender:'female',prayer_location:{enabled:false,method:1,school:1},
-     intensity:3,nags_enabled:true,quiet_hours_start:'22:15:00',quiet_hours_end:'07:30:00',evening_review_time:null,morning_review_time:null});
+     intensity:3,nags_enabled:true,quiet_hours_start:'22:15:00',quiet_hours_end:'07:30:00'}); // Untouched morning/evening preferences must not be written.
    await page.getByText('Nora QA',{exact:true}).waitFor();
    assert.equal(await page.getByText('PRAYERS',{exact:true}).count(),0,'Prayer strip hides on Home after saving');
    await page.reload();

@@ -34,7 +34,7 @@ import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimed
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, reviewedExamMatches, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
@@ -90,7 +90,7 @@ type ChatProps = {
   onWeeklyTimeline?:()=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
-  onCaptureCards: (items: ReviewedCardInput[]) => Promise<ReviewedCardResult | null>;
+  onCaptureCards: (items: ReviewedCardInput[],guard?:()=>boolean) => Promise<ReviewedCardResult | null>;
   onCards: (cardId?:string) => void;
   onExamDeadline?:(seed:ChatExamDeadlineSeed)=>void;
   onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
@@ -213,6 +213,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     finally{if(live()){sendLock.current=false;setSaving(false);}}
   }
   const [workload, setWorkload] = useState<WorkloadRow[] | null>(null);
+  const relativeWorkloadScope=useRef<{owner:string;day:string;zone:string;cards:ProjectCard[]}|null>(null);
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
   const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string}|null>(null);
@@ -1082,12 +1083,36 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         return;
       }
     }
+    const relative = intent.kind === 'clarify' || intent.kind === 'draft' ? captureRelativeExam(trimmed,today) : null;
+    if(relative){
+      if(workload||draft){say('There’s a review open. Save or discard it first.');return;}
+      if(!projectsReady){say('I can’t check your saved exams right now. Refresh Cards and tell me again. Nothing was saved.');return;}
+      const matches=relative.needsTitle?[]:reviewedExamMatches(projects,relative.item);
+      if(matches.length>1){say('I found more than one exam with that name. Open Cards and choose which one you mean; I won’t create another.');setShowCardsLink(true);return;}
+      const existing=matches[0];
+      if(existing?.completed){say('That exam card is already closed. Give this exam a different name or term so I don’t change the old record.');return;}
+      if(existing?.dueDate){
+        say('I already have “'+existing.title+'” saved for '+formatProjectDate(existing.dueDate)+'. If the date changed, ask me to move that exam. I won’t create another one.');
+        setShowCardsLink(true);return;
+      }
+      relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects};
+      setWorkloadError('');
+      setWorkload([{...relative.item,title:existing?.title??relative.item.title,id:'relative-exam',selected:true,
+        dateTargetId:existing?.id,relative:{phrase:relative.phrase,dateChoices:relative.dateChoices,needsTitle:relative.needsTitle}}]);
+      say(relative.dateChoices.length?'Which date did you mean? I’ve put the possible dates below, and you can type your own. Nothing is saved.':
+        'I’ve put '+formatProjectDate(relative.item.dueDate)+' in an exam draft. '+(existing?'It’ll fill the missing date on your existing card if you confirm.':relative.needsTitle?'What subject is it?':'Check the details before saving.'));
+      return;
+    }
     const capture = intent.kind === 'clarify' || intent.kind === 'draft' ? captureWorkload(trimmed) : null;
     if (capture && (intent.kind==='clarify' || capture.items.length>1)) {
       if (workload || draft) { say('There’s a review open. Save or discard it before starting another.'); return; }
+      relativeWorkloadScope.current=null;
       setWorkloadError('');
-      const rows=capture.items.map((item,index)=>({...item,id:String(index),selected:true,
-        dateTargetId:missingExamDateTarget(projects,item)}));
+      const rows=capture.items.map((item,index)=>{
+        const dateTargetId=missingExamDateTarget(projects,item);
+        const existing=dateTargetId?projects.find(card=>card.id===dateTargetId):undefined;
+        return {...item,title:existing?.title??item.title,id:String(index),selected:true,dateTargetId};
+      });
       setWorkload(rows);
       if (rows.length===1 && rows[0].dateTargetId) {
         say('You already have that exam card. Review the missing date below. I haven’t changed the card.');
@@ -1226,8 +1251,16 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   },[active,morningRequest,ownerId,today,batchReady,syllabus.loaded,saving,syllabus.saving]);
   async function saveWorkload() {
     if (sendLock.current || !workload || !projectsReady) return;
+    const scope=relativeWorkloadScope.current;
+    const guard=()=>{const live=deadlineLive.current;return !scope||live.active&&live.projectsReady&&live.ownerId===scope.owner&&live.today===scope.day&&live.timeZone===scope.zone&&live.projects===scope.cards&&profileDayKey(new Date(),scope.zone)===scope.day;};
+    if(!guard()){setWorkloadError('Your saved cards or profile calendar changed. Discard this review and ask again. Nothing was saved.');return;}
     const rows: ReviewedCardInput[] = [];
     for (const row of workload.filter(item=>item.selected)) {
+      if(row.relative){
+        if(row.relative.needsTitle&&/^(?:my )?(?:exam|exams|final|finals)$/i.test(row.title.trim())){setWorkloadError('Give your exam a subject or name first.');return;}
+        if(!row.dueDate&&!row.relative.dateUnknown){setWorkloadError('Choose an exact date or explicitly leave it unknown.');return;}
+        if(row.dueDate&&scope&&row.dueDate<scope.day){setWorkloadError('Choose today or a future date for this upcoming exam.');return;}
+      }
       const parsed = validateProject(row);
       if ('error' in parsed) {setWorkloadError(parsed.error);return;}
       if (row.dateTargetId && !parsed.value.dueDate) {setWorkloadError('Enter a date or unselect that exam.');return;}
@@ -1238,9 +1271,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     setSaving(true);
     setWorkloadError('');
     try {
-      const result = await onCaptureCards(rows);
+      const result = await onCaptureCards(rows,guard);
       if (result === null) {setWorkloadError('Could not save the cards. The draft is still here.');return;}
-      setWorkload(null);
+      setWorkload(null);relativeWorkloadScope.current=null;
       setShowCardsLink(true);
       const notes: string[] = [];
       if (result.added) notes.push('Saved '+result.added+(result.added===1?' new card.':' new cards.'));
@@ -1599,9 +1632,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             if(result==='saved'){setCatchUpOpen(false);say(moves.length===1?'Moved one study session. Your other plans stayed put.':'Moved '+moves.length+' study sessions. Your other plans stayed put.');}
             return result;
           }} />}
-        {workload && <WorkloadReview rows={workload} saving={saving} error={workloadError || (!projectsReady?'Opening your cards…':'')}
-          onChange={(id,update)=>setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null)}
-          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);say('Discarded the review. Nothing was saved.');}}/>}
+        {workload && <WorkloadReview rows={workload} saving={saving} ready={projectsReady} error={workloadError || (!projectsReady?'Opening your cards…':'')}
+          onChange={(id,update)=>{setWorkloadError('');setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null);}}
+          onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);relativeWorkloadScope.current=null;say('Discarded the review. Nothing was saved.');}}/>}
         {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!deadlineChoices&&!deadlineOpening&&
           recallTargetCurrent&&
           <Pressable accessibilityRole="button" accessibilityLabel={isRecallWeekSeed(revisionTarget)?"Open recall week":"Open due revision card"} disabled={openingDueRecall||busy||saving}

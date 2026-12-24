@@ -587,6 +587,26 @@ def passive_nag_claim():
     print("PASS: installed native app displays one claimed passive task phase across cold restart, no reward.",flush=True)
 
 
+def relative_exam_review():
+    # A named day with two plausible weeks must show exact candidates and
+    # save only the one the person selects, with no task/notification/reward.
+    now_day=datetime.now(timezone.utc).date()
+    delta=(3-now_day.weekday())%7 or 7
+    chosen=now_day+timedelta(days=delta+7)
+    button("Chat with X",scroll=True)
+    fill("Message X","I have an exam next Thursday",clear=True);button("Send message")
+    ui.scroll_find("Which date did you mean?",exact=False)
+    fill("Card title 1","Cedar relative exam",clear=True)
+    button("Use "+chosen.isoformat(),scroll=True)
+    assert ui.editable_input("Exact exam date").get("text")==chosen.isoformat()
+    ui.capture("relative-exam-date-review");button("Save selected cards",scroll=True)
+    ui.scroll_find("Saved 1 new card.",exact=False);button("Open project cards",scroll=True)
+    ui.scroll_find("Cedar relative exam")
+    ui.scroll_find("Deadline: "+str(chosen.day)+" "+chosen.strftime("%b %Y"),exact=False)
+    ui.capture("relative-exam-saved");button("Home");ui.find("0 Coins")
+    print("PASS: installed X ambiguous exam date choice, exact named card save, no reward.",flush=True)
+
+
 def run():
     ui.adb("install", "-r", sys.argv[1])
     cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
@@ -704,6 +724,7 @@ def run():
     offline_agenda()
     quick_chat_tools()
     multi_day_study()
+    relative_exam_review()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")
