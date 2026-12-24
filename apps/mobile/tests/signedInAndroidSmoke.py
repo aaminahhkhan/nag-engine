@@ -684,6 +684,23 @@ def relative_exam_review():
     print("PASS: installed X ambiguous exam date choice, exact named card save, no reward.",flush=True)
 
 
+def project_chat_capture():
+    # Explicit project details belong in a reviewed card, not in Agenda or
+    # an alarm. Fresh Cedar's verified profile calendar is UTC.
+    due=(datetime.now(timezone.utc).date()+timedelta(days=3)).isoformat()
+    button("Chat with X",scroll=True)
+    fill("Message X","Add project: Cedar QA due "+due+"; next: Review",clear=True);button("Send message")
+    ui.scroll_find("Review what’s on your plate")
+    assert ui.editable_input("Card title 1").get("text")=="Cedar QA"
+    assert ui.editable_input("Exact project date").get("text")==due
+    assert ui.editable_input("Project next step").get("text")=="Review"
+    ui.capture("native-project-chat-review");button("Save selected cards",scroll=True)
+    ui.scroll_find("Saved 1 new card.",exact=False);button("Open project cards",scroll=True)
+    button("Open card: Cedar QA",scroll=True);ui.scroll_find("Next: Review")
+    ui.capture("native-project-chat-saved");button("Home");ui.find("0 Coins")
+    print("PASS: installed X project name, authored deadline and next step save through actual reviewed project card, no reward.",flush=True)
+
+
 def native_folder_evidence():
     # Only synthetic emulator files. The actual DocumentsUI activity is used,
     # not injected metadata, app state, broad storage permission or a fake picker.
@@ -695,9 +712,9 @@ def native_folder_evidence():
     ui.adb("push",str(fixture),candidate)
     ui.adb("push",str(fixture),folder+"/unrelated fixture.txt")
 
-    def document_node(labels,timeout=25):
+    def document_node(labels,timeout=25,scroll=False):
         end=time.monotonic()+timeout
-        keys={label.casefold() for label in labels}
+        keys={label.casefold() for label in labels};moves=0
         while time.monotonic()<end:
             tree=ui.ui_tree()
             parents={child:parent for parent in tree.iter("node") for child in parent}
@@ -706,7 +723,18 @@ def native_folder_evidence():
                 if not keys.intersection({node.get("text","").casefold(),node.get("content-desc","").casefold()}):continue
                 target=node
                 while target is not None and target.get("clickable")!="true":target=parents.get(target)
-                if target is not None and target.get("enabled")=="true" and ui.visible_bounds(target):return target
+                if target is not None and "documentsui" in target.get("package","").lower() and target.get("enabled")=="true" and ui.visible_bounds(target):return target
+            if scroll and moves<12:
+                # Real DocumentsUI grid/list may expose only some visible
+                # cells to accessibility. Scroll its directory list, not the
+                # app underneath or the disabled root selection action.
+                directory=next((node for node in tree.iter("node") if "documentsui" in node.get("package","").lower()
+                                and node.get("resource-id","").endswith(":id/dir_list") and node.get("scrollable")=="true" and ui.visible_bounds(node)),None)
+                if directory is not None:
+                    left,top,right,bottom=ui.visible_bounds(directory)
+                    x=(left+right)//2;y1=top+(bottom-top)*4//5;y2=top+(bottom-top)//3
+                    if moves>=6:y1,y2=y2,y1
+                    ui.adb("shell","input","swipe",str(x),str(y1),str(x),str(y2),"400");moves+=1
             time.sleep(.2)
         raise AssertionError("System folder picker did not expose "+str(labels))
 
@@ -724,9 +752,18 @@ def native_folder_evidence():
     try:
         qa_folder=document_node(["LifeQuestFolderQA"],timeout=5)
     except AssertionError:
-        ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=15))
-        ui.touch(document_node(["Downloads","Download"],timeout=15))
-        qa_folder=document_node(["LifeQuestFolderQA"])
+        # API 36 can reopen at the internal-storage root with no navigation
+        # drawer button at all. The actual root grid has a Download directory;
+        # list view plus scrolling exposes it through the accessibility tree.
+        try:
+            try:ui.touch(document_node(["List view"],timeout=3))
+            except AssertionError:pass
+            downloads=document_node(["Download","Downloads"],timeout=15,scroll=True)
+        except AssertionError:
+            ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
+            downloads=document_node(["Downloads","Download"],timeout=15,scroll=True)
+        ui.touch(downloads)
+        qa_folder=document_node(["LifeQuestFolderQA"],scroll=True)
     ui.touch(qa_folder)
     ui.touch(document_node(["Use this folder"]))
     ui.touch(document_node(["Allow"]))
@@ -884,6 +921,7 @@ def account_phase():
     multi_day_study()
     relative_exam_review()
     native_folder_evidence()
+    project_chat_capture()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")

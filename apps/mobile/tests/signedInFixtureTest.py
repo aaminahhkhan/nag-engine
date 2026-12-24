@@ -160,6 +160,37 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["xp_total"],0)
 
+    def test_starter_batch_accepts_routines_with_exact_days_and_no_partial_write(self):
+        token,owner=self.login(fixture.EXISTING)
+        today=fixture.now().date()
+        next_day=(today.isoweekday()%7)+1
+        one={"title":"Optional first task","kind":"one_off","day":today.isoformat(),"effort":2,"important":False,"durationMinutes":None}
+        routine={"title":"Optional first routine","kind":"routine","day":today.isoformat(),"effort":2,"important":False,"durationMinutes":10,"routineDays":[next_day]}
+        path="/rest/v1/rpc/create_chat_task_batch"
+        payload={"p_expected_owner":owner,"p_request_id":"00000000-0000-4000-8000-000000000123","p_rows":[one,routine]}
+        for bad in [{**routine,"routineDays":[next_day,next_day]},{**routine,"routineDays":[0]},{**routine,"kind":"one_off"},{**routine,"day":(today+fixture.timedelta(days=1)).isoformat()}]:
+            self.assertEqual(self.call(path,token,{**payload,"p_rows":[one,bad]})[0],400)
+            self.assertEqual(self.call("/rest/v1/tasks",token)[1],[])
+        status,result=self.call(path,token,payload)
+        self.assertEqual(status,200)
+        self.assertEqual(len(result["task_ids"]),2)
+        self.assertEqual(self.call(path,token,payload),(status,result))
+        self.assertEqual(self.call(path,token,{**payload,"p_rows":[one,{**routine,"routineDays":[today.isoweekday()]}]})[0],409)
+        tasks=self.call("/rest/v1/tasks",token)[1]
+        saved=next(t for t in tasks if t["kind"]=="routine")
+        self.assertEqual(saved["recurrence"],{"days":[next_day]})
+        self.assertEqual(saved["routine_start_date"],today.isoformat())
+        self.assertIsNone(saved["schedule_time"])
+        self.assertEqual(len(self.call("/rest/v1/task_occurrences",token)[1]),1)
+        guard={"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"p_date":today.isoformat()}
+        self.assertEqual(self.call("/rest/v1/rpc/ensure_occurrences",token,guard),(200,0))
+        self.assertEqual(self.call("/rest/v1/rpc/prepare_routine_week",token,guard),(200,1))
+        self.assertEqual(self.call("/rest/v1/rpc/prepare_routine_week",token,guard),(200,0))
+        occurrence=next(o for o in self.call("/rest/v1/task_occurrences",token)[1] if o["task_id"]==saved["id"])
+        self.assertEqual(occurrence["occurrence_date"],(today+fixture.timedelta(days=1)).isoformat())
+        self.assertIsNone(occurrence["scheduled_at"])
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
     def test_prayer_window_and_task_snapshot_are_exact_owner_reads(self):
         fixture.ACCOUNTS[fixture.PRAYER_USER]=fixture.prayer_account()
         token,owner=self.login(fixture.PRAYER_USER)

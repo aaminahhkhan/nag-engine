@@ -35,7 +35,7 @@ import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimed
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, reviewedExamMatches, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, captureRelativeExam, captureProjectDraft, reviewedExamMatches, reviewedProjectMatches, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import EarlyDepartureReview from './EarlyDepartureReview';
@@ -317,7 +317,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   // A content-follow intent is separate from the explicit Latest jump. A send
   // or a confirmed action can land before the browser/native layout catches
   // up. Never interpret that transient old content range as a reading gesture.
-  type FollowPulse={attempt:number;until:number;remaining:number;anchor?:number};
+  type FollowPulse={attempt:number;until:number;remaining:number;explicit:boolean;anchor?:number};
   const autoFollow=useRef<FollowPulse|null>(null);
   const scrollActive=useRef(active);scrollActive.current=active;
   const nativeGeometry=useRef({y:0,height:0,view:0});
@@ -339,9 +339,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(validFollow(pulse)){
       const remaining=maxScroll(node)-node.scrollTop;
       if(remaining<10){pulse.anchor=node.scrollTop;trackWebPosition(node);return;}
-      // A substantial independent reading movement is never overwritten; real
-      // wheel, touch, key and pointer gestures also retire this intent first.
-      if(pulse.anchor!==undefined&&departed(node,pulse.anchor)&&remaining>Math.min(160,node.clientHeight/3)){stopFollowing(node);return;}
+      // For ordinary content growth, preserve a substantial reading
+      // movement. After an explicit Send/Save the previous compositor
+      // animation can move far without a new gesture, so geometry alone
+      // cannot cancel that short receipt. Actual wheel/touch/key/pointer
+      // input retires both kinds before the scroll event is delivered.
+      if(!pulse.explicit&&pulse.anchor!==undefined&&departed(node,pulse.anchor)&&remaining>Math.min(160,node.clientHeight/3)){stopFollowing(node);return;}
       if(pulse.remaining>0){pulse.remaining--;scrollLatestNow(true,true);pulse.anchor=node.scrollTop;}
       return;
     }
@@ -370,7 +373,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     ++latestScrollAttempt.current;webJump.current=null;autoFollow.current=null;pendingScrollRestore.current=null;const node=webFeed();
     if(node)scrollY.current=node.scrollTop;
     stickToLatest.current=true;setAtLatest(true);
-    if(advance&&scrollActive.current&&!auxiliaryLive.current)beginAutoFollow(true);
+    if(advance&&scrollActive.current&&!auxiliaryLive.current)beginAutoFollow(true,true);
   };
   const pinHiddenFeed=()=>{
     const node=webFeed();if(!node||!auxiliaryLive.current)return;
@@ -441,13 +444,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   function pulseFollow(pulse:FollowPulse,interrupt=false){
     if(!validFollow(pulse))return;
     const node=webFeed();
-    if(node&&pulse.anchor!==undefined&&departed(node,pulse.anchor)&&maxScroll(node)-node.scrollTop>Math.min(160,node.clientHeight/3)){stopFollowing(node);return;}
+    if(node&&!pulse.explicit&&pulse.anchor!==undefined&&departed(node,pulse.anchor)&&maxScroll(node)-node.scrollTop>Math.min(160,node.clientHeight/3)){stopFollowing(node);return;}
     scrollLatestNow(interrupt,true);
     if(node)pulse.anchor=node.scrollTop;
   }
-  function beginAutoFollow(interrupt=false){
+  function beginAutoFollow(interrupt=false,explicit=false){
     if(!scrollActive.current||auxiliaryLive.current||pendingScrollRestore.current||!stickToLatest.current)return;
-    const pulse:FollowPulse={attempt:latestScrollAttempt.current,until:performance.now()+260,remaining:3};
+    const settleMs=explicit?520:260;
+    const pulse:FollowPulse={attempt:latestScrollAttempt.current,until:performance.now()+settleMs,remaining:explicit?5:3,explicit};
     autoFollow.current=pulse; pulseFollow(pulse,interrupt);
     // Native scrollToEnd is a command dispatched before the next layout pass.
     // Bounded retries handle asynchronous layout; the same receipt on web
@@ -456,13 +460,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     requestAnimationFrame(()=>pulseFollow(pulse,true));
     setTimeout(()=>pulseFollow(pulse,true),60);
     setTimeout(()=>pulseFollow(pulse,true),160);
+    if(explicit)setTimeout(()=>pulseFollow(pulse,true),320);
     setTimeout(()=>{
       if(autoFollow.current!==pulse||latestScrollAttempt.current!==pulse.attempt||!scrollActive.current||auxiliaryLive.current||pendingScrollRestore.current)return;
-      autoFollow.current=null;const node=webFeed();
+      const node=webFeed();
+      // Final bounded reconciliation for explicit send/confirmation only.
+      // A new user gesture or route has already invalidated the receipt.
+      // Never retry once the timer retires it.
+      if(pulse.explicit&&stickToLatest.current&&node&&maxScroll(node)-node.scrollTop>=10)scrollLatestNow(true,true);
+      autoFollow.current=null;
       if(node){trackWebPosition(node);return;}
       const g=nativeGeometry.current;
       if(g.view>0){const reached=g.height-g.view-g.y<10;stickToLatest.current=reached;setAtLatest(reached);}
-    },260);
+    },settleMs);
   }
   function latestMessage(){
     const node=webFeed();
@@ -804,6 +814,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(/^(cancel|close|discard|stop)(?: (?:the |my )?(?:exam|project|roadmap|revision|recall card) review)?[.!?]?$/i.test(trimmed)){closeDeadlineChoices();say('Closed the '+label+' review. Nothing was saved.');}
       else say('Choose or close the '+label+' review before starting another one. Nothing changed.');
       return;
+    }
+    if(workload&&/^(?:yes|yeah|yep|ok|okay|sure|confirm|save(?: (?:it|them|the cards))?)[.!?]?$/i.test(trimmed)){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say('Tap Save selected cards when you’re happy with the details. I haven’t saved anything yet.');return;
     }
     if(/^(cancel|stop) (my )?rest check-in[.!?]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);cancelRestFollow();say('Okay, no check-in for this break.');return;
@@ -1270,6 +1284,30 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       say('Your task review is still open. Check or close it first; I won’t add another draft on top.');
       return;
     }
+    const projectCapture=captureProjectDraft(trimmed,today);
+    if(projectCapture){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){
+        say('Finish or close your open review first. No card was saved.');return;
+      }
+      if(projectCapture.kind==='clarify'){
+        say('Tell me the project name and, if you know it, a real date today or later. Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. Leave the due part out if you don’t know it. Nothing was saved.');return;
+      }
+      if(!projectsReady||busy||profileDayKey(now,timeZone)!==today){say('I can’t verify your saved cards or calendar right now. Nothing was saved.');return;}
+      const matches=reviewedProjectMatches(projects,projectCapture.item);
+      if(matches.length){
+        say(matches.length>1?'I found more than one project with that name. Choose the saved card in Cards instead; I won’t make another.':
+          'I already have a project card named “'+matches[0].title+'”. Open it to make an exact change. I won’t create another one.');
+        setShowCardsLink(true);return;
+      }
+      relativeWorkloadScope.current={owner:ownerId,day:today,zone:timeZone,cards:projects};
+      setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);setWorkloadError('');
+      setWorkload([{...projectCapture.item,id:'project-capture',selected:true,projectDraft:true,
+        ...(projectCapture.phrase?{relative:{phrase:projectCapture.phrase,dateChoices:projectCapture.dateChoices,needsTitle:false}}:{})}]);
+      say(projectCapture.dateChoices.length?'Which date did you mean? Pick one below or type the exact date. I haven’t saved the project.':
+        'Here’s a project card to review. You can change the name, deadline or next step. I haven’t added any tasks or reminders.');
+      return;
+    }
     const timedCreation=parseTimedChatCreation(trimmed,today);
     if(timedCreation){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -1513,8 +1551,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(row.relative){
         if(row.relative.needsTitle&&/^(?:my )?(?:exam|exams|final|finals)$/i.test(row.title.trim())){setWorkloadError('Give your exam a subject or name first.');return;}
         if(!row.dueDate&&!row.relative.dateUnknown){setWorkloadError('Choose an exact date or explicitly leave it unknown.');return;}
-        if(row.dueDate&&scope&&row.dueDate<scope.day){setWorkloadError('Choose today or a future date for this upcoming exam.');return;}
+        if(row.dueDate&&scope&&row.dueDate<scope.day){setWorkloadError(row.kind==='project'?'Choose today or a future date for this project.':'Choose today or a future date for this upcoming exam.');return;}
       }
+      if(row.projectDraft&&row.dueDate&&scope&&row.dueDate<scope.day){setWorkloadError('Choose today or a future date for this project.');return;}
       const parsed = validateProject(row);
       if ('error' in parsed) {setWorkloadError(parsed.error);return;}
       if (row.dateTargetId && !parsed.value.dueDate) {setWorkloadError('Enter a date or unselect that exam.');return;}
@@ -1534,7 +1573,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if (result.dated) notes.push(result.dated===1?'Filled in the date on your existing exam card.':'Filled in '+result.dated+' missing exam dates.');
       if (result.skipped) notes.push('I left matching cards unchanged if they already had a date, had conflicting study dates, or couldn’t be matched safely.');
       if (result.added || result.dated) notes.push('No tasks moved or reminders were scheduled.');
-      say(notes.join(' '));
+      startFollowing(true);say(notes.join(' '));
     } finally {setSaving(false);sendLock.current=false;}
   }
 
@@ -1693,6 +1732,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       ...(onCaptureSyllabus?[{label:'Draft exam chapters',action:()=>fillComposer('Add chapters: ')}]:[]),
       {label:'Show my exams',action:()=>quickSubmit('What exams do I have?')},
       ...(onExamDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')}]:[]),
+      {label:'Draft a project',disabled:!projectsReady||busy,action:()=>fillComposer('Add project: ','Try “Add project: Portfolio update due tomorrow; next: Draft a case study”. The date and next step are optional.')},
       {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
       {label:'Review due recall',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
       {label:'Recall this week',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise this week?')},

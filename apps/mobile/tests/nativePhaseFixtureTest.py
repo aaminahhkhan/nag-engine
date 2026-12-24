@@ -30,7 +30,7 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertEqual(top_level_calls("domain_phase")[:-1],[
             "reviewed_agenda_schedule","historical_repeating_promise","prayer_break","focus_earning","passive_nag_claim","private_reminder_chat","focused_memory","focused_achievements","focused_first_plan"])
         calls=top_level_calls("account_phase")
-        for required in ["profile_settings_peer","offline_agenda","quick_chat_tools","multi_day_study","relative_exam_review","native_folder_evidence"]:
+        for required in ["profile_settings_peer","offline_agenda","quick_chat_tools","multi_day_study","relative_exam_review","native_folder_evidence","project_chat_capture"]:
             self.assertEqual(calls.count(required),1,required)
 
 if __name__=="__main__":unittest.main()

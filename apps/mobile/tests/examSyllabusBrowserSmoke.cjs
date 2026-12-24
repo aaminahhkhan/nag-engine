@@ -140,8 +140,11 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    }
    // Author a real four-option quiz and blend it with a normal recall card.
    await button('New card').tap();await field('Card name').fill('Quiz exam');await button('Save card').tap();
-   const quiz=page.getByRole('heading',{name:'Quiz exam',exact:true}).locator('..');
-   await cardSection(page,'Practice');await quiz.getByRole('button',{name:'Open revision practice',exact:true}).tap();
+   // Saving writes canonical local bytes asynchronously, then replaces the
+   // previous card/form with the new card's Overview. Wait for that actual
+   // focused identity before selecting Practice, never the preceding tab.
+   const quiz=page.getByTestId('project-card-detail').filter({has:page.getByRole('heading',{name:'Quiz exam',exact:true})});
+   await quiz.waitFor();await cardSection(page,'Practice');await quiz.getByRole('button',{name:'Open revision practice',exact:true}).tap();
    const qb=name=>quiz.getByRole('button',{name,exact:true}),qf=name=>quiz.getByRole('textbox',{name,exact:true});
    await qb('Add question').tap();await qf('Revision question').fill('Which test checks existing behavior?');
    await qb('Multiple choice type').tap();

@@ -7,7 +7,7 @@ const user={id:owner,aud:'authenticated',role:'authenticated',email:'tools@examp
 const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
 (async()=>{
  const browser=await chromium.launch({headless:true});
- try{for(const[w,h]of[[320,640],[390,844],[430,932]]){
+ try{for(const[w,h]of(process.env.LIFEQUEST_QA_WIDTH?[[+process.env.LIFEQUEST_QA_WIDTH,+process.env.LIFEQUEST_QA_HEIGHT]]:[[320,640],[390,844],[430,932]])){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':'Asia/Karachi',reducedMotion:w===430?'reduce':'no-preference'});
   try{
    const page=await ctx.newPage(),errors=[],writes=[],aiCalls=[];
@@ -105,14 +105,25 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    // The previous hosted browser stopped 23px short after this kind of send.
    for(let i=0;i<3;i++){
     await input.fill('Hey X');
-    await feed.evaluate(el=>{el.scrollTo({top:0,behavior:'smooth'});const send=document.querySelector('[aria-label="Send message"]');if(!send)throw Error('Send missing');send.click();});
+    await feed.evaluate((el,iteration)=>{
+     el.scrollTo({top:0,behavior:'smooth'});const send=document.querySelector('[aria-label="Send message"]');if(!send)throw Error('Send missing');send.click();
+     if(iteration===1){
+      // Deterministically deliver a large residual movement from the old
+      // compositor after Send (no wheel/pointer/key gesture). Reduced-motion
+      // 430px had stopped far from bottom under parallel load.
+      setTimeout(()=>{el.scrollTop=Math.max(0,el.scrollHeight-el.clientHeight-240);el.dataset.qaResidualApplied='yes';},45);
+     }
+    },i);
     await page.getByText('Hey X',{exact:true}).nth(8+i).waitFor({state:'attached'});
+    if(i===1)await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').dataset.qaResidualApplied==='yes');
     await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
    }
    // A new reader gesture retires any bounded follow corrections.
    const readBox=await feed.boundingBox();assert(readBox);await page.mouse.move(readBox.x+readBox.width/2,readBox.y+readBox.height/2);await page.mouse.wheel(0,-8000);
    await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);
-   await page.waitForTimeout(300);
+   // Wait beyond the full 520ms explicit follow window; a trusted reader
+   // gesture must cancel every pending correction, including final settle.
+   await page.waitForTimeout(650);
    await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);
    await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));
    await b('Jump to latest message').waitFor();

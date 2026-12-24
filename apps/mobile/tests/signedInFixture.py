@@ -7,6 +7,7 @@ wrong-owner requests rather than returning a blanket success.
 from datetime import date as calendar_date, datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
+from zoneinfo import ZoneInfo
 import json
 import copy
 import hashlib
@@ -503,7 +504,24 @@ class Handler(BaseHTTPRequestHandler):
             a["repeat_receipts"][rid]={**receipt,"payload":b}
             return self.respond(receipt)
         if action in {"ensure_occurrences", "prepare_routine_week"}:
-            return self.respond({})
+            zone=ZoneInfo(a["profile"]["timezone"]);current=now().astimezone(zone).date()
+            if b.get("expected_owner")!=a["user"]["id"] or b.get("expected_zone")!=a["profile"]["timezone"] or b.get("expected_today")!=current.isoformat():
+                return self.reject("Fixture calendar changed",403)
+            try: day=calendar_date.fromisoformat(b["p_date"])
+            except (ValueError,TypeError,KeyError):return self.reject("Invalid routine date")
+            inserted=0
+            for offset in range(7 if action=="prepare_routine_week" else 1):
+                date=day+timedelta(days=offset);date_key=date.isoformat()
+                if date<current:continue
+                for tid,task in a["tasks"].items():
+                    if task["kind"]!="routine" or task.get("archived_at") or date_key<task.get("routine_start_date",current.isoformat()) or date.isoweekday() not in task.get("recurrence",{}).get("days",[]):continue
+                    if any(row["task_id"]==tid and row["occurrence_date"]==date_key for row in a["occurrences"].values()):continue
+                    clock=task.get("schedule_time")
+                    oid=str(uuid.uuid4())
+                    a["occurrences"][oid]={"id":oid,"task_id":tid,"occurrence_date":date_key,"status":"pending","xp_awarded":0,"coins_awarded":0,
+                        "scheduled_at":datetime.fromisoformat(date_key+"T"+clock[:5]+":00").replace(tzinfo=zone).astimezone(timezone.utc).isoformat() if clock else None,"planned_clock":clock,"clock_override":False,"offline_revision":str(uuid.uuid4())}
+                    inserted+=1
+            return self.respond(inserted)
         if action in {"close_day", "evaluate_promises"}:
             today = now().date().isoformat()
             dates = [(now().date()-timedelta(days=i)).isoformat() for i in range(7, 0, -1)]
@@ -714,22 +732,48 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"task_ids": previous["ids"]})
             if not isinstance(rows, list) or not 1 <= len(rows) <= 8:
                 return self.reject("Invalid bounded task review")
-            current = now().date()
+            current = now().astimezone(ZoneInfo(a["profile"]["timezone"])).date()
+            validated = []
+            base_fields={"title","day","effort","important","durationMinutes"}
+            # The current canonical RPC also accepts explicit kind and
+            # selected weekday arrays for reviewed first-plan routines.
+            # Reject every bad row before mutating any fixture record.
             for row in rows:
-                if not isinstance(row, dict) or set(row) != {"title", "day", "effort", "important", "durationMinutes"}:
-                    return self.reject("Only exact date-only task rows accepted")
+                if not isinstance(row,dict) or not base_fields.issubset(row) or not set(row).issubset(base_fields|{"kind","routineDays"}):
+                    return self.reject("Only exact reviewed task rows accepted")
+                kind=row.get("kind","one_off")
+                if kind not in ("one_off","routine") or (kind=="one_off" and "routineDays" in row):
+                    return self.reject("Invalid reviewed task kind or recurrence")
+                days=row.get("routineDays")
+                if kind=="routine" and (not isinstance(days,list) or not 1<=len(days)<=7 or
+                    any(type(n) is not int or not 1<=n<=7 for n in days) or len(set(days))!=len(days)):
+                    return self.reject("Choose distinct ISO routine weekdays")
                 title, effort, minutes = row["title"], row["effort"], row["durationMinutes"]
                 try:
                     day = calendar_date.fromisoformat(row["day"])
                 except (ValueError, TypeError):
                     return self.reject("Invalid task date")
                 if (not isinstance(title, str) or not 1 <= len(title) <= 120 or title != title.strip()
-                        or day.isoformat() != row["day"] or not current <= day <= current + timedelta(days=365)
+                        or day.isoformat() != row["day"]
                         or type(effort) is not int or not 1 <= effort <= 5
                         or type(row["important"]) is not bool
                         or minutes is not None and (type(minutes) is not int or not 1 <= minutes <= 1440)):
                     return self.reject("Invalid reviewed task fields")
-            ids = [add_task(a, row["title"], row["day"], row["effort"], row["important"], row["durationMinutes"]) for row in rows]
+                if not current <= day <= current+timedelta(days=365):
+                    return self.respond({"message":"Choose a date from today through the next year","code":"22023"},400)
+                if kind=="routine" and day!=current:
+                    return self.respond({"message":"A starter routine begins on the current profile date with selected weekdays","code":"22023"},400)
+                validated.append((row,kind,days))
+            ids=[]
+            for row,kind,days in validated:
+                if kind=="one_off":
+                    ids.append(add_task(a,row["title"],row["day"],row["effort"],row["important"],row["durationMinutes"]))
+                else:
+                    tid=str(uuid.uuid4())
+                    a["tasks"][tid]={"id":tid,"title":row["title"],"kind":"routine","effort":row["effort"],"important":row["important"],
+                        "schedule_time":None,"duration_min":row["durationMinutes"],"recurrence":{"days":days},
+                        "routine_start_date":row["day"],"offline_revision":str(uuid.uuid4())}
+                    ids.append(tid)
             a["batch_receipts"][request_id] = {"rows": rows, "ids": ids}
             return self.respond({"task_ids": ids})
         if action == "later_agenda_snapshot":

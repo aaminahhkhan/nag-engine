@@ -6,8 +6,16 @@ function cardKey(card: Pick<ProjectCard,'kind'|'title'>) {
   const literal=card.title.trim().replace(/\s+/g,' ').toLowerCase();
   // The same exam is often named casually with an optional "exam" prefix
   // or suffix. Match only that conservative alias, never other subjects.
-  const name=card.kind==='exam'?(literal.replace(/^exam /,'').replace(/ exam$/,'').trim()||literal):literal;
+  // A natural project announcement may append the generic word
+  // "project" to a saved title. Block that exact alias as a duplicate,
+  // without fuzzy matching or rewriting a saved card.
+  const name=card.kind==='exam'?(literal.replace(/^exam /,'').replace(/ exam$/,'').trim()||literal):
+    (literal.replace(/ project$/,'').trim()||literal);
   return card.kind+':'+name;
+}
+export function reviewedProjectMatches(cards:readonly ProjectCard[],input:ProjectInput){
+ if(input.kind!=='project')return [];
+ return cards.filter(card=>cardKey(card)===cardKey(input));
 }
 export function reviewedExamMatches(cards:readonly ProjectCard[],input:ProjectInput){
  if(input.kind!=='exam')return [];
