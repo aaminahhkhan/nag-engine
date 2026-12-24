@@ -184,9 +184,11 @@ def offline_agenda():
     ui.find("Saved offline work")
     button("Review live move for Cedar private task",scroll=True)
     ui.find("Review saved task")
-    proposed=ui.study_find("Task date",actionable=False)
-    assert proposed.get("text")==move_day,"Offline move note must preserve the reviewed date"
+    # The label and editable field share the words Task date. Target the
+    # actual input, not its preceding TextView (see exact d74425f artifact).
+    proposed=ui.editable_input("Task date")
     ui.capture("offline-move-live-review")
+    assert proposed.get("text")==move_day,f"Offline move note date: {proposed.get('text')!r}, expected {move_day!r}"
     button("Close")
     button("Discard move note for Cedar private task",scroll=True)
     ui.scroll_find("The local move note is closed.",exact=False)
@@ -240,6 +242,17 @@ def reviewed_agenda_schedule():
     ui.capture("routine-series-edit-restart")
     print("PASS: installed signed-in future-start routine edit, later conflict review and explicit keep, cold restart.",flush=True)
     button("← Home");button("Chat with X",scroll=True)
+    fill("Message X","Change routine: Birch future routine to 7:15 pm",clear=True);button("Send message")
+    ui.scroll_find("Routine review from X.",exact=False)
+    assert ui.editable_input("Schedule time").get("text")=="19:15"
+    ui.scroll_find("Saved clock: 18:25",exact=False)
+    ui.capture("chat-routine-series-review")
+    button("Close");ui.find("Message X")
+    fill("Message X","Change routine: Birch future routine to 7:15 pm",clear=True);button("Send message")
+    ui.scroll_find("Routine review from X.",exact=False)
+    button("Save changes",scroll=True)
+    ui.scroll_find("I’ve saved the reviewed future routine",exact=False)
+    ui.capture("chat-routine-series-saved")
     today=datetime.now(timezone.utc).date();first_day=today+timedelta(days=2);later_day=today+timedelta(days=4)
     first=first_day.strftime("%-d %b %Y");later=later_day.strftime("%-d %b %Y")
     fill("Message X",f"Plan my tasks on {first_day.isoformat()} from 8 am to noon and on {later_day.isoformat()} from 2 pm to 4 pm",clear=True);button("Send message")

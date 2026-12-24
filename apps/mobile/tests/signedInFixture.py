@@ -380,7 +380,11 @@ class Handler(BaseHTTPRequestHandler):
                 if endpoint == "user_state":
                     return self.respond(a["state"])
                 if endpoint == "tasks":
-                    return self.respond(get_filtered(list(a["tasks"].values()), q))
+                    if "user_id" in q and q["user_id"] != ["eq."+owner]:
+                        return self.reject("Different fixture task owner",403)
+                    rows=[{**row,"user_id":owner,"archived_at":row.get("archived_at")} for row in a["tasks"].values()]
+                    if q.get("archived_at")==["is.null"]:rows=[r for r in rows if r["archived_at"] is None]
+                    return self.respond(get_filtered(rows,q))
                 if endpoint == "task_occurrences":
                     return self.respond(get_filtered([{**row,"user_id":owner} for row in a["occurrences"].values()], q))
                 if endpoint == "promises":

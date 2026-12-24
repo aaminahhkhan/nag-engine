@@ -1,3 +1,4 @@
+import {parseChatRoutineEdit,matchingRoutineSources,parseLiveRoutineSources,sameRoutineSources,type ChatRoutineRequest,type ChatRoutineSeed,type ReviewedRoutineSource,type EditableTask} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -63,6 +64,8 @@ type ChatProps = {
   tasks: HomeTaskItem[];
   restPreference:number;protectedBlocks?:NamedStudyBlock[];privateReminders?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];
   upcomingTasks: HomeTaskItem[];
+  routines?:EditableTask[];
+  onPreviewRoutineEdit?:(seed:ChatRoutineSeed,onSaved:(saved:ReviewedTaskCreation)=>void)=>boolean;
   onPreviewReviewedMove: (seed:ChatMoveSeed,onResult:(notice:string)=>void) => void;
   projects: ProjectCard[];
   onVerifyCards?:(expected:ProjectCard[])=>Promise<boolean>;
@@ -99,7 +102,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -133,6 +136,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const moveSerial=useRef(0),moveIdentity=JSON.stringify([ownerId,today,timeZone,active]),moveIdentityRef=useRef(moveIdentity);
   moveIdentityRef.current=moveIdentity;
   useEffect(()=>{++moveSerial.current;setMoveChoices([]);return()=>{++moveSerial.current;};},[moveIdentity]);
+  const [routineReview,setRoutineReview]=useState<{request:ChatRoutineRequest;sources:ReviewedRoutineSource[];selected:string|null}|null>(null);
+  const [routineOpening,setRoutineOpening]=useState(false),routineSerial=useRef(0),routineLock=useRef(false);
+  const routineContext=useRef({routines,ready:false});routineContext.current={routines,ready:active&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
+  const closeRoutineReview=()=>{++routineSerial.current;routineLock.current=false;setRoutineReview(null);setRoutineOpening(false);};
+  useEffect(()=>{closeRoutineReview();return()=>{++routineSerial.current;routineLock.current=false;};},[moveIdentity]);
   const checkInSerial=useRef(0);
   const [checkIn, setCheckIn] = useState<{stage: CheckInStage; at: number;instance:number;values:CheckInValues;previewNonce:number} | null>(null);
   const [recentCheckInSuggestions, setRecentCheckInSuggestions] = useState<{ day: string; ids: ReadonlySet<string> }>(
@@ -369,7 +377,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const syllabus=useChatSyllabusReview(ownerId,projects,projectsReady&&!busy,onCaptureSyllabus,say,setChapterTarget);
   const learningDraftLive=useRef({projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,blocked:false,input:''});
   learningDraftLive.current={projects,tasks,ownerId,today,timeZone,active,projectsReady,agendaLoading,busy,taskError,offlineAgenda,
-    blocked:!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||deadlineChoices||deadlineLock.current),input};
+    blocked:!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded||deadlineChoices||deadlineLock.current||routineReview||routineLock.current),input};
 
   const sayAction=(reaction:ChatActionReaction)=>setMessages(previous=>[...previous,{from:'x',text:chatActionReply(reaction,previous.filter(m=>m.from==='x').map(m=>m.text),voice)}]);
   useEffect(()=>{
@@ -417,7 +425,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     return ()=>{aiRequest.current?.abort();aiRequest.current=null;};
   },[active,aiIdentity]);
   const useAI=async()=>{
-    if(deadlineChoices||deadlineLock.current||!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
+    if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||!active||!aiConfig || !aiOffer || (!canDraftToday(aiOffer)&&!localStudyRequest(aiOffer))|| aiRequest.current || draft || workload || batchRows || dailyReview || statusReview || statusCheck || catchUpOpen || checkIn || syllabus.review || syllabus.saving || busy || saving)return;
     const controller=new AbortController();
     aiRequest.current=controller;setAIPending(true);
     const identity=aiIdentity,message=aiOffer;setAIOffer(null);
@@ -441,6 +449,33 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     setMoveChoices([]);
     if(!active||move.owner!==ownerId||move.today!==today||move.zone!==timeZone){say('Your account or calendar changed. Ask me again for the task.');return;}
     onPreviewReviewedMove(move,notice=>{if(moveIdentityRef.current===moveIdentity)say(notice);});
+  };
+  const openRoutine=async(request:ChatRoutineRequest,sources:ReviewedRoutineSource[],source:ReviewedRoutineSource)=>{
+    if(routineLock.current)return;
+    if(!active||!routineContext.current.ready||!supabase||!onPreviewRoutineEdit||profileDayKey(new Date(Date.now()),timeZone)!==today){closeRoutineReview();say('I can’t verify the saved routine or calendar right now. Nothing changed.');return;}
+    const serial=++routineSerial.current,identity=moveIdentity,client=supabase;
+    const current=()=>serial===routineSerial.current&&identity===moveIdentityRef.current&&routineContext.current.ready;
+    routineLock.current=true;setRoutineOpening(true);
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+    try{
+      const before=await client.auth.getSession();
+      if(!current())return;
+      if(before.error||before.data.session?.user.id!==ownerId)throw Error('account');
+      const {data,error}=await client.from('tasks').select('id,user_id,title,kind,effort,important,schedule_time,duration_min,recurrence,routine_start_date,offline_revision,archived_at')
+        .eq('user_id',ownerId).eq('kind','routine').is('archived_at',null).limit(501).abortSignal(controller.signal);
+      const after=await client.auth.getSession();if(!current())return;
+      if(error||controller.signal.aborted||after.error||after.data.session?.user.id!==ownerId)throw Error('lookup');
+      const live=parseLiveRoutineSources(data,ownerId,today,timeZone,request.title),local=matchingRoutineSources(routineContext.current.routines,request.title,ownerId,today,timeZone);
+      if(!live)throw Error('Unverified routine lookup');
+      if(!local||!sameRoutineSources(sources,live)||!sameRoutineSources(sources,local)||profileDayKey(new Date(Date.now()),timeZone)!==today){
+        closeRoutineReview();say('That routine or its matching choices changed. Refresh Agenda and ask again. Nothing changed.');return;
+      }
+      const seed:ChatRoutineSeed={owner:ownerId,today,zone:timeZone,source,proposal:request.proposal};
+      closeRoutineReview();
+      if(!onPreviewRoutineEdit(seed,saved=>{if(moveIdentityRef.current===identity&&saved.task.series?.id===source.id)say('I’ve saved the reviewed future routine for “'+saved.task.title+'”. Today’s existing entry stays.');})){say('The calendar changed before the editor opened. Nothing changed.');return;}
+      say('Here’s your saved routine. Review its future days and time; nothing changes until you save.');
+    }catch{if(serial===routineSerial.current&&identity===moveIdentityRef.current){closeRoutineReview();say('I couldn’t verify that routine. Refresh Agenda and try again. Nothing changed.');}}
+    finally{clearTimeout(timer);if(serial===routineSerial.current){routineLock.current=false;setRoutineOpening(false);}}
   };
   const suggestWork = (until: number,skipPreference=false) => {
     setRestOfferUntil(null);setRestOfferEnds(null);
@@ -490,14 +525,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       const follow=restFollowRef.current;if(!follow)return;
       const status=restFollowUpState(follow,ownerId,today,timeZone,Date.now());
       if(status==='expired'||!restAllowedNow()||!isAppForeground()||(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')){cancelRestFollow();return;}
-      if(status!=='ready'||input.trim()||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
+      if(status!=='ready'||input.trim()||routineReview||routineOpening||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||saving||busy||breakGame)return;
       restFollowRef.current=null;setRestFollowUp(null);setRestFollowUpReady(follow);
       say('That bit of rest is over. Still free, or would you rather stay put? Your call.');
     };
     advance();
     const id=setInterval(advance,1000);
     return()=>clearInterval(id);
-  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening]);
+  },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUp,ownerId,today,timeZone,input,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,syllabus.saving,saving,busy,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening]);
   useEffect(()=>{
     if(restFollowUpReady&&(!active||!restAllowedNow()||restFollowUpState(restFollowUpReady,ownerId,today,timeZone,Date.now())==='expired'))setRestFollowUpReady(null);
   },[active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,restFollowUpReady,ownerId,today,timeZone,now]);
@@ -522,9 +557,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!restSuggestionPending)return;
     const pending=restSuggestionPending;
     setRestSuggestionPending(null);
-    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
+    if(!active||!restAllowedNow()||restFollowUpState(pending,ownerId,today,timeZone,Date.now())!=='ready'||routineReview||routineOpening||deadlineChoices||deadlineOpening||draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||breakGame)return;
     suggestWork(pending.until,true);
-  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening]);
+  },[restSuggestionPending,active,restCheckInAllowed,restQuietHours?.start,restQuietHours?.end,ownerId,today,timeZone,draft,workload,batchRows,dailyReview,statusReview,statusCheck,catchUpOpen,checkIn,syllabus.review,breakGame,deadlineChoices,deadlineOpening,routineReview,routineOpening]);
   const resolveWindow = (preference: 'work' | 'rest' | 'leave') => {
     if (freeUntil === null) return;
     setFreeUntil(null);
@@ -563,11 +598,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     setInput('');
     const support = detectChatSupport(trimmed);
     if (support) {
-      cancelRestFollow();keepBreak(null);setBreakMenu(false);
+      closeRoutineReview();cancelRestFollow();keepBreak(null);setBreakMenu(false);
       setMessages(previous => [...previous, {from:'you', text:trimmed}]);
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
+      return;
+    }
+    if(routineReview||routineLock.current){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(/^(cancel|close|discard|stop)(?: (?:the |my )?routine review)?[.!?]?$/i.test(trimmed)){closeRoutineReview();say('Closed the routine review. Nothing changed.');}
+      else say('Choose or close the routine review before starting another one. Nothing changed.');
       return;
     }
     if(deadlineChoices||deadlineLock.current){
@@ -596,6 +637,18 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(gameRequest==='menu'){setBreakMenu(true);say('Sure. Riddles, or two truths and a lie?');}
       else openBreak(gameRequest);
       return;
+    }
+    const routineIntent=parseChatRoutineEdit(trimmed);
+    if(routineIntent){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(routineIntent.kind==='clarify'){say('Tell me the exact routine name, like “Edit routine: Read notes” or “Change routine: Read notes to 7 pm”. I won’t guess a clock or change a single entry.');return;}
+      if(!routineContext.current.ready||!onPreviewRoutineEdit||!supabase){say('I can’t verify your routines right now. Refresh Agenda and ask again. Nothing changed.');return;}
+      const request=routineIntent.request,sources=matchingRoutineSources(routines,request.title,ownerId,today,timeZone);
+      if(sources===null){say('I can’t verify all exact matching routines. Open Agenda to review the saved series. Nothing changed.');return;}
+      if(!sources.length){say('I couldn’t find an active routine with that exact name. Check Agenda. I haven’t created or changed anything.');return;}
+      if(sources.length===1){void openRoutine(request,sources,sources[0]);return;}
+      setRoutineReview({request,sources,selected:null});say('There’s more than one routine with that exact name. Choose the saved series you mean.');return;
     }
     const deadlineIntent=parseChatExamDeadline(trimmed,today);
     if(deadlineIntent){
@@ -1425,7 +1478,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
       {label:'Draft a task',action:()=>fillComposer('Add: ')},
       ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 3 pm for an hour”. I’ll open a draft for you.')},
-        {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')}]:[]),
+        {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes every Monday and Friday at 7 pm”. You can review the repeat days before saving.')},...(onPreviewRoutineEdit?[{label:'Edit routine',disabled:!routineContext.current.ready,action:()=>fillComposer('Edit routine: ','Tell me the exact saved routine name. You can review its future schedule before saving.')}]:[])]:[]),
       {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ')},
       ...(onAgendaBatch?[{label:'Plan several tasks',action:()=>quickSubmit('Plan several tasks')}]:[]),
       ...(!offlineAgenda&&onOfflineDrafts?[{label:'Open saved task drafts',action:onOfflineDrafts}]:[]),
@@ -1580,6 +1633,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             <View><Text accessibilityLiveRegion="polite" style={styles.draftInfo}>{quizChoice===localQuiz.correctChoice?'Matched the model’s answer.':'The model expected a different answer.'}</Text>
               <Text style={styles.draftInfo}>Model answer: {localQuiz.choices[localQuiz.correctChoice]}</Text><Text style={styles.draftInfo}>{localQuiz.explanation}</Text><Text style={styles.draftInfo}>Check against your course notes. Not saved to your study history.</Text></View>}
           <Pressable accessibilityRole="button" onPress={()=>{setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);}} style={styles.link}><Text style={styles.linkText}>Close practice question</Text></Pressable>
+        </View>}
+        {(routineReview||routineOpening)&&<View style={styles.draft} testID="chat-routine-review">
+          <Text accessibilityRole="header" style={styles.draftInfo}>{routineOpening?'Checking saved routine…':'Choose the routine to review'}</Text>
+          {routineReview?.sources.map((source,i)=><Pressable key={source.id} accessibilityRole="radio" accessibilityState={{checked:routineReview.selected===source.id,disabled:routineOpening}} aria-checked={routineReview.selected===source.id} disabled={routineOpening} style={routineReview.selected===source.id?styles.primary:styles.link} onPress={()=>setRoutineReview(previous=>previous?{...previous,selected:source.id}:null)}>
+            <Text style={routineReview.selected===source.id?styles.primaryText:styles.linkText}>{i+1}. {source.title} · {routineDaysLabel(source.days)} · {source.clock?.slice(0,5)??'No fixed time'} · {source.duration===null?'No length':source.duration+' min'}{source.start?' · Starts '+formatProjectDate(source.start):''}</Text>
+          </Pressable>)}
+          {routineReview&&<Pressable accessibilityRole="button" disabled={!routineReview.selected||routineOpening} accessibilityState={{disabled:!routineReview.selected||routineOpening}} onPress={()=>{const source=routineReview.sources.find(item=>item.id===routineReview.selected);if(source)void openRoutine(routineReview.request,routineReview.sources,source);}} style={[styles.primary,(!routineReview.selected||routineOpening)&&{opacity:.5}]}><Text style={styles.primaryText}>Review selected routine</Text></Pressable>}
+          <Pressable accessibilityRole="button" onPress={()=>{closeRoutineReview();say('Closed the routine review. Nothing changed.');}} style={styles.link}><Text style={styles.linkText}>Cancel routine review</Text></Pressable>
         </View>}
         {!!moveChoices.length && <View style={styles.examples}>{moveChoices.map(move=>(
           <Pressable key={move.source.id} accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>openMove(move)}>

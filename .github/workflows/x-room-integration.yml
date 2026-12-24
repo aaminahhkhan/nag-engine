@@ -205,6 +205,7 @@ jobs:
             localAISettingsBrowserSmoke.cjs \
             memoryCloudBrowserSmoke.cjs \
             routineWeekBrowserSmoke.cjs \
+            chatRoutineEditBrowserSmoke.cjs \
             reviewedTaskCreationBrowserSmoke.cjs \
             creationConflictBrowserSmoke.cjs \
             timedChatCreationBrowserSmoke.cjs \

@@ -43,6 +43,21 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_chat_routine_read_filters_exact_owner_and_active_series(self):
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+        token,owner=self.login(fixture.AGENDA_USER)
+        _,foreign=self.login(fixture.EXISTING)
+        query="/rest/v1/tasks?kind=eq.routine&archived_at=is.null&user_id=eq."
+        status,rows=self.call(query+owner,token)
+        self.assertEqual(status,200)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]["title"],"Birch future routine")
+        self.assertEqual(rows[0]["user_id"],owner)
+        self.assertIsNone(rows[0]["archived_at"])
+        self.assertEqual(self.call(query+foreign,token)[0],403)
+        fixture.ACCOUNTS[fixture.AGENDA_USER]["tasks"][rows[0]["id"]]["archived_at"]="2026-12-24T00:00:00Z"
+        self.assertEqual(self.call(query+owner,token)[1],[])
+
     def test_settings_peer_compare(self):
         token,owner=self.login(fixture.EXISTING)
         other,_=self.login(fixture.EXISTING)

@@ -3,7 +3,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect,useRef,useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import {useReviewedTaskCreation} from '../lib/useReviewedTaskCreation';
-import {validReviewedTaskDate,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,type ChatTaskCreationDraft,type CreationPrivateResult,type RoutineEditProjection} from '@foundation/core';
+import {validReviewedTaskDate,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,type ChatTaskCreationDraft,type CreationPrivateResult,type RoutineEditProjection,type ChatRoutineProposal} from '@foundation/core';
 import {
   Keyboard,Modal,
   Pressable,
@@ -21,6 +21,8 @@ type AddTaskModalProps = {
   visible: boolean;
   owner?:string;
   initialDraft?:ChatTaskCreationDraft;
+  initialRoutineProposal?:ChatRoutineProposal;
+  onReviewedSeriesSaved?:(request:ReviewedTaskCreation)=>void;
   initialCalendarReview?:{day:string;timeZone:string};
   onPrepareSeries?:(request:ReviewedTaskCreation)=>Promise<RoutineEditProjection|null>;
   onReviewedSaved?:(request:ReviewedTaskCreation)=>void;
@@ -46,7 +48,7 @@ type RoutineTemplate = (typeof routineTemplates)[number];
 
 export default function AddTaskModal({
   visible,
-  owner,onPrepareSeries,onReviewedSubmit,onReviewedStatus,onReviewedCancel,onVerifyCreation,onConflictMessage,initialDraft,initialCalendarReview,onReviewedSaved,
+  owner,onPrepareSeries,onReviewedSubmit,onReviewedStatus,onReviewedCancel,onVerifyCreation,onConflictMessage,initialDraft,initialCalendarReview,onReviewedSaved,initialRoutineProposal,onReviewedSeriesSaved,
   task,
   timeZone,
   today,
@@ -60,11 +62,11 @@ export default function AddTaskModal({
 
   const [title, setTitle] = useState(task?.title ?? initialDraft?.title ?? '');
   const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? initialDraft?.kind ?? 'one_off');
-  const [routineDays, setRoutineDays] = useState<number[]>(task?.routineDays ?? initialDraft?.routineDays ?? (task?.kind === 'routine' ? [] : [...ISO_WEEKDAYS]));
+  const [routineDays, setRoutineDays] = useState<number[]>(initialRoutineProposal?.days ?? task?.routineDays ?? initialDraft?.routineDays ?? (task?.kind === 'routine' ? [] : [...ISO_WEEKDAYS]));
   const [effort, setEffort] = useState(String(task?.effort ?? 2));
   const routineEdit=task?.kind==='routine';
   const originalClock=task?.routineScheduleTime!==undefined?task.routineScheduleTime:task?.schedule_time;
-  const [scheduleTime, setScheduleTime] = useState(originalClock?.slice(0, 5) ?? initialDraft?.clock ?? '');
+  const [scheduleTime, setScheduleTime] = useState(initialRoutineProposal?.clock!==undefined?(initialRoutineProposal.clock??''):originalClock?.slice(0, 5) ?? initialDraft?.clock ?? '');
   const [clockReview] = useState(()=>initialCalendarReview??({day:today??profileDayKey(new Date(),timeZone),timeZone}));
   const [targetDay,setTargetDay]=useState(initialDraft?.targetDay??clockReview.day??'');
   const [quickSelection, setQuickSelection] = useState<{ at: number; timeZone: string } | null>(null);
@@ -187,7 +189,7 @@ export default function AddTaskModal({
         }catch{if(alive.current)setLocalError('Could not review this routine. Try again when connected.');return;}
         finally{prepLock.current=false;if(alive.current)setPreparing(false);}
       }
-      if(await recovery.confirm(request)){if(!request.task.series)onReviewedSaved?.(request);resetForm();onClose();}
+      if(await recovery.confirm(request)){if(request.task.series)onReviewedSeriesSaved?.(request);else onReviewedSaved?.(request);resetForm();onClose();}
       return;
     }
     const ok = await onSubmit({
@@ -217,7 +219,7 @@ export default function AddTaskModal({
     const keep=async()=>{
       const request:ReviewedTaskCreation={...original,id:Crypto.randomUUID(),...(review.kind==='private'?{private_overlap_ack:true as const,...(review.ackToken?{private_ack_token:review.ackToken}:{})}:{}),
         task:{...original.task,...(review.kind==='remote'?{conflict_policy:'allow' as const}:{})}};
-      if(await recovery.confirm(request)){if(!request.task.series)onReviewedSaved?.(request);resetForm();onClose();}
+      if(await recovery.confirm(request)){if(request.task.series)onReviewedSeriesSaved?.(request);else onReviewedSaved?.(request);resetForm();onClose();}
     };
     return <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.backdrop}><ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
@@ -252,10 +254,10 @@ export default function AddTaskModal({
         {!!recovery.notice&&<Text accessibilityLiveRegion="polite" style={styles.errorText}>{recovery.notice}</Text>}
         {recovery.damaged&&<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.discardDamaged()} style={styles.templateButton}><Text style={buttonArt.label}>{recovery.discard?'Confirm close damaged recovery':'Close damaged recovery'}</Text></Pressable>}
         {!recovery.ready?!!recovery.notice&&<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={recovery.reload} style={styles.submitBtn}><Text style={styles.submitText}>Reload task recovery</Text></Pressable>:
-         saved&&<><Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved).then(ok=>{if(ok){if(!saved.task.series)onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.submitBtn}><Text style={styles.submitText}>{recovery.busy?'Checking…':'Retry same task'}</Text></Pressable>
+         saved&&<><Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved).then(ok=>{if(ok){if(saved.task.series)onReviewedSeriesSaved?.(saved);else onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.submitBtn}><Text style={styles.submitText}>{recovery.busy?'Checking…':'Retry same task'}</Text></Pressable>
          {onReviewedCancel&&(!recovery.cancelReview?<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>recovery.setCancelReview(true)} style={styles.templateButton}><Text style={buttonArt.label}>Close unsaved task review</Text></Pressable>:<>
           <Text style={styles.hint}>Close this exact request only if it has not saved. If it already saved, the task stays in Agenda.</Text>
-          <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved,true).then(ok=>{if(ok){if(!saved.task.series)onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.templateButton}><Text style={buttonArt.label}>Confirm close task review</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved,true).then(ok=>{if(ok){if(saved.task.series)onReviewedSeriesSaved?.(saved);else onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.templateButton}><Text style={buttonArt.label}>Confirm close task review</Text></Pressable>
          </>)}</>}
       </ScrollView></View>
     </Modal>;
@@ -274,6 +276,7 @@ export default function AddTaskModal({
 
           <ScrollView pointerEvents={preparing?'none':'auto'} style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
           {initialDraft&&!task&&<Text style={styles.hint}>Draft from X. Review and edit it before saving.</Text>}
+          {initialRoutineProposal&&task&&<Text style={styles.hint}>Routine review from X. Check future days and time before saving. Today’s saved entry stays.</Text>}
           {!task && <View style={styles.templateSection}>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: templatesOpen }}
               aria-expanded={templatesOpen} disabled={busy} onPress={() => setTemplatesOpen(open => !open)}
