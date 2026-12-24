@@ -755,7 +755,7 @@ with psycopg.connect(DSN,autocommit=True) as control:
     control.execute("insert into auth.users(id,email) values(%s,'focus-race@example.invalid'),(%s,'focus-other@example.invalid')",(FOCUS_OWNER,FOCUS_OTHER))
     control.execute("update profiles set timezone='UTC' where user_id in (%s,%s)",(FOCUS_OWNER,FOCUS_OTHER))
     day=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
-    occ=task(control,FOCUS_OWNER,day)
+    occ=actor(control,FOCUS_OWNER,"select occurrence_id from create_task('Focus race check','one_off',1::smallint,false,null,10,null,%s)",(day,))[0]
     session_a,session_b=uuid4(),uuid4()
     def earn(conn,action,id,minutes=None,owner=FOCUS_OWNER):
         return actor(conn,owner,"select reviewed_focus_reward_action(%s,%s,%s,%s)",(owner,action,id,minutes))[0]
