@@ -14,8 +14,11 @@ export async function listAchievementBackups(owner:string,current:()=>boolean){
  if(!parsed)throw Error('Couldn’t read your private backup list. Try again; your local memories stay here.');
  return parsed;
 }
-export async function saveAchievementBackup(owner:string,revision:number,card:AchievementProofCard,current:()=>boolean){
+export async function saveAchievementBackup(owner:string,revision:number,card:AchievementProofCard,current:()=>boolean,verifyLocal:()=>Promise<boolean>){
  await verify(owner,current);
+ // Auth lookup is asynchronous: verify the source again after it, immediately
+ // before issuing the photo-bearing request, while its local record is locked.
+ if(!await verifyLocal()||!current())throw Error('The local memory changed. Review it again before copying.');
  const {data,error}=await supabase!.rpc('lifequest_save_achievement_backup',{expected_owner:owner,expected_revision:revision,selected_card:card});
  await verify(owner,current);
  const result=!error&&parseProofBackupReceipt(data,owner,card.id,'save');

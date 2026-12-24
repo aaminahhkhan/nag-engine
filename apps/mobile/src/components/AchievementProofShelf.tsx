@@ -87,7 +87,7 @@ export default function AchievementProofShelf({owner}:{owner:string}){
       <Text style={styles.introCopy}>Keep the things that mattered to you. Give X a photo and a few words about what you did.</Text>
       <Text style={styles.introPrivacy}>Private on this device by default. Photos added here are reduced before saving. No automatic uploads or AI sharing. These cards don’t grant Coins, XP or trust.</Text>
     </View>
-    {!!archive.error&&<Text style={styles.alert} accessibilityLiveRegion="polite">{archive.error}</Text>}
+    {!!archive.error&&<><Text style={styles.alert} accessibilityLiveRegion="polite">{archive.error}</Text>{archive.ready&&action('Reload memories',()=>void archive.reload(),blocked)}</>}
     {!archive.ready?(archive.error?action('Retry memories',()=>void archive.reload(),archive.busy):<ActivityIndicator color={blue.gold}/>):<>
       {!draft&&!removing&&<AchievementBackupPanel owner={owner} archive={archive} onBusyChange={setBackupBusy}/>}
       {!draft&&action('New achievement',()=>{setPhotoReady(false);setDraft(blank());setReview(null);setMessage('');setCelebrate(null);},blocked,true)}

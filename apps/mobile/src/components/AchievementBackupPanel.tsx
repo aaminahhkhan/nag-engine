@@ -47,8 +47,11 @@ export default function AchievementBackupPanel({owner,archive,onBusyChange}:{own
   try{
    const local=latest.current.archive.cards.find(c=>c.id===chosen.card.id);
    if(!local||!sameAchievementCard(local,chosen.card)||!safeAchievementBackupPhoto(chosen.card.photo)){setReview(null);setNotice('The local memory changed. Review it again before copying.');return;}
-   const result=await saveAchievementBackup(owner,chosen.revision,chosen.card,current);
+   const transferred=await latest.current.archive.transferCurrent(chosen.card,(sourceCurrent,verifyLocal)=>
+    saveAchievementBackup(owner,chosen.revision,chosen.card,()=>current()&&sourceCurrent(),verifyLocal));
    if(!current())return;
+   if(!transferred.ok){setReview(null);setNotice('The local memory changed. Review it again before copying.');return;}
+   const result=transferred.value;
    if(result.outcome==='saved'||result.outcome==='already_saved'){
     setReview(null);setList(null);setNotice('Private account copy saved. Your device memory and rewards stayed unchanged.');
    }else if(result.outcome==='quota'){
