@@ -181,7 +181,7 @@ export default function PromisesScreen({
           Today: {taskSummary??tasksDoneToday+'/'+tasksTotalToday+' tasks'} · {prayerSummary??prayersDoneToday+'/5 prayers'}
         </Text>
         <Text style={styles.summaryNote}>Make a promise you actually want to keep. Your saved results stay yours to review.</Text>
-        {capacity&&<View style={styles.capacity} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity.activeCount} / {capacity.maxActive} active promises</Text><Text style={styles.capacityNote}>{capacity.nextLevel?'Another slot unlocks at level '+capacity.nextLevel+'.':'All current slots unlocked.'} There’s no need to fill them.</Text></View>}
+        <View style={styles.capacity} testID="promise-capacity"><Text style={styles.capacityTitle}>{capacity?capacity.activeCount+' / '+capacity.maxActive+' active promises':'Promise slots not loaded'}</Text><Text style={styles.capacityNote}>{capacity?(capacity.nextLevel?'Next slot: level '+capacity.nextLevel+'. No need to fill every slot.':'All current slots unlocked. No need to fill them.'):'Saved capacity will appear here.'}</Text></View>
       </View>
 
       <View style={styles.formCard}>
@@ -391,7 +391,7 @@ export default function PromisesScreen({
 }
 
 const styles = StyleSheet.create({
-  capacity:{backgroundColor:blue.paper,borderRadius:8,padding:8,gap:4},capacityTitle:{fontWeight:'800',fontSize:14,color:blue.ink},capacityNote:{fontSize:12,lineHeight:18,color:blue.secondary},
+  capacity:{minHeight:76,backgroundColor:blue.paper,borderRadius:8,padding:8,gap:4},capacityTitle:{fontWeight:'800',fontSize:14,color:blue.ink},capacityNote:{fontSize:12,lineHeight:18,color:blue.secondary},
   reviewBox:{gap:8,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:8},
   root: {
     flex: 1,

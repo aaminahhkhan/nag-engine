@@ -12,7 +12,7 @@ const key=id=>'@lifequest/achievement-proof/v1/'+id+'/';
  const browser=await chromium.launch({headless:true});
  try{for(const[w,h] of [[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference',timezoneId:'UTC'}),page=await ctx.newPage();
-  const records=[],links=[],results=[],requests=[],errors=[],photoWrites=[],backupReads=[];let current=owner,lost=w===390;
+  const records=[],links=[],results=[],requests=[],errors=[],photoWrites=[],backupReads=[];let current=owner,lost=w===390,releaseCapacity,capacityHeld=false;const release=new Promise(r=>{releaseCapacity=r});
   try{
    page.on('pageerror',e=>errors.push(e.message));await page.clock.setFixedTime(new Date(now));
    await page.addInitScript(({session,owner,other,pixel,day})=>{
@@ -32,7 +32,7 @@ const key=id=>'@lifequest/achievement-proof/v1/'+id+'/';
     if(u.pathname.endsWith('/rest/v1/proof_promise_links')){assert.equal(u.searchParams.get('user_id'),'eq.'+current);return reply(links.find(r=>r.user_id===current&&'eq.'+r.promise_id===u.searchParams.get('promise_id'))??null);}
     if(u.pathname.includes('/rpc/')){
      const a=route.request().postDataJSON(),name=u.pathname.split('/').at(-1);
-     if(name==='get_lifequest_promise_capacity')return a.expected_owner!==current?reply({message:'account_changed'},403):reply({owner_id:current,max_active:6,active_count:records.filter(r=>r.user_id===current&&r.status==='active').length,next_level:10});
+     if(name==='get_lifequest_promise_capacity'){if(!capacityHeld){capacityHeld=true;await release;}return a.expected_owner!==current?reply({message:'account_changed'},403):reply({owner_id:current,max_active:6,active_count:records.filter(r=>r.user_id===current&&r.status==='active').length,next_level:10});}
      if(name==='create_reviewed_promise'){
       assert.equal(a.expected_owner,current);assert.equal(a.p_check_type,'proof');assert.deepEqual(a.p_params,{proof_goal:'photo_note'});
       const record={id:crypto.randomUUID(),user_id:current,text:a.p_text,check_type:'proof',params:a.p_params,weight:1,status:'active',starts_at:now,created_at:now,ends_at:null};records.push(record);
@@ -57,7 +57,12 @@ const key=id=>'@lifequest/achievement-proof/v1/'+id+'/';
    });
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
    const create=async(name)=>{await page.getByRole('textbox',{name:'Promise text'}).fill(name);await page.getByRole('radio',{name:'Photo proof',exact:true}).tap();await b('Log Promise').tap();await page.getByTestId('promise-creation-review').getByText('One reviewed photo and note',{exact:true}).waitFor();await b('Confirm promise').tap();await t('Promise saved.').waitFor();};
-   await page.goto(site+'#/promises');await create('Document my demo');assert.equal(links.length,0);assert.deepEqual(backupReads,[]);
+   await page.goto(site+'#/promises');await page.getByRole('textbox',{name:'Promise text'}).fill('Document my demo');
+   await page.getByRole('radio',{name:'Photo proof',exact:true}).tap();
+   const log=b('Log Promise');await log.scrollIntoViewIfNeeded();const before=await log.boundingBox();
+   releaseCapacity();await t('0 / 6 active promises').waitFor();const after=await log.boundingBox();
+   assert(Math.abs(before.y-after.y)<2,'capacity must not move promise submit');
+   await create('Document my demo');assert.equal(links.length,0);assert.deepEqual(backupReads,[]);
    await b('Attach photo and note').tap();await t('No matching photo and note saved after this promise started.').waitFor();assert.equal(await b('Review memory: Old personal memory').count(),0);
    await b('Open personal achievements').tap();await page.getByRole('heading',{name:'Personal achievements'}).waitFor();
    await page.clock.setFixedTime(new Date(day+'T12:05:00Z'));await b('New achievement').tap();await page.getByRole('textbox',{name:'Achievement title'}).fill('New demo memory');await page.getByRole('textbox',{name:'Achievement note'}).fill('Locally saved photo note');
