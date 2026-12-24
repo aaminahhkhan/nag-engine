@@ -339,7 +339,7 @@ export default function PromisesScreen({
                     )}
                     {p.check_type==='streak'&&streakPromiseRule(p.params)&&<StreakPromiseProgress owner={ownerId} id={p.id} day={today} zone={zone} rule={streakPromiseRule(p.params)!} refreshKey={String(userState?.streak_current)+'/'+String(loading)}/>}
                     {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!(correctionReview&&correctionReview!==p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onOpenShelf={onOpenProofShelf} onSaved={onReloadPromises}/>}
-                    <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&(!correctionReview||correctionReview===p.id)} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                    <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&(!correctionReview||correctionReview===p.id)} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     {!!feedback && !p.today_corrected && (
                       <Text
                         style={[
@@ -370,7 +370,7 @@ export default function PromisesScreen({
                       </Text>
                       {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
                       {p.check_type==='proof'&&<ProofPromiseReceipt owner={ownerId} promiseId={p.id}/>}
-                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                      <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskPromiseRule(p.params).task_goal==='weekly'} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     </View>
                   </View>
                 ))}

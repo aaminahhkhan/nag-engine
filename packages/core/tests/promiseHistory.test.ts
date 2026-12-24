@@ -35,3 +35,18 @@ it('validates exact prayer evidence and bounded compensation, including a capped
   expect(parsePrayerEvidenceCorrections([item],'owner','p',[original])).toBeNull();
  expect(parsePrayerEvidenceCorrections([correction,correction],'owner','p',[original])).toBeNull();
 });
+
+import {parsePromiseRecentEvidence} from '../src/promises/promiseHistory';
+it('verifies exact calendar and source-only unrecorded periods rather than inventing a result',()=>{
+ const owner='owner',promise='promise',today='2026-12-24',zone='Asia/Karachi';
+ const row={start_day:'2026-12-20',end_day:'2026-12-20',kind:'task_records',observed:3,completed:1,unknown:1,target:2,expected_slots:null};
+ const missing={...row,start_day:'2026-12-19',end_day:'2026-12-19',kind:'no_records',observed:null,completed:null,unknown:null,target:null};
+ const payload={owner_id:owner,promise_id:promise,today,zone,mode:'daily',rows:[row,missing]};
+ const parse=(v:unknown)=>parsePromiseRecentEvidence(v,owner,promise,today,zone);
+ expect(parse(payload)?.rows[0]).toEqual({startDay:row.start_day,endDay:row.end_day,kind:'task_records',observed:3,completed:1,unknown:1,target:2,expectedSlots:null});
+ for(const malformed of [{...payload,owner_id:'other'},{...payload,promise_id:'other'},{...payload,today:'2026-12-23'},{...payload,zone:'UTC'},{...payload,rows:[row,row]},{...payload,rows:[missing,row]},{...payload,rows:[{...row,completed:3}]},{...payload,rows:[{...missing,target:1}]},{...payload,rows:[{...row,end_day:today}]},{...payload,rows:Array(15).fill(row)}])expect(parse(malformed)).toBeNull();
+ const weekly={...row,start_day:'2026-12-14',end_day:'2026-12-20',expected_slots:3};
+ expect(parse({...payload,mode:'weekly',rows:[weekly]})?.rows[0].expectedSlots).toBe(3);
+ expect(parse({...payload,mode:'weekly',rows:[{...weekly,end_day:'2026-12-19'}]})).toBeNull();
+ expect(parse({...payload,mode:'none',rows:[]})).toEqual({mode:'none',rows:[]});
+});

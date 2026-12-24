@@ -69,3 +69,36 @@ export function parsePrayerEvidenceCorrections(raw:unknown,owner:string,promiseI
  }
  return out;
 }
+
+export type PromiseEvidenceKind='task_records'|'prayer_records'|'no_records'|'rule_changed'|'not_due'|'window_open'|'voluntary'|'not_available';
+export type PromiseEvidenceRow={startDay:string;endDay:string;kind:PromiseEvidenceKind;observed:number|null;completed:number|null;unknown:number|null;target:number|null;expectedSlots:number|null};
+export type PromiseRecentEvidence={mode:'daily'|'weekly'|'none';rows:PromiseEvidenceRow[]};
+/** A separate account-scoped snapshot of currently readable source facts.
+ * Absence, a lower count, or an unfinished window is not a historical result. */
+export function parsePromiseRecentEvidence(raw:unknown,owner:string,promiseId:string,today:string,zone:string):PromiseRecentEvidence|null{
+ if(!raw||typeof raw!=='object'||!owner||!promiseId||!validProjectDate(today)||!zone)return null;
+ const v=raw as Record<string,unknown>;
+ if(v.owner_id!==owner||v.promise_id!==promiseId||v.today!==today||v.zone!==zone||
+   (v.mode!=='daily'&&v.mode!=='weekly'&&v.mode!=='none')||!Array.isArray(v.rows)||v.rows.length>(v.mode==='weekly'?4:v.mode==='daily'?14:0))return null;
+ const kinds:PromiseEvidenceKind[]=['task_records','prayer_records','no_records','rule_changed','not_due','window_open','voluntary','not_available'];
+ const rows:PromiseEvidenceRow[]=[];let previous:string|null=null;
+ const count=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+ for(const item of v.rows){
+  if(!item||typeof item!=='object')return null;
+  const r=item as Record<string,unknown>,start=r.start_day,end=r.end_day;
+  if(typeof start!=='string'||typeof end!=='string'||!validProjectDate(start)||!validProjectDate(end)||start>end||end>=today||
+     (previous!==null&&end>=previous)||!kinds.includes(r.kind as PromiseEvidenceKind))return null;
+  const span=(Date.parse(end+'T00:00:00Z')-Date.parse(start+'T00:00:00Z'))/86400000;
+  if(v.mode==='daily'?span!==0:span>6||new Date(end+'T00:00:00Z').getUTCDay()!==0)return null;
+  const kind=r.kind as PromiseEvidenceKind,records=kind==='task_records'||kind==='prayer_records';
+  if(records){
+   if(!count(r.observed)||r.observed<1||!count(r.completed)||!count(r.unknown)||r.completed+r.unknown>r.observed||
+      (r.target!==null&&(!count(r.target)||r.target<1||r.target>25))||
+      (r.expected_slots!==null&&(!count(r.expected_slots)||r.expected_slots<1||r.expected_slots>7||v.mode!=='weekly'||kind!=='task_records'))||
+      (kind==='prayer_records'&&(v.mode!=='daily'||r.expected_slots!==null||(r.target!==1&&r.target!==5)||r.observed>r.target)))return null;
+  }else if(r.observed!==null||r.completed!==null||r.unknown!==null||r.target!==null||r.expected_slots!==null)return null;
+  if(v.mode==='weekly'&&kind==='voluntary')return null;
+  rows.push({startDay:start,endDay:end,kind,observed:r.observed as number|null,completed:r.completed as number|null,unknown:r.unknown as number|null,target:r.target as number|null,expectedSlots:r.expected_slots as number|null});previous=start;
+ }
+ return {mode:v.mode,rows};
+}

@@ -11,7 +11,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
  try{
   const page=await ctx.newPage(),errors=[],reads=[],writes=[],unexpected=[];
-  let ended=false,wrong=w===390,correction=null,prayerCorrection=null,wrongPrayer=w===390;const correctionCalls=[],prayerReviewCalls=[],prayerCorrectionCalls=[];
+  let ended=false,wrong=w===390,correction=null,prayerCorrection=null,wrongPrayer=w===390,wrongRecent=w===390;const recentReads=[];const correctionCalls=[],prayerReviewCalls=[],prayerCorrectionCalls=[];
   const vow={id:'vow',text:'Read quietly',check_type:'vow',weight:1,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const task={id:'task',text:'Finish my tasks',check_type:'task_linked',weight:2,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const prayer={id:'prayer',text:'Keep Isha record',check_type:'prayer_linked',params:{prayer_goal:'selected',prayer:'isha',timing:'in_window'},weight:3,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
@@ -46,6 +46,11 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
      else assert.equal(args.request_id,correction.id);
      if(w===390&&correctionCalls.length===1)return reply({message:'Lost response'},503);
      data=correction;
+    }else if(action==='review_promise_recent_evidence'){
+     assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.expected_day,today);
+     recentReads.push(args.expected_promise);
+     const row=(d,kind,observed=null,completed=null,unknown=null,target=null)=>({start_day:d,end_day:d,kind,observed,completed,unknown,target,expected_slots:null});
+     data={owner_id:wrongRecent?'other':owner,promise_id:args.expected_promise,today,zone,mode:'daily',rows:args.expected_promise==='task'?[row('2026-12-21','task_records',3,1,1,2),row('2026-12-20','no_records')]:args.expected_promise==='vow'?[row('2026-12-22','voluntary')]:[row('2026-12-21','window_open'),row('2026-12-20','prayer_records',1,1,0,1)]};wrongRecent=false;
     }else if(action==='review_prayer_promise_evidence'){
      assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.expected_day,today);assert.equal(args.expected_promise,'prayer');assert.equal(args.expected_result_id,'r4');assert.equal(args.expected_result,'kept');assert.equal(args.expected_delta,2);
      prayerReviewCalls.push(args);data={owner_id:wrongPrayer?'other':owner,promise_id:'prayer',result_id:'r4',result_date:'2026-12-22',original_result:'kept',original_trust_delta:2,observed_result:'broken',already_corrected:!!prayerCorrection,max_compensation:-2};wrongPrayer=false;
@@ -92,9 +97,19 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await b('Keep promise active').tap();assert.equal(writes.length,0);await b('Review end promise: Finish my tasks').tap();await b('Confirm end promise').tap();
   await t('Past (1)').waitFor();assert.equal(writes.length,1);
   const past=page.getByTestId('promise-history-task');await past.getByRole('button',{name:'View saved results for Finish my tasks',exact:true}).tap();await past.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();
-  await past.getByText('Recorded trust change: +2',{exact:true}).waitFor();assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+  await past.getByText('Recorded trust change: +2',{exact:true}).waitFor();assert.equal(recentReads.length,0);
+  const recent=past.getByTestId('promise-recent-evidence-task');
+  await recent.getByRole('button',{name:'Review unrecorded dates',exact:true}).tap();
+  if(w===390){await recent.getByText('Couldn’t verify previous dates for this account. No results or Trust were changed.',{exact:true}).waitFor();assert.equal(await recent.getByText('21 Dec 2026',{exact:true}).count(),0);await recent.getByRole('button',{name:'Refresh unrecorded dates'}).tap();}
+  await recent.getByText('1 of 3 matching saved task records show a qualifying completion. 1 completion time is unknown. Reviewed target: 2.',{exact:true}).waitFor();
+  await recent.getByText('No matching source records were saved. This is not evidence of a missed promise.',{exact:true}).waitFor();
+  assert.equal(await recent.getByText('No saved result',{exact:true}).count(),2);
+  await recent.getByText('1 of 3 matching saved task records show a qualifying completion. 1 completion time is unknown. Reviewed target: 2.',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:out+'/recent-task-'+w+'.png'});
+  await recent.getByRole('button',{name:'Hide unrecorded dates'}).tap();assert.equal(await recent.getByText('21 Dec 2026',{exact:true}).count(),0);
+  assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
   const evidence=page.getByTestId('promise-history-prayer');await evidence.getByRole('button',{name:'View saved results for Keep Isha record'}).tap();
   await evidence.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();
+  const recentPrayer=evidence.getByTestId('promise-recent-evidence-prayer');await recentPrayer.getByRole('button',{name:'Review unrecorded dates'}).tap();await recentPrayer.getByText('The saved prayer window is not settled yet.',{exact:true}).waitFor();await recentPrayer.getByText('1 of 1 saved prayer records contain a qualifying mark. Saved rule: 1 prayer.',{exact:true}).waitFor();await recentPrayer.getByRole('button',{name:'Hide unrecorded dates'}).tap();
   await evidence.getByRole('button',{name:'Review saved prayer evidence'}).tap();
   if(w===390){await evidence.getByText('Could not verify the saved prayer record. Refresh and try again.',{exact:true}).waitFor();await evidence.getByRole('button',{name:'Review saved prayer evidence'}).tap();}
   await evidence.getByText('Saved prayer evidence differs',{exact:true}).waitFor();assert.equal(prayerCorrectionCalls.length,0);

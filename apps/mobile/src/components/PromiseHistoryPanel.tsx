@@ -5,10 +5,11 @@ import * as Crypto from 'expo-crypto';
 import {formatProjectDate,parsePromiseHistory,parseHistoryCorrections,parsePrayerEvidenceReview,parsePrayerEvidenceCorrections,type PrayerEvidenceReview,type PrayerEvidenceCorrection,type PromiseHistory,type PromiseHistoryRow,type VowCorrection} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import {StudyAction} from './StudySessionForm';
+import RecentPromiseEvidencePanel from './RecentPromiseEvidencePanel';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type Review={row:PromiseHistoryRow;requestId:string;prayer?:PrayerEvidenceReview};
-export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canCorrect=false,prayerEvidence=false,canReviewPrayer=false,weekly=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;canCorrect?:boolean;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
+export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canCorrect=false,prayerEvidence=false,canReviewPrayer=false,weekly=false,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;canCorrect?:boolean;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [open,setOpen]=useState(false),[result,setResult]=useState<PromiseHistory|null>(null),[corrections,setCorrections]=useState<VowCorrection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
@@ -122,6 +123,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canC
     })}
     {result.more&&<Text style={styles.copy}>Showing latest 30 saved results. Older history is retained in your account export.</Text>}
     <StudyAction label="Refresh saved results" disabled={busy} onPress={()=>void load()}/>
+    {recentEvidence&&<RecentPromiseEvidencePanel owner={owner} promiseId={promiseId} day={day} zone={zone} disabled={busy||!!review}/>}
    </>}
   </View>}
  </View>;
