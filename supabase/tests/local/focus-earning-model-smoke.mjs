@@ -92,10 +92,13 @@ try{
  assert.equal((await reward(A,'buy','lamp')).outcome,'purchased');assert.equal((await reward(A,'buy','lamp')).outcome,'already_owned');
  const beforeCancel=await wallet(),cancel=uuid();await focus(A,'start',cancel,25);assert.equal((await focus(A,'cancel',cancel)).outcome,'cancelled');assert.equal((await focus(A,'claim',cancel)).outcome,'cancelled');
  const expired=uuid();await focus(A,'start',expired,15);await db.exec('reset role');await db.query("update focus_reward_sessions set starts_at=clock_timestamp()-interval '16 min' where id=$1",[expired]);await actor(A);
+ const history=await val('select reviewed_focus_reward_history($1,20)',[A]);
+ assert.equal(history.owner_id,A);assert.equal(history.rows.length,7);assert.equal(history.rows.find(r=>r.id===expired).status,'active','history does not expire a previously saved row');
+ await assert.rejects(val('select reviewed_focus_reward_history($1,20)',[B]),/account_changed/);
  assert.equal((await focus(A,'view',expired)).outcome,'expired');assert.equal((await focus(A,'claim',expired)).outcome,'expired');assert.deepEqual(await wallet(),beforeCancel);
  const sums=await val("select jsonb_build_object('xp',(select coalesce(sum(delta),0) from xp_ledger),'coins',(select coalesce(sum(delta),0) from coin_ledger))");
  assert.equal(sums.xp,beforeCancel.xp);assert.equal(sums.coins,beforeCancel.coins);
- await assert.rejects(db.query('select * from focus_reward_sessions'),/permission denied/);await actor(B);assert.deepEqual(await wallet(),{xp:0,coins:0,level:1});assert.equal((await reward(B)).focus_sessions,0);
+ await assert.rejects(db.query('select * from focus_reward_sessions'),/permission denied/);await actor(B);assert.deepEqual(await wallet(),{xp:0,coins:0,level:1});assert.equal((await reward(B)).focus_sessions,0);assert.deepEqual((await val('select reviewed_focus_reward_history($1,20)',[B])).rows,[]);
  await db.exec('reset role;set role anon');await assert.rejects(focus(A,'view'),/permission denied/);
  console.log('Focus earning model PASS: 1,000 instant and 25 normal checks, grandfathered entitlements/undo, strict owner/clock/receipt, 5 real claims, expiry/cancel, level/title, earned wardrobe, distinct days, actual gifts/shop and wallet ledger consistency.');
 }finally{await db.close();}

@@ -38,3 +38,13 @@ it('requires exact account ownership and treats recovery bytes as deletable tech
  expect(accountKeysForDeletion(id,keys)).toEqual([keys[0]]);
  expect(archiveDeviceKeys(id,'device-plans',keys)).toEqual([]);
 });
+import {parseFocusRewardHistory} from '../src/game/focusRewardSession';
+it('shows only owner-bound ordered actual session history without deriving outcomes',()=>{
+ const actual={id,duration_minutes:15,starts_at:'2026-12-24T01:00:00Z',confirmed_at:'2026-12-24T01:08:00Z',closed_at:'2026-12-24T01:15:00Z',status:'claimed',xp_awarded:15,coins_awarded:1};
+ const payload={owner_id:id,rows:[actual],has_more:false};
+ expect(parseFocusRewardHistory(payload,id)?.rows[0]).toMatchObject({status:'claimed',xp:15,coins:1});
+ expect(parseFocusRewardHistory({...payload,owner_id:'wrong'},id)).toBeNull();
+ expect(parseFocusRewardHistory({...payload,rows:[actual,actual]},id)).toBeNull();
+ expect(parseFocusRewardHistory({...payload,rows:[{...actual,coins_awarded:9}]},id)).toBeNull();
+ expect(parseFocusRewardHistory({...payload,rows:[{...actual,status:'active',closed_at:null,confirmed_at:null,xp_awarded:0,coins_awarded:0}]},id)?.rows[0].status).toBe('active');
+});

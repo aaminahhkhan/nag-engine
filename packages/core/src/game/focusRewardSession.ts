@@ -53,3 +53,28 @@ export function ownedFocusRewardReceipt(value:unknown,owner:string):FocusRewardR
  if(!value||typeof value!=='object'||(value as Record<string,unknown>).owner_id!==owner||!uuid(owner))return null;
  return parseFocusRewardReceipt(value);
 }
+
+export type FocusHistoryRow={id:string;minutes:FocusRewardMinutes;start:number;confirmed:number|null;closed:number|null;status:'active'|'claimed'|'cancelled'|'expired';xp:number;coins:number};
+export type FocusRewardHistory={rows:FocusHistoryRow[];hasMore:boolean};
+export function parseFocusRewardHistory(value:unknown,owner:string):FocusRewardHistory|null{
+ if(!value||typeof value!=='object'||!uuid(owner))return null;
+ const v=value as Record<string,unknown>;
+ if(v.owner_id!==owner||!Array.isArray(v.rows)||v.rows.length>20||typeof v.has_more!=='boolean'||(v.has_more&&v.rows.length!==20))return null;
+ const seen=new Set<string>(),rows:FocusHistoryRow[]=[];
+ for(const item of v.rows){
+  if(!item||typeof item!=='object')return null;
+  const r=item as Record<string,unknown>,start=instant(r.starts_at),confirmed=r.confirmed_at===null?null:instant(r.confirmed_at),closed=r.closed_at===null?null:instant(r.closed_at);
+  if(!uuid(r.id)||seen.has(r.id)||!FOCUS_REWARD_MINUTES.includes(r.duration_minutes as FocusRewardMinutes)||start===null||
+   (confirmed===null&&r.confirmed_at!==null)||(closed===null&&r.closed_at!==null)||
+   !['active','claimed','cancelled','expired'].includes(String(r.status)))return null;
+  const prev=rows.at(-1);if(prev&&start>prev.start)return null;
+  const mins=r.duration_minutes as FocusRewardMinutes;
+  if(confirmed!==null&&(confirmed<start+mins*30000||confirmed>=start+mins*60000))return null;
+  if(r.status==='active'?(closed!==null):(closed===null||closed<start||confirmed!==null&&closed<confirmed))return null;
+  if(r.status==='claimed'){
+   if(closed===null||closed<start+mins*60000||confirmed===null||r.xp_awarded!==mins||r.coins_awarded!==Math.floor(mins/15))return null;
+  }else if(r.xp_awarded!==0||r.coins_awarded!==0)return null;
+  seen.add(r.id);rows.push({id:r.id,minutes:mins,start,confirmed,closed,status:r.status as FocusHistoryRow['status'],xp:r.xp_awarded as number,coins:r.coins_awarded as number});
+ }
+ return {rows,hasMore:v.has_more};
+}

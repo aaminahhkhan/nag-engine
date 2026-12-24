@@ -48,11 +48,16 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
       }else if(row?.status==='active'&&action==='confirm'){
        if(now<row.half)outcome='too_early';else{row.confirmed=row.confirmed||now;outcome='confirmed';}
       }else if(row?.status==='active'&&action==='claim'){
-       if(!row.confirmed)outcome='needs_confirmation';else if(now<row.ends)outcome='too_early';else{row.status='claimed';outcome='claimed';row.xp=row.minutes;row.coins=Math.floor(row.minutes/15);balances[owner].xp+=row.xp;balances[owner].coins+=row.coins;if(loseClaim){loseClaim=false;abort=true;}}
-      }else if(row?.status==='active'&&action==='cancel'){row.status='cancelled';outcome='cancelled';}
+       if(!row.confirmed)outcome='needs_confirmation';else if(now<row.ends)outcome='too_early';else{row.status='claimed';row.closed=now;outcome='claimed';row.xp=row.minutes;row.coins=Math.floor(row.minutes/15);balances[owner].xp+=row.xp;balances[owner].coins+=row.coins;if(loseClaim){loseClaim=false;abort=true;}}
+      }else if(row?.status==='active'&&action==='cancel'){row.status='cancelled';row.closed=now;outcome='cancelled';}
       const iso=t=>new Date(t).toISOString();
       data={owner_id:wrongReceipt?(owner===A?B:A):owner,outcome,id:row?.id??null,...(row?{duration_minutes:row.minutes,server_now:iso(now),confirm_at:iso(row.half),ends_at:iso(row.ends),confirmed_at:row.confirmed?iso(row.confirmed):null,xp_awarded:row.xp,coins_awarded:row.coins}:{})};
       if(abort)return route.abort('failed');
+     }
+     if(name==='reviewed_focus_reward_history'){
+      assert.equal(req.expected_owner,owner);assert.equal(req.p_limit,20);
+      const iso=t=>new Date(t).toISOString();
+      data={owner_id:owner,has_more:false,rows:[...sessions.values()].filter(r=>r.owner===owner).sort((a,b)=>b.start-a.start).map(r=>({id:r.id,duration_minutes:r.minutes,starts_at:iso(r.start),confirmed_at:r.confirmed?iso(r.confirmed):null,closed_at:r.status==='active'?null:iso(r.closed??now),status:r.status,xp_awarded:r.xp,coins_awarded:r.coins}))};
      }
      if(name==='x_rewards_action'){
       assert.equal(req.expected_owner,owner);
@@ -91,6 +96,7 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
    await page.reload();await t('Reward received').waitFor();await t('+15 XP · +1 Coin').waitFor();assert.equal(balances[A].xp,815);
    assert.equal(mutations().filter(r=>r.p_action==='claim').length,1);assert.equal((await read(A)).id,pending.id);
    await page.screenshot({path:out+'/focus-claimed-'+w+'.png'});
+   const previous=mutations().length;await b('Show focus history').tap();await t('15 minutes · Claimed').waitFor();await t('15 minutes · Claimed').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/focus-history-'+w+'.png'});assert.equal(mutations().length,previous);await b('Close focus history').tap();
    await b('Home').tap();await b('Chat with X').tap();await page.getByRole('textbox',{name:'Message X'}).fill('Open focus & earn');await b('Send message').tap();await t('Reward received').waitFor();
    const prior=mutations().length;
    if(w===320){
@@ -110,7 +116,7 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
     const aCopy=await read(A);
     owner=B;wrongReceipt=true;await page.evaluate(f=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(f)),session(B));await page.reload();
     await t('Couldn’t confirm the session. Your exact saved request is kept. Check the server before trying again.').waitFor();assert.equal(await b('Start focus session').count(),0);
-    wrongReceipt=false;await b('Check').tap();await b('Start focus session').waitFor();assert.equal(await b('Start focus session').isEnabled(),false);assert.deepEqual(await read(A),aCopy);assert.equal(balances[B].coins,0);
+    wrongReceipt=false;await b('Check').tap();await b('Start focus session').waitFor();assert.equal(await b('Start focus session').isEnabled(),false);assert.deepEqual(await read(A),aCopy);assert.equal(balances[B].coins,0);await b('Show focus history').tap();await t('No saved focus sessions yet.').waitFor();
    }
    assert.deepEqual(taskWrites,['complete_occurrence']);assert.deepEqual(errors,[]);
    console.log(w+'px focus earn: real signed-in Home/Chat/Rewards entry, task no credit, start and claim lost receipt recovery, server clock, explicit halfway and cancel, owner isolation PASS');
