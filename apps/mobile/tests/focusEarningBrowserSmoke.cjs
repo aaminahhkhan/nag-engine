@@ -13,7 +13,7 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
   try{
    const page=await ctx.newPage(),errors=[],actions=[],taskWrites=[];
    page.on('pageerror',e=>errors.push(e.message));
-   let now=Date.parse(day+'T11:00:00Z'),owner=A,wrongReceipt=false,wrongRecovery=false,loseStart=true,loseClaim=true,status='pending';
+   let now=Date.parse(day+'T11:00:00Z'),owner=A,wrongReceipt=false,wrongRecovery=false,loseStart=true,loseClaim=true,status='pending',holdWallet=null,releaseWallet=null;
    const balances={[A]:{xp:800,coins:70},[B]:{xp:0,coins:0}},sessions=new Map();
    await page.clock.install({time:new Date(now)});
    await page.addInitScript(({session,key,B})=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session));if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({version:1,owner:B,id:'00000000-0000-4000-8000-000000000999',minutes:25,stage:'known'}));},{session:session(A),key:key(B),B});
@@ -23,7 +23,7 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
     let data=[];
     if(u.pathname==='/auth/v1/user')data=user(owner);
     if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:owner===A?'Nora':'Mira',gender:'unset',timezone:zone,onboarded_at:day+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false};
-    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:owner===A?5:1,xp_total:balances[owner].xp,coins:balances[owner].coins,trust:0,streak_current:0,streak_best:0,shutdowns_today:0,cooldown_until:null};
+    if(u.pathname.endsWith('/rest/v1/user_state')){if(holdWallet)await holdWallet;data={level:owner===A?5:1,xp_total:balances[owner].xp,coins:balances[owner].coins,trust:0,streak_current:0,streak_best:0,shutdowns_today:0,cooldown_until:null};}
     if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=[{id:'task1',title:'Read a chapter',kind:'one_off',effort:2,important:false,schedule_time:null,duration_min:20}];
     if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+day)data=[{id:'occ1',task_id:'task1',occurrence_date:day,status,xp_awarded:0,coins_awarded:0,scheduled_at:null}];
     if(u.pathname.includes('/rpc/')){
@@ -96,8 +96,19 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
    assert.equal(await b('Confirm halfway check-in').isEnabled(),false);assert.equal(await b('Claim focus reward').isEnabled(),false);
    if(w===390||w===430){
     const before=mutations().length;
-    await page.evaluate(k=>localStorage.setItem(k,'{damaged active'),key(A));await page.reload();await t('Recover your saved session').waitFor();
-    await b('Review saved server session').tap();await t('A saved 15-minute active session was found. Its current timing still needs a Check.').waitFor();await t('Recover your saved session').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/focus-recovery-'+w+'.png'});
+    await page.evaluate(k=>localStorage.setItem(k,'{damaged active'),key(A));
+    holdWallet=new Promise(resolve=>{releaseWallet=resolve;});await page.reload();
+    const reviewButton=b('Review saved server session');
+    let beforeWallet;
+    try{
+     await t('Recover your saved session').waitFor();await reviewButton.scrollIntoViewIfNeeded();
+     assert.equal(await t('Lv. 5 · 70 Coins').count(),0,'Wallet has not loaded yet');
+     beforeWallet=await reviewButton.boundingBox();assert(beforeWallet);
+    }finally{releaseWallet();holdWallet=null;}
+    await t('Lv. 5 · 70 Coins').waitFor();
+    const afterWallet=await reviewButton.boundingBox();assert(afterWallet);
+    assert(Math.abs(afterWallet.y-beforeWallet.y)<=1&&Math.abs(afterWallet.x-beforeWallet.x)<=1,'Loading the wallet must not move the recovery button under an in-progress tap: '+JSON.stringify({beforeWallet,afterWallet}));
+    await reviewButton.tap();await t('A saved 15-minute active session was found. Its current timing still needs a Check.').waitFor();await t('Recover your saved session').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/focus-recovery-'+w+'.png'});
     if(w===430){
      await page.evaluate(k=>localStorage.setItem(k,'{new damaged bytes'),key(A));
      await b('Restore and check session').tap();await t('The saved session changed in another window. Check it again before acting.').waitFor();
