@@ -507,7 +507,7 @@ def multi_day_study():
     dates=[(current+timedelta(days=i)).isoformat() for i in (1,2)]
     button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("New card");button("Exam",scroll=True);fill("Card name","Cedar study week",clear=True);button("Save card",scroll=True)
-    button("Weekly study plan",scroll=True)
+    ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
     button("Study tomorrow",scroll=True);fill("Study topic","Cedar arrays",clear=True);button("Show in Agenda",scroll=True);button("Add study session",scroll=True)
     button("Add another session",scroll=True);fill("Study day",dates[1],clear=True);fill("Study topic","Cedar graphs",clear=True)
     assert ui.editable_input("Study day").get("text")==dates[1]
@@ -522,7 +522,7 @@ def multi_day_study():
     ui.capture("multi-day-study-chat-prefill")
     button("Review study times",scroll=True);ui.scroll_find("Choose Cedar arrays at 06:00 on "+dates[0]);ui.scroll_find("Choose Cedar graphs at 07:15 on "+dates[1])
     ui.capture("multi-day-study-reviewed");button("Save selected study times",scroll=True);ui.scroll_find("Study times saved. No reminders were enabled.")
-    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True);button("Open card: Cedar study week",scroll=True);button("Weekly study plan",scroll=True)
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True);button("Open card: Cedar study week",scroll=True);ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
     ui.scroll_find("Cedar arrays");ui.scroll_find("Study time: 06:00 · No alert");ui.scroll_find("Cedar graphs");ui.scroll_find("Study time: 07:15 · No alert")
     ui.capture("multi-day-study-restarted");button("Home");ui.find("0 Coins")
     print("PASS: installed authored multi-day study chat handoff with different hours by date, explicit review and cold-restored quiet clocks without reminders.",flush=True)
@@ -546,7 +546,7 @@ def multi_day_study():
     date_label=datetime.fromisoformat(dates[0]).strftime("%-d %b %Y")
     ui.scroll_find("Deadline: "+date_label)
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
-    button("Open card: Cedar study week",scroll=True);ui.scroll_find("Deadline: "+date_label);button("Weekly study plan",scroll=True)
+    button("Open card: Cedar study week",scroll=True);ui.scroll_find("Deadline: "+date_label);ui.study_card_section("Plan");button("Weekly study plan",scroll=True)
     ui.scroll_find("Study time: 06:00 · No alert")
     button("Edit study session Cedar graphs",scroll=True)
     assert ui.editable_input("Study day").get("text")==dates[0]
@@ -575,7 +575,7 @@ def multi_day_study():
     ui.capture("chat-roadmap-reviewed");button("Save selected learning steps",scroll=True)
     ui.scroll_find("Learning roadmap saved. No tasks or rewards were added.")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
-    button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
+    button("Open card: Cedar roadmap",scroll=True);ui.scroll_find("Cedar roadmap");ui.study_card_section("Plan");button("Open learning path",scroll=True);ui.scroll_find("Ready now (1)");ui.scroll_find("Waiting (1)")
     ui.scroll_find("Lists");ui.scroll_find("Arrays")
     ui.capture("chat-roadmap-restored");button("Home");ui.find("0 Coins")
     print("PASS: installed Chat learning roadmap prefilled exact text, cancel/review/explicit chain and cold restore, no new reward.",flush=True)
@@ -609,7 +609,7 @@ def multi_day_study():
     # through unrelated project controls or auto-starting an assessment.
     button("Chat with X",scroll=True);fill("Message X","What should I revise today?",clear=True);button("Send message")
     ui.scroll_find("You have 1 recall card due today.",exact=False);button("Open due revision card",scroll=True)
-    ui.scroll_find("Cedar roadmap");button("Open revision practice",scroll=True);button("Review due cards",scroll=True)
+    ui.scroll_find("Cedar roadmap");ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True);button("Review due cards",scroll=True)
     ui.scroll_find("Array?");button("Reveal answer",scroll=True);ui.scroll_find("Ordered items");button("I remembered",scroll=True)
     ui.capture("due-recall-result");button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
     button("Back to questions",scroll=True);ui.scroll_find("0 due · 1 total");button("Back to recall queue",scroll=True)
@@ -624,7 +624,7 @@ def multi_day_study():
     tomorrow=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
     button(tomorrow+": 1 question",scroll=True);ui.scroll_find("Cedar roadmap")
     ui.capture("recall-week-tomorrow")
-    button("Practise early 1: Cedar roadmap",scroll=True);button("Open revision practice",scroll=True)
+    button("Practise early 1: Cedar roadmap",scroll=True);ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True)
     ui.scroll_find("0 due · 1 total");ui.capture("recall-week-early-detail")
     button("Back to recall week",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X due recall handoff, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
@@ -741,11 +741,11 @@ def native_folder_evidence():
     button("Save selected file clues")
     ui.find("Saved 1 file clue. No card was marked complete.")
     button("Close folder review");button("Open card: Cedar relative exam",scroll=True)
-    ui.scroll_find("File clue: Cedar relative exam notes.txt. This does not mark Cedar relative exam complete.")
+    ui.study_card_section("Records");ui.scroll_find("File clue: Cedar relative exam notes.txt. This does not mark Cedar relative exam complete.")
     ui.capture("native-folder-saved")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True)
     button("Open card: Cedar relative exam",scroll=True)
-    ui.scroll_find("File clue: Cedar relative exam notes.txt. This does not mark Cedar relative exam complete.")
+    ui.study_card_section("Records");ui.scroll_find("File clue: Cedar relative exam notes.txt. This does not mark Cedar relative exam complete.")
     assert ui.adb("shell","cat",shlex.quote(candidate)).decode(errors="replace")==fixture.read_text(encoding="utf-8")
     button("Home");ui.find("0 Coins")
     print("PASS: installed system folder chooser cancel, nested filename metadata, explicit selected save and cold restore; no reward or fixture modification.",flush=True)
@@ -968,23 +968,26 @@ def focused_first_plan():
         button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
         button("First plan",scroll=True);ui.find("First plan")
     open_plan();button("Start optional plan",scroll=True)
-    fill("First task","First plan native QA",clear=True)
+    fill("First task","First plan Native QA",clear=True)
+    # Validate the authored widget text before leaving so input-method behavior is not confused with storage loss.
+    assert ui.editable_input("First task").get("text")=="First plan Native QA"
+    ui.capture("native-first-plan-before-header-leave")
     # The normal header leave uses the actual saved draft, not a separate test hook.
     button("Home");ui.find("Agenda Birch");open_plan()
-    assert ui.editable_input("First task").get("text")=="First plan native QA"
+    assert ui.editable_input("First task").get("text")=="First plan Native QA"
     button("Routine");fill("Routine name","Native first plan habit",clear=True)
     day=(datetime.now(timezone.utc)+timedelta(hours=5)).strftime("%A")
     button("Routine "+day,scroll=True)
-    button("Task");assert ui.editable_input("First task").get("text")=="First plan native QA"
+    button("Task");assert ui.editable_input("First task").get("text")=="First plan Native QA"
     ui.capture("native-first-plan-focused-task")
-    button("Review first plan",scroll=True);ui.scroll_find("First plan native QA")
+    button("Review first plan",scroll=True);ui.scroll_find("First plan Native QA")
     ui.scroll_find("Native first plan habit");ui.capture("native-first-plan-review")
     button("Leave for later");ui.find("Agenda Birch")
     ui.launch_clean_qa();ui.find("Agenda Birch");open_plan()
-    ui.scroll_find("First plan native QA");button("Confirm first plan",scroll=True)
+    ui.scroll_find("First plan Native QA");button("Confirm first plan",scroll=True)
     ui.scroll_find("Your plan is saved");ui.scroll_find("✓ Saved in Agenda")
     ui.capture("native-first-plan-confirmed")
-    button("Open Agenda",scroll=True);ui.scroll_find("First plan native QA",exact=False)
+    button("Open Agenda",scroll=True);ui.scroll_find("First plan Native QA",exact=False)
     button("← Home");ui.find("Agenda Birch");sign_out()
     print("PASS: installed focused first-plan tabs, immediate header leave, cold reviewed recovery and canonical confirmed Agenda task.",flush=True)
 

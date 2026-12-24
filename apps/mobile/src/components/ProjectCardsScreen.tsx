@@ -23,7 +23,9 @@ import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
 import FolderEvidenceReview from './FolderEvidenceReview';
+import FocusedSectionTabs from './FocusedSectionTabs';
 
+type CardSection='overview'|'plan'|'practice'|'records';
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
 
 function Action({ label, onPress, primary, disabled, danger=false }: {
@@ -45,6 +47,9 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
   const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone};
   const [focusCard,setFocusCard] = useState(selectedCardId);
+  const [detailSection,setDetailSection]=useState<CardSection>(returnToTimeline||selectedCardId?'plan':'overview');
+  const [practiceNotice,setPracticeNotice]=useState('');
+  useLayoutEffect(()=>setPracticeNotice(''),[focusCard]);
   const shownCards=focusCard?cards.filter(card=>card.id===focusCard):[];
   const [folderOpen,setFolderOpen]=useState(initialFolderReview);
   const [childDrafts,setChildDrafts]=useState<ReadonlySet<symbol>>(()=>new Set());
@@ -128,7 +133,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       return existing.map(card => card.id === id ? { ...card, ...value } : card);
     },()=>!seed||sameChatCalendar(seed));
     if (blocker) { setValidation(blocker); return; }
-    if (ok) { setFocusCard(id);setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }
+    if (ok) { setFocusCard(id);setDetailSection('overview');setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }
   }
 
   async function confirmDeadline() {
@@ -149,14 +154,14 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       return existing.map(card=>card.id===latest.id?fresh.card:card);
     },guard);
     if(blocker){setDeadlineReview(null);setValidation(blocker);return;}
-    if(ok){setFocusCard(plan.original.id);setEditing(null);setChatDeadline(undefined);clearMoves();setValidation('');}
+    if(ok){setFocusCard(plan.original.id);setDetailSection('plan');setEditing(null);setChatDeadline(undefined);clearMoves();setValidation('');}
   }
 
   async function saveProgress() {
     if (!progress || !progress.note.trim()) return;
     const entry = { id: Crypto.randomUUID(), date: today, note: progress.note.trim() };
     if (await write(existing => existing.map(card => card.id === progress.id
-      ? { ...card, progress: [entry, ...card.progress] } : card))) setProgress(null);
+      ? { ...card, progress: [entry, ...card.progress] } : card))) {setProgress(null);setDetailSection('records');}
   }
 
   async function saveLearningRoadmap(review:LearningRoadmapReview){
@@ -211,9 +216,10 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const leaveDueQueue=()=>{setWeekOpen(false);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
   const editorOpen=!!editing||!!progress||!!chatRoadmap||!!revisionEditor;
   const libraryOpen=!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
+  const detailOpen=ready&&!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&shownCards.length===1;
   const [libraryFilter,setLibraryFilter]=useState<ProjectLibraryFilter>('all'),[libraryQuery,setLibraryQuery]=useState('');
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null),libraryOffset=useRef(0),restoringOffset=useRef<number|null>(null);
-  const viewKey=libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:'detail:'+(focusCard??'unavailable');
+  const viewKey=libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
   useLayoutEffect(()=>{
     const offset=libraryOpen?libraryOffset.current:0;restoringOffset.current=offset;
     scroll.current?.scrollTo({y:offset,animated:false});
@@ -227,12 +233,15 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
     if(!leave||saving)return;
     const run=leave.run;setLeave(null);setEditing(null);setProgress(null);setChatDeadline(undefined);setChatRoadmap(undefined);setRevisionEditor(null);setValidation('');clearMoves();setDraftReset(n=>n+1);setChildDrafts(new Set());run();
   };
-  const openLibrary=()=>{setFocusCard(undefined);setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
-  const beginNew=()=>{setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank}});setProgress(null);setValidation('');};
+  const openLibrary=()=>{setDetailSection('overview');setFocusCard(undefined);setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
+  const beginNew=()=>{setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank}});setProgress(null);setValidation('');};
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>
     <BlueHourHeader title={dueQueueOpen?"Recall practice":"Project cards"} back={{label:initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>askLeave(initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
       action={(!dueQueueOpen&&!folderOpen&&!editorOpen)?{label:'New card',onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
     {leave&&<View style={styles.leavePanel} accessibilityRole="alert" testID="project-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished draft?</Text><Text style={styles.copy}>Your saved card will stay unchanged. The current unsaved choices will be lost if you {leave.label}.</Text><Action label="Keep editing" onPress={()=>setLeave(null)}/><Action label="Discard draft and continue" danger onPress={discardAndLeave}/></View>}
+    {detailOpen&&!leave&&<FocusedSectionTabs label="Card sections" selected={detailSection} disabled={saving}
+      sections={[{id:'overview',label:'Overview',accessibleLabel:'Card overview'},{id:'plan',label:'Plan',accessibleLabel:'Card plan'},{id:'practice',label:'Practise',accessibleLabel:'Card practice'},{id:'records',label:'Records',accessibleLabel:'Card records'}]}
+      onSelect={next=>{if(next!==detailSection)askLeave('switch card sections',()=>{setValidation('');setDetailSection(next);});}}/>}
     {folderOpen&&ready?<View style={[styles.folderStage,leave&&styles.hidden]} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave}>
       <FolderEvidenceReview key={'folder-'+draftReset} projects={projects} today={today} onClose={()=>askLeave('close the folder review',openLibrary)}/>
     </View>:<ScrollView ref={scroll} scrollEventThrottle={16} onScroll={({nativeEvent})=>{if(libraryOpen&&restoringOffset.current===null)libraryOffset.current=nativeEvent.contentOffset.y;}} onContentSizeChange={()=>{if(restoringOffset.current!==null)scroll.current?.scrollTo({y:restoringOffset.current,animated:false});}} style={leave?styles.hidden:undefined} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -265,26 +274,26 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             <Text style={styles.heading} accessibilityRole="header">{dueCard.title}</Text>
             <Text style={styles.copy}>{dueRows.find(row=>row.id===dueCard.id)?.due??0} due today. Your questions, answers and review dates are saved only on this device.</Text>
             {renderRevisionPractice(dueCard,true)}
-            <Action label="Open full card" disabled={saving||dueRoundActive} onPress={()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(dueCard.id);}}/>
+            <Action label="Open full card" disabled={saving||dueRoundActive} onPress={()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(dueCard.id);setDetailSection('practice');}}/>
           </View>}
         </>}
       </>}
-      {ready&&libraryOpen&&<ProjectCardLibrary cards={cards} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={saving} onOpen={id=>{setValidation('');setFocusCard(id);setRevealLearningPath(null);setRevealRevision(null);}}/>}
+      {ready&&libraryOpen&&<ProjectCardLibrary cards={cards} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={saving} onOpen={id=>{setValidation('');setFocusCard(id);setDetailSection(cards.find(card=>card.id===id)?.focusSession?'practice':'overview');setRevealLearningPath(null);setRevealRevision(null);}}/>}
       {!!roadmapNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{roadmapNotice}</Text>}
       {!!revisionNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{revisionNotice}</Text>}
       {revisionEditor&&<View style={styles.card}>
         <Text style={styles.heading}>Recall cards for {revisionEditor.original.title}</Text>
         <RevisionBatchEditor card={cards.find(card=>card.id===revisionEditor.id)??revisionEditor.original} owner={projects.ownerId} today={today} zone={projects.timeZone}
           ready={ready&&cards.filter(card=>card.id===revisionEditor.id).length===1} saving={saving} initialSeed={revisionEditor.seed}
-          onClose={()=>{setFocusCard(revisionEditor.id);setRevealRevision(revisionEditor.id);setRevisionEditor(null);setRevisionNotice('Recall card review closed. Nothing was saved.');}}
-          onSave={async review=>{const result=await saveRevisionBatch(review);if(result.ok){setFocusCard(review.original.id);setRevealRevision(review.original.id);setRevisionEditor(null);setRevisionNotice('Recall cards saved. Start a practice round whenever you like.');}return result;}}/>
+          onClose={()=>{setFocusCard(revisionEditor.id);setDetailSection('practice');setRevealRevision(revisionEditor.id);setRevisionEditor(null);setRevisionNotice('Recall card review closed. Nothing was saved.');}}
+          onSave={async review=>{const result=await saveRevisionBatch(review);if(result.ok){setFocusCard(review.original.id);setDetailSection('practice');setRevealRevision(review.original.id);setRevisionEditor(null);setRevisionNotice('Recall cards saved. Start a practice round whenever you like.');}return result;}}/>
       </View>}
       {chatRoadmap&&<View style={styles.card}>
         <Text style={styles.heading}>Learning roadmap for {chatRoadmap.original.title}</Text>
         <LearningRoadmapEditor card={cards.find(card=>card.id===chatRoadmap.original.id)??chatRoadmap.original} owner={projects.ownerId} today={today} zone={projects.timeZone}
           ready={ready&&cards.some(card=>card.id===chatRoadmap.original.id)} saving={saving} initialSeed={chatRoadmap}
           onClose={()=>{setChatRoadmap(undefined);setRoadmapNotice('Roadmap closed. Nothing was saved.');}}
-          onSave={async review=>{const result=await saveLearningRoadmap(review);if(result.ok){setFocusCard(review.original.id);setRevealLearningPath(review.original.id);setChatRoadmap(undefined);setRoadmapNotice('Learning roadmap saved. No tasks or rewards were added.');}return result;}}/>
+          onSave={async review=>{const result=await saveLearningRoadmap(review);if(result.ok){setFocusCard(review.original.id);setDetailSection('plan');setRevealLearningPath(review.original.id);setChatRoadmap(undefined);setRoadmapNotice('Learning roadmap saved. No tasks or rewards were added.');}return result;}}/>
       </View>}
       {editing && <View style={styles.card}>
         <Text style={styles.heading}>{chatDeadline?'Review exam date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
@@ -354,7 +363,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         <Text style={styles.heading} accessibilityRole="header">{card.title}</Text>
         <Text style={styles.copy}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
         <Text style={styles.copy}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
-        <View style={styles.row}>
+        {detailSection==='overview'&&<View style={styles.row}>
           <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep}});setProgress(null);setValidation('');})} />
           <Action label="Log progress" disabled={saving} onPress={() => askLeave('log progress',()=>{setProgress({id:card.id,note:''});setEditing(null);setChatDeadline(undefined);clearMoves();})} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving||childDrafts.size>0} onPress={() => {
@@ -375,7 +384,14 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
               return {...item,completed:!item.completed};
             }));
           }} />
-        </View>
+        </View>}
+        {detailSection==='overview'&&<View style={styles.cardSummary}>
+          <Text style={styles.label}>AT A GLANCE</Text>
+          <Text style={styles.copy}>{card.kind==='exam'?(card.chapters?.length??0)+' chapters · '+(card.studyPlan?.sessions.length??0)+' study blocks':(card.learningPath?.length??0)+' learning steps'}</Text>
+          <Text style={styles.muted}>{card.revisionQuestions?.length??0} recall cards · {card.progress.length} progress notes{card.fileEvidence?' · File clue saved':''}</Text>
+          {!!card.focusSession&&<Action label="View active focus" primary disabled={saving} onPress={()=>askLeave('open focus practice',()=>setDetailSection('practice'))}/>}
+        </View>}
+        {detailSection==='plan'&&<>
         {card.kind==='exam'&&<ExamSyllabus card={card} today={today} timeZone={projects.timeZone} saving={saving}
           onSave={async(chapter,expected)=>{
             let blocker='',changed=false;
@@ -434,10 +450,14 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This project is no longer available.':undefined)};
           }}
           onBatchChange={saveLearningRoadmap}/>}
+        {card.kind==='exam'&&card.completed&&<Text style={styles.muted}>This card is complete. Reopen it from Overview to plan new study sessions.</Text>}
+        </>}
+        {detailSection==='practice'&&<>
+        {!!practiceNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{practiceNotice}</Text>}
         {(!card.completed || card.focusSession) && <CardFocusTimer card={card} today={today} zone={projects.timeZone} disabled={saving}
           anotherCardActive={!!activeFocusCard && activeFocusCard !== card.id}
           onAction={async action=>{
-            let changed=false;
+            setPracticeNotice('');let changed=false;
             const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.zone===projects.timeZone;
             const ok=await write(existing=>{
               const day=profileDayKey(new Date(),projects.timeZone);if(!day)return existing;
@@ -454,9 +474,12 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
               if('error'in result){blocker=result.error;return existing;}
               changed=result.cards!==existing;return result.cards;
             },guard);
+            if(ok&&changed)setPracticeNotice('Focus session saved. Open Records to see your log.');
             return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local save; your timer remains available after reload.':undefined)};
           }}/>}
         {renderRevisionPractice(card)}
+        </>}
+        {detailSection==='records'&&<>
         <ProjectEvidence key={card.id} saved={card.fileEvidence} title={card.title} zone={projects.timeZone} disabled={saving}
           scope={JSON.stringify([projects.ownerId,today,projects.timeZone,card.id,card.title,card.fileEvidence??null])}
           onChange={async(fileEvidence,prior,scope)=>{
@@ -472,7 +495,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             },guard);
             return ok&&changed;
           }}/>
-        {card.progress.length > 0 && <Text style={styles.label}>Progress history</Text>}
+        {card.progress.length > 0 ? <Text style={styles.label}>Progress history</Text> : <Text style={styles.muted}>No progress notes yet. Log progress from Overview when you’re ready.</Text>}
         {card.progress.map(entry => <View key={entry.id} style={styles.entry}>
           <Text style={styles.muted}>{formatProjectDate(entry.date)}</Text>
           <Text style={styles.copy}>{entry.note}</Text>
@@ -488,6 +511,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             </View>)}
           </>}
         </View>)}
+        </>}
       </View>)}
     </ScrollView>}
   </View></ProjectDraftContext.Provider>;
@@ -499,6 +523,7 @@ const styles = StyleSheet.create({
   hidden:{display:'none'},
   folderStage:{flex:1,minHeight:0},
   leavePanel:{margin:14,gap:12,padding:16,borderRadius:14,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surfaceMuted},
+  cardSummary:{borderTopWidth:1,borderColor:theme.colors.border,paddingTop:10,gap:6},
   card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
     borderRadius:14,padding:14,gap:7},
   heading:{fontSize:18,fontWeight:'700',color:theme.colors.textPrimary},

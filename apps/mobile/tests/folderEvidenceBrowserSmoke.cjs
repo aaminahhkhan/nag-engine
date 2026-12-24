@@ -54,7 +54,7 @@ const other=[card('private-b','Other owner only',evidence('B private name.txt'))
   const saved=id=>page.evaluate(id=>JSON.parse(localStorage.getItem('@lifequest/project-cards/v1/'+id)),id);
   const panel=page.getByTestId('folder-evidence-review');
   const select=(file,title)=>panel.getByRole('checkbox',{name:'Select '+file+' for '+title,exact:true});
-  const choose=async folder=>{const picker=page.waitForEvent('filechooser');await panel.getByRole('button',{name:'Choose a folder',exact:true}).tap();await (await picker).setFiles(folder);};
+  const choose=async folder=>{const picker=page.waitForEvent('filechooser');await panel.getByRole('button',{name:'Choose a folder',exact:true}).tap();await (await picker).setFiles(folder,{timeout:folder===large?120000:30000});};
   const open=async()=>{await b('Check project files').tap();await panel.getByRole('button',{name:'Choose a folder',exact:true}).waitFor();};
   if(w===390){await page.goto(site+'#/cards');await open();}
   else{await page.goto(site+'#/chat');await f('Message X').fill('Check my project files');await b('Send message').tap();await panel.getByRole('button',{name:'Choose a folder',exact:true}).waitFor();}
@@ -106,7 +106,7 @@ const other=[card('private-b','Other owner only',evidence('B private name.txt'))
   assert.equal(result[0].completed,false);assert.equal(result[1].completed,false);
   for(let i=2;i<result.length;i++)assert.deepEqual(result[i],w===390&&i===2?{...seed[i],progress:[{id:'other-tab',date:'2026-12-23',note:'Concurrent edit kept'}]}:seed[i]);
   assert.deepEqual(await saved(B),other);
-  await page.reload();await openProjectCard(page,'Grade 10 test');await t('File clue: Grade 10 Test.pdf. This does not mark Grade 10 test complete.').waitFor();
+  await page.reload();await openProjectCard(page,'Grade 10 test',{section:'Records'});await t('File clue: Grade 10 Test.pdf. This does not mark Grade 10 test complete.').waitFor();
   await b('File evidence').tap();
   const tabs=page.getByRole('tablist',{name:'File evidence sections'}),findTab=tabs.getByRole('tab',{name:'Find in folder'}),manualTab=tabs.getByRole('tab',{name:'Enter filename'});
   assert.equal(await tabs.getByRole('tab',{name:'Saved clue'}).getAttribute('aria-selected'),'true');
@@ -131,7 +131,7 @@ const other=[card('private-b','Other owner only',evidence('B private name.txt'))
   result[0].fileEvidence=(await saved(A))[0].fileEvidence;
   assert.equal(result[0].fileEvidence.name,'Teacher checklist.txt');assert.equal(result[0].fileEvidence.source,'manual');
   assert.equal(result[0].completed,false);assert.deepEqual(await saved(A),result);
-  await page.reload();await openProjectCard(page,'Grade 10 test');await t('File clue: Teacher checklist.txt. This does not mark Grade 10 test complete.').waitFor();
+  await page.reload();await openProjectCard(page,'Grade 10 test',{section:'Records'});await t('File clue: Teacher checklist.txt. This does not mark Grade 10 test complete.').waitFor();
   if(w===430){owner=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await b('Open card: Other owner only').waitFor();assert.equal(await b('Open card: Grade 10 test').count(),0);assert.equal(await page.getByTestId('project-card-detail').count(),0);assert.deepEqual(await saved(A),result);assert.deepEqual(await saved(B),other);}
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);

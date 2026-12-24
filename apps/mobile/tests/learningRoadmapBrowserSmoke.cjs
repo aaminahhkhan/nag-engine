@@ -34,7 +34,7 @@ const draft='Lesson: Collections for 25 min; Practice: Build a list for half an 
   });
   const b=name=>page.getByRole('button',{name,exact:true}),c=name=>page.getByRole('checkbox',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
   const stored=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key))[0],key);
-  const open=async()=>{await openProjectCard(page,'Kotlin course');await b('Open learning path').tap();await b('Add several learning steps').tap();};
+  const open=async()=>{await openProjectCard(page,'Kotlin course',{section:'Plan'});await b('Open learning path').tap();await b('Add several learning steps').tap();};
   const review=async text=>{await f('Learning roadmap text').fill(text);await b('Review learning steps').tap();await t('Review learning roadmap').waitFor();};
   await page.goto(site+'#/cards');await t('Kotlin course').waitFor();await open();
   await f('Learning roadmap text').fill('Lesson: Collections; Lesson: collections');await b('Review learning steps').tap();await t('Give each step a distinct name of up to 100 characters.').waitFor();
@@ -72,7 +72,7 @@ const draft='Lesson: Collections for 25 min; Practice: Build a list for half an 
   assert.equal(await b('Complete learning: Ship demo').isEnabled(),false);await b('Complete learning: Collections').tap();await b('Confirm learning completion').tap();
   await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key))[0].learningPath[2].completedOn!==undefined,key);
   assert.equal((await stored()).learningPath[2].completedOn,w===430?'2026-12-24':today);assert.equal(await b('Complete learning: Ship demo').isEnabled(),true);
-  await page.reload();await openProjectCard(page,'Kotlin course');await b('Open learning path').tap();await t('Ship demo').last().waitFor();assert.equal(await b('Complete learning: Ship demo').isEnabled(),true);
+  await page.reload();await openProjectCard(page,'Kotlin course',{section:'Plan'});await b('Open learning path').tap();await t('Ship demo').last().waitFor();assert.equal(await b('Complete learning: Ship demo').isEnabled(),true);
   assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
   console.log('Learning roadmap '+w+'px: explicit parse, duplicate atomic refusal, edit/cancel, selected chain, preserved completed steps, stale peer/day, exact progression and restart, no business writes PASS');
  }catch(error){await page.screenshot({path:out+'/roadmap-failure-'+w+'.png'}).catch(()=>{});console.error(await page.locator('body').innerText().catch(()=>''));throw error;}finally{await ctx.close();}

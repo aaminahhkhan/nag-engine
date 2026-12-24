@@ -1,3 +1,4 @@
+const {cardSection}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const url=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-project-library-shots';
@@ -43,14 +44,15 @@ const seed=[
    await r('Completed cards').tap();await b('Open card: Old worksheet').waitFor();await b('Open card: Old worksheet').tap();await detail.waitFor();assert.equal(await lib.count(),0);await b('Reopen').waitFor();
    assert.equal(await detail.getByRole('heading',{name:'Old worksheet',exact:true}).count(),1);
    await b('Show all cards').tap();await lib.waitFor();assert.equal(await r('Completed cards').getAttribute('aria-checked'),'true');await r('Current cards').tap();await b('Open card: Networks exam').tap();await detail.getByRole('heading',{name:'Networks exam',exact:true}).waitFor();assert.equal(await b('Open learning path').count(),0);
-   await page.screenshot({path:out+'/detail-'+w+'.png'});
+   assert.equal(await b('Open syllabus').count(),0);assert.equal(await b('Focus for 15 min').count(),0);assert.equal(await b('File evidence').count(),0);
+   const fixedTabs=page.getByRole('tablist',{name:'Card sections'});await fixedTabs.waitFor();const tb=await fixedTabs.boundingBox();assert(tb&&tb.y+tb.height<=h);await page.screenshot({path:out+'/detail-'+w+'.png'});
    await b('Edit Networks exam').tap();await f('Card name').fill('Changed exam');
    assert.equal(await detail.isVisible(),false);assert.equal(await b('Open syllabus').count(),0);assert.equal(await b('New card').count(),0);
    await b('Home').tap();await leave.waitFor();assert.deepEqual(await saved(owner),seed);await b('Keep editing').tap();assert.equal(await f('Card name').inputValue(),'Changed exam');
    await f('Card name').fill('Networks exam');await f('Next step').fill('Review subnetting and routing');await b('Save card').tap();await detail.getByText('Next: Review subnetting and routing',{exact:true}).waitFor();
    assert.equal((await saved(owner))[0].nextStep,'Review subnetting and routing');await b('Log progress').tap();await f('Progress note').fill('Unsent important note');await b('Home').tap();await leave.waitFor();await b('Keep editing').tap();assert.equal(await f('Progress note').inputValue(),'Unsent important note');
    await b('Save progress').tap();await detail.getByText('Unsent important note',{exact:true}).waitFor();
-   await b('Open syllabus').tap();await b('Add chapter').tap();await f('Chapter title').fill('Unsent chapter');await b('Show all cards').tap();await leave.waitFor();await b('Keep editing').tap();assert.equal(await f('Chapter title').inputValue(),'Unsent chapter');
+   await cardSection(page,'Plan');assert.equal(await b('Log progress').count(),0);assert.equal(await b('File evidence').count(),0);await b('Open syllabus').tap();await b('Add chapter').tap();await f('Chapter title').fill('Unsent chapter');await fixedTabs.getByRole('tab',{name:'Card records',exact:true}).tap();await leave.waitFor();await b('Keep editing').tap();assert.equal(await f('Chapter title').inputValue(),'Unsent chapter');assert.equal(await fixedTabs.getByRole('tab',{name:'Card plan',exact:true}).getAttribute('aria-selected'),'true');await b('Show all cards').tap();await leave.waitFor();await b('Keep editing').tap();assert.equal(await f('Chapter title').inputValue(),'Unsent chapter');
    await b('Show all cards').tap();await b('Discard draft and continue').tap();await lib.waitFor();await b('Open card: Networks exam').tap();await detail.waitFor();assert.equal(await f('Chapter title').count(),0);assert.equal((await saved(owner))[0].chapters,undefined);
    const current=await saved(owner);await b('Show all cards').tap();await b('New card').tap();await f('Card name').fill('Unsent new card');await b('Home').tap();await leave.waitFor();await page.screenshot({path:out+'/leave-'+w+'.png'});await b('Discard draft and continue').tap();await page.waitForURL(/#\/home$|\/#?$/);assert.deepEqual(await saved(owner),current);
    await page.goto(url+'#/cards');await lib.waitFor();await b('Open card: Networks exam').waitFor();

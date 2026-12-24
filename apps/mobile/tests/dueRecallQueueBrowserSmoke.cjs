@@ -1,3 +1,4 @@
+const {cardSection}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-due-recall-shots';
@@ -71,7 +72,7 @@ const baseline=[
    assert.deepEqual(after.progress[1],baseline[0].progress[0]);await b('Back to questions').tap();await t('0 due · 3 total').waitFor();await b('Back to recall queue').tap();
    await queue.waitFor();assert.equal(await queue.getByText('January exam',{exact:true}).count(),0);await t(w===430?'2 due across 2 saved cards.':'1 due across 1 saved card.').waitFor();
    await b('Review due card 1: Kotlin course').tap();await b('Open revision practice').tap();await b('Review due cards').tap();await heading('What is an array?').waitFor();await b('Reveal answer').tap();await b('I remembered').tap();await b('Log revision result').tap();await b('Revision result saved').waitFor();
-   await b('Open full card').tap();await t('Progress history').waitFor();await b('View recall details').waitFor();const final=await stored();
+   await b('Open full card').tap();await cardSection(page,'Records');await t('Progress history').waitFor();await b('View recall details').waitFor();const final=await stored();
    assert.equal(final.find(card=>card.id==='project').progress.length,1);assert.deepEqual(final.find(card=>card.id==='closed'),baseline[2]);assert.deepEqual(final.find(card=>card.id==='tomorrow'),baseline[3]);
    await page.reload();await b("Open today's recall queue").tap();await queue.waitFor();if(w===430)await t('1 due across 1 saved card.').waitFor();else await t('Nothing is due on active cards today.').waitFor();assert.deepEqual(await stored(),final);
    if(w===430){

@@ -1,3 +1,4 @@
+const {cardSection}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -677,7 +678,7 @@ async function checkRevision(browser, width, height) {
     await page.getByRole('textbox', { name: 'Card name', exact: true }).fill('Cell biology exam');
     await button('Save card').click();
     await page.getByRole('heading', { name: 'Cell biology exam', exact: true }).waitFor();
-    await button('Open revision practice').click();
+    await cardSection(page,'Practice');await button('Open revision practice').click();
     async function saveQuestion(question, answer) {
       await page.getByRole('textbox', { name: 'Revision question', exact: true }).fill(question);
       await page.getByRole('textbox', { name: 'Revision answer', exact: true }).fill(answer);
@@ -692,7 +693,7 @@ async function checkRevision(browser, width, height) {
     await saveQuestion(second, 'The cell membrane.');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await button('Open card: Cell biology exam').click();
-    await button('Open revision practice').click();
+    await cardSection(page,'Practice');await button('Open revision practice').click();
     await button('Start revision').click();
     await page.getByRole('heading', { name: first, exact: true }).waitFor();
     assert.equal(await page.getByText('Produce ATP.', { exact: true }).count(), 0);
@@ -725,32 +726,33 @@ async function checkRevision(browser, width, height) {
     await button('Edit question: ' + second).waitFor({ state: 'detached' });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await button('Open card: Cell biology exam').click();
-    await button('Open revision practice').click();
+    await cardSection(page,'Records');await page.getByText('Revision practice: 1 of 2 recalled.', { exact: true }).waitFor();
+    await cardSection(page,'Practice');await button('Open revision practice').click();
     await button('Start revision').click();
     await page.getByText('Question 1 of 1', { exact: true }).waitFor();
     await button('Reveal answer').click();
     await page.getByText('Generate cellular ATP.', { exact: true }).waitFor();
-    await page.getByText('Revision practice: 1 of 2 recalled.', { exact: true }).waitFor();
-    await button('Focus for 15 min').click();
+
+    await cardSection(page,'Practice');await button('Focus for 15 min').click();
     await button('Pause focus').waitFor();
     await page.clock.fastForward(5 * 60_000);
     await button('Pause focus').click();
-    await button('Resume focus').waitFor();
+    await cardSection(page,'Practice');await button('Resume focus').waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await button('Open card: Cell biology exam').click();
-    await button('Resume focus').waitFor();
-    await button('Resume focus').click();
+    await cardSection(page,'Practice');await button('Resume focus').waitFor();
+    await cardSection(page,'Practice');await button('Resume focus').click();
     await button('Pause focus').waitFor();
     await page.clock.fastForward(10 * 60_000);
     await button('Log focus session').click();
     await page.getByRole('heading',{name:'Review completed focus',exact:true}).waitFor();
     assert.equal(await page.getByText('Focus session: 15 min.',{exact:true}).count(),0);
     await button('Confirm focus log').click();
-    await page.getByText('Focus session: 15 min.', { exact: true }).waitFor();
+    await cardSection(page,'Records');await page.getByText('Focus session: 15 min.', { exact: true }).waitFor();
     await page.reload({ waitUntil: 'domcontentloaded' });
     await button('Open card: Cell biology exam').click();
-    await button('Focus for 15 min').waitFor();
-    assert.equal(await page.getByText('Focus session: 15 min.', { exact: true }).count(), 1);
+    await cardSection(page,'Practice');await button('Focus for 15 min').waitFor();
+    await cardSection(page,'Records');assert.equal(await page.getByText('Focus session: 15 min.', { exact: true }).count(), 1);
     assert.deepEqual(errors, []);
     console.log('PASS: ' + width + 'x' + height + ' revision and focus session authoring, pause, retry and reload');
   } finally {

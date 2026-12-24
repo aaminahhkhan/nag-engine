@@ -1,4 +1,4 @@
-const {openProjectCard}=require('./projectNavigation.cjs');
+const {openProjectCard,cardSection}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {chromium}=require('playwright');
@@ -49,7 +49,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    // Scope actions to the actual new exam card, not the other seeded card.
    const shell=page.getByRole('heading',{name:'January exam',exact:true}).locator('..');
    const syllabus=shell.getByTestId('exam-syllabus');
-   await syllabus.getByRole('button',{name:'Open syllabus',exact:true}).tap();
+   await cardSection(page,'Plan');await syllabus.getByRole('button',{name:'Open syllabus',exact:true}).tap();
    async function chapter(subject,title,minutes,difficulty){
     await syllabus.getByRole('button',{name:'Add chapter',exact:true}).tap();
     await field('Chapter subject').fill(subject);await field('Chapter title').fill(title);await field('Chapter estimate minutes').fill(minutes);
@@ -83,10 +83,10 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await go('agenda');await page.getByRole('tab',{name:'Study',exact:true}).tap();
    await page.getByText('Software quality: Regression',{exact:true}).first().waitFor();
    assert.equal(await page.getByRole('checkbox',{name:'Studied: Software quality: Regression',exact:true}).first().isEnabled(),false);
-   await go('cards');await openProjectCard(page,'January exam');await shell.getByRole('button',{name:'Open syllabus',exact:true}).tap();
+   await go('cards');await openProjectCard(page,'January exam');await cardSection(page,'Plan');await shell.getByRole('button',{name:'Open syllabus',exact:true}).tap();
    await syllabus.getByText('0 studied · 90 planned · 0 min unplanned',{exact:true}).waitFor();
    assert.equal(await syllabus.getByRole('button',{name:'Remove chapter: Regression',exact:true}).count(),0);
-   await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
+   await cardSection(page,'Practice');await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
    await shell.getByRole('button',{name:'Add question',exact:true}).tap();
    await field('Revision question').fill('What is regression?');await field('Revision answer').fill('Check unchanged behavior.');await field('Revision explanation').fill('A change can break an existing feature.');
    await button('Link question to Regression').tap();await button('Save question').tap();
@@ -99,7 +99,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await page.getByText(/You have 2 recall cards due today. January exam: 2/).waitFor();
    await button('Open due revision card').tap();await shell.getByRole('button',{name:'Open revision practice',exact:true}).waitFor();
    assert.equal(await page.getByRole('heading',{name:'Other exam',exact:true}).count(),0);
-   await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
+   await cardSection(page,'Practice');await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
    await button('Revision chapter Regression').tap();await shell.getByText('1 due · 1 total',{exact:true}).waitFor();
    await button('Review due cards').tap();await page.getByRole('heading',{name:'What is regression?',exact:true}).waitFor();
    assert.equal(await page.getByText('Check unchanged behavior.',{exact:true}).count(),0);assert.equal(await page.getByText('A change can break an existing feature.',{exact:true}).count(),0);
@@ -117,9 +117,9 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await button('Review due cards').tap();await page.getByRole('heading',{name:'What is acceptance testing?',exact:true}).waitFor();
    await button('Reveal answer').tap();await button('Practise again').tap();await button('Log revision result').tap();await button('Revision result saved').waitFor();
    assert.equal((await exam()).revisionQuestions[1].schedule.stage,0);
-   await go('cards');await openProjectCard(page,'January exam');await shell.getByRole('button',{name:'View recall details',exact:true}).first().tap();
+   await go('cards');await openProjectCard(page,'January exam');await cardSection(page,'Records');await shell.getByRole('button',{name:'View recall details',exact:true}).first().tap();
    await shell.getByText('Needs another look',{exact:true}).waitFor();await shell.getByRole('button',{name:'Hide recall details',exact:true}).tap();
-   await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();await shell.getByText('0 due · 2 total',{exact:true}).waitFor();
+   await cardSection(page,'Practice');await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();await shell.getByText('0 due · 2 total',{exact:true}).waitFor();
    await page.clock.fastForward(14*60*60000+60000);await shell.getByText('2 due · 2 total',{exact:true}).waitFor();
    await button('Review due cards').tap();await button('Reveal answer').tap();await button('I remembered').tap();await button('Reveal answer').tap();await button('I remembered').tap();
    await page.clock.fastForward(24*60*60000);await shell.getByText('The LifeQuest day or time zone changed. Restart the round before saving its result.',{exact:true}).waitFor();
@@ -129,10 +129,10 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    const studied=page.getByRole('checkbox',{name:'Studied: Software quality: Regression',exact:true}).first();
    await studied.waitFor();assert.equal(await studied.isEnabled(),true);await studied.tap();
    await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)).find(c=>c.title==='January exam').studyPlan.sessions.some(s=>s.complete),key(A));
-   await go('cards');await openProjectCard(page,'January exam');await shell.getByRole('button',{name:'Open syllabus',exact:true}).tap();
+   await go('cards');await openProjectCard(page,'January exam');await cardSection(page,'Plan');await shell.getByRole('button',{name:'Open syllabus',exact:true}).tap();
    await syllabus.getByText('45 studied · 45 planned · 0 min unplanned',{exact:true}).waitFor();
    if(w===320){
-    await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
+    await cardSection(page,'Practice');await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
     await button('Edit question: What is regression?').tap();await field('Revision answer').fill('Check previously working features.');
     await button('Save question').tap();await button('Edit question: What is regression?').waitFor();
     assert.equal((await exam()).revisionQuestions[0].schedule,undefined);assert.equal((await exam()).progress.length,3);
@@ -141,7 +141,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    // Author a real four-option quiz and blend it with a normal recall card.
    await button('New card').tap();await field('Card name').fill('Quiz exam');await button('Save card').tap();
    const quiz=page.getByRole('heading',{name:'Quiz exam',exact:true}).locator('..');
-   await quiz.getByRole('button',{name:'Open revision practice',exact:true}).tap();
+   await cardSection(page,'Practice');await quiz.getByRole('button',{name:'Open revision practice',exact:true}).tap();
    const qb=name=>quiz.getByRole('button',{name,exact:true}),qf=name=>quiz.getByRole('textbox',{name,exact:true});
    await qb('Add question').tap();await qf('Revision question').fill('Which test checks existing behavior?');
    await qb('Multiple choice type').tap();
@@ -164,7 +164,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await qb('Retry missed questions').tap();await quiz.getByRole('radio',{name:/Answer [A-D]: Regression/}).tap();await qb('Check answer').tap();await quiz.getByText('Correct!',{exact:true}).waitFor();
    await qb('Next question').tap();await qb('Log revision result').tap();await qb('Revision result saved').waitFor();
    assert.equal((await saved()).find(c=>c.title==='Quiz exam').revisionQuestions[0].schedule.stage,0,'Early MCQ rehearsal cannot advance the due date');
-   await go('cards');await openProjectCard(page,'Quiz exam');await quiz.getByRole('button',{name:'View recall details',exact:true}).first().tap();await quiz.getByText('Chose: Regression · Correct: Regression',{exact:true}).waitFor();
+   await go('cards');await openProjectCard(page,'Quiz exam');await cardSection(page,'Records');await quiz.getByRole('button',{name:'View recall details',exact:true}).first().tap();await quiz.getByText('Chose: Regression · Correct: Regression',{exact:true}).waitFor();
    // Another account cannot see or mutate the local syllabus/revision history.
    if(w===430){
     owner=B;await page.evaluate(({authKey,s})=>localStorage.setItem(authKey,JSON.stringify(s)),{authKey,s:session(B)});

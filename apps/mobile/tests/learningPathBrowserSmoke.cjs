@@ -1,4 +1,4 @@
-const {openProjectCard}=require('./projectNavigation.cjs');
+const {openProjectCard,cardSection}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-learning-shots';
@@ -34,7 +34,7 @@ const session=id=>({access_token:'learning-qa-only',refresh_token:'learning-qa-r
    await page.goto(site+'#/cards');await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();
    await b('New card').tap();await b('Project').tap();await f('Card name').fill('Kotlin course');await f('Deadline').fill('2027-01-10');await b('Save card').tap();
    await page.getByRole('heading',{name:'Kotlin course',exact:true}).waitFor();
-   await b('Build learning path').tap();
+   await cardSection(page,'Plan');await b('Build learning path').tap();
    async function step(kind,title,minutes,requires){
     await b('Add learning step').tap();await r(kind).tap();await f('Learning step name').fill(title);
     if(minutes!==null)await f('Learning step minutes').fill(String(minutes));
@@ -51,15 +51,15 @@ const session=id=>({access_token:'learning-qa-only',refresh_token:'learning-qa-r
    await page.evaluate(()=>location.hash='#/chat');await f('Message X').fill('What should I learn next?');await b('Send message').tap();
    await t('Next on Kotlin course: Build a list (Practice, about 25 min). This is the first ready step in your saved path. Nothing moved.').waitFor();
    await f('Message X').fill('Show my learning progress');await b('Send message').tap();await t('Kotlin course: 1 of 3 checked, 1 ready, 1 waiting.').waitFor();
-   await page.evaluate(()=>location.hash='#/cards');await openProjectCard(page,'Kotlin course');await b('Open learning path').tap();
+   await page.evaluate(()=>location.hash='#/cards');await openProjectCard(page,'Kotlin course',{section:'Plan'});await b('Open learning path').tap();
    await b('Complete learning: Build a list').tap();await b('Confirm learning completion').tap();await t('Checked (2)').waitFor();
    await b('Undo learning: Kotlin basics').tap();await b('Confirm learning undo').tap();await t('Undo dependent completed steps first so the learning history stays consistent.').waitFor();await b('Keep learning step').tap();
-   await b('Mark complete').tap();await t('Finish or remove the remaining learning steps before closing this card.').waitFor();assert.equal((await saved())[0].completed,undefined);
-   await page.reload();await openProjectCard(page,'Kotlin course');await b('Open learning path').tap();await t('Checked (2)').waitFor();assert.equal(await b('Complete learning: Ship demo').isEnabled(),true);
+   await cardSection(page,'Overview');await b('Mark complete').tap();await t('Finish or remove the remaining learning steps before closing this card.').waitFor();assert.equal((await saved())[0].completed,undefined);
+   await page.reload();await openProjectCard(page,'Kotlin course',{section:'Plan'});await b('Open learning path').tap();await t('Checked (2)').waitFor();assert.equal(await b('Complete learning: Ship demo').isEnabled(),true);
    await b('Complete learning: Ship demo').tap();await b('Confirm learning completion').tap();await t('Checked (3)').waitFor();
    await page.screenshot({path:out+'/learning-path-complete-'+w+'.png'});
    owner=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();await t('No cards yet. Add an exam or ongoing project when you’re ready.').waitFor();assert.equal(await t('Kotlin course').count(),0);
-   owner=A;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(A)});await page.reload();await openProjectCard(page,'Kotlin course');await b('Open learning path').tap();await t('Checked (3)').waitFor();assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
+   owner=A;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(A)});await page.reload();await openProjectCard(page,'Kotlin course',{section:'Plan'});await b('Open learning path').tap();await t('Checked (3)').waitFor();assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    console.log('Learning '+w+'px PASS: real prerequisite tree, cycle refusal, dated completion, review/cancel, blocked undo, X read-only next/progress, reopen and owner isolation.');
   }finally{await ctx.close()}
  }}finally{await browser.close()}

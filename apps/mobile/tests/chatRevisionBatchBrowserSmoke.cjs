@@ -1,3 +1,4 @@
+const {cardSection}=require('./projectNavigation.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-recall-batch-shots';
@@ -90,8 +91,8 @@ const command='Add recall cards to Software testing: '+text;
    const practised=(await stored()).find(row=>row.id==='exam');assert.deepEqual(practised.revisionQuestions[0],oldQuestion);assert.equal(practised.progress[0].revisionRound.answers.length,2);assert.equal(practised.revisionQuestions[1].schedule.stage,1);assert.equal(practised.revisionQuestions[2].schedule.stage,0);assert.deepEqual(practised.progress.slice(1),exam.progress);
    await b('Back to questions').tap();
    if(w===320){
-    await b('Log progress').tap();await f('Progress note').fill('Unsaved important note');
-    assert.equal(await b('Add several recall cards').count(),0);assert.equal(await page.getByTestId('project-card-detail').isVisible(),false);assert.equal(await f('Progress note').inputValue(),'Unsaved important note');await b('Cancel note').tap();
+    await cardSection(page,'Overview');await b('Log progress').tap();await f('Progress note').fill('Unsaved important note');
+    assert.equal(await b('Add several recall cards').count(),0);assert.equal(await page.getByTestId('project-card-detail').isVisible(),false);assert.equal(await f('Progress note').inputValue(),'Unsaved important note');await b('Cancel note').tap();await cardSection(page,'Practice');if(await b('Open revision practice').isVisible())await b('Open revision practice').tap();
    }
    await b('Add several recall cards').tap();await t('Draft several recall cards').waitFor();
    await f('Recall card list').fill('Q: Unique draft | A: Good; Q: Old question | A: not a replacement');await b('Review recall cards').tap();await b('Save selected recall cards').tap();await page.getByText(/question or card ID is already saved/).waitFor();assert.deepEqual((await stored()).find(row=>row.id==='exam'),practised);

@@ -778,6 +778,12 @@ def study_find(label, exact=True, actionable=False):
     return find_scrolled(label, exact=exact, actionable=actionable, max_swipes=12)
 
 
+def study_card_section(section,optional=False):
+    label="Card "+section.lower()
+    if optional and matching_node(ui_tree(),label,exact=True,checkable=False) is None:return
+    study_tap(label)
+
+
 def study_tap(label, exact=True):
     touch(study_find(label, exact=exact, actionable=True))
 
@@ -827,6 +833,7 @@ def study_card_smoke():
     study_input("Card name", "Native QA exam")
     study_tap("Save card")
     study_find("Native QA exam")
+    study_card_section("Plan")
     study_tap("Open syllabus")
     study_tap("Add chapter")
     study_input("Chapter subject", "Testing")
@@ -847,6 +854,7 @@ def study_card_smoke():
     study_find("0 studied · 30 planned · 0 min unplanned")
     capture("native-study-chapter-linked")
     study_tap("Hide syllabus")
+    study_card_section("Practice")
     study_tap("Open revision practice")
     study_tap("Add question")
     study_input("Revision question", "Regression QA question")
@@ -879,16 +887,20 @@ def study_card_smoke():
     open_native_study()
     study_tap("Open card: Native QA exam")
     study_find("Native QA exam")
+    study_card_section("Plan")
     study_tap("Open syllabus")
     study_find("Regression")
     study_find("0 studied · 30 planned · 0 min unplanned")
     study_find("Confidence: Needs practice")
     study_find("Study method: Active recall")
     study_tap("Hide syllabus")
+    study_card_section("Practice")
     study_tap("Open revision practice")
     study_find("0 due · 1 total")
     study_tap("Close revision practice")
+    study_card_section("Records")
     study_find("Revision practice: 0 of 1 correct.")
+    study_card_section("Records")
     study_tap("View recall details")
     study_find("Chose: WrongQA · Correct: CorrectQA")
     study_find("Explanation: CorrectQA follows the recorded rule.")
@@ -906,6 +918,7 @@ def study_card_smoke():
     # build; the evidence label compares actual Expo scheduled IDs, not a
     # mocked count or the planner's desired list alone.
     find("Native study alarms: 0 verified")
+    study_card_section("Plan")
     study_tap("Weekly study plan")
     epoch = int(adb("shell", "date", "+%s").decode().strip())
     tomorrow = (datetime.fromtimestamp(epoch, timezone(timedelta(hours=5))) + timedelta(days=1)).date().isoformat()
@@ -943,6 +956,7 @@ def study_card_smoke():
     tap("Switch fictional study owner")
     find("Native study alarms: 1 verified")
     study_tap("Open card: Native QA exam")
+    study_card_section("Plan")
     study_tap("Weekly study plan")
     study_tap("Edit study session Quiet QA")
     study_tap("Set a reminder")
@@ -951,6 +965,7 @@ def study_card_smoke():
     find("Native study alarms: 0 verified")
     open_native_study()
     study_tap("Open card: Native QA exam")
+    study_card_section("Plan")
     study_tap("Weekly study plan")
     study_find("Study time: 20:00 · No alert")
     find("Native study alarms: 0 verified")
@@ -959,6 +974,7 @@ def study_card_smoke():
     # Native focus pause survives process death. A paused or discarded local
     # timer never creates a completed study record or scheduled OS alert.
     study_tap("Hide study plan")
+    study_card_section("Practice")
     study_tap("Focus for 15 min")
     study_find("Focus session running")
     study_find("Focus time remaining about",exact=False)
@@ -968,6 +984,7 @@ def study_card_smoke():
     open_native_study()
     study_tap("Open card: Native QA exam")
     study_find("Resume focus")
+    study_card_section("Practice")
     study_tap("Resume focus")
     study_find("Focus session running")
     study_tap("Discard session")
@@ -982,6 +999,7 @@ def study_card_smoke():
 
     # Deadline and displaced study session must save together. Cancel
     # preserves the actual registered alarm; confirm removes it and the clock.
+    study_card_section("Plan")
     study_tap("Weekly study plan")
     study_tap("Edit study session Quiet QA")
     study_tap("Set a reminder")
@@ -991,6 +1009,7 @@ def study_card_smoke():
     study_tap("Hide study plan")
     today = datetime.fromtimestamp(int(adb("shell", "date", "+%s").decode().strip()), timezone(timedelta(hours=5))).date().isoformat()
     def deadline_review():
+        study_card_section("Overview")
         study_tap("Edit Native QA exam")
         study_input("Deadline", today)
         study_tap("Use exam date for Quiet QA")
@@ -1010,6 +1029,7 @@ def study_card_smoke():
     open_native_study()
     study_tap("Open card: Native QA exam")
     study_find(deadline_text)
+    study_card_section("Plan")
     study_tap("Weekly study plan")
     study_tap("Edit study session Quiet QA")
     assert study_find("Study day").get("text") == today
@@ -1190,6 +1210,7 @@ def learning_path_native_smoke():
     study_input("Card name", "Kotlin QA course")
     study_tap("Save card")
     study_find("Kotlin QA course")
+    study_card_section("Plan")
     study_tap("Build learning path")
     study_tap("Add learning step")
     study_tap("Skill")
@@ -1211,6 +1232,7 @@ def learning_path_native_smoke():
     assert study_find("Complete learning: Practice QA").get("enabled") == "true"
     open_native_study()
     study_tap("Open card: Kotlin QA course")
+    study_card_section("Plan")
     study_tap("Open learning path")
     study_find("Checked (1)")
     study_find("Ready now (1)")
