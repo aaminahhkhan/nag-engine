@@ -101,6 +101,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/carry-forward-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/study-slot-snapshot-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-agenda-batch-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-task-creation-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/vow-correction-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/achievement-backups-smoke.mjs
       - name: Test combined timeline and optional local AI adapter
@@ -188,6 +189,7 @@ jobs:
             localAISettingsBrowserSmoke.cjs \
             memoryCloudBrowserSmoke.cjs \
             routineWeekBrowserSmoke.cjs \
+            reviewedTaskCreationBrowserSmoke.cjs \
             onboardingAccountBrowserSmoke.cjs \
             guestOfflineBrowserSmoke.cjs \
             offlineAgendaBrowserSmoke.cjs \

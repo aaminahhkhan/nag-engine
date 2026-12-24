@@ -3,6 +3,7 @@ import json
 from http.server import ThreadingHTTPServer
 import threading
 import unittest
+import uuid
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -147,10 +148,14 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/profiles", fresh, {"nags_enabled":True,"onboarded_at":"now"}, "PATCH")[0], 400)
         self.assertEqual(self.call("/rest/v1/profiles", fresh, {"display_name":"Cedar","timezone":"UTC","nags_enabled":False,"onboarded_at":"now"}, "PATCH")[1]["user_id"],fresh_owner)
         date = fixture.now().date().isoformat()
-        payload = {"p_expected_day":date,"p_expected_timezone":"UTC","p_title":"Private",
-                   "p_kind":"one_off","p_effort":1,"p_important":False,"p_schedule_time":None,
-                   "p_duration_min":15,"p_occurrence_date":date}
-        self.assertEqual(self.call("/rest/v1/rpc/create_reviewed_task", fresh, payload)[0],200)
+        payload = {"expected_owner":fresh_owner,"expected_zone":"UTC","expected_today":date,"p_request_id":str(uuid.uuid4()),
+                   "p_review":{"title":"Private","kind":"one_off","effort":1,"important":False,"clock":None,"duration":15,"days":None}}
+        path="/rest/v1/rpc/save_reviewed_task_creation"
+        first=self.call(path,fresh,payload)
+        self.assertEqual(first[0],200)
+        self.assertEqual(first,self.call(path,fresh,payload))
+        self.assertEqual(self.call(path,returning,payload)[0],403)
+        self.assertEqual(self.call(path,fresh,{**payload,"p_review":{**payload["p_review"],"title":"Changed"}})[0],400)
         rows = self.call("/rest/v1/task_occurrences?occurrence_date=eq."+date, fresh)[1]
         self.assertEqual(len(rows),1)
         receipt = {"p_occurrence_id":rows[0]["id"],"p_client_event_id":"r1"}

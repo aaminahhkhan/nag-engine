@@ -31,11 +31,12 @@ async function check(browser,width,height){
        const name=u.pathname.split('/').at(-1),args=route.request().postDataJSON();
        data={};
        if(name==='prepare_routine_week'){assert.equal(args.p_date,today);prepared.push(args.p_date);data=0;}
-       if(name==='create_reviewed_task'){
-         calls.push({name,args});assert.equal(args.p_kind,'routine');assert.deepEqual(args.p_recurrence,{days:[1,5]});
-         routine={id:'routine',title:args.p_title,kind:'routine',effort:args.p_effort,important:args.p_important,
-           schedule_time:args.p_schedule_time,duration_min:args.p_duration_min,recurrence:args.p_recurrence};
-         data=[{task_id:'routine',occurrence_id:null}];
+       if(name==='save_reviewed_task_creation'){
+         calls.push({name,args});assert.equal(args.expected_owner,user.id);assert.equal(args.expected_zone,'Asia/Karachi');assert.equal(args.expected_today,today);
+         const task=args.p_review;assert.equal(task.kind,'routine');assert.deepEqual(task.days,[1,5]);
+         routine={id:'routine',title:task.title,kind:'routine',effort:task.effort,important:task.important,
+           schedule_time:task.clock,duration_min:task.duration,recurrence:{days:task.days}};
+         data={owner_id:user.id,request_id:args.p_request_id,outcome:'saved',task_id:'00000000-0000-4000-8000-000000000042',occurrence_id:null};
        }
        if(name==='edit_reviewed_routine_clock'){
          calls.push({name,args});assert.equal(args.p_task_id,'routine');assert.deepEqual(args.p_expected.days,[1,5]);assert.deepEqual(args.p_days,[4]);assert.equal(args.p_expected.clock,'19:00');assert.equal(args.p_expected_timezone,'Asia/Karachi');assert.equal(args.p_expected_day,today);assert.equal(args.p_clock,'18:15');
@@ -89,7 +90,7 @@ async function check(browser,width,height){
    await btn('Stop routine Read together').tap();await btn('Keep routine').tap();assert.equal(calls.filter(c=>c.name==='delete_task').length,0);
    await btn('Stop routine Read together').tap();await btn('Stop routine').tap();
    await page.getByText('Nothing coming up',{exact:true}).waitFor();
-   assert.deepEqual(calls.map(c=>c.name),['create_reviewed_task','edit_reviewed_routine_clock','edit_reviewed_routine_clock','delete_task']);
+   assert.deepEqual(calls.map(c=>c.name),['save_reviewed_task_creation','edit_reviewed_routine_clock','edit_reviewed_routine_clock','delete_task']);
    await tab('Today').tap();await btn('Add task').tap();
    await page.getByRole('textbox',{name:'Task title'}).fill('Stale form after midnight');
    await page.getByRole('textbox',{name:'Schedule time'}).fill('18:30');

@@ -1,0 +1,27 @@
+import {describe,it,expect} from 'vitest';
+import {decodeReviewedTaskCreation,validReviewedTaskCreation,parseReviewedTaskCreationReceipt,type ReviewedTaskCreation} from '../src/planner/reviewedTaskCreation';
+import {accountKeysForDeletion} from '../src/planner/accountLocalStorage';
+import {archiveDeviceKeys} from '../src/planner/accountArchive';
+const owner='00000000-0000-4000-8000-000000000201',id='00000000-0000-4000-8000-000000000202';
+const request:ReviewedTaskCreation={owner,id,day:'2026-12-24',zone:'Asia/Karachi',task:{title:'Read notes',kind:'one_off',effort:2,important:false,duration:30,clock:'10:15',days:null}};
+describe('exact reviewed task creation',()=>{
+ it('retains the exact review and rejects changed owner, malformed calendar, and invalid fields',()=>{
+  expect(decodeReviewedTaskCreation(JSON.stringify(request),owner)).toEqual(request);
+  expect(decodeReviewedTaskCreation(JSON.stringify(request),id)).toBeNull();
+  for(const value of [{...request,day:'2026-02-30'},{...request,zone:'invalid'},...([{title:' '},{effort:2.3},{duration:0},{clock:'24:00'},{days:[1]},{kind:'routine',days:[2,1]},{kind:'routine',days:[1,1]}].map(t=>({...request,task:{...request.task,...t}})))])
+   expect(validReviewedTaskCreation(value,owner)).toBe(false);
+  expect(validReviewedTaskCreation({...request,task:{...request.task,kind:'routine',days:[1,5]}},owner)).toBe(true);
+ });
+ it('only accepts a saved outcome bound to exact owner, request and kind',()=>{
+  const receipt={owner_id:owner,request_id:id,outcome:'saved',task_id:id,occurrence_id:owner};
+  expect(parseReviewedTaskCreationReceipt(receipt,request)).toBe('saved');
+  for(const value of [{...receipt,owner_id:id},{...receipt,request_id:owner},{...receipt,task_id:'bad'},{...receipt,occurrence_id:null}])expect(parseReviewedTaskCreationReceipt(value,request)).toBeNull();
+  expect(parseReviewedTaskCreationReceipt({...receipt,outcome:'calendar_changed'},request)).toBe('calendar_changed');
+  expect(parseReviewedTaskCreationReceipt({...receipt,occurrence_id:null},{...request,task:{...request.task,kind:'routine',days:[1]}})).toBe('saved');
+ });
+ it('is included in owner-scoped deletion and selected private export',()=>{
+  const key='@lifequest/task-creation-review/v1/'+owner,other='@lifequest/task-creation-review/v1/'+id;
+  expect(accountKeysForDeletion(owner,[key,other])).toEqual([key]);
+  expect(archiveDeviceKeys(owner,'device-plans',[key,other])).toEqual([key]);
+ });
+});

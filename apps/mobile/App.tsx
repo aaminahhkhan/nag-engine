@@ -657,6 +657,8 @@ function SignedInShell({
       {!appLocked && !!data.profile && (addModalOpen || !!editedTask) && <AddTaskModal
         key={editedTask?.task_id ?? 'new'}
         task={editedTask}
+        owner={session.user.id}
+        onReviewedSubmit={data.submitReviewedTaskCreation}
         timeZone={data.timezone}
         today={data.todayDate}
         visible

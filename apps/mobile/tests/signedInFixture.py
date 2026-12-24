@@ -39,7 +39,7 @@ def account(email, name=None):
                   "trust": 0, "streak_current": 0, "streak_best": 0, "shutdowns_today": 0,
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
-        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
+        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
     }
 
 
@@ -398,6 +398,33 @@ class Handler(BaseHTTPRequestHandler):
             ids = [add_task(a, row["title"], row["day"], row["effort"], row["important"], row["durationMinutes"]) for row in rows]
             a["batch_receipts"][request_id] = {"rows": rows, "ids": ids}
             return self.respond({"task_ids": ids})
+        if action == "save_reviewed_task_creation":
+            if set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_review"} or b["expected_owner"]!=a["user"]["id"]:
+                return self.reject("Exact creation owner and request required",403)
+            request_id=b["p_request_id"]
+            try:
+                if str(uuid.UUID(request_id))!=request_id:return self.reject("Invalid request identity")
+            except (ValueError,TypeError,AttributeError):return self.reject("Invalid request identity")
+            previous=a["creation_receipts"].get(request_id)
+            if previous:
+                if previous["payload"]!=b:return self.reject("Changed request identity")
+                return self.respond(previous["result"])
+            date=now().date().isoformat()
+            outcome=lambda label: {"owner_id":a["user"]["id"],"request_id":request_id,"outcome":label}
+            if b["expected_today"]!=date or b["expected_zone"]!=a["profile"]["timezone"]:
+                return self.respond(outcome("calendar_changed"))
+            row=b["p_review"]
+            if (not isinstance(row,dict) or set(row)!={"title","kind","effort","important","duration","clock","days"}
+                or row["kind"]!="one_off" or row["days"] is not None or row["clock"] is not None
+                or not isinstance(row["title"],str) or not 1<=len(row["title"].strip())<=120
+                or type(row["effort"]) is not int or not 1<=row["effort"]<=5 or type(row["important"]) is not bool
+                or row["duration"] is not None and (type(row["duration"]) is not int or not 1<=row["duration"]<=1440)):
+                return self.reject("Invalid unscheduled fixture task")
+            tid=add_task(a,row["title"],date,row["effort"],row["important"],row["duration"])
+            oid=next(o["id"] for o in a["occurrences"].values() if o["task_id"]==tid)
+            result={**outcome("saved"),"task_id":tid,"occurrence_id":oid}
+            a["creation_receipts"][request_id]={"payload":b,"result":result}
+            return self.respond(result)
         if action == "create_reviewed_task":
             date = now().date().isoformat()
             if (b.get("p_expected_day") != date or b.get("p_expected_timezone") != "UTC" or

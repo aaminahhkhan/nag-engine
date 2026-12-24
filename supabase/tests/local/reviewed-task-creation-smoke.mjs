@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+if(!process.env.PGLITE_MODULE)throw Error('Set PGLITE_MODULE');
+const {PGlite}=await import(pathToFileURL(process.env.PGLITE_MODULE).href),db=new PGlite();
+const A='00000000-0000-4000-8000-000000000201',B='00000000-0000-4000-8000-000000000202';
+const val=async(sql,params=[])=>Object.values((await db.query(sql,params)).rows[0])[0];
+const actor=async(uid)=>{await db.exec('reset role');await db.query("select set_config('test.uid',$1,false)",[uid]);await db.exec('set role authenticated');};
+const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
+const draft={title:'Read notes',kind:'one_off',effort:2,important:true,duration:30,clock:null,days:null};
+try {
+ await db.exec("create role anon;create role authenticated;create role service_role;create schema auth;create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb);create function auth.uid() returns uuid stable language sql as $$select nullif(current_setting('test.uid',true),'')::uuid$$;grant usage on schema auth to authenticated;");
+ const dir=new URL('../../migrations/',import.meta.url);
+ for(const f of (await readdir(dir)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(f,dir),'utf8'));
+ await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);
+ await db.exec("update config set value='false'::jsonb where key='dev_tools_enabled';update profiles set onboarded_at=now(),timezone='UTC'");
+ await actor(A);
+ const today=await val("select (public._now() at time zone 'UTC')::date::text");
+ const tomorrow=new Date(Date.parse(today+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+ const weekday=await val("select extract(isodow from $1::date)::int",[tomorrow]);
+ const save=(request,review=draft,owner=A,day=today,zone='UTC')=>val("select save_reviewed_task_creation($1,$2,$3::date,$4,$5::jsonb)",[owner,zone,day,request,review]);
+ const wallet=await val("select jsonb_build_object('xp',xp_total,'coins',coins,'trust',trust) from user_state where user_id=auth.uid()");
+ const first=await save(id(1));
+ assert.equal(first.outcome,'saved');assert.ok(first.task_id&&first.occurrence_id);
+ assert.deepEqual(await save(id(1)),first);
+ await assert.rejects(save(id(1),{...draft,title:'Different'}),/request_identity_changed/);
+ assert.equal((await save(id(2),draft,A,tomorrow)).outcome,'calendar_changed');
+ assert.equal((await save(id(2),draft,A,today,'Asia/Karachi')).outcome,'calendar_changed');
+ assert.equal((await save(id(3),{...draft,clock:'00:00'})).outcome,'clock_unavailable');
+ for(const invalid of [{clock:'24:00'},{effort:0},{duration:1441},{kind:'routine',days:[1,1]},{kind:'routine',days:['1']},{days:[1]}])
+   await assert.rejects(save(id(4),{...draft,...invalid}),/invalid_/);
+ const routine={...draft,title:'Read every selected weekday',kind:'routine',clock:'10:15',days:[weekday]};
+ const savedRoutine=await save(id(5),routine);
+ assert.equal(savedRoutine.outcome,'saved');assert.equal(savedRoutine.occurrence_id,null);
+ assert.deepEqual(await save(id(5),routine),savedRoutine);
+ assert.equal(await val("select recurrence from tasks where id=$1",[savedRoutine.task_id]).then(r=>r.days[0]),weekday);
+ await val("select ensure_occurrences($1::date)",[tomorrow]);
+ const actual=(await db.query("select planned_clock::text,scheduled_at from task_occurrences where task_id=$1 and occurrence_date=$2::date",[savedRoutine.task_id,tomorrow])).rows[0];
+ assert.equal(actual.planned_clock,'10:15:00');
+ assert.equal(actual.scheduled_at.toISOString(),tomorrow+'T10:15:00.000Z');
+ assert.deepEqual(await val("select jsonb_build_object('xp',xp_total,'coins',coins,'trust',trust) from user_state where user_id=auth.uid()"),wallet);
+ assert.equal(await val("select count(*)::int from tasks where user_id=auth.uid()"),2);
+ const time=await val("select case when ((public._now()+interval '10 minutes') at time zone 'UTC')::date=(public._now() at time zone 'UTC')::date then to_char((public._now()+interval '10 minutes') at time zone 'UTC','HH24:MI') end");
+ if(time){
+  const timed=await save(id(6),{...draft,title:'Timed one-off',clock:time});
+  assert.equal(timed.outcome,'saved');
+  const actual=(await db.query("select scheduled_at,planned_clock::text from task_occurrences where id=$1",[timed.occurrence_id])).rows[0];
+  assert.equal(actual.planned_clock,time+':00');assert.equal(actual.scheduled_at.toISOString(),today+'T'+time+':00.000Z');
+  assert.deepEqual(await save(id(6),{...draft,title:'Timed one-off',clock:time}),timed);
+ }
+ await assert.rejects(val("select count(*) from reviewed_task_creation_receipts"),/permission denied/);
+ await actor(B);
+ await assert.rejects(save(id(1)),/account_changed/);
+ const other=await save(id(1),draft,B);
+ assert.notEqual(other.task_id,first.task_id);
+ await db.exec("reset role");await db.query("update profiles set timezone='Asia/Karachi' where user_id=$1",[A]);await actor(A);
+ assert.deepEqual(await save(id(1)),first);
+ assert.equal((await save(id(7))).outcome,'calendar_changed');
+ // Isolated dev clock only: exercise the actual canonical missing and
+ // repeated IANA wall-clock paths, not a guessed local-client equivalent.
+ await db.exec('reset role');await db.query("update profiles set timezone='America/New_York' where user_id=$1",[B]);
+ for(const [target,date,unavailable] of [['2027-03-14T05:30:00Z','2027-03-14','02:15'],['2027-11-07T04:30:00Z','2027-11-07','01:15']]){
+  await db.exec('reset role');
+  await db.query("update config set value=to_jsonb(round(extract(epoch from ($1::timestamptz-clock_timestamp()))/60)::integer) where key='dev_clock_offset_minutes'",[target]);
+  await db.exec("update config set value='true'::jsonb where key='dev_tools_enabled'");
+  await actor(B);
+  assert.equal((await save(id(10),{...draft,clock:unavailable},B,date,'America/New_York')).outcome,'clock_unavailable');
+  assert.equal((await save(id(11),{...draft,kind:'routine',clock:unavailable,days:[7]},B,date,'America/New_York')).outcome,'clock_unavailable');
+  const timed=await save(id(date==='2027-03-14'?12:13),{...draft,clock:'03:30'},B,date,'America/New_York');
+  assert.equal(timed.outcome,'saved');
+  const actual=await val("select scheduled_at from task_occurrences where id=$1",[timed.occurrence_id]);
+  assert.equal(actual.toISOString(),date+'T08:30:00.000Z'.replace('08:30',date==='2027-03-14'?'07:30':'08:30'));
+ }
+ console.log('PASS server exact task creation, routine clocks, owner/calendar, lost response, DST, no duplicate or reward');
+} finally {await db.close();}

@@ -907,3 +907,34 @@ with psycopg.connect(DSN,autocommit=True) as control:
     else:raise AssertionError("Stale post-revocation review resurrected a private cloud note")
     assert read_memory(control,MEMORY_OTHER)["notes"]==[note('unrelated')]
 print("PASS: competing private-memory edits save exactly one revision, independent owner continues, revoked collection cannot be restored by stale review.")
+
+# Two device retries of precisely the same ordinary task must not create two
+# tasks, occurrences, or wallet changes. Another owner stays independent.
+CREATE_OWNER, CREATE_OTHER=uuid4(),uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'create-one@example.invalid'),(%s,'create-other@example.invalid')",(CREATE_OWNER,CREATE_OTHER))
+    control.execute("update profiles set timezone='UTC' where user_id in (%s,%s)",(CREATE_OWNER,CREATE_OTHER))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    draft={"title":"Exact reviewed task","kind":"one_off","effort":2,"important":True,"duration":25,"clock":None,"days":None}
+    request=uuid4()
+    def create_review(conn, owner, payload=draft):
+        return actor(conn,owner,"select save_reviewed_task_creation(%s,'UTC',%s,%s,%s::jsonb)",(owner,today,request,json.dumps(payload)))[0]
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(CREATE_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(CREATE_OWNER),))
+            f1=pool.submit(create_review,a,CREATE_OWNER);wait_wallet(a,f1)
+            f2=pool.submit(create_review,b,CREATE_OWNER);wait_wallet(b,f2)
+            distinct=create_review(control,CREATE_OTHER)
+            assert distinct["outcome"]=="saved"
+            gate.commit()
+            first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert first==second and first["outcome"]=="saved" and distinct["task_id"]!=first["task_id"]
+    assert control.execute("select count(*) from tasks where user_id=%s",(CREATE_OWNER,)).fetchone()==(1,)
+    assert control.execute("select count(*) from task_occurrences where user_id=%s",(CREATE_OWNER,)).fetchone()==(1,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(CREATE_OWNER,)).fetchone()==before
+    try:create_review(control,CREATE_OWNER,{**draft,"title":"Changed task"})
+    except psycopg.errors.UniqueViolation as err:assert 'request_identity_changed' in str(err)
+    else:raise AssertionError("Changed request reused a saved identity")
+print("PASS: competing exact task creation retries produce one task and occurrence, zero rewards, independent owner.")

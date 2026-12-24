@@ -5,6 +5,7 @@ import type { Session } from '@supabase/supabase-js';
 import * as Crypto from 'expo-crypto';
 import {
   buildBeatSchedule,
+  validReviewedTaskCreation,parseReviewedTaskCreationReceipt,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,
   canShowInAppNag,
   nagTargetStillRelevant,
   PRAYER_ORDER,prayerVisibleOnDay,
@@ -1232,6 +1233,20 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     [refreshData, timezone,getNow,session.user.id]
   );
 
+  const submitReviewedTaskCreation=useCallback(async(request:ReviewedTaskCreation):Promise<ReviewedTaskCreationOutcome|null>=>{
+    if(!supabase||!validReviewedTaskCreation(request,session.user.id))return null;
+    try{
+      const {data,error}=await supabase.rpc('save_reviewed_task_creation',{
+        expected_owner:request.owner,expected_zone:request.zone,expected_today:request.day,
+        p_request_id:request.id,p_review:request.task,
+      });
+      if(error)return null;
+      const outcome=parseReviewedTaskCreationReceipt(data,request);
+      if(outcome==='saved')await refreshData({silent:true});
+      return outcome;
+    }catch{return null;}
+  },[session.user.id,refreshData]);
+
   const submitReviewedTaskBatch=useCallback(async(batch:ChatTaskBatch):Promise<'saved'|'stale'|'unconfirmed'>=>{
     if(!supabase || !validateChatTaskBatch(batch)) {setError('The task review is invalid.');return 'unconfirmed';}
     setBusy(true);setError(null);
@@ -2192,7 +2207,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     togglePrayer,
     simulateEarlyPrayer,
     devUnlockPrayers,
-    createTask,
+    createTask,submitReviewedTaskCreation,
     importGuestTask,checkGuestImport,
     createChatTaskBatch,
     submitReviewedTaskBatch,
