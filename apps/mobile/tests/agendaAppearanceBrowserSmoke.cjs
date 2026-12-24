@@ -190,8 +190,16 @@ async function check(browser,width,height) {
     await timeline.getByRole('checkbox',{name:'Undo study: Arrays',exact:true}).tap();
     await timeline.getByRole('checkbox',{name:'Complete study: Arrays',exact:true}).waitFor();
     await timeline.getByRole('button',{name:/Open Review tomorrow’s lesson/}).tap();
-    await page.getByRole('dialog').waitFor();
-    await page.getByRole('button',{name:'Cancel move',exact:true}).tap();
+    const moveDialog=page.getByRole('dialog',{name:'Move task',exact:true});
+    await moveDialog.waitFor();
+    // React Native Web exposes both the host Modal and its named child.
+    // They are one UI; additional independent dialogs would be a real bug.
+    assert(await moveDialog.evaluate(panel=>[...document.querySelectorAll('[role="dialog"]')]
+      .filter(node=>node.getClientRects().length&&!node.closest('[aria-hidden="true"]'))
+      .every(node=>node===panel||node.contains(panel)||panel.contains(node))),
+      'Move task must be the only independent visible dialog');
+    await moveDialog.getByRole('button',{name:'Cancel move',exact:true}).tap();
+    await moveDialog.waitFor({state:'hidden'});
     await shot('timeline');
     await timeline.getByRole('button',{name:/Open Recursion/}).tap();
     await page.getByRole('heading',{name:'Study sessions'}).waitFor();
