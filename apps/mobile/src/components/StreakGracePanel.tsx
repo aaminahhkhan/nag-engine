@@ -7,18 +7,18 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
-type Props={owner:string;day:string;zone:string;mode:'progress'|'shop';refreshKey?:string;onWalletChanged?:()=>void};
+type Props={owner:string;day:string;zone:string;mode:'progress'|'shop';ready:boolean;refreshKey?:string;onWalletChanged?:()=>void};
 type Review={kind:'buy'|'use'|'monthly';snapshot:GraceSnapshot;requestId:string;sent:boolean};
-export default function StreakGracePanel({owner,day,zone,mode,refreshKey,onWalletChanged}:Props){
+export default function StreakGracePanel({owner,day,zone,mode,ready,refreshKey,onWalletChanged}:Props){
  const styles=usePaletteStyles(base);
  const [open,setOpen]=useState(false),[snapshot,setSnapshot]=useState<GraceSnapshot|null>(null),[review,setReview]=useState<Review|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const live=useRef(true),lock=useRef(false),serial=useRef(0);
- const currentKey=JSON.stringify([owner,day,zone]);const keyRef=useRef(currentKey);keyRef.current=currentKey;
- useEffect(()=>{++serial.current;live.current=true;setSnapshot(null);setReview(null);setNotice('');setBusy(false);lock.current=false;return()=>{live.current=false;++serial.current};},[owner,day,zone]);
+ const currentKey=JSON.stringify([owner,day,zone,ready]);const keyRef=useRef(currentKey);keyRef.current=currentKey;
+ useEffect(()=>{++serial.current;live.current=true;setSnapshot(null);setReview(null);setNotice('');setBusy(false);lock.current=false;return()=>{live.current=false;++serial.current};},[owner,day,zone,ready]);
  const current=(token:number,key:string)=>live.current&&serial.current===token&&keyRef.current===key;
- const verified=snapshot?.owner===owner&&snapshot.day===day&&snapshot.zone===zone?snapshot:null;
+ const verified=ready&&snapshot?.owner===owner&&snapshot.day===day&&snapshot.zone===zone?snapshot:null;
  async function load(openPanel=true,clearNotice=true){
-  if(lock.current||!supabase)return;
+  if(!ready||lock.current||!supabase)return;
   const k=currentKey,token=++serial.current;lock.current=true;setBusy(true);if(clearNotice)setNotice('');setSnapshot(null);if(openPanel)setOpen(true);
   try{
    const before=await supabase.auth.getSession();if(!current(token,k))return;
@@ -34,9 +34,9 @@ export default function StreakGracePanel({owner,day,zone,mode,refreshKey,onWalle
  // Open first, then read in the effect after the owner/day reset. A fast tap
  // during mount or a calendar transition cannot leave the open panel stuck
  // with an invalidated first request. Re-read when a canceled review closes.
- useEffect(()=>{if(open&&!review&&!lock.current)void load(false,false);},[open,owner,day,zone,refreshKey,!!review]);
+ useEffect(()=>{if(ready&&open&&!review&&!lock.current)void load(false,false);},[ready,open,owner,day,zone,refreshKey,!!review]);
  async function confirm(){
-  if(!review||lock.current||!supabase)return;
+  if(!ready||!review||lock.current||!supabase)return;
   const chosen=review,k=currentKey,token=++serial.current;lock.current=true;setBusy(true);setNotice('');setReview({...chosen,sent:true});
   let refresh=false;
   try{
@@ -61,12 +61,13 @@ export default function StreakGracePanel({owner,day,zone,mode,refreshKey,onWalle
   }catch(e){if(current(token,k))setNotice(e instanceof Error?e.message:'Could not confirm your streak grace.');}
   finally{if(current(token,k)){lock.current=false;setBusy(false);if(refresh)setReview(null);}}
  }
- const action=(label:string,fn:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" disabled={disabled||busy} onPress={fn} style={[styles.button,primary&&styles.primary,(disabled||busy)&&styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
+ const action=(label:string,fn:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" disabled={disabled||busy||!ready} onPress={fn} style={[styles.button,primary&&styles.primary,(disabled||busy||!ready)&&styles.disabled]}><Text style={styles.buttonText}>{label}</Text></Pressable>;
  return <View style={styles.section} testID={mode==='shop'?'streak-grace-shop':'streak-grace-progress'}>
   <View style={styles.heading}><View accessible={false} style={styles.icon}>{['0010100','0001000','1011101','0111110','1011101','0001000','0010100'].map((row,i)=><View key={i} style={{flexDirection:'row'}}>{row.split('').map((bit,j)=><View key={j} style={{width:4,height:4,backgroundColor:bit==='1'?blue.gold:'transparent'}}/>)}</View>)}</View><Text accessibilityRole="header" style={styles.title}>Streak grace</Text></View>
   {mode==='shop'&&<Text style={styles.title}>{review?.kind==='monthly'||verified?.monthly?.status==='available'?'Free monthly pass available':verified?.tokenId?'One pass at a time':'25 Coins · paid pass'}</Text>}
   <Text style={styles.copy}>A pass can protect one missed day in your separate continuity record. It never changes your actual streak, task history, Trust or achievements.</Text>
-  {!open?action(mode==='shop'?'View grace pass':'View streak grace',()=>setOpen(true)):<>
+  {!ready&&<Text style={styles.copy}>Waiting for your saved profile calendar and wallet.</Text>}
+  {!open?action(mode==='shop'?'View grace pass':'View streak grace',()=>setOpen(true)):ready?<>
    {!verified&&<Text style={styles.copy}>{busy?'Opening saved grace…':'Saved grace is not verified.'}</Text>}
    {verified&&<><Text style={styles.title}>{verified.tokenId?'One grace pass available':'No unused grace pass'}</Text>
     {!!verified.tokenId&&<Text style={styles.copy}>{verified.tokenSource==='gift'?'From the third daily gift.':verified.tokenSource==='monthly'?'From your level-10 monthly perk.':'Purchased with virtual Coins.'}</Text>}
@@ -90,7 +91,7 @@ export default function StreakGracePanel({owner,day,zone,mode,refreshKey,onWalle
    </View>}
    {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
    {!review&&action('Refresh grace',()=>void load(false))}
-  </>}
+  </>:null}
  </View>;
 }
 const base=StyleSheet.create({heading:{flexDirection:'row',alignItems:'center',gap:9},icon:{padding:5,borderWidth:1,borderColor:blue.violet,borderRadius:4,backgroundColor:blue.night},section:{gap:8,padding:11,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},title:{fontWeight:'800',fontSize:16,color:blue.ink},copy:{fontSize:13,lineHeight:19,color:blue.ink},review:{borderColor:blue.paperBorder,borderWidth:1,padding:8,borderRadius:5,gap:7},button:{...buttons.tile,minHeight:44,justifyContent:'center',alignItems:'center',padding:7},primary:{...buttons.primary},buttonText:{...buttons.label,fontSize:13},disabled:{opacity:.5}});

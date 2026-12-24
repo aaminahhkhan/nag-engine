@@ -43,12 +43,12 @@ const notices: Record<string, string> = {
   achievement_locked: 'This achievement is not ready to claim.',
 };
 
-export default function RewardsScreen({ playerState, page, onHome, backLabel='Home', profileZone='UTC', onOpenProgress,onFocusEarn, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
+export default function RewardsScreen({ playerState, page, onHome, backLabel='Home', profileZone='UTC', profileReady, onOpenProgress,onFocusEarn, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
   page: RewardsPage;
   playerState: UserStateData|null;
   onHome: () => void;
   backLabel?:string;
-  profileZone?:string;onOpenProgress?:()=>void;onFocusEarn?:()=>void;
+  profileZone?:string;profileReady:boolean;onOpenProgress?:()=>void;onFocusEarn?:()=>void;
   onPage: (page: RewardsPage) => void;
   onChat: () => void;
   onPoke: () => void;
@@ -177,7 +177,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
         notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpenGrace={onOpenProgress} onOpen={() => void apply('gift')}/>}
-      {page==='shop'&&<StreakGracePanel owner={owner} day={roomNoteKey.split('/')[1]} zone={profileZone} mode="shop" refreshKey={String(state?.coins??'')} onWalletChanged={()=>{void apply('view');onWalletChanged();}}/>}
+      {page==='shop'&&<StreakGracePanel owner={owner} day={roomNoteKey.split('/')[1]} zone={profileZone} mode="shop" ready={profileReady&&!!state} refreshKey={String(state?.coins??'')} onWalletChanged={()=>{void apply('view');onWalletChanged();}}/>}
       {page==='achievements' && <PlayerThemeShelf owner={owner} key={owner+'-themes'} state={playerState} onChanged={onWalletChanged} onShop={()=>onPage('shop')}/>}
       {page==='achievements' && <PlayerIconSkinShelf owner={owner} key={owner+'-icon-skin'} state={playerState} onChanged={onWalletChanged} onShop={()=>onPage('shop')}/>}
       {page==='achievements' && <PlayerTitleShelf owner={owner} key={owner+'-titles'} state={playerState} onChanged={onWalletChanged}/>}
