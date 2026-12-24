@@ -87,6 +87,7 @@ const otherDraft={version:1,owner:B,stage:'draft',savedDay:today,savedZone:zone,
     const peer=await ctx.newPage();await peer.goto(url);
     await peer.evaluate(k=>{const value=JSON.parse(localStorage.getItem(k));value.batch.rows[0].title='Peer edited notes';localStorage.setItem(k,JSON.stringify(value));},drafts(A));
     await t('Saved task drafts changed in another window. Reload before editing.').waitFor();
+    await field('Task 1 title').waitFor({state:'hidden'});assert.equal(await btn('Save drafts on this device').count(),0,'Invalidated review must not expose stale save controls');
     await btn('Reload task drafts').tap();await field('Task 1 title').waitFor();assert.equal(await field('Task 1 title').inputValue(),'Peer edited notes');
     await peer.close();
    }

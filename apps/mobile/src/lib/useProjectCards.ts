@@ -103,6 +103,18 @@ export function useProjectCards(userId: string, timeZone: string) {
       if(mounted.current)setSaving(false);
     }
   }, [key, ready]);
+  const verifyCurrent=useCallback(async(expected:ProjectCard[])=>{
+    const version=generation.current;
+    if(!ready||openedKey.current!==key||locked.current||latest.current!==expected)return false;
+    const current=()=>generation.current===version&&openedKey.current===key&&!locked.current&&latest.current===expected;
+    try{
+      const bytes=await AsyncStorage.getItem(key);
+      if(!current())return false;
+      if(bytes===savedBytes.current)return true;
+    }catch{if(!current())return false;}
+    if(current()){openedKey.current=null;setReady(false);setError('Saved study or project plans changed or could not be checked. Reload the cards before planning.');}
+    return false;
+  },[key,ready]);
   const retryLoad = useCallback(() => setRetry(value => value + 1), []);
   const changeStudy = useCallback(async (ref: StudySessionRef, change: StudySessionChange, today: string) => {
     let changed=false;
@@ -114,5 +126,5 @@ export function useProjectCards(userId: string, timeZone: string) {
     if(ok&&!changed)setError('The study session is no longer editable as requested. Reopen its current plan.');
     return ok&&changed;
   }, [write, timeZone]);
-  return { ownerId:userId,cards, ready, timeZone, saving, error, write, retryLoad, changeStudy };
+  return { ownerId:userId,cards, ready, timeZone, saving, error, write, verifyCurrent, retryLoad, changeStudy };
 }

@@ -11,7 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, unresolvedStudySessions, taskClockNeedsReview, type AgendaSuggestion, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, unresolvedStudySessions, taskClockNeedsReview, type AgendaSuggestion, type AgendaPlanningWindow, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -27,6 +27,7 @@ type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   initialSection?: AgendaSection;
+  initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow};onStudySlotsActive?:(active:boolean)=>void;
   todayDate: string;
   timeZone: string;
@@ -72,7 +73,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today', initialStudySlots,onStudySlotsActive,
+  initialSection = 'Today', initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
@@ -104,7 +105,8 @@ export default function AgendaScreen({
 
   const [section,setSection] = useState<AgendaSection>(initialSection);
   const [selectedStudy,setSelectedStudy] = useState<StudySessionRef|null>(null);
-  const [plannerOpen,setPlannerOpen] = useState(initialRecovery);
+  const [plannerOpen,setPlannerOpen] = useState(initialRecovery||!!initialDayWindow);
+  const [incomingWindow,setIncomingWindow]=useState(initialDayWindow);
   const [moveNotice,setMoveNotice] = useState('');
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const [deleteRoutine,setDeleteRoutine] = useState<string|null>(null);
@@ -120,6 +122,7 @@ export default function AgendaScreen({
   const showStudy = !blueHourReview || section === 'Study';
   const showingPlan = blueHourReview && showToday && plannerOpen;
   useEffect(()=>{list.current?.scrollTo({y:0,animated:false});},[showingPlan]);
+  useEffect(()=>{onDayWindowActive?.(showingPlan);return()=>onDayWindowActive?.(false);},[showingPlan,onDayWindowActive]);
   const nextCommitment = [...sortedTasks, ...upcomingOccurrences]
     .filter(task=>task.status==='pending' && task.scheduled_at && Date.parse(task.scheduled_at)>now.getTime())
     .sort((a,b)=>Date.parse(a.scheduled_at!)-Date.parse(b.scheduled_at!))[0];
@@ -129,14 +132,14 @@ export default function AgendaScreen({
   }).format(new Date(nextCommitment.scheduled_at));
   const displayDate = blueHourReview ? new Intl.DateTimeFormat(undefined, {weekday:'short',day:'numeric',month:'long',timeZone}).format(now) : todayDate;
 
-  const freeTimeCard = <FreeTimeCard blueHourReview={blueHourReview} tasks={sortedTasks} now={now} restPreference={restPreference} timeZone={timeZone} ready={projects.ready&&protectedReady&&!loading&&!busy&&!error&&!projects.error} protectedBlocks={protectedBlocks} onProtectedTime={onProtectedTime?()=>onProtectedTime():undefined}
+  const freeTimeCard = <FreeTimeCard initialWindow={incomingWindow} blueHourReview={blueHourReview} tasks={sortedTasks} now={now} restPreference={restPreference} timeZone={timeZone} ready={projects.ready&&protectedReady&&!loading&&!busy&&!error&&!projects.error} protectedBlocks={protectedBlocks} onProtectedTime={onProtectedTime?()=>onProtectedTime():undefined}
             dayPlanner={projects.ready ? { timeZone, cards: projects.cards } : undefined}
             onReviewSuggestion={suggestion=>{
               setMoveNotice('');
               onReviewSuggestion(suggestion,notice=>{
                 if (notice) {
                   setMoveNotice(notice);
-                  setPlannerOpen(false);
+                  setPlannerOpen(false);setIncomingWindow(undefined);
                 }
               });
             }} />;
@@ -168,7 +171,7 @@ export default function AgendaScreen({
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);}}
+          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setTaskActionsId(null);}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
@@ -200,7 +203,7 @@ export default function AgendaScreen({
             <Pressable accessibilityRole="button" accessibilityLabel="Review study clock" style={review.lightButton} onPress={()=>{
               const item=studyClockIssues[0];
               const saved=projects.cards.find(c=>c.id===item.cardId)?.studyPlan?.sessions.find(s=>s.id===item.sessionId);
-              if(saved?.onAgenda){setSection('Study');setSelectedStudy(item);setPlannerOpen(false);}else onOpenCards(item.cardId);
+              if(saved?.onAgenda){setSection('Study');setSelectedStudy(item);setPlannerOpen(false);setIncomingWindow(undefined);}else onOpenCards(item.cardId);
             }}><Text style={review.actionText}>Review study clock</Text></Pressable>
           </View>}
           {!loading && !blueHourReview && freeTimeCard}
@@ -211,7 +214,7 @@ export default function AgendaScreen({
                 {!showingPlan && <Text accessibilityLiveRegion="polite" style={review.streamMeta}>{completedCount} of {trackCount} done</Text>}
               </View>
               <Pressable testID="agenda-planner-toggle" accessibilityRole="button" accessibilityState={{expanded:plannerOpen}}
-                onPress={()=>{setPlannerOpen(open=>!open);setTaskActionsId(null);}} style={({pressed})=>[review.plannerToggle,pressed&&buttonArt.pressed]}>
+                onPress={()=>{if(plannerOpen)setIncomingWindow(undefined);setPlannerOpen(open=>!open);setTaskActionsId(null);}} style={({pressed})=>[review.plannerToggle,pressed&&buttonArt.pressed]}>
                 <Text style={review.navText}>{showingPlan ? 'Back to tasks' : 'Plan or rest'}</Text>
               </Pressable>
             </View>
@@ -223,7 +226,7 @@ export default function AgendaScreen({
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
           {recoveryOwner&&<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} onActiveChange={onRecoveryActive}
             onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
-            onViewToday={()=>{setPlannerOpen(false);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
+            onViewToday={()=>{setPlannerOpen(false);setIncomingWindow(undefined);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}
           {initialRecovery&&freeTimeCard}</>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
@@ -285,7 +288,7 @@ export default function AgendaScreen({
               return null;
             }}
             onOpen={entry=>{
-              setMoveNotice('');setPlannerOpen(false);setTaskActionsId(null);
+              setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setTaskActionsId(null);
               if(entry.source==='study'&&entry.studyRef){setSelectedStudy(entry.studyRef);setSection('Study');}
               else if(entry.source==='deadline'&&entry.cardId)onOpenCards(entry.cardId);
               else if(entry.source==='private-reminder'){onPrivateReminders?.(true);}

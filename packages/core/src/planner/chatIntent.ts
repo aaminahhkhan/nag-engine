@@ -15,6 +15,7 @@ export type PlannerChatIntent =
   | { kind: 'study_next' }
   | { kind: 'revision_due' }
   | { kind: 'study_catch_up' }
+  | { kind:'day_window'; start:string;end:string }
   | { kind:'study_slots'; window?:StudySlotWindow }
   | { kind: 'move_task'; request: ChatTaskMoveRequest }
   | { kind: 'day_check_in'; stage: CheckInStage }
@@ -59,6 +60,8 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if(tomorrowWindow&&validReminderTime(tomorrowWindow[1])&&validReminderTime(tomorrowWindow[2]))return {kind:'study_slots',window:{start:tomorrowWindow[1],end:tomorrowWindow[2],dayOffset:1}};
   const studyWindow=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)(?: today)? from (\d{2}:\d{2}) to (\d{2}:\d{2})(?: today)?[.!?]?$/i.exec(message);
   if(studyWindow && validReminderTime(studyWindow[1]) && validReminderTime(studyWindow[2]))return {kind:'study_slots',window:{start:studyWindow[1],end:studyWindow[2]}};
+  const dayWindow=/^(?:please )?(?:plan (?:my )?(?:day|tasks|agenda|free time)|find (?:me )?time for my tasks)(?: today)? from (\d{2}:\d{2}) to (\d{2}:\d{2})(?: today)?[.!?]?$/i.exec(message);
+  if(dayWindow&&validReminderTime(dayWindow[1])&&validReminderTime(dayWindow[2]))return {kind:'day_window',start:dayWindow[1],end:dayWindow[2]};
   const move = parseTaskMoveRequest(message);
   if (move) return {kind:'move_task',request:move};
   if(/^(?:please )?(?:check (?:my )?project files|review (?:my )?folder evidence|check (?:my )?work in a folder|review project files)[.!?]?$/i.test(message))return {kind:'file_folder_review'};

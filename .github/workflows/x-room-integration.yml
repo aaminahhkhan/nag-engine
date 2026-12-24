@@ -195,6 +195,7 @@ jobs:
             prayerLocationBrowserSmoke.cjs \
             prayerCarryoverBrowserSmoke.cjs \
             prayerPlanningBrowserSmoke.cjs \
+            agendaWindowBrowserSmoke.cjs \
             dailyCareBrowserSmoke.cjs \
             medicationTimezoneBrowserSmoke.cjs \
             privateReminderPlannerBrowserSmoke.cjs \

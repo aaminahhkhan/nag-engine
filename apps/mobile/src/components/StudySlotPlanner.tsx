@@ -46,11 +46,11 @@ export default function StudySlotPlanner(props:Props){
   if(!confirm){setPlan(null);setSelected([]);}
   try{
    const selectedDay=confirm&&plan?plan.day:target;
-   if(origin.verifyPrivatePlan&&!await origin.verifyPrivatePlan()){if(live.current)setNotice('Private reminder records changed. Review them before planning.');return;}
+   if(origin.verifyPrivatePlan&&!await origin.verifyPrivatePlan()){if(live.current)setNotice('Saved study or protected-time records changed. Reload them before planning.');return;}
    const fresh=await snapshot(origin,selectedDay);
    if(!fresh||!validOrigin(origin)){if(live.current)setNotice(selectedDay===origin.today?'Couldn’t confirm today’s schedule. No changes saved. Refresh Agenda and try again.':'Couldn’t confirm that day’s schedule. No changes saved. Refresh Agenda and try again.');return;}
    const checked=latest.current;
-   if(checked.verifyPrivatePlan&&!await checked.verifyPrivatePlan()){if(live.current)setNotice('Private reminder records changed. Review them before planning.');return;}
+   if(checked.verifyPrivatePlan&&!await checked.verifyPrivatePlan()){if(live.current)setNotice('Saved study or protected-time records changed. Reload them before planning.');return;}
    if(!validOrigin(origin))return;
    const p=latest.current;
    if(JSON.stringify(p.protectedBlocks)!==JSON.stringify(checked.protectedBlocks)){setNotice('Your commitments changed. Review the available times again.');return;}

@@ -21,16 +21,18 @@ export default function OfflineAgendaScreen(props:Props){
  const alive=useRef(true),submitting=useRef(false),serial=useRef(8);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  const record=props.drafts.record,uncertain=record?.stage==='uncertain';
+ const [loadedRecord,setLoadedRecord]=useState<OfflineAgendaDraft|null|undefined>(undefined);
+ const rowsReady=props.drafts.ready&&loadedRecord===record;
  useEffect(()=>{
-  if(!props.drafts.ready)return;
-  setRows(rowsOf(record));setEditing(!!record);setConfirmDiscard(false);
+  if(!props.drafts.ready){setLoadedRecord(undefined);return;}
+  setRows(rowsOf(record));setEditing(!!record);setConfirmDiscard(false);setLoadedRecord(record);
  },[props.drafts.ready,record]);
  const action=(label:string,onPress:()=>void,disabled=false)=> <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}}
   onPress={onPress} style={[buttons.tile,styles.button,disabled&&styles.disabled]}><Text style={buttons.label}>{label}</Text></Pressable>;
  const addRow=()=>{props.onOpen();setNotice('');setEditing(true);setRows(v=>[...v,{key:String(++serial.current),title:'',day:props.today??'',effort:2,important:false,selected:true,duration:''}].slice(0,8));};
 
  async function save(){
-  if(submitting.current||!props.drafts.ready)return;
+  if(submitting.current||!rowsReady)return;
   const origin=latest.current,cur=origin.drafts.record;
   const selected=rows.filter(row=>row.selected);
   if(!uncertain&&selected.some(row=>row.duration!==''&&!/^\d{1,4}$/.test(row.duration))){setNotice('Enter whole minutes from 1 to 1440.');return;}
@@ -67,7 +69,7 @@ export default function OfflineAgendaScreen(props:Props){
   }finally{if(alive.current)setBusy(false);submitting.current=false;}
  }
  async function discard(){
-  if(submitting.current)return;
+  if(submitting.current||!rowsReady)return;
   if(uncertain&&!confirmDiscard){setConfirmDiscard(true);setNotice('This request may already exist in Agenda. Close its local retry copy only if you have checked or no longer need it.');return;}
   if(record&&!await props.drafts.write(null,()=>true,record.batch.id)){setNotice('Could not remove the saved draft. Nothing was deleted from Agenda.');return;}
   setRows([]);setEditing(false);setConfirmDiscard(false);setNotice('Local draft closed. Nothing was removed from Agenda.');
@@ -94,10 +96,10 @@ export default function OfflineAgendaScreen(props:Props){
     {!props.zone&&<Text style={review.body}>No verified profile timezone. Enter an exact date and review it after reconnecting.</Text>}
     {!!record&&<Text style={review.body}>{record.stage==='uncertain'?'Exact request awaiting confirmation.':'Saved local draft.'}{record.savedZone?' Original calendar: '+record.savedZone:''}</Text>}
     {!!props.drafts.error&&<><Text style={review.body} accessibilityLiveRegion="polite">{props.drafts.error}</Text>{action('Reload task drafts',props.drafts.retry,busy)}</>}
-    {props.drafts.ready&&!uncertain&&rows.length<8&&action(editing?'Add another draft':'New task draft',addRow,busy)}
+    {rowsReady&&!uncertain&&rows.length<8&&action(editing?'Add another draft':'New task draft',addRow,busy)}
     {!!notice&&<Text style={review.body} accessibilityLiveRegion="polite">{notice}</Text>}
    </View>
-   {editing&&rows.length>0&&<ChatTaskBatchReview rows={rows} frozen={uncertain} saving={busy||props.drafts.saving} error="" today={props.today??''}
+   {rowsReady&&editing&&rows.length>0&&<ChatTaskBatchReview rows={rows} frozen={uncertain} saving={busy||props.drafts.saving} error="" today={props.today??''}
     note={uncertain?'The request is frozen. A retry checks the same exact payload.':props.online?'Check each date and estimate. Sending requires confirmation; no phone reminder is created.':'These are local drafts. Save them here, then review before adding to Agenda.'}
     saveDisabled={uncertain&&!props.online} saveLabel={uncertain?(props.online?'Retry exact task request':'Connect to retry exact request'):props.online?'Review and add selected tasks':'Save drafts on this device'}
     discardLabel={uncertain?'Close retry copy':'Discard offline drafts'}

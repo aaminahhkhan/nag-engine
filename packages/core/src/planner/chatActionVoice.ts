@@ -6,7 +6,7 @@ export type ChatActionReaction=
  | {kind:'batch_saved';count:number}
  | {kind:'task_review';title:string}
  | {kind:'work_suggestion';title:string;minutes:number;restMinutes:number}
- | {kind:'study_slots_review'|'folder_evidence_review'}
+ | {kind:'study_slots_review'|'folder_evidence_review'|'day_window_review'}
  | {kind:'no_fit'|'choose_free_time'|'rest'|'leave_open'|'move_cancelled'|'status_unknown'|'no_date'|'draft_discarded'};
 
 /**
@@ -81,6 +81,12 @@ export function chatActionReply(reaction:ChatActionReaction,previous:readonly st
    'Let’s look for file clues. Pick the folder yourself, then review any matches.',
    'I can check filenames you choose to share, not the work inside them.',
    'You decide which folder to check. I won’t open the files or change your progress.',
+  ];break;
+  case 'day_window_review':lines=[
+   'Let’s see what actually fits in that window. Nothing moves until you decide.',
+   'I’ll leave the rest of your day alone. Have a look at these times.',
+   'Okay, just that stretch of time. We don’t have to fill every minute.',
+   'Here’s your window. Check the suggestions before saving anything.',
   ];break;
   case 'study_slots_review': lines=[
    'Let’s find room for study without eating up your breaks. Check the times before saving.',

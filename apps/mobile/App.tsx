@@ -16,7 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type StudySlotWindow, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type StudySlotWindow, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -145,6 +145,9 @@ function SignedInShell({
   const [recoveryQuiet,setRecoveryQuiet]=useState(false);
   const [studySlotsDraft,setStudySlotsDraft]=useState<{window?:StudySlotWindow}|undefined>();
   const [studySlotsQuiet,setStudySlotsQuiet]=useState(false);
+  const [dayWindowDraft,setDayWindowDraft]=useState<AgendaPlanningWindow|undefined>();
+  const [dayWindowQuiet,setDayWindowQuiet]=useState(false);
+  const onDayWindowActive=useCallback((active:boolean)=>setDayWindowQuiet(active),[]);
   const onStudySlotsActive=useCallback((active:boolean)=>{setStudySlotsQuiet(active);if(!active)setStudySlotsDraft(undefined);},[]);
   const onRecoveryActive=useCallback((active:boolean)=>{setRecoveryQuiet(active);if(!active)setInitialRecovery(false);},[]);
   const [returnToStudy, setReturnToStudy] = useState(false);
@@ -168,7 +171,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet;
+  const suspendNags=route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet;
   const data = useLifeQuestData(session, route,suspendNags);
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
@@ -177,7 +180,7 @@ function SignedInShell({
 
   const trustHistory=useRef<number|null>(null);
   useEffect(()=>{if(route!=='cards')setFolderReviewRequested(false);},[route]);
-  useEffect(()=>{if(route!=='agenda'){setRecoveryQuiet(false);setInitialRecovery(false);setStudySlotsQuiet(false);setStudySlotsDraft(undefined);}},[route]);
+  useEffect(()=>{if(route!=='agenda'){setRecoveryQuiet(false);setInitialRecovery(false);setStudySlotsQuiet(false);setStudySlotsDraft(undefined);setDayWindowDraft(undefined);setDayWindowQuiet(false);}},[route]);
   useEffect(()=>{if(route!=='promises')setPromiseEditingSince(null);},[route]);
   const cooldownActive = data.cooldownRemainingMs > 0;
   // A game character can step away from its room/chat, never from the user's
@@ -199,17 +202,18 @@ function SignedInShell({
   // The local record snapshot is rechecked immediately before saving a reviewed
   // plan; never send private reminder times or contents with a task RPC.
   const verifyPrivatePlan=()=>medicationPlanReady&&medications.verifyCurrent(medications.store);
-  const currentPlan=useRef({owner:session.user.id,day:data.todayDate,zone:data.timezone,medicationPlanReady,store:medications.store,protectedPlan:protectedPlan.rows});
-  currentPlan.current={owner:session.user.id,day:data.todayDate,zone:data.timezone,medicationPlanReady,store:medications.store,protectedPlan:protectedPlan.rows};
+  const currentPlan=useRef({owner:session.user.id,day:data.todayDate,zone:data.timezone,medicationPlanReady,store:medications.store,protectedPlan:protectedPlan.rows,cards:savedProjects.cards});
+  currentPlan.current={owner:session.user.id,day:data.todayDate,zone:data.timezone,medicationPlanReady,store:medications.store,protectedPlan:protectedPlan.rows,cards:savedProjects.cards};
   const samePlanSnapshot=(origin:typeof currentPlan.current)=>{
     const fresh=currentPlan.current;
-    return origin.owner===fresh.owner&&origin.day===fresh.day&&origin.zone===fresh.zone&&origin.store===fresh.store&&origin.protectedPlan===fresh.protectedPlan&&fresh.medicationPlanReady;
+    return origin.owner===fresh.owner&&origin.day===fresh.day&&origin.zone===fresh.zone&&origin.store===fresh.store&&origin.protectedPlan===fresh.protectedPlan&&origin.cards===fresh.cards&&fresh.medicationPlanReady;
   };
   const verifyPlanSnapshot=async()=>{
     const origin=currentPlan.current;
     if(origin.owner!==session.user.id||origin.day!==data.todayDate||origin.zone!==data.timezone||
-      origin.store!==medications.store||origin.protectedPlan!==protectedPlan.rows||!medicationPlanReady||!await verifyPrivatePlan())return false;
-    return samePlanSnapshot(origin);
+      origin.store!==medications.store||origin.protectedPlan!==protectedPlan.rows||origin.cards!==savedProjects.cards||!medicationPlanReady)return false;
+    const checks=await Promise.all([verifyPrivatePlan(),protectedPlan.verifyCurrent(origin.protectedPlan),savedProjects.verifyCurrent(origin.cards)]);
+    return checks.every(Boolean)&&samePlanSnapshot(origin);
   };
 
   const protectedUnresolved=useMemo(()=>unresolvedProtectedTimes(protectedPlan.rows,data.todayDate,data.timezone),[protectedPlan.rows,data.todayDate,data.timezone]);
@@ -380,7 +384,7 @@ function SignedInShell({
         <XChatScreen onRefreshRestPlan={()=>data.refreshData({silent:true})} restCheckInAllowed={!data.agendaUnavailable&&!!data.profile?.nags_enabled&&!suspendNags&&!cooldownActive} restQuietHours={data.profile?.quiet_hours_start&&data.profile?.quiet_hours_end?{start:data.profile.quiet_hours_start,end:data.profile.quiet_hours_end}:undefined} morningRequest={morningRequest} onMorningRequestHandled={()=>setMorningRequest(null)} localAI={localAI.config} active={route==='chat' && !appLocked && !settingsOpen} voice={{trust:data.userState?.trust??20,intensity:data.profile?.intensity??2}} tasks={data.agendaUnavailable?[]:data.occurrences} protectedBlocks={protectedBlocks} privateReminders={privateReminders} protectedTimes={protectedPlan.rows} protectedReady={!data.agendaUnavailable&&protectedReady} upcomingTasks={data.agendaUnavailable?[]:data.upcomingOccurrences} onPreviewMove={previewMove} restPreference={restPreference} memories={memory.entries} memoryReady={memory.ready}
           onMemory={() => {setMemoryDraft(undefined);setRoute('memory');}}
           onDraftMemory={draft=>{setMemoryDraft(draft);setRoute('memory');}} projects={projects.cards} projectsReady={projects.ready&&!projects.error} agendaLoading={data.loading} today={data.todayDate} timeZone={data.timezone} now={data.now} busy={data.busy} taskError={data.agendaUnavailable?'Live Agenda is unavailable.':data.error} offlineAgenda={data.agendaUnavailable} onOfflineDrafts={()=>setRoute('offline-plan')} onPromises={draft=>{setPromiseFromChat(true);setPromiseChatDraft(draft);setRoute('promises');}}
-          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onProgress={()=>setRoute('progress')} onWeeklyTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onProtectedDraft={draft=>{setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
+          onHome={() => setRoute('home')} onAgenda={() => {setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}} onRecovery={()=>{setReturnToTimeline(false);setReturnToStudy(false);setInitialRecovery(true);setRoute('agenda');}} onDayWindow={(start,end)=>{setReturnToTimeline(false);setReturnToStudy(false);setDayWindowDraft({day:data.todayDate,zone:data.timezone,start,end});setRoute('agenda');}} onStudySlots={window=>{setReturnToTimeline(false);setReturnToStudy(true);setStudySlotsDraft({window});setRoute('agenda');}} onProgress={()=>setRoute('progress')} onWeeklyTimeline={()=>{setReturnToTimeline(true);setReturnToStudy(false);setRoute('agenda');}} onFolderReview={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setFolderReviewRequested(true);setRoute('cards');}} onProtectedDraft={draft=>{setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} onCreate={data.createTask} ownerId={session.user.id} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={(cardId) => {setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
             if(!protectedReady||!await verifyPlanSnapshot())return 'protected';
             const blocks=[...protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone),...upcomingPrivateReminderBlocks(privateReminders,data.now)];
@@ -481,7 +485,7 @@ function SignedInShell({
         <AgendaScreen
           recoveryOwner={session.user.id} initialRecovery={initialRecovery} onRecoveryActive={onRecoveryActive} onRecoveredTask={()=>data.refreshData({silent:true})}
           blueHourReview
-          initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'} initialStudySlots={studySlotsDraft} onStudySlotsActive={onStudySlotsActive}
+          initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : 'Today'} initialStudySlots={studySlotsDraft} onStudySlotsActive={onStudySlotsActive} initialDayWindow={dayWindowDraft} onDayWindowActive={onDayWindowActive}
           timeZone={data.timezone}
           restPreference={restPreference}
           protectedTimes={protectedPlan.rows} protectedBlocks={protectedBlocks} protectedReady={protectedReady}

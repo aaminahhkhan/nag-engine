@@ -69,6 +69,7 @@ type ChatProps = {
   onAgenda: () => void;
   onRecovery?:()=>void;
   onStudySlots?:(window?:StudySlotWindow)=>void;
+  onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
   onProgress?:()=>void;
   onWeeklyTimeline?:()=>void;
@@ -80,7 +81,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onWeeklyTimeline,onProtectedDraft, onCreate, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -532,6 +533,16 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!onFolderReview){say('Open your project cards to review file clues. Nothing has been checked.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       sayAction({kind:'folder_evidence_review'});onFolderReview();return;
+    }
+    if(studySlots.kind==='day_window'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving){
+        say('Finish the review you already have open. Your saved plan is unchanged.');return;
+      }
+      if(!onDayWindow){say('Open Agenda’s Plan or rest to choose your window. Nothing was saved.');return;}
+      if(agendaLoading||taskError||!projectsReady||!protectedReady||busy){say('I can’t verify all your commitments right now. Your plan is unchanged.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      sayAction({kind:'day_window_review'});onDayWindow(studySlots.start,studySlots.end);return;
     }
     if(studySlots.kind==='study_slots'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);

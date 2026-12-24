@@ -1,32 +1,39 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { activeStudyBlocks, chooseFreeTimeTask,remainingReservedRest, previewAgendaDay, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard } from '@foundation/core';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { activeStudyBlocks, chooseFreeTimeTask,remainingReservedRest, previewAgendaDay, previewAgendaWindow, profileDayKey, type AgendaPlanningWindow, type NamedStudyBlock,type AgendaSuggestion, type HomeTaskItem, type ProjectCard } from '@foundation/core';
 import AgendaDayPreview from './AgendaDayPreview';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 
-export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion }: {
+export default function FreeTimeCard({ blueHourReview = false, tasks, now, restPreference = 0, dayPlanner, ready=true, timeZone, protectedBlocks=[],onProtectedTime,onReviewSuggestion,initialWindow }: {
   blueHourReview?: boolean;
   tasks: HomeTaskItem[]; now: Date; restPreference?: number;
   onReviewSuggestion?: (suggestion:AgendaSuggestion)=>void;
   ready?:boolean;timeZone?:string;protectedBlocks?:NamedStudyBlock[];onProtectedTime?:()=>void;
   dayPlanner?: { timeZone: string; cards: ProjectCard[] };
+  initialWindow?:AgendaPlanningWindow;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const [dayOpen, setDayOpen] = useState(false);
+  const [dayOpen, setDayOpen] = useState(!!initialWindow);
   const [extraRest, setExtraRest] = useState(false);
+  const [windowOpen,setWindowOpen]=useState(!!initialWindow);
+  const [windowStart,setWindowStart]=useState(initialWindow?.start??'');
+  const [windowEnd,setWindowEnd]=useState(initialWindow?.end??'');
+  const [windowReview,setWindowReview]=useState<AgendaPlanningWindow|null>(initialWindow??null);
   const [choice, setChoice] = useState<{ until: Date; rest: boolean; minutes: number; restEndsAt:number; skipPreference?:boolean } | null>(null);
   const studyBlocks = [...(dayPlanner ? activeStudyBlocks(dayPlanner.cards, now, dayPlanner.timeZone) : []),...protectedBlocks];
   const result = choice && (ready||choice.rest) && choice.until.getTime() > now.getTime()
     ? chooseFreeTimeTask(tasks, now, choice.until, {rest:choice.rest,reserveFirstMinutes:choice.skipPreference?0:remainingReservedRest(choice.restEndsAt,now.getTime()),commitments:studyBlocks,timeZone:timeZone??dayPlanner?.timeZone})
     : null;
   const dayRest = extraRest ? Math.max(restPreference, 25) : restPreference;
-  const dayPlan = ready&&dayOpen && dayPlanner
+  const windowResult=ready&&dayOpen&&dayPlanner&&windowReview
+    ?previewAgendaWindow(tasks,now,dayPlanner.timeZone,windowReview,dayRest,studyBlocks):null;
+  const dayPlan = ready&&dayOpen && dayPlanner && !windowOpen
     ? previewAgendaDay(tasks, now, dayPlanner.timeZone, dayRest, studyBlocks, new Date(now.getTime()+5*60_000).toISOString())
-    : null;
+    : (windowResult&&'plan'in windowResult?windowResult.plan:null);
   let message: string | null = null;
   if (result?.kind === 'task') message = `${result.task.title} · about ${result.task.duration_min} min`;
   if (result?.kind === 'rest') message = 'Take a break. Your tasks will still be here.';
@@ -88,15 +95,35 @@ export default function FreeTimeCard({ blueHourReview = false, tasks, now, restP
       )}
       {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[styles.clear,blueHourReview&&review.lightLink]}><Text style={[styles.optionText,blueHourReview&&review.actionText]}>Manage protected time</Text></Pressable>}
       {ready&&dayPlanner && <Pressable accessibilityRole="button" accessibilityState={{ expanded: dayOpen }}
-        onPress={() => { setDayOpen(!dayOpen); setExtraRest(false); }} style={[styles.clear, blueHourReview && review.lightLink]}>
+        onPress={() => { setDayOpen(!dayOpen); setExtraRest(false);setWindowOpen(false);setWindowReview(null);setWindowStart('');setWindowEnd(''); }} style={[styles.clear, blueHourReview && review.lightLink]}>
         <Text style={[styles.optionText, blueHourReview && review.actionText]}>{dayOpen ? 'Hide day preview' : 'Plan the rest of today'}</Text>
       </Pressable>}
+      {dayOpen&&ready&&dayPlanner&&<>
+        <Pressable accessibilityRole="button" accessibilityState={{expanded:windowOpen}}
+          onPress={()=>{setWindowOpen(!windowOpen);setWindowReview(null);}} style={[styles.clear,blueHourReview&&review.lightLink]}>
+          <Text style={[styles.optionText,blueHourReview&&review.actionText]}>{windowOpen?'Use the rest of today':'Choose my own free window'}</Text>
+        </Pressable>
+        {windowOpen&&<View style={styles.window}>
+          <Text accessibilityRole="header" style={[styles.heading,blueHourReview&&review.heading]}>A window that suits you</Text>
+          <Text style={[styles.caption,blueHourReview&&review.body]}>Today · {dayPlanner.timeZone}. Choose start and end in 24-hour time. Nothing outside this window will be scheduled.</Text>
+          <View style={styles.windowFields}>
+            <View style={styles.windowField}><Text style={[styles.caption,blueHourReview&&review.body]}>From</Text>
+              <TextInput accessibilityLabel="Day plan start" placeholder="16:30" placeholderTextColor={blueHourReview?'#655875':theme.colors.textSecondary} value={windowStart} maxLength={5} onChangeText={v=>{setWindowStart(v);setWindowReview(null);}} style={[styles.windowInput,blueHourReview&&styles.windowInputBlue]} /></View>
+            <View style={styles.windowField}><Text style={[styles.caption,blueHourReview&&review.body]}>Until</Text>
+              <TextInput accessibilityLabel="Day plan end" placeholder="19:00" placeholderTextColor={blueHourReview?'#655875':theme.colors.textSecondary} value={windowEnd} maxLength={5} onChangeText={v=>{setWindowEnd(v);setWindowReview(null);}} style={[styles.windowInput,blueHourReview&&styles.windowInputBlue]} /></View>
+          </View>
+          <Pressable accessibilityRole="button" onPress={()=>{const day=profileDayKey(now,dayPlanner.timeZone);if(day)setWindowReview({day,zone:dayPlanner.timeZone,start:windowStart.trim(),end:windowEnd.trim()});}} style={[styles.option,blueHourReview&&review.lightButton]}>
+            <Text style={[styles.optionText,blueHourReview&&review.actionText]}>Review this window</Text>
+          </Pressable>
+          {!!windowResult&&'error'in windowResult&&<Text accessibilityLiveRegion="polite" style={[styles.caption,blueHourReview&&review.body]}>{windowResult.error}</Text>}
+        </View>}
+      </>}
       {dayPlan && dayPlanner && <>
         {restPreference < 25 && <Pressable accessibilityRole="button"
           accessibilityState={{selected:extraRest}} onPress={() => setExtraRest(!extraRest)} style={[styles.clear, blueHourReview && review.lightLink]}>
-          <Text style={[styles.optionText, blueHourReview && review.actionText]}>{extraRest ? 'Remove the extra rest from this preview' : 'Keep the next 25 min free'}</Text>
+          <Text style={[styles.optionText, blueHourReview && review.actionText]}>{extraRest ? 'Remove the extra rest from this preview' : (windowOpen?'Keep the first 25 min of this window free':'Keep the next 25 min free')}</Text>
         </Pressable>}
-        <AgendaDayPreview blueHourReview={blueHourReview} plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} />
+        <AgendaDayPreview blueHourReview={blueHourReview} plan={dayPlan} timeZone={dayPlanner.timeZone} tasks={tasks} onReview={onReviewSuggestion} windowLabel={windowOpen&&windowReview?windowReview.start+' – '+windowReview.end:undefined} />
       </>}
     </View>
   );
@@ -120,6 +147,11 @@ const styles = StyleSheet.create({
   },
   optionText: { color: theme.colors.primary, fontWeight: theme.typography.weight.semibold },
   result: { paddingTop: theme.spacing.xs, gap: theme.spacing.xxs },
+  window:{gap:theme.spacing.xs,paddingVertical:theme.spacing.xs},
+  windowFields:{flexDirection:'row',gap:theme.spacing.xs},
+  windowField:{flex:1,minWidth:0,gap:3},
+  windowInput:{minHeight:44,borderWidth:1,borderRadius:theme.radii.sm,borderColor:theme.colors.border,paddingHorizontal:theme.spacing.sm,color:theme.colors.textPrimary},
+  windowInputBlue:{borderColor:'#9995b2',backgroundColor:'#F7F2FF',color:'#32294A'},
   clear: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: 44 },
 });
 

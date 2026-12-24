@@ -39,5 +39,17 @@ export function useProtectedTime(owner:string){
   }catch{if(isCurrent())setError('Could not save protected time. Your previous entries remain.');return false;}
   finally{if(id===generation.current){lock.current=false;setSaving(false);}}
  },[key,ready]);
- return {rows:ready?rows:[],ready,saving,error,write,retry:()=>setRetry(x=>x+1)};
+ const verifyCurrent=useCallback(async(expected:ProtectedTime[])=>{
+  const id=generation.current;
+  if(!ready||openedKey.current!==key||lock.current||current.current!==expected)return false;
+  const currentRead=()=>id===generation.current&&openedKey.current===key&&!lock.current&&current.current===expected;
+  try{
+   const bytes=await storage.getItem(key);
+   if(!currentRead())return false;
+   if(bytes===rawBytes.current)return true;
+  }catch{if(!currentRead())return false;}
+  if(currentRead()){openedKey.current=null;setOpened(null);setError('Protected time changed or could not be checked. Reload before planning.');}
+  return false;
+ },[key,ready]);
+ return {rows:ready?rows:[],ready,saving,error,write,verifyCurrent,retry:()=>setRetry(x=>x+1)};
 }
