@@ -1,3 +1,4 @@
+const {passiveClaimFixture}=require('./passiveClaimFixture.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-morning-review-shots';
@@ -12,7 +13,7 @@ async function wait(pred){for(let i=0;i<140;i++){if(pred())return;await new Prom
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':'Asia/Karachi',reducedMotion:w===430?'reduce':'no-preference'});
   try{
-   const page=await ctx.newPage(),errors=[],events=[],shown=[],patches=[],writes=[],agendaReads=[];
+   const page=await ctx.newPage(),errors=[],events=[],shown=[],patches=[],writes=[],agendaReads=[],claimService=passiveClaimFixture(owner);
    page.on('pageerror',e=>errors.push(e.message));
    let day=today,notesDone=false;
    let profile={user_id:owner,display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:true,quiet_hours_start:null,quiet_hours_end:null,evening_review_time:null,morning_review_time:null};
@@ -54,6 +55,7 @@ async function wait(pred){for(let i=0;i<140;i++){if(pred())return;await new Prom
     }
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
+     if(action==='claim_passive_nag')data=claimService.claim(args);
      if(action==='log_owned_event'){
       data={client_event_id:args.p_client_event_id,logged:true};
       if(!events.some(e=>e.client_event_id===args.p_client_event_id)){

@@ -118,6 +118,7 @@ export * from './planner/chatTaskStatus';
 export * from './clock/profileDay';
 
 export * from './home/nagPresentation';
+export * from './home/passiveNagClaim';
 
 export * from './home/eventHistory';
 

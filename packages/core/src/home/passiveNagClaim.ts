@@ -1,0 +1,61 @@
+import {profileDayKey} from '../clock/profileDay';
+import type {Nag} from '../rules/types';
+
+export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review'] as const;
+export type ClaimedPassiveRule=typeof CLAIMED_PASSIVE_RULES[number];
+export function requiresPassiveNagClaim(rule:string):rule is ClaimedPassiveRule {
+ return (CLAIMED_PASSIVE_RULES as readonly string[]).includes(rule);
+}
+type ClaimTarget=
+ |{kind:'task';task_id:string;occurrence_id:string;start_ms:number;deferred:boolean}
+ |{kind:'morning';clock:string;at_ms:number}
+ |{kind:'evening';clock:string;at_ms:number;total:number;pending:number};
+export type PassiveNagClaim={owner_id:string;claim_id:string;day:string;zone:string;rule_id:ClaimedPassiveRule;reminder_key:string;target:ClaimTarget};
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const clock=/^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const validMillis=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0&&n<=8640000000000000;
+const isUuid=(v:unknown):v is string=>typeof v==='string'&&uuid.test(v);
+
+/** Build only the minimum canonical target identity. A claim cannot disclose X's
+ * dialogue, local study/health information, task title or private-memory data. */
+export function makePassiveNagClaim(nag:Nag,owner:string,id:string,now:Date,zone:string):PassiveNagClaim|null {
+ if(!requiresPassiveNagClaim(nag.rule_id)||!isUuid(owner)||!isUuid(id)||typeof zone!=='string'||!zone||zone.length>128)return null;
+ try{new Intl.DateTimeFormat('en',{timeZone:zone});}catch{return null;}
+ const day=profileDayKey(now,zone),key=nag.reminder_key;
+ if(!day||typeof key!=='string'||key.length>256)return null;
+ let target:ClaimTarget;
+ if(nag.rule_id==='B1_task_due_at_time'||nag.rule_id==='B1_task_due_unmarked'){
+   let parts:unknown;
+   try{parts=JSON.parse(key);}catch{return null;}
+   if(!Array.isArray(parts)||parts.length!==3||!isUuid(parts[0])||!isUuid(parts[1])||!validMillis(parts[2])
+      ||parts[0]!==nag.task_id||JSON.stringify(parts)!==key||profileDayKey(new Date(parts[2]),zone)!==day)return null;
+   const held=nag.deferred_task_reminder;
+   if(held&&(held.key!==key||held.day!==day||held.zone!==zone||
+      held.phase!==(nag.rule_id==='B1_task_due_at_time'?'at_time':'unmarked_grace_passed')))return null;
+   target={kind:'task',task_id:parts[0],occurrence_id:parts[1],start_ms:parts[2],deferred:!!held};
+ }else{
+   const evening=nag.rule_id==='B3_evening_review';
+   const review=evening?nag.evening_target:nag.morning_target;
+   if(!review||review.day!==day||review.zone!==zone||typeof review.clock!=='string'||!clock.test(review.clock)||!validMillis(review.at)||
+      profileDayKey(new Date(review.at),zone)!==day||key!==(evening?'evening-review/':'morning-review/')+day)return null;
+   if(evening){
+     const counts=nag.evening_target!;
+     if(!Number.isSafeInteger(counts.total)||!Number.isSafeInteger(counts.pending)||counts.total<2||counts.pending<1||
+        counts.pending>counts.total||counts.pending*2<counts.total)return null;
+     target={kind:'evening',clock:review.clock,at_ms:review.at,total:counts.total,pending:counts.pending};
+   }else target={kind:'morning',clock:review.clock,at_ms:review.at};
+ }
+ return {owner_id:owner,claim_id:id,day,zone,rule_id:nag.rule_id,reminder_key:key,target};
+}
+export type PassiveClaimOutcome='claimed'|'already_claimed'|'daily_cap'|'ineligible';
+/** Only an exact affirmative receipt permits presentation. A duplicate, lost,
+ * wrong-account or mismatched response must never be treated as permission. */
+export function parsePassiveNagClaimReceipt(value:unknown,request:PassiveNagClaim):PassiveClaimOutcome|null {
+ if(!value||typeof value!=='object')return null;
+ const r=value as Record<string,unknown>;
+ if(r.owner_id!==request.owner_id||r.claim_id!==request.claim_id||r.day!==request.day||r.zone!==request.zone||
+    r.rule_id!==request.rule_id||r.reminder_key!==request.reminder_key||!r.target||typeof r.target!=='object')return null;
+ const target=r.target as Record<string,unknown>,expected=Object.entries(request.target);
+ if(Object.keys(target).length!==expected.length||!expected.every(([k,v])=>target[k]===v))return null;
+ return r.outcome==='claimed'||r.outcome==='already_claimed'||r.outcome==='daily_cap'||r.outcome==='ineligible'?r.outcome:null;
+}

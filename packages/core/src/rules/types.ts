@@ -75,6 +75,8 @@ export interface EngineContext {
   task_snapshot_authoritative?: boolean;
   move_tasks?: TaskContext[];
   deferred_task_reminders?:readonly DeferredTaskReminder[];
+  /** Canonical phases reserved elsewhere or capped; never dialogue history. */
+  excluded_passive_claims?:ReadonlyArray<{rule_id:string;reminder_key?:string}>;
   prayers?: PrayerContext[];
   random_roll?: number;
   last_cooldown_ended_at?: Date | string | null;

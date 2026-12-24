@@ -1,3 +1,4 @@
+const {passiveClaimFixture}=require('./passiveClaimFixture.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const{chromium}=require('playwright');
@@ -8,7 +9,8 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
 const baseProfile={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:2,nags_enabled:true,quiet_hours_start:null,quiet_hours_end:null};
 const uid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 async function install(page,ctx,{prayer=false}={}){
- const errors=[],shown=[],reads=[];
+ const errors=[],shown=[],reads=[],claimService=passiveClaimFixture(user.id);
+ const tid=t=>uid(1000+Number(t.id.slice(1))),oid=t=>uid(2000+Number(t.id.slice(1)));
  page.on('pageerror',error=>errors.push(error.message));
  await page.clock.install({time:new Date(today+'T11:59:30+05:00')});
  await page.addInitScript(s=>{if(location.hostname==='127.0.0.1')localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},session);
@@ -31,8 +33,8 @@ async function install(page,ctx,{prayer=false}={}){
    data=profile;
   }
   if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
-  if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=tasks.map(t=>({id:t.id,title:t.title,kind:'one_off',effort:2,important:false,schedule_time:t.at.slice(11,16),duration_min:30}));
-  if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today)data=tasks.map(t=>({id:'o'+t.id,task_id:t.id,occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:t.at}));
+  if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=tasks.map(t=>({id:tid(t),title:t.title,kind:'one_off',effort:2,important:false,schedule_time:t.at.slice(11,16),duration_min:30}));
+  if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today)data=tasks.map(t=>({id:oid(t),task_id:tid(t),occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:t.at}));
   if(prayer&&u.pathname.endsWith('/rest/v1/prayer_occurrences'))data=[['fajr','05:00','06:44'],['dhuhr','07:30','10:00'],['asr','10:00','12:00'],['maghrib','12:00','14:00'],['isha','14:00','23:59']].map(([prayer,start,end])=>({id:'p-'+prayer,prayer,occurrence_date:today,status:'pending',window_start:today+'T'+start+':00Z',window_end:today+'T'+end+':00Z',xp_awarded:0,coins_awarded:0,marked_at:null,within_window:null}));
   if(prayer&&u.pathname.endsWith('/rest/v1/prayer_daily_locks'))data={locked:false,early_attempts:0,locked_until:null};
   if(u.pathname.endsWith('/rest/v1/events')){
@@ -47,6 +49,7 @@ async function install(page,ctx,{prayer=false}={}){
   }
   if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),request=route.request().postDataJSON();data={};
+    if(action==='claim_passive_nag')data=claimService.claim(request);
     if(action==='log_owned_event'){
       if(!events.some(e=>e.client_event_id===request.p_client_event_id)){
         const event={id:request.p_client_event_id,client_event_id:request.p_client_event_id,received_at:request.p_occurred_at,type:request.p_type,screen:request.p_screen,payload:request.p_payload,occurred_at:request.p_occurred_at};

@@ -684,6 +684,7 @@ export class XSessionController {
     authoritativeTasks?:boolean;
     moveTasks?:TaskContext[];
     deferredTaskReminders?:readonly import('../rules/types').DeferredTaskReminder[];
+    excludedPassiveClaims?:import('../rules/types').EngineContext['excluded_passive_claims'];
   }): Nag | null {
     const { now, screen, state, tasks, prayers } = params;
 
@@ -698,6 +699,7 @@ export class XSessionController {
         task_snapshot_authoritative:params.authoritativeTasks===true,
         move_tasks:params.moveTasks,
         deferred_task_reminders:params.deferredTaskReminders,
+        excluded_passive_claims:params.excludedPassiveClaims,
         prayers,
         last_cooldown_ended_at: this.lastCooldownEndedAt,
         rule_history: this.ruleHistory,
@@ -805,9 +807,9 @@ export class XSessionController {
     });
   }
 
-  public confirmNagDelivered(nag:Nag,sequenceId?:string):Date|undefined {
+  public confirmNagDelivered(nag:Nag,sequenceId?:string,actualAt?:Date):Date|undefined {
     const entry=this.provisionalHistory.get(nag);this.provisionalHistory.delete(nag);
-    if(entry){entry.sequence_id=sequenceId;this.deliveredHistory.set(nag,entry);}
+    if(entry){entry.sequence_id=sequenceId;if(actualAt)entry.fired_at=actualAt;this.deliveredHistory.set(nag,entry);}
     return entry?.fired_at;
   }
   public confirmNagBeatDelivered(nag:Nag,index:number):void{

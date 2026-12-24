@@ -59,6 +59,28 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(action("claim")[1]["coins_awarded"],1)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
 
+    def test_passive_claim_is_one_shot_and_owner_bound(self):
+        token,owner=self.login(fixture.PASSIVE_USER)
+        foreign,_=self.login(fixture.EXISTING)
+        row=self.call("/rest/v1/task_occurrences",token)[1][0]
+        start=fixture.datetime.fromisoformat(row["scheduled_at"])
+        key=json.dumps([row["task_id"],row["id"],int(start.timestamp()*1000)],separators=(",",":"))
+        request={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":row["occurrence_date"],"zone":"UTC",
+                 "rule_id":"B1_task_due_at_time","reminder_key":key,
+                 "target":{"kind":"task","task_id":row["task_id"],"occurrence_id":row["id"],"start_ms":int(start.timestamp()*1000),"deferred":False}}
+        path="/rest/v1/rpc/claim_passive_nag"
+        self.assertEqual(self.call(path,foreign,{"p_request":request})[0],403)
+        self.assertEqual(self.call(path,token,{"p_request":request})[1]["outcome"],"claimed")
+        self.assertEqual(self.call(path,token,{"p_request":request})[1]["outcome"],"already_claimed")
+        self.assertEqual(self.call(path,token,{"p_request":{**request,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+        forged={"p_client_event_id":str(uuid.uuid4()),"p_type":"nag_shown","p_payload":{"rule_id":request["rule_id"],"reminder_key":key}}
+        self.assertEqual(self.call("/rest/v1/rpc/log_owned_event",token,forged)[1]["outcome"],"invalid_passive_claim")
+        valid={**forged,"p_payload":{**forged["p_payload"],"passive_claim_id":request["claim_id"],"sequence_id":request["claim_id"],"beat_index":0}}
+        self.assertEqual(self.call("/rest/v1/rpc/log_owned_event",token,valid)[0],200)
+        self.assertEqual(self.call("/rest/v1/rpc/log_owned_event",token,valid)[0],200)
+        self.assertEqual(len(fixture.ACCOUNTS[fixture.PASSIVE_USER]["passive_shown"]),1)
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],0)
+
     def test_explicit_credentials_and_revocation(self):
         self.assertEqual(self.call("/rest/v1/profiles")[0], 401)
         self.assertEqual(self.call("/auth/v1/token?grant_type=password", data={"email": fixture.EXISTING, "password":"wrong"})[0], 400)

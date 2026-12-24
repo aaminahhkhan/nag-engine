@@ -265,6 +265,7 @@ export class RulesEngine {
       };
       const matchingSignal = signals.find((signal) => {
         if (signal.detector !== rule.detector || (rule.match && !rule.match(signal, state, evalContext))) return false;
+        if(context?.excluded_passive_claims?.some(x=>x.rule_id===rule.id&&(x.reminder_key===undefined||x.reminder_key===signal.data?.reminder_key)))return false;
         if (rule.detector === 'task_due' && signal.data?.reminder_key) {
           // Once per scheduled occurrence and phase, not a global cooldown
           // shared by all the user's tasks. Legacy records still count toward the cap.

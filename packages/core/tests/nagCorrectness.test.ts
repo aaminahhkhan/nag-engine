@@ -40,8 +40,22 @@ describe('nag correctness at real profile boundaries',()=>{
    c.discardUndeliveredNag(candidate);
    const stillDue=c.evaluateDueTasks({now,state,screen:'home',tasks})!;
    expect(stillDue.rule_id).toBe(candidate.rule_id);
-   c.confirmNagDelivered(stillDue);c.discardUndeliveredNag(stillDue);
-   expect(c.evaluateDueTasks({now,state,screen:'home',tasks})).toBeNull();
+   const actual=new Date(now.getTime()+2500);
+   expect(c.confirmNagDelivered(stillDue,'exact-confirmed-claim',actual)).toEqual(actual);c.discardUndeliveredNag(stillDue);
+   expect(c.getRuleHistory()[0].fired_at).toEqual(actual);
+   expect(c.evaluateDueTasks({now:actual,state,screen:'home',tasks})).toBeNull();
+ });
+ it('skips an externally reserved phase without using a dialogue receipt or hiding other tasks',()=>{
+   const now=new Date('2026-12-23T10:02:00Z'),tasks=[t('First','2026-12-23T10:00:00Z'),t('Second','2026-12-23T10:01:00Z')];
+   const c=new XSessionController({randomFn:()=>0});
+   const first=c.evaluateDueTasks({now,state,screen:'home',tasks})!;
+   c.discardUndeliveredNag(first);
+   expect(c.getRuleHistory()).toHaveLength(0);
+   const second=c.evaluateDueTasks({now,state,screen:'home',tasks,excludedPassiveClaims:[{rule_id:first.rule_id,reminder_key:first.reminder_key}]})!;
+   expect(second.task_id).not.toBe(first.task_id);
+   c.discardUndeliveredNag(second);
+   expect(c.evaluateDueTasks({now,state,screen:'home',tasks,excludedPassiveClaims:[{rule_id:first.rule_id}]})).toBeNull();
+   expect(c.getRuleHistory()).toHaveLength(0);
  });
  it('guards presentation across off, quiet, protected surfaces, completion, moves and expired windows',()=>{
    const now=new Date('2026-12-23T10:02:00Z'),tasks=[t('Read','2026-12-23T10:00:00Z')];

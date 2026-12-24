@@ -1027,3 +1027,56 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from task_occurrences where user_id=%s",(CONFLICT_OWNER,)).fetchone()==(2,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(CONFLICT_OWNER,)).fetchone()==before
 print("PASS: simultaneous manual timed creation produces one save and one durable conflict; explicit new override allowed, zero rewards.")
+
+# Two independent authenticated sessions race for one optional in-app phase.
+# The actual calendar lock must serialize them before either device can see
+# an affirmative receipt; no history event, wallet or Trust write is made.
+NAG_OWNER,NAG_OTHER=uuid4(),uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'nag-owner@example.invalid'),(%s,'nag-other@example.invalid')",(NAG_OWNER,NAG_OTHER))
+    control.execute("update profiles set timezone='UTC',onboarded_at=now(),nags_enabled=true where user_id in (%s,%s)",(NAG_OWNER,NAG_OTHER))
+    start=control.execute("select date_trunc('minute',public._now())").fetchone()[0].astimezone(timezone.utc)
+    day=start.date()
+    def seed_nag(owner):
+        tid,oid=uuid4(),uuid4()
+        control.execute("insert into tasks(id,user_id,title,kind,schedule_time,duration_min) values(%s,%s,'Fixture timed work','one_off',%s,10)",(tid,owner,start.time()))
+        control.execute("insert into task_occurrences(id,user_id,task_id,occurrence_date,scheduled_at,planned_clock) values(%s,%s,%s,%s,%s,%s)",(oid,owner,tid,day,start,start.time()))
+        return tid,oid
+    first=seed_nag(NAG_OWNER)
+    separate=seed_nag(NAG_OTHER)
+    def request(owner,source,claim_id=None):
+        tid,oid=source
+        ms=int(start.timestamp()*1000)
+        return {"owner_id":str(owner),"claim_id":str(claim_id or uuid4()),"day":day.isoformat(),"zone":"UTC",
+                "rule_id":"B1_task_due_at_time","reminder_key":json.dumps([str(tid),str(oid),ms],separators=(",",":")),
+                "target":{"kind":"task","task_id":str(tid),"occurrence_id":str(oid),"start_ms":ms,"deferred":False}}
+    def claim(conn,owner,payload):
+        return actor(conn,owner,"select claim_passive_nag(%s::jsonb)",(json.dumps(payload),))[0]
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(NAG_OWNER,)).fetchone()
+    r1,r2=request(NAG_OWNER,first),request(NAG_OWNER,first)
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(NAG_OWNER),))
+            f1=pool.submit(claim,a,NAG_OWNER,r1);wait_wallet(a,f1)
+            f2=pool.submit(claim,b,NAG_OWNER,r2);wait_wallet(b,f2)
+            assert claim(control,NAG_OTHER,request(NAG_OTHER,separate))["outcome"]=="claimed"
+            gate.commit()
+            results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["outcome"] for r in results)==["already_claimed","claimed"]
+    winner=next(r for r in results if r["outcome"]=="claimed")
+    assert claim(control,NAG_OWNER,{k:v for k,v in winner.items() if k!="outcome"})["outcome"]=="already_claimed"
+    assert control.execute("select count(*) from lifequest_private.passive_nag_claims where user_id=%s",(NAG_OWNER,)).fetchone()==(1,)
+    # A claim queued behind a committed setting change must use the new off state.
+    second=seed_nag(NAG_OWNER)
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(NAG_OWNER),))
+            f=pool.submit(claim,a,NAG_OWNER,request(NAG_OWNER,second));wait_wallet(a,f)
+            gate.execute("update profiles set nags_enabled=false where user_id=%s",(NAG_OWNER,))
+            gate.commit()
+            assert f.result(timeout=10)["outcome"]=="ineligible"
+        finally:gate.rollback()
+    assert control.execute("select count(*) from events where user_id=%s and type='nag_shown'",(NAG_OWNER,)).fetchone()==(0,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(NAG_OWNER,)).fetchone()==before
+print("PASS: competing passive nags reserve one phase, another owner remains independent, a committed off-switch wins, no fake events or rewards.")

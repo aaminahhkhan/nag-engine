@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, KEY, PORT
 from urllib.request import Request, urlopen
 import json
 import agendaAndroidSmoke as ui
@@ -213,6 +213,35 @@ def focus_earning():
     button("Home");ui.find("1 Coins");os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0;sign_out();ui.find("Sign in")
 
 
+def passive_nag_claim():
+    credentials(PASSIVE_USER,"fixturepass123");button("Sign in");ui.find("Reminder Birch");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":PASSIVE_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError("Actual native passive nag did not produce its claimed display receipt")
+    assert state["claims"]==1 and "Birch timed stretch" in state["shown"][0]["line_text"]
+    assert state["shown"][0]["sequence_id"]==state["shown"][0]["passive_claim_id"]
+    ui.find("Dismiss X messages",exact=True);ui.capture("passive-claim-first-visible")
+    ui.launch_clean_qa();ui.find("Reminder Birch");ui.find("0 Coins")
+    # Fixture event history intentionally does not replay the displayed row.
+    # The independent server claim must still prevent another display on restart.
+    deadline=time.monotonic()+30
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not re-check the due phase")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    ui.capture("passive-claim-restart");sign_out()
+    print("PASS: installed native app displays one claimed passive task phase across cold restart, no reward.",flush=True)
+
+
 def run():
     ui.adb("install", "-r", sys.argv[1])
     cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
@@ -339,6 +368,7 @@ def run():
     reviewed_agenda_schedule()
     prayer_break()
     focus_earning()
+    passive_nag_claim()
     print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, verified atomic reviewed Agenda schedule/cold restart, verified private prayer break, verified focus start/claim/cold restart, and logout", flush=True)
 
 

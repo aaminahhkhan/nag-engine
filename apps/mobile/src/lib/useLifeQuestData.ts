@@ -8,6 +8,8 @@ import {
   validReviewedTaskCreation,parseReviewedTaskCreationReceipt,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,
   canShowInAppNag,
   nagTargetStillRelevant,
+  requiresPassiveNagClaim,makePassiveNagClaim,parsePassiveNagClaimReceipt,profileDayKey,
+  type PassiveNagClaim,type PassiveClaimOutcome,
   PRAYER_ORDER,prayerVisibleOnDay,
   checkedPrayerTimings,
   type PrayerLocationChoice,
@@ -257,6 +259,18 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const initialOpenLoggedRef = useRef(false);
   const refreshVersion = useRef(0);
   const refreshOwnerMounted = useRef(false);
+  // A reservation is not delivery history. Scope exclusions to the current
+  // signed-in calendar and do not let a pending request preempt user actions.
+  const passiveClaims=useRef<{scope:string;pending:string|null;excluded:Map<string,{rule_id:string;reminder_key?:string;until:number}>}>({
+    scope:'',pending:null,excluded:new Map(),
+  });
+  const claimSurfaceEpoch=useRef(0);
+  const lastClaimSurface=useRef({screen:currentScreen,nagsSuspended,busy});
+  if(lastClaimSurface.current.screen!==currentScreen||
+    (!lastClaimSurface.current.nagsSuspended&&nagsSuspended)||(!lastClaimSurface.current.busy&&busy)){
+    claimSurfaceEpoch.current++;
+  }
+  lastClaimSurface.current={screen:currentScreen,nagsSuspended,busy};
   useEffect(() => {
     refreshOwnerMounted.current = true;
     return () => { refreshOwnerMounted.current = false; };
@@ -308,17 +322,22 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     clearBeatTimers();activeNagRef.current=null;activeRuleIdRef.current=null;setActiveRuleId(null);setBubbles([]);
   },[clearBeatTimers]);
 
-  const presentNag = useCallback((nag:Nag|null,screen:string,overrideState?:EngineUserState)=>{
+  const presentNag = useCallback((nag:Nag|null,screen:string,overrideState?:EngineUserState,claim?:PassiveNagClaim)=>{
     if(!nag)return false;
     const now=getNow(),latest=latestRef.current,state=overrideState??toEngineState(latest.profile,latest.userState);
-    const visible=latest.screen===screen&&canShowInAppNag({state,screen,now,foreground:isAppForeground(),suspended:latest.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag});
+    const visible=latest.screen===screen&&canShowInAppNag({state,screen,now,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:latest.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag});
+    if(requiresPassiveNagClaim(nag.rule_id)&&(!claim||claim.owner_id!==session.user.id||claim.rule_id!==nag.rule_id||
+      claim.reminder_key!==nag.reminder_key||claim.zone!==state.timezone||
+      claim.day!==localDateForTimezone(claim.zone,now))){
+      controllerRef.current.discardUndeliveredNag(nag);return false;
+    }
     if(!visible||(!historyReadyRef.current&&!nag.rule_id.startsWith('A1_poke_')&&!nag.rule_id.startsWith('D1_toggle_loop'))||!nag.beats.length||!shouldPreemptInFlightNag(activeRuleIdRef.current,nag.rule_id,pendingBeatsCountRef.current>0)){
       controllerRef.current.discardUndeliveredNag(nag);
       return false;
     }
     clearActiveNag();activeNagRef.current={nag,screen};activeRuleIdRef.current=nag.rule_id;setActiveRuleId(nag.rule_id);
-    const nonce=Crypto.randomUUID();
-    const deliveredAt=controllerRef.current.confirmNagDelivered(nag,nonce)??now;
+    const nonce=claim?.claim_id??Crypto.randomUUID();
+    const deliveredAt=controllerRef.current.confirmNagDelivered(nag,nonce,claim?now:undefined)??now;
     // Persist each actually shown beat under the same sequence receipt. A
     // delayed beat canceled by navigation/off never consumes a dialogue line.
     const persistBeat=(index:number,at:Date)=>{
@@ -327,6 +346,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         rule_id:nag.rule_id,line_id:beat.line_id??nag.line_id??null,line_text:beat.text,
         sequence_id:nonce,sequence_started_at:deliveredAt.toISOString(),beat_index:index,
         ...(nag.reminder_key?{reminder_key:nag.reminder_key}:{}),
+        ...(claim?{passive_claim_id:claim.claim_id}:{}),
         ...(nag.deferred_task_reminder?{deferred_from_protected_moment:true,phase_due_at:new Date(nag.deferred_task_reminder.dueAt).toISOString()}:{}),
         ...(nag.task_id?{task_id:nag.task_id}:{}),
         ...(nag.prayer?{prayer:nag.prayer,prayer_date:nag.prayer_date}:{}),
@@ -392,6 +412,29 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       }
       if(!taskSnapshotReadyRef.current||(!overrideOccurrences&&(latest.loading||latest.busy))||!historyReadyRef.current)return;
       const tasks=toTaskContexts(activeOccurrences),zone=state.timezone??'UTC';
+      const scope=JSON.stringify([session.user.id,profileDayKey(now,zone),zone]);
+      if(passiveClaims.current.scope!==scope)passiveClaims.current={scope,pending:null,excluded:new Map()};
+      const claimState=passiveClaims.current;
+      for(const [key,value] of claimState.excluded)if(value.until<=now.getTime())claimState.excluded.delete(key);
+      const suppressClaim=(rule_id:string,reminder_key:string|undefined,until:number)=>{
+        const key=JSON.stringify([rule_id,reminder_key??null]);
+        if(claimState.excluded.size>=256&&!claimState.excluded.has(key)){
+          // Never evict a confirmed reservation to make room for transient
+          // failures. Fall back to the account-wide server guard.
+          const temporary=[...claimState.excluded].find(([,v])=>Number.isFinite(v.until));
+          if(temporary)claimState.excluded.delete(temporary[0]);else return;
+        }
+        claimState.excluded.set(key,{rule_id,reminder_key,until});
+      };
+      const excluded=(rule:string,key:string|null)=>[...claimState.excluded.values()].some(e=>e.rule_id===rule&&(e.reminder_key===undefined||e.reminder_key===key));
+      if(claimState.pending!==null)return;
+      // Expire the prior presentation synchronously before selecting the next
+      // phase. Otherwise the nowTick render can clear the old bubble while
+      // the new reservation is in flight and invalidate a legitimate check-in.
+      const active=activeNagRef.current;
+      if(active&&(active.screen!==screen||!nagTargetStillRelevant(active.nag,
+        toTaskContexts(overrideMoveTasks??[...activeOccurrences,...latest.upcomingOccurrences]),
+        overridePrayers??latest.prayerOccurrences,now,zone,state.evening_review_time,state.morning_review_time)))clearActiveNag();
       const protectedMoment=!canShowInAppNag({state,screen,now,foreground,suspended:latest.nagsSuspended,cooldown})||pendingBeatsCountRef.current>0;
       const history=controllerRef.current.getRuleHistory();
       heldTaskReminders.current=reconcileDeferredReminders(heldTaskReminders.current,tasks,now,zone,protectedMoment,history);
@@ -403,13 +446,14 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         void refreshDataRef.current?.({silent:true});return;
       }
       heldRequireRefresh.current=false;
+      if(latest.busy)return;
       // B3 is a factual count, so get a new canonical Agenda snapshot on
       // entering the chosen window (including return from a protected modal).
       // Never backfill yesterday or consume a receipt on a failed read.
       const slot=eveningReviewSlot(now,zone,state.evening_review_time);
       const receipt=slot?'evening-review/'+slot.day:null;
       const slotKey=slot?JSON.stringify(slot):null;
-      if(slotKey&&!history.some(h=>h.rule_id==='B3_evening_review'&&h.reminder_key===receipt)){
+      if(slotKey&&!excluded('B3_evening_review',receipt)&&!history.some(h=>h.rule_id==='B3_evening_review'&&h.reminder_key===receipt)){
         if(overrideOccurrences&&eveningVerified)eveningFreshRef.current=slotKey;
         if(eveningFreshRef.current!==slotKey){
           if(!overrideOccurrences&&(!eveningAttemptRef.current||eveningAttemptRef.current.key!==slotKey||now.getTime()-eveningAttemptRef.current.at>=15000)){
@@ -425,7 +469,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       // morning review before presenting it; malformed/unknown history is silent.
       const morningSlot=['home','agenda'].includes(screen)?morningReviewSlot(now,zone,state.morning_review_time):null;
       const morningKey=morningSlot?JSON.stringify(morningSlot):null;
-      if(morningKey&&!history.some(h=>h.rule_id==='B6_morning_review'&&h.reminder_key==='morning-review/'+morningSlot!.day)){
+      if(morningKey&&!excluded('B6_morning_review','morning-review/'+morningSlot!.day)&&!history.some(h=>h.rule_id==='B6_morning_review'&&h.reminder_key==='morning-review/'+morningSlot!.day)){
         if(overrideOccurrences)morningFreshRef.current={key:morningKey,allowed:morningVerified};
         if(morningFreshRef.current?.key!==morningKey){
           if(!overrideOccurrences&&(!morningAttemptRef.current||morningAttemptRef.current.key!==morningKey||now.getTime()-morningAttemptRef.current.at>=15000)){
@@ -436,12 +480,75 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       }else state.morning_review_time=null;
       const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks,authoritativeTasks:true,
         moveTasks:moveSnapshotReadyRef.current?toTaskContexts(overrideMoveTasks??[...activeOccurrences,...latest.upcomingOccurrences]):[],
-        deferredTaskReminders:heldTaskReminders.current,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[]});
+        deferredTaskReminders:heldTaskReminders.current,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[],
+        excludedPassiveClaims:[...claimState.excluded.values()]});
+      if(nag&&requiresPassiveNagClaim(nag.rule_id)){
+        // No fallback display when the service or identity cannot be verified.
+        // Each claim ID is used once, even when connectivity is lost.
+        const request=makePassiveNagClaim(nag,session.user.id,Crypto.randomUUID(),now,zone);
+        if(!request||!supabase){
+          controllerRef.current.discardUndeliveredNag(nag);
+          suppressClaim(nag.rule_id,nag.reminder_key,now.getTime()+90_000);return;
+        }
+        const client=supabase,epoch=claimSurfaceEpoch.current,version=refreshVersion.current,priorNag=activeNagRef.current;
+        claimState.pending=request.claim_id;
+        const relevant=()=>{
+          const data=latestRef.current,at=getNow(),current=toEngineState(data.profile,data.userState);
+          return refreshOwnerMounted.current&&passiveClaims.current===claimState&&claimState.pending===request.claim_id&&
+            claimSurfaceEpoch.current===epoch&&refreshVersion.current===version&&taskSnapshotReadyRef.current&&historyReadyRef.current&&
+            !calendarChangeRef.current&&!data.busy&&activeNagRef.current===priorNag&&data.screen===screen&&
+            current.timezone===request.zone&&localDateForTimezone(request.zone,at)===request.day&&
+            canShowInAppNag({state:current,screen,now:at,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:data.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})&&
+            nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,request.zone,current.evening_review_time,current.morning_review_time);
+        };
+        void (async()=>{
+          let displayed=false,outcome:PassiveClaimOutcome|null=null;
+          const abort=new AbortController(),timeout=setTimeout(()=>{
+            abort.abort();
+            // Release only the local in-flight guard. A server reservation
+            // may still exist, so a late reply must never display this beat.
+            controllerRef.current.discardUndeliveredNag(nag);
+            if(passiveClaims.current===claimState&&claimState.pending===request.claim_id){
+              claimState.pending=null;
+              suppressClaim(request.rule_id,request.reminder_key,getNow().getTime()+90_000);
+            }
+          },8000);
+          try{
+            const {data,error}=await client.rpc('claim_passive_nag',{p_request:request}).abortSignal(abort.signal);
+            if(!error&&!abort.signal.aborted)outcome=parsePassiveNagClaimReceipt(data,request);
+            if(outcome!=='claimed'||!relevant())return;
+            // The private morning check-in may have been saved while the
+            // network response was pending. Never upload its local contents.
+            if(nag.rule_id==='B6_morning_review'){
+              const raw=await AsyncStorage.getItem('@lifequest/day-reviews/v1/'+session.user.id);
+              if(readDailyReviews(raw).some(r=>r.day===request.day&&r.stage==='morning'))return;
+            }
+            const auth=await client.auth.getSession();
+            if(auth.error||auth.data.session?.user.id!==request.owner_id||abort.signal.aborted||!relevant())return;
+            displayed=presentNag(nag,screen,undefined,request);
+            if(displayed){
+              const current=latestRef.current;
+              heldTaskReminders.current=reconcileDeferredReminders(heldTaskReminders.current,toTaskContexts(current.occurrences),getNow(),zone,false,controllerRef.current.getRuleHistory());
+            }
+          }catch{/* Optional passive bubbles fail quiet; OS task alarms are unchanged. */}
+          finally{
+            clearTimeout(timeout);
+            if(!displayed)controllerRef.current.discardUndeliveredNag(nag);
+            if(passiveClaims.current===claimState&&claimState.pending===request.claim_id){
+              claimState.pending=null;
+              if(outcome==='daily_cap')suppressClaim(request.rule_id,undefined,Infinity);
+              else suppressClaim(request.rule_id,request.reminder_key,
+                outcome==='claimed'||outcome==='already_claimed'?Infinity:getNow().getTime()+90_000);
+            }
+          }
+        })();
+        return;
+      }
       if(nag&&presentNag(nag,screen,state)){
         heldTaskReminders.current=reconcileDeferredReminders(heldTaskReminders.current,tasks,now,zone,false,controllerRef.current.getRuleHistory());
         if(nag.rule_id==='A3_idle_teasing_close')void applyShutdownRef.current?.('idle_teasing');
       }
-    },[presentNag,getNow,session.user.id]
+    },[presentNag,getNow,session.user.id,clearActiveNag]
   );
 
   const applyConfirmedLockResult=useCallback((result:ToggleLockResult)=>{
@@ -961,17 +1068,18 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       if (nextState === 'active') {
         recordScreenSeen(latestRef.current.screen);
         if(refreshOnDateChange())return;
-        runDueTaskCheck();
-        // Reconcile again after changes in OS Settings or work done on another device.
+        // Native re-entry needs a fresh canonical read first, not a claim
+        // immediately invalidated by its own refresh generation.
         if (Platform.OS !== 'web') void refreshDataRef.current?.({silent: true});
-      }else {heldTaskReminders.current=[];heldRequireRefresh.current=false;clearActiveNag();}
+        else runDueTaskCheck();
+      }else {claimSurfaceEpoch.current++;heldTaskReminders.current=[];heldRequireRefresh.current=false;clearActiveNag();}
     });
 
     const handleWebFocus = () => {
       if(!refreshOnDateChange())runDueTaskCheck();
     };
     const handleWebVisibility=()=>{
-      if(document.visibilityState==='hidden'){heldTaskReminders.current=[];heldRequireRefresh.current=false;clearActiveNag();}
+      if(document.visibilityState==='hidden'){claimSurfaceEpoch.current++;heldTaskReminders.current=[];heldRequireRefresh.current=false;clearActiveNag();}
     };
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.addEventListener('focus', handleWebFocus);
@@ -988,7 +1096,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     };
   }, [runDueTaskCheck,getNow,clearActiveNag,recordScreenSeen]);
 
-  useEffect(()=>{runDueTaskCheck();},[currentScreen,nagsSuspended,runDueTaskCheck]);
+  useEffect(()=>{runDueTaskCheck();},[currentScreen,nagsSuspended,busy,runDueTaskCheck]);
 
   // 1-second ticker whenever any task lock or shutdown cooldown is active so
   // countdowns tick live and auto-unlock the instant the timer expires.

@@ -18,6 +18,7 @@ EXISTING = "returning@example.invalid"
 FRESH = "fresh@example.invalid"
 PRAYER_USER = "prayer@example.invalid"
 AGENDA_USER = "agenda@example.invalid"
+PASSIVE_USER = "passive@example.invalid"
 LOCK = threading.RLock()
 
 
@@ -40,6 +41,7 @@ def account(email, name=None):
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
         "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "one_off_edit_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
+        "passive_claims": {}, "passive_attempts": 0, "passive_shown": [],
     }
 
 
@@ -100,6 +102,18 @@ def agenda_account():
     item=next(o for o in a["occurrences"].values() if o["task_id"]==fixed)
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
+    return a
+
+
+def passive_account():
+    a=account(PASSIVE_USER,"Reminder Birch")
+    a["profile"]["nags_enabled"]=True
+    start=now().replace(second=0,microsecond=0)
+    tid=add_task(a,"Birch timed stretch",start.date().isoformat(),duration=15)
+    a["tasks"][tid]["schedule_time"]=start.strftime("%H:%M")
+    o=next(row for row in a["occurrences"].values() if row["task_id"]==tid)
+    o["planned_clock"]=start.strftime("%H:%M")
+    o["scheduled_at"]=start.isoformat()
     return a
 
 
@@ -199,9 +213,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reject("Invalid fixture clock step")
                 ACCOUNTS[email]["focus_offset"] += seconds
                 return self.respond({"advanced":seconds})
+            if self.command=="POST" and u.path=="/qa/passive-result":
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or b!={"email":PASSIVE_USER}:
+                    return self.reject("QA control required",403)
+                a=ACCOUNTS.get(PASSIVE_USER)
+                if not a:return self.reject("Fixture account unavailable",404)
+                return self.respond({"attempts":a["passive_attempts"],"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                if email not in (EXISTING, FRESH, PRAYER_USER, AGENDA_USER) or b.get("password") != PASSWORD:
+                if email not in (EXISTING, FRESH, PRAYER_USER, AGENDA_USER, PASSIVE_USER) or b.get("password") != PASSWORD:
                     return self.reject("Invalid login credentials", 400)
                 if u.path.endswith("/signup"):
                     if email != FRESH or email in ACCOUNTS:
@@ -209,6 +229,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email] = account(email)
                 if email==AGENDA_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=agenda_account()
+                if email==PASSIVE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=passive_account()
                 if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
                     return self.reject("Invalid login credentials")
                 return self.respond(session(email))
@@ -283,9 +305,47 @@ class Handler(BaseHTTPRequestHandler):
             a["closures"].add(date)
             return self.respond({"date": date, "already_closed": existed, "tasks_total": 0,
                                  "good_day": False, "streak_before": 0, "streak_current": 0})
+        if action=="claim_passive_nag":
+            if set(b)!={"p_request"} or not isinstance(b["p_request"],dict):
+                return self.reject("Exact claim required")
+            r=b["p_request"];owner=a["user"]["id"]
+            if r.get("owner_id")!=owner:return self.reject("Different fixture owner",403)
+            if set(r)!={"owner_id","claim_id","day","zone","rule_id","reminder_key","target"}:
+                return self.reject("Exact claim required")
+            t=r.get("target")
+            if not isinstance(t,dict) or set(t)!={"kind","task_id","occurrence_id","start_ms","deferred"} or t.get("kind")!="task":
+                return self.reject("Fixture supports only the actual task phase")
+            try:
+                uuid.UUID(r["claim_id"]);uuid.UUID(t["task_id"]);uuid.UUID(t["occurrence_id"])
+                start=datetime.fromtimestamp(t["start_ms"]/1000,tz=timezone.utc)
+            except (ValueError,TypeError,OverflowError,KeyError):
+                return self.reject("Invalid target")
+            if type(t["start_ms"]) is not int or type(t["deferred"]) is not bool or t["deferred"]:
+                return self.reject("Only exact ordinary phase fixture")
+            key=json.dumps([t["task_id"],t["occurrence_id"],t["start_ms"]],separators=(",",":"))
+            if r["reminder_key"]!=key or r["rule_id"]!="B1_task_due_at_time":
+                return self.reject("Exact fixture key required")
+            a["passive_attempts"]+=1
+            o=a["occurrences"].get(t["occurrence_id"])
+            at=now()
+            if (not a["profile"]["nags_enabled"] or r["zone"]!="UTC" or r["day"]!=at.date().isoformat()
+                or not o or o["task_id"]!=t["task_id"] or o["status"]!="pending" or o["occurrence_date"]!=r["day"]
+                or o["scheduled_at"]!=start.isoformat() or not start<=at<start+timedelta(minutes=5)):
+                return self.respond({**r,"outcome":"ineligible"})
+            if key in a["passive_claims"] or any(c["claim_id"]==r["claim_id"] for c in a["passive_claims"].values()):
+                return self.respond({**r,"outcome":"already_claimed"})
+            a["passive_claims"][key]=r
+            return self.respond({**r,"outcome":"claimed"})
         if action == "log_owned_event":
             if not b.get("p_client_event_id"):
                 return self.reject("Missing event receipt")
+            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id")=="B1_task_due_at_time":
+                payload=b.get("p_payload") or {};claimed=a["passive_claims"].get(payload.get("reminder_key"))
+                if not claimed or payload.get("passive_claim_id")!=claimed["claim_id"] or payload.get("sequence_id")!=claimed["claim_id"] or payload.get("beat_index")!=0:
+                    return self.respond({"client_event_id":b["p_client_event_id"],"logged":False,"outcome":"invalid_passive_claim"})
+                if any(row["passive_claim_id"]==payload["passive_claim_id"] for row in a["passive_shown"]):
+                    return self.respond({"client_event_id":b["p_client_event_id"],"logged":False,"outcome":"passive_claim_already_logged"})
+                a["passive_shown"].append(payload)
             a["events"].add(b["p_client_event_id"])
             return self.respond({"client_event_id": b["p_client_event_id"], "logged": True})
         if action in {"study_slot_snapshot","future_study_slot_snapshot"}:
