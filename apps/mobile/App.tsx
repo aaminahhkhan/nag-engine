@@ -150,9 +150,12 @@ function SignedInShell({
   const registerMemoryLeave=useCallback((guard:MemoryLeaveGuard|null)=>{memoryLeave.current=guard;},[]);
   const achievementLeave=useRef<MemoryLeaveGuard|null>(null);
   const registerAchievementLeave=useCallback((guard:MemoryLeaveGuard|null)=>{achievementLeave.current=guard;},[]);
+  const starterLeave=useRef<MemoryLeaveGuard|null>(null);
+  const registerStarterLeave=useCallback((guard:MemoryLeaveGuard|null)=>{starterLeave.current=guard;},[]);
   const setRoute=useCallback((next:AppRoute)=>{
     if(routeRef.current==='memory'&&next!=='memory'&&memoryLeave.current?.(()=>setRouteRaw(next)))return false;
     if(routeRef.current==='achievements'&&next!=='achievements'&&achievementLeave.current?.(()=>setRouteRaw(next)))return false;
+    if(routeRef.current==='starter'&&next!=='starter'&&starterLeave.current?.(()=>setRouteRaw(next)))return false;
     setRouteRaw(next);return true;
   },[]);
   const [agendaBatchOffset,setAgendaBatchOffset]=useState(0);
@@ -352,7 +355,7 @@ function SignedInShell({
       const next=readInitialWebRoute();
       if(next!==route){
         setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);
-        if(!setRoute(next)&&(route==='memory'||route==='achievements')){
+        if(!setRoute(next)&&(route==='memory'||route==='achievements'||route==='starter')){
           // A browser Back/hash change must not unmount an unfinished private note.
           // Replace the URL rather than inserting a new history entry.
           window.history.replaceState(null,'',window.location.pathname+window.location.search+'#/'+route);
@@ -560,7 +563,7 @@ function SignedInShell({
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}
           onDismiss={data.dismissBubbles} onWalletChanged={() => void data.refreshData({ silent: true })} />
       ) : route==='starter' ? (
-        <StarterPlanScreen onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} plan={starter} today={data.todayDate} projects={projects} onSubmit={data.submitReviewedTaskBatch}
+        <StarterPlanScreen registerLeave={registerStarterLeave} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} plan={starter} today={data.todayDate} projects={projects} onSubmit={data.submitReviewedTaskBatch}
           taskError={data.error} dataReady={!!data.profile?.onboarded_at&&!data.loading} onHome={()=>setRoute('home')}
           onAgenda={()=>{setReturnToTimeline(false);setReturnToStudy(false);setRoute('agenda');}}
           onCards={()=>{setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}/>

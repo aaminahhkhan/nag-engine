@@ -1,11 +1,12 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import {useEffect,useRef,useState} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {emptyStarter,previewStarter,routineDaysLabel,starterReviewStale,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,type ChatTaskBatch,type ProjectCard,type StarterDraft,type StarterState} from '@foundation/core';
+import {emptyStarter,previewStarter,routineDaysLabel,starterReviewStale,formatProjectDate,ISO_WEEKDAYS,WEEKDAY_LABELS,type ChatTaskBatch,type StarterDraft,type StarterState} from '@foundation/core';
 import type {useStarterPlan} from '../lib/useStarterPlan';
 import type {useProjectCards} from '../lib/useProjectCards';
 import BlueHourHeader from './BlueHourHeader';
+import FocusedSectionTabs from './FocusedSectionTabs';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
@@ -19,14 +20,14 @@ function Action({label,onPress,primary=false,disabled=false}:{label:string;onPre
   <Text style={buttons.label}>{label}</Text>
  </Pressable>;
 }
-function Field({label,value,onChange,placeholder,maxLength=120,keyboardType='default'}:{
- label:string;value:string;onChange:(text:string)=>void;placeholder?:string;maxLength?:number;keyboardType?:'default'|'number-pad';
+function Field({label,value,onChange,placeholder,maxLength=120,keyboardType='default',disabled=false}:{
+ label:string;value:string;onChange:(text:string)=>void;placeholder?:string;maxLength?:number;keyboardType?:'default'|'number-pad';disabled?:boolean;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
 
  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label}
   value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={blue.secondary}
-  maxLength={maxLength} keyboardType={keyboardType} style={styles.input}/></View>;
+  maxLength={maxLength} keyboardType={keyboardType} editable={!disabled} style={styles.input}/></View>;
 }
 export function StarterInvite({pending,onOpen,onSkip,onFirstPromise}:{pending:boolean;onOpen:()=>void;onSkip:()=>void;onFirstPromise?:()=>void}){
   const styles=usePaletteStyles(paletteBase_styles);
@@ -38,71 +39,101 @@ export function StarterInvite({pending,onOpen,onSkip,onFirstPromise}:{pending:bo
     {!pending&&<Action label="Not now" onPress={onSkip}/>}</View>
  </View>;
 }
-function DraftForm({state,today,save,onReview,onClose,error}:{state:StarterState;today:string;save:ReturnType<typeof useStarterPlan>['save'];onReview:(draft:StarterDraft)=>Promise<boolean>;onClose:()=>void;error:string}){
-  const buttons=usePaletteStyles(paletteBase_buttons);
-  const styles=usePaletteStyles(paletteBase_styles);
-
- const [draft,setDraft]=useState(state.draft),[busy,setBusy]=useState(false);
- const timer=useRef<ReturnType<typeof setTimeout>|null>(null);
- const changed=useRef(false),lastDraft=useRef(draft);
- const update=(next:StarterDraft)=>{lastDraft.current=next;setDraft(next);changed.current=true;};
+type StarterSection='task'|'routine'|'goal';
+type LeaveGuard=(next:()=>void)=>boolean;
+const starterSections=[{id:'task',label:'Task'},{id:'routine',label:'Routine'},{id:'goal',label:'Goal'}] as const;
+function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,registerLeave,dataReady}:{state:StarterState;today:string;save:ReturnType<typeof useStarterPlan>['save'];onReview:(draft:StarterDraft)=>Promise<boolean>;onClose:()=>void;error:string;stale:boolean;onReload:()=>void;registerLeave:(guard:LeaveGuard|null)=>void;dataReady:boolean}){
+ const buttons=usePaletteStyles(paletteBase_buttons),styles=usePaletteStyles(paletteBase_styles);
+ const [draft,setDraft]=useState(state.draft),[busy,setBusy]=useState(false),[section,setSection]=useState<StarterSection>('task'),[leave,setLeave]=useState<(()=>void)|null>(null);
+ const timer=useRef<ReturnType<typeof setTimeout>|null>(null),busyRef=useRef(false),lastDraft=useRef(draft),savedDraft=useRef(JSON.stringify(draft)),discard=useRef(false),alive=useRef(true);
+ const update=(next:StarterDraft)=>{if(busyRef.current)return;lastDraft.current=next;setDraft(next);};
  const cancelTimer=()=>{if(timer.current)clearTimeout(timer.current);timer.current=null;};
+ const isDirty=()=>savedDraft.current!==JSON.stringify(lastDraft.current);
+ const write=async(value:StarterDraft)=>{const ok=await save({version:1,stage:'draft',draft:value},'draft');if(ok)savedDraft.current=JSON.stringify(value);return ok;};
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{
-  if(!changed.current||busy)return;
-  timer.current=setTimeout(()=>void save({version:1,stage:'draft',draft},'draft'),180);
+  if(!isDirty()||busy||stale||leave)return;
+  timer.current=setTimeout(()=>void write(draft),180);
   return cancelTimer;
- },[draft,busy,save]);
- useEffect(()=>()=>{cancelTimer();if(changed.current)void save({version:1,stage:'draft',draft:lastDraft.current},'draft');},[save]);
- const review=async()=>{
-  cancelTimer();setBusy(true);
-  if(!await onReview(draft))setBusy(false);
+ },[draft,busy,save,stale,leave]);
+ useEffect(()=>()=>{cancelTimer();if(!discard.current&&!stale&&isDirty())void save({version:1,stage:'draft',draft:lastDraft.current},'draft');},[save]);
+ const lock=()=>{if(busyRef.current)return false;busyRef.current=true;cancelTimer();setBusy(true);return true;};
+ const unlock=()=>{busyRef.current=false;if(alive.current)setBusy(false);};
+ const guard:LeaveGuard=next=>{
+  if(busyRef.current||leave)return true;
+  if(!isDirty())return false;
+  if(stale){setLeave(()=>next);return true;}
+  if(!lock())return true;
+  void write(lastDraft.current).then(ok=>{if(!alive.current)return;if(ok){discard.current=true;busyRef.current=false;next();}else{unlock();setLeave(()=>next);}});
+  return true;
  };
- const leave=async()=>{cancelTimer();setBusy(true);if(await save({version:1,stage:'draft',draft},'draft'))onClose();else setBusy(false);};
- return <>
-  <View style={styles.card}>
+ useLayoutEffect(()=>{registerLeave(guard);return()=>registerLeave(null);});
+ const review=async()=>{
+  if(stale||!dataReady||!lock())return;const snapshot=lastDraft.current;
+  if(await onReview(snapshot)){savedDraft.current=JSON.stringify(snapshot);discard.current=true;}
+  unlock();
+ };
+ const leaveSaved=async()=>{if(stale||!lock())return;if(await write(lastDraft.current)){discard.current=true;busyRef.current=false;onClose();}else unlock();};
+ const reloadSaved=()=>{if(isDirty()){setLeave(()=>onReload);return;}discard.current=true;onReload();};
+ if(leave)return <View style={styles.leaveReview}>
+  <Text style={styles.heroText}>Leave without saving your latest changes?</Text>
+  <Text style={styles.note}>The saved plan stays intact. Your latest typed changes could not be saved.</Text>
+  <Action label="Keep editing" primary onPress={()=>setLeave(null)}/>
+  <Action label="Leave without saving latest changes" onPress={()=>{discard.current=true;savedDraft.current=JSON.stringify(lastDraft.current);const next=leave;setLeave(null);next();}}/>
+ </View>;
+ return <View style={styles.draftRoot} testID="starter-draft-form">
+  <View style={styles.hero}><View style={styles.portrait}><XPortrait size={48} testID="starter-x-portrait"/></View><View style={styles.heroCopy}><Text style={styles.eyebrow}>A SMALL START</Text><Text style={styles.heroText}>One thing at a time.</Text><Text style={styles.note}>Pick any of these. All three are optional.</Text></View></View>
+  <FocusedSectionTabs sections={starterSections} selected={section} onSelect={setSection} label="First plan sections" disabled={busy}/>
+  <ScrollView key={section} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+   {!!stale&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Action label="Reload saved first plan" onPress={reloadSaved}/></View>}
+   {section==='task'&&<View style={styles.card}>
    <Text accessibilityRole="header" style={styles.heading}>One thing to do</Text>
    <Text style={styles.copy}>Something real, not a random task for coins. Leave blank to skip.</Text>
-   <Field label="First task" value={draft.task} onChange={task=>update({...draft,task})} placeholder="e.g. Check my notes"/>
+   <Field disabled={busy} label="First task" value={draft.task} onChange={task=>update({...draft,task})} placeholder="e.g. Check my notes"/>
    {!!draft.task.trim()&&<>
-    <Field label="Task date" value={draft.taskDay} onChange={taskDay=>update({...draft,taskDay})} maxLength={10} placeholder={today}/>
-    <Field label="Task minutes (optional)" value={draft.taskMinutes} onChange={taskMinutes=>update({...draft,taskMinutes})} maxLength={4} keyboardType="number-pad"/>
+    <Field disabled={busy} label="Task date" value={draft.taskDay} onChange={taskDay=>update({...draft,taskDay})} maxLength={10} placeholder={today}/>
+    <Field disabled={busy} label="Task minutes (optional)" value={draft.taskMinutes} onChange={taskMinutes=>update({...draft,taskMinutes})} maxLength={4} keyboardType="number-pad"/>
    </>}
-  </View>
-  <View style={styles.card}>
+  </View>}
+   {section==='routine'&&<View style={styles.card}>
    <Text accessibilityRole="header" style={styles.heading}>A repeating routine</Text>
    <Text style={styles.copy}>Only on the days you actually need it.</Text>
-   <Field label="Routine name" value={draft.routine} onChange={routine=>update({...draft,routine})} placeholder="e.g. Review tomorrow’s lessons"/>
+   <Field disabled={busy} label="Routine name" value={draft.routine} onChange={routine=>update({...draft,routine})} placeholder="e.g. Review tomorrow’s lessons"/>
    {!!draft.routine.trim()&&<>
-    <Field label="Routine minutes (optional)" value={draft.routineMinutes} onChange={routineMinutes=>update({...draft,routineMinutes})} maxLength={4} keyboardType="number-pad"/>
+    <Field disabled={busy} label="Routine minutes (optional)" value={draft.routineMinutes} onChange={routineMinutes=>update({...draft,routineMinutes})} maxLength={4} keyboardType="number-pad"/>
     <View style={styles.row}>{ISO_WEEKDAYS.map(day=>{
       const selected=draft.routineDays.includes(day);
       return <Pressable key={day} accessibilityRole="checkbox" accessibilityLabel={'Routine '+WEEKDAY_LABELS[day-1]} accessibilityState={{checked:selected}}
-       onPress={()=>update({...draft,routineDays:selected?draft.routineDays.filter(n=>n!==day):[...draft.routineDays,day].sort((a,b)=>a-b)})}
+       disabled={busy} onPress={()=>update({...draft,routineDays:selected?draft.routineDays.filter(n=>n!==day):[...draft.routineDays,day].sort((a,b)=>a-b)})}
        style={[styles.day,selected?buttons.selected:buttons.tile]}><Text style={buttons.label}>{WEEKDAY_LABELS[day-1].slice(0,3)}</Text></Pressable>;
     })}</View>
    </>}
-  </View>
-  <View style={styles.card}>
+  </View>}
+   {section==='goal'&&<View style={styles.card}>
    <Text accessibilityRole="header" style={styles.heading}>Something you’re working towards</Text>
    <Text style={styles.copy}>Optional exam or project card. Unknown deadlines can stay blank.</Text>
-   <Field label="Goal name" value={draft.goal.title} onChange={title=>update({...draft,goal:{...draft.goal,title}})} placeholder="e.g. Upcoming exam"/>
+   <Field disabled={busy} label="Goal name" value={draft.goal.title} onChange={title=>update({...draft,goal:{...draft.goal,title}})} placeholder="e.g. Upcoming exam"/>
    {!!draft.goal.title.trim()&&<>
     <View style={styles.row}>{(['exam','project'] as const).map(kind=><Pressable accessibilityRole="radio" accessibilityState={{checked:draft.goal.kind===kind}} accessibilityLabel={kind==='exam'?'Exam goal':'Project goal'} key={kind}
-     onPress={()=>update({...draft,goal:{...draft.goal,kind}})} style={[styles.day,draft.goal.kind===kind?buttons.selected:buttons.tile]}>
+     disabled={busy} onPress={()=>update({...draft,goal:{...draft.goal,kind}})} style={[styles.day,draft.goal.kind===kind?buttons.selected:buttons.tile]}>
      <Text style={buttons.label}>{kind==='exam'?'Exam':'Project'}</Text></Pressable>)}</View>
-    <Field label="Goal deadline (optional)" value={draft.goal.dueDate} onChange={dueDate=>update({...draft,goal:{...draft.goal,dueDate}})} maxLength={10} placeholder="YYYY-MM-DD"/>
-    <Field label="Next step (optional)" value={draft.goal.nextStep} maxLength={200} onChange={nextStep=>update({...draft,goal:{...draft.goal,nextStep}})}/>
+    <Field disabled={busy} label="Goal deadline (optional)" value={draft.goal.dueDate} onChange={dueDate=>update({...draft,goal:{...draft.goal,dueDate}})} maxLength={10} placeholder="YYYY-MM-DD"/>
+    <Field disabled={busy} label="Next step (optional)" value={draft.goal.nextStep} maxLength={200} onChange={nextStep=>update({...draft,goal:{...draft.goal,nextStep}})}/>
    </>}
+  </View>}
+  </ScrollView>
+  <View style={styles.footer} testID="starter-draft-actions">
+   {!stale&&!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+   <Text style={styles.note}>{[draft.task.trim()?'Task entered':'',draft.routine.trim()?'Routine entered':'',draft.goal.title.trim()?'Goal entered':''].filter(Boolean).join(' · ')||'Nothing is added until you review it.'}</Text>
+   <Action label="Review first plan" primary disabled={busy||stale||!dataReady} onPress={()=>void review()}/>
+   <Action label="Save draft & leave" disabled={busy||stale} onPress={()=>void leaveSaved()}/>
   </View>
-  {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-  <Action label="Review first plan" primary disabled={busy} onPress={()=>void review()}/>
-  <Action label="Save draft & leave" disabled={busy} onPress={()=>void leave()}/>
- </>;
+ </View>;
 }
 
-export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,onAgenda,onCards,onFirstPromise,taskError,dataReady}:{
+export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,onAgenda,onCards,onFirstPromise,taskError,dataReady,registerLeave}:{
  plan:ReturnType<typeof useStarterPlan>;today:string;projects:ReturnType<typeof useProjectCards>;
- onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;onHome:()=>void;onAgenda:()=>void;onCards:()=>void;onFirstPromise?:()=>void;taskError:string|null;dataReady:boolean;
+ onSubmit:(batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;onHome:()=>void;onAgenda:()=>void;onCards:()=>void;onFirstPromise?:()=>void;taskError:string|null;dataReady:boolean;registerLeave?:(guard:LeaveGuard|null)=>void;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -111,7 +142,10 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
  const todayRows=state?.review?.batch?.rows.filter(row=>row.kind==='routine'?row.routineDays?.includes(isoToday):row.day===today)??[];
  const knownMinutes=todayRows.reduce((sum,row)=>sum+(row.durationMinutes??0),0),unknown=todayRows.filter(row=>row.durationMinutes===null).length;
  const [error,setError]=useState(''),[saving,setSaving]=useState(false);
- const inflight=useRef(false);
+ const inflight=useRef(false),draftLeave=useRef<LeaveGuard|null>(null);
+ const registerDraftLeave=(guard:LeaveGuard|null)=>{draftLeave.current=guard;};
+ useLayoutEffect(()=>{registerLeave?.(next=>inflight.current||!!draftLeave.current?.(next));return()=>registerLeave?.(null);});
+ useEffect(()=>{if(Platform.OS==='web')return;const back=BackHandler.addEventListener('hardwareBackPress',()=>{onHome();return true;});return()=>back.remove();},[onHome]);
  const preview=async(draft:StarterDraft)=>{
   const result=previewStarter(draft,today,{batch:Crypto.randomUUID(),goal:Crypto.randomUUID()});
   if('error' in result){setError(result.error);return false;}
@@ -119,7 +153,7 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
   return plan.save({version:1,stage:'review',draft,review:result.review},'draft');
  };
  const confirm=async()=>{
-  if(!state?.review||inflight.current)return;
+  if(!state?.review||inflight.current||plan.stale)return;
   const stale=state.stage==='review'&&starterReviewStale(state.review,today);
   if(stale){setError('Your plan date changed. Edit the preview before saving.');return;}
   inflight.current=true;setSaving(true);setError('');
@@ -149,15 +183,15 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
    await plan.save({...checkpoint,stage:'done'},'pending');
   }finally{inflight.current=false;setSaving(false);}
  };
- const restart=()=>void plan.save(emptyStarter(today),state?.stage??null);
+ const restart=()=>{if(!plan.stale)void plan.save(emptyStarter(today),state?.stage??null);};
  return <View style={styles.root} testID="starter-plan-screen">
   <BlueHourHeader title="First plan" back={{label:'Home',onPress:onHome,disabled:saving}}/>
+  {plan.ready&&state?.stage==='draft'?<DraftForm dataReady={dataReady} key="draft" state={state} today={today} save={plan.save} onReview={preview} onClose={onHome} error={error||plan.error} stale={plan.stale} onReload={()=>{setError('');plan.reload();}} registerLeave={registerDraftLeave}/>:<>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    <View style={styles.hero}><View style={styles.portrait}><XPortrait size={48} testID="starter-x-portrait"/></View>
     <View style={styles.heroCopy}><Text style={styles.eyebrow}>A SMALL START</Text><Text style={styles.heroText}>One thing at a time. Leave some room to breathe.</Text></View></View>
    {!dataReady?<Text style={styles.note}>Opening your current profile date…</Text>:!plan.ready?<><Text style={styles.note}>{plan.error||'Opening the saved plan…'}</Text>{!!plan.error&&<Action label="Retry opening plan" onPress={plan.reload}/>}</>
-   :!state||state.stage==='skipped'?<View style={styles.card}><Text style={styles.copy}>Choose a task, routine or goal. Nothing is added until you review and confirm.</Text><Action label="Start optional plan" primary onPress={restart}/></View>
-   :state.stage==='draft'?<DraftForm key="draft" state={state} today={today} save={plan.save} onReview={preview} onClose={onHome} error={error||plan.error}/>
+   :!state||state.stage==='skipped'?<View style={styles.card}><Text style={styles.copy}>Choose a task, routine or goal. Nothing is added until you review and confirm.</Text><Action label="Start optional plan" primary disabled={plan.stale} onPress={restart}/></View>
    :state.review&&<>
     <View style={styles.card}>
      <Text accessibilityRole="header" style={styles.heading}>{state.stage==='done'?'Your plan is saved':'Review first plan'}</Text>
@@ -178,17 +212,21 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
     {state.stage==='done'?<><Action label="Open Agenda" primary onPress={onAgenda}/><Action label="Open Cards" onPress={onCards}/>{onFirstPromise&&<View style={styles.card}><Text style={styles.heading}>A word to X?</Text><Text style={styles.copy}>Optional. Pick a promise you want to keep and review the exact check. You don’t need to make one.</Text><Action label="Make a first promise" onPress={onFirstPromise}/></View>}<Action label="Back to Home" onPress={onHome}/></>
     :<>
      {state.stage==='pending'&&<Text style={styles.note}>The exact request is saved. Retry it without duplicating tasks or the goal; confirmed sections are shown above.</Text>}
-     {!!(error||plan.error||taskError)&&<Text accessibilityRole="alert" style={styles.error}>{error||plan.error||taskError}</Text>}
-     <Action label={saving?'Saving…':state.stage==='pending'?'Retry same plan':'Confirm first plan'} primary disabled={saving} onPress={()=>void confirm()}/>
-     {state.stage==='review'&&<Action label="Edit preview" disabled={saving} onPress={()=>{setError('');void plan.save({version:1,stage:'draft',draft:state.draft},'review');}}/>}
-     <Action label="Leave for later" disabled={saving} onPress={onHome}/>
+     {!plan.stale&&!!(error||plan.error||taskError)&&<Text accessibilityRole="alert" style={styles.error}>{error||plan.error||taskError}</Text>}
+
     </>}
    </>}
+   {plan.stale&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{plan.error}</Text><Action label="Reload saved first plan" onPress={()=>{setError('');plan.reload();}}/></View>}
   </ScrollView>
+  {dataReady&&plan.ready&&state?.review&&(state.stage==='review'||state.stage==='pending')&&<View style={styles.footer} testID="starter-review-actions">
+   <Action label={saving?'Saving…':state.stage==='pending'?'Retry same plan':'Confirm first plan'} primary disabled={saving||plan.stale} onPress={()=>void confirm()}/>
+   <View style={styles.actionRow}>{state.stage==='review'&&<View style={styles.actionCell}><Action label="Edit preview" disabled={saving||plan.stale} onPress={()=>{setError('');void plan.save({version:1,stage:'draft',draft:state.draft},'review');}}/></View>}<View style={styles.actionCell}><Action label="Leave for later" disabled={saving} onPress={onHome}/></View></View>
+  </View>}
+  </>}
  </View>;
 }
 const styles=StyleSheet.create({
- root:{flex:1,minHeight:0,backgroundColor:blue.night},content:{padding:14,gap:12,paddingBottom:28},
+ root:{flex:1,minHeight:0,backgroundColor:blue.night},draftRoot:{flex:1,minHeight:0},footer:{borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night,gap:7,padding:12},actionRow:{flexDirection:'row',gap:7},actionCell:{flex:1,minWidth:0},leaveReview:{flex:1,justifyContent:'center',padding:16,gap:12},content:{padding:14,gap:12,paddingBottom:28},
  invite:{backgroundColor:blue.violet,padding:9,borderBottomWidth:1,borderColor:blue.tileBorder,gap:5},
  inviteText:{color:blue.cream,fontWeight:'700',fontSize:13},row:{flexDirection:'row',flexWrap:'wrap',gap:6},
  hero:{flexDirection:'row',alignItems:'center',gap:10,padding:8},portrait:{width:52,height:52,backgroundColor:blue.tile,borderColor:blue.gold,borderWidth:1,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'},

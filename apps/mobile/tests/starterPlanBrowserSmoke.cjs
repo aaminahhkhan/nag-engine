@@ -63,21 +63,48 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
     await button('Not now').tap();await invitation.waitFor({state:'hidden'});
     await button('Help').tap();await button('First plan').tap();await button('Start optional plan').tap();
    }else await button('Make first plan').tap();
+   const tab=name=>page.getByRole('tab',{name,exact:true});
    await field('First task').fill('Read a chapter');
+   assert.equal(await field('Routine name').count(),0,'Only the active first-plan section is present');
+   if(w===320){
+    await page.evaluate(()=>{location.hash='#/home';});await invitation.waitFor();
+    await button('Make first plan').tap();assert.equal(await field('First task').inputValue(),'Read a chapter');
+   }
+   if(w===390){
+    await page.evaluate(()=>{const original=Storage.prototype.setItem;window.__qaRestoreStarter=()=>{Storage.prototype.setItem=original;};Storage.prototype.setItem=function(k,v){if(k.startsWith('@lifequest/starter-plan/v1/'))throw new DOMException('QA starter write failure','QuotaExceededError');return original.call(this,k,v);};});
+    await field('First task').fill('Read a chapter draft');
+    await button('Home').tap();await page.getByText('Leave without saving your latest changes?',{exact:true}).waitFor();
+    await button('Keep editing').tap();assert.equal(await field('First task').inputValue(),'Read a chapter draft');
+    await page.evaluate(()=>window.__qaRestoreStarter());await field('First task').fill('Read a chapter');await button('Save draft & leave').tap();await invitation.waitFor();
+    await button('Make first plan').tap();assert.equal(await field('First task').inputValue(),'Read a chapter');
+   }
    await field('Task minutes (optional)').fill('20');
-   await field('Routine name').fill('Review notes');
+   await tab('Routine').tap();await field('Routine name').fill('Review notes');
    await field('Routine minutes (optional)').fill('15');
    await page.getByRole('checkbox',{name:'Routine Monday',exact:true}).tap();
    await page.getByRole('checkbox',{name:'Routine Wednesday',exact:true}).tap();
-   await field('Goal name').fill('January exam');
+   await tab('Goal').tap();await field('Goal name').fill('January exam');
    await field('Goal deadline (optional)').fill('2027-01-29');
    await field('Next step (optional)').fill('Arrays');
    // Debounced local drafts survive a restart even before the preview.
    await page.clock.fastForward(250);await page.waitForFunction(()=>localStorage.getItem('@lifequest/starter-plan/v1/'+ '00000000-0000-4000-8000-000000000081')?.includes('Arrays'));
    await page.reload();await field('First task').waitFor();assert.equal(await field('First task').inputValue(),'Read a chapter');
-   assert.equal(await field('Goal name').inputValue(),'January exam');
+   await tab('Goal').tap();assert.equal(await field('Goal name').inputValue(),'January exam');
+   const footer=page.getByTestId('starter-draft-actions');await footer.waitFor();const box=await button('Review first plan').boundingBox();assert(box&&box.height>=44&&box.y+box.height<=h,'First plan review is in a fixed touchable dock');await page.screenshot({path:out+'/first-plan-goal-'+w+'.png'});
    await button('Review first plan').tap();await page.getByRole('heading',{name:'Review first plan',exact:true}).waitFor();
    assert.equal(tasks.length,0);assert.equal(requests.length,0);
+   let stalePeer=null;
+   if(w===320||w===430){
+    stalePeer=await ctx.newPage();await stalePeer.clock.install({time:new Date(today+'T10:00:00+05:00')});
+    if(w===430)await stalePeer.addInitScript(()=>window.addEventListener('storage',event=>{if(event.key?.startsWith('@lifequest/starter-plan/v1/'))event.stopImmediatePropagation();},true));
+    await stalePeer.goto(site+'#/starter');await stalePeer.getByRole('button',{name:'Confirm first plan',exact:true}).waitFor();
+    await stalePeer.getByText('Read a chapter',{exact:true}).waitFor();
+    // The other actual browser holds an older review. Change the first plan through its real editor.
+    await button('Edit preview').tap();await field('First task').fill('Read a chapter revised');await button('Review first plan').tap();
+    await page.getByRole('heading',{name:'Review first plan',exact:true}).waitFor();
+    await page.getByText('Read a chapter revised',{exact:true}).waitFor();
+    if(w===320){await stalePeer.getByText(/Your first plan changed in another window/).waitFor();assert.equal(await stalePeer.getByRole('button',{name:'Confirm first plan',exact:true}).isEnabled(),false);}
+   }
    await page.getByText('Repeats · Mon · Wed · 15 min',{exact:true}).waitFor();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:out+'/first-plan-'+w+'.png'});
@@ -98,6 +125,17 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
    }else await button('Confirm first plan').tap();
    await page.getByRole('heading',{name:'Your plan is saved',exact:true}).waitFor();
    assert.equal(requests.length,w===390?2:1);assert.equal(tasks.length,2);
+   if(stalePeer){
+    const oldConfirm=stalePeer.getByRole('button',{name:'Confirm first plan',exact:true});
+    if(w===430){assert.equal(await oldConfirm.isEnabled(),true,'Fixture suppresses the peer event so the exact CAS is exercised');await oldConfirm.tap();}
+    await stalePeer.getByText(/Your first plan changed in another window/).waitFor();
+    assert.equal(await oldConfirm.isEnabled(),false);assert.equal(requests.length,1);assert.equal(tasks.length,2);
+    assert.equal(tasks.find(t=>t.kind==='one_off').title,'Read a chapter revised');
+    await stalePeer.getByRole('button',{name:'Reload saved first plan',exact:true}).tap();
+    await stalePeer.getByRole('heading',{name:'Your plan is saved',exact:true}).waitFor();
+    await stalePeer.getByText('Read a chapter revised',{exact:true}).waitFor();
+    await stalePeer.close();
+   }
    assert.deepEqual(tasks.find(t=>t.kind==='routine').routineDays,[1,3]);
    await page.getByText('✓ Saved in Cards',{exact:true}).waitFor();
    await button('Open Agenda').tap();

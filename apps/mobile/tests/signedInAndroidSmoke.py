@@ -888,6 +888,35 @@ def focused_achievements():
     print("PASS: installed focused achievement sections and exact private draft leave/keep without a save.",flush=True)
 
 
+
+def focused_first_plan():
+    # Real installed optional first plan through Help; all inputs are fictional.
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch")
+    def open_plan():
+        button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
+        button("First plan",scroll=True);ui.find("First plan")
+    open_plan();button("Start optional plan",scroll=True)
+    fill("First task","First plan native QA",clear=True)
+    # The normal header leave uses the actual saved draft, not a separate test hook.
+    button("Home");ui.find("Agenda Birch");open_plan()
+    assert ui.editable_input("First task").get("text")=="First plan native QA"
+    button("Routine");fill("Routine name","Native first plan habit",clear=True)
+    day=(datetime.now(timezone.utc)+timedelta(hours=5)).strftime("%A")
+    button("Routine "+day,scroll=True)
+    button("Task");assert ui.editable_input("First task").get("text")=="First plan native QA"
+    ui.capture("native-first-plan-focused-task")
+    button("Review first plan",scroll=True);ui.scroll_find("First plan native QA")
+    ui.scroll_find("Native first plan habit");ui.capture("native-first-plan-review")
+    button("Leave for later");ui.find("Agenda Birch")
+    ui.launch_clean_qa();ui.find("Agenda Birch");open_plan()
+    ui.scroll_find("First plan native QA");button("Confirm first plan",scroll=True)
+    ui.scroll_find("Your plan is saved");ui.scroll_find("✓ Saved in Agenda")
+    ui.capture("native-first-plan-confirmed")
+    button("Open Agenda",scroll=True);ui.scroll_find("First plan native QA",exact=False)
+    button("← Home");ui.find("Agenda Birch");sign_out()
+    print("PASS: installed focused first-plan tabs, immediate header leave, cold reviewed recovery and canonical confirmed Agenda task.",flush=True)
+
+
 def domain_phase():
     reviewed_agenda_schedule()
     historical_repeating_promise()
@@ -897,6 +926,7 @@ def domain_phase():
     private_reminder_chat()
     focused_memory()
     focused_achievements()
+    focused_first_plan()
     print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
 
 
