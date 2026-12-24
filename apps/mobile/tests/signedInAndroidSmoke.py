@@ -607,13 +607,16 @@ def relative_exam_review():
     print("PASS: installed X ambiguous exam date choice, exact named card save, no reward.",flush=True)
 
 
-def run():
+def setup_native():
     ui.adb("install", "-r", sys.argv[1])
     cleared=ui.adb("shell", "pm", "clear", ui.PACKAGE).decode(errors="replace")
     assert "Success" in cleared, "Could not clear the isolated signed-in QA app: "+cleared
     ui.adb("reverse", "tcp:18765", "tcp:18765")
     ui.launch_clean_qa()
     ui.find("Sign in")
+
+
+def account_phase():
     credentials("returning@example.invalid", "incorrect123")
     ui.find("Invalid login credentials")
     credentials("returning@example.invalid", "fixturepass123")
@@ -729,12 +732,28 @@ def run():
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
+    print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and authored study/exam/recall reviews, logout", flush=True)
+
+
+def domain_phase():
     reviewed_agenda_schedule()
     historical_repeating_promise()
     prayer_break()
     focus_earning()
     passive_nag_claim()
-    print("PASS: actual sign-in failure, fresh signup and onboarding, account-scoped task, completion, restart, switch, undo, offline local draft recovery and reviewed reconnect, verified atomic reviewed Agenda schedule/cold restart, verified private prayer break, verified focus start/claim/cold restart, and logout", flush=True)
+    print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
+
+
+def run():
+    phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
+    if phase not in ("all","account","domain"):
+        raise ValueError("Unknown LifeQuest native QA phase")
+    setup_native()
+    if phase in ("all","account"):
+        account_phase()
+    if phase in ("all","domain"):
+        domain_phase()
+    print("PASS: signed-in native QA phase "+phase,flush=True)
 
 
 if __name__ == "__main__":

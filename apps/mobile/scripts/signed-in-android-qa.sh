@@ -9,4 +9,4 @@ for attempt in {1..30}; do
   sleep 1
 done
 curl -fsS http://127.0.0.1:18765/health
-python3 apps/mobile/tests/signedInAndroidSmoke.py apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+python3 apps/mobile/tests/signedInAndroidSmoke.py "${LIFEQUEST_QA_APK:-apps/mobile/android/app/build/outputs/apk/release/app-release.apk}"
