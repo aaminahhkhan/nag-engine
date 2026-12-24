@@ -11,6 +11,9 @@ describe('exact reviewed task creation',()=>{
   for(const value of [{...request,day:'2026-02-30'},{...request,zone:'invalid'},...([{title:' '},{effort:2.3},{duration:0},{clock:'24:00'},{days:[1]},{kind:'routine',days:[2,1]},{kind:'routine',days:[1,1]}].map(t=>({...request,task:{...request.task,...t}})))])
    expect(validReviewedTaskCreation(value,owner)).toBe(false);
   expect(validReviewedTaskCreation({...request,task:{...request.task,kind:'routine',days:[1,5]}},owner)).toBe(true);
+  expect(validReviewedTaskCreation({...request,task:{...request.task,target_day:'2026-12-25'}},owner)).toBe(true);
+  for(const target_day of ['2026-12-23','2027-12-25','2026-02-30',null])expect(validReviewedTaskCreation({...request,task:{...request.task,target_day}},owner)).toBe(false);
+  expect(validReviewedTaskCreation({...request,task:{...request.task,kind:'routine',days:[1],target_day:'2026-12-25'}},owner)).toBe(true);
  });
  it('only accepts a saved outcome bound to exact owner, request and kind',()=>{
   const receipt={owner_id:owner,request_id:id,outcome:'saved',task_id:id,occurrence_id:owner};

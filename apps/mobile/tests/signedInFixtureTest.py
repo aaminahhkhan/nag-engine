@@ -158,6 +158,15 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(path,fresh,{**payload,"p_review":{**payload["p_review"],"title":"Changed"}})[0],400)
         rows = self.call("/rest/v1/task_occurrences?occurrence_date=eq."+date, fresh)[1]
         self.assertEqual(len(rows),1)
+        tomorrow=(fixture.now().date()+fixture.timedelta(days=1)).isoformat()
+        timed={**payload,"p_request_id":str(uuid.uuid4()),"p_review":{**payload["p_review"],"title":"Future clock","clock":"09:30","target_day":tomorrow}}
+        saved=self.call(path,fresh,timed)
+        self.assertEqual(saved[0],200)
+        self.assertEqual(saved,self.call(path,fresh,timed))
+        future_rows=self.call("/rest/v1/task_occurrences?occurrence_date=eq."+tomorrow,fresh)[1]
+        self.assertEqual(len(future_rows),1)
+        self.assertEqual(future_rows[0]["planned_clock"],"09:30")
+        self.assertEqual(future_rows[0]["scheduled_at"],tomorrow+"T09:30:00+00:00")
         receipt = {"p_occurrence_id":rows[0]["id"],"p_client_event_id":"r1"}
         self.assertEqual(self.call("/rest/v1/rpc/complete_occurrence",returning,receipt)[0],403)
         self.assertEqual(self.call("/rest/v1/task_occurrences",returning)[1],[])

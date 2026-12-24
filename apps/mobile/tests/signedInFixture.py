@@ -414,14 +414,32 @@ class Handler(BaseHTTPRequestHandler):
             if b["expected_today"]!=date or b["expected_zone"]!=a["profile"]["timezone"]:
                 return self.respond(outcome("calendar_changed"))
             row=b["p_review"]
-            if (not isinstance(row,dict) or set(row)!={"title","kind","effort","important","duration","clock","days"}
-                or row["kind"]!="one_off" or row["days"] is not None or row["clock"] is not None
+            if (not isinstance(row,dict) or set(row)-{"target_day"}!={"title","kind","effort","important","duration","clock","days"}
+                or row["kind"]!="one_off" or row["days"] is not None
                 or not isinstance(row["title"],str) or not 1<=len(row["title"].strip())<=120
                 or type(row["effort"]) is not int or not 1<=row["effort"]<=5 or type(row["important"]) is not bool
                 or row["duration"] is not None and (type(row["duration"]) is not int or not 1<=row["duration"]<=1440)):
-                return self.reject("Invalid unscheduled fixture task")
-            tid=add_task(a,row["title"],date,row["effort"],row["important"],row["duration"])
+                return self.reject("Invalid fixture task")
+            try:
+                target=calendar_date.fromisoformat(row.get("target_day",date))
+                if target.isoformat()!=row.get("target_day",date):return self.reject("Invalid date spelling")
+            except (ValueError,TypeError):return self.reject("Invalid date")
+            current=calendar_date.fromisoformat(date)
+            if not current<=target<=current+timedelta(days=365):return self.respond(outcome("date_unavailable"))
+            scheduled=None
+            if row["clock"] is not None:
+                if a["profile"]["timezone"]!="UTC":return self.reject("Only UTC clock fixture supported")
+                try:
+                    parsed=datetime.strptime(row["clock"],"%H:%M").time()
+                    if parsed.strftime("%H:%M")!=row["clock"]:return self.reject("Invalid clock")
+                    scheduled=datetime.combine(target,parsed,tzinfo=timezone.utc)
+                except (ValueError,TypeError):return self.reject("Invalid clock")
+                if scheduled<=now():return self.respond(outcome("clock_unavailable"))
+            tid=add_task(a,row["title"],target.isoformat(),row["effort"],row["important"],row["duration"])
             oid=next(o["id"] for o in a["occurrences"].values() if o["task_id"]==tid)
+            if scheduled:
+                a["tasks"][tid]["schedule_time"]=row["clock"]
+                a["occurrences"][oid].update({"scheduled_at":scheduled.isoformat(),"planned_clock":row["clock"]})
             result={**outcome("saved"),"task_id":tid,"occurrence_id":oid}
             a["creation_receipts"][request_id]={"payload":b,"result":result}
             return self.respond(result)

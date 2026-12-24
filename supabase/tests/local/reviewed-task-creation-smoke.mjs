@@ -56,6 +56,23 @@ try {
  await db.exec("reset role");await db.query("update profiles set timezone='Asia/Karachi' where user_id=$1",[A]);await actor(A);
  assert.deepEqual(await save(id(1)),first);
  assert.equal((await save(id(7))).outcome,'calendar_changed');
+ await db.exec('reset role');await db.query("update profiles set timezone='UTC' where user_id=$1",[A]);await actor(A);
+ const future={...draft,title:'Tomorrow at 09:30',clock:'09:30',target_day:tomorrow};
+ const futureResult=await save(id(8),future);
+ assert.equal(futureResult.outcome,'saved');assert.deepEqual(await save(id(8),future),futureResult);
+ const futureRow=(await db.query("select occurrence_date::text,scheduled_at,planned_clock::text from task_occurrences where id=$1",[futureResult.occurrence_id])).rows[0];
+ assert.equal(futureRow.occurrence_date,tomorrow);assert.equal(futureRow.scheduled_at.toISOString(),tomorrow+'T09:30:00.000Z');assert.equal(futureRow.planned_clock,'09:30:00');
+ await assert.rejects(save(id(8),{...future,target_day:today}),/request_identity_changed/);
+ assert.equal((await save(id(9),{...future,target_day:'2099-01-01'})).outcome,'date_unavailable');
+ const futureRoutine={...future,title:'Tomorrow routine',kind:'routine',days:[1,2,3,4,5,6,7]};
+ const futureRoutineResult=await save(id(9),futureRoutine);
+ assert.equal(futureRoutineResult.outcome,'saved');assert.deepEqual(await save(id(9),futureRoutine),futureRoutineResult);
+ assert.equal(await val("select routine_start_date::text from tasks where id=$1",[futureRoutineResult.task_id]),tomorrow);
+ await val("select ensure_occurrences($1::date)",[today]);
+ assert.equal(await val("select count(*)::int from task_occurrences where task_id=$1 and occurrence_date=$2::date",[futureRoutineResult.task_id,today]),0);
+ await val("select ensure_occurrences($1::date)",[tomorrow]);
+ assert.equal(await val("select scheduled_at from task_occurrences where task_id=$1 and occurrence_date=$2::date",[futureRoutineResult.task_id,tomorrow]).then(v=>v.toISOString()),tomorrow+'T09:30:00.000Z');
+ assert.deepEqual(await save(id(1)),first);
  // Isolated dev clock only: exercise the actual canonical missing and
  // repeated IANA wall-clock paths, not a guessed local-client equivalent.
  await db.exec('reset role');await db.query("update profiles set timezone='America/New_York' where user_id=$1",[B]);

@@ -1,9 +1,13 @@
 import {normalizeRoutineDays} from './routineDays';
 export type ReviewedTaskCreation={
  owner:string;id:string;day:string;zone:string;
- task:{title:string;kind:'one_off'|'routine';effort:number;important:boolean;duration:number|null;clock:string|null;days:number[]|null};
+ task:{title:string;kind:'one_off'|'routine';effort:number;important:boolean;duration:number|null;clock:string|null;days:number[]|null;target_day?:string};
 };
 const date=/^\d{4}-\d{2}-\d{2}$/;
+export function validReviewedTaskDate(day:string,today:string):boolean{
+ const actual=(v:string)=>typeof v==='string'&&date.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+ return actual(day)&&actual(today)&&day>=today&&(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000<=365;
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const keys=(value:object,expected:string[])=>Object.keys(value).length===expected.length&&expected.every(k=>Object.prototype.hasOwnProperty.call(value,k));
 export function validReviewedTaskCreation(value:unknown,owner:string):value is ReviewedTaskCreation{
@@ -12,12 +16,13 @@ export function validReviewedTaskCreation(value:unknown,owner:string):value is R
  if(!keys(r,['owner','id','day','zone','task'])||r.owner!==owner||!uuid.test(r.id)||typeof r.day!=='string'||!date.test(r.day)
   ||!Number.isFinite(Date.parse(r.day+'T00:00:00Z'))||new Date(r.day+'T00:00:00Z').toISOString().slice(0,10)!==r.day
   ||typeof r.zone!=='string'||!r.zone||r.zone.length>128||!t||typeof t!=='object'
-  ||!keys(t,['title','kind','effort','important','duration','clock','days']))return false;
+  ||!keys(t,['title','kind','effort','important','duration','clock','days',...('target_day' in t?['target_day']:[])]))return false;
  try{new Intl.DateTimeFormat('en',{timeZone:r.zone});}catch{return false;}
  if(typeof t.title!=='string'||!t.title.trim()||t.title!==t.title.trim()||t.title.length>120
   ||!Number.isInteger(t.effort)||t.effort<1||t.effort>5||typeof t.important!=='boolean'
   ||(t.duration!==null&&(!Number.isInteger(t.duration)||t.duration<1||t.duration>1440))
   ||(t.clock!==null&&(typeof t.clock!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(t.clock))))return false;
+ if('target_day' in t&&!validReviewedTaskDate(t.target_day!,r.day))return false;
  if(t.kind==='one_off')return t.days===null;
  if(t.kind!=='routine'||!Array.isArray(t.days))return false;
  const days=normalizeRoutineDays(t.days);
@@ -27,7 +32,7 @@ export function decodeReviewedTaskCreation(raw:string|null,owner:string):Reviewe
  if(raw===null)return null;
  try{const value:unknown=JSON.parse(raw);return validReviewedTaskCreation(value,owner)?value:null;}catch{return null;}
 }
-export type ReviewedTaskCreationOutcome='saved'|'calendar_changed'|'day_closed'|'clock_unavailable';
+export type ReviewedTaskCreationOutcome='saved'|'calendar_changed'|'day_closed'|'clock_unavailable'|'date_unavailable';
 export function parseReviewedTaskCreationReceipt(value:unknown,request:ReviewedTaskCreation):ReviewedTaskCreationOutcome|null{
  if(!value||typeof value!=='object')return null;
  const r=value as Record<string,unknown>;
@@ -37,5 +42,5 @@ export function parseReviewedTaskCreationReceipt(value:unknown,request:ReviewedT
   if(request.task.kind==='one_off'?(typeof r.occurrence_id!=='string'||!uuid.test(r.occurrence_id)):r.occurrence_id!==null)return null;
   return 'saved';
  }
- return r.outcome==='calendar_changed'||r.outcome==='day_closed'||r.outcome==='clock_unavailable'?r.outcome:null;
+ return r.outcome==='calendar_changed'||r.outcome==='day_closed'||r.outcome==='clock_unavailable'||r.outcome==='date_unavailable'?r.outcome:null;
 }

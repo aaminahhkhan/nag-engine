@@ -938,3 +938,31 @@ with psycopg.connect(DSN,autocommit=True) as control:
     except psycopg.errors.UniqueViolation as err:assert 'request_identity_changed' in str(err)
     else:raise AssertionError("Changed request reused a saved identity")
 print("PASS: competing exact task creation retries produce one task and occurrence, zero rewards, independent owner.")
+
+# A future-start routine must be committed once by the same review lock and
+# cannot generate an earlier occurrence, even while a duplicate retry waits.
+FUTURE_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'future-create@example.invalid')",(FUTURE_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(FUTURE_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    target=today+timedelta(days=1);request=uuid4()
+    future={"title":"Future reviewed routine","kind":"routine","effort":2,"important":False,"duration":25,"clock":"09:30","days":[1,2,3,4,5,6,7],"target_day":target.isoformat()}
+    def create_future(conn):
+        return actor(conn,FUTURE_OWNER,"select save_reviewed_task_creation(%s,'UTC',%s,%s,%s::jsonb)",(FUTURE_OWNER,today,request,json.dumps(future)))[0]
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(FUTURE_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(FUTURE_OWNER),))
+            f1=pool.submit(create_future,a);wait_wallet(a,f1)
+            f2=pool.submit(create_future,b);wait_wallet(b,f2)
+            gate.commit()
+            first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert first==second and first["outcome"]=="saved" and first["occurrence_id"] is None
+    assert control.execute("select routine_start_date,schedule_time::text from tasks where id=%s",(first["task_id"],)).fetchone()==(target,"09:30:00")
+    actor(control,FUTURE_OWNER,"select ensure_occurrences(%s)",(today,))
+    actor(control,FUTURE_OWNER,"select ensure_occurrences(%s)",(target,))
+    assert control.execute("select occurrence_date,planned_clock::text from task_occurrences where user_id=%s",(FUTURE_OWNER,)).fetchall()==[(target,"09:30:00")]
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(FUTURE_OWNER,)).fetchone()==before
+print("PASS: competing future-start routine receipt is unique, first occurrence is on the exact future date, zero rewards.")

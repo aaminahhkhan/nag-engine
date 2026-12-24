@@ -258,6 +258,7 @@ export default function AgendaScreen({
             {routines.map(routine=><View key={routine.task_id} style={styles.seriesRow}>
               <Text style={[styles.taskTitle,blueHourReview&&review.ink]}>{routine.title}</Text>
               <Text style={[styles.metaText,blueHourReview&&review.body]}>{routineDaysLabel(routine.routineDays??[])} · {formatScheduleLabel(routine.schedule_time)??'No time set'}</Text>
+              {!!routine.routineStartDate&&routine.routineStartDate>todayDate&&<Text style={[styles.metaText,blueHourReview&&review.body]}>Starts {formatProjectDate(routine.routineStartDate)}</Text>}
               {deleteRoutine===routine.task_id ? <>
                 <Text style={[styles.metaText,blueHourReview&&review.body]}>Stop repeating this routine? Completed history stays.</Text>
                 <View style={styles.metaRow}>

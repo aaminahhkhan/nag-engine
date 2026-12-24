@@ -23,7 +23,7 @@ import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,learningChatIntent,learningForChat,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
-import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch, type ChatTaskBatch } from '@foundation/core';
+import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
@@ -49,6 +49,7 @@ type ChatProps = {
   localAI?:LocalAIConfig|null;
   ownerId: string;
   voice?:{trust:number;intensity:number};
+  onTaskCreationDraft?:(draft:ChatTaskCreationDraft,onSaved:(request:ReviewedTaskCreation)=>void)=>void;
   onCreateBatch: (batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;
   onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
@@ -85,11 +86,12 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
   const restAllowedNow=()=>restCheckInAllowed&&!isQuietHours(new Date(),restQuietHours,timeZone);
+  const timedDraftReady=()=>!!onTaskCreationDraft&&batchReady&&syllabus.loaded&&!offlineAgenda&&!agendaLoading&&!busy&&!taskError;
   const aiConfig=localAI;const aiIdentity=JSON.stringify([ownerId,aiConfig?.origin??null,aiConfig?.model??null]);
   const latestAIIdentity=useRef(aiIdentity);latestAIIdentity.current=aiIdentity;
   const [nameMoment,setNameMoment]=useState(false);
@@ -694,6 +696,24 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       say('Your task review is still open. Check or close it first; I won’t add another draft on top.');
       return;
     }
+    const timedCreation=parseTimedChatCreation(trimmed,today);
+    if(timedCreation){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||catchUpOpen||checkIn||syllabus.review||syllabus.saving){say('Let’s finish the review that is already open. No task was added.');return;}
+      if(timedCreation.kind==='clarify'){
+        say('Give me an exact 24-hour time and date, like “Add task: Read notes tomorrow at 15:00 for 25 minutes”, or “Add routine: Read notes on Monday and Friday at 19:00”. Nothing was added.');return;
+      }
+      if(!timedDraftReady()||!onTaskCreationDraft){say('I can’t check your saved calendar right now. Nothing was scheduled. Try again when Agenda is ready.');return;}
+      setRestOfferUntil(null);setMoveChoices([]);setFreeUntil(null);
+      say('Here’s the draft. Check the day, time and effort before saving. I haven’t added anything yet.');
+      onTaskCreationDraft(timedCreation.draft,saved=>{
+        const task=saved.task,day=task.target_day??saved.day;
+        say(task.kind==='routine'
+          ? 'Saved “'+task.title+'” for '+routineDaysLabel(task.days??[])+(task.clock?' at '+task.clock:'')+', starting '+formatProjectDate(day)+'.'
+          : 'Saved “'+task.title+'” for '+formatProjectDate(day)+(task.clock?' at '+task.clock:'')+'.');
+      });
+      return;
+    }
     const datedTask=parseDatedChatTask(trimmed,today);
     if(datedTask){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -1050,6 +1070,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
             <Text style={styles.linkText}>Draft a task</Text>
           </Pressable>
+          {!!onTaskCreationDraft&&<Pressable accessibilityRole="button" disabled={!timedDraftReady()} accessibilityState={{disabled:!timedDraftReady()}}
+            style={({pressed})=>[styles.link,!timedDraftReady()&&{opacity:.5},pressed&&buttonArt.pressed]} onPress={()=>{setInput('Add task: ');say('Try “Add task: Read notes tomorrow at 15:00 for 25 minutes”. I’ll open a draft for you.');}}>
+            <Text style={styles.linkText}>Draft timed task</Text>
+          </Pressable>}
+          {!!onTaskCreationDraft&&<Pressable accessibilityRole="button" disabled={!timedDraftReady()} accessibilityState={{disabled:!timedDraftReady()}}
+            style={({pressed})=>[styles.link,!timedDraftReady()&&{opacity:.5},pressed&&buttonArt.pressed]} onPress={()=>{setInput('Add routine: ');say('Try “Add routine: Read notes on Monday and Friday at 19:00”. You can review the repeat days before saving.');}}>
+            <Text style={styles.linkText}>Draft routine</Text>
+          </Pressable>}
           <Pressable accessibilityRole="button" disabled={!batchReady} style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>setInput("Add tasks: ")}>
             <Text style={styles.linkText}>Draft several tasks</Text>
           </Pressable>

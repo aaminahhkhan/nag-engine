@@ -52,7 +52,7 @@ export function useReviewedTaskCreation(owner:string|undefined,submit?: (request
     rawBytes.current=null;setPending(null);
     if(result==='saved')return true;
     setReady(true);setNotice(result==='calendar_changed'?'Your calendar changed. Close the form and review the new date.':
-      result==='day_closed'?'This day is closed. No task was added.':'That reminder clock has passed or is unavailable in your time zone. Choose another time.');
+      result==='day_closed'?'This day is closed. No task was added.':result==='date_unavailable'?'Choose a date from today through the next 365 days.':'That reminder clock has passed or is unavailable in your time zone. Choose another time.');
     return false;
    });
   }catch{

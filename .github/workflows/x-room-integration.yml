@@ -190,6 +190,7 @@ jobs:
             memoryCloudBrowserSmoke.cjs \
             routineWeekBrowserSmoke.cjs \
             reviewedTaskCreationBrowserSmoke.cjs \
+            timedChatCreationBrowserSmoke.cjs \
             onboardingAccountBrowserSmoke.cjs \
             guestOfflineBrowserSmoke.cjs \
             offlineAgendaBrowserSmoke.cjs \

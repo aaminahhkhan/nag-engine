@@ -3,7 +3,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import {useReviewedTaskCreation} from '../lib/useReviewedTaskCreation';
-import type {ReviewedTaskCreation,ReviewedTaskCreationOutcome} from '@foundation/core';
+import {validReviewedTaskDate,type ReviewedTaskCreation,type ReviewedTaskCreationOutcome,type ChatTaskCreationDraft} from '@foundation/core';
 import {
   Modal,
   Pressable,
@@ -20,6 +20,9 @@ import { theme } from '../theme/theme';
 type AddTaskModalProps = {
   visible: boolean;
   owner?:string;
+  initialDraft?:ChatTaskCreationDraft;
+  initialCalendarReview?:{day:string;timeZone:string};
+  onReviewedSaved?:(request:ReviewedTaskCreation)=>void;
   onReviewedSubmit?:(request:ReviewedTaskCreation)=>Promise<ReviewedTaskCreationOutcome|null>;
   task?: EditableTask | null;
   timeZone: string;
@@ -38,7 +41,7 @@ type RoutineTemplate = (typeof routineTemplates)[number];
 
 export default function AddTaskModal({
   visible,
-  owner,onReviewedSubmit,
+  owner,onReviewedSubmit,initialDraft,initialCalendarReview,onReviewedSaved,
   task,
   timeZone,
   today,
@@ -50,16 +53,17 @@ export default function AddTaskModal({
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const [title, setTitle] = useState(task?.title ?? '');
-  const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? 'one_off');
-  const [routineDays, setRoutineDays] = useState<number[]>(task?.routineDays ?? (task?.kind === 'routine' ? [] : [...ISO_WEEKDAYS]));
+  const [title, setTitle] = useState(task?.title ?? initialDraft?.title ?? '');
+  const [kind, setKind] = useState<'one_off' | 'routine'>(task?.kind ?? initialDraft?.kind ?? 'one_off');
+  const [routineDays, setRoutineDays] = useState<number[]>(task?.routineDays ?? initialDraft?.routineDays ?? (task?.kind === 'routine' ? [] : [...ISO_WEEKDAYS]));
   const [effort, setEffort] = useState(String(task?.effort ?? 2));
   const routineEdit=task?.kind==='routine';
   const originalClock=task?.routineScheduleTime!==undefined?task.routineScheduleTime:task?.schedule_time;
-  const [scheduleTime, setScheduleTime] = useState(originalClock?.slice(0, 5) ?? '');
-  const [clockReview] = useState(()=>({day:today??profileDayKey(new Date(),timeZone),timeZone}));
+  const [scheduleTime, setScheduleTime] = useState(originalClock?.slice(0, 5) ?? initialDraft?.clock ?? '');
+  const [clockReview] = useState(()=>initialCalendarReview??({day:today??profileDayKey(new Date(),timeZone),timeZone}));
+  const [targetDay,setTargetDay]=useState(initialDraft?.targetDay??clockReview.day??'');
   const [quickSelection, setQuickSelection] = useState<{ at: number; timeZone: string } | null>(null);
-  const [duration, setDuration] = useState(task?.duration_min ? String(task.duration_min) : '');
+  const [duration, setDuration] = useState(task?.duration_min ? String(task.duration_min) : initialDraft?.durationMinutes!=null?String(initialDraft.durationMinutes):'');
   const [important, setImportant] = useState(task?.important ?? false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [template, setTemplate] = useState<RoutineTemplate | null>(null);
@@ -74,6 +78,7 @@ export default function AddTaskModal({
     setScheduleTime('');
     setQuickSelection(null);
     setDuration('');
+    setTargetDay(clockReview.day??'');
     setImportant(false);
     setTemplatesOpen(false);
     setTemplate(null);
@@ -98,6 +103,7 @@ export default function AddTaskModal({
   }
 
   function setTwoMinutesFromNow() {
+    if(!task&&targetDay!==clockReview.day){setLocalError('The +2-minute shortcut is only for today. Choose the future time yourself.');return;}
     const target = quickTaskTime(new Date(), timeZone);
     if ('error' in target) {
       setLocalError(target.error === 'tomorrow'
@@ -156,9 +162,10 @@ export default function AddTaskModal({
     }
     if(!task&&owner&&onReviewedSubmit){
       if(!recovery.ready||!clockReview.day)return;
+      if(!validReviewedTaskDate(targetDay,clockReview.day)){setLocalError('Choose a date from today through the next 365 days (YYYY-MM-DD).');return;}
       const request:ReviewedTaskCreation={owner,id:Crypto.randomUUID(),day:clockReview.day,zone:clockReview.timeZone,
-       task:{title:trimmed,kind,effort:parsedEffort,important,duration:durationMinutes,clock:time||null,days:kind==='routine'?selectedDays!:null}};
-      if(await recovery.confirm(request)){resetForm();onClose();}
+       task:{title:trimmed,kind,effort:parsedEffort,important,duration:durationMinutes,clock:time||null,days:kind==='routine'?selectedDays!:null,...(targetDay!==clockReview.day?{target_day:targetDay}:{})}};
+      if(await recovery.confirm(request)){onReviewedSaved?.(request);resetForm();onClose();}
       return;
     }
     const ok = await onSubmit({
@@ -179,7 +186,9 @@ export default function AddTaskModal({
   }
 
   const displayError = localError || recovery.notice || error;
-  const futureReview=routineEdit&&clockReview.day?reviewRoutineClocks(clockReview.day,routineDays,scheduleTime.trim(),clockReview.timeZone):[];
+  const futureStart=routineEdit&&task.routineStartDate&&clockReview.day&&task.routineStartDate>clockReview.day?task.routineStartDate:null;
+  const previewBase=futureStart?new Date(Date.parse(futureStart+'T00:00:00Z')-86400000).toISOString().slice(0,10):clockReview.day;
+  const futureReview=routineEdit&&previewBase?reviewRoutineClocks(previewBase,routineDays,scheduleTime.trim(),clockReview.timeZone):[];
 
   // Recovery is a separate read-only view: never let edits silently replace
   // an uncertain request, including after an app restart or account switch.
@@ -191,7 +200,7 @@ export default function AddTaskModal({
           <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={handleClose} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
         {saved&&<View style={styles.recoveryCard}>
           <Text style={styles.label}>{saved.task.title}</Text>
-          <Text style={styles.hint}>{formatProjectDate(saved.day)} · {saved.zone}</Text>
+          <Text style={styles.hint}>{formatProjectDate(saved.task.target_day??saved.day)} · {saved.zone}</Text>
           <Text style={styles.hint}>{saved.task.kind==='routine'?routineDaysLabel(saved.task.days??[]):'One-off'} · {saved.task.clock??'Any time'} · {saved.task.duration===null?'No length':saved.task.duration+' min'}</Text>
           <Text style={styles.hint}>Effort {saved.task.effort}/5 · {saved.task.important?'Important':'Normal'}</Text>
           <Text style={styles.hint}>Check the same save without creating a duplicate. Closing keeps this recovery for later.</Text>
@@ -199,7 +208,7 @@ export default function AddTaskModal({
         {!!recovery.notice&&<Text accessibilityLiveRegion="polite" style={styles.errorText}>{recovery.notice}</Text>}
         {recovery.damaged&&<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.discardDamaged()} style={styles.templateButton}><Text style={buttonArt.label}>{recovery.discard?'Confirm close damaged recovery':'Close damaged recovery'}</Text></Pressable>}
         {!recovery.ready?!!recovery.notice&&<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={recovery.reload} style={styles.submitBtn}><Text style={styles.submitText}>Reload task recovery</Text></Pressable>:
-         saved&&<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved).then(ok=>{if(ok){resetForm();onClose();}})} style={styles.submitBtn}><Text style={styles.submitText}>{recovery.busy?'Checking…':'Retry same task'}</Text></Pressable>}
+         saved&&<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved).then(ok=>{if(ok){onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.submitBtn}><Text style={styles.submitText}>{recovery.busy?'Checking…':'Retry same task'}</Text></Pressable>}
       </ScrollView></View>
     </Modal>;
   }
@@ -207,14 +216,16 @@ export default function AddTaskModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.backdrop}>
-        <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent} keyboardShouldPersistTaps="handled">
-          <View style={styles.header}>
+        <View style={styles.sheetFrame}>
+          <View style={[styles.header,styles.stickyHeader]}>
             <Text style={styles.title}>{task ? 'Edit task' : 'New task'}</Text>
             <Pressable accessibilityRole="button" onPress={handleClose} style={styles.closeButton}>
               <Text style={styles.closeText}>Close</Text>
             </Pressable>
           </View>
 
+          <ScrollView style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
+          {initialDraft&&!task&&<Text style={styles.hint}>Draft from X. Review and edit it before saving.</Text>}
           {!task && <View style={styles.templateSection}>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: templatesOpen }}
               aria-expanded={templatesOpen} disabled={busy} onPress={() => setTemplatesOpen(open => !open)}
@@ -316,10 +327,18 @@ export default function AddTaskModal({
             <Text style={styles.hint}>{task?'Today’s existing entry stays. Future dates follow your chosen days.':'Each selected day gets its own entry. Alerts follow your reminder settings.'}</Text>
           </View>}
 
+          {!task&&owner&&clockReview.day&&<View style={styles.templateSection}>
+            <Text style={styles.label}>{kind==='routine'?'Routine starts on':'Task date'}</Text>
+            <View style={styles.presetRow}>
+              {[{label:'Today',day:clockReview.day},{label:'Tomorrow',day:new Date(Date.parse(clockReview.day+'T00:00:00Z')+86400000).toISOString().slice(0,10)}].map(choice=><Pressable key={choice.label} accessibilityRole="button" accessibilityState={{selected:targetDay===choice.day}} onPress={()=>{setTargetDay(choice.day);setQuickSelection(null);setLocalError(null);}} style={[styles.repeatPreset,targetDay===choice.day&&buttonArt.selected]}><Text style={[buttonArt.label,targetDay===choice.day&&buttonArt.selectedLabel]}>{choice.label}</Text></Pressable>)}
+            </View>
+            <TextInput accessibilityLabel="Task date" placeholder="YYYY-MM-DD" value={targetDay} onChangeText={value=>{setTargetDay(value);setQuickSelection(null);setLocalError(null);}} maxLength={10} style={styles.input}/>
+            <Text style={styles.hint}>Choose up to 365 days ahead. Dates beyond the next week appear as they approach.</Text>
+          </View>}
           {(!task||routineEdit) && <>
           <View style={styles.scheduleHeader}>
             <Text style={styles.label}>{template ? 'Time in your LifeQuest time zone (HH:MM)' : 'Time (HH:MM, optional)'}</Text>
-            {!template&&!routineEdit && <Pressable accessibilityRole="button" onPress={setTwoMinutesFromNow} style={styles.quickBtn}>
+            {!template&&!routineEdit && <Pressable accessibilityRole="button" disabled={!task&&targetDay!==clockReview.day} accessibilityState={{disabled:!task&&targetDay!==clockReview.day}} onPress={setTwoMinutesFromNow} style={[styles.quickBtn,!task&&targetDay!==clockReview.day&&styles.disabled]}>
               <Text style={styles.quickBtnText}>+2 min</Text>
             </Pressable>}
           </View>
@@ -331,11 +350,11 @@ export default function AddTaskModal({
             style={styles.input}
             value={scheduleTime}
           />
-          {!task&&clockReview.day&&<Text style={styles.hint}>{kind==='one_off'?'Today · '+formatProjectDate(clockReview.day):'Repeat on selected days'} · {clockReview.timeZone}. Timed alerts follow Settings.</Text>}
+          {!task&&clockReview.day&&<Text style={styles.hint}>{validReviewedTaskDate(targetDay,clockReview.day)?(kind==='routine'?'Starting ':'')+formatProjectDate(targetDay):'Check task date'} · {clockReview.timeZone}. Timed alerts follow Settings.</Text>}
           {routineEdit&&<View style={styles.routineReview} testID="routine-clock-review">
             <Text style={styles.label}>Future routine review</Text>
             <Text style={styles.hint}>Saved clock: {originalClock?.slice(0,5)||'Any time'} · Proposed: {scheduleTime.trim()||'Any time'}</Text>
-            <Text style={styles.hint}>Starts tomorrow in {clockReview.timeZone}. Today’s existing entry and completed history stay as they are. Individually repaired days keep their own clock unless you remove that repeat day.</Text>
+            <Text style={styles.hint}>{futureStart?'Starts '+formatProjectDate(futureStart)+' in '+clockReview.timeZone+'.':'Starts tomorrow in '+clockReview.timeZone+'.'} Today’s existing entry and completed history stay as they are. Individually repaired days keep their own clock unless you remove that repeat day.</Text>
             {futureReview.map(row=><Text key={row.day} style={row.available?styles.hint:styles.reviewWarning}>{formatProjectDate(row.day)} · {row.available?(row.clock||'Any time'):'Time needs review · no alarm'}</Text>)}
           </View>}
           </>}
@@ -367,6 +386,8 @@ export default function AddTaskModal({
             <Text style={styles.checkLabel}>Mark as important (urgent)</Text>
           </Pressable>
 
+          </ScrollView>
+          <View style={styles.stickyFooter}>
           {!!displayError && (
             <View style={styles.errorBox}>
               <Text accessibilityLiveRegion="polite" style={styles.errorText}>
@@ -387,7 +408,8 @@ export default function AddTaskModal({
           >
             <Text style={styles.submitText}>{busy ? 'Saving…' : task ? 'Save changes' : 'Add task'}</Text>
           </Pressable>
-        </ScrollView>
+          </View>
+        </View>
       </View>
     </Modal>
   );
@@ -410,6 +432,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.border,
   },
+  sheetFrame: {
+    width:'100%',maxWidth:theme.layout.phoneWidth-24,maxHeight:'100%',flexShrink:1,overflow:'hidden',
+    backgroundColor:theme.colors.surface,borderRadius:theme.radii.lg,borderWidth:1,borderColor:theme.colors.border,
+  },
+  stickyHeader:{paddingHorizontal:theme.spacing.lg,paddingTop:theme.spacing.md,paddingBottom:theme.spacing.sm,borderBottomWidth:1,borderColor:theme.colors.border,marginBottom:0},
+  formBody:{flexGrow:0,flexShrink:1,minHeight:0},
+  formContent:{paddingHorizontal:theme.spacing.lg,paddingVertical:theme.spacing.sm,gap:theme.spacing.sm},
+  stickyFooter:{paddingHorizontal:theme.spacing.lg,paddingTop:theme.spacing.xs,paddingBottom:theme.spacing.md,borderTopWidth:1,borderColor:theme.colors.border},
   sheetContent: {
     padding: theme.spacing.lg,
     gap: theme.spacing.sm,
@@ -426,7 +456,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
   },
   closeButton: { ...buttonArt.tile,
-    padding: theme.spacing.xs,
+    minHeight:44,justifyContent:'center',padding: theme.spacing.xs,
   },
   closeText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
