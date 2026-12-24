@@ -240,6 +240,7 @@ jobs:
             dailyCareBrowserSmoke.cjs \
             medicationTimezoneBrowserSmoke.cjs \
             privateReminderPlannerBrowserSmoke.cjs \
+            chatPrivateReminderBrowserSmoke.cjs \
             profileTimezoneReviewBrowserSmoke.cjs \
             profileTimezoneApplyBrowserSmoke.cjs \
             taskClockReviewBrowserSmoke.cjs \

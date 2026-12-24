@@ -52,6 +52,7 @@ const make=(id,time,more={})=>({id,name:'PRIVATE-NAME-'+id,dose:'PRIVATE-DOSE',u
    await page.goto(site+'#/medications');await btn('Add reminder').waitFor();await btn('Add reminder').tap();
    await field('Medication name').fill('PRIVATE-NAME');
    await field('Dose as written').fill('PRIVATE-DOSE');await field('Dose unit').fill('PRIVATE-UNIT');
+   await btn('Reminder timezone and optional notes').tap();
    await field('Saved instructions').fill('PRIVATE-INSTRUCTIONS');
    await field('Medication instruction source').fill('PRIVATE-SOURCE');
    await field('Medication reminder timezone').fill('UTC');

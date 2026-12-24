@@ -86,10 +86,11 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
   },[]);
   useEffect(()=>()=>{syncGeneration.current++;void clearMedicationReminders();},[]);
 
-  const write=useCallback(async(change:(before:MedicationStore)=>MedicationStore)=>{
-    if(!ready||openedKey.current!==key||locked.current)return false;
+  const write=useCallback(async(change:(before:MedicationStore)=>MedicationStore,reviewGuard:()=>boolean=()=>true)=>{
+    if(!ready||openedKey.current!==key||locked.current||!reviewGuard())return false;
     const version=generation.current;
-    const current=()=>version===generation.current&&openedKey.current===key;
+    const sameStore=()=>version===generation.current&&openedKey.current===key;
+    const current=()=>sameStore()&&reviewGuard();
     locked.current=true;setSaving(true);setError('');
     try{
       const next=change(latest.current);
@@ -99,14 +100,16 @@ export function useMedicationLog(userId:string,timeZone:string,profileReady=true
       const commit=()=>AsyncStorage.compareAndSetItem(key,rawBytes.current,bytes,current);
       const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
         await navigator.locks.request('lifequest:'+key,commit):await commit();
-      if(!current())return false;
-      if(!saved){invalidate();return false;}
+      if(!sameStore())return false;
+      if(!saved){if(reviewGuard())invalidate();return false;}
+      // CAS confirmed the bytes while the review was current. Preserve the
+      // confirmed local receipt even if the view changed just after the write.
       rawBytes.current=bytes;latest.current=next;setStore(next);return true;
     }catch{
       if(current())setError('Could not save medication records. Your previous data is unchanged.');
       return false;
     }finally{
-      if(current()){locked.current=false;setSaving(false);}
+      if(sameStore()){locked.current=false;setSaving(false);}
     }
   },[key,ready,invalidate]);
 

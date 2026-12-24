@@ -60,6 +60,7 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await btn('Snoozed: Sample reminder at 05:00').count(),0);
    await btn('Show today’s reminders').tap();
    await btn('Add reminder').tap();
+   await btn('Reminder timezone and optional notes').tap();
    assert.equal(await input('Medication reminder timezone').inputValue(),'America/Los_Angeles');
    await input('Medication name').fill('Clock change sample');
    await input('Dose as written').fill('as written');

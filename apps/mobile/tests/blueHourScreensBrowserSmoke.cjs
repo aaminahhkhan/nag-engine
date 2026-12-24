@@ -373,6 +373,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('textbox',{name:'Medication name',exact:true}).fill('Iron syrup');
    await page.getByRole('textbox',{name:'Dose as written',exact:true}).fill('5');
    await page.getByRole('textbox',{name:'Dose unit',exact:true}).fill('mL');
+   await page.getByRole('button',{name:'Reminder timezone and optional notes',exact:true}).tap();
    await page.getByRole('textbox',{name:'Saved instructions',exact:true}).fill('Use the saved label instructions.');
    await page.getByRole('textbox',{name:'Medication reminder time',exact:true}).fill('09:00, 21:00');
    await page.getByRole('textbox',{name:'Medication instruction source',exact:true}).fill('Prescription label');

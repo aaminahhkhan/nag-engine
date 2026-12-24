@@ -5,7 +5,7 @@ import * as Crypto from 'expo-crypto';
 import {
   createMedicationReminder,latestMedicationOutcome,recordMedicationOutcome,resolveMedicationTargetAt,medicationReminderStatus,setMedicationReminderActive,
   medicationDateForReminder,medicationDateInZone,medicationZone,reviewMedicationSchedule,validLifeQuestTimezone,
-  validateMedicationInput,type MedicationInput,type MedicationOutcome,type MedicationReminder,
+  validateMedicationInput,profileDayKey,type ChatPrivateReminderSeed,type MedicationInput,type MedicationOutcome,type MedicationReminder,
 } from '@foundation/core';
 import type {useMedicationLog} from '../lib/useMedicationLog';
 import {cancelMedicationSnooze,scheduleMedicationSnooze,requestNotificationPermissions,type MedicationNotificationTarget} from '../lib/notifications';
@@ -31,14 +31,18 @@ function Action({label,displayLabel,onPress,disabled=false,primary=false}:{label
   </Pressable>;
 }
 
-export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,onOpenCare,backLabel='Home',profileReady=true}:{
+export default function MedicationScreen({log,today,timeZone,target,onHome,onShowToday,onOpenCare,backLabel='Home',profileReady=true,owner,chatSeed,onChatSaved}:{
+  owner?:string;chatSeed?:ChatPrivateReminderSeed;onChatSaved?:()=>void;
   log:ReturnType<typeof useMedicationLog>;today:string;timeZone:string;target?:MedicationNotificationTarget;onHome:()=>void;backLabel?:string;onShowToday?:()=>void;onOpenCare?:()=>void;profileReady?:boolean;
 }){
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const [editing,setEditing]=useState(false);
-  const [form,setForm]=useState<MedicationInput>(()=>blank(today));
-  const [formZone,setFormZone]=useState(timeZone);
+  const [editing,setEditing]=useState(!!chatSeed),[showDetails,setShowDetails]=useState(false);
+  const [form,setForm]=useState<MedicationInput>(()=>({...blank(today),...(chatSeed?.intent.kind==='draft'?chatSeed.intent.prefill:{})}));
+  const [formZone,setFormZone]=useState(chatSeed?.zone??timeZone);
+  const [reviewSaving,setReviewSaving]=useState(false),saveLock=useRef(false),mounted=useRef(true);
+  const scope=useRef({owner,today,timeZone,store:log.store,ready:log.ready,profileReady,form,formZone});scope.current={owner,today,timeZone,store:log.store,ready:log.ready,profileReady,form,formZone};
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const [now,setNow]=useState(()=>new Date());
   useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),30000);const sub=AppState.addEventListener('change',state=>{if(state==='active')setNow(new Date());});return()=>{clearInterval(timer);sub.remove();};},[]);
   const [validation,setValidation]=useState('');
@@ -56,8 +60,8 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   const localDay=(reminder:MedicationReminder)=>medicationDateForReminder(reminder,now,timeZone);
   const statusFor=(reminder:MedicationReminder)=>{const day=localDay(reminder);return day?medicationReminderStatus(reminder,day):'unavailable';};
   const slot=log.ready&&profileReady&&selected?resolveMedicationTargetAt(log.store,selected,now,timeZone):null;
-  const other=log.ready&&profileReady&&!selected?log.store.reminders.filter(item=>statusFor(item)!=='active'):[];
-  const active=!profileReady||!log.ready?[]:selected?(slot?[slot.reminder]:[]):log.store.reminders.filter(item=>statusFor(item)==='active');
+  const other=log.ready&&profileReady&&!selected&&!chatSeed?log.store.reminders.filter(item=>statusFor(item)!=='active'):[];
+  const active=!profileReady||!log.ready||!!chatSeed?[]:selected?(slot?[slot.reminder]:[]):log.store.reminders.filter(item=>statusFor(item)==='active');
   const review=useMemo(()=>log.ready&&profileReady?reviewMedicationSchedule(log.store,timeZone,now):null,[log.store,log.ready,profileReady,timeZone,now]);
   const showToday=()=>{setHistoryTarget(undefined);setActionNotice('');onShowToday?.();};
   const changeReminder=async(id:string,enabled:boolean)=>{
@@ -73,15 +77,24 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   };
   const update=(change:Partial<MedicationInput>)=>{setValidation('');setForm(value=>({...value,...change}));};
   const save=async()=>{
+    if(saveLock.current)return;
     const checked=validateMedicationInput(form);
     if('error' in checked){setValidation(checked.error);return;}
     const savedZone=formZone.trim();
     if(!validLifeQuestTimezone(savedZone)){setValidation('Enter a valid timezone, for example Asia/Karachi or UTC.');return;}
     const reminder=createMedicationReminder(checked.value,Crypto.randomUUID(),new Date().toISOString(),savedZone);
-    if(await log.write(store=>({...store,reminders:[...store.reminders,reminder]}))){
+    const current=()=>mounted.current&&(!chatSeed||scope.current.owner===chatSeed.owner&&scope.current.today===chatSeed.day&&scope.current.timeZone===chatSeed.zone&&scope.current.store===chatSeed.store&&scope.current.ready&&scope.current.profileReady&&scope.current.form===form&&scope.current.formZone===formZone&&profileDayKey(new Date(),chatSeed.zone)===chatSeed.day);
+    saveLock.current=true;setReviewSaving(true);
+    try{
+      if(chatSeed&&(!current()||!await log.verifyCurrent(chatSeed.store)||!current())){setValidation('Your private reminder records or calendar changed. Return to chat and open a fresh review.');return;}
+      let changed=false;
+      const ok=await log.write(store=>{if(chatSeed&&store!==chatSeed.store)return store;changed=true;return {...store,reminders:[...store.reminders,reminder]};},current);
+      if(!ok||!changed){if(chatSeed)setValidation('I couldn’t confirm the save. Reopen private reminders and check before trying again.');return;}
+      if(!mounted.current)return;
       setEditing(false);setForm(blank(today));setValidation('');
       await askAlerts();
-    }
+      if(chatSeed&&mounted.current)onChatSaved?.();
+    }finally{saveLock.current=false;if(mounted.current)setReviewSaving(false);}
   };
   const record=async(reminderId:string,scheduledDate:string,scheduledTime:string,outcome:MedicationOutcome)=>{
     const exact={reminderId,scheduledDate,scheduledTime};
@@ -113,13 +126,16 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         <Text accessibilityLiveRegion="polite" style={styles.copy}>{alertCopy}</Text>
       {Platform.OS!=='web'&&log.notificationStatus==='permission'&&<Action label="Allow medication alerts" onPress={()=>void askAlerts()} disabled={log.saving}/>}
       </View>;
+  const focused=editing&&!selected;
+  const cancelEdit=()=>{setEditing(false);setValidation('');if(chatSeed)onHome();};
+  const formBusy=reviewSaving||log.saving;
   return <View style={styles.root}>
-    <BlueHourHeader title="Medication & supplements" back={{label:backLabel,onPress:onHome,disabled:log.saving}}
-      action={{label:'Add reminder',onPress:()=>{setEditing(true);setForm(blank(medicationDateInZone(new Date(),timeZone)??today));setFormZone(timeZone);setValidation('');},disabled:!log.ready||!profileReady||log.saving||!!selected}}/>
-    <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {!selected&&!!onOpenCare&&<View style={styles.card}><Text style={styles.heading}>Daily care</Text><Text style={styles.copy}>Keep a private record of water and sleep, separate from medication reminders.</Text><Action label="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/></View>}
-      {!selected&&safetyPanel}
-      <Text style={styles.meta}>Every reminder keeps its saved timezone, even if your profile timezone changes. Agenda keeps the saved reminder minute free, showing only a private reminder label. This is not a medication duration or a record of taking it. Medication actions give no XP, Coins or trust.</Text>
+    <BlueHourHeader title={focused?'Review reminder':'Medication & supplements'} back={{label:backLabel,onPress:onHome,disabled:log.saving||reviewSaving}}
+      action={focused?undefined:{label:'Add reminder',visibleLabel:'Add',onPress:()=>{setEditing(true);setShowDetails(false);setForm(blank(medicationDateInZone(new Date(),timeZone)??today));setFormZone(timeZone);setValidation('');},disabled:!log.ready||!profileReady||formBusy||!!selected||!!chatSeed}}/>
+    <ScrollView ref={scroll} contentContainerStyle={[styles.content,focused&&styles.focusedContent]} keyboardShouldPersistTaps="handled">
+      {!selected&&!focused&&!chatSeed&&!!onOpenCare&&<View style={styles.card}><Text style={styles.heading}>Daily care</Text><Text style={styles.copy}>Keep a private record of water and sleep, separate from medication reminders.</Text><Action label="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/></View>}
+      {!selected&&!focused&&safetyPanel}
+      {!focused&&<Text style={styles.meta}>Every reminder keeps its saved timezone, even if your profile timezone changes. Agenda keeps the saved reminder minute free, showing only a private reminder label. This is not a medication duration or a record of taking it. Medication actions give no XP, Coins or trust.</Text>}
       {selected&&<View accessibilityLabel={'Opened medication reminder for '+selected.scheduledTime+' on '+selected.scheduledDate}
         style={styles.opened}><Text style={styles.openedTitle}>Opened reminder</Text>
         <Text style={styles.copy}>{selected.scheduledTime} · {selected.scheduledDate}</Text>{!!slot&&<Text style={styles.cardMeta}>Original schedule timezone: {slot.zone}</Text>}<Text style={styles.copy}>{slot?'Record only what you did for this scheduled time. If unsure, choose Not sure.':log.ready&&profileReady?'This reminder is not available in these records. Nothing can be recorded here.':'Opening the saved reminder…'}</Text>
@@ -129,51 +145,43 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
       {!!log.error&&<View style={styles.card}><Text accessibilityLiveRegion="polite" style={styles.error}>{log.error}</Text>
         {!log.ready&&<Action label="Retry records" onPress={log.retry}/>}</View>}
       {(!log.ready||!profileReady)&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.meta}>Opening private records…</Text>}
-      {!selected&&!!review&&(review.clockGaps.length>0||review.omittedCount>0)&&<View style={styles.safety}>
+      {!selected&&!focused&&!!review&&(review.clockGaps.length>0||review.omittedCount>0)&&<View style={styles.safety}>
         <Text accessibilityRole="header" style={styles.safetyTitle}>Reminder coverage needs review</Text>
         {!!review.clockGaps.length&&<Text style={styles.copy}>These scheduled clock times are missing or repeated in their saved timezone. LifeQuest cannot safely guess an alert time. Check your original instructions.</Text>}
         {review.clockGaps.map(gap=><Text key={gap.reminderId+gap.scheduledDate+gap.scheduledTime} style={styles.cardMeta}>{log.store.reminders.find(r=>r.id===gap.reminderId)?.name} · {gap.scheduledDate} {gap.scheduledTime} · {gap.timeZone}</Text>)}
         {!!review.omittedCount&&<Text style={styles.copy}>Only the next 50 device alerts fit in the rolling queue; {review.omittedCount} additional upcoming slots are outside it. Return to LifeQuest to refresh the queue.</Text>}
       </View>}
-      {editing&&!selected&&profileReady&&<View style={styles.card}>
-        <Text accessibilityRole="header" style={styles.heading}>New reminder</Text>
-        <Text style={styles.label}>Name</Text>
-        <TextInput accessibilityLabel="Medication name" value={form.name} onChangeText={name=>update({name})} style={styles.input}/>
-        <View style={styles.row}>
-          <View style={styles.field}><Text style={styles.label}>Dose as written</Text>
-            <TextInput accessibilityLabel="Dose as written" value={form.dose} onChangeText={dose=>update({dose})} style={styles.input}/></View>
-          <View style={styles.field}><Text style={styles.label}>Unit</Text>
-            <TextInput accessibilityLabel="Dose unit" value={form.unit} onChangeText={unit=>update({unit})} style={styles.input}/></View>
+      {focused&&profileReady&&<View testID="medication-reminder-editor" style={styles.formGroup}>
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.heading}>Schedule</Text>
+          <Text style={styles.copy}>{chatSeed?'Private review from X. Nothing is saved yet.':'Enter the schedule from instructions you already have.'}</Text>
+          <Text style={styles.label}>Name</Text>
+          <TextInput editable={!formBusy} accessibilityLabel="Medication name" value={form.name} onChangeText={name=>update({name})} style={styles.input}/>
+          <Text style={styles.label}>Reminder times</Text>
+          <TextInput editable={!formBusy} accessibilityLabel="Medication reminder time" value={form.times.join(', ')} onChangeText={value=>update({times:value.split(',').map(time=>time.trim())})} placeholder="09:00, 21:00" style={styles.input}/>
+          <View style={styles.row}>
+            <View style={styles.field}><Text style={styles.label}>Start date</Text><TextInput editable={!formBusy} accessibilityLabel="Medication start date" value={form.startDate} onChangeText={startDate=>update({startDate})} placeholder="YYYY-MM-DD" style={styles.input}/></View>
+            <View style={styles.field}><Text style={styles.label}>End date (optional)</Text><TextInput editable={!formBusy} accessibilityLabel="Medication end date" value={form.endDate??''} onChangeText={value=>update({endDate:value||null})} placeholder="YYYY-MM-DD" style={styles.input}/></View>
+          </View>
+          <Text style={styles.cardMeta}>Times use {formZone}. {form.endDate===form.startDate?'One date only.':form.endDate?'Repeats daily through the end date.':'Repeats daily until you pause it or set an end date.'}</Text>
         </View>
-        <Text style={styles.label}>Instructions (optional)</Text>
-        <TextInput accessibilityLabel="Saved instructions" value={form.instructions} onChangeText={instructions=>update({instructions})}
-          style={[styles.input,styles.multiline]} multiline/>
-        <Text style={styles.label}>Reminder timezone</Text>
-        <TextInput accessibilityLabel="Medication reminder timezone" value={formZone} onChangeText={value=>{setValidation('');setFormZone(value);}} autoCapitalize="none" maxLength={100} style={styles.input}/>
-        <Text style={styles.cardMeta}>The saved timezone stays fixed. LifeQuest does not change medication timing when you travel.</Text>
-        <Text style={styles.label}>Reminder times in this timezone</Text>
-        <TextInput accessibilityLabel="Medication reminder time" value={form.times.join(', ')}
-          onChangeText={value=>update({times:value.split(',').map(time=>time.trim())})}
-          placeholder="09:00, 21:00" style={styles.input}/>
-        <Text style={styles.cardMeta}>Separate multiple times with commas. Each time keeps its own status.</Text>
-        <View style={styles.row}>
-          <View style={styles.field}><Text style={styles.label}>Start date</Text>
-            <TextInput accessibilityLabel="Medication start date" value={form.startDate} onChangeText={startDate=>update({startDate})}
-              placeholder="YYYY-MM-DD" style={styles.input}/></View>
-          <View style={styles.field}><Text style={styles.label}>End date (optional)</Text>
-            <TextInput accessibilityLabel="Medication end date" value={form.endDate??''} onChangeText={value=>update({endDate:value||null})}
-              placeholder="YYYY-MM-DD" style={styles.input}/></View>
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.heading}>Instructions</Text>
+          <Text style={styles.cardMeta}>Use your existing instructions. X never chooses a dose.</Text>
+          <View style={styles.row}>
+            <View style={styles.field}><Text style={styles.label}>Dose as written</Text><TextInput editable={!formBusy} accessibilityLabel="Dose as written" value={form.dose} onChangeText={dose=>update({dose})} style={styles.input}/></View>
+            <View style={styles.field}><Text style={styles.label}>Unit</Text><TextInput editable={!formBusy} accessibilityLabel="Dose unit" value={form.unit} onChangeText={unit=>update({unit})} style={styles.input}/></View>
+          </View>
+          <Text style={styles.label}>Source of these instructions</Text>
+          <TextInput editable={!formBusy} accessibilityLabel="Medication instruction source" value={form.source} onChangeText={source=>update({source})} placeholder="e.g. prescription label" style={styles.input}/>
+          <Pressable accessibilityRole="button" accessibilityLabel="Reminder timezone and optional notes" accessibilityState={{expanded:showDetails}} onPress={()=>setShowDetails(v=>!v)} disabled={formBusy} style={styles.disclosure}><Text style={styles.disclosureLabel}>{showDetails?'−':'+'} Timezone & optional notes</Text></Pressable>
+          {showDetails&&<><Text style={styles.label}>Reminder timezone</Text><TextInput editable={!formBusy} accessibilityLabel="Medication reminder timezone" value={formZone} onChangeText={value=>{setValidation('');setFormZone(value);}} autoCapitalize="none" maxLength={100} style={styles.input}/><Text style={styles.cardMeta}>The saved timezone stays fixed when you travel.</Text><Text style={styles.label}>Instructions (optional)</Text><TextInput editable={!formBusy} accessibilityLabel="Saved instructions" value={form.instructions} onChangeText={instructions=>update({instructions})} style={[styles.input,styles.multiline]} multiline/></>}
         </View>
-        <Text style={styles.label}>Source of these instructions</Text>
-        <TextInput accessibilityLabel="Medication instruction source" value={form.source} onChangeText={source=>update({source})}
-          placeholder="e.g. prescription label" style={styles.input}/>
-        {!!validation&&<Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
-        <View style={styles.actions}><Action label="Save reminder" primary disabled={log.saving} onPress={()=>void save()}/>
-          <Action label="Cancel reminder" disabled={log.saving} onPress={()=>{setEditing(false);setValidation('');}}/></View>
+        <Text style={styles.meta}>Private on this device. No task, reward or intake record is created by scheduling.</Text>
       </View>}
       {log.ready&&profileReady&&!selected&&!active.length&&!editing&&<View style={styles.card}><Text style={styles.heading}>No active reminders</Text>
         <Text style={styles.copy}>Add only instructions you already have. LifeQuest will not infer them.</Text></View>}
-      {active.map(reminder=><View key={reminder.id} style={styles.card}>
+      {!focused&&active.map(reminder=><View key={reminder.id} style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>{reminder.name}</Text>
         <Text style={styles.copy}>{reminder.dose} {reminder.unit}</Text>
         {!!reminder.instructions&&<Text style={styles.copy}>{reminder.instructions}</Text>}
@@ -196,7 +204,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         })}
         {!selected&&<Action label={'Pause reminder: '+reminder.name} disabled={log.saving} onPress={()=>void changeReminder(reminder.id,false)}/>}
       </View>)}
-      {!!other.length&&<View style={styles.card}>
+      {!focused&&!!other.length&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Other saved reminders</Text>
         <Text style={styles.cardMeta}>Paused and future schedules stay here. Your past entries are kept.</Text>
         {other.map(reminder=>{
@@ -211,7 +219,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         })}
       </View>}
       {selected&&safetyPanel}
-      {log.ready&&profileReady&&!!log.store.records.length&&<View style={styles.card}>
+      {!focused&&log.ready&&profileReady&&!!log.store.records.length&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Correction history</Text>
         {[...log.store.records].reverse().slice(0,20).map(record=>{
           const reminder=log.store.reminders.find(item=>item.id===record.reminderId);
@@ -225,10 +233,14 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
         })}
       </View>}
     </ScrollView>
+    {focused&&<View style={styles.footer} testID="medication-review-actions">
+      {!!validation&&<Text accessibilityLiveRegion="polite" style={styles.footerError}>{validation}</Text>}
+      <View style={styles.footerRow}><View style={styles.footerSecondary}><Action label="Cancel reminder" disabled={formBusy} onPress={cancelEdit}/></View><View style={styles.footerPrimary}><Action label="Save reminder" primary disabled={formBusy||!log.ready} onPress={()=>void save()}/></View></View>
+    </View>}
   </View>;
 }
 const styles=StyleSheet.create({
-  root:{flex:1,minHeight:0,backgroundColor:blue.night},content:{padding:12,gap:10},
+  root:{flex:1,minHeight:0,backgroundColor:blue.night},content:{padding:12,gap:10},focusedContent:{paddingBottom:16},formGroup:{gap:10},footer:{padding:12,gap:8,borderTopWidth:1,borderTopColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:8},footerPrimary:{flex:1.3},footerSecondary:{flex:1},footerError:{fontSize:13,lineHeight:18,color:'#ffe1c1'},disclosure:{minHeight:44,justifyContent:'center',borderTopWidth:1,borderTopColor:blue.paperBorder},disclosureLabel:{color:blue.ink,fontWeight:'700',fontSize:13},
   safety:{backgroundColor:'#f9e4c2',borderRadius:10,padding:12,gap:5,borderWidth:1,borderColor:'#b98766'},
   safetyTitle:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.ink},
   meta:{fontSize:12,lineHeight:17,color:'#d8cce5'},card:{backgroundColor:blue.paper,borderRadius:10,padding:12,gap:7,borderWidth:1,borderColor:blue.paperBorder},

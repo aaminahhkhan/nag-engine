@@ -796,12 +796,34 @@ def account_phase():
     print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and authored study/exam/recall reviews, logout", flush=True)
 
 
+def private_reminder_chat():
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Chat with X",scroll=True)
+    command="Private reminder: Synthetic private reminder tomorrow at 9 am"
+    fill("Message X",command,clear=True);button("Send message")
+    ui.scroll_find("Private review from X.",exact=False)
+    assert ui.editable_input("Medication name").get("text")=="Synthetic private reminder"
+    assert ui.editable_input("Medication reminder time").get("text")=="09:00"
+    assert not ui.editable_input("Dose as written").get("text"),"X must not infer a dose"
+    ui.capture("private-reminder-chat-review");button("Cancel reminder",scroll=True);ui.find("Message X")
+    fill("Message X",command,clear=True);button("Send message");ui.scroll_find("Private review from X.",exact=False)
+    fill("Dose as written","1",clear=True);fill("Dose unit","sample unit",clear=True)
+    fill("Medication instruction source","Fictional test label",clear=True)
+    ui.adb("shell","pm","grant",ui.PACKAGE,"android.permission.POST_NOTIFICATIONS")
+    button("Save reminder",scroll=True);ui.scroll_find("Your private reminder is saved on this device.",exact=False)
+    ui.capture("private-reminder-redacted-chat-receipt")
+    fill("Message X","Open private reminders",clear=True);button("Send message")
+    ui.scroll_find("Synthetic private reminder · Scheduled");ui.capture("private-reminder-saved-list")
+    button("Chat");button("Home");sign_out()
+    print("PASS: installed private reminder handoff, exact schedule, explicit cancel/save and private reopen; no inferred dose.",flush=True)
+
+
 def domain_phase():
     reviewed_agenda_schedule()
     historical_repeating_promise()
     prayer_break()
     focus_earning()
     passive_nag_claim()
+    private_reminder_chat()
     print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
 
 
