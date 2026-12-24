@@ -381,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
                 if endpoint == "tasks":
                     return self.respond(get_filtered(list(a["tasks"].values()), q))
                 if endpoint == "task_occurrences":
-                    return self.respond(get_filtered(list(a["occurrences"].values()), q))
+                    return self.respond(get_filtered([{**row,"user_id":owner} for row in a["occurrences"].values()], q))
                 if endpoint == "promises":
                     return self.respond(get_filtered(list(a["promises"].values()), q))
                 if endpoint == "promise_results":

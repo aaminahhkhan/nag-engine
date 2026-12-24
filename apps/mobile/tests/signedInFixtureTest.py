@@ -63,6 +63,8 @@ class FixtureContract(unittest.TestCase):
         token,owner=self.login(fixture.PASSIVE_USER)
         foreign,_=self.login(fixture.EXISTING)
         row=self.call("/rest/v1/task_occurrences",token)[1][0]
+        exact="/rest/v1/task_occurrences?user_id=eq."+owner+"&id=eq."+row["id"]+"&task_id=eq."+row["task_id"]+"&occurrence_date=eq."+row["occurrence_date"]+"&limit=2"
+        self.assertEqual(self.call(exact,token)[1],[row]);self.assertEqual(self.call(exact,foreign)[0],403);self.assertEqual(row["user_id"],owner)
         start=fixture.datetime.fromisoformat(row["scheduled_at"])
         key=json.dumps([row["task_id"],row["id"],int(start.timestamp()*1000)],separators=(",",":"))
         request={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":row["occurrence_date"],"zone":"UTC",

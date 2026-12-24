@@ -143,7 +143,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const batchKey='@lifequest/chat-task-review/v1/'+ownerId;
   const chooseVoice=useChatVoiceHistory(ownerId);
   const [statusReview,setStatusReview]=useState<{request:ChatTaskStatusRequest;day:string;choices:HomeTaskItem[];selected:string|null}|null>(null);
-  const [statusCheck,setStatusCheck]=useState<{id:string;title:string;desired:'done'|'pending';day:string}|null>(null);
+  const [statusCheck,setStatusCheck]=useState<{id:string;taskId:string;title:string;desired:'done'|'pending';day:string;zone:string;owner:string}|null>(null);
+  const statusContext=useRef({ownerId,today,timeZone,active});statusContext.current={ownerId,today,timeZone,active};
   const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
   const [batchRows,setBatchRows]=useState<ChatTaskReviewRow[]|null>(null);
   const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
@@ -281,12 +282,41 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const sayAction=(reaction:ChatActionReaction)=>setMessages(previous=>[...previous,{from:'x',text:chatActionReply(reaction,previous.filter(m=>m.from==='x').map(m=>m.text),voice)}]);
   useEffect(()=>{
     if(!statusCheck||saving||busy||agendaLoading)return;
-    const current=tasks.find(item=>item.id===statusCheck.id&&item.occurrence_date===statusCheck.day);
-    if(current?.status===statusCheck.desired){
-      sayAction({kind:statusCheck.desired==='done'?'task_done':'task_pending',title:statusCheck.title});
-    }else sayAction({kind:'status_unknown'});
-    setStatusCheck(null);
-  },[statusCheck,saving,busy,agendaLoading,tasks]);
+    const check=statusCheck;
+    let cancelled=false;const abort=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    const current=()=>!cancelled&&statusContext.current.active&&statusContext.current.ownerId===check.owner&&
+      statusContext.current.today===check.day&&statusContext.current.timeZone===check.zone&&profileDayKey(new Date(Date.now()),check.zone)===check.day;
+    const finish=(verified:boolean)=>{
+      if(cancelled)return;
+      cancelled=true;clearTimeout(timer);abort.abort();
+      if(!statusContext.current.active||statusContext.current.ownerId!==check.owner){setStatusCheck(null);return;}
+      sayAction(verified?{kind:check.desired==='done'?'task_done':'task_pending',title:check.title}:{kind:'status_unknown'});
+      setStatusCheck(null);
+    };
+    timer=setTimeout(()=>finish(false),10000);
+    void (async()=>{
+      let verified=false;
+      try{
+        if(supabase&&current()){
+          const before=await supabase.auth.getSession();
+          if(!before.error&&before.data.session?.user.id===check.owner&&current()){
+            // A silent whole-Agenda refresh can be superseded by another
+            // refresh. Confirm this exact occurrence from the owner-scoped
+            // canonical source, not a possibly stale rendered list.
+            const {data,error}=await supabase.from('task_occurrences').select('id,user_id,task_id,occurrence_date,status')
+              .eq('user_id',check.owner).eq('id',check.id).eq('task_id',check.taskId).eq('occurrence_date',check.day).limit(2).abortSignal(abort.signal);
+            const after=await supabase.auth.getSession();
+            const row=Array.isArray(data)&&data.length===1?data[0]:null;
+            verified=!error&&!after.error&&after.data.session?.user.id===check.owner&&current()&&
+              row?.id===check.id&&row?.user_id===check.owner&&row?.task_id===check.taskId&&row?.occurrence_date===check.day&&row?.status===check.desired;
+          }
+        }
+      }catch{/* A failed read cannot confirm a change. */}
+      finish(verified);
+    })();
+    return()=>{cancelled=true;clearTimeout(timer);abort.abort();};
+  },[statusCheck,saving,busy,agendaLoading,ownerId,today,timeZone,active]);
   const cancelAI=()=>{
     aiRequest.current?.abort(); aiRequest.current=null;setAIPending(false);setAIOffer(null);setLocalQuiz(null);setQuizChoice(null);setQuizChecked(false);
   };
@@ -1028,8 +1058,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(task.status===review.request.desired){setStatusReview(null);say('It already has that status. Nothing changed.');return;}
     sendLock.current=true;setSaving(true);
     try{
+      const auth=await supabase?.auth.getSession();
+      const context=statusContext.current;
+      if(!auth||auth.error||auth.data.session?.user.id!==ownerId||context.ownerId!==ownerId||!context.active||
+        context.today!==review.day||context.timeZone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==review.day){
+        setStatusReview(null);say('That account or day changed. Open a new review. Nothing was marked.');return;
+      }
       await onToggleTask(task);
-      setStatusReview(null);setStatusCheck({id:task.id,title:task.title,desired:review.request.desired,day:review.day});
+      setStatusReview(null);setStatusCheck({id:task.id,taskId:task.task_id,title:task.title,desired:review.request.desired,day:review.day,zone:timeZone,owner:ownerId});
     }catch{setStatusReview(null);say('I couldn’t confirm the change. Check Agenda before trying again.');}
     finally{sendLock.current=false;setSaving(false);}
   }
