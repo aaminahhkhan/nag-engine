@@ -313,6 +313,27 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const scrollY=useRef(0),beforeTools=useRef({y:0,latest:true}),stickToLatest=useRef(true);
   const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
   const latestScrollAttempt=useRef(0);
+  const webFeed=()=>Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.()??null:null;
+  const maxScroll=(node:HTMLElement)=>Math.max(0,node.scrollHeight-node.clientHeight);
+  const trackWebPosition=(node:HTMLElement)=>{
+    scrollY.current=node.scrollTop;const reached=maxScroll(node)-node.scrollTop<10;
+    stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);
+  };
+  const departed=(node:HTMLElement,anchor:number)=>Math.abs(node.scrollTop-Math.min(anchor,maxScroll(node)))>2&&maxScroll(node)-node.scrollTop>=10;
+  const stopFollowing=(node?:HTMLElement|null)=>{
+    ++latestScrollAttempt.current;pendingScrollRestore.current=null;stickToLatest.current=false;
+    if(node)trackWebPosition(node);
+  };
+  const startFollowing=()=>{
+    ++latestScrollAttempt.current;pendingScrollRestore.current=null;const node=webFeed();
+    if(node)scrollY.current=node.scrollTop;
+    stickToLatest.current=true;setAtLatest(true);
+  };
+  const pinHiddenFeed=()=>{
+    const node=webFeed();if(!node||!auxiliaryLive.current)return;
+    const target=Math.min(beforeTools.current.y,maxScroll(node));
+    if(Math.abs(node.scrollTop-target)>1)node.scrollTop=target;
+  };
   function restoreChatScroll(){
     const saved=beforeTools.current;pendingScrollRestore.current=saved;stickToLatest.current=saved.latest;setAtLatest(saved.latest);
   }
@@ -335,10 +356,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     // Switching between utilities retains the original conversation offset,
     // never the temporary utility panel's scroll position.
     if(auxiliaryOpen)return;
-    const node=Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.():null;
-    pendingScrollRestore.current=null;
-    beforeTools.current=node?{y:node.scrollTop,latest:node.scrollHeight-node.clientHeight-node.scrollTop<10}:{y:scrollY.current,latest:atLatest};
-    stickToLatest.current=false;
+    const node=webFeed();
+    // Freeze synchronously before React commits the utility viewport. A
+    // throttled scroll/content event must not re-enable follow in that gap.
+    auxiliaryLive.current=true;pendingScrollRestore.current=null;
+    beforeTools.current=node?{y:node.scrollTop,latest:maxScroll(node)-node.scrollTop<10}:{y:scrollY.current,latest:atLatest};
+    scrollY.current=beforeTools.current.y;stickToLatest.current=false;
   }
   function openQuickTools(){
     prepareAuxiliaryPanel();setHistoryOpen(false);setHistoryConfirm(null);setToolsOpen(true);
@@ -353,42 +376,42 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     ++latestScrollAttempt.current;pendingScrollRestore.current={y:0,latest:true};stickToLatest.current=true;
   }
   function scrollLatestNow(){
-    if(Platform.OS==='web'){
-      const node=(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.();
-      if(node){
-        node.scrollTop=Math.max(0,node.scrollHeight-node.clientHeight);
-        // An actual bottom position can already be reached before a queued
-        // scroll event runs (or when the browser suppresses an animation
-        // frame). Reconcile the visible Latest state with the live geometry.
-        if(!auxiliaryLive.current){scrollY.current=node.scrollTop;const reached=node.scrollHeight-node.clientHeight-node.scrollTop<10;stickToLatest.current=reached;setAtLatest(reached);}
-        return;
-      }
-    }
+    const node=webFeed();
+    if(node){node.scrollTop=maxScroll(node);if(!auxiliaryLive.current)trackWebPosition(node);return;}
     scroll.current?.scrollToEnd({animated:false});
   }
   function latestMessage(){
-    pendingScrollRestore.current=null;stickToLatest.current=true;
-    // Scroll immediately. Keep Latest visible until the actual bottom is
-    // reached, not merely within the generous auto-stick threshold.
+    startFollowing();
+    if(auxiliaryLive.current){pendingScrollRestore.current={y:0,latest:true};return;}
+    // Scroll immediately. A late timer must not yank a user who has already
+    // scrolled away, even before React Native Web's throttled event arrives.
     scrollLatestNow();
     const attempt=++latestScrollAttempt.current;
-    const settle=()=>{if(latestScrollAttempt.current===attempt&&stickToLatest.current&&!pendingScrollRestore.current)scrollLatestNow();};
-    requestAnimationFrame(settle);
-    // Web focus/layout can restore a near-bottom offset after a press.
-    // A short bounded correction also works when a frame was skipped.
-    setTimeout(settle,60);
+    let anchor=webFeed()?.scrollTop;
+    const settle=()=>{
+      if(latestScrollAttempt.current!==attempt||!stickToLatest.current||pendingScrollRestore.current||auxiliaryLive.current)return;
+      const node=webFeed();
+      if(node&&anchor!==undefined&&departed(node,anchor)){stopFollowing(node);return;}
+      scrollLatestNow();anchor=webFeed()?.scrollTop;
+    };
+    requestAnimationFrame(settle);setTimeout(settle,60);
   }
   useLayoutEffect(()=>{
     if(!active)return;
     // Utilities have their own viewport. The conversation remains mounted at
     // its real height and never borrows the short utility panel's scroll range.
-    if(auxiliaryOpen){utilityScroll.current?.scrollTo({y:0,animated:false});return;}
+    if(auxiliaryOpen){pinHiddenFeed();utilityScroll.current?.scrollTo({y:0,animated:false});return;}
     const saved=pendingScrollRestore.current;
     if(!saved)return;
+    let anchor:number|undefined;
     const restore=()=>{
       if(auxiliaryLive.current||pendingScrollRestore.current!==saved)return;
-      const node=Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.():null;
-      if(node){const maximum=Math.max(0,node.scrollHeight-node.clientHeight);const target=saved.latest?maximum:Math.min(saved.y,maximum);if(Math.abs(node.scrollTop-target)>1)node.scrollTop=target;return;}
+      const node=webFeed();
+      if(node){
+        if(anchor!==undefined&&departed(node,anchor)){stopFollowing(node);return;}
+        const target=saved.latest?maxScroll(node):Math.min(saved.y,maxScroll(node));
+        if(Math.abs(node.scrollTop-target)>1)node.scrollTop=target;anchor=node.scrollTop;scrollY.current=anchor;return;
+      }
       if(saved.latest)scroll.current?.scrollToEnd({animated:false});else scroll.current?.scrollTo({y:saved.y,animated:false});
     };
     // As the real feed never collapses, layout-time restore is sufficient on
@@ -396,10 +419,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     restore();
     requestAnimationFrame(()=>{
       restore();requestAnimationFrame(()=>{
-        restore();if(pendingScrollRestore.current===saved&&!auxiliaryLive.current){pendingScrollRestore.current=null;stickToLatest.current=saved.latest;setAtLatest(saved.latest);}
+        restore();if(pendingScrollRestore.current===saved&&!auxiliaryLive.current){pendingScrollRestore.current=null;const node=webFeed();if(node)trackWebPosition(node);else{stickToLatest.current=saved.latest;setAtLatest(saved.latest);}}
       });
     });
   },[toolsOpen,historyOpen,active]);
+  useEffect(()=>{
+    if(!active)return;const node=webFeed();if(!node)return;
+    const gesture=()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;pendingScrollRestore.current=null;stickToLatest.current=false;}};
+    const keyboard=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;if(target?.matches('input,textarea,[contenteditable="true"]'))return;if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))gesture();};
+    node.addEventListener('wheel',gesture,{passive:true});node.addEventListener('touchmove',gesture,{passive:true});node.addEventListener('keydown',keyboard);
+    return()=>{node.removeEventListener('wheel',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
+  },[active]);
   useEffect(()=>{if(!active){++latestScrollAttempt.current;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}},[active]);
   useEffect(()=>{
     if(!auxiliaryOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
@@ -634,7 +664,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
     ++moveSerial.current;setMoveChoices([]);
-    if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);pendingScrollRestore.current=null;setPendingTemplate(null);stickToLatest.current=true;setAtLatest(true);
+    if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing();
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);++briefSerial.current;
@@ -1605,14 +1635,25 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         pointerEvents={auxiliaryOpen?'none':'auto'} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}
         keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;pendingScrollRestore.current=null;stickToLatest.current=false;}}}
         onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;
-          if(auxiliaryLive.current||pendingScrollRestore.current)return;
-          // A queued web scroll event may describe a previous layout. Read
-          // the live viewport instead, and follow only from the actual bottom.
-          const node=Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.():null;
-          scrollY.current=node?.scrollTop??contentOffset.y;
-          const remaining=node?node.scrollHeight-node.clientHeight-node.scrollTop:contentSize.height-layoutMeasurement.height-contentOffset.y;
+          if(auxiliaryLive.current){pinHiddenFeed();return;}
+          if(pendingScrollRestore.current)return;
+          const node=webFeed();
+          if(node){
+            // Content can grow with the reader's scrollTop unchanged. Keep
+            // following in that case; a real movement away cancels old work.
+            if(stickToLatest.current&&!departed(node,scrollY.current)&&maxScroll(node)-node.scrollTop>=10)return;
+            if(departed(node,scrollY.current))++latestScrollAttempt.current;
+            trackWebPosition(node);return;
+          }
+          scrollY.current=contentOffset.y;
+          const remaining=contentSize.height-layoutMeasurement.height-contentOffset.y;
           const reached=remaining<10;stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);}}
-        onContentSizeChange={()=>{if(!auxiliaryLive.current&&!pendingScrollRestore.current&&stickToLatest.current)scrollLatestNow();}}>
+        onContentSizeChange={()=>{
+          if(auxiliaryLive.current){pinHiddenFeed();return;}
+          if(pendingScrollRestore.current||!stickToLatest.current)return;
+          const node=webFeed();if(node&&departed(node,scrollY.current)){stopFollowing(node);return;}
+          scrollLatestNow();
+        }}>
         <View testID="chat-thread-content" style={styles.threadContent} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}>
         {history.past.length>0&&<View style={styles.savedDivider}><Text style={styles.chatKicker}>Earlier saved messages · read-only</Text>
           {historyCount<history.past.length&&<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{stickToLatest.current=false;setHistoryCount(n=>n+20);}}><Text style={styles.linkText}>Show older messages</Text></Pressable>}
@@ -1848,7 +1889,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {auxiliaryOpen&&<ScrollView ref={utilityScroll} testID="chat-utility-feed" style={styles.utilityFeed} contentContainerStyle={styles.feedContent} keyboardShouldPersistTaps="handled">
         {auxiliaryOpen&&!!(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||routineReview||deadlineChoices)&&<View style={styles.reviewNotice}><Text style={styles.reviewNoticeText}>Your current review is still open. Return to chat to finish it.</Text><Pressable accessibilityRole="button" onPress={returnToOpenReview} style={styles.reviewNoticeAction}><Text style={styles.railUtilityText}>Return to review</Text></Pressable></View>}
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
-          onAction={action=>{closeQuickTools(false);stickToLatest.current=true;setAtLatest(true);action();}}/>}
+          onAction={action=>{closeQuickTools(false);startFollowing();action();}}/>}
         {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
           <Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>
           <Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out.</Text>

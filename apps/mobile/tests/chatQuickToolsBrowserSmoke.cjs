@@ -129,7 +129,7 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
     await open(i===1?'Tasks':'Today');await utilityFeed.waitFor();
     assert.deepEqual(await feed.evaluate(el=>({height:el.scrollHeight,viewport:el.clientHeight})),size);
     await utilityFeed.evaluate(el=>{el.scrollTop=el.scrollHeight});
-    assert.ok(Math.abs(await feed.evaluate(el=>el.scrollTop)-near)<8,'Utility scroll must not move the conversation');
+    const hiddenOffset=await feed.evaluate(el=>el.scrollTop);assert.ok(Math.abs(hiddenOffset-near)<8,'Utility scroll must not move the conversation: '+JSON.stringify({near,hiddenOffset,iteration:i,width:w}));
     if(i===1){await b('Chat history').tap();await page.getByTestId('device-chat-history').waitFor();await page.keyboard.press('Escape');}
     else await b('Close quick actions').tap();
     await utilityFeed.waitFor({state:'hidden'});

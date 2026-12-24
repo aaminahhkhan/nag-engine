@@ -91,6 +91,19 @@ fs.mkdirSync(out,{recursive:true});
    const heightAtLatest=await feed.evaluate(el=>el.clientHeight);
    assert.equal(heightAway,heightAtLatest,'Latest control must not resize the review feed during a scroll: '+JSON.stringify({heightAtLatest,heightAway}));
    await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
+   // A second reading movement can occur before the web scroll event catches
+   // up with the just-pressed Latest button. Delayed follow must not erase it.
+   await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));await jump.waitFor();
+   await jump.evaluate(element=>{
+     const node=document.querySelector('[data-testid="chat-conversation-feed"]');
+     // Deliberately delay the scroll event just as a throttled browser can,
+     // while the actual geometry changes immediately.
+     const hold=event=>{if(event.target===node)event.stopImmediatePropagation();};
+     document.addEventListener('scroll',hold,true);
+     try{element.click();node.scrollTop=0;}finally{setTimeout(()=>document.removeEventListener('scroll',hold,true),120);}
+   });
+   await page.waitForTimeout(150);assert(await feed.evaluate(el=>el.scrollTop)<3,'A late Latest correction must not override the next reading movement');
+   await jump.waitFor();await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});await jump.waitFor({state:'hidden'});
    // A delayed/skipped animation frame must not make Latest disappear before
    // scrolling (the exact hosted 1485ddc run did this at an open review).
    await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));await jump.waitFor();
