@@ -1,5 +1,6 @@
+import {parseRepeatingPromiseCandidate,type RepeatingPromiseCandidate} from './repeatingPromiseRecovery';
 import {validProjectDate} from '../planner/projects';
-export type PromiseHistoryRow={id:string;day:string;result:'kept'|'broken';trustDelta:number;recovery?:HistoricalPromiseCandidate};
+export type PromiseHistoryRow={id:string;day:string;result:'kept'|'broken';trustDelta:number;recovery?:HistoricalPromiseCandidate|RepeatingPromiseCandidate};
 export type PromiseHistory={rows:PromiseHistoryRow[];more:boolean};
 /** The stored result is a historical receipt, not a recomputation from today's
  * checklist. The saved trust delta may be zero because of ceilings/caps. */
@@ -12,10 +13,12 @@ export function parsePromiseHistory(rows:unknown,owner:string,promiseId:string):
   if(r.user_id!==owner||r.promise_id!==promiseId||typeof r.id!=='string'||!r.id||ids.has(r.id)||
     typeof r.result_date!=='string'||!validProjectDate(r.result_date)||
     prior!==null&&r.result_date>=prior||(r.result!=='kept'&&r.result!=='broken')||typeof r.trust_delta!=='number'||!Number.isSafeInteger(r.trust_delta))return null;
-  let recovery:HistoricalPromiseCandidate|undefined;
+  let recovery:HistoricalPromiseCandidate|RepeatingPromiseCandidate|undefined;
   if(r.recovery_evidence!==null&&r.recovery_evidence!==undefined){
    const e=r.recovery_evidence as Record<string,unknown>;
-   const parsed=parseHistoricalPromiseCandidate(e,owner,promiseId,typeof e.review_day==='string'?e.review_day:'',typeof e.zone==='string'?e.zone:'');
+   if(!e||typeof e!=='object')return null;
+   const reviewDay=typeof e.review_day==='string'?e.review_day:'',zone=typeof e.zone==='string'?e.zone:'';
+   const parsed=e.kind==='repeating_task'?parseRepeatingPromiseCandidate(e,owner,promiseId,reviewDay,zone):parseHistoricalPromiseCandidate(e,owner,promiseId,reviewDay,zone);
    if(!parsed||parsed.source_day!==r.result_date||r.result!=='kept'||r.trust_delta!==0)return null;
    recovery=parsed;
   }

@@ -20,6 +20,7 @@ FRESH = "fresh@example.invalid"
 PRAYER_USER = "prayer@example.invalid"
 AGENDA_USER = "agenda@example.invalid"
 PASSIVE_USER = "passive@example.invalid"
+REPEAT_USER = "repeat-promise@example.invalid"
 LOCK = threading.RLock()
 
 
@@ -42,7 +43,7 @@ def account(email, name=None):
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
         "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "one_off_edit_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
-        "passive_claims": {}, "passive_attempts": 0, "passive_shown": [], "offline_status_receipts": {},
+        "passive_claims": {}, "passive_attempts": 0, "passive_shown": [], "offline_status_receipts": {}, "promises":{}, "repeat_receipts":{},
     }
 
 
@@ -125,6 +126,30 @@ def agenda_account():
     row=next(r for r in a["occurrences"].values() if r["task_id"]==collision)
     row.update(planned_clock="18:25",scheduled_at=fixed_day+"T18:25:00+00:00")
     return a
+
+
+def repeating_promise_account():
+    a=account(REPEAT_USER,"Promise Willow")
+    day=(now().date()-timedelta(days=4)).isoformat()
+    for title in ("Past reading","Past notes"):
+        tid=add_task(a,title,day)
+        row=next(r for r in a["occurrences"].values() if r["task_id"]==tid)
+        row.update(status="done",completed_at=day+"T09:00:00+00:00")
+    a["closures"].add(day)
+    pid=str(uuid.uuid4());start=(now().date()-timedelta(days=20)).isoformat()+"T00:00:00+00:00"
+    a["promises"][pid]={"id":pid,"user_id":a["user"]["id"],"text":"Willow daily work","check_type":"task_linked","params":{"task_goal":"count","min_tasks":2},"weight":2,"status":"active","starts_at":start,"ends_at":None,"created_at":start}
+    a["repeat_source"]=day
+    return a
+
+
+def repeating_candidate(a,pid,day):
+    p=a["promises"].get(pid)
+    if not p or p["status"]!="active" or day!=a.get("repeat_source") or day not in a["closures"] or any(r["result"]["result_date"]==day for r in a["repeat_receipts"].values()):return None
+    rows=[{"occurrence_id":o["id"],"task_id":o["task_id"],"task_title":a["tasks"][o["task_id"]]["title"],"day":day,"completed_at":o["completed_at"]}
+          for o in a["occurrences"].values() if o["occurrence_date"]==day and o["status"]=="done" and o.get("completed_at")]
+    if len(rows)!=2:return None
+    closed=(calendar_date.fromisoformat(day)+timedelta(days=1)).isoformat()+"T12:00:00+00:00"
+    return {"kind":"repeating_task","owner_id":a["user"]["id"],"promise_id":pid,"review_day":now().date().isoformat(),"zone":"UTC","source_start":day,"source_day":day,"rule":"count","target":2,"completed":2,"contract_start":p["starts_at"],"contract_end":p["ends_at"],"rule_details":None,"closures":[{"day":day,"total":2,"done":2,"closed_at":closed}],"completions":rows}
 
 
 def passive_account():
@@ -266,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a["passive_attempts"],"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                if email not in (EXISTING, FRESH, PRAYER_USER, AGENDA_USER, PASSIVE_USER) or b.get("password") != PASSWORD:
+                if email not in (EXISTING, FRESH, PRAYER_USER, AGENDA_USER, PASSIVE_USER, REPEAT_USER) or b.get("password") != PASSWORD:
                     return self.reject("Invalid login credentials", 400)
                 if u.path.endswith("/signup"):
                     if email != FRESH or email in ACCOUNTS:
@@ -274,6 +299,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email] = account(email)
                 if email==AGENDA_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=agenda_account()
+                if email==REPEAT_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=repeating_promise_account()
                 if email==PASSIVE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=passive_account()
                 if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
@@ -309,6 +336,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(get_filtered(list(a["tasks"].values()), q))
                 if endpoint == "task_occurrences":
                     return self.respond(get_filtered(list(a["occurrences"].values()), q))
+                if endpoint == "promises":
+                    return self.respond(get_filtered(list(a["promises"].values()), q))
+                if endpoint == "promise_results":
+                    rows=[r["result"] for r in a["repeat_receipts"].values()]
+                    for field in ("promise_id","result_date"):
+                        if field in q:rows=[r for r in rows if "eq."+r[field] in q[field]]
+                    return self.respond(sorted(rows,key=lambda r:r["result_date"],reverse=True))
                 if endpoint == "prayer_occurrences" and email == PRAYER_USER:
                     dates = [now().date()-timedelta(days=1),now().date()]
                     return self.respond(get_filtered([row for day in dates for row in prayer_day_rows(owner,day)],q))
@@ -328,6 +362,37 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
+        if action=="get_lifequest_promise_capacity":
+            if b!={"expected_owner":a["user"]["id"]}:return self.reject("Exact promise owner required",403)
+            return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":len(a["promises"]),"next_level":5})
+        if action in {"list_missed_repeating_promise_dates","review_missed_repeating_promise","confirm_missed_repeating_promise"}:
+            owner=a["user"]["id"];today=now().date().isoformat();pid=b.get("expected_promise")
+            common={"expected_owner","expected_zone","expected_day","expected_promise"}
+            if b.get("expected_owner")!=owner or pid not in a["promises"]:return self.reject("Exact promise owner required",403)
+            expected=common|({"p_source_day"} if action=="review_missed_repeating_promise" else {"p_request_id","p_evidence"} if action=="confirm_missed_repeating_promise" else set())
+            if set(b)!=expected:return self.reject("Invalid review")
+            if action=="confirm_missed_repeating_promise":
+                rid=b["p_request_id"]
+                try:
+                    if str(uuid.UUID(rid))!=rid:return self.reject("Invalid receipt")
+                except (ValueError,TypeError,AttributeError):return self.reject("Invalid receipt")
+                old=a["repeat_receipts"].get(rid)
+                if old:
+                    if old["payload"]!=b:return self.reject("Changed request identity")
+                    return self.respond({k:v for k,v in old.items() if k!="payload"})
+            if b["expected_day"]!=today or b["expected_zone"]!="UTC":return self.reject("Changed calendar",409)
+            day=a.get("repeat_source")
+            candidate=repeating_candidate(a,pid,day)
+            base={"owner_id":owner,"promise_id":pid,"today":today,"zone":"UTC"}
+            if action=="list_missed_repeating_promise_dates":
+                return self.respond({**base,"dates":[{k:candidate[k] for k in ("source_start","source_day","rule","target","completed")}] if candidate else []})
+            if action=="review_missed_repeating_promise":
+                return self.respond({**base,"source_day":b["p_source_day"],"candidate":candidate if b["p_source_day"]==day else None})
+            if candidate is None or candidate!=b["p_evidence"]:return self.respond({"owner_id":owner,"promise_id":pid,"request_id":rid,"outcome":"changed"})
+            result={"id":rid,"user_id":owner,"promise_id":pid,"result_date":day,"result":"kept","trust_delta":0,"recovery_evidence":candidate}
+            receipt={"owner_id":owner,"promise_id":pid,"request_id":rid,"outcome":"saved","result":result}
+            a["repeat_receipts"][rid]={**receipt,"payload":b}
+            return self.respond(receipt)
         if action in {"ensure_occurrences", "prepare_routine_week"}:
             return self.respond({})
         if action in {"close_day", "evaluate_promises"}:

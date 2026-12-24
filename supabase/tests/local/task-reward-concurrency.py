@@ -1222,3 +1222,46 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from tasks where user_id=%s",(SERIES_OWNER,)).fetchone()==(1,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(SERIES_OWNER,)).fetchone()==before
 print("PASS: competing exact routine series edits and save/cancel produce one decisive calendar mutation, stable receipts, no duplicate or reward.")
+
+# Repeating older-period recovery is a factual zero-Trust ledger entry.
+# Legacy overlapping same-type contracts must not record the same lane/day.
+REPEATING_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'historical-repeat-race@example.invalid')",(REPEATING_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(REPEATING_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    dates=[today-timedelta(days=4),today-timedelta(days=5)]
+    for day in dates:
+        tid=control.execute("insert into tasks(user_id,title,kind,effort,important,created_at) values(%s,'Actual report','one_off',1,false,%s::date-10) returning id",(REPEATING_OWNER,today)).fetchone()[0]
+        control.execute("insert into task_occurrences(user_id,task_id,occurrence_date,status,completed_at) values(%s,%s,%s,'done',%s::date+time '09:00')",(REPEATING_OWNER,tid,day,day))
+        control.execute("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day,created_at) values(%s,%s,1,1,true,%s::date+interval '1 day 12 hours')",(REPEATING_OWNER,day,day))
+    ps=[control.execute("insert into promises(user_id,text,check_type,params,starts_at) values(%s,'Daily repeat','task_linked',%s::jsonb,%s::date-20) returning id",(REPEATING_OWNER,json.dumps(rule),today)).fetchone()[0] for rule in [{"task_goal":"all"},{"task_goal":"count","min_tasks":1}]]
+    def review(pid,source):
+        return actor(control,REPEATING_OWNER,"select review_missed_repeating_promise(%s,'UTC',%s,%s,%s)",(REPEATING_OWNER,today,pid,source))[0]["candidate"]
+    def confirm(conn,pid,req,evidence):
+        return actor(conn,REPEATING_OWNER,"select confirm_missed_repeating_promise(%s,'UTC',%s,%s,%s,%s::jsonb)",(REPEATING_OWNER,today,pid,req,json.dumps(evidence)))[0]
+    evidence=[review(p,dates[0]) for p in ps];assert all(evidence)
+    requests=[uuid4(),uuid4()]
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(REPEATING_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(REPEATING_OWNER),))
+            f1=pool.submit(confirm,a,ps[0],requests[0],evidence[0]);wait_wallet(a,f1)
+            f2=pool.submit(confirm,b,ps[1],requests[1],evidence[1]);wait_wallet(b,f2)
+            gate.commit();first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert sorted([first["outcome"],second["outcome"]])==["changed","saved"]
+    for i,result in enumerate([first,second]):assert confirm(control,ps[i],requests[i],evidence[i])==result
+    exact=review(ps[0],dates[1]);req=uuid4();assert exact
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(REPEATING_OWNER),))
+            f1=pool.submit(confirm,a,ps[0],req,exact);wait_wallet(a,f1)
+            f2=pool.submit(confirm,b,ps[0],req,exact);wait_wallet(b,f2)
+            gate.commit();first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert first==second and first["outcome"]=="saved"
+    assert control.execute("select count(*),sum(trust_delta) from promise_results where user_id=%s",(REPEATING_OWNER,)).fetchone()==(2,0)
+    assert control.execute("select count(*) from promises where user_id=%s and status='active'",(REPEATING_OWNER,)).fetchone()==(2,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(REPEATING_OWNER,)).fetchone()==before
+print("PASS: competing older repeated promise lane/date and identical receipts, continuing contracts, zero Trust or reward.")

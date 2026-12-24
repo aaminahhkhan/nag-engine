@@ -25,7 +25,11 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The complete integration suite now includes all isolated migrations and
+    # many independent three-width user journeys. 25 minutes truncated
+    # the signed-in tests in run 51529284638. Keep every test and its own
+    # per-script timeout; give the whole job enough time to finish.
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -67,6 +71,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/reviewed-promise-contract-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/promise-recent-evidence-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/historical-one-off-promise-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/historical-repeating-promise-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/proof-promise-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/profile-timezone-review-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/calendar-mutation-guard-smoke.mjs
@@ -187,6 +192,7 @@ jobs:
             achievementBackupBrowserSmoke.cjs \
             promiseHistoryBrowserSmoke.cjs \
             historicalOneOffPromiseBrowserSmoke.cjs \
+            historicalRepeatingPromiseBrowserSmoke.cjs \
             reviewedPromiseBrowserSmoke.cjs \
             proofPromiseBrowserSmoke.cjs \
             streakGraceBrowserSmoke.cjs \

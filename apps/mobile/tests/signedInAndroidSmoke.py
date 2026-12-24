@@ -10,7 +10,7 @@ import subprocess
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, KEY, PORT
 from urllib.request import Request, urlopen
 import json
 import agendaAndroidSmoke as ui
@@ -173,6 +173,25 @@ def reviewed_agenda_schedule():
     ui.launch_clean_qa();ui.find("Sign in")
 
 
+def historical_repeating_promise():
+    credentials(REPEAT_USER,"fixturepass123");button("Sign in");ui.find("Promise Willow");ui.find("0 Coins")
+    button("Promises",scroll=True);ui.scroll_find("Willow daily work")
+    button("Check older completed promise periods",scroll=True)
+    source=(datetime.now(timezone.utc).date()-timedelta(days=4)).isoformat()
+    button("Review period ending "+source,scroll=True)
+    ui.scroll_find("Past reading");ui.scroll_find("Past notes")
+    ui.capture("older-repeat-promise-reviewed")
+    button("Record older period as kept",scroll=True);ui.scroll_find("Your promise continues",exact=False)
+    button("Close older period review",scroll=True);button("View saved results for Willow daily work",scroll=True)
+    ui.scroll_find("Reviewed later from 2 verified task completions",exact=False);ui.scroll_find("Recorded trust change: 0")
+    ui.capture("older-repeat-promise-saved")
+    ui.launch_clean_qa();ui.find("Promise Willow");button("Promises",scroll=True)
+    button("View saved results for Willow daily work",scroll=True);ui.scroll_find("Recorded trust change: 0")
+    ui.capture("older-repeat-promise-restart")
+    button("Home");ui.find("0 Coins");sign_out();ui.launch_clean_qa();ui.find("Sign in")
+    print("PASS: installed signed-in older repeating promise review, factual zero-Trust result and active contract after restart.",flush=True)
+
+
 def prayer_break():
     credentials(PRAYER_USER, "fixturepass123")
     button("Sign in")
@@ -269,13 +288,13 @@ def quick_chat_tools():
     button("Chat with X",scroll=True);button("Chat history");ui.find("History is off")
     button("Keep future messages",scroll=True);ui.scroll_find("History is on · Saved on this device")
     button("Back to chat",scroll=True)
-    fill("Message X","I am bored",clear=True);button("Send message");ui.find("I am bored")
+    fill("Message X","Hello X",clear=True);button("Send message");ui.scroll_find("Hello X")
     fill("Message X","Native unsent draft",clear=True)
     button("Chat history");ui.scroll_find("History is on · Saved on this device")
     ui.capture("chat-local-history-enabled")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
     ui.scroll_find("Earlier saved messages · read-only")
-    ui.scroll_find("I am bored")
+    ui.scroll_find("Hello X")
     assert ui.editable_input("Message X").get("text")=="Native unsent draft"
     ui.capture("chat-local-history-restart")
     button("Chat history");button("Turn off and delete saved chat",scroll=True);button("Confirm remove saved copy",scroll=True)
@@ -438,6 +457,7 @@ def run():
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
     reviewed_agenda_schedule()
+    historical_repeating_promise()
     prayer_break()
     focus_earning()
     passive_nag_claim()

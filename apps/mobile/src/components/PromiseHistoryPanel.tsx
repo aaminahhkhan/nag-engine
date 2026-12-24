@@ -9,7 +9,7 @@ import RecentPromiseEvidencePanel from './RecentPromiseEvidencePanel';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
 type Review={row:PromiseHistoryRow;requestId:string;prayer?:PrayerEvidenceReview};
-export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canCorrect=false,prayerEvidence=false,canReviewPrayer=false,weekly=false,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;canCorrect?:boolean;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
+export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refreshVersion=0,canCorrect=false,prayerEvidence=false,canReviewPrayer=false,weekly=false,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;refreshVersion?:number;canCorrect?:boolean;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [open,setOpen]=useState(false),[result,setResult]=useState<PromiseHistory|null>(null),[corrections,setCorrections]=useState<VowCorrection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
@@ -17,6 +17,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canC
  const [review,setReview]=useState<Review|null>(null),[correctionStatus,setCorrectionStatus]=useState('');
  const generation=useRef(0),locked=useRef(false),reviewChanged=useRef(onReviewChange);reviewChanged.current=onReviewChange;
  const clearReview=()=>{setReview(null);reviewChanged.current?.(false);};
+ const previousVersion=useRef(refreshVersion);useEffect(()=>{if(previousVersion.current===refreshVersion||locked.current||review)return;previousVersion.current=refreshVersion;if(open)void load();},[refreshVersion,busy,open,review]);
  useEffect(()=>{++generation.current;locked.current=false;setOpen(false);setResult(null);setCorrections([]);setPrayerCorrections([]);clearReview();setCorrectionStatus('');setStatus('');setBusy(false);return()=>{++generation.current;reviewChanged.current?.(false);};},[owner,promiseId,day,zone]);
  async function load(){
   if(locked.current||!supabase)return;
@@ -107,7 +108,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,canC
      return <View style={styles.row} key={row.id}>
       <Text style={styles.title}>{weekly?'Week ending ':''}{formatProjectDate(row.day)} · {row.result==='kept'?'Kept':'Broken'}</Text>
       <Text style={styles.copy}>Recorded trust change: {row.trustDelta>0?'+':''}{row.trustDelta}</Text>
-      {row.recovery&&<Text style={styles.copy}>Reviewed later from the exact saved completed task: {row.recovery.task_title}. Recorded without retroactive Trust.</Text>}
+      {row.recovery&&<Text style={styles.copy}>{'kind' in row.recovery?'Reviewed later from '+row.recovery.completed+' verified task completion'+(row.recovery.completed===1?'':'s')+' for the original period.':'Reviewed later from the exact saved completed task: '+row.recovery.task_title+'.'} Recorded without retroactive Trust.</Text>}
       {correction&&<View style={styles.corrected}><Text style={styles.title}>Corrected to {correction.result==='kept'?'Kept':'Broken'}</Text>
        <Text style={styles.copy}>Correction trust change: {correction.trustDelta}. Original result retained.</Text></View>}
       {prayerCorrection&&<View style={styles.corrected}><Text style={styles.title}>Prayer evidence corrected to {prayerCorrection.result==='kept'?'Kept':'Broken'}</Text>

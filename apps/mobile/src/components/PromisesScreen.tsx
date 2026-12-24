@@ -28,6 +28,7 @@ import { theme } from '../theme/theme';
 import XCompanion from './XCompanion';
 import PromiseHistoryPanel from './PromiseHistoryPanel';
 import HistoricalOneOffPromisePanel from './HistoricalOneOffPromisePanel';
+import HistoricalRepeatingPromisePanel from './HistoricalRepeatingPromisePanel';
 import WeeklyPromiseProgress from './WeeklyPromiseProgress';
 import StreakPromiseProgress from './StreakPromiseProgress';
 import ProofPromisePanel,{ProofPromiseReceipt} from './ProofPromisePanel';
@@ -115,11 +116,11 @@ export default function PromisesScreen({
   const currentDay=useRef(today);currentDay.current=today;
   const [ending,setEnding]=useState<{id:string;text:string}|null>(null);
   const [inputFocused,setInputFocused]=useState(false),[correctionReview,setCorrectionReview]=useState<string|null>(null);
-  const [historicalReview,setHistoricalReview]=useState<string|null>(null);
+  const [historicalReview,setHistoricalReview]=useState<string|null>(null),[historyRevision,setHistoryRevision]=useState<Record<string,number>>({});
   const creating=draft.busy;
   const quiet= inputFocused||!!ending||!!correctionReview||!!historicalReview||!!draft.review;
   useEffect(()=>{onEditingChange?.(quiet);return()=>onEditingChange?.(false);},[quiet]);
-  useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setInputFocused(false);setSelectedTask('');setTaskSearch('');},[ownerId,today]);
+  useEffect(()=>{setVowFeedback({});setEnding(null);setCorrectionReview(null);setHistoricalReview(null);setHistoryRevision({});setInputFocused(false);setSelectedTask('');setTaskSearch('');},[ownerId,today]);
   useEffect(()=>{if(ending&&!promises.some(p=>p.id===ending.id&&p.status==='active'&&p.text===ending.text)){setEnding(null);}},[promises,ending]);
 
   async function handleVowCheckin(promiseId: string, kept: boolean) {
@@ -342,7 +343,8 @@ export default function PromisesScreen({
                     {p.check_type==='streak'&&streakPromiseRule(p.params)&&<StreakPromiseProgress owner={ownerId} id={p.id} day={today} zone={zone} rule={streakPromiseRule(p.params)!} refreshKey={String(userState?.streak_current)+'/'+String(loading)}/>}
                     {p.check_type==='proof'&&<ProofPromisePanel owner={ownerId} promiseId={p.id} startsAt={p.starts_at} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!historicalReview||!!(correctionReview&&correctionReview!==p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onOpenShelf={onOpenProofShelf} onSaved={onReloadPromises}/>}
                     {p.check_type==='task_linked'&&(taskRule.task_goal==='selected'||taskRule.task_goal==='deadline')&&taskRule.task_kind==='one_off'&&<HistoricalOneOffPromisePanel owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={onReloadPromises}/>}
-                    <PromiseHistoryPanel owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&!historicalReview&&(!correctionReview||correctionReview===p.id)} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
+                    {p.check_type==='task_linked'&&!(('task_kind' in taskRule)&&taskRule.task_kind==='one_off')&&<HistoricalRepeatingPromisePanel owner={ownerId} promiseId={p.id} day={today} zone={zone} disabled={busy||!!ending||!!draft.review||!!correctionReview||!!(historicalReview&&historicalReview!==p.id)} onReviewChange={active=>setHistoricalReview(before=>active?p.id:before===p.id?null:before)} onSaved={()=>{setHistoryRevision(prev=>({...prev,[p.id]:(prev[p.id]??0)+1}));onReloadPromises?.();}}/>}
+                    <PromiseHistoryPanel refreshVersion={historyRevision[p.id]??0} owner={ownerId} promiseId={p.id} title={p.text} day={today} zone={zone} recentEvidence={['task_linked','prayer_linked','vow'].includes(p.check_type)} weekly={p.check_type==='task_linked'&&taskRule.task_goal==='weekly'} canCorrect={isVow&&!ending&&!historicalReview&&(!correctionReview||correctionReview===p.id)} prayerEvidence={p.check_type==='prayer_linked'} canReviewPrayer={p.check_type==='prayer_linked'&&!ending&&!historicalReview&&!draft.review&&(!correctionReview||correctionReview===p.id)} onReviewChange={active=>setCorrectionReview(before=>active?p.id:before===p.id?null:before)} onCorrected={onReloadPromises}/>
                     {!!feedback && !p.today_corrected && (
                       <Text
                         style={[

@@ -186,3 +186,5 @@ export * from './planner/chatMoveLookup';
 export * from './planner/offlineTaskStatus';
 
 export * from './planner/deviceChatHistory';
+
+export * from './promises/repeatingPromiseRecovery';
