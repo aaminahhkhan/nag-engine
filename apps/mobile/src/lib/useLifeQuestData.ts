@@ -140,6 +140,7 @@ type TaskRow = {
   duration_min?: number | null;
   recurrence?: unknown;
   routine_start_date?:string|null;
+  offline_revision?:string;
 };
 
 export function localDateForTimezone(timezone: string, now: Date = new Date()): string {
@@ -653,7 +654,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         // Seed the full bounded week with one call, including days the app is closed.
         const routinePreparation = supabase.rpc('prepare_routine_week',{p_date:occurrenceDate,...calendarGuard})
           .then(({error}) => Boolean(error), () => true);
-        const taskSelect = 'id, title, kind, effort, important, schedule_time, duration_min, recurrence, routine_start_date';
+        const taskSelect = 'id, title, kind, effort, important, schedule_time, duration_min, recurrence, routine_start_date, offline_revision';
         const [todayRows, futureRows, failedRoutinePrep, routineRows] = await Promise.all([
           supabase.from('task_occurrences').select(occurrenceSelect)
             .eq('occurrence_date', occurrenceDate).order('scheduled_at',{ascending:true,nullsFirst:false}),
@@ -669,7 +670,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         if (routineRows.error) setError('Routines couldn’t load. Refresh Agenda to try again.');
         else setRoutines(((routineRows.data ?? []) as TaskRow[]).filter(t=>t.kind==='routine').map(t=>({
           task_id:t.id,title:t.title,kind:t.kind,effort:t.effort,important:t.important,schedule_time:t.schedule_time,
-          duration_min:t.duration_min,routineDays:readRoutineDays(t.recurrence),routineScheduleTime:t.schedule_time??null,routineStartDate:t.routine_start_date??null,
+          duration_min:t.duration_min,routineDays:readRoutineDays(t.recurrence),routineScheduleTime:t.schedule_time??null,routineStartDate:t.routine_start_date??null,routineRevision:t.offline_revision,
         })));
         const occurrenceRows = [...(todayRows.data ?? []), ...(futureRows.data ?? [])] as OccurrenceRow[];
         const taskIds = [...new Set(occurrenceRows.map(row=>row.task_id))];
@@ -704,6 +705,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
                   important: task.important,
                   schedule_time: occurrence.planned_clock===undefined?task.schedule_time:occurrence.planned_clock,
                   routineScheduleTime:task.kind==='routine'?task.schedule_time??null:undefined,
+                  routineStartDate:task.routine_start_date??null,routineRevision:task.offline_revision,
                   clock_override:occurrence.clock_override,
                   duration_min: task.duration_min,
                   routineDays: task.kind==='routine'?readRoutineDays(task.recurrence):undefined,

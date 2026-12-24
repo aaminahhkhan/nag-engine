@@ -1177,3 +1177,45 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from occurrence_action_results where user_id=%s and occurrence_id=%s",(OFFLINE_OWNER,other)).fetchone()==((1 if first["outcome"]=="saved" else 0),)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(OFFLINE_OWNER,)).fetchone()==before
 print("PASS: competing offline task intentions and exact apply/cancel resolve one real check or cancellation, stable receipts and no synthetic rewards.")
+
+# Exact series source and recovery use the same calendar transaction
+# as creation/cancellation. Separate simultaneous edits cannot both win.
+SERIES_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'series-review@example.invalid')",(SERIES_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(SERIES_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    tid=uuid4()
+    control.execute("insert into tasks(id,user_id,title,kind,effort,important,schedule_time,duration_min,recurrence,routine_start_date) values(%s,%s,'Series fixture','routine',2,false,'15:00',20,'{\"days\":[1,2,3,4,5,6,7]}'::jsonb,%s)",(tid,SERIES_OWNER,today))
+    def source():
+        return control.execute("select jsonb_build_object('id',id,'revision',offline_revision,'start',routine_start_date,'title',title,'effort',effort,'important',important,'duration',duration_min,'clock',schedule_time::text,'days',recurrence->'days') from tasks where id=%s",(tid,)).fetchone()[0]
+    def proposal(src,clock):
+        return {"series":src,"title":"Series fixture","kind":"routine","effort":2,"important":False,"duration":20,"clock":clock,"days":[1,2,3,4,5,6,7]}
+    def edit(conn,req,review,cancel=False):
+        fn="cancel_reviewed_task_creation" if cancel else "save_reviewed_task_creation"
+        return actor(conn,SERIES_OWNER,f"select {fn}(%s,'UTC',%s,%s,%s::jsonb)",(SERIES_OWNER,today,req,json.dumps(review)))[0]
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(SERIES_OWNER,)).fetchone()
+    shared=source();req1,req2=uuid4(),uuid4();p1,p2=proposal(shared,"16:00"),proposal(shared,"17:00")
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(SERIES_OWNER),))
+            f1=pool.submit(edit,a,req1,p1);wait_wallet(a,f1)
+            f2=pool.submit(edit,b,req2,p2);wait_wallet(b,f2)
+            gate.commit();first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert sorted([first["outcome"],second["outcome"]])==["saved","series_changed"]
+    assert edit(control,req1,p1)==first and edit(control,req2,p2)==second
+    assert control.execute("select count(*) from events where user_id=%s and type='task_edited'",(SERIES_OWNER,)).fetchone()==(1,)
+    previous=source();request=uuid4();plan=proposal(previous,"18:00")
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(SERIES_OWNER),))
+            f1=pool.submit(edit,a,request,plan);wait_wallet(a,f1)
+            f2=pool.submit(edit,b,request,plan,True);wait_wallet(b,f2)
+            gate.commit();first,second=f1.result(timeout=10),f2.result(timeout=10)
+        finally:gate.rollback()
+    assert first==second and first["outcome"] in ("saved","cancelled")
+    assert source()["clock"]==("18:00:00" if first["outcome"]=="saved" else previous["clock"])
+    assert control.execute("select count(*) from tasks where user_id=%s",(SERIES_OWNER,)).fetchone()==(1,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(SERIES_OWNER,)).fetchone()==before
+print("PASS: competing exact routine series edits and save/cancel produce one decisive calendar mutation, stable receipts, no duplicate or reward.")

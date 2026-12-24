@@ -8,6 +8,7 @@ export interface EditableTask {
   duration_min?: number | null;
   routineDays?: number[] | null;
   routineStartDate?:string|null;
+  routineRevision?:string;
   /** Series definition, separate from the individual occurrence clock. */
   routineScheduleTime?: string | null;
 }

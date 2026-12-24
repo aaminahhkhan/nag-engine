@@ -70,5 +70,28 @@ try{
  assert.equal(row.routineOverride,true);assert.equal(row.plannedClock,'12:30:00');
  await actor(B);assert.equal(await edit(routine,expected('Daily reading','14:00'),today,'15:00'),'stale');
  assert.equal((await repair(unresolved,tomorrow,'15:00')).outcome,'unavailable');
+ await actor(A);
+ const source=async id=>val("select jsonb_build_object('id',id,'revision',offline_revision,'start',routine_start_date,'title',title,'effort',effort,'important',important,'duration',duration_min,'clock',schedule_time::text,'days',recurrence->'days') from tasks where id=$1",[id]);
+ const src=await source(routine);
+ const plan={series:src,title:'Daily reading revised',kind:'routine',effort:2,important:true,duration:20,clock:'17:10',days};
+ const req=await val('select gen_random_uuid()');
+ const save=(request,review)=>val("select save_reviewed_task_creation($1,'UTC',$2::date,$3,$4::jsonb)",[A,today,request,review]);
+ const cancel=(request,review)=>val("select cancel_reviewed_task_creation($1,'UTC',$2::date,$3,$4::jsonb)",[A,today,request,review]);
+ const receipt=await save(req,plan);assert.equal(receipt.outcome,'saved');assert.equal(receipt.task_id,routine);
+ assert.deepEqual(await save(req,plan),receipt);assert.deepEqual(await cancel(req,plan),receipt);
+ assert.deepEqual(await val("select reviewed_task_creation_status($1,$2)",[A,req]),receipt);
+ assert.equal(await val("select count(*)::int from events where client_event_id=$1 and type='task_edited'",[req]),1);
+ assert.deepEqual(await occurrence(routine,today),settled);
+ assert.deepEqual(await occurrence(routine,tomorrow),repaired);
+ assert.equal((await source(routine)).clock,'17:10:00');
+ assert.equal((await save(await val('select gen_random_uuid()'),plan)).outcome,'series_changed');
+ const current=await source(routine),newPlan={...plan,series:current,clock:'18:15'};
+ const closed=await val('select gen_random_uuid()');assert.equal((await cancel(closed,newPlan)).outcome,'cancelled');
+ assert.equal((await save(closed,newPlan)).outcome,'cancelled');assert.deepEqual(await source(routine),current);
+ // ABA metadata: a change and return to the same title invalidates old revision.
+ await db.exec('reset role');await db.query("update tasks set title='temporary' where id=$1",[routine]);await db.query("update tasks set title=$2 where id=$1",[routine,current.title]);await actor(A);
+ assert.equal((await save(await val('select gen_random_uuid()'),newPlan)).outcome,'series_changed');
+ await actor(B);await assert.rejects(save(req,plan),/account_changed/);await actor(A);
+ assert.deepEqual(await val("select jsonb_build_object('xp',xp_total,'coins',coins) from user_state where user_id=auth.uid()"),wallet);
  console.log('Reviewed routine clock PASS: actual full SQL, exact one-day repair and conflicts, preserved ids/settled rewards/today and repaired clock, future clocks updated, stale/zone/day/owner checks and impact review.');
 }finally{await db.close();}

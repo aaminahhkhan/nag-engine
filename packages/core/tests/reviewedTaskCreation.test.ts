@@ -28,3 +28,18 @@ describe('exact reviewed task creation',()=>{
   expect(archiveDeviceKeys(owner,'device-plans',[key,other])).toEqual([key]);
  });
 });
+
+describe('exact series edit recovery',()=>{
+ const series={id,revision:owner,start:null,title:'Old routine',effort:2,important:false,duration:30,clock:'10:15:00',days:[1,5]};
+ const edit:ReviewedTaskCreation={...request,task:{...request.task,kind:'routine',days:[2],series}};
+ const receipt={owner_id:owner,request_id:id,outcome:'saved',task_id:id,occurrence_id:null,review:{zone:edit.zone,today:edit.day,task:edit.task}};
+ it('binds the result to original series, revision and complete change',()=>{
+  expect(decodeReviewedTaskCreation(JSON.stringify(edit),owner)).toEqual(edit);
+  expect(parseReviewedTaskCreationReceipt(receipt,edit)).toBe('saved');
+  expect(parseReviewedTaskCreationReceipt({...receipt,task_id:owner},edit)).toBeNull();
+  expect(parseReviewedTaskCreationReceipt({...receipt,review:undefined},edit)).toBeNull();
+  expect(parseReviewedTaskCreationReceipt({...receipt,outcome:'series_changed'},edit)).toBe('series_changed');
+  expect(parseReviewedTaskCreationReceipt({...receipt,outcome:'series_changed',review:undefined},edit)).toBeNull();
+  for(const task of [{...edit.task,series:{...series,revision:'bad'}},{...edit.task,kind:'one_off'},{...edit.task,target_day:edit.day},{...edit.task,series:{...series,days:[5,1]}}])expect(validReviewedTaskCreation({...edit,task},owner)).toBe(false);
+ });
+});

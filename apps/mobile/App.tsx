@@ -699,7 +699,7 @@ function SignedInShell({
         onVerifyCreation={async request=>{
           const origin=currentPlan.current;
           if(origin.owner!==request.owner||origin.day!==request.day||origin.zone!==request.zone||data.calendarChanging)return {kind:'unavailable',message:'Your account calendar changed. Open a fresh review.'};
-          if(!request.task.clock)return null;
+          if(request.task.series||!request.task.clock)return null;
           if(!await verifyPlanSnapshot())return {kind:'unavailable',message:'Saved private commitments could not be verified. Refresh your plans first.'};
           const problem=creationPrivateReview(request,origin.cards,origin.protectedPlan,origin.store);
           return samePlanSnapshot(origin)?problem:{kind:'unavailable',message:'Your private plan changed. Review the time again.'};

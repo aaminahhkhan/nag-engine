@@ -71,7 +71,7 @@ export default function AddTaskModal({
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [template, setTemplate] = useState<RoutineTemplate | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const recovery=useReviewedTaskCreation(task?undefined:owner,onReviewedSubmit,{status:onReviewedStatus,cancel:onReviewedCancel,verify:onVerifyCreation,today,zone:timeZone});
+  const recovery=useReviewedTaskCreation(task&&!routineEdit?undefined:owner,onReviewedSubmit,{status:onReviewedStatus,cancel:onReviewedCancel,verify:onVerifyCreation,today,zone:timeZone});
 
   function resetForm() {
     setTitle('');
@@ -163,12 +163,13 @@ export default function AddTaskModal({
     if((!task||routineEdit)&&(!clockReview.day||clockReview.timeZone!==timeZone||(today&&today!==clockReview.day))){
       setLocalError('Your calendar changed. Close this editor and review the task again.');return;
     }
-    if(!task&&owner&&onReviewedSubmit){
+    if((!task||routineEdit)&&owner&&onReviewedSubmit){
       if(!recovery.ready||!clockReview.day)return;
-      if(!validReviewedTaskDate(targetDay,clockReview.day)){setLocalError('Choose a date from today through the next 365 days (YYYY-MM-DD).');return;}
+      if(!routineEdit&&!validReviewedTaskDate(targetDay,clockReview.day)){setLocalError('Choose a date from today through the next 365 days (YYYY-MM-DD).');return;}
+      if(routineEdit&&(!task.routineRevision||!task.routineDays||task.routineStartDate===undefined)){setLocalError('Refresh Agenda to open an exact routine review.');return;}
       const request:ReviewedTaskCreation={owner,id:Crypto.randomUUID(),day:clockReview.day,zone:clockReview.timeZone,
-       task:{title:trimmed,kind,effort:parsedEffort,important,duration:durationMinutes,clock:time||null,days:kind==='routine'?selectedDays!:null,...(time?{conflict_policy:'check' as const}:{}),...(targetDay!==clockReview.day?{target_day:targetDay}:{})}};
-      if(await recovery.confirm(request)){onReviewedSaved?.(request);resetForm();onClose();}
+       task:{title:trimmed,kind,effort:parsedEffort,important,duration:durationMinutes,clock:time||null,days:kind==='routine'?selectedDays!:null,...(routineEdit?{series:{id:task.task_id,revision:task.routineRevision!,start:task.routineStartDate!,title:task.title,effort:task.effort,important:task.important,duration:task.duration_min??null,clock:originalClock??null,days:normalizeRoutineDays(task.routineDays)!}}:time?{conflict_policy:'check' as const}:{}),...(!routineEdit&&targetDay!==clockReview.day?{target_day:targetDay}:{})}};
+      if(await recovery.confirm(request)){if(!request.task.series)onReviewedSaved?.(request);resetForm();onClose();}
       return;
     }
     const ok = await onSubmit({
@@ -198,7 +199,7 @@ export default function AddTaskModal({
     const keep=async()=>{
       const request:ReviewedTaskCreation={...original,id:Crypto.randomUUID(),...(review.kind==='private'?{private_overlap_ack:true as const}:{}),
         task:{...original.task,...(review.kind==='remote'?{conflict_policy:'allow' as const}:{})}};
-      if(await recovery.confirm(request)){onReviewedSaved?.(request);resetForm();onClose();}
+      if(await recovery.confirm(request)){if(!request.task.series)onReviewedSaved?.(request);resetForm();onClose();}
     };
     return <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.backdrop}><ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
@@ -217,26 +218,26 @@ export default function AddTaskModal({
 
   // Recovery is a separate read-only view: never let edits silently replace
   // an uncertain request, including after an app restart or account switch.
-  if(!task&&owner&&(!recovery.ready||recovery.pending)){
+  if((!task||routineEdit)&&owner&&(!recovery.ready||recovery.pending)){
     const saved=recovery.pending;
     return <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.backdrop}><ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
         <View style={styles.header}><Text style={styles.title}>{!recovery.ready&&!recovery.notice?'Opening task editor…':'Check task save'}</Text>
           <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={handleClose} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
         {saved&&<View style={styles.recoveryCard}>
-          <Text style={styles.label}>{saved.task.title}</Text>
+          <Text style={styles.label}>{saved.task.series?'Edit existing routine · ':''}{saved.task.title}</Text>
           <Text style={styles.hint}>{formatProjectDate(saved.task.target_day??saved.day)} · {saved.zone}</Text>
           <Text style={styles.hint}>{saved.task.kind==='routine'?routineDaysLabel(saved.task.days??[]):'One-off'} · {saved.task.clock??'Any time'} · {saved.task.duration===null?'No length':saved.task.duration+' min'}</Text>
           <Text style={styles.hint}>Effort {saved.task.effort}/5 · {saved.task.important?'Important':'Normal'}</Text>
-          <Text style={styles.hint}>Check the same save without creating a duplicate. Closing keeps this recovery for later.</Text>
+          <Text style={styles.hint}>{saved.task.series?'Check the exact edit to the existing series. Closing keeps this recovery for later.':'Check the same save without creating a duplicate. Closing keeps this recovery for later.'}</Text>
         </View>}
         {!!recovery.notice&&<Text accessibilityLiveRegion="polite" style={styles.errorText}>{recovery.notice}</Text>}
         {recovery.damaged&&<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.discardDamaged()} style={styles.templateButton}><Text style={buttonArt.label}>{recovery.discard?'Confirm close damaged recovery':'Close damaged recovery'}</Text></Pressable>}
         {!recovery.ready?!!recovery.notice&&<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={recovery.reload} style={styles.submitBtn}><Text style={styles.submitText}>Reload task recovery</Text></Pressable>:
-         saved&&<><Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved).then(ok=>{if(ok){onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.submitBtn}><Text style={styles.submitText}>{recovery.busy?'Checking…':'Retry same task'}</Text></Pressable>
+         saved&&<><Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved).then(ok=>{if(ok){if(!saved.task.series)onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.submitBtn}><Text style={styles.submitText}>{recovery.busy?'Checking…':'Retry same task'}</Text></Pressable>
          {onReviewedCancel&&(!recovery.cancelReview?<Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>recovery.setCancelReview(true)} style={styles.templateButton}><Text style={buttonArt.label}>Close unsaved task review</Text></Pressable>:<>
           <Text style={styles.hint}>Close this exact request only if it has not saved. If it already saved, the task stays in Agenda.</Text>
-          <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved,true).then(ok=>{if(ok){onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.templateButton}><Text style={buttonArt.label}>Confirm close task review</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void recovery.confirm(saved,true).then(ok=>{if(ok){if(!saved.task.series)onReviewedSaved?.(saved);resetForm();onClose();}})} style={styles.templateButton}><Text style={buttonArt.label}>Confirm close task review</Text></Pressable>
          </>)}</>}
       </ScrollView></View>
     </Modal>;

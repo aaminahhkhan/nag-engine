@@ -80,7 +80,7 @@ export function useReviewedTaskCreation(owner:string|undefined,submit?: (request
     if(result==='saved')return true;
     if(result==='conflict'&&!cancel){setConflict({kind:'remote',request});return false;}
     if(result==='cancelled'||result==='conflict'&&cancel){setNotice('The unsaved task review was closed. No task was added.');return false;}
-    setReady(true);setNotice(result==='calendar_changed'?'Your calendar changed. Close the form and review the new date.':
+    setReady(true);setNotice(result==='series_changed'?'This routine changed. Close the form, refresh Agenda, and try again.':result==='calendar_changed'?'Your calendar changed. Close the form and review the new date.':
       result==='day_closed'?'This day is closed. No task was added.':result==='date_unavailable'?'Choose a date from today through the next 365 days.':'That reminder clock has passed or is unavailable in your time zone. Choose another time.');
     return false;
    });
