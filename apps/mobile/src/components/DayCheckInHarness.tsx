@@ -23,6 +23,6 @@ export default function DayCheckInHarness() {
   return <PhoneFrame><XChatScreen ownerId="day-checkin-fixture" onCreateBatch={unexpectedWrite} onToggleTask={unexpectedWrite} tasks={tasks} restPreference={0} upcomingTasks={[]}
     onPreviewMove={noop} projects={projects} memories={[]} onMemory={noop} onDraftMemory={noop}
     memoryReady projectsReady agendaLoading={false} today={today} timeZone="Asia/Karachi" now={new Date()} busy={false} taskError={null}
-    onHome={noop} onAgenda={noop} onCreate={unexpectedWrite} onCaptureCards={unexpectedWrite}
+    onHome={noop} onAgenda={noop} onCaptureCards={unexpectedWrite}
     onCards={noop} onSaveCatchUp={unexpectedWrite}/></PhoneFrame>;
 }

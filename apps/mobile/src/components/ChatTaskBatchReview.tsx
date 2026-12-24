@@ -6,15 +6,15 @@ import type { ChatTaskBatchRow } from '@foundation/core';
 
 export type ChatTaskReviewRow = Omit<ChatTaskBatchRow,'durationMinutes'> & { key:string; duration:string; selected:boolean };
 
-export default function ChatTaskBatchReview({rows, frozen, saving, error, today, saveLabel, saveDisabled=false, note, discardLabel, onChange, onSave, onDiscard, onAgenda}: {
-  rows:ChatTaskReviewRow[]; frozen:boolean; saving:boolean; error:string; today:string; saveLabel?:string;saveDisabled?:boolean;note?:string;discardLabel?:string;
+export default function ChatTaskBatchReview({rows, frozen, saving, blocked=false, error, today, saveLabel, saveDisabled=false, note, discardLabel, onChange, onSave, onDiscard, onAgenda}: {
+  rows:ChatTaskReviewRow[]; frozen:boolean; saving:boolean; blocked?:boolean; error:string; today:string; saveLabel?:string;saveDisabled?:boolean;note?:string;discardLabel?:string;
   onChange:(key:string,patch:Partial<ChatTaskReviewRow>)=>void; onSave:()=>void; onDiscard:()=>void; onAgenda:()=>void;
 }) {
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
   const count=rows.filter(row=>row.selected).length;
-  const disabled=frozen||saving;
+  const disabled=frozen||saving||blocked;
   return <View style={styles.panel} testID="chat-task-batch">
     <Text accessibilityRole="header" style={styles.heading}>Review your tasks</Text>
     <Text style={styles.note}>{note??(frozen
@@ -41,10 +41,10 @@ export default function ChatTaskBatchReview({rows, frozen, saving, error, today,
     </View>)}
     {!!error&&<Text accessibilityLiveRegion="polite" style={styles.note}>{error}</Text>}
     <View style={styles.actions}>
-      <Pressable accessibilityRole="button" disabled={saving||saveDisabled||count===0} onPress={onSave} style={[styles.control,art.primary,saveDisabled&&{opacity:.55}]}>
+      <Pressable accessibilityRole="button" disabled={saving||blocked||saveDisabled||count===0} onPress={onSave} style={[styles.control,art.primary,(saveDisabled||blocked)&&{opacity:.55}]}>
         <Text style={art.label}>{saving?'Saving…':saveLabel??(frozen?'Retry same review':'Add '+count+' selected task'+(count===1?'':'s'))}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" disabled={saving} onPress={onDiscard} style={[styles.control,art.tile]}><Text style={art.label}>{discardLabel??(frozen?'Close unconfirmed review':'Discard task review')}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={saving||blocked} onPress={onDiscard} style={[styles.control,art.tile]}><Text style={art.label}>{discardLabel??(frozen?'Close unconfirmed review':'Discard task review')}</Text></Pressable>
       {frozen&&<Pressable accessibilityRole="button" disabled={saving} onPress={onAgenda} style={[styles.control,art.tile]}><Text style={art.label}>Check Agenda</Text></Pressable>}
     </View>
   </View>;

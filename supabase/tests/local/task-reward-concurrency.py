@@ -847,6 +847,7 @@ with psycopg.connect(DSN,autocommit=True) as control:
     candidate=actor(control,HISTORICAL_OWNER,"select review_missed_one_off_promise(%s,'UTC',%s,%s)",(HISTORICAL_OWNER,today,promise_id))[0]["candidate"]
     assert candidate["occurrence_id"]==str(occurrence_id)
     before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(HISTORICAL_OWNER,)).fetchone()
+    trust_before=control.execute("select count(*),coalesce(sum(delta),0) from trust_ledger where user_id=%s",(HISTORICAL_OWNER,)).fetchone()
     ids=[uuid4(),uuid4()]
     def resolve(conn,request):
         return actor(conn,HISTORICAL_OWNER,"select confirm_missed_one_off_promise(%s,'UTC',%s,%s,%s,%s::jsonb)",(HISTORICAL_OWNER,today,promise_id,request,json.dumps(candidate)))[0]
@@ -863,5 +864,5 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert resolve(control,ids[winner])==results[winner]
     assert control.execute("select count(*),sum(trust_delta) from promise_results where user_id=%s",(HISTORICAL_OWNER,)).fetchone()==(1,0)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(HISTORICAL_OWNER,)).fetchone()==before
-    assert control.execute("select count(*) from trust_ledger where user_id=%s",(HISTORICAL_OWNER,)).fetchone()[0]==0
+    assert control.execute("select count(*),coalesce(sum(delta),0) from trust_ledger where user_id=%s",(HISTORICAL_OWNER,)).fetchone()==trust_before
 print("PASS: competing historical promise reviews produce one exact kept receipt and zero retroactive Trust/rewards.")

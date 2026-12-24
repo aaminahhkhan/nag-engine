@@ -193,6 +193,7 @@ jobs:
             offlineAgendaBrowserSmoke.cjs \
             shopBrowserSmoke.cjs \
             chatTaskBatchBrowserSmoke.cjs \
+            singleChatTaskBrowserSmoke.cjs \
             accountEventQueueBrowserSmoke.cjs \
             accountArchiveBrowserSmoke.cjs \
             accountDeletionBrowserSmoke.cjs \
