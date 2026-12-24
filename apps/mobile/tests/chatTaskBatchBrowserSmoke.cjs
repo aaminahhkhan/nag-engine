@@ -66,7 +66,7 @@ fs.mkdirSync(out,{recursive:true});
     const send=async(text)=>{await message.fill(text);await page.getByRole('button',{name:'Send message',exact:true}).tap()};
     const goChat=async()=>{await page.goto(site+'#/chat');await page.reload();await message.waitFor()};
     await goChat();
-    await page.getByRole('button',{name:'Draft several tasks',exact:true}).tap();
+    await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.getByRole('button',{name:'Draft several tasks',exact:true}).tap();
     // Wait for local recovery check, then ensure ambiguity never triggers a write.
     await send('Add tasks: Read tomorrow; Check tests');
     await page.getByText(/List two to eight tasks separated by semicolons/).waitFor();
@@ -136,7 +136,7 @@ fs.mkdirSync(out,{recursive:true});
     await agenda.getByText('Prepare notes',{exact:true}).waitFor();
     assert.deepEqual(errors,[]);
     console.log('Chat task review '+w+'px: date + effort + selection, no premature write, ambiguous response recovery, account isolation, exact retry, Agenda, discard and definitive stale rejection PASS');
-   }finally{await ctx.close()}
+   }catch(error){const p=ctx.pages()[0];if(p){console.error('Chat task review failed at '+w+'px:',await p.locator('body').innerText().catch(()=>''));await p.screenshot({path:out+'/chat-task-failure-'+w+'.png'}).catch(()=>{});}throw error;}finally{await ctx.close()}
   }
  }finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

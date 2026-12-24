@@ -69,7 +69,7 @@ async function check(browser,width,height){
   // Explicit X query opens the same actual later view, not a pretend answer.
   await page.goto(site+'#/chat');await page.reload();
   const msg=page.getByRole('textbox',{name:'Message X',exact:true});await msg.waitFor();
-  await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));
+  await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();
   await msg.fill('Show my later tasks');await b('Send message').tap();await screen.waitFor();
   await screen.getByText('Birch secret later',{exact:true}).waitFor();await b('Chat').tap();await msg.waitFor();
   assert.deepEqual(writes,[]);assert.deepEqual(errs,[]);

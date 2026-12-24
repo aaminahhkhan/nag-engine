@@ -55,7 +55,7 @@ fs.mkdirSync(out,{recursive:true});
     const go=async()=>{await page.goto(site+'#/chat');await page.reload();await message.waitFor()};
     const saved=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'),key(A));
     await go();
-    await page.getByRole('button',{name:'Morning check-in',exact:true}).tap();
+    await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Check-ins',exact:true}).tap();await page.getByRole('button',{name:'Morning check-in',exact:true}).tap();
     await review.getByText('Study: 20 min logged today · 30 min left today',{exact:true}).waitFor();
     await review.getByText('Next deadline: Software exam · 2026-12-24',{exact:true}).waitFor();
     await review.getByRole('radio',{name:'Energy low',exact:true}).tap();

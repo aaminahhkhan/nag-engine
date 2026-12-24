@@ -24,7 +24,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
  return reply(data);});
  const b=name=>page.getByRole('button',{name,exact:true}),t=text=>page.getByText(text,{exact:true});
  const ask=async()=>{await page.getByLabel('Message X').fill('What’s your real name?');await b('Send message').tap();};
- await page.goto(site);await t('Nora').waitFor();await b('Chat with X').tap();await b('X’s real name').tap();await t('This story moment is not available in this build yet.').waitFor();assert.deepEqual(calls,[null]);await b('Return to chat').tap();
+ await page.goto(site);await t('Nora').waitFor();await b('Chat with X').tap();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'X & me',exact:true}).tap();await b('X’s real name').tap();await t('This story moment is not available in this build yet.').waitFor();assert.deepEqual(calls,[null]);await b('Return to chat').tap();
  gate='locked';await ask();await t('Unlock with both level 25 and trust 75. It cannot be purchased.').waitFor();assert.equal(await b('No no, please tell me!').count(),0);await b('Return to chat').tap();
  gate='ready';await ask();await b('No no, please tell me!').waitFor();assert.equal(await t('Fixture Only').count(),0);await page.getByTestId('x-name-encounter').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/name-ready-'+w+'.png'});
  fail=true;await b('No no, please tell me!').tap();await t('Couldn’t check this moment. Nothing unconfirmed will appear. Try again.').waitFor();assert.equal(saved,null);

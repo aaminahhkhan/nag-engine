@@ -39,7 +39,7 @@ const seed=[{id:'exam-one',kind:'exam',title:'January exam',dueDate:'2027-01-20'
    const go=async r=>{await page.goto(site+'#/'+r);await page.reload()};
    const cards=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'),cardsKey(A));
    const recovery=()=>page.evaluate(k=>localStorage.getItem(k),reviewKey(A));
-   await go('chat');await btn('Draft exam chapters').waitFor();
+   await go('chat');await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Study',exact:true}).tap();await btn('Draft exam chapters').waitFor();
    await send('Add chapters to January exam: Testing / Regression / tomorrow');
    await page.getByText(/Tell me the subject and chapter for each item/).waitFor();
    assert.equal(await panel.count(),0);assert.deepEqual(await cards(),seed);

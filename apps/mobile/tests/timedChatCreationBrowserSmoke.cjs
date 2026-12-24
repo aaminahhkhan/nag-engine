@@ -54,7 +54,7 @@ async function check(browser,width,height){
   const send=async(text)=>{await msg.fill(text);await b('Send message').tap();};
   const field=name=>dialog().getByRole('textbox',{name,exact:true});
   const save=async()=>dialog().getByRole('button',{name:'Add task',exact:true}).tap();
-  const goChat=async()=>{await page.goto(url+'#/chat');await page.reload();await msg.waitFor();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));};
+  const goChat=async()=>{await page.goto(url+'#/chat');await page.reload();await msg.waitFor();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();};
   await goChat();
   await send('Add task: Read notes tomorrow at 3');await page.getByText(/Give me an exact 24-hour time and date/).waitFor();assert.equal(calls.length,0);
   await send('Add task: Read notes tomorrow at 15:00 for 25 minutes');

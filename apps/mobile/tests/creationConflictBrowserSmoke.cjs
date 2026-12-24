@@ -71,7 +71,7 @@ async function check(browser,width,height){
   // A future routine from X uses the same reviewed local and remote conflict policy.
   await page.goto(site+'#/chat');await page.reload();
   const msg=page.getByRole('textbox',{name:'Message X',exact:true});await msg.waitFor();
-  await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));
+  await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();
   await msg.fill('Add routine: Revision every day starting on 2027-03-10 at 14:30 for 30 minutes');await b('Send message').tap();
   await f('Task title').waitFor();assert.equal(await f('Task date').inputValue(),far);await save();
   await dialog().getByText(/first active week was checked/).waitFor();await db('Keep overlapping time').tap();await dialog().getByText(/saved scheduled task or routine/).waitFor();

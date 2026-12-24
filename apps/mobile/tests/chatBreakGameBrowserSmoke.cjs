@@ -50,7 +50,7 @@ const fixture={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    const field=page.getByRole('textbox',{name:'Message X'}),b=name=>page.getByRole('button',{name,exact:true});
    const send=async(text)=>{await field.fill(text);await b('Send message').tap()};
    const game=page.getByTestId('x-break-game'),menu=page.getByTestId('x-break-menu');
-   await field.waitFor();await b('Draft several tasks').waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role="button"]')).some(e=>e.textContent==='Draft several tasks'&&e.getAttribute('aria-disabled')!=='true'));
+   await field.waitFor();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await b('Draft several tasks').waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role="button"]')).some(e=>e.textContent==='Draft several tasks'&&e.getAttribute('aria-disabled')!=='true'));
    await send("I'm bored");await menu.waitFor();await b('Play riddles').tap();await game.getByText('Riddle · Round 1',{exact:true}).waitFor();
    await game.getByRole('button',{name:'Option 2: Menus',exact:true}).tap();
    await game.getByText('Correct!',{exact:true}).waitFor();

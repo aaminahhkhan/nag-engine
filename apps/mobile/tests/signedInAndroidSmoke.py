@@ -213,6 +213,24 @@ def focus_earning():
     button("Home");ui.find("1 Coins");os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0;sign_out();ui.find("Sign in")
 
 
+def quick_chat_tools():
+    # Use the normal installed Home → Chat entry while the fictional account
+    # is signed in. No private drafts are created or saved.
+    button("Chat with X",scroll=True);ui.find("Chat with X")
+    button("Quick actions");ui.find("What shall we do?")
+    button("Tasks");ui.scroll_find("Draft a task")
+    ui.capture("chat-quick-tools-tasks")
+    button("Draft a task",scroll=True)
+    field=ui.study_find("Message X",actionable=False)
+    assert field.get("text","").rstrip()=="Add:", "Selecting a task template must only fill the composer"
+    fill("Message X","Hey X",clear=True);button("Send message")
+    ui.find("Hey X",exact=True)
+    button("Quick actions");button("Check-ins")
+    ui.scroll_find("Morning check-in");ui.capture("chat-quick-tools-after-message")
+    button("Close quick actions");button("Home");ui.find("Fresh Cedar")
+    print("PASS: installed native chat quick actions remain available after a real reply; template is editable and not auto-sent.",flush=True)
+
+
 def passive_nag_claim():
     credentials(PASSIVE_USER,"fixturepass123");button("Sign in");ui.find("Reminder Birch");ui.find("0 Coins")
     def result():
@@ -361,6 +379,7 @@ def run():
     button("← Home")
     ui.find("0 Coins")
     offline_agenda()
+    quick_chat_tools()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")

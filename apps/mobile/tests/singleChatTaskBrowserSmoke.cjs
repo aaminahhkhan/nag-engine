@@ -83,11 +83,11 @@ const key=id=>'@lifequest/chat-task-review/v1/'+id;
    assert.deepEqual(parked.batch.rows.map(r=>[r.title,r.durationMinutes]),[['Practice Java',25],['Read notes',null]]);
    assert.equal(attempts.length,2);
    if(w===430){
-    actor=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await b('Open saved task drafts').tap();await page.getByTestId('offline-agenda').waitFor();await b('New task draft').waitFor();assert.equal(await review.count(),0);
+    actor=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await b('Open saved task drafts').tap();await page.getByTestId('offline-agenda').waitFor();await b('New task draft').waitFor();assert.equal(await review.count(),0);
     assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),offlineKey),parked);
     actor=A;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(A));await page.goto(site+'#/chat');
    }
-   await page.reload();await b('Open saved task drafts').tap();await page.getByTestId('offline-agenda').waitFor();
+   await page.reload();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await b('Open saved task drafts').tap();await page.getByTestId('offline-agenda').waitFor();
    assert.equal(await review.getByRole('textbox',{name:'Task 1 title'}).inputValue(),'Practice Java');
    assert.equal(await review.getByRole('textbox',{name:'Task 2 title'}).inputValue(),'Read notes');
    await page.screenshot({path:out+'/parked-chat-'+w+'.png'});

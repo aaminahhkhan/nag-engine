@@ -6,6 +6,8 @@ import {promiseChatIntent} from '@foundation/core';
 import XNameEncounterPanel from './XNameEncounterPanel';
 import {xNameIntent,breakGameIntent,startBreakGame,breakRound,breakGameAnswer,answerBreakGame,nextBreakGame,hasNextBreakRound,type BreakGame,type BreakGameKind} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
+import XPortrait from './XPortrait';
+import ChatQuickTools,{type ChatToolGroup} from './ChatQuickTools';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
 import {supabase} from '../lib/supabase';
@@ -24,7 +26,7 @@ import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} fr
 import {captureProtectedTime,learningChatIntent,learningForChat,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
-import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
 import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, matchMovableTasks, type ChatTaskMoveDraft, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
@@ -204,6 +206,62 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [showError, setShowError] = useState(false);
   const sendLock = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const composerRef=useRef<ComponentRef<typeof TextInput>>(null);
+  const quickButtonRef=useRef<ComponentRef<typeof Pressable>>(null);
+  const [toolsOpen,setToolsOpen]=useState(false),[toolGroup,setToolGroup]=useState('today');
+  const [pendingTemplate,setPendingTemplate]=useState<{text:string;hint?:string}|null>(null);
+  const [atLatest,setAtLatest]=useState(true);
+  const scrollY=useRef(0),beforeTools=useRef({y:0,latest:true}),stickToLatest=useRef(true);
+  const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
+  function restoreChatScroll(){
+    const saved=beforeTools.current;pendingScrollRestore.current=saved;stickToLatest.current=saved.latest;setAtLatest(saved.latest);
+  }
+  function closeQuickTools(restore=true,returnFocus=false){
+    setToolsOpen(false);
+    if(restore)restoreChatScroll();else pendingScrollRestore.current=null;
+    if(returnFocus&&Platform.OS==='web')requestAnimationFrame(()=>{(quickButtonRef.current as unknown as {focus?:()=>void}|null)?.focus?.();});
+  }
+  function openQuickTools(){
+    setPendingTemplate(null);if(Platform.OS!=='web')Keyboard.dismiss();
+    pendingScrollRestore.current=null;beforeTools.current={y:scrollY.current,latest:stickToLatest.current};
+    setToolsOpen(true);
+  }
+  function latestMessage(){
+    pendingScrollRestore.current=null;stickToLatest.current=true;setAtLatest(true);
+    requestAnimationFrame(()=>scroll.current?.scrollToEnd({animated:false}));
+  }
+  useEffect(()=>{
+    if(!active)return;
+    if(toolsOpen){requestAnimationFrame(()=>scroll.current?.scrollTo({y:0,animated:false}));return;}
+    const saved=pendingScrollRestore.current;
+    if(!saved)return;
+    // The tray changes content height. Restore after it has been removed,
+    // not before the new layout has settled (especially on narrow web).
+    const restore=()=>{if(saved.latest)scroll.current?.scrollToEnd({animated:false});else scroll.current?.scrollTo({y:saved.y,animated:false});};
+    requestAnimationFrame(()=>{
+      if(pendingScrollRestore.current!==saved)return;restore();
+      requestAnimationFrame(()=>{
+        if(pendingScrollRestore.current!==saved)return;restore();
+        requestAnimationFrame(()=>{
+          if(pendingScrollRestore.current===saved){pendingScrollRestore.current=null;stickToLatest.current=saved.latest;setAtLatest(saved.latest);}
+        });
+      });
+    });
+  },[toolsOpen,active]);
+  useEffect(()=>{if(!active){if(toolsOpen)closeQuickTools(true);setPendingTemplate(null);}},[active]);
+  useEffect(()=>{
+    if(!toolsOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();closeQuickTools(true,true);}};
+    document.addEventListener('keydown',escape);return()=>document.removeEventListener('keydown',escape);
+  },[toolsOpen,active]);
+  const useTemplate=(text:string,hint?:string)=>{
+    setPendingTemplate(null);setInput(text);if(hint)say(hint);
+    latestMessage();requestAnimationFrame(()=>composerRef.current?.focus());
+  };
+  const fillComposer=(text:string,hint?:string)=>{
+    if(input.trim()&&input!==text){setPendingTemplate({text,hint});return;}
+    useTemplate(text,hint);
+  };
 
   const say = (text: string, recall?:MemoryEntry[]) => setMessages((previous) => [...previous, {from:'x',text,recall}]);
   const [chapterTarget,setChapterTarget]=useState<string|null>(null);
@@ -362,6 +420,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving) return;
+    if(toolsOpen)closeQuickTools(false);pendingScrollRestore.current=null;setPendingTemplate(null);stickToLatest.current=true;setAtLatest(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);++briefSerial.current;
@@ -1037,66 +1096,95 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     await commitReviewedBatch(batch,false,batch.rows[0].title);
   };
 
+  // Tapping a direct prompt sends just that chosen command. Keep any
+  // unrelated draft the user was writing; only an explicit template review
+  // can replace its original text.
+  const quickSubmit=(text:string)=>{
+    const prior=input;
+    submit(text);
+    if(prior.trim()&&prior.trim()!==text.trim())setInput(prior);
+  };
+  const toolGroups:ChatToolGroup[]=[
+    {id:'today',label:'Today',description:'Make sense of this day.',tools:[
+      {label:'What’s left today?',action:()=>quickSubmit('What’s left today?')},
+      {label:'I have 25 minutes free',action:()=>quickSubmit('I have 25 minutes free')},
+      {label:'Leaving uni now',action:()=>quickSubmit('Leaving uni now')},
+      ...(onRecovery?[{label:'Review yesterday',action:()=>quickSubmit('Review yesterday')}]:[]),
+      ...(onWeeklyTimeline?[{label:'Show my week',action:()=>quickSubmit('Show my week')}]:[]),
+      ...(onLaterAgenda?[{label:'Show my later tasks',action:()=>quickSubmit('Show my later tasks')}]:[]),
+    ]},
+    {id:'tasks',label:'Tasks',description:'Draft and review, then choose what to save.',tools:[
+      {label:'Draft a task',action:()=>fillComposer('Add: ')},
+      ...(onTaskCreationDraft?[{label:'Draft timed task',disabled:!timedDraftReady(),action:()=>fillComposer('Add task: ','Try “Add task: Read notes tomorrow at 15:00 for 25 minutes”. I’ll open a draft for you.')},
+        {label:'Draft routine',disabled:!timedDraftReady(),action:()=>fillComposer('Add routine: ','Try “Add routine: Read notes on Monday and Friday at 19:00”. You can review the repeat days before saving.')}]:[]),
+      {label:'Draft several tasks',disabled:!batchReady,action:()=>fillComposer('Add tasks: ')},
+      ...(onAgendaBatch?[{label:'Plan several tasks',action:()=>quickSubmit('Plan several tasks')}]:[]),
+      ...(!offlineAgenda&&onOfflineDrafts?[{label:'Open saved task drafts',action:onOfflineDrafts}]:[]),
+    ]},
+    {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
+      {label:'Catch up on study',action:()=>quickSubmit('Help me catch up on study')},
+      ...(onFocusEarn?[{label:'Focus & earn',action:()=>quickSubmit('Open focus & earn')}]:[]),
+      ...(onStudySlots?[{label:'Plan quiet study time',action:()=>quickSubmit('Plan quiet study time')}]:[]),
+      ...(onCaptureSyllabus?[{label:'Draft exam chapters',action:()=>fillComposer('Add chapters: ')}]:[]),
+      {label:'Show my exams',action:()=>quickSubmit('What exams do I have?')},
+      {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
+    ]},
+    {id:'checkins',label:'Check-ins',description:'A private pause or a look back at your day.',tools:[
+      {label:'Morning check-in',action:()=>quickSubmit('Morning check-in')},
+      {label:'Evening review',action:()=>quickSubmit('Evening review')},
+      {label:'Check-in history',action:()=>quickSubmit('Daily review history')},
+    ]},
+    {id:'x',label:'X & me',description:'Take a break, chat, or review what X knows.',tools:[
+      {label:'X’s real name',action:()=>quickSubmit('What’s your real name?')},
+      {label:'Play a game',action:()=>quickSubmit('Play a game')},
+      {label:'Tell me a joke',action:()=>quickSubmit('Tell me a joke')},
+      {label:'What did I promise?',action:()=>quickSubmit('What did I promise?')},
+      ...(aiConfig?[{label:'Ask local AI to explain',action:()=>fillComposer('Explain with local AI: ')},
+        {label:'Practice with local AI',action:()=>fillComposer('Quiz me with local AI: ')}]:[]),
+    ],note:aiConfig?'Local AI is optional. X asks before sending only your current message to the selected local model. Saved notes and account data stay here.':'Core chat and the planner work without AI.'},
+  ];
+
   return (
     <View style={styles.root} testID="x-chat-screen">
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
-        <Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text>
-        {!!aiConfig&&<Text style={styles.railHint}>Try “Explain with local AI: recursion” or “Quiz me with local AI: databases”.</Text>}
-        <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onMemory}>
+        <View style={styles.railMode}><View style={styles.modeDot}/><Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text></View>
+        <View style={styles.railActions}>
+          <Pressable ref={quickButtonRef} accessibilityRole="button" accessibilityLabel={toolsOpen?'Close quick actions':'Quick actions'}
+            accessibilityState={{expanded:toolsOpen}} aria-expanded={toolsOpen} style={({pressed})=>[styles.railButton,toolsOpen&&buttonArt.selected,pressed&&buttonArt.pressed]}
+            onPress={()=>toolsOpen?closeQuickTools(true,true):openQuickTools()}>
+            <Text style={styles.linkText}>{toolsOpen?'−  Quick actions':'+  Quick actions'}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.railButton,pressed&&buttonArt.pressed]} onPress={onMemory}>
             <Text style={styles.linkText}>X’s memory</Text>
           </Pressable>
-          {!offlineAgenda&&!!onOfflineDrafts&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={onOfflineDrafts}>
-            <Text style={styles.linkText}>Open saved task drafts</Text>
-          </Pressable>}
         </View>
       </View>
-      <ScrollView ref={scroll} style={styles.feed} contentContainerStyle={styles.feedContent}
-        keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
-        {!messages.length && <Text style={styles.intro}>Tell X what you need. Nothing changes without your approval.</Text>}
-        {!messages.length && !batchRows && !dailyReview && !statusReview && !syllabus.review && <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('I have 25 minutes free')}>
-            <Text style={styles.linkText}>I have 25 minutes free</Text>
+      <ScrollView ref={scroll} testID="chat-conversation-feed" style={styles.feed} contentContainerStyle={styles.feedContent}
+        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!toolsOpen)stickToLatest.current=false;}}
+        onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;scrollY.current=contentOffset.y;
+          if(!toolsOpen&&!pendingScrollRestore.current){const close=contentSize.height-layoutMeasurement.height-contentOffset.y<90;stickToLatest.current=close;setAtLatest(previous=>previous===close?previous:close);}}}
+        onContentSizeChange={()=>{if(!toolsOpen&&!pendingScrollRestore.current&&stickToLatest.current)scroll.current?.scrollToEnd({animated:false});}}>
+        {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
+          onAction={action=>{closeQuickTools(false);stickToLatest.current=true;setAtLatest(true);action();}}/>}
+        {!toolsOpen&&!messages.length&&<View style={styles.welcome} testID="chat-empty-welcome">
+          <XPortrait size={54} testID="chat-x-portrait"/>
+          <View style={styles.welcomeCopy}>
+            <Text style={styles.welcomeTitle}>Hey. What’s on your plate?</Text>
+            <Text style={styles.intro}>Talk things through or ask me to help you plan. Nothing changes without your approval.</Text>
+          </View>
+        </View>}
+        {!toolsOpen&&!messages.length&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
+          <Text style={styles.starterTitle}>A place to start</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,pressed&&buttonArt.pressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
+            <Text style={styles.linkText}>I have 25 minutes free</Text><Text style={styles.starterHint}>Plan something small, or rest.</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Leaving uni now')}>
-            <Text style={styles.linkText}>Leaving uni now</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="What’s left today?" accessibilityHint="See your actual Agenda." style={({pressed})=>[styles.starter,pressed&&buttonArt.pressed]} onPress={()=>quickSubmit('What’s left today?')}>
+            <Text style={styles.linkText}>What’s left today?</Text><Text style={styles.starterHint}>See your actual Agenda.</Text>
           </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => submit('Help me catch up on study')}>
-            <Text style={styles.linkText}>Catch up on study</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Play a game" accessibilityHint="A little break with X." style={({pressed})=>[styles.starter,pressed&&buttonArt.pressed]} onPress={()=>quickSubmit('Play a game')}>
+            <Text style={styles.linkText}>Play a game</Text><Text style={styles.starterHint}>A little break with X.</Text>
           </Pressable>
-          {!!onAgendaBatch&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Plan several tasks')}><Text style={styles.linkText}>Plan several tasks</Text></Pressable>}
-          {!!onFocusEarn&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Open focus & earn')}><Text style={styles.linkText}>Focus & earn</Text></Pressable>}
-          {!!onStudySlots&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Plan quiet study time')}>
-            <Text style={styles.linkText}>Plan quiet study time</Text>
-          </Pressable>}
-          {!!onRecovery&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Review yesterday')}>
-            <Text style={styles.linkText}>Review yesterday</Text>
-          </Pressable>}
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('What’s your real name?')}><Text style={styles.linkText}>X’s real name</Text></Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => setInput('Add: ')}>
-            <Text style={styles.linkText}>Draft a task</Text>
-          </Pressable>
-          {!!onTaskCreationDraft&&<Pressable accessibilityRole="button" disabled={!timedDraftReady()} accessibilityState={{disabled:!timedDraftReady()}}
-            style={({pressed})=>[styles.link,!timedDraftReady()&&{opacity:.5},pressed&&buttonArt.pressed]} onPress={()=>{setInput('Add task: ');say('Try “Add task: Read notes tomorrow at 15:00 for 25 minutes”. I’ll open a draft for you.');}}>
-            <Text style={styles.linkText}>Draft timed task</Text>
-          </Pressable>}
-          {!!onTaskCreationDraft&&<Pressable accessibilityRole="button" disabled={!timedDraftReady()} accessibilityState={{disabled:!timedDraftReady()}}
-            style={({pressed})=>[styles.link,!timedDraftReady()&&{opacity:.5},pressed&&buttonArt.pressed]} onPress={()=>{setInput('Add routine: ');say('Try “Add routine: Read notes on Monday and Friday at 19:00”. You can review the repeat days before saving.');}}>
-            <Text style={styles.linkText}>Draft routine</Text>
-          </Pressable>}
-          <Pressable accessibilityRole="button" disabled={!batchReady} style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>setInput("Add tasks: ")}>
-            <Text style={styles.linkText}>Draft several tasks</Text>
-          </Pressable>
-          {onCaptureSyllabus&&<Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>setInput('Add chapters: ')}>
-            <Text style={styles.linkText}>Draft exam chapters</Text>
-          </Pressable>}
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('What’s left today?')}>
-            <Text style={styles.linkText}>What’s left today?</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Morning check-in')}><Text style={styles.linkText}>Morning check-in</Text></Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Evening review')}><Text style={styles.linkText}>Evening review</Text></Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>submit('Daily review history')}><Text style={styles.linkText}>Check-in history</Text></Pressable>
         </View>}
         {messages.map((message, index) => (
           <View key={index} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
@@ -1275,10 +1363,18 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           </View>
         </View>}
       </ScrollView>
+      {!toolsOpen&&!atLatest&&messages.length>0&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message" style={styles.jumpLatest} onPress={latestMessage}><Text style={styles.linkText}>↓ Latest message</Text></Pressable>}
+      {!!pendingTemplate&&<View style={styles.templateReview} testID="chat-template-review">
+        <Text accessibilityLiveRegion="polite" style={styles.linkText}>You have unsent text. Replace it with this template?</Text>
+        <View style={styles.examples}>
+          <Pressable accessibilityRole="button" style={styles.primary} onPress={()=>useTemplate(pendingTemplate.text,pendingTemplate.hint)}><Text style={styles.primaryText}>Use template</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setPendingTemplate(null);requestAnimationFrame(()=>composerRef.current?.focus());}}><Text style={styles.linkText}>Keep writing</Text></Pressable>
+        </View>
+      </View>}
       <View style={styles.composer}>
-        <TextInput accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
+        <TextInput ref={composerRef} accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
-          value={input} onChangeText={setInput} editable={!saving&&!syllabus.saving} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
+          value={input} onChangeText={text=>{setPendingTemplate(null);setInput(text);}} editable={!saving&&!syllabus.saving} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving}
           style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
@@ -1289,10 +1385,21 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, backgroundColor: blue.night },
-  memoryRail:{minHeight:54,flexDirection:'row',alignItems:'center',justifyContent:'space-between',
-    flexWrap:'wrap',gap:8,paddingVertical:5,paddingHorizontal:14,borderBottomWidth:1,borderBottomColor:blue.tileBorder},
-  chatKicker:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},
-  railHint:{color:blue.cream,fontSize:13,lineHeight:19,flexBasis:'100%'},
+  memoryRail:{gap:5,paddingVertical:7,paddingHorizontal:12,borderBottomWidth:1,borderBottomColor:blue.tileBorder,backgroundColor:blue.night},
+  railMode:{flexDirection:'row',alignItems:'center',gap:6},
+  modeDot:{width:6,height:6,borderRadius:3,backgroundColor:blue.gold},
+  chatKicker:{color:blue.gold,fontSize:11,fontWeight:'800'},
+  railActions:{flexDirection:'row',gap:7},
+  railButton:{...buttonArt.tile,minHeight:44,paddingHorizontal:8,flex:1,minWidth:0,justifyContent:'center',alignItems:'center'},
+  welcome:{flexDirection:'row',gap:10,alignItems:'flex-start',padding:12,borderRadius:10,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder},
+  welcomeCopy:{flex:1,minWidth:0,gap:4},
+  welcomeTitle:{color:blue.cream,fontSize:17,lineHeight:22,fontWeight:'800'},
+  starters:{gap:7},
+  starterTitle:{color:blue.gold,fontSize:12,fontWeight:'800'},
+  starter:{...buttonArt.tile,minHeight:52,padding:9,gap:3},
+  starterHint:{color:blue.cream,fontSize:12,lineHeight:17},
+  templateReview:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:7,marginHorizontal:12,marginBottom:5},
+  jumpLatest:{...buttonArt.tile,minHeight:44,paddingHorizontal:14,alignItems:'center',justifyContent:'center',marginHorizontal:12,marginBottom:5},
   heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
   feed: { flex: 1 },
   feedContent: { padding: 14, gap: 10 },
