@@ -118,4 +118,17 @@ describe('multi-day quiet study plan',()=>{
   expect(applyStudySlotBatch(futureCards,snapshots,win,rest,now,[result.slots[0],result.slots[0]])).toBeNull();
   expect(futureCards[0].studyPlan!.sessions.every(s=>!s.plannedTime)).toBe(true);
  });
+ it('supports independent exact free windows without silently substituting a date or clock',()=>{
+  const windows=[{day:d1,window:{start:'08:00',end:'09:00'}},{day:d2,window:{start:'09:30',end:'11:00'}}];
+  const result=proposeStudySlotBatch(futureCards,snapshots,windows,rest,now);if('error'in result)throw Error(result.error);
+  expect(result.days.map(d=>({day:d.day,window:d.window}))).toEqual(windows);
+  expect(result.slots.map(s=>s.time)).toEqual(['08:30','09:30','10:00']);
+  const selected=result.slots.filter(s=>s.sessionId!=='three');
+  const next=applyStudySlotBatch(futureCards,snapshots,windows,rest,now,selected)!;
+  expect(Object.fromEntries(next[0].studyPlan!.sessions.map(s=>[s.id,s.plannedTime??null]))).toEqual({one:'08:30',two:'10:00',three:null,untouched:null});
+  expect(applyStudySlotBatch(futureCards,snapshots,[windows[0],{day:d2,window:{start:'10:00',end:'11:00'}}],rest,now,selected)).toBeNull();
+  for(const invalid of [[windows[0]],[windows[0],windows[0]],[windows[1],windows[0]]])expect(proposeStudySlotBatch(futureCards,snapshots,invalid,rest,now)).toHaveProperty('error');
+  expect(proposeStudySlotBatch(futureCards,snapshots,[windows[0],{day:d2,window:{start:'',end:'11:00'}}],rest,now)).toMatchObject({day:d2,error:expect.any(String)});
+ });
+
 });

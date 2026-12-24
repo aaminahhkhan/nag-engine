@@ -242,6 +242,7 @@ jobs:
             carryForwardBrowserSmoke.cjs \
             studySlotsBrowserSmoke.cjs \
             multiDayStudySlotsBrowserSmoke.cjs \
+            perDayStudySlotsBrowserSmoke.cjs \
             studyClockReviewBrowserSmoke.cjs \
             folderEvidenceBrowserSmoke.cjs \
             chatTaskStatusBrowserSmoke.cjs \

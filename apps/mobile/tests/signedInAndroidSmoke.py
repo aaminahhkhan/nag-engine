@@ -347,12 +347,14 @@ def multi_day_study():
     button("Open Agenda",scroll=True);button("Study");button("Plan quiet study time",scroll=True);button("Plan several study days",scroll=True)
     for day in dates:button("Study day "+day,scroll=True)
     fill("Free window start","06:00",clear=True);fill("Free window end","07:30",clear=True)
-    button("Review study times",scroll=True);ui.scroll_find("Choose Cedar arrays at 06:00 on "+dates[0]);ui.scroll_find("Choose Cedar graphs at 06:00 on "+dates[1])
+    button("Use different hours by day",scroll=True)
+    fill("Free window start for "+dates[1],"07:15",clear=True);fill("Free window end for "+dates[1],"08:30",clear=True)
+    button("Review study times",scroll=True);ui.scroll_find("Choose Cedar arrays at 06:00 on "+dates[0]);ui.scroll_find("Choose Cedar graphs at 07:15 on "+dates[1])
     ui.capture("multi-day-study-reviewed");button("Save selected study times",scroll=True);ui.scroll_find("Study times saved. No reminders were enabled.")
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True);button("Weekly study plan",scroll=True)
-    ui.scroll_find("Cedar arrays");ui.scroll_find("Study time: 06:00 · No alert");ui.scroll_find("Cedar graphs");ui.scroll_find("Study time: 06:00 · No alert")
+    ui.scroll_find("Cedar arrays");ui.scroll_find("Study time: 06:00 · No alert");ui.scroll_find("Cedar graphs");ui.scroll_find("Study time: 07:15 · No alert")
     ui.capture("multi-day-study-restarted");button("Home");ui.find("0 Coins")
-    print("PASS: installed authored multi-day study agenda, explicit review and cold-restored quiet clocks without reminders.",flush=True)
+    print("PASS: installed authored multi-day study agenda with different hours by date, explicit review and cold-restored quiet clocks without reminders.",flush=True)
 
 
 def passive_nag_claim():

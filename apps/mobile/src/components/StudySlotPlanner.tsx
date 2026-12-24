@@ -1,7 +1,7 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,Text,TextInput,View,StyleSheet} from 'react-native';
-import {applyStudySlots,parseStudySlotSnapshot,proposeStudySlots,applyStudySlotBatch,parseStudySlotBatchSnapshot,proposeStudySlotBatch,type StudySlotDayPlan,profileDayKey,studySlotDay,formatProjectDate,type NamedStudyBlock,type StudySlot,type StudySlotWindow} from '@foundation/core';
+import {applyStudySlots,parseStudySlotSnapshot,proposeStudySlots,applyStudySlotBatch,parseStudySlotBatchSnapshot,proposeStudySlotBatch,type StudySlotDayPlan,type StudySlotDayWindow,profileDayKey,studySlotDay,formatProjectDate,type NamedStudyBlock,type StudySlot,type StudySlotWindow} from '@foundation/core';
 import type {useProjectCards} from '../lib/useProjectCards';
 import {supabase} from '../lib/supabase';
 import {agendaReview as review} from '../theme/blueHourAgendaReview';
@@ -20,13 +20,14 @@ export default function StudySlotPlanner(props:Props){
  const [offset,setOffset]=useState<number>(props.initialWindow?.dayOffset??0);
  const target=studySlotDay(props.today,offset)??props.today;
  const [multi,setMulti]=useState(false),[offsets,setOffsets]=useState<number[]>([]);
- const [plan,setPlan]=useState<{day:string;days?:StudySlotDayPlan[];window:StudySlotWindow;slots:StudySlot[];left:number}|null>(null);
+ const [separate,setSeparate]=useState(false),[dayWindows,setDayWindows]=useState<Record<string,StudySlotWindow>>({});
+ const [plan,setPlan]=useState<{day:string;days?:StudySlotDayPlan[];windows?:StudySlotDayWindow[];window:StudySlotWindow;slots:StudySlot[];left:number}|null>(null);
  const [selected,setSelected]=useState<string[]>([]),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const latest=useRef(props);latest.current=props;
  const live=useRef(true),lock=useRef(false);
  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
  useEffect(()=>{props.onActiveChange?.(open);return()=>props.onActiveChange?.(false)},[open,props.onActiveChange]);
- useEffect(()=>{setPlan(null);setSelected([]);setNotice('');},[props.owner,props.today,props.zone]);
+ useEffect(()=>{setPlan(null);setSelected([]);setNotice('');setDayWindows({});setSeparate(false);},[props.owner,props.today,props.zone]);
  function validOrigin(origin:Props){
   const p=latest.current;
   return live.current&&p.owner===origin.owner&&p.today===origin.today&&p.zone===origin.zone&&p.ready&&p.projects.ready&&!p.projects.saving&&!p.projects.error&&profileDayKey(p.now,p.zone)===p.today;
@@ -55,6 +56,8 @@ export default function StudySlotPlanner(props:Props){
    if(origin.verifyPrivatePlan&&!await origin.verifyPrivatePlan()){if(live.current)setNotice('Saved study or protected-time records changed. Reload them before planning.');return;}
    const days=confirm&&plan?.days?plan.days.map(d=>d.day):multi?offsets.map(o=>studySlotDay(origin.today,o)).filter((d):d is string=>!!d).sort():null;
    if(days&&days.length<2){setNotice('Choose at least two dates, or use the one-day plan.');return;}
+   const windows=confirm&&plan?plan.windows:days&&separate?days.map(day=>({day,window:{start:(dayWindows[day]?.start??'').trim(),end:(dayWindows[day]?.end??'').trim()}})):undefined;
+   const batchWindow=windows??window;
    const fresh=days?await batchSnapshot(origin,days):await snapshot(origin,selectedDay);
    if(!fresh||!validOrigin(origin)){if(live.current)setNotice(days?'Couldn’t confirm all selected days. No changes saved. Refresh Agenda and try again.':selectedDay===origin.today?'Couldn’t confirm today’s schedule. No changes saved. Refresh Agenda and try again.':'Couldn’t confirm that day’s schedule. No changes saved. Refresh Agenda and try again.');return;}
    const checked=latest.current;
@@ -63,9 +66,9 @@ export default function StudySlotPlanner(props:Props){
    const p=latest.current;
    if(JSON.stringify(p.protectedBlocks)!==JSON.stringify(checked.protectedBlocks)){setNotice('Your commitments changed. Review the available times again.');return;}
    if(!confirm){
-    const proposal=Array.isArray(fresh)?proposeStudySlotBatch(p.projects.cards,fresh,window,p.protectedBlocks,p.now):proposeStudySlots(p.projects.cards,fresh,window,p.protectedBlocks,p.now);
+    const proposal=Array.isArray(fresh)?proposeStudySlotBatch(p.projects.cards,fresh,batchWindow,p.protectedBlocks,p.now):proposeStudySlots(p.projects.cards,fresh,window,p.protectedBlocks,p.now);
     if('error'in proposal){setNotice(('day'in proposal&&typeof proposal.day==='string'&&proposal.day?formatProjectDate(proposal.day)+': ':'')+proposal.error);return;}
-    setPlan({day:selectedDay,window,...proposal});setSelected(proposal.slots.map(slotKey));return;
+    setPlan({day:selectedDay,window,windows,...proposal});setSelected(proposal.slots.map(slotKey));return;
    }
    let applied=false;
    const protectedIdentity=JSON.stringify(p.protectedBlocks);
@@ -73,7 +76,7 @@ export default function StudySlotPlanner(props:Props){
    const ok=await p.projects.write(before=>{
     const current=latest.current;
     if(!stillCurrent())return before;
-    const next=Array.isArray(fresh)?applyStudySlotBatch(before,fresh,window,current.protectedBlocks,current.now,wanted):applyStudySlots(before,fresh,window,current.protectedBlocks,current.now,wanted);
+    const next=Array.isArray(fresh)?applyStudySlotBatch(before,fresh,batchWindow,current.protectedBlocks,current.now,wanted):applyStudySlots(before,fresh,window,current.protectedBlocks,current.now,wanted);
     if(next)applied=true;
     return next??before;
    },stillCurrent);
@@ -92,7 +95,7 @@ export default function StudySlotPlanner(props:Props){
   {open&&<>
    {control(multi?'Use one study day':'Plan several study days',()=>{setMulti(v=>!v);setPlan(null);setSelected([]);setNotice('');},busy)}
    {multi?<View style={styles.dayGrid}>
-     <Text style={review.body}>Choose at least two dates. The same free window is used on each selected day; you can choose individual sessions before saving.</Text>
+     <Text style={review.body}>Choose at least two dates. Use the same hours or choose different hours for each day; you can select individual sessions before saving.</Text>
      <View style={styles.dayChips}>{Array.from({length:7},(_,i)=>{const d=studySlotDay(props.today,i)!,checked=offsets.includes(i);return <Pressable key={d} accessibilityRole="checkbox" accessibilityLabel={'Study day '+d} accessibilityState={{checked}} aria-checked={checked} disabled={busy} onPress={()=>{setOffsets(before=>checked?before.filter(o=>o!==i):[...before,i].sort((a,b)=>a-b));setPlan(null);setSelected([]);setNotice('');}} style={[blueHourButtons.tile,styles.dayChip,checked&&styles.dayChipSelected]}><Text style={[blueHourButtons.label,styles.dayChipText]}>{checked?'✓':'□'} {i===0?'Today':i===1?'Tomorrow':formatProjectDate(d).split(' ').slice(0,2).join(' ')}</Text></Pressable>})}</View>
    </View>:<View style={styles.dateRow}>
     <Pressable accessibilityRole="button" accessibilityLabel="Previous study day" disabled={busy||offset===0} onPress={()=>{setOffset(v=>Math.max(0,v-1));setPlan(null);setSelected([]);setNotice('');}} style={[blueHourButtons.tile,styles.arrow,(busy||offset===0)&&styles.disabled]}><Text style={[blueHourButtons.label,styles.arrowLabel]}>‹</Text></Pressable>
@@ -100,17 +103,32 @@ export default function StudySlotPlanner(props:Props){
     <Pressable accessibilityRole="button" accessibilityLabel="Next study day" disabled={busy||offset===6} onPress={()=>{setOffset(v=>Math.min(6,v+1));setPlan(null);setSelected([]);setNotice('');}} style={[blueHourButtons.tile,styles.arrow,(busy||offset===6)&&styles.disabled]}><Text style={[blueHourButtons.label,styles.arrowLabel]}>›</Text></Pressable>
    </View>}
    <Text style={review.body}>{props.zone} · 24-hour time</Text>
-   <View style={styles.row}>
+   {multi&&control(separate?'Use same hours on all days':'Use different hours by day',()=>{
+    if(!separate)setDayWindows(before=>{const next={...before};for(const offset of offsets){const d=studySlotDay(props.today,offset);if(d&&!next[d])next[d]={start,end};}return next;});
+    setSeparate(v=>!v);setPlan(null);setSelected([]);setNotice('');
+   },busy)}
+   {multi&&separate?<View style={styles.dayGrid}>
+    {offsets.map(offset=>{const d=studySlotDay(props.today,offset)!,value=dayWindows[d]??{start:'',end:''};
+     const edit=(field:'start'|'end',text:string)=>{setDayWindows(before=>({...before,[d]:{...(before[d]??value),[field]:text}}));setPlan(null);setSelected([]);setNotice('');};
+     return <View key={d} style={[review.divider,styles.dayWindow]}>
+      <Text style={review.heading}>{formatProjectDate(d)}</Text>
+      <View style={styles.row}>
+       <View style={styles.field}><Text style={review.body}>From</Text><TextInput accessibilityLabel={'Free window start for '+d} style={styles.input} value={value.start} placeholder="17:00" maxLength={5} editable={!busy} onChangeText={v=>edit('start',v)}/></View>
+       <View style={styles.field}><Text style={review.body}>Until</Text><TextInput accessibilityLabel={'Free window end for '+d} style={styles.input} value={value.end} placeholder="19:00" maxLength={5} editable={!busy} onChangeText={v=>edit('end',v)}/></View>
+      </View>
+     </View>;
+    })}
+   </View>:<View style={styles.row}>
     <View style={styles.field}><Text style={review.body}>From</Text><TextInput accessibilityLabel="Free window start" style={styles.input} value={start} placeholder="17:00" maxLength={5} editable={!busy} onChangeText={v=>{setStart(v);setPlan(null);setNotice('')}}/></View>
     <View style={styles.field}><Text style={review.body}>Until</Text><TextInput accessibilityLabel="Free window end" style={styles.input} value={end} placeholder="19:00" maxLength={5} editable={!busy} onChangeText={v=>{setEnd(v);setPlan(null);setNotice('')}}/></View>
-   </View>
+   </View>}
    {control(busy?'Checking schedule…':'Review study times',()=>void run(false),busy||!props.ready||props.projects.saving||multi&&offsets.length<2)}
    {!!notice&&<Text accessibilityLiveRegion="polite" style={review.body}>{notice}</Text>}
    {plan&&<View style={[review.divider,styles.results]} testID="study-slot-review">
     <Text style={review.heading}>{plan.slots.length?'Your suggested study times':'No study session fits this window'}</Text>
     <Text style={review.body}>{plan.left+plan.slots.length-selected.length} untimed session{plan.left+plan.slots.length-selected.length===1?' will remain':'s will remain'} {plan.days?'across these days':'on '+(plan.day===props.today?'this day':formatProjectDate(plan.day))} if you save the selected times. Nothing moves until you save.</Text>
-    {(plan.days??[{day:plan.day,slots:plan.slots,left:plan.left}]).map(d=><View key={d.day} style={styles.dayGrid}>
-      {plan.days&&<Text style={review.heading}>{formatProjectDate(d.day)} · {d.slots.length} suggested{d.left?' · '+d.left+' don’t fit':''}</Text>}
+    {(plan.days??[{day:plan.day,window:plan.window,slots:plan.slots,left:plan.left}]).map(d=><View key={d.day} style={styles.dayGrid}>
+      {plan.days&&<><Text style={review.heading}>{formatProjectDate(d.day)} · {d.slots.length} suggested{d.left?' · '+d.left+' don’t fit':''}</Text><Text style={review.body}>Free window: {d.window.start} – {d.window.end}</Text></>}
       {d.slots.map(s=>{const k=slotKey(s),on=selected.includes(k);return <Pressable key={k} accessibilityRole="checkbox" accessibilityLabel={'Choose '+s.title+' at '+s.time+(plan.days?' on '+s.day:'')} accessibilityState={{checked:on}} aria-checked={on} disabled={busy}
         onPress={()=>setSelected(before=>on?before.filter(i=>i!==k):[...before,k])} style={[review.divider,styles.choice]}>
         <Text style={review.heading}>{on?'✓':'□'} {s.time} · {s.minutes} min</Text><Text style={review.body}>{s.title} · {s.exam}</Text>
@@ -122,7 +140,7 @@ export default function StudySlotPlanner(props:Props){
   </>}
  </View>
 }
-const styles=StyleSheet.create({root:{gap:8,padding:12},dayGrid:{gap:4},dayChips:{flexDirection:'row',flexWrap:'wrap',gap:6},dayChip:{minHeight:44,minWidth:75,flexGrow:1,justifyContent:'center',paddingHorizontal:8},dayChipSelected:{borderWidth:2,borderColor:'#e4cf95'},dayChipText:{textAlign:'center',fontSize:12},dateRow:{flexDirection:'row',alignItems:'center',gap:8},dateLabel:{flex:1,minWidth:0},center:{textAlign:'center'},arrow:{width:44,minHeight:44,justifyContent:'center',alignItems:'center'},arrowLabel:{fontSize:24,lineHeight:30},row:{flexDirection:'row',gap:10},field:{flex:1,minWidth:0,gap:4},input:{minHeight:44,borderWidth:1,borderColor:'#9995b2',borderRadius:8,paddingHorizontal:10,backgroundColor:'#F7F2FF',color:'#32294A'},control:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:10},disabled:{opacity:.55},results:{gap:8,paddingTop:8},choice:{minHeight:44,justifyContent:'center',paddingVertical:6}});
+const styles=StyleSheet.create({root:{gap:8,padding:12},dayGrid:{gap:4},dayWindow:{paddingVertical:7,gap:5},dayChips:{flexDirection:'row',flexWrap:'wrap',gap:6},dayChip:{minHeight:44,minWidth:75,flexGrow:1,justifyContent:'center',paddingHorizontal:8},dayChipSelected:{borderWidth:2,borderColor:'#e4cf95'},dayChipText:{textAlign:'center',fontSize:12},dateRow:{flexDirection:'row',alignItems:'center',gap:8},dateLabel:{flex:1,minWidth:0},center:{textAlign:'center'},arrow:{width:44,minHeight:44,justifyContent:'center',alignItems:'center'},arrowLabel:{fontSize:24,lineHeight:30},row:{flexDirection:'row',gap:10},field:{flex:1,minWidth:0,gap:4},input:{minHeight:44,borderWidth:1,borderColor:'#9995b2',borderRadius:8,paddingHorizontal:10,backgroundColor:'#F7F2FF',color:'#32294A'},control:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:10},disabled:{opacity:.55},results:{gap:8,paddingTop:8},choice:{minHeight:44,justifyContent:'center',paddingVertical:6}});
 
 const paletteBase_review=review;
 const paletteBase_blueHourButtons=blueHourButtons;

@@ -134,18 +134,37 @@ export function parseStudySlotBatchSnapshot(raw:unknown,owner:string,today:strin
  }
  return out;
 }
-export type StudySlotDayPlan={day:string;slots:StudySlot[];left:number};
+export type StudySlotDayWindow={day:string;window:StudySlotWindow};
+export type StudySlotBatchWindows=StudySlotWindow|readonly StudySlotDayWindow[];
+export type StudySlotDayPlan={day:string;window:StudySlotWindow;slots:StudySlot[];left:number};
+function resolveBatchWindows(snapshots:readonly StudySlotSnapshot[],values:StudySlotBatchWindows):Map<string,StudySlotWindow>|null{
+ const out=new Map<string,StudySlotWindow>();
+ if(Array.isArray(values)){
+  if(values.length!==snapshots.length)return null;
+  for(let i=0;i<snapshots.length;i++){
+   const item=values[i];if(!item||item.day!==snapshots[i].day||out.has(item.day)||!item.window||typeof item.window.start!=='string'||typeof item.window.end!=='string')return null;
+   out.set(item.day,{start:item.window.start,end:item.window.end});
+  }
+ }else{
+  const common=values as StudySlotWindow;
+  if(!common||typeof common.start!=='string'||typeof common.end!=='string')return null;
+  for(const snapshot of snapshots)out.set(snapshot.day,{start:common.start,end:common.end});
+ }
+ return out;
+}
 export type StudySlotBatchProposal={days:StudySlotDayPlan[];slots:StudySlot[];left:number}|{error:string;day:string};
 /** Each date has its own saved commitments and may legitimately contain no
  * suitable slot. No date is silently substituted or dropped. */
-export function proposeStudySlotBatch(cards:readonly ProjectCard[],snapshots:readonly StudySlotSnapshot[],window:StudySlotWindow,blocks:readonly NamedStudyBlock[],now:Date):StudySlotBatchProposal{
+export function proposeStudySlotBatch(cards:readonly ProjectCard[],snapshots:readonly StudySlotSnapshot[],window:StudySlotBatchWindows,blocks:readonly NamedStudyBlock[],now:Date):StudySlotBatchProposal{
  const plans:StudySlotDayPlan[]=[];let previous='';
  if(!snapshots.length||snapshots.length>7)return {error:'Choose at least one reviewed study day.',day:''};
+ const windows=resolveBatchWindows(snapshots,window);if(!windows)return {error:'Each selected date needs its exact free window.',day:''};
  for(const snapshot of snapshots){
   if(snapshot.day<=previous||snapshot.zone!==snapshots[0].zone||(snapshot.today??snapshot.day)!==(snapshots[0].today??snapshots[0].day))return {error:'The calendar could not be verified.',day:snapshot.day};
-  const result=proposeStudySlots(cards,snapshot,window,blocks,now);
+  const selectedWindow=windows.get(snapshot.day)!;
+  const result=proposeStudySlots(cards,snapshot,selectedWindow,blocks,now);
   if('error'in result)return {...result,day:snapshot.day};
-  plans.push({day:snapshot.day,...result});previous=snapshot.day;
+  plans.push({day:snapshot.day,window:selectedWindow,...result});previous=snapshot.day;
  }
  const slots=plans.flatMap(p=>p.slots);
  if(new Set(slots.map(key)).size!==slots.length)return {error:'A study session has conflicting dates.',day:''};
@@ -153,16 +172,17 @@ export function proposeStudySlotBatch(cards:readonly ProjectCard[],snapshots:rea
 }
 /** Compute every selected write on a temporary value. Any changed or unknown
  * selected record cancels the whole device write, including earlier days. */
-export function applyStudySlotBatch(cards:ProjectCard[],snapshots:readonly StudySlotSnapshot[],window:StudySlotWindow,blocks:readonly NamedStudyBlock[],now:Date,selected:readonly StudySlot[]):ProjectCard[]|null{
+export function applyStudySlotBatch(cards:ProjectCard[],snapshots:readonly StudySlotSnapshot[],window:StudySlotBatchWindows,blocks:readonly NamedStudyBlock[],now:Date,selected:readonly StudySlot[]):ProjectCard[]|null{
  if(!selected.length||new Set(selected.map(key)).size!==selected.length)return null;
  const proposal=proposeStudySlotBatch(cards,snapshots,window,blocks,now);
  if('error'in proposal)return null;
  const reviewed=new Map(proposal.slots.map(s=>[key(s),s]));
+ const windows=resolveBatchWindows(snapshots,window);if(!windows)return null;
  if(selected.some(s=>JSON.stringify(reviewed.get(key(s)))!==JSON.stringify(s)))return null;
  let next=cards;
  for(const snapshot of snapshots){
   const rows=selected.filter(s=>s.day===snapshot.day);
-  if(rows.length){const applied=applyStudySlots(next,snapshot,window,blocks,now,rows);if(!applied)return null;next=applied;}
+  if(rows.length){const applied=applyStudySlots(next,snapshot,windows.get(snapshot.day)!,blocks,now,rows);if(!applied)return null;next=applied;}
  }
  return next;
 }
