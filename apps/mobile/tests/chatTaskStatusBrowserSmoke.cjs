@@ -85,7 +85,16 @@ fs.mkdirSync(out,{recursive:true});
    // while a review is open. Its appearance must not resize the conversation
    // viewport and move a control underneath an impending tap.
    const feed=page.getByTestId('chat-conversation-feed'),jump=page.getByRole('button',{name:'Jump to latest message'});
-   await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));await jump.waitFor();
+   // Do not mistake Chromium canceling a previous compositor scroll for a
+   // reading movement. Require the real feed to reach the top before testing
+   // Latest; two immediate commands cancel then set the target. The separate
+   // smooth-in-progress case below still intentionally presses Latest mid-scroll.
+   const away=async()=>{
+     await feed.evaluate(el=>{el.dispatchEvent(new WheelEvent('wheel',{deltaY:-1000,bubbles:true}));el.scrollTo({top:0,behavior:'instant'});el.scrollTo({top:0,behavior:'instant'});el.scrollTop=0;});
+     await page.waitForFunction(()=>document.querySelector('[data-testid="chat-conversation-feed"]').scrollTop<3);
+   };
+
+   await away();await jump.waitFor();
    const heightAway=await feed.evaluate(el=>el.clientHeight);
    await jump.tap();await jump.waitFor({state:'hidden'});
    const heightAtLatest=await feed.evaluate(el=>el.clientHeight);
@@ -93,7 +102,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
    // A second reading movement can occur before the web scroll event catches
    // up with the just-pressed Latest button. Delayed follow must not erase it.
-   await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));await jump.waitFor();
+   await away();await jump.waitFor();
    await jump.evaluate(element=>{
      const node=document.querySelector('[data-testid="chat-conversation-feed"]');
      // Deliberately delay the scroll event just as a throttled browser can,
@@ -104,12 +113,32 @@ fs.mkdirSync(out,{recursive:true});
    });
    await page.waitForTimeout(150);assert(await feed.evaluate(el=>el.scrollTop)<3,'A late Latest correction must not override the next reading movement');
    await jump.waitFor();await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});await jump.waitFor({state:'hidden'});
+   // Chromium's first instant command can merely cancel an ongoing smooth
+   // scroll halfway through. Latest must reach the bottom without timers
+   // that could override the user's next reading movement.
+   await feed.evaluate(el=>{el.dispatchEvent(new WheelEvent('wheel',{deltaY:-1000,bubbles:true}));el.scrollTo({top:0,behavior:'smooth'});});
+   await jump.waitFor();await jump.tap();
+   await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
+   await jump.waitFor({state:'hidden'});
+   // A real new wheel intent cancels the bounded compositor correction even
+   // when the subsequent reading movement is only a few lines.
+   await away();await jump.waitFor();
+   const requested=await jump.evaluate(element=>{
+     const node=document.querySelector('[data-testid="chat-conversation-feed"]');
+     element.click();const target=node.scrollHeight-node.clientHeight-40;
+     node.dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));
+     node.scrollTo({top:target,behavior:'instant'});node.scrollTop=target;return target;
+   });
+   await page.waitForTimeout(180);
+   assert(Math.abs(await feed.evaluate(el=>el.scrollTop)-requested)<3,'A new small wheel reading movement must not be undone by Latest');
+   await jump.waitFor();await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
+   await jump.waitFor({state:'hidden'});
    // A delayed/skipped animation frame must not make Latest disappear before
    // scrolling (the exact hosted 1485ddc run did this at an open review).
    for(let repeat=0;repeat<3;repeat++){
-     await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));
+     await away();
      await jump.waitFor().catch(async e=>{console.log('Latest geometry at missing control',await feed.evaluate(el=>({top:el.scrollTop,height:el.clientHeight,extent:el.scrollHeight})));throw e;});
-     if(repeat<2){await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});await jump.waitFor({state:'hidden'});}
+     if(repeat<2){await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;}).catch(async e=>{console.log('Latest geometry after tap',await feed.evaluate(el=>({top:el.scrollTop,height:el.clientHeight,extent:el.scrollHeight,focus:document.activeElement?.getAttribute('aria-label')})));throw e;});await jump.waitFor({state:'hidden'});}
    }
    await jump.evaluate(element=>{
      const raf=window.requestAnimationFrame;

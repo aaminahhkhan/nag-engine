@@ -313,6 +313,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const scrollY=useRef(0),beforeTools=useRef({y:0,latest:true}),stickToLatest=useRef(true);
   const pendingScrollRestore=useRef<{y:number;latest:boolean}|null>(null);
   const latestScrollAttempt=useRef(0);
+  const webJump=useRef<{attempt:number;until:number;remaining:number}|null>(null);
   const webFeed=()=>Platform.OS==='web'?(scroll.current as unknown as {getScrollableNode?:()=>HTMLElement|null}|null)?.getScrollableNode?.()??null:null;
   const maxScroll=(node:HTMLElement)=>Math.max(0,node.scrollHeight-node.clientHeight);
   const trackWebPosition=(node:HTMLElement)=>{
@@ -323,6 +324,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   function reconcileWebScroll(node:HTMLElement){
     if(auxiliaryLive.current){pinHiddenFeed();return;}
     if(pendingScrollRestore.current)return;
+    // The compositor can deliver a final small residual scroll from the
+    // previous smooth movement after Latest synchronously reached bottom.
+    // A real new wheel/touch/key/scrollbar gesture clears this receipt before
+    // scroll. A large new reading movement clears it by geometry as well.
+    const jump=webJump.current,remaining=maxScroll(node)-node.scrollTop;
+    if(jump){
+      if(jump.attempt!==latestScrollAttempt.current||performance.now()>jump.until||remaining>Math.min(160,node.clientHeight/3))webJump.current=null;
+      else if(remaining>=10&&jump.remaining>0){
+        jump.remaining--;scrollLatestNow(true);return;
+      }
+    }
     // A grow-only layout notification leaves scrollTop unchanged. Do not
     // confuse it with a deliberate reading movement away from the bottom.
     if(stickToLatest.current&&!departed(node,scrollY.current)&&maxScroll(node)-node.scrollTop>=10)return;
@@ -330,11 +342,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     trackWebPosition(node);
   }
   const stopFollowing=(node?:HTMLElement|null)=>{
-    ++latestScrollAttempt.current;pendingScrollRestore.current=null;stickToLatest.current=false;
+    ++latestScrollAttempt.current;webJump.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;
     if(node)trackWebPosition(node);
   };
   const startFollowing=()=>{
-    ++latestScrollAttempt.current;pendingScrollRestore.current=null;const node=webFeed();
+    ++latestScrollAttempt.current;webJump.current=null;pendingScrollRestore.current=null;const node=webFeed();
     if(node)scrollY.current=node.scrollTop;
     stickToLatest.current=true;setAtLatest(true);
   };
@@ -360,7 +372,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(returnFocus)returnPanelFocus(historyButtonRef);
   }
   function prepareAuxiliaryPanel(){
-    ++latestScrollAttempt.current;
+    ++latestScrollAttempt.current;webJump.current=null;
     setPendingTemplate(null);if(Platform.OS!=='web')Keyboard.dismiss();
     // Switching between utilities retains the original conversation offset,
     // never the temporary utility panel's scroll position.
@@ -384,17 +396,51 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(toolsOpen)closeQuickTools(false);else closeChatHistory(false);
     ++latestScrollAttempt.current;pendingScrollRestore.current={y:0,latest:true};stickToLatest.current=true;
   }
-  function scrollLatestNow(){
+  function scrollLatestNow(interrupt=false){
     const node=webFeed();
-    if(node){node.scrollTop=maxScroll(node);if(!auxiliaryLive.current)trackWebPosition(node);return;}
+    if(node){
+      const target=maxScroll(node);
+      // Even when the current geometry reports the target, Chromium might
+      // still have a compositor smooth scroll headed elsewhere. Force a
+      // distinct instant target before the final instant scroll on explicit
+      // Latest. Both happen in this event, never after the next user gesture.
+      if(interrupt&&target>0)node.scrollTo({top:target-1,behavior:'instant'});
+      node.scrollTo({top:target,behavior:'instant'});
+      if(interrupt||Math.abs(node.scrollTop-target)>1)node.scrollTo({top:target,behavior:'instant'});
+      if(interrupt||Math.abs(node.scrollTop-target)>1)node.scrollTop=target;
+      if(!auxiliaryLive.current)trackWebPosition(node);return;
+    }
     scroll.current?.scrollToEnd({animated:false});
   }
   function latestMessage(){
+    const node=webFeed();
+    if(node&&typeof document!=='undefined'){
+      const focused=document.activeElement as HTMLElement|null;
+      // A removed focused Latest button or previously focused review option
+      // can make the browser restore that element's scroll position.
+      if(focused&&(node.contains(focused)||focused.getAttribute('aria-label')==='Jump to latest message'))focused.blur();
+    }
     startFollowing();
     if(auxiliaryLive.current){pendingScrollRestore.current={y:0,latest:true};return;}
     // Scroll immediately. A late timer must not yank a user who has already
     // scrolled away, even before React Native Web's throttled event arrives.
-    scrollLatestNow();
+    if(node)webJump.current={attempt:latestScrollAttempt.current,until:performance.now()+150,remaining:2};
+    scrollLatestNow(true);
+    // A real browser scroll container has synchronous geometry even when
+    // requestAnimationFrame is suppressed. No delayed follow-up is needed:
+    // it can collide with a subsequent user scroll in a fast browser.
+    // Native retains bounded settling because its layout is asynchronous.
+    if(node){
+      const exactAttempt=latestScrollAttempt.current;
+      // A browser can coalesce/suppress the only scroll event for a later
+      // reading movement. Re-read geometry once after that event window;
+      // this never sets scrollTop or follows the feed.
+      setTimeout(()=>{
+        if(latestScrollAttempt.current!==exactAttempt||auxiliaryLive.current||pendingScrollRestore.current||webFeed()!==node)return;
+        webJump.current=null;trackWebPosition(node);
+      },180);
+      return;
+    }
     const attempt=++latestScrollAttempt.current;
     let anchor=webFeed()?.scrollTop;
     const settle=()=>{
@@ -434,17 +480,18 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   },[toolsOpen,historyOpen,active]);
   useEffect(()=>{
     if(!active)return;const node=webFeed();if(!node)return;
-    const gesture=()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;pendingScrollRestore.current=null;stickToLatest.current=false;}};
+    const gesture=()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}};
     const keyboard=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;if(target?.matches('input,textarea,[contenteditable="true"]'))return;if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))gesture();};
     // React Native Web intentionally throttles its synthetic onScroll. A
     // jump followed straight away by another reading movement can therefore
     // miss the final event. Observe the actual scroll container on web too.
     const sync=()=>reconcileWebScroll(node);
+    const oldAnchor=node.style.overflowAnchor;node.style.overflowAnchor='none';
     node.addEventListener('scroll',sync,{passive:true});
-    node.addEventListener('wheel',gesture,{passive:true});node.addEventListener('touchmove',gesture,{passive:true});node.addEventListener('keydown',keyboard);
-    return()=>{node.removeEventListener('scroll',sync);node.removeEventListener('wheel',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
+    node.addEventListener('wheel',gesture,{passive:true});node.addEventListener('pointerdown',gesture,{passive:true});node.addEventListener('touchmove',gesture,{passive:true});node.addEventListener('keydown',keyboard);
+    return()=>{node.style.overflowAnchor=oldAnchor;node.removeEventListener('scroll',sync);node.removeEventListener('wheel',gesture);node.removeEventListener('pointerdown',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
   },[active]);
-  useEffect(()=>{if(!active){++latestScrollAttempt.current;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}},[active]);
+  useEffect(()=>{if(!active){++latestScrollAttempt.current;webJump.current=null;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}},[active]);
   useEffect(()=>{
     if(!auxiliaryOpen||!active||Platform.OS!=='web'||typeof document==='undefined')return;
     const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();if(toolsOpen)closeQuickTools(true,true);else closeChatHistory(true,true);}};
@@ -1647,7 +1694,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       <View style={styles.feedStage}>
       <ScrollView ref={scroll} testID="chat-conversation-feed" style={[styles.feed,auxiliaryOpen&&styles.threadHidden]} contentContainerStyle={styles.feedContent}
         pointerEvents={auxiliaryOpen?'none':'auto'} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}
-        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;pendingScrollRestore.current=null;stickToLatest.current=false;}}}
+        keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onScrollBeginDrag={()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;webJump.current=null;pendingScrollRestore.current=null;stickToLatest.current=false;}}}
         onScroll={event=>{const {contentOffset,contentSize,layoutMeasurement}=event.nativeEvent;
           if(auxiliaryLive.current){pinHiddenFeed();return;}
           if(pendingScrollRestore.current)return;
