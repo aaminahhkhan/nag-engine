@@ -3,14 +3,14 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState} from 'react';
 import {Text,View,StyleSheet} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {formatProjectDate,parsePromiseHistory,parseHistoryCorrections,parsePrayerEvidenceReview,parsePrayerEvidenceCorrections,type PrayerEvidenceReview,type PrayerEvidenceCorrection,type PromiseHistory,type PromiseHistoryRow,type VowCorrection} from '@foundation/core';
+import {formatProjectDate,parsePromiseHistory,parseHistoryCorrections,eligibleOlderVowDay,parseOlderVowCorrectionReceipt,parsePrayerEvidenceReview,parsePrayerEvidenceCorrections,type PrayerEvidenceReview,type PrayerEvidenceCorrection,type PromiseHistory,type PromiseHistoryRow,type VowCorrection} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import {StudyAction} from './StudySessionForm';
 import RecentPromiseEvidencePanel from './RecentPromiseEvidencePanel';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
-type Review={row:PromiseHistoryRow;requestId:string;prayer?:PrayerEvidenceReview};
-export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refreshVersion=0,canCorrect=false,taskEvidence=false,canReviewTask=false,onAgendaHistory,prayerEvidence=false,canReviewPrayer=false,weekly=false,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;refreshVersion?:number;canCorrect?:boolean;taskEvidence?:boolean;canReviewTask?:boolean;onAgendaHistory?:(date:string)=>void;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
+type Review={row:PromiseHistoryRow;requestId:string;prayer?:PrayerEvidenceReview;olderVow?:true};
+export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refreshVersion=0,canCorrect=false,canCorrectPastVow=false,taskEvidence=false,canReviewTask=false,onAgendaHistory,prayerEvidence=false,canReviewPrayer=false,weekly=false,recentEvidence=false,onCorrected,onReviewChange}:{owner:string;promiseId:string;title:string;day:string;zone:string;refreshVersion?:number;canCorrect?:boolean;canCorrectPastVow?:boolean;taskEvidence?:boolean;canReviewTask?:boolean;onAgendaHistory?:(date:string)=>void;prayerEvidence?:boolean;canReviewPrayer?:boolean;weekly?:boolean;recentEvidence?:boolean;onCorrected?:()=>void;onReviewChange?:(active:boolean)=>void}){
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [open,setOpen]=useState(false),[result,setResult]=useState<PromiseHistory|null>(null),[corrections,setCorrections]=useState<VowCorrection[]>([]),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
@@ -34,7 +34,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
    if(token!==generation.current)return;
    if(!parsed){setStatus('Couldn’t verify saved results. Try again.');return;}
    const ids=parsed.rows.map(row=>row.id);
-   const saved=ids.length?await supabase.from('vow_result_corrections').select('id,user_id,promise_id,result_id,result_date,original_result,original_trust_delta,result,trust_delta')
+   const saved=ids.length?await supabase.from('vow_result_corrections').select('id,user_id,promise_id,result_id,result_date,original_result,original_trust_delta,result,trust_delta,personal_review_day')
     .eq('user_id',owner).eq('promise_id',promiseId).in('result_id',ids).limit(30):{data:[],error:null};
    const prayerSaved=prayerEvidence&&ids.length?await supabase.from('prayer_promise_corrections').select('id,user_id,promise_id,result_id,result_date,original_result,original_trust_delta,result,trust_delta')
     .eq('user_id',owner).eq('promise_id',promiseId).in('result_id',ids).limit(30):{data:[],error:null};
@@ -71,7 +71,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
   finally{if(token===generation.current){locked.current=false;setBusy(false);if(!opened)reviewChanged.current?.(false);}}
  }
  async function confirm(){
-  if(!supabase||!review||!(review.prayer?canReviewPrayer:canCorrect)||locked.current)return;
+  if(!supabase||!review||!(review.prayer?canReviewPrayer:review.olderVow?canCorrectPastVow:canCorrect)||locked.current)return;
   const token=generation.current,chosen=review,row=chosen.row;
   locked.current=true;setBusy(true);setCorrectionStatus('');
   try{
@@ -80,7 +80,7 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
    if(auth.error||auth.data.session?.user.id!==owner){setCorrectionStatus('Account changed. No correction confirmed.');return;}
    const params={expected_owner:owner,expected_zone:zone,expected_day:day,expected_promise:promiseId,
     expected_result_id:row.id,expected_result:row.result,expected_delta:row.trustDelta,request_id:chosen.requestId};
-   const {data,error}=chosen.prayer?await supabase.rpc('correct_prayer_promise_evidence',{...params,expected_observed:chosen.prayer.observedResult}):await supabase.rpc('correct_vow_result',params);
+   const {data,error}=chosen.prayer?await supabase.rpc('correct_prayer_promise_evidence',{...params,expected_observed:chosen.prayer.observedResult}):chosen.olderVow?await supabase.rpc('correct_older_vow_result',{...params,expected_source_day:row.day}):await supabase.rpc('correct_vow_result',params);
    const after=await supabase.auth.getSession();
    if(token!==generation.current)return;
    if(after.error||after.data.session?.user.id!==owner){setCorrectionStatus('Account changed. No correction confirmed.');return;}
@@ -89,8 +89,13 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
     if(!parsed||parsed.length!==1||parsed[0].id!==chosen.requestId||parsed[0].result!==chosen.prayer.observedResult){setCorrectionStatus('Could not confirm the evidence correction. Refresh the record or retry this exact review.');return;}
     setPrayerCorrections(before=>[...before.filter(c=>c.resultId!==row.id),parsed[0]]);clearReview();setCorrectionStatus('Evidence correction saved. The original result is still recorded.');onCorrected?.();return;
    }
+   if(chosen.olderVow){
+    const receipt=!error&&parseOlderVowCorrectionReceipt(data,owner,promiseId,row,chosen.requestId,day,zone);
+    if(!receipt){setCorrectionStatus('Could not verify the personal correction. Retry the same review or refresh the saved record.');return;}
+    setCorrections(before=>[...before.filter(c=>c.resultId!==row.id),receipt]);clearReview();setCorrectionStatus('Personal correction saved. Your original result and Trust are unchanged.');onCorrected?.();return;
+   }
    const parsed=!error&&parseHistoryCorrections([data],owner,promiseId,[row]);
-   if(!parsed||parsed.length!==1||parsed[0].id!==chosen.requestId){setCorrectionStatus('Could not confirm the correction. Retry this review or refresh saved results.');return;}
+   if(!parsed||parsed.length!==1||parsed[0].id!==chosen.requestId||parsed[0].personalReviewDay){setCorrectionStatus('Could not confirm the correction. Retry this review or refresh saved results.');return;}
    setCorrections(before=>[...before.filter(c=>c.resultId!==row.id),parsed[0]]);clearReview();setCorrectionStatus('Correction saved. The original result is still recorded.');onCorrected?.();
   }catch{if(token===generation.current)setCorrectionStatus('Could not confirm the correction. Retry this review or refresh saved results.');}
   finally{if(token===generation.current){locked.current=false;setBusy(false);}}
@@ -111,18 +116,19 @@ export default function PromiseHistoryPanel({owner,promiseId,title,day,zone,refr
       <Text style={styles.title}>{weekly?'Week ending ':''}{formatProjectDate(row.day)} · {row.result==='kept'?'Kept':'Broken'}</Text>
       <Text style={styles.copy}>Recorded trust change: {row.trustDelta>0?'+':''}{row.trustDelta}</Text>
       {row.recovery&&<Text style={styles.copy}>{'kind' in row.recovery?row.recovery.kind==='prayer_period'?'Reviewed later from '+row.recovery.completed+' saved prayer mark'+(row.recovery.completed===1?'':'s')+' (not independent proof of worship).':'Reviewed later from '+row.recovery.completed+' verified task completion'+(row.recovery.completed===1?'':'s')+' for the original period.':'Reviewed later from the exact saved completed task: '+row.recovery.task_title+'.'} Recorded without retroactive Trust.</Text>}
-      {correction&&<View style={styles.corrected}><Text style={styles.title}>Corrected to {correction.result==='kept'?'Kept':'Broken'}</Text>
-       <Text style={styles.copy}>Correction trust change: {correction.trustDelta}. Original result retained.</Text></View>}
+      {correction&&<View style={styles.corrected}><Text style={styles.title}>{correction.personalReviewDay?'Personal correction: ':'Corrected to '}{correction.result==='kept'?'Kept':'Broken'}</Text>
+       <Text style={styles.copy}>{correction.personalReviewDay?'Reviewed '+formatProjectDate(correction.personalReviewDay)+'. Original result and rewards unchanged.':'Correction trust change: '+correction.trustDelta+'. Original result retained.'}</Text></View>}
       {prayerCorrection&&<View style={styles.corrected}><Text style={styles.title}>Prayer evidence corrected to {prayerCorrection.result==='kept'?'Kept':'Broken'}</Text>
        <Text style={styles.copy}>Correction trust change: {prayerCorrection.trustDelta>0?'+':''}{prayerCorrection.trustDelta}. Original result retained.</Text></View>}
       {taskEvidence&&canReviewTask&&!review&&!taskComparison&&<StudyAction label="Compare saved task records" accessibilityLabel={'Compare saved task records for '+row.day} disabled={busy} onPress={()=>{setTaskComparison(row.id);reviewChanged.current?.(true);}}/>}
       {taskComparison===row.id&&<SavedTaskPromiseComparisonPanel owner={owner} promiseId={promiseId} day={day} zone={zone} original={row} onClose={clearReview} onAgendaHistory={onAgendaHistory}/>}
       {prayerEvidence&&canReviewPrayer&&!prayerCorrection&&!review&&<StudyAction label="Review saved prayer evidence" disabled={busy} onPress={()=>void reviewPrayer(row)}/>}
-      {canCorrect&&row.day===day&&!correction&&row.trustDelta>=0&&row.trustDelta<=1&&!review&&<StudyAction label="Correct today’s check-in" disabled={busy} onPress={()=>{reviewChanged.current?.(true);setReview({row,requestId:Crypto.randomUUID()});setCorrectionStatus('');}}/>}
+      {canCorrectPastVow&&eligibleOlderVowDay(row.day,day)&&!correction&&(row.trustDelta===0||row.result==='kept'&&row.trustDelta===1)&&!review&&!taskComparison&&<StudyAction label="Correct older personal check-in" accessibilityLabel={'Correct older personal check-in for '+row.day} disabled={busy} onPress={()=>{reviewChanged.current?.(true);setReview({row,requestId:Crypto.randomUUID(),olderVow:true});setCorrectionStatus('');}}/>}
+      {canCorrect&&row.day===day&&!correction&&(row.trustDelta===0||row.result==='kept'&&row.trustDelta===1)&&!review&&<StudyAction label="Correct today’s check-in" disabled={busy} onPress={()=>{reviewChanged.current?.(true);setReview({row,requestId:Crypto.randomUUID()});setCorrectionStatus('');}}/>}
       {review?.row.id===row.id&&<View style={styles.corrected}>
-       <Text style={styles.title}>{review.prayer?'Saved prayer evidence differs':'Change today’s result to '+(row.result==='kept'?'Broken':'Kept')+'?'}</Text>
-       <Text style={styles.copy}>{review.prayer?'Current saved result: '+(review.prayer.observedResult==='kept'?'Kept':'Broken')+'. '+(review.prayer.maxCompensation<0?'This can undo up to '+Math.abs(review.prayer.maxCompensation)+' Trust previously earned.':review.prayer.maxCompensation>0?'This can restore up to '+review.prayer.maxCompensation+' Trust previously lost.':'No Trust change is needed.')+' No extra reward or penalty. Trust limits still apply. Your original result stays recorded.':'One correction is available today. It keeps the original result, never grants extra Trust, and can only undo a point this check-in already earned.'}</Text>
-       <StudyAction label="Confirm correction" disabled={busy||!(review.prayer?canReviewPrayer:canCorrect)} onPress={()=>void confirm()}/>
+       <Text style={styles.title}>{review.prayer?'Saved prayer evidence differs':review.olderVow?'Change your personal check-in for '+formatProjectDate(row.day)+' to '+(row.result==='kept'?'Broken':'Kept')+'?':'Change today’s result to '+(row.result==='kept'?'Broken':'Kept')+'?'}</Text>
+       <Text style={styles.copy}>{review.prayer?'Current saved result: '+(review.prayer.observedResult==='kept'?'Kept':'Broken')+'. '+(review.prayer.maxCompensation<0?'This can undo up to '+Math.abs(review.prayer.maxCompensation)+' Trust previously earned.':review.prayer.maxCompensation>0?'This can restore up to '+review.prayer.maxCompensation+' Trust previously lost.':'No Trust change is needed.')+' No extra reward or penalty. Trust limits still apply. Your original result stays recorded.':review.olderVow?'This is a personal history correction, not a new game result. The original stays visible. No Trust, XP, Coins or streak change. You can correct this past check-in once.':'One correction is available today. It keeps the original result, never grants extra Trust, and can only undo a point this check-in already earned.'}</Text>
+       <StudyAction label="Confirm correction" disabled={busy||!(review.prayer?canReviewPrayer:review.olderVow?canCorrectPastVow:canCorrect)} onPress={()=>void confirm()}/>
        <StudyAction label="Keep original result" disabled={busy} onPress={()=>{clearReview();setCorrectionStatus('');}}/>
       </View>}
      </View>;

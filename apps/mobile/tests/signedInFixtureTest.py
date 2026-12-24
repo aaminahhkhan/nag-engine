@@ -248,6 +248,23 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/promises",token)[1][0]["status"],"active")
         self.assertEqual(self.call("/rest/v1/promise_results",token)[1][0]["trust_delta"],0)
 
+    def test_older_vow_personal_correction(self):
+        from uuid import uuid4
+        token,owner=self.login(fixture.REPEAT_USER);foreign,_=self.login(fixture.EXISTING)
+        promise=next(p for p in self.call("/rest/v1/promises",token)[1] if p["check_type"]=="vow")
+        row=self.call("/rest/v1/promise_results?promise_id=eq."+promise["id"],token)[1][0]
+        state=self.call("/rest/v1/user_state",token)[1]
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_day":fixture.now().date().isoformat(),"expected_promise":promise["id"],"expected_result_id":row["id"],"expected_source_day":row["result_date"],"expected_result":row["result"],"expected_delta":row["trust_delta"],"request_id":str(uuid4())}
+        path="/rest/v1/rpc/correct_older_vow_result"
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        self.assertNotEqual(self.call(path,token,{**args,"expected_delta":0})[0],200)
+        receipt=self.call(path,token,args);self.assertEqual(receipt[0],200);self.assertEqual(receipt[1]["trust_delta"],0)
+        self.assertEqual(self.call(path,token,args),receipt)
+        self.assertNotEqual(self.call(path,token,{**args,"request_id":str(uuid4())})[0],200)
+        self.assertEqual(self.call("/rest/v1/promise_results?promise_id=eq."+promise["id"],token)[1],[row])
+        self.assertEqual(self.call("/rest/v1/vow_result_corrections?promise_id=eq."+promise["id"],token)[1],[receipt[1]])
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1],state)
+
     def test_multi_day_study_snapshot(self):
         from datetime import timedelta
         token,owner=self.login(fixture.EXISTING)

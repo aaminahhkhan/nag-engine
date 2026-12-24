@@ -11,8 +11,9 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
  try{
   const page=await ctx.newPage(),errors=[],reads=[],writes=[],unexpected=[];
-  let ended=false,wrong=w===390,correction=null,prayerCorrection=null,wrongPrayer=w===390,wrongRecent=w===390;const recentReads=[];const correctionCalls=[],prayerReviewCalls=[],prayerCorrectionCalls=[];
+  let ended=false,wrong=w===390,correction=null,prayerCorrection=null,wrongPrayer=w===390,wrongRecent=w===390;const recentReads=[];const personalCorrections=[],personalCalls=[];const correctionCalls=[],prayerReviewCalls=[],prayerCorrectionCalls=[];
   const vow={id:'vow',text:'Read quietly',check_type:'vow',weight:1,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
+  const pastVow={...vow,id:'past-vow',text:'Old quiet promise',status:'ended',ends_at:'2026-12-22T00:00:00Z'};
   const task={id:'task',text:'Finish my tasks',check_type:'task_linked',weight:2,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const prayer={id:'prayer',text:'Keep Isha record',check_type:'prayer_linked',params:{prayer_goal:'selected',prayer:'isha',timing:'in_window'},weight:3,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const result=(id,promise_id,result_date,result,trust_delta,user_id=owner)=>({id,user_id,promise_id,result_date,result,trust_delta});
@@ -26,15 +27,15 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    if(u.pathname==='/auth/v1/user')data=user;
    if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
    if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:20,streak_current:0,streak_best:0,shutdowns_today:0};
-   if(u.pathname.endsWith('/rest/v1/promises'))data=[vow,{...task,status:ended?'ended':'active',ends_at:ended?today+'T11:00:00Z':null},prayer];
+   if(u.pathname.endsWith('/rest/v1/promises'))data=[vow,{...task,status:ended?'ended':'active',ends_at:ended?today+'T11:00:00Z':null},prayer,pastVow];
    if(u.pathname.endsWith('/rest/v1/promise_results')){
     const id=u.searchParams.get('promise_id');
     if(id){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);assert.equal(u.searchParams.get('order'),'result_date.desc');assert.equal(u.searchParams.get('limit'),'31');reads.push(id);
      if(wrong){wrong=false;data=[result('wrong','vow',today,'kept',0,'other')];}
-     else data=id==='eq.vow'?[result('r1','vow',today,'kept',0),result('r2','vow','2026-12-21','broken',-2)]:id==='eq.prayer'?[result('r4','prayer','2026-12-22','kept',2)]:[result('r3','task','2026-12-22','kept',2)];
+     else data=id==='eq.vow'?[result('r1','vow',today,'kept',0),result('r2','vow','2026-12-21','broken',-2),result('r5','vow','2026-12-20','kept',1)]:id==='eq.past-vow'?[result('r6','past-vow','2026-12-21','broken',0)]:id==='eq.prayer'?[result('r4','prayer','2026-12-22','kept',2)]:[result('r3','task','2026-12-22','kept',2)];
     }else data=[{promise_id:'vow',result:'kept'}];
    }
-   if(u.pathname.endsWith('/rest/v1/vow_result_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=correction&&(!u.searchParams.get('promise_id')||u.searchParams.get('promise_id')==='eq.vow')?[correction]:[];}
+   if(u.pathname.endsWith('/rest/v1/vow_result_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=[correction,...personalCorrections].filter(Boolean).filter(c=>(!u.searchParams.get('promise_id')||u.searchParams.get('promise_id')==='eq.'+c.promise_id)&&(!u.searchParams.get('result_date')||u.searchParams.get('result_date')==='eq.'+c.result_date));}
    if(u.pathname.endsWith('/rest/v1/prayer_promise_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=prayerCorrection?[prayerCorrection]:[];}
    if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
@@ -46,6 +47,16 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
      else assert.equal(args.request_id,correction.id);
      if(w===390&&correctionCalls.length===1)return reply({message:'Lost response'},503);
      data=correction;
+    }else if(action==='correct_older_vow_result'){
+     assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.expected_day,today);
+     const active=args.expected_promise==='vow';assert.equal(args.expected_promise,active?'vow':'past-vow');
+     assert.equal(args.expected_result_id,active?'r5':'r6');assert.equal(args.expected_source_day,active?'2026-12-20':'2026-12-21');
+     assert.equal(args.expected_result,active?'kept':'broken');assert.equal(args.expected_delta,active?1:0);
+     personalCalls.push(args);let saved=personalCorrections.find(c=>c.result_id===args.expected_result_id);
+     if(!saved){saved={id:args.request_id,user_id:owner,promise_id:args.expected_promise,result_id:args.expected_result_id,result_date:args.expected_source_day,original_result:args.expected_result,original_trust_delta:args.expected_delta,result:active?'broken':'kept',trust_delta:0,personal_review_day:today,review_zone:zone};personalCorrections.push(saved);}
+     else assert.equal(args.request_id,saved.id);
+     if(w===390&&personalCalls.length===1)return reply({...saved,user_id:'other'});
+     data=saved;
     }else if(action==='review_promise_recent_evidence'){
      assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.expected_day,today);
      recentReads.push(args.expected_promise);
@@ -93,9 +104,22 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await history.getByText('Corrected to Broken',{exact:true}).waitFor();await t('Corrected result today: Broken').waitFor();
   await history.getByText('23 Dec 2026 · Kept',{exact:true}).waitFor();
   assert.equal(await history.getByRole('button',{name:'Correct today’s check-in'}).count(),0);
+  const older=history.getByRole('button',{name:'Correct older personal check-in for 2026-12-20'});
+  await older.tap();await history.getByText('Change your personal check-in for 20 Dec 2026 to Broken?',{exact:true}).waitFor();
+  await history.getByText(/No Trust, XP, Coins or streak change/).waitFor();
+  await history.getByRole('button',{name:'Keep original result'}).tap();assert.equal(personalCalls.length,0);
+  await older.tap();await history.getByText('Change your personal check-in for 20 Dec 2026 to Broken?',{exact:true}).evaluate(el=>el.scrollIntoView({block:'center'}));await page.screenshot({path:out+'/older-vow-review-'+w+'.png'});
+  await history.getByRole('button',{name:'Confirm correction'}).tap();
+  if(w===390){await history.getByText('Could not verify the personal correction. Retry the same review or refresh the saved record.',{exact:true}).waitFor();await history.getByRole('button',{name:'Confirm correction'}).tap();}
+  await history.getByText('Personal correction: Broken',{exact:true}).waitFor();await history.getByText('20 Dec 2026 · Kept',{exact:true}).waitFor();assert.equal(await older.count(),0);
+  await t('Corrected result today: Broken').waitFor();
+  const pastVowHistory=page.getByTestId('promise-history-past-vow');await pastVowHistory.getByRole('button',{name:'View saved results for Old quiet promise'}).tap();
+  await pastVowHistory.getByRole('button',{name:'Correct older personal check-in for 2026-12-21'}).tap();
+  await pastVowHistory.getByRole('button',{name:'Confirm correction'}).tap();
+  await pastVowHistory.getByText('Personal correction: Kept',{exact:true}).waitFor();await pastVowHistory.getByText('21 Dec 2026 · Broken',{exact:true}).waitFor();
   await b('Review end promise: Finish my tasks').tap();await t('End this promise? Future checks stop; past results and trust changes stay recorded.').waitFor();
   await b('Keep promise active').tap();assert.equal(writes.length,0);await b('Review end promise: Finish my tasks').tap();await b('Confirm end promise').tap();
-  await t('Past (1)').waitFor();assert.equal(writes.length,1);
+  await t('Past (2)').waitFor();assert.equal(writes.length,1);
   const past=page.getByTestId('promise-history-task');await past.getByRole('button',{name:'View saved results for Finish my tasks',exact:true}).tap();await past.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();
   await past.getByText('Recorded trust change: +2',{exact:true}).waitFor();assert.equal(recentReads.length,0);
   const recent=past.getByTestId('promise-recent-evidence-task');
@@ -119,10 +143,14 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await evidence.getByRole('button',{name:'Confirm correction'}).tap();
   if(w===390){await evidence.getByText('Could not confirm the evidence correction. Refresh the record or retry this exact review.',{exact:true}).waitFor();await evidence.getByRole('button',{name:'Confirm correction'}).tap();}
   await evidence.getByText('Prayer evidence corrected to Broken',{exact:true}).waitFor();await evidence.getByText('22 Dec 2026 · Kept',{exact:true}).waitFor();assert.equal(await evidence.getByRole('button',{name:'Review saved prayer evidence'}).count(),0);
-  await page.reload();await t('Corrected result today: Broken').waitFor();assert.equal(await b('Kept today').isEnabled(),false);await t('Past (1)').waitFor();
+  await page.reload();await t('Corrected result today: Broken').waitFor();assert.equal(await b('Kept today').isEnabled(),false);await t('Past (2)').waitFor();
+  await page.getByTestId('promise-history-vow').getByRole('button',{name:'View saved results for Read quietly'}).tap();
+  await page.getByTestId('promise-history-vow').getByText('Personal correction: Broken',{exact:true}).waitFor();
+  await page.getByTestId('promise-history-past-vow').getByRole('button',{name:'View saved results for Old quiet promise'}).tap();
+  await page.getByTestId('promise-history-past-vow').getByText('Personal correction: Kept',{exact:true}).waitFor();
   await page.getByTestId('promise-history-prayer').getByRole('button',{name:'View saved results for Keep Isha record'}).tap();await page.getByText('Prayer evidence corrected to Broken',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
-  console.log('Promise history '+w+'px: exact saved result/trust, reload lock, wrong-owner refusal, correction review/cancel/lost receipt retry, original preserved, end review and past history PASS');
+  console.log('Promise history '+w+'px: exact saved result/trust, reload lock, wrong-owner refusal, correction review/cancel/lost receipt retry, active and ended older personal corrections, original preserved, end review and past history PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -892,7 +892,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             .from('promise_results')
             .select('promise_id, result')
             .eq('result_date', occurrenceDate),
-          supabase.from('vow_result_corrections').select('id,user_id,promise_id,result_id,result_date,original_result,original_trust_delta,result,trust_delta').eq('user_id',session.user.id).eq('result_date',occurrenceDate),
+          supabase.from('vow_result_corrections').select('id,user_id,promise_id,result_id,result_date,original_result,original_trust_delta,result,trust_delta,personal_review_day').eq('user_id',session.user.id).eq('result_date',occurrenceDate),
         ]);
 
         if (!isCurrent()) return;
@@ -903,6 +903,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         const corrected = new Set<string>();let correctionReadFailed=!!vowCorrectionsRes.error;
         if(!correctionReadFailed)for(const row of vowCorrectionsRes.data??[]){
           const c=parseVowCorrection(row,session.user.id,row.promise_id);
+          if(c&&c.personalReviewDay){continue;}
           if(c&&c.day===occurrenceDate&&!corrected.has(row.promise_id)&&resultsByPromise.get(row.promise_id)===c.originalResult){resultsByPromise.set(row.promise_id,c.result);corrected.add(row.promise_id);}
           else correctionReadFailed=true;
         }

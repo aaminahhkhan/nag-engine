@@ -29,7 +29,7 @@ export function parsePromiseHistory(rows:unknown,owner:string,promiseId:string):
 }
 
 /** A correction preserves the original saved receipt and can never award Trust. */
-export type VowCorrection={id:string;resultId:string;day:string;result:'kept'|'broken';trustDelta:number;originalResult:'kept'|'broken';originalTrustDelta:number};
+export type VowCorrection={id:string;resultId:string;day:string;result:'kept'|'broken';trustDelta:number;originalResult:'kept'|'broken';originalTrustDelta:number;personalReviewDay?:string};
 export function parseVowCorrection(raw:unknown,owner:string,promiseId:string):VowCorrection|null{
  if(!raw||typeof raw!=='object'||!owner||!promiseId)return null;
  const r=raw as Record<string,unknown>;
@@ -38,7 +38,24 @@ export function parseVowCorrection(raw:unknown,owner:string,promiseId:string):Vo
     (r.original_result!=='kept'&&r.original_result!=='broken')||r.result===r.original_result||
     (r.original_trust_delta!==0&&r.original_trust_delta!==1)||(r.original_result==='broken'&&r.original_trust_delta!==0)||(r.trust_delta!==0&&r.trust_delta!==-1)||
     (r.trust_delta===-1&&(r.original_result!=='kept'||r.original_trust_delta!==1)))return null;
- return {id:r.id,resultId:r.result_id,day:r.result_date,result:r.result,trustDelta:r.trust_delta,originalResult:r.original_result,originalTrustDelta:r.original_trust_delta};
+ const personal=r.personal_review_day;
+ if(personal!==undefined&&personal!==null&&(typeof personal!=='string'||!eligibleOlderVowDay(r.result_date,personal)||r.trust_delta!==0))return null;
+ return {id:r.id,resultId:r.result_id,day:r.result_date,result:r.result,trustDelta:r.trust_delta,originalResult:r.original_result,originalTrustDelta:r.original_trust_delta,...(typeof personal==='string'?{personalReviewDay:personal}:{})};
+}
+/** Older personal corrections are bounded to 30 prior profile days and
+ * do not change the original game result or any reward. */
+export function eligibleOlderVowDay(source:string,today:string):boolean{
+ if(!validProjectDate(source)||!validProjectDate(today))return false;
+ const difference=(Date.parse(today+'T00:00Z')-Date.parse(source+'T00:00Z'))/86400000;
+ return Number.isInteger(difference)&&difference>=1&&difference<=30;
+}
+export function parseOlderVowCorrectionReceipt(raw:unknown,owner:string,promiseId:string,original:PromiseHistoryRow,requestId:string,today:string,zone:string):VowCorrection|null{
+ if(!raw||typeof raw!=='object')return null;
+ const r=raw as Record<string,unknown>;
+ const c=parseVowCorrection(r,owner,promiseId);
+ if(!c||c.id!==requestId||c.resultId!==original.id||c.day!==original.day||c.originalResult!==original.result||
+  c.originalTrustDelta!==original.trustDelta||c.personalReviewDay!==today||r.review_zone!==zone||c.trustDelta!==0)return null;
+ return c;
 }
 export function parseHistoryCorrections(raw:unknown,owner:string,promiseId:string,rows:readonly PromiseHistoryRow[]):VowCorrection[]|null{
  if(!Array.isArray(raw)||raw.length>rows.length)return null;

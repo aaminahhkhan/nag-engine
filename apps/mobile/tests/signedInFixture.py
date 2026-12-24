@@ -142,6 +142,11 @@ def repeating_promise_account():
     a["promises"][prayer_id]={"id":prayer_id,"user_id":a["user"]["id"],"text":"Willow Isha mark","check_type":"prayer_linked","params":{"prayer_goal":"selected","prayer":"isha","timing":"marked"},"weight":2,"status":"active","starts_at":start,"ends_at":None,"created_at":start}
     next_day=(calendar_date.fromisoformat(day)+timedelta(days=1)).isoformat()
     a["older_prayer_mark"]={"occurrence_id":str(uuid.uuid4()),"prayer":"isha","window_start":day+"T20:00:00+00:00","window_end":next_day+"T04:00:00+00:00","marked_at":next_day+"T06:00:00+00:00","within_window":False}
+    vow_id=str(uuid.uuid4());vow_result=str(uuid.uuid4())
+    older_day=(calendar_date.fromisoformat(day)-timedelta(days=1)).isoformat()
+    a["promises"][vow_id]={"id":vow_id,"user_id":a["user"]["id"],"text":"Willow quiet promise","check_type":"vow","params":{},"weight":1,"status":"ended","starts_at":start,"ends_at":day+"T00:00:00+00:00","created_at":start}
+    a["older_vow_result"]={"id":vow_result,"user_id":a["user"]["id"],"promise_id":vow_id,"result_date":older_day,"result":"kept","trust_delta":1}
+    a["vow_personal_corrections"]={}
     a["repeat_source"]=day
     return a
 
@@ -346,9 +351,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(get_filtered(list(a["promises"].values()), q))
                 if endpoint == "promise_results":
                     rows=[r["result"] for r in a["repeat_receipts"].values()]
+                    if a.get("older_vow_result"):rows.append(a["older_vow_result"])
                     for field in ("promise_id","result_date"):
                         if field in q:rows=[r for r in rows if "eq."+r[field] in q[field]]
                     return self.respond(sorted(rows,key=lambda r:r["result_date"],reverse=True))
+                if endpoint == "vow_result_corrections":
+                    rows=list(a.get("vow_personal_corrections",{}).values())
+                    for field in ("promise_id","result_date"):
+                        if field in q:rows=[r for r in rows if "eq."+r[field] in q[field]]
+                    return self.respond(rows)
                 if endpoint == "prayer_occurrences" and email == PRAYER_USER:
                     dates = [now().date()-timedelta(days=1),now().date()]
                     return self.respond(get_filtered([row for day in dates for row in prayer_day_rows(owner,day)],q))
@@ -371,6 +382,17 @@ class Handler(BaseHTTPRequestHandler):
         if action=="get_lifequest_promise_capacity":
             if b!={"expected_owner":a["user"]["id"]}:return self.reject("Exact promise owner required",403)
             return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":len(a["promises"]),"next_level":5})
+        if action=="correct_older_vow_result":
+            owner=a["user"]["id"];today=now().date().isoformat();r=a.get("older_vow_result")
+            keys={"expected_owner","expected_zone","expected_day","expected_promise","expected_result_id","expected_source_day","expected_result","expected_delta","request_id"}
+            if b.get("expected_owner")!=owner or not r:return self.reject("Exact vow owner required",403)
+            if set(b)!=keys or b["expected_zone"]!="UTC" or b["expected_day"]!=today or not b["request_id"]:return self.reject("Exact review calendar required",409)
+            if any(b[k]!=r[v] for k,v in {"expected_promise":"promise_id","expected_result_id":"id","expected_source_day":"result_date","expected_result":"result","expected_delta":"trust_delta"}.items()):return self.reject("Exact original result required",409)
+            saved=a["vow_personal_corrections"].get(r["id"])
+            if saved:return self.respond(saved) if saved["id"]==b["request_id"] else self.reject("Already corrected",409)
+            saved={"id":b["request_id"],"user_id":owner,"promise_id":r["promise_id"],"result_id":r["id"],"result_date":r["result_date"],"original_result":r["result"],"original_trust_delta":r["trust_delta"],"result":"broken","trust_delta":0,"personal_review_day":today,"review_zone":"UTC"}
+            a["vow_personal_corrections"][r["id"]]=saved
+            return self.respond(saved)
         if action=="review_saved_task_promise_records":
             owner=a["user"]["id"];today=now().date().isoformat()
             keys={"expected_owner","expected_zone","expected_day","expected_promise","expected_result_id","expected_result","expected_delta"}

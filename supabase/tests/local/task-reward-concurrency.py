@@ -279,7 +279,32 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from vow_result_corrections where user_id=%s",(VOW_OWNER,)).fetchone()[0]==1
     assert control.execute("select result,trust_delta from promise_results where id=%s",(result,)).fetchone()==("kept",1)
     assert control.execute("select sum(delta) from trust_ledger where user_id=%s and reason in ('vow_checkin','vow_correction')",(VOW_OWNER,)).fetchone()[0]==0
-print("PASS: real concurrent vow correction replay yields one compensating receipt; original and daily gain cap preserved.")
+    # Older personal corrections serialize too, but can never debit the old award.
+    past_id=control.execute("insert into promise_results(user_id,promise_id,result_date,result,trust_delta) values(%s,%s,%s::date-1,'kept',1) returning id",(VOW_OWNER,first,day)).fetchone()[0]
+    state=control.execute("select to_jsonb(s) from user_state s where user_id=%s",(VOW_OWNER,)).fetchone()[0]
+    ledger_count=control.execute("select count(*) from trust_ledger where user_id=%s",(VOW_OWNER,)).fetchone()[0]
+    def personal_vow(conn,req):
+        return actor(conn,VOW_OWNER,"select correct_older_vow_result(%s,'UTC',%s,%s,%s,%s::date-1,'kept',1,%s)",(VOW_OWNER,day,first,past_id,day,req))[0]
+    past_request=uuid4()
+    with (psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,
+          psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool):
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(VOW_OWNER),))
+            f1=pool.submit(personal_vow,a,past_request);wait_vow(a,f1)
+            f2=pool.submit(personal_vow,b,past_request);wait_vow(b,f2)
+            gate.commit()
+            c1,c2=f1.result(timeout=10),f2.result(timeout=10)
+            assert c1==c2 and c1["trust_delta"]==0 and c1["result"]=="broken",(c1,c2)
+        finally:gate.rollback()
+    try:
+        personal_vow(control,uuid4())
+    except psycopg.Error as error:
+        assert "already_corrected" in str(error),error
+    else:raise AssertionError("A second personal correction was accepted")
+    assert control.execute("select result,trust_delta from promise_results where id=%s",(past_id,)).fetchone()==("kept",1)
+    assert control.execute("select to_jsonb(s) from user_state s where user_id=%s",(VOW_OWNER,)).fetchone()[0]==state
+    assert control.execute("select count(*) from trust_ledger where user_id=%s",(VOW_OWNER,)).fetchone()[0]==ledger_count
+print("PASS: real concurrent vow correction replay yields one compensating receipt; original and daily gain cap preserved; older personal retry preserves the game state.")
 
 # Imported local work gets one exact reviewed receipt, even with two
 # competing connections and a later canonical task deletion.

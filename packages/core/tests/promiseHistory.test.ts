@@ -67,3 +67,16 @@ it('keeps exact older one-off evidence and only accepts zero-Trust saved receipt
  expect(parsePromiseHistory([row],owner,promise)?.rows[0].recovery).toEqual(evidence);
  expect(parsePromiseHistory([{...row,trust_delta:1}],owner,promise)).toBeNull();
 });
+
+import {eligibleOlderVowDay,parseOlderVowCorrectionReceipt} from '../src';
+it('keeps older self-reported vow corrections personal and bound to the original receipt, date and zone',()=>{
+ const day='2026-12-24',zone='Asia/Karachi',original={id:'a',day:'2026-12-20',result:'kept' as const,trustDelta:1};
+ const receipt={id:'request',user_id:'owner',promise_id:'p',result_id:'a',result_date:original.day,original_result:'kept',original_trust_delta:1,result:'broken',trust_delta:0,personal_review_day:day,review_zone:zone};
+ const parse=(r:unknown)=>parseOlderVowCorrectionReceipt(r,'owner','p',original,'request',day,zone);
+ expect(parse(receipt)).toMatchObject({personalReviewDay:day,trustDelta:0,result:'broken'});
+ for(const r of [{...receipt,user_id:'foreign'},{...receipt,promise_id:'other'},{...receipt,id:'other'},{...receipt,result_id:'other'},{...receipt,result_date:'2026-12-21'},{...receipt,original_trust_delta:0},{...receipt,trust_delta:-1},{...receipt,review_zone:'UTC'},{...receipt,personal_review_day:'2026-12-25'},{...receipt,personal_review_day:null},{...receipt,personal_review_day:'2027-02-01'}])expect(parse(r)).toBeNull();
+ expect(parseHistoryCorrections([receipt],'owner','p',[original])?.[0].personalReviewDay).toBe(day);
+ expect(parseHistoryCorrections([{...receipt,trust_delta:-1}],'owner','p',[original])).toBeNull();
+ expect(eligibleOlderVowDay('2026-11-24',day)).toBe(true);
+ for(const source of ['2026-11-23','2026-12-24','2026-12-25','2026-02-30'])expect(eligibleOlderVowDay(source,day)).toBe(false);
+});
