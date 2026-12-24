@@ -10,7 +10,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import PlayerStylePreview from './PlayerStylePreview';
 
 type Review={item:PlayerStyleId;balance:number;cost:number};
-export default function PlayerStyleShop({owner,state,coins,level,onWallet,onCollection}:{owner:string;state:UserStateData|null;coins:number;level:number;onWallet:(coins:number)=>void;onCollection:()=>void}){
+export default function PlayerStyleShop({owner,state,coins,level,onWallet,onCollection}:{owner:string;state:UserStateData|null;coins:number;level:number;onWallet:(coins:number)=>void;onCollection:(item:PlayerStyleId)=>void}){
  const styles=usePaletteStyles(baseStyles),art=usePaletteStyles(buttons);
  const [confirmed,setConfirmed]=useState<PlayerStyleId[]>([]),[review,setReview]=useState<Review|null>(null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const active=useRef(true),lock=useRef(false);
@@ -52,7 +52,7 @@ export default function PlayerStyleShop({owner,state,coins,level,onWallet,onColl
      <View style={styles.topRow}><Text accessibilityRole="header" style={styles.name}>{item.name}</Text><Text style={styles.cost}>{review.balance} Coins</Text></View>
      <View style={styles.large}><PlayerStylePreview id={item.id} large/></View>
      <Text style={styles.body}>{item.detail} Nothing is equipped automatically; your existing theme and room stay as they were.</Text>
-     {owned.has(item.id)?<><Text style={styles.body}>Owned. Use it from Themes or Home icons in Achievements.</Text>{action('View your styles',()=>{setReview(null);onCollection()},busy,true)}{action('Close style preview',()=>setReview(null),busy)}</>:<>
+     {owned.has(item.id)?<><Text style={styles.body}>Owned. Use it from Themes or Home icons in Achievements.</Text>{action('View your styles',()=>{setReview(null);onCollection(item.id)},busy,true)}{action('Close style preview',()=>setReview(null),busy)}</>:<>
       <Text style={styles.name}>Buy for {review.cost} Coins?</Text><Text style={styles.body}>{!unlocked?'Unlock the shop at level 5.':review.balance<review.cost?'You need '+(review.cost-review.balance)+' more Coins.':'You’ll have '+(review.balance-review.cost)+' Coins left.'}</Text>
       {!!notice&&<Text accessibilityRole="alert" style={styles.error}>{notice}</Text>}
       {action('Confirm style purchase',()=>void buy(),busy||!unlocked||review.balance<review.cost,true)}{action('Cancel style purchase',()=>setReview(null),busy)}

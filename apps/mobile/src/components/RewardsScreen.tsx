@@ -1,20 +1,15 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
+import AchievementsScreen,{type AchievementEntry,type AchievementLeaveGuard} from './AchievementsScreen';
 import DailyGift from './DailyGift';
-import PlayerTitleShelf from './PlayerTitleShelf';
-import PlayerThemeShelf from './PlayerThemeShelf';
-import PlayerCharacterShelf from './PlayerCharacterShelf';
-import PlayerCompanionShelf from './PlayerCompanionShelf';
 import PlayerLookShop from './PlayerLookShop';
 import PlayerStyleShop from './PlayerStyleShop';
-import PlayerIconSkinShelf from './PlayerIconSkinShelf';
 import type {UserStateData} from '../lib/useLifeQuestData';
-import AchievementProofShelf from './AchievementProofShelf';
 import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { achievementDefs, describeDailyGift, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
+import { describeDailyGift, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
 import { supabase } from '../lib/supabase';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -43,7 +38,7 @@ const notices: Record<string, string> = {
   achievement_locked: 'This achievement is not ready to claim.',
 };
 
-export default function RewardsScreen({ playerState, page, onHome, backLabel='Home', profileZone='UTC', profileReady, onOpenProgress,onFocusEarn, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity }: {
+export default function RewardsScreen({ playerState, page, onHome, backLabel='Home', profileZone='UTC', profileReady, onOpenProgress,onFocusEarn, onPage, onChat, onWalletChanged, onPoke, onDismiss, roomSulkEndsAt, onRoomExit, onRoomQuiet, roomNoteKey, roomNoteRecipient, roomExitMemory, roomTrust, roomIntensity,achievementEntry,registerAchievementLeave }: {
   page: RewardsPage;
   playerState: UserStateData|null;
   onHome: () => void;
@@ -62,10 +57,12 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
   roomExitMemory: RoomExitMemory | null;
   roomTrust: number | null;
   roomIntensity?: number;
+  achievementEntry?:AchievementEntry;registerAchievementLeave?:(guard:AchievementLeaveGuard|null)=>void;
 }) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
+  const [returnEntry,setReturnEntry]=useState<AchievementEntry|undefined>();
   const [state, setState] = useState<RewardsState | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -117,6 +114,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
     nextJar.current=false;
     setJarFirst(jar);
     setPending(null);setPendingOutfit(null);
+    if(page!=='achievements')setReturnEntry(undefined);
   }, [page]);
   useEffect(() => {
     if (page !== 'gift') return;
@@ -155,17 +153,19 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
     onPoke={onPoke} onDismiss={onDismiss} sulkEndsAt={roomSulkEndsAt} onExit={onRoomExit} onQuiet={onRoomQuiet} noteKey={roomNoteKey} noteRecipient={roomNoteRecipient} exitMemory={roomExitMemory} trust={roomTrust} intensity={roomIntensity}
     onRefresh={() => void apply('view')} onEquip={item => void apply('equip',item)} />;
 
+  if(page==='achievements')return <AchievementsScreen key={owner} owner={owner} state={state} playerState={playerState} busy={busy} error={error} notice={pageNotice??null} celebrate={celebrate}
+    onRefresh={()=>void apply('view')} onClaim={(action,item)=>void apply(action,item)} onWalletChanged={onWalletChanged}
+    onHome={onHome} backLabel={backLabel} onPage={onPage} onFocusEarn={onFocusEarn} entry={achievementEntry??returnEntry} registerLeave={registerAchievementLeave}/>;
   const catalog=state?.star_jar_available ? (jarFirst ? [paperStarJarItem,...shopItems] : [...shopItems,paperStarJarItem]) : shopItems;
   return <View style={[styles.root, styles.blueRoot]} testID="rewards-screen">
     <BlueHourHeader title={titles[page]} back={{label:backLabel,onPress:onHome}} />
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <View style={styles.topRow}>
-          <Text style={styles.eyebrow}>{page === 'gift' ? 'FROM X' : page === 'shop' ? 'ROOM GOODS' : 'MILESTONES'}</Text>
+          <Text style={styles.eyebrow}>{page === 'gift' ? 'FROM X' : 'ROOM GOODS'}</Text>
           {state && <Text style={styles.wallet}>{state.coins} Coins · Lv. {state.level}</Text>}
         </View>
-        {page !== 'gift' && <Text style={styles.onNight}>{page === 'shop' ? 'Decorate X’s room. Try an item before buying.'
-          : 'Earn milestones at your own pace. Taking a day off won’t erase progress.'}</Text>}
+        {page !== 'gift' && <Text style={styles.onNight}>{'Decorate X’s room. Try an item before buying.'}</Text>}
       </View>
       {!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
       <View style={styles.tabs}>
@@ -178,12 +178,6 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
         notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpenGrace={onOpenProgress} onOpen={() => void apply('gift')}/>}
       {page==='shop'&&<StreakGracePanel owner={owner} day={roomNoteKey.split('/')[1]} zone={profileZone} mode="shop" ready={profileReady&&!!state} refreshKey={String(state?.coins??'')} onWalletChanged={()=>{void apply('view');onWalletChanged();}}/>}
-      {page==='achievements' && <PlayerThemeShelf owner={owner} key={owner+'-themes'} state={playerState} onChanged={onWalletChanged} onShop={()=>onPage('shop')}/>}
-      {page==='achievements' && <PlayerIconSkinShelf owner={owner} key={owner+'-icon-skin'} state={playerState} onChanged={onWalletChanged} onShop={()=>onPage('shop')}/>}
-      {page==='achievements' && <PlayerTitleShelf owner={owner} key={owner+'-titles'} state={playerState} onChanged={onWalletChanged}/>}
-      {page==='achievements' && <PlayerCharacterShelf key={owner+'-character'} owner={owner} state={playerState} onChanged={onWalletChanged}/>}
-      {page==='achievements' && <PlayerCompanionShelf key={owner+'-companions'} owner={owner} state={playerState} onChanged={onWalletChanged}/>}
-      {page==='achievements' && <AchievementProofShelf key={roomNoteKey.split('/')[0]} owner={roomNoteKey.split('/')[0]}/>}
       {state && <>
         {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>
           : <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>)}
@@ -227,28 +221,8 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
             })}
           </View>
           <Text style={styles.onNight}>Furniture, XP, level and trust are never replaced or sold when an outfit changes.</Text>
-          <PlayerStyleShop key={owner+'-styles'} owner={owner} state={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCollection={()=>onPage('achievements')}/>
-          <PlayerLookShop key={owner+'-looks'} owner={owner} playerState={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCharacters={()=>onPage('achievements')}/>
-        </>}
-        {page === 'achievements' && <>
-          <Text accessibilityRole="header" style={[styles.onNight,{fontSize:19,fontWeight:'800'}]}>Earned milestones</Text>
-          {achievementDefs.map(item => {
-            const claimed = state.claimed.includes(item.id);
-            const focus=state.earning_model==='focus';
-            const eligible=focus&&item.id==='first_steps'?!!state.first_steps_ready:focus&&item.id==='showed_up'?!!state.showed_up_ready:state[item.metric]>=item.target;
-            const count=focus&&item.id==='first_steps'?(state.focus_sessions??0):focus&&item.id==='showed_up'?(state.focus_days??0):state[item.metric];
-            const progress=claimed||eligible?item.target:Math.min(item.target,count);
-            const detail=focus&&item.id==='first_steps'?'Claim three focus sessions.':focus&&item.id==='showed_up'?'Claim focus rewards on five different UTC dates.':item.detail;
-            return <View key={item.id} style={[styles.card, styles.blueCard]}>
-              <Text style={styles.achievementHeading}>{item.name}</Text>
-              <Text style={styles.body}>{detail} {progress}/{item.target}</Text>
-              <View style={styles.track} accessibilityLabel={`${progress} of ${item.target}`}>
-                <View style={[styles.bar,{width:`${100*progress/item.target}%`}]}/>
-              </View>
-              {button(claimed ? 'Claimed' : `Claim ${item.name} · ${item.coins} Coins`,
-                () => void apply('claim',item.id), busy || claimed || progress<item.target)}
-            </View>;
-          })}
+          <PlayerStyleShop key={owner+'-styles'} owner={owner} state={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCollection={item=>{setReturnEntry({section:'styles',style:item==='starlight_icons'?'icons':'themes'});onPage('achievements');}}/>
+          <PlayerLookShop key={owner+'-looks'} owner={owner} playerState={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCharacters={()=>{setReturnEntry({section:'styles',style:'character'});onPage('achievements');}}/>
         </>}
       </>}
     </ScrollView>

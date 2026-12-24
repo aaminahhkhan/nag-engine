@@ -320,6 +320,15 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);
   };
   const departed=(node:HTMLElement,anchor:number)=>Math.abs(node.scrollTop-Math.min(anchor,maxScroll(node)))>2&&maxScroll(node)-node.scrollTop>=10;
+  function reconcileWebScroll(node:HTMLElement){
+    if(auxiliaryLive.current){pinHiddenFeed();return;}
+    if(pendingScrollRestore.current)return;
+    // A grow-only layout notification leaves scrollTop unchanged. Do not
+    // confuse it with a deliberate reading movement away from the bottom.
+    if(stickToLatest.current&&!departed(node,scrollY.current)&&maxScroll(node)-node.scrollTop>=10)return;
+    if(departed(node,scrollY.current))++latestScrollAttempt.current;
+    trackWebPosition(node);
+  }
   const stopFollowing=(node?:HTMLElement|null)=>{
     ++latestScrollAttempt.current;pendingScrollRestore.current=null;stickToLatest.current=false;
     if(node)trackWebPosition(node);
@@ -427,8 +436,13 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(!active)return;const node=webFeed();if(!node)return;
     const gesture=()=>{if(!auxiliaryLive.current){++latestScrollAttempt.current;pendingScrollRestore.current=null;stickToLatest.current=false;}};
     const keyboard=(event:KeyboardEvent)=>{const target=event.target as HTMLElement|null;if(target?.matches('input,textarea,[contenteditable="true"]'))return;if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))gesture();};
+    // React Native Web intentionally throttles its synthetic onScroll. A
+    // jump followed straight away by another reading movement can therefore
+    // miss the final event. Observe the actual scroll container on web too.
+    const sync=()=>reconcileWebScroll(node);
+    node.addEventListener('scroll',sync,{passive:true});
     node.addEventListener('wheel',gesture,{passive:true});node.addEventListener('touchmove',gesture,{passive:true});node.addEventListener('keydown',keyboard);
-    return()=>{node.removeEventListener('wheel',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
+    return()=>{node.removeEventListener('scroll',sync);node.removeEventListener('wheel',gesture);node.removeEventListener('touchmove',gesture);node.removeEventListener('keydown',keyboard);};
   },[active]);
   useEffect(()=>{if(!active){++latestScrollAttempt.current;if(toolsOpen)closeQuickTools(true);if(historyOpen)closeChatHistory(true);setPendingTemplate(null);}},[active]);
   useEffect(()=>{
@@ -1638,13 +1652,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           if(auxiliaryLive.current){pinHiddenFeed();return;}
           if(pendingScrollRestore.current)return;
           const node=webFeed();
-          if(node){
-            // Content can grow with the reader's scrollTop unchanged. Keep
-            // following in that case; a real movement away cancels old work.
-            if(stickToLatest.current&&!departed(node,scrollY.current)&&maxScroll(node)-node.scrollTop>=10)return;
-            if(departed(node,scrollY.current))++latestScrollAttempt.current;
-            trackWebPosition(node);return;
-          }
+          if(node){reconcileWebScroll(node);return;}
           scrollY.current=contentOffset.y;
           const remaining=contentSize.height-layoutMeasurement.height-contentOffset.y;
           const reached=remaining<10;stickToLatest.current=reached;setAtLatest(previous=>previous===reached?previous:reached);}}

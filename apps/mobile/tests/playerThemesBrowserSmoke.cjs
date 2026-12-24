@@ -42,10 +42,11 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    });
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),theme=page.getByTestId('player-theme-shelf');
    const color=async (l,expected)=>{await l.waitFor();await page.waitForFunction(({id,expected})=>getComputedStyle(document.querySelector('[data-testid="'+id+'"]')).backgroundColor===expected,{id:await l.getAttribute('data-testid'),expected});};
+   const styleTab=async name=>{await page.getByRole('tab',{name:'My styles',exact:true}).tap();await page.getByRole('tab',{name,exact:true}).tap();};
    await page.goto(site);await t('Nora').waitFor();assert((await b('Settings').boundingBox()).height>=44);assert(await b('Achievements').getByText('Achievements',{exact:true}).evaluate(el=>el.scrollWidth<=el.clientWidth),'Achievements must not be clipped at narrow widths');await color(page.getByTestId('home-task-paper'),'rgb(246, 237, 214)');
-   await b('Achievements').tap();await theme.waitFor();assert.equal(await b('Use Plum Glow theme').count(),0);
+   await b('Achievements').tap();await styleTab('Themes');await theme.waitFor();assert.equal(await b('Use Plum Glow theme').count(),0);
    await b('Home').tap();level=3;reached=3;await b('Refresh').tap();await t('Lv.3').waitFor();
-   await b('Achievements').tap();await b('Use Plum Glow theme').waitFor();assert.equal(await b('Use Indigo Moon theme').count(),0);
+   await b('Achievements').tap();await styleTab('Themes');await b('Use Plum Glow theme').waitFor();assert.equal(await b('Use Indigo Moon theme').count(),0);
    fail=true;await b('Use Plum Glow theme').tap();await t('Could not confirm the theme change. Refresh and try again.').waitFor();assert.equal(selected,null);
    wrong=true;await b('Use Plum Glow theme').tap();await t('Could not confirm the theme change. Refresh and try again.').waitFor();assert.equal(selected,null);
    await b('Use Plum Glow theme').tap();await t('Theme saved.').waitFor();assert.equal(selected,'plum_glow');
@@ -57,7 +58,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await b('← Home').tap();await b('Chat with X').tap();await color(page.getByTestId('x-chat-screen'),'rgb(56, 39, 62)');await page.screenshot({path:out+'/plum-chat-'+w+'.png'});
    await page.goto(site);await t('Nora').waitFor();await b('Settings').tap();await t('Profile & Settings').waitFor();await color(page.getByTestId('profile-settings-sheet'),'rgb(255, 242, 236)');assert.equal(await page.getByTestId('profile-settings-sheet').evaluate(el=>{for(let p=el;p;p=p.parentElement)if(Number(getComputedStyle(p).opacity)<.999)return false;return true;}),true);await page.screenshot({path:out+'/plum-settings-'+w+'.png'});
    await page.goto(site);await t('Nora').waitFor();level=15;reached=15;await b('Refresh').tap();await t('Lv.15').waitFor();
-   await b('Achievements').tap();await b('Use Indigo Moon theme').waitFor();
+   await b('Achievements').tap();await styleTab('Themes');await b('Use Indigo Moon theme').waitFor();
    if(w===390){compete=true;await b('Use Blue Hour theme').tap();await t('Theme changed elsewhere. Choose again.').waitFor();assert.equal(selected,'indigo_moon');
     await b('Use Plum Glow theme').tap();await t('Theme saved.').waitFor();}
    await b('Use Indigo Moon theme').tap();await t('Theme saved.').waitFor();assert.equal(selected,'indigo_moon');
@@ -66,7 +67,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    // Use independent owner identity, not a stale palette from the previous account.
    current=other;await page.evaluate(session=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session)),ses(other));await page.reload();await t('Other account').waitFor();await color(page.getByTestId('home-task-paper'),'rgb(246, 237, 214)');
    current=owner;await page.evaluate(session=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session)),ses(owner));await page.reload();await t('Nora').waitFor();await color(page.getByTestId('home-task-paper'),'rgb(237, 234, 247)');
-   await b('Achievements').tap();await b('Use Blue Hour theme').tap();await t('Theme saved.').waitFor();assert.equal(selected,null);await b('Home').tap();await color(page.getByTestId('home-task-paper'),'rgb(246, 237, 214)');await t('13 Coins').waitFor();
+   await b('Achievements').tap();await styleTab('Themes');await b('Use Blue Hour theme').tap();await t('Theme saved.').waitFor();assert.equal(selected,null);await b('Home').tap();await color(page.getByTestId('home-task-paper'),'rgb(246, 237, 214)');await t('13 Coins').waitFor();
    assert.deepEqual(errors,[]);console.log('Actual earned themes '+w+'px: level gates, failure/owner, Home/Agenda/Chat, persistence, switch and original palette PASS');
   }catch(e){await page.screenshot({path:out+'/theme-failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}

@@ -60,9 +60,13 @@ const key=(owner,id)=>'@lifequest/achievement-proof/v1/'+owner+'/'+id;
  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
  const cards=page.getByTestId('personal-achievement-card'),panel=page.getByTestId('achievement-backup-panel'),review=page.getByTestId('proof-backup-review');
  const storedLocal=(id,c)=>page.evaluate(k=>localStorage.getItem(k),key(id,c.id));
- await page.goto(site+'#/achievements');await cards.getByText(card.title,{exact:true}).waitFor();assert.equal(reads.length,0);assert.equal(writes.length,0);
+ await page.goto(site+'#/achievements');await page.getByRole('tab',{name:'My memories',exact:true}).tap();await cards.getByText(card.title,{exact:true}).waitFor();assert.equal(reads.length,0);assert.equal(writes.length,0);
  await b('Manage private backups').tap();await b('Back up: '+card.title).tap();await review.getByText('Review private upload',{exact:true}).waitFor();
- assert.equal(writes.length,0);await b('Cancel backup review').tap();assert.equal(writes.length,0);
+ assert.equal(writes.length,0);await page.getByRole('tab',{name:'Milestones',exact:true}).tap();await page.getByTestId('achievement-leave-review').waitFor();await b('Keep working').tap();await review.getByText('Review private upload',{exact:true}).waitFor();await b('Cancel backup review').tap();assert.equal(writes.length,0);
+ await b('Back up: '+card.title).tap();await review.getByText('Review private upload',{exact:true}).waitFor();
+ await page.getByRole('tab',{name:'My styles',exact:true}).tap();await page.getByTestId('achievement-leave-review').waitFor();await b('Discard and continue').tap();
+ await page.getByRole('heading',{name:'Make it yours',exact:true}).waitFor();assert.equal(writes.length,0);
+ await page.getByRole('tab',{name:'My memories',exact:true}).tap();await b('Manage private backups').tap();
  await b('Back up: '+card.title).tap();await review.getByText('Review private upload',{exact:true}).waitFor();
  await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/upload-review-'+w+'.png'});
  await b('Confirm private backup').tap();
@@ -71,12 +75,12 @@ const key=(owner,id)=>'@lifequest/achievement-proof/v1/'+owner+'/'+id;
  assert.equal(revision,1);assert.equal(writes.length,w===320?2:1);assert.deepEqual(JSON.parse(await storedLocal(A,card)),card);
  await b('View account backups').tap();await b('Review restore: '+card.title).waitFor();
  // Explicit device-only removal must not remove the account copy.
- await b('Remove memory').tap();await b('Confirm remove memory').tap();await cards.waitFor({state:'detached'});
+ await b('Close private backups').tap();await b('Open memory: '+card.title).tap();await b('Remove memory').tap();await b('Confirm remove memory').tap();await cards.waitFor({state:'detached'});
  assert.equal(await storedLocal(A,card),null);assert(stored);
  // The panel was closed by the local deletion review. Reopen and restore.
  await b('Manage private backups').tap();await b('View account backups').tap();await b('Review restore: '+card.title).tap();
  await review.getByText('Review memory to restore',{exact:true}).waitFor();await review.getByText(card.note,{exact:true}).waitFor();
- await b('Restore selected memory').tap();await cards.getByText(card.title,{exact:true}).waitFor();
+ await b('Restore selected memory').tap();await panel.getByText('Restored this memory on this device. Your cloud copy remains private.',{exact:true}).waitFor();await b('Close private backups').tap();await cards.getByText(card.title,{exact:true}).waitFor();
  assert.deepEqual(JSON.parse(await storedLocal(A,card)),card);assert.deepEqual(JSON.parse(await storedLocal(B,other)),other);
  // Export only explicit cloud backup category and confirm no hidden token in file.
  await page.goto(site);await b('Settings').tap();await b('Your data & privacy').tap();
@@ -84,12 +88,12 @@ const key=(owner,id)=>'@lifequest/achievement-proof/v1/'+owner+'/'+id;
  await b('Prepare export').tap();await t('Private cloud achievement backups: 1 record').waitFor();
  const download=page.waitForEvent('download');await b('Save export file').tap();const file=await download,archive=JSON.parse(fs.readFileSync(await file.path(),'utf8'));
  assert.equal(archive.sections.length,1);assert.deepEqual(archive.sections[0].cloud.achievement_backups[0].card,card);assert.equal(archive.sections[0].cloud.achievement_backups[0].token,undefined);assert.deepEqual(archiveReads,[A]);
- await page.goto(site+'#/achievements');await cards.waitFor();await b('Manage private backups').tap();await b('View account backups').tap();await b('Remove cloud copy: '+card.title).tap();
+ await page.goto(site+'#/achievements');await page.getByRole('tab',{name:'My memories',exact:true}).tap();await cards.waitFor();await b('Manage private backups').tap();await b('View account backups').tap();await b('Remove cloud copy: '+card.title).tap();
  if(w===390){revision++;await b('Confirm remove cloud copy').tap();await panel.getByText('The cloud copy changed. Review the backup list again before removing it.',{exact:true}).waitFor();assert(stored);await b('View account backups').tap();await b('Remove cloud copy: '+card.title).tap();}
  if(w===430){
-  owner=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await cards.getByText(other.title,{exact:true}).waitFor();
+  owner=B;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();await page.getByRole('tab',{name:'My memories',exact:true}).tap();await cards.getByText(other.title,{exact:true}).waitFor();
   await b('Manage private backups').tap();await b('View account backups').tap();await panel.getByText('No private account copies yet.',{exact:true}).waitFor();assert.equal(await b('Review restore: '+card.title).count(),0);
-  owner=A;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(A));await page.reload();await cards.getByText(card.title,{exact:true}).waitFor();await b('Manage private backups').tap();await b('View account backups').tap();await b('Remove cloud copy: '+card.title).tap();
+  owner=A;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(A));await page.reload();await page.getByRole('tab',{name:'My memories',exact:true}).tap();await cards.getByText(card.title,{exact:true}).waitFor();await b('Manage private backups').tap();await b('View account backups').tap();await b('Remove cloud copy: '+card.title).tap();
  }
  await b('Confirm remove cloud copy').tap();await panel.getByText('Cloud copy removed. Your device memory was not deleted.',{exact:true}).waitFor();
  assert.equal(stored,null);assert.deepEqual(JSON.parse(await storedLocal(A,card)),card);

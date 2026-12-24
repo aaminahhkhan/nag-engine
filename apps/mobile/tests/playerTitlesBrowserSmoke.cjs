@@ -49,18 +49,19 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
     return reply(data);
    });
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
+   const styleTab=async name=>{await page.getByRole('tab',{name:'My styles',exact:true}).tap();await page.getByRole('tab',{name,exact:true}).tap();};
    await page.goto(site);await t('Nora').waitFor();
-   await b('Achievements').tap();await t('Your titles').waitFor();
-   await t('Your character').waitFor();assert.equal(await b('Choose Violet traveler').count(),0);assert.equal(characterWrites.length,0);
+   await b('Achievements').tap();await styleTab('Titles');await t('Your titles').waitFor();
+   await page.getByRole('tab',{name:'Character',exact:true}).tap();await t('Your character').waitFor();assert.equal(await b('Choose Violet traveler').count(),0);assert.equal(characterWrites.length,0);
    await b('Home').tap();state={...state,level:5,xp_total:500,title_level_reached:5};await b('Refresh').tap();await t('Lv.5').waitFor();
-   await b('Achievements').tap();await b('Choose Violet traveler').waitFor();await page.getByTestId('player-character-shelf').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/character-preview-'+w+'.png'});
+   await b('Achievements').tap();await styleTab('Character');await b('Choose Violet traveler').waitFor();await page.getByTestId('player-character-shelf').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/character-preview-'+w+'.png'});
    characterFail=true;await b('Choose Violet traveler').tap();await t('Couldn’t confirm your character. Refresh and try again.').waitFor();assert.equal(state.equipped_character,null);
    wrongOwner=true;await b('Choose Violet traveler').tap();await t('Couldn’t confirm your character. Refresh and try again.').waitFor();assert.equal(state.equipped_character,null);
    await b('Choose Violet traveler').tap();await t('Your character is on Home.').waitFor();assert.equal(state.equipped_character,'violet_traveler');
    await b('Choose Moon traveler').tap();await t('Your character is on Home.').waitFor();assert.equal(state.equipped_character,'moon_traveler');
    await b('Home').tap();await page.getByTestId('home-player-character').waitFor();await page.reload();await page.getByTestId('home-player-character').waitFor();await page.screenshot({path:out+'/character-home-'+w+'.png'});
-   await b('Achievements').tap();await b('Hide character').waitFor();await b('Hide character').tap();await t('Character hidden.').waitFor();assert.equal(state.equipped_character,null);
-   assert.equal(characterWrites.length,5);await b('Home').tap();await page.getByTestId('home-player-character').waitFor({state:'hidden'});await b('Achievements').tap();await t('Your titles').waitFor();
+   await b('Achievements').tap();await styleTab('Character');await b('Hide character').waitFor();await b('Hide character').tap();await t('Character hidden.').waitFor();assert.equal(state.equipped_character,null);
+   assert.equal(characterWrites.length,5);await b('Home').tap();await page.getByTestId('home-player-character').waitFor({state:'hidden'});await b('Achievements').tap();await styleTab('Titles');await t('Your titles').waitFor();
    assert.equal(await b('Equip title Quiet Resolve').count(),0);assert.equal(await b('Equip title Own Rhythm').count(),0);
    await t('Steady Steps').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/titles-'+w+'.png'});
    fail=true;await b('Equip title Steady Steps').tap();await t('Couldn’t confirm the title change. Refresh and try again.').waitFor();assert.equal(state.equipped_title,null);
@@ -70,7 +71,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    await page.reload();await t('Steady Steps').waitFor();
    await page.screenshot({path:out+'/title-home-'+w+'.png'});
    state={...state,level:2,title_level_reached:5};await b('Refresh').tap();await t('Steady Steps').waitFor();
-   await b('Achievements').tap();await b('Remove title').waitFor();
+   await b('Achievements').tap();await styleTab('Titles');await b('Remove title').waitFor();
    if(w===390){
     competingTitle=true;
     await b('Remove title').tap();await t('Your title changed elsewhere. Choose again.').waitFor();

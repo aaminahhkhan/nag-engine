@@ -60,14 +60,14 @@ const key=(owner,id)=>'@lifequest/achievement-proof/v1/'+owner+'/'+id;
  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
  const cards=page.getByTestId('personal-achievement-card'),panel=page.getByTestId('achievement-backup-panel'),review=page.getByTestId('proof-backup-review');
  const storedLocal=(id,c)=>page.evaluate(k=>localStorage.getItem(k),key(id,c.id));
- await page.goto(site+'#/achievements');await cards.getByText(card.title,{exact:true}).waitFor();assert.equal(reads.length,0);assert.equal(writes.length,0);
+ await page.goto(site+'#/achievements');await page.getByRole('tab',{name:'My memories',exact:true}).tap();await cards.getByText(card.title,{exact:true}).waitFor();assert.equal(reads.length,0);assert.equal(writes.length,0);
 
  await b('Manage private backups').tap();await b('Back up: '+card.title).tap();await review.getByText('Review private upload',{exact:true}).waitFor();
  assert.equal(writes.length,0);
  // A real second page removes the original local proof while first holds the preview.
- const peer=await ctx.newPage();await peer.goto(site+'#/achievements');
+ const peer=await ctx.newPage();await peer.goto(site+'#/achievements');await peer.getByRole('tab',{name:'My memories',exact:true}).tap();
  await peer.getByTestId('personal-achievement-card').getByText(card.title,{exact:true}).waitFor();
- await peer.getByRole('button',{name:'Remove memory',exact:true}).tap();
+ await peer.getByRole('button',{name:'Open memory: '+card.title,exact:true}).tap();await peer.getByRole('button',{name:'Remove memory',exact:true}).tap();
  await peer.getByRole('button',{name:'Confirm remove memory',exact:true}).tap();
  await peer.getByTestId('personal-achievement-card').waitFor({state:'detached'});
  assert.equal(await storedLocal(A,card),null);await peer.close();

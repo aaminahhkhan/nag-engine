@@ -49,10 +49,20 @@ async function run(browser,width,height){
     const title=page.getByRole('textbox',{name:'Achievement title'});
     const note=page.getByRole('textbox',{name:'Achievement note'});
     const card=page.getByTestId('personal-achievement-card');
+    const tab=name=>page.getByRole('tab',{name,exact:true});
+    const openMemories=async()=>{await tab('My memories').tap();await page.getByRole('heading',{name:'Personal achievements'}).waitFor();};
     await page.goto(url+'#/achievements');
+    await tab('Milestones').waitFor();assert.equal(await page.getByTestId('achievement-proof-shelf').count(),0);
+    assert.equal(await page.getByTestId('player-theme-shelf').count(),0);
+    if(width===430){await tab('Milestones').focus();await page.keyboard.press('ArrowRight');await page.getByRole('heading',{name:'Personal achievements'}).waitFor();}else await openMemories();
+    await button('New achievement').tap();
+    await title.fill('Do not save this draft');await tab('Milestones').tap();await page.getByTestId('achievement-leave-review').waitFor();await button('Discard and continue').tap();
+    await page.getByRole('heading',{name:'Earned milestones'}).waitFor();await openMemories();assert.equal(await card.count(),0);
     await button('New achievement').tap();
     await title.fill('Finished my demo');
     await note.fill('I tested all three screens.');
+    await tab('Milestones').tap();await page.getByTestId('achievement-leave-review').waitFor();await button('Keep working').tap();
+    assert.equal(await title.inputValue(),'Finished my demo');assert.equal(await note.inputValue(),'I tested all three screens.');
     await button('Review achievement').tap();
     await page.getByText('Add a readable photo before saving this achievement.',{exact:true}).waitFor();
     assert.equal(await card.count(),0);
@@ -69,6 +79,9 @@ async function run(browser,width,height){
     await button('Review achievement').tap();
     await button('Keep as memory').waitFor();
     assert.equal(await card.count(),0,'Review does not save a card');
+    await page.evaluate(()=>{location.hash='#/shop'});await page.getByTestId('achievement-leave-review').waitFor();
+    assert.equal(new URL(page.url()).hash,'#/achievements');await button('Keep working').tap();await button('Keep as memory').waitFor();
+    assert.equal(await card.count(),0,'Leaving review never saves a card');
     await button('Edit achievement').tap();
     await note.fill('I tested all four screens.');
     await button('Review achievement').tap();
@@ -76,6 +89,8 @@ async function run(browser,width,height){
     await card.getByText('Finished my demo',{exact:true}).waitFor();
     await card.getByText('I tested all four screens.',{exact:true}).waitFor();
     assert.equal(await card.count(),1);
+    const actions=await Promise.all(['New achievement','Manage private backups'].map(name=>button(name).boundingBox()));
+    assert(actions.every(r=>r&&r.height>=44));assert(Math.abs(actions[0].y-actions[1].y)<2,'Primary local and private backup actions stay in one usable row');
     await page.getByText('45 Coins · Lv. 6',{exact:true}).waitFor();
     if(process.env.LIFEQUEST_QA_SHOTS){
       fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});
@@ -83,7 +98,7 @@ async function run(browser,width,height){
       await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/achievement-'+width+'.png'});
     }
     await page.reload();
-    await card.waitFor();
+    await openMemories();await card.waitFor();
     await page.waitForFunction(()=>{const node=document.querySelector('[data-testid="achievement-proof-photo"]');
       const img=node?.matches('img')?node:node?.querySelector('img');return img?.complete&&img.naturalWidth>0;});
     assert.equal(await card.count(),1);
@@ -91,11 +106,11 @@ async function run(browser,width,height){
       user=second;
       await page.evaluate(({key,session})=>localStorage.setItem(key,JSON.stringify(session)),{key:storageKey,session:sessionFor(second)});
       await page.reload();
-      await button('New achievement').waitFor();
+      await openMemories();await button('New achievement').waitFor();
       assert.equal(await card.count(),0,'Another account may not see this photo');
       user=first;
       await page.evaluate(({key,session})=>localStorage.setItem(key,JSON.stringify(session)),{key:storageKey,session:sessionFor(first)});
-      await page.reload();await card.waitFor();
+      await page.reload();await openMemories();await card.waitFor();
       const prefix='@lifequest/achievement-proof/v1/'+encodeURIComponent(first.id)+'/';
       const saved=await page.evaluate(prefix=>Object.entries(localStorage).filter(([key])=>key.startsWith(prefix)),prefix);
       assert.equal(saved.length,1);
@@ -104,18 +119,19 @@ async function run(browser,width,height){
       assert.ok(stored.photo.base64.startsWith('/9j/'),'Store the re-encoded photo, not source metadata');
       const damaged=prefix+'damaged';
       await page.evaluate(key=>localStorage.setItem(key,'unreadable-test-record'),damaged);
-      await page.reload();await card.waitFor();
+      await page.reload();await openMemories();await card.waitFor();
       await page.getByText(/Some saved memories couldn’t be opened/).waitFor();
       assert.equal(await page.evaluate(key=>localStorage.getItem(key),damaged),'unreadable-test-record');
     }
+    await button('Open memory: Finished my demo').tap();await page.getByTestId('personal-achievement-detail').waitFor();
     await button('Remove memory').tap();
     await button('Keep memory').tap();
-    assert.equal(await card.count(),1,'Canceling removal preserves the record');
+    await page.getByTestId('personal-achievement-detail').getByText('Finished my demo',{exact:true}).waitFor();
     await button('Remove memory').tap();
     await button('Confirm remove memory').tap();
     await card.waitFor({state:'detached'});
     await page.reload();
-    await button('New achievement').waitFor();
+    await openMemories();await button('New achievement').waitFor();
     assert.equal(await card.count(),0,'Deleted photo does not return after reload');
     assert.deepEqual(writes,[],'Personal achievements never call the rewards write API');
     assert.deepEqual(errors,[]);

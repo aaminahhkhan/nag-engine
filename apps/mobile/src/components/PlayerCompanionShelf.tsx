@@ -6,7 +6,7 @@ import type {UserStateData} from '../lib/useLifeQuestData';
 import {supabase} from '../lib/supabase';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import PlayerCompanionArt from './PlayerCompanionArt';
-export default function PlayerCompanionShelf({owner,state,onChanged}:{owner:string;state:UserStateData|null;onChanged:()=>void}){
+export default function PlayerCompanionShelf({owner,state,onChanged,onBusyChange}:{owner:string;state:UserStateData|null;onChanged:()=>void;onBusyChange?:(busy:boolean)=>void}){
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -17,7 +17,7 @@ export default function PlayerCompanionShelf({owner,state,onChanged}:{owner:stri
  useEffect(()=>{if(!lock.current)setSaved({level,companion:selected})},[level,selected]);
  const choose=async(companion:PlayerCompanionId|null)=>{
   if(lock.current||!supabase||!companionUnlocked(saved.level))return;
-  lock.current=true;setBusy(true);setNotice('');
+  lock.current=true;onBusyChange?.(true);setBusy(true);setNotice('');
   try{
    const before=await supabase.auth.getSession();if(!mounted.current||before.error||before.data.session?.user.id!==owner)throw Error('Account changed');
    const {data,error}=await supabase.rpc('equip_lifequest_companion',{p_companion:companion,p_expected_companion:saved.companion,expected_owner:owner});
@@ -25,7 +25,7 @@ export default function PlayerCompanionShelf({owner,state,onChanged}:{owner:stri
    const after=await supabase.auth.getSession();if(!mounted.current||after.error||after.data.session?.user.id!==owner)throw Error('Account changed');
    setSaved(next);setNotice(next.outcome==='equipped'?(companion?'Study companion selected. X is still here.':'Study companion turned off.'):next.outcome==='changed'?'Your companion changed elsewhere. Choose again.':'This companion is still locked.');
   }catch{if(mounted.current)setNotice('Couldn’t confirm your companion. Refresh and try again.');}
-  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();}}
+  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();onBusyChange?.(false);}}
  };
  const unlocked=companionUnlocked(saved.level);
  return <View style={styles.panel} testID="player-companion-shelf">

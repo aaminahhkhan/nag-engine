@@ -106,7 +106,11 @@ fs.mkdirSync(out,{recursive:true});
    await jump.waitFor();await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});await jump.waitFor({state:'hidden'});
    // A delayed/skipped animation frame must not make Latest disappear before
    // scrolling (the exact hosted 1485ddc run did this at an open review).
-   await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));await jump.waitFor();
+   for(let repeat=0;repeat<3;repeat++){
+     await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));
+     await jump.waitFor().catch(async e=>{console.log('Latest geometry at missing control',await feed.evaluate(el=>({top:el.scrollTop,height:el.clientHeight,extent:el.scrollHeight})));throw e;});
+     if(repeat<2){await jump.tap();await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});await jump.waitFor({state:'hidden'});}
+   }
    await jump.evaluate(element=>{
      const raf=window.requestAnimationFrame;
      window.requestAnimationFrame=()=>0;

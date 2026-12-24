@@ -6,7 +6,7 @@ import type {UserStateData} from '../lib/useLifeQuestData';
 import {supabase} from '../lib/supabase';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import PlayerCharacterArt from './PlayerCharacterArt';
-export default function PlayerCharacterShelf({owner,state,onChanged}:{owner:string;state:UserStateData|null;onChanged:()=>void}){
+export default function PlayerCharacterShelf({owner,state,onChanged,onBusyChange}:{owner:string;state:UserStateData|null;onChanged:()=>void;onBusyChange?:(busy:boolean)=>void}){
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -18,7 +18,7 @@ export default function PlayerCharacterShelf({owner,state,onChanged}:{owner:stri
  useEffect(()=>{if(!lock.current)setSaved({level,character:selected,owned})},[level,selected,ownershipKey]);
  const choose=async(character:PlayerCharacterId|null)=>{
   if(lock.current||!supabase||!characterUnlocked(saved.level)||(character!==null&&!equippedPlayerCharacter(character,saved.level,saved.owned)))return;
-  lock.current=true;setBusy(true);setNotice('');
+  lock.current=true;onBusyChange?.(true);setBusy(true);setNotice('');
   try{
    const before=await supabase.auth.getSession();
    if(!mounted.current||before.error||before.data.session?.user.id!==owner)throw Error('Account changed');
@@ -29,7 +29,7 @@ export default function PlayerCharacterShelf({owner,state,onChanged}:{owner:stri
    if(!mounted.current||after.error||after.data.session?.user.id!==owner)throw Error('Account changed');
    setSaved(next);setNotice(next.outcome==='equipped'?(character?'Your character is on Home.':'Character hidden.'):next.outcome==='changed'?'Your look changed elsewhere. Choose again.':'This character is still locked.');
   }catch{if(mounted.current)setNotice('Couldn’t confirm your character. Refresh and try again.');}
-  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();}}
+  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();onBusyChange?.(false);}}
  };
  const unlocked=characterUnlocked(saved.level);
  return <View style={styles.panel} testID="player-character-shelf">

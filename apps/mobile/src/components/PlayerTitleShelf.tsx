@@ -6,7 +6,7 @@ import type {UserStateData} from '../lib/useLifeQuestData';
 import {supabase} from '../lib/supabase';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 
-export default function PlayerTitleShelf({owner,state,onChanged}:{owner:string;state:UserStateData|null;onChanged:()=>void}) {
+export default function PlayerTitleShelf({owner,state,onChanged,onBusyChange}:{owner:string;state:UserStateData|null;onChanged:()=>void;onBusyChange?:(busy:boolean)=>void}) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -17,7 +17,7 @@ export default function PlayerTitleShelf({owner,state,onChanged}:{owner:string;s
  useEffect(()=>{if(!lock.current)setSaved({level:state?.title_level_reached,title:state?.equipped_title??null})},[state?.title_level_reached,state?.equipped_title]);
  const choose=async(id:PlayerTitleId|null)=>{
   if(lock.current||!supabase||saved.level===undefined)return;
-  lock.current=true;setBusy(true);setNotice('');
+  lock.current=true;onBusyChange?.(true);setBusy(true);setNotice('');
   try{
    const before=await supabase.auth.getSession();
    if(!mounted.current||before.error||before.data.session?.user.id!==owner)throw Error('Account changed');
@@ -28,7 +28,7 @@ export default function PlayerTitleShelf({owner,state,onChanged}:{owner:string;s
    setSaved({level:data.title_level_reached,title:data.equipped_title??null});
    setNotice(data.outcome==='equipped'?(id?'Title equipped. It will appear on Home.':'Title removed.'):data.outcome==='changed'?'Your title changed elsewhere. Choose again.':'That title hasn’t been earned yet.');
   }catch{if(mounted.current)setNotice('Couldn’t confirm the title change. Refresh and try again.');}
-  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();}}
+  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();onBusyChange?.(false);}}
  };
  const active=equippedPlayerTitle(saved.title,saved.level);
  const owned=ownedPlayerTitles(saved.level);

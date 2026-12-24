@@ -148,8 +148,11 @@ function SignedInShell({
   const routeRef=useRef(route);routeRef.current=route;
   const memoryLeave=useRef<MemoryLeaveGuard|null>(null);
   const registerMemoryLeave=useCallback((guard:MemoryLeaveGuard|null)=>{memoryLeave.current=guard;},[]);
+  const achievementLeave=useRef<MemoryLeaveGuard|null>(null);
+  const registerAchievementLeave=useCallback((guard:MemoryLeaveGuard|null)=>{achievementLeave.current=guard;},[]);
   const setRoute=useCallback((next:AppRoute)=>{
     if(routeRef.current==='memory'&&next!=='memory'&&memoryLeave.current?.(()=>setRouteRaw(next)))return false;
+    if(routeRef.current==='achievements'&&next!=='achievements'&&achievementLeave.current?.(()=>setRouteRaw(next)))return false;
     setRouteRaw(next);return true;
   },[]);
   const [agendaBatchOffset,setAgendaBatchOffset]=useState(0);
@@ -349,10 +352,10 @@ function SignedInShell({
       const next=readInitialWebRoute();
       if(next!==route){
         setTimelineCardId(undefined);setReturnToTimeline(false);setReturnToStudy(false);
-        if(!setRoute(next)&&route==='memory'){
+        if(!setRoute(next)&&(route==='memory'||route==='achievements')){
           // A browser Back/hash change must not unmount an unfinished private note.
           // Replace the URL rather than inserting a new history entry.
-          window.history.replaceState(null,'',window.location.pathname+window.location.search+'#/memory');
+          window.history.replaceState(null,'',window.location.pathname+window.location.search+'#/'+route);
         }
       }
     };
@@ -551,7 +554,7 @@ function SignedInShell({
           backLabel={focusBack==='home'?'Home':focusBack==='chat'?'Chat':focusBack==='shop'?'Shop':focusBack==='gift'?'Gift':focusBack==='achievements'?'Achievements':'Room'}
           onBack={()=>setRoute(focusBack)} onWalletChanged={()=>void data.refreshData({silent:true})}/>
       ) : route === 'gift' || route === 'shop' || route === 'room' || route === 'achievements' ? (
-        <RewardsScreen page={route} playerState={data.userState} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
+        <RewardsScreen page={route} achievementEntry={route==='achievements'&&returnToProofPromise?{section:'memories'}:undefined} registerAchievementLeave={registerAchievementLeave} playerState={data.userState} roomNoteRecipient={data.displayName} roomTrust={data.userState?.trust ?? null} roomIntensity={data.profile?.intensity} roomNoteKey={session.user.id + '/' + data.todayDate}
           onRoomQuiet={() => { data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); }}
           roomSulkEndsAt={roomSulkEndsAt} roomExitMemory={roomExitMemory} onRoomExit={() => { setRoomExitMemory(before=>recordRoomExit(before,Date.now())); data.endRoomPokeVisit(); setRoomSulkEndsAt(Date.now() + ROOM_SULK_MS); data.dismissBubbles(); setRoute('home'); }} onHome={() => setRoute(route==='achievements'&&returnToProofPromise?'promises':'home')} backLabel={route==='achievements'&&returnToProofPromise?'Promises':'Home'} profileZone={data.timezone} profileReady={!!data.profile?.onboarded_at&&!data.calendarChanging&&!data.loading} onOpenProgress={()=>setRoute('progress')} onFocusEarn={()=>openFocus(route)} onPage={setRoute}
           onChat={() => setRoute('chat')} onPoke={() => void data.pokeX()}

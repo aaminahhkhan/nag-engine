@@ -7,7 +7,7 @@ import {playerPalette,usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 
-export default function PlayerThemeShelf({owner,state,onChanged,onShop}:{owner:string;state:UserStateData|null;onChanged:()=>void;onShop?:()=>void}){
+export default function PlayerThemeShelf({owner,state,onChanged,onShop,onBusyChange}:{owner:string;state:UserStateData|null;onChanged:()=>void;onBusyChange?:(busy:boolean)=>void;onShop?:()=>void}){
  const styles=usePaletteStyles(baseStyles);
  const themedButtons=usePaletteStyles(buttonArt);
  const [saved,setSaved]=useState({level:state?.title_level_reached,theme:state?.equipped_theme??null,owned:parseOwnedPlayerStyles(state?.player_style_owned??[])??[]});
@@ -17,7 +17,7 @@ export default function PlayerThemeShelf({owner,state,onChanged,onShop}:{owner:s
  useEffect(()=>{if(!lock.current)setSaved({level:state?.title_level_reached,theme:state?.equipped_theme??null,owned:parseOwnedPlayerStyles(state?.player_style_owned??[])??[]})},[state?.title_level_reached,state?.equipped_theme,state?.player_style_owned]);
  async function choose(id:PlayerThemeId|null){
   if(lock.current||!supabase||saved.level===undefined)return;
-  lock.current=true;setBusy(true);setNotice('');
+  lock.current=true;onBusyChange?.(true);setBusy(true);setNotice('');
   try{
    const before=await supabase.auth.getSession();
    if(!mounted.current||before.error||before.data.session?.user.id!==owner)throw Error();
@@ -29,7 +29,7 @@ export default function PlayerThemeShelf({owner,state,onChanged,onShop}:{owner:s
    setSaved({level:receipt.level,theme:receipt.theme,owned:receipt.owned});
    setNotice(receipt.outcome==='equipped'?'Theme saved.':receipt.outcome==='changed'?'Theme changed elsewhere. Choose again.':'That theme has not been earned yet.');
   }catch{if(mounted.current)setNotice('Could not confirm the theme change. Refresh and try again.');}
-  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();}}
+  finally{lock.current=false;if(mounted.current){setBusy(false);onChanged();onBusyChange?.(false);}}
  }
  const active=equippedPlayerTheme(saved.theme,saved.level,saved.owned)?.id??null;
  const options=[{id:null,name:'Blue Hour',level:1,detail:'The original warm violet evening.',cost:0},...playerThemes];

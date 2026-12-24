@@ -842,7 +842,7 @@ def private_reminder_chat():
     button("250 mL",scroll=True);button("Save care record",scroll=True);ui.scroll_find("250 mL")
     ui.capture("private-daily-care-water")
     ui.launch_clean_qa();ui.find("Agenda Birch");button("Health log",scroll=True);button("Water & sleep log",scroll=True)
-    ui.scroll_find("250 mL");button("Water");ui.scroll_find("Water · 250 mL")
+    ui.scroll_find("250 mL");button("Water",scroll=True);ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-restart")
     button("Health log");button("Home");sign_out()
     print("PASS: installed private reminder handoff, exact schedule, explicit cancel/save, focused schedule and private water record/restart; no inferred dose.",flush=True)
@@ -871,6 +871,23 @@ def focused_memory():
     print("PASS: installed focused device memory from X, draft keep, private save/readback, cold restore, no-op and explicit forget.",flush=True)
 
 
+def focused_achievements():
+    # Installed navigation and explicit draft leave, using fictional private text only.
+    credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");button("Achievements",scroll=True)
+    ui.scroll_find("Earned milestones")
+    button("My memories",scroll=True);ui.scroll_find("Personal achievements")
+    button("New achievement");fill("Achievement title","Native achievement QA",clear=True)
+    button("Milestones",scroll=True);ui.find("Leave this unfinished memory?")
+    button("Keep working");assert ui.editable_input("Achievement title").get("text")=="Native achievement QA"
+    ui.capture("achievement-private-draft-kept")
+    button("Milestones",scroll=True);button("Discard and continue");ui.scroll_find("Earned milestones")
+    button("My styles",scroll=True);button("Themes",scroll=True);ui.scroll_find("Choose the colors of your LifeQuest screens.",exact=False)
+    ui.capture("achievement-style-shelf")
+    button("My memories",scroll=True);ui.scroll_find("Personal achievements")
+    button("Home");sign_out()
+    print("PASS: installed focused achievement sections and exact private draft leave/keep without a save.",flush=True)
+
+
 def domain_phase():
     reviewed_agenda_schedule()
     historical_repeating_promise()
@@ -879,6 +896,7 @@ def domain_phase():
     passive_nag_claim()
     private_reminder_chat()
     focused_memory()
+    focused_achievements()
     print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
 
 
