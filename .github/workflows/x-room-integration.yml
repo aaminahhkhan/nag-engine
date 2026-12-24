@@ -226,6 +226,7 @@ jobs:
             taskHistoryCorrectionBrowserSmoke.cjs \
             chatBreakGameBrowserSmoke.cjs \
             chatQuickToolsBrowserSmoke.cjs \
+            deviceChatHistoryBrowserSmoke.cjs \
             promiseChatBrowserSmoke.cjs \
             previousDayRecoveryBrowserSmoke.cjs \
             carryForwardBrowserSmoke.cjs \

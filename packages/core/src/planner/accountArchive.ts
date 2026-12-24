@@ -5,6 +5,7 @@ import {parseMemorySyncView} from './memorySyncPolicy';
  * The scope is a portable snapshot, not an import or account deletion. */
 export const archiveGroups = [
   {id:'device-plans',label:'Plans and notes on this device',detail:'Project cards, memory, daily reviews, first-plan, task, syllabus and promise review drafts, protected personal time, focus progress and local AI connection preferences.',source:'device'},
+  {id:'device-chat',label:'Saved X chat on this device',detail:'Only your explicitly enabled local chat text and saved draft. No live action reviews or memory-note copies.',source:'device'},
   {id:'device-room',label:'X Room memories on this device',detail:'Room settings, notes, activities, paper stars, future letters, photos and drawings.',source:'device'},
   {id:'device-health',label:'Health and daily care records',detail:'Medication instructions, corrections, water and sleep history. Only include if you want them in the file.',source:'device'},
   {id:'device-photos',label:'Achievement proof photos and notes',detail:'Includes your saved images and descriptions. These can be large or sensitive.',source:'device'},
@@ -21,6 +22,7 @@ type CloudGroup=Extract<ArchiveGroup,`cloud-${string}`>;
 
 const devicePrefixes:Record<Exclude<DeviceGroup,'device-photos'>,readonly string[]>={
  'device-plans':['offline-agenda-draft','project-cards','planner-memory','day-reviews','starter-plan','chat-task-review','chat-syllabus-review','promise-creation-review','task-creation-review','one-off-edit-review','desk-focus','onboarding-draft','protected-time','local-ai'],
+ 'device-chat':['device-chat-history'],
  'device-room':['room-living','room-notebook','room-activities','room-surprise','room-photos','future-letters','tea-with-x','rain-drawing','falling-stars','paper-star-jar'],
  'device-health':['medications','daily-care'],
 };

@@ -184,3 +184,5 @@ export * from './planner/creationPrivateReview';
 export * from './planner/chatMoveLookup';
 
 export * from './planner/offlineTaskStatus';
+
+export * from './planner/deviceChatHistory';

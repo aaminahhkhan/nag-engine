@@ -32,6 +32,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      localStorage.setItem(k('agenda-readback',B),'{B-private-readback');
      localStorage.setItem(k('chat-syllabus-review',A),'{A-private-syllabus-review');
      localStorage.setItem(k('chat-syllabus-review',B),'{B-private-syllabus-review');
+     localStorage.setItem(k('device-chat-history',A),'{A-private-chat');localStorage.setItem(k('device-chat-history',B),'{B-private-chat');
      localStorage.setItem(k('planner-memory',A),'{A-private-damaged-note');
      localStorage.setItem(k('planner-memory',B),'{B-private-damaged-note');
      localStorage.setItem(k('daily-care',A),'{A-private-care');
@@ -82,7 +83,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await btn('Review account deletion').tap();
    await pbox.fill('fictional-wrong-password');await confirm.fill('DELETE');await btn('Permanently delete account').tap();
    await page.getByText('Password or account confirmation failed. No device data was removed.',{exact:true}).waitFor();
-   assert.equal(await read(key('planner-memory',A)),'{A-private-damaged-note');assert.equal(await read(receipt),null);
+   assert.equal(await read(key('planner-memory',A)),'{A-private-damaged-note');assert.equal(await read(key('device-chat-history',A)),'{A-private-chat');assert.equal(await read(receipt),null);
    assert.equal(await pbox.inputValue(),'','Password not kept after attempt');
    outcome='wrong-receipt';await pbox.fill('fictional-password');await btn('Permanently delete account').tap();
    await page.getByText(/Account deletion was not confirmed. Your device records were kept/).waitFor();
@@ -95,7 +96,7 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
    await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
    await page.getByText(/Account deleted. Its saved data on this device was removed/).waitFor();
    assert.equal(await read(receipt),'confirmed');
-   assert.equal(await read(key('planner-memory',A)),null);assert.equal(await read(key('chat-syllabus-review',A)),null);assert.equal(await read(key('chat-syllabus-review',B)),'{B-private-syllabus-review');assert.equal(await read(key('medications',A)),null);assert.equal(await read(key('daily-care',A)),null);assert.equal(await read(key('daily-care',B)),'{B-private-care');
+   assert.equal(await read(key('planner-memory',A)),null);assert.equal(await read(key('device-chat-history',A)),null);assert.equal(await read(key('device-chat-history',B)),'{B-private-chat');assert.equal(await read(key('chat-syllabus-review',A)),null);assert.equal(await read(key('chat-syllabus-review',B)),'{B-private-syllabus-review');assert.equal(await read(key('medications',A)),null);assert.equal(await read(key('daily-care',A)),null);assert.equal(await read(key('daily-care',B)),'{B-private-care');
    assert.equal(await read(key('achievement-proof',A)+'/corrupt/child'),null);assert.equal(await read(key('offline-agenda-draft',A)),null);assert.equal(await read(key('offline-status-intent',A)),null);assert.equal(await read(key('offline-status-intent',B)),'{B-private-offline-check');assert.equal(await read(key('focus-reward-retry',A)),null);assert.equal(await read(key('focus-reward-retry',B)),'{B-private-focus-reward-retry');assert.equal(await read(key('agenda-schedule-retry',A)),null);assert.equal(await read(key('agenda-schedule-retry',B)),'{B-private-agenda-schedule-retry');assert.equal(await read(key('agenda-readback',A)),null);assert.equal(await read(key('offline-agenda-draft',B)),'{B-private-offline-draft');assert.equal(await read(key('agenda-readback',B)),'{B-private-readback');
    assert.equal(await read(key('planner-memory',B)),'{B-private-damaged-note');assert.equal(await read(key('achievement-proof',B)+'/proof-2'),'B proof');
    assert.equal(await read('@lifequest/event_queue'),'legacy-unknown-owner');assert.equal(await read('@lifequest/guest-installation/v1'),'guest-installation');

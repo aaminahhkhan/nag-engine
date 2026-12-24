@@ -35,6 +35,7 @@ import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
 import { theme } from '../theme/theme';
 import { askLocalPlannerAI,askLocalStudyAI,localStudyRequest,type LocalStudyQuiz, localAIConfig, canDraftToday, type LocalAIConfig } from '../lib/localPlannerAI';
+import {useDeviceChatHistory} from '../lib/useDeviceChatHistory';
 import {useChatVoiceHistory} from '../lib/useChatVoiceHistory';
 const defaultAIConfig=localAIConfig(process.env.EXPO_PUBLIC_OLLAMA_URL,process.env.EXPO_PUBLIC_OLLAMA_MODEL);
 
@@ -106,6 +107,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   useEffect(()=>{keepBreak(null);setBreakMenu(false);},[ownerId,active]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
+  const history=useDeviceChatHistory(ownerId,messages,input,saved=>setInput(current=>current||saved));
+  const [historyOpen,setHistoryOpen]=useState(false),[historyConfirm,setHistoryConfirm]=useState<'clear'|'disable'|'remove-damaged'|null>(null),[historyCount,setHistoryCount]=useState(20);
+  const priorHistory=history.past.slice(-historyCount);
+  const hasConversation=messages.length>0||history.past.length>0;
+  useEffect(()=>{if(!active){setHistoryOpen(false);setHistoryConfirm(null);}},[active]);
+  const changeHistory=async(action:'enable'|'clear'|'disable'|'remove-damaged')=>{
+    if(await history.change(action)){setHistoryConfirm(null);setHistoryCount(20);}
+  };
   const [aiOffer,setAIOffer]=useState<string|null>(null);
   const [localQuiz,setLocalQuiz]=useState<LocalStudyQuiz|null>(null),[quizChoice,setQuizChoice]=useState<number|null>(null),[quizChecked,setQuizChecked]=useState(false);
   const [aiPending,setAIPending]=useState(false);
@@ -423,9 +432,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const closeBreak=()=>{keepBreak(null);setBreakMenu(false);say('Alright. We can leave it there.')};
   const submit = (message: string) => {
     const trimmed = message.trim();
-    if (!trimmed || saving || syllabus.saving) return;
+    if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
     ++moveSerial.current;setMoveChoices([]);
-    if(toolsOpen)closeQuickTools(false);pendingScrollRestore.current=null;setPendingTemplate(null);stickToLatest.current=true;setAtLatest(true);
+    setHistoryOpen(false);setHistoryConfirm(null);if(toolsOpen)closeQuickTools(false);pendingScrollRestore.current=null;setPendingTemplate(null);stickToLatest.current=true;setAtLatest(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
     if(refreshRestRef.current||restSuggestionPending){++restGeneration.current;setRestSuggestionPending(null);}
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);++briefSerial.current;
@@ -1173,11 +1182,16 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         <View style={styles.railActions}>
           <Pressable ref={quickButtonRef} accessibilityRole="button" accessibilityLabel={toolsOpen?'Close quick actions':'Quick actions'}
             accessibilityState={{expanded:toolsOpen}} aria-expanded={toolsOpen} style={({pressed})=>[styles.railButton,toolsOpen&&buttonArt.selected,pressed&&buttonArt.pressed]}
-            onPress={()=>toolsOpen?closeQuickTools(true,true):openQuickTools()}>
+            onPress={()=>{setHistoryOpen(false);setHistoryConfirm(null);toolsOpen?closeQuickTools(true,true):openQuickTools();}}>
             <Text style={styles.linkText}>{toolsOpen?'−  Quick actions':'+  Quick actions'}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={({pressed})=>[styles.railButton,pressed&&buttonArt.pressed]} onPress={onMemory}>
             <Text style={styles.linkText}>X’s memory</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Chat history" accessibilityState={{expanded:historyOpen}} aria-expanded={historyOpen}
+            style={({pressed})=>[styles.railButton,historyOpen&&buttonArt.selected,pressed&&buttonArt.pressed]}
+            onPress={()=>{if(toolsOpen)closeQuickTools(false);setHistoryOpen(v=>!v);setHistoryConfirm(null);stickToLatest.current=false;scroll.current?.scrollTo({y:0,animated:false});}}>
+            <Text style={styles.linkText}>Chat history{history.mode==='stale'||history.mode==='damaged'?' !':history.mode==='on'?' ✓':''}</Text>
           </Pressable>
         </View>
       </View>
@@ -1188,14 +1202,41 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         onContentSizeChange={()=>{if(!toolsOpen&&!pendingScrollRestore.current&&stickToLatest.current)scroll.current?.scrollToEnd({animated:false});}}>
         {toolsOpen&&<ChatQuickTools groups={toolGroups} selected={toolGroup} onSelect={setToolGroup}
           onAction={action=>{closeQuickTools(false);stickToLatest.current=true;setAtLatest(true);action();}}/>}
-        {!toolsOpen&&!messages.length&&<View style={styles.welcome} testID="chat-empty-welcome">
+        {historyOpen&&<View style={styles.historyPanel} testID="device-chat-history">
+          <Text accessibilityRole="header" style={styles.historyHeading}>Your chat, your choice</Text>
+          <Text style={styles.historyCopy}>Keep up to 120 future messages and your unsent draft on this device only. Saved text never becomes an automatic action, memory note or AI prompt. Long messages may be shortened; recalled private notes stay out of this copy.</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.mode==='on'?(history.saving?'Saving on this device…':history.draftSaved?'History is on · Saved on this device':'History is on · Current draft not saved. Edit it to save your changes.'):history.mode==='off'?'History is off':history.mode==='loading'?'Checking this device…':history.mode==='damaged'?'Saved copy needs review':'Local copy needs review'}</Text>
+          {!!history.notice&&<Text accessibilityLiveRegion="polite" style={styles.historyCopy}>{history.notice}</Text>}
+          {history.mode==='off'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory('enable')} style={styles.link}><Text style={styles.linkText}>Keep future messages</Text></Pressable>}
+          {history.mode==='on'&&!historyConfirm&&<>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm('clear')} style={styles.link}><Text style={styles.linkText}>Clear saved messages</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm('disable')} style={styles.link}><Text style={styles.linkText}>Turn off and delete saved chat</Text></Pressable>
+          </>}
+          {history.mode==='damaged'&&!historyConfirm&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm('remove-damaged')} style={styles.link}><Text style={styles.linkText}>Remove unreadable saved copy</Text></Pressable>}
+          {history.mode==='stale'&&<Pressable accessibilityRole="button" disabled={history.saving} onPress={history.reload} style={styles.link}><Text style={styles.linkText}>Reload saved chat</Text></Pressable>}
+          {historyConfirm&&<>
+            <Text style={styles.historyCopy}>{historyConfirm==='clear'?'Delete the saved messages, but keep your unsent draft and leave history on?':'Delete the saved messages and draft on this device? Your current conversation stays open, and saved memory notes are not affected.'}</Text>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>void changeHistory(historyConfirm)} style={styles.primary}><Text style={styles.primaryText}>Confirm remove saved copy</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={history.saving} onPress={()=>setHistoryConfirm(null)} style={styles.link}><Text style={styles.linkText}>Keep saved copy</Text></Pressable>
+          </>}
+          <Pressable accessibilityRole="button" onPress={()=>{setHistoryOpen(false);setHistoryConfirm(null);latestMessage();}} style={styles.link}><Text style={styles.linkText}>Back to chat</Text></Pressable>
+        </View>}
+        {history.past.length>0&&<View style={styles.savedDivider}><Text style={styles.chatKicker}>Earlier saved messages · read-only</Text>
+          {historyCount<history.past.length&&<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{stickToLatest.current=false;setHistoryCount(n=>n+20);}}><Text style={styles.linkText}>Show older messages</Text></Pressable>}
+        </View>}
+        {priorHistory.map(message=><View key={message.id} style={[styles.message,message.from==='you'?styles.you:styles.x]}>
+          <Text style={[styles.by,message.from==='x'&&styles.xText]}>{message.from==='you'?'You':'X'} · {new Date(message.at).toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone})}</Text>
+          <Text selectable style={[styles.copy,message.from==='x'&&styles.xText]}>{message.text}</Text>
+        </View>)}
+        {history.past.length>0&&messages.length>0&&<Text style={styles.chatKicker}>This conversation</Text>}
+        {!toolsOpen&&!historyOpen&&!hasConversation&&<View style={styles.welcome} testID="chat-empty-welcome">
           <XPortrait size={54} testID="chat-x-portrait"/>
           <View style={styles.welcomeCopy}>
             <Text style={styles.welcomeTitle}>Hey. What’s on your plate?</Text>
             <Text style={styles.intro}>Talk things through or ask me to help you plan. Nothing changes without your approval.</Text>
           </View>
         </View>}
-        {!toolsOpen&&!messages.length&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
+        {!toolsOpen&&!historyOpen&&!hasConversation&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
           <Text style={styles.starterTitle}>A place to start</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,pressed&&buttonArt.pressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
             <Text style={styles.linkText}>I have 25 minutes free</Text><Text style={styles.starterHint}>Plan something small, or rest.</Text>
@@ -1384,7 +1425,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           </View>
         </View>}
       </ScrollView>
-      {!toolsOpen&&!atLatest&&messages.length>0&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message" style={styles.jumpLatest} onPress={latestMessage}><Text style={styles.linkText}>↓ Latest message</Text></Pressable>}
+      {!toolsOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message" style={styles.jumpLatest} onPress={latestMessage}><Text style={styles.linkText}>↓ Latest message</Text></Pressable>}
       {!!pendingTemplate&&<View style={styles.templateReview} testID="chat-template-review">
         <Text accessibilityLiveRegion="polite" style={styles.linkText}>You have unsent text. Replace it with this template?</Text>
         <View style={styles.examples}>
@@ -1395,9 +1436,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       <View style={styles.composer}>
         <TextInput ref={composerRef} accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
-          value={input} onChangeText={text=>{setPendingTemplate(null);setInput(text);}} editable={!saving&&!syllabus.saving} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
+          value={input} onChangeText={text=>{setPendingTemplate(null);setInput(text);}} editable={!saving&&!syllabus.saving&&history.mode!=='loading'} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
-        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving}
+        <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving || history.mode==='loading'}
           style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
       </View>
     </View>
@@ -1411,7 +1452,10 @@ const styles = StyleSheet.create({
   modeDot:{width:6,height:6,borderRadius:3,backgroundColor:blue.gold},
   chatKicker:{color:blue.gold,fontSize:11,fontWeight:'800'},
   railActions:{flexDirection:'row',gap:7},
-  railButton:{...buttonArt.tile,minHeight:44,paddingHorizontal:8,flex:1,minWidth:0,justifyContent:'center',alignItems:'center'},
+  railButton:{...buttonArt.tile,minHeight:44,paddingHorizontal:6,flex:1,minWidth:0,justifyContent:'center',alignItems:'center'},
+  historyPanel:{backgroundColor:blue.paper,borderRadius:12,padding:12,gap:8,borderWidth:1,borderColor:blue.tileBorder},
+  historyHeading:{color:blue.ink,fontWeight:'800',fontSize:17},historyCopy:{color:blue.ink,fontSize:13,lineHeight:18},
+  savedDivider:{gap:5,paddingVertical:5},
   welcome:{flexDirection:'row',gap:10,alignItems:'flex-start',padding:12,borderRadius:10,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder},
   welcomeCopy:{flex:1,minWidth:0,gap:4},
   welcomeTitle:{color:blue.cream,fontSize:17,lineHeight:22,fontWeight:'800'},

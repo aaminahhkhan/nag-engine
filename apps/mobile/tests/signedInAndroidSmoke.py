@@ -266,6 +266,22 @@ def quick_chat_tools():
     button("Agenda");button("Coming up");ui.scroll_find("Cedar native tea");ui.scroll_find("15:00",exact=False)
     ui.capture("chat-natural-time-saved");button("← Home");ui.find("Fresh Cedar")
     print("PASS: installed native chat quick actions, editable unsent template, explicit AM/PM and hour duration review/cancel/save, exact Agenda.",flush=True)
+    button("Chat with X",scroll=True);button("Chat history");ui.find("History is off")
+    button("Keep future messages",scroll=True);ui.scroll_find("History is on · Saved on this device")
+    button("Back to chat",scroll=True)
+    fill("Message X","I am bored",clear=True);button("Send message");ui.find("I am bored")
+    fill("Message X","Native unsent draft",clear=True)
+    button("Chat history");ui.scroll_find("History is on · Saved on this device")
+    ui.capture("chat-local-history-enabled")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    ui.scroll_find("Earlier saved messages · read-only")
+    ui.scroll_find("I am bored")
+    assert ui.editable_input("Message X").get("text")=="Native unsent draft"
+    ui.capture("chat-local-history-restart")
+    button("Chat history");button("Turn off and delete saved chat",scroll=True);button("Confirm remove saved copy",scroll=True)
+    ui.scroll_find("History is off")
+    button("Back to chat",scroll=True);button("Home")
+    print("PASS: installed local chat opt-in, cold-restored saved text and unsent draft, explicit delete and opt-out.",flush=True)
 
 
 def passive_nag_claim():
