@@ -7,11 +7,11 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 /** Opens only on request. No task names, payment IDs, mutations or reward guessing. */
-export default function WalletHistoryPanel({owner,zone}:{owner:string;zone:string}){
+export default function WalletHistoryPanel({owner,zone,initialOpen=false,onClose}:{owner:string;zone:string;initialOpen?:boolean;onClose?:()=>void}){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [open,setOpen]=useState(false),[reload,setReload]=useState(0),[visibleCount,setVisibleCount]=useState(10),
+ const [open,setOpen]=useState(initialOpen),[reload,setReload]=useState(0),[visibleCount,setVisibleCount]=useState(10),
   [result,setResult]=useState<{owner:string;history:WalletHistory}|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const serial=useRef(0);
  useEffect(()=>{
@@ -43,7 +43,7 @@ export default function WalletHistoryPanel({owner,zone}:{owner:string;zone:strin
  return <View style={styles.card} testID="wallet-history">
   <Text accessibilityRole="header" style={styles.title}>Coin history</Text>
   <Text style={styles.copy}>See where Coins came from and what you spent. This is a receipt list, not another wallet.</Text>
-  {button(open?'Hide Coin history':'Open Coin history',()=>setOpen(v=>!v))}
+  {button(open?'Hide Coin history':'Open Coin history',()=>{if(open&&onClose)onClose();else setOpen(v=>!v);})}
   {open&&<>
    {busy&&<ActivityIndicator accessibilityLabel="Opening Coin history" color={blue.violet}/>}
    {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}

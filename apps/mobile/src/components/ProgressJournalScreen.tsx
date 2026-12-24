@@ -1,6 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import {useEffect,useRef,useState} from 'react';
-import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
+import {useEffect,useRef,useState,type ReactNode,type ComponentRef} from 'react';
+import {ActivityIndicator,Platform,Pressable,ScrollView,StyleSheet,Text,View,type ViewProps} from 'react-native';
 import {formatProjectDate,parseProgressHistory,progressHistoryDays,progressWindows,summarizeProgress,localProgressHistory,readDailyReviews,type DailyReviewEntry,type ProgressHistory,type ProgressWindow,type ProjectCard} from '@foundation/core';
 import type {UserStateData} from '../lib/useLifeQuestData';
 import AsyncStorage from '../lib/accountStorage';
@@ -12,6 +12,8 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 const rangeLabels:Record<ProgressWindow,string>={7:'7 days',14:'14 days',30:'30 days'};
+type JournalView='overview'|'days'|'coins';
+const sections:readonly {id:JournalView;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
 export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery}:{
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
  onHome:()=>void;onCards:()=>void;onRecovery:()=>void;
@@ -19,7 +21,19 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
- const [windowDays,setWindowDays]=useState<ProgressWindow>(7),[reload,setReload]=useState(0),
+ const [navigation,setNavigation]=useState<{owner:string;section:JournalView;returnSection:Exclude<JournalView,'coins'>}>({owner,section:'overview',returnSection:'overview'});
+ const section=navigation.owner===owner?navigation.section:'overview';
+ const returnSection=navigation.owner===owner?navigation.returnSection:'overview';
+ // A different signed-in account must never inherit the previous account's
+ // explicit Coin-history opening, even if this screen did not unmount.
+ const selectSection=(next:JournalView)=>setNavigation({owner,section:next,returnSection:next==='coins'&&section!=='coins'?section:returnSection});
+ const tabs=useRef<Partial<Record<JournalView,ComponentRef<typeof Pressable>|null>>>({});
+ type TabKeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
+ const tabKeys=(event:TabKeyEvent)=>{if(!('key' in event))return;const at=sections.findIndex(v=>v.id===section),key=event.key;const next=key==='ArrowRight'?(at+1)%sections.length:key==='ArrowLeft'?(at+sections.length-1)%sections.length:key==='Home'?0:key==='End'?sections.length-1:-1;if(next<0)return;event.preventDefault();event.stopPropagation();const id=sections[next].id;selectSection(id);requestAnimationFrame(()=>{(tabs.current[id] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});};
+ const [range,setRange]=useState<{owner:string;days:ProgressWindow}>({owner,days:7});
+ const windowDays=range.owner===owner?range.days:7;
+ const setWindowDays=(days:ProgressWindow)=>setRange({owner,days});
+ const [reload,setReload]=useState(0),
   [snapshot,setSnapshot]=useState<ProgressHistory|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),
   [localReviews,setLocalReviews]=useState<{owner:string;entries:DailyReviewEntry[]}|null>(null),[localError,setLocalError]=useState('');
  const serial=useRef(0);
@@ -62,28 +76,37 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const totalStudy=local.reduce((n,d)=>n+d.studyMinutes,0),totalFocus=local.reduce((n,d)=>n+d.focusTimerMinutes,0);
  const action=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
   style={({pressed})=>[styles.button,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
- const metric=(label:string,value:number|string)=><View key={label} style={styles.metric}><Text style={styles.metricNumber}>{value}</Text><Text style={styles.metricLabel}>{label}</Text></View>;
+ const metric=(label:string,value:number|string,columns:2|3=2)=><View key={label} style={[styles.metric,columns===3?styles.metricThird:styles.metricHalf]}><Text style={styles.metricNumber}>{value}</Text><Text style={styles.metricLabel}>{label}</Text></View>;
+ const historyStatus=<>{!profileReady?<Text style={styles.copy}>Waiting for your profile calendar.</Text>:busy?<View style={styles.row}><ActivityIndicator color={blue.violet}/><Text style={styles.copy}>Opening saved history…</Text></View>:null}
+    {!!error&&<><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{action('Retry history',()=>setReload(n=>n+1),busy)}</>}</>;
+ const panel=(id:Exclude<JournalView,'coins'>,children:ReactNode)=><ScrollView key={id} style={[styles.panel,section!==id&&styles.hiddenPanel]} pointerEvents={section===id?'auto':'none'}
+   accessibilityElementsHidden={section!==id} importantForAccessibility={section!==id?'no-hide-descendants':'auto'} aria-hidden={section!==id}
+   testID={'progress-panel-'+id} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
  return <View style={styles.root} testID="progress-journal">
-  <BlueHourHeader title="Progress journal" back={{label:'Home',onPress:onHome}} action={{label:'Refresh',onPress:()=>setReload(v=>v+1),disabled:busy||!profileReady}}/>
-  <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-   <View style={styles.hero}><Text style={styles.kicker}>YOUR JOURNEY</Text><Text accessibilityRole="header" style={styles.heroTitle}>Your progress</Text>
-    <Text style={styles.heroCopy}>At your pace. Empty days don’t erase what you've earned.</Text>
+  <BlueHourHeader title="Progress journal" back={{label:'Home',onPress:onHome}} action={section==='coins'?undefined:{label:'Refresh',onPress:()=>setReload(v=>v+1),disabled:busy||!profileReady}}/>
+  <View style={styles.sectionTabs} accessibilityRole="tablist" accessibilityLabel="Progress views" {...(Platform.OS==='web'?{onKeyDown:tabKeys}:{})}>
+   {sections.map(item=><Pressable key={item.id} ref={node=>{tabs.current[item.id]=node;}} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:section===item.id}} aria-selected={section===item.id} {...(Platform.OS==='web'?{tabIndex:section===item.id?0:-1}:{})}
+     onPress={()=>selectSection(item.id)} style={({pressed})=>[styles.sectionTab,section===item.id&&buttons.selected,pressed&&buttons.pressed]}>
+    <Text style={section===item.id?styles.selectedTabLabel:styles.tabLabel}>{item.label}</Text>
+   </Pressable>)}
+  </View>
+  {section!=='coins'&&<View style={styles.rangeDock}>
     <View style={styles.rangeRow}>{progressWindows.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={rangeLabels[n]} aria-checked={windowDays===n}
       accessibilityState={{checked:windowDays===n}} onPress={()=>setWindowDays(n)} style={[styles.range,windowDays===n&&buttons.selected]}>
       <Text style={windowDays===n?buttons.selectedLabel:buttons.label}>{rangeLabels[n]}</Text></Pressable>)}</View>
-    <Text style={styles.heroCopy}>{days.length?formatProjectDate(days[0])+' – '+formatProjectDate(today):'Calendar not ready'} · {zone}</Text>
-   </View>
-   {!!userState&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Current saved progression</Text>
-    <View style={styles.metrics}>{metric('Level',userState.level)}{metric('Total XP',userState.xp_total)}{metric('Wallet Coins',userState.coins)}{metric('Trust',userState.trust)}</View>
-    <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This balance is distinct from task credits below.</Text></View>}
-   <StreakGracePanel owner={owner} day={today} zone={zone} mode="progress" ready={profileReady&&!!userState} refreshKey={String(reload)}/>
+    <Text style={styles.rangeCaption}>{days.length?formatProjectDate(days[0])+' – '+formatProjectDate(today):'Calendar not ready'} · {zone}</Text>
+  </View>}
+  <View style={styles.stage}>
+   {panel('overview',<>
+    <View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Your progress</Text><Text style={styles.copy}>At your pace. Empty days don’t erase what you've earned.</Text>
+   {userState?<><View style={styles.metrics}>{metric('Level',userState.level)}{metric('Total XP',userState.xp_total)}{metric('Wallet Coins',userState.coins)}{metric('Trust',userState.trust)}</View>
+    <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This wallet balance is distinct from task credits below.</Text></>:<Text style={styles.copy}>Waiting for your saved progression.</Text>}</View>
    <View style={styles.card} testID="progress-agenda-summary">
     <Text accessibilityRole="header" style={styles.title}>Agenda records</Text>
     <Text style={styles.copy}>Saved task statuses on their scheduled calendar days. Includes archived entries; no judgment about days without saved records.</Text>
-    {!profileReady?<Text style={styles.copy}>Waiting for your profile calendar.</Text>:busy?<View style={styles.row}><ActivityIndicator color={blue.violet}/><Text style={styles.copy}>Opening saved history…</Text></View>:null}
-    {!!error&&<><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{action('Retry history',()=>setReload(n=>n+1),busy)}</>}
+    {historyStatus}
     {total&&<>
-     <View style={styles.metrics}>{metric('Checked',total.done)}{metric('Left open',total.pending)}{metric('Skipped',total.skipped)}</View>
+     <View style={styles.metrics}>{metric('Checked',total.done,3)}{metric('Left open',total.pending,3)}{metric('Skipped',total.skipped,3)}</View>
      <View style={styles.metrics}>{metric('Task XP credited',total.taskXP)}{metric('Task Coins credited',total.taskCoins)}</View>
      <Text style={styles.copy}>{total.daysWithEntries} of {windowDays} days have saved Agenda entries. Credits reflect saved completed task rows only, not gifts, purchases or any other wallet movement.</Text>
     </>}
@@ -94,7 +117,12 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
     {!!localError&&<Text style={styles.error}>{localError}</Text>}
     {action('Open study and learning cards',onCards)}
    </View>
-   <WalletHistoryPanel key={owner} owner={owner} zone={zone}/>
+
+   <StreakGracePanel key={owner} owner={owner} day={today} zone={zone} mode="progress" ready={profileReady&&!!userState} refreshKey={String(reload)}/>
+
+   </>)}
+   {panel('days',<>
+    {!visible&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Daily records</Text>{historyStatus}</View>}
    {!!visible&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Day by day</Text>
     <View style={styles.legend}><Text style={styles.legendText}><Text style={styles.dotDone}>■ </Text>Checked</Text><Text style={styles.legendText}><Text style={styles.dotPending}>■ </Text>Left open</Text><Text style={styles.legendText}><Text style={styles.dotSkipped}>■ </Text>Skipped</Text></View>
     {visible.days.slice().reverse().map(d=>{
@@ -118,16 +146,24 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
     {local.filter(d=>d.studyMinutes||d.focusTimerMinutes||d.energy).slice().reverse().map(d=><View style={styles.day} key={d.day}>
      <Text style={styles.date}>{formatProjectDate(d.day)}</Text>{studyReady&&<Text style={styles.copy}>{d.studyMinutes} min studied · {d.focusTimerMinutes} min finished timer</Text>}{!!d.energy&&<Text style={styles.copy}>Energy: {d.energy.value} · {d.energy.stage} check-in</Text>}</View>)}
    </View>}
-  </ScrollView>
+
+   </>)}
+   {section==='coins'&&<ScrollView testID="progress-panel-coins" style={styles.panel} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+    {!!userState&&<View style={styles.hero}><Text accessibilityRole="header" style={styles.heroTitle}>{userState.coins} Coins</Text><Text style={styles.heroCopy}>Current saved wallet balance</Text></View>}
+    <WalletHistoryPanel key={owner} owner={owner} zone={zone} initialOpen onClose={()=>selectSection(returnSection)}/>
+   </ScrollView>}
+  </View>
  </View>;
 }
 const styles=StyleSheet.create({
- root:{flex:1,backgroundColor:blue.night},content:{padding:12,paddingBottom:26,gap:10},
+ root:{flex:1,backgroundColor:blue.night},stage:{flex:1,minHeight:0,position:'relative'},panel:{position:'absolute',top:0,right:0,bottom:0,left:0},hiddenPanel:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{})},
+ sectionTabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:8,borderBottomWidth:1,borderColor:blue.tileBorder},sectionTab:{...buttons.tile,minHeight:44,flex:1,minWidth:0,justifyContent:'center',alignItems:'center',padding:4},tabLabel:{...buttons.label,fontSize:12,textAlign:'center'},selectedTabLabel:{...buttons.selectedLabel,fontSize:12,textAlign:'center'},
+ rangeDock:{paddingHorizontal:12,paddingTop:8,paddingBottom:6,gap:5},rangeCaption:{color:blue.cream,fontSize:12,lineHeight:17},content:{padding:12,paddingBottom:26,gap:10},
  hero:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12,padding:12,gap:7},
  kicker:{color:blue.gold,fontWeight:'800',fontSize:11,letterSpacing:1.2},heroTitle:{fontSize:22,color:blue.paper,fontWeight:'800'},heroCopy:{color:blue.cream,fontSize:13,lineHeight:19},
  rangeRow:{flexDirection:'row',flexWrap:'wrap',gap:6},range:{...buttons.tile,padding:8,minHeight:44,justifyContent:'center',alignItems:'center',flex:1,minWidth:72},
  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},title:{fontSize:18,color:blue.ink,fontWeight:'800'},copy:{color:blue.secondary,fontSize:13,lineHeight:19},
- metrics:{flexDirection:'row',flexWrap:'wrap',gap:6},metric:{flexGrow:1,flexBasis:98,minWidth:86,backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:9,alignItems:'center'},
+ metrics:{flexDirection:'row',flexWrap:'wrap',gap:6},metricHalf:{flexBasis:'45%'},metricThird:{flexBasis:'30%',paddingHorizontal:5},metric:{flexGrow:1,minWidth:0,backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:9,alignItems:'center'},
  metricNumber:{fontSize:23,color:blue.ink,fontWeight:'800',fontVariant:['tabular-nums']},metricLabel:{fontSize:12,color:blue.secondary,fontWeight:'700',textAlign:'center'},row:{flexDirection:'row',gap:8,alignItems:'center'},
  button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},disabled:{opacity:.5},error:{color:blue.ember,fontWeight:'700',lineHeight:19},
  legend:{flexDirection:'row',gap:8,flexWrap:'wrap'},legendText:{color:blue.ink,fontSize:12},dotDone:{color:'#756099'},dotPending:{color:'#9a8b72'},dotSkipped:{color:'#a86a6b'},

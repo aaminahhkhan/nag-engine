@@ -56,13 +56,15 @@ const uid=id=>({id,aud:'authenticated',role:'authenticated',email:'grace-qa@exam
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
    await page.goto(site+'#/gift');await t('A little grace from X').waitFor();await page.getByRole('button',{name:'Open gift · 10 Coins'}).tap();await t('Today’s gift is collected.').waitFor();assert.deepEqual(writes,['gift']);
    await b('Open streak grace').tap();await b('View streak grace').tap();await t('One grace pass available').waitFor();assert.equal(await b('Review grace day').count(),0);
-   day=day1;await page.clock.setFixedTime(new Date(day+'T12:00:00Z'));holdState=new Promise(resolve=>{releaseState=resolve;});await page.reload();
+   day=day1;await page.clock.setFixedTime(new Date(day+'T12:00:00Z'));holdState=new Promise(resolve=>{releaseState=resolve;});await page.reload({waitUntil:'domcontentloaded'}); // The fixture deliberately holds profile state; assert the actual disabled control before releasing it.
    try{
     await b('View streak grace').waitFor();
     assert.equal(await b('View streak grace').isEnabled(),false,'Grace must wait for the loaded profile and wallet so this tap cannot land on moving content');
     assert.equal(graceReads.filter(r=>r.day===day1).length,0,'No grace read before verified calendar');
    }finally{releaseState();holdState=null;}
    await b('View streak grace').tap();try{await b('Review grace day').tap();}catch(e){console.error('Grace state after day rollover:',graceReads,await page.locator('body').innerText());await page.screenshot({path:out+'/grace-rollover-failure-'+w+'.png'});throw e;}await t('Review protected day').waitFor();
+   await page.getByRole('tab',{name:'Day by day',exact:true}).tap();assert.equal(await b('Use one grace pass').count(),0);assert.deepEqual(writes,['gift']);
+   await page.getByRole('tab',{name:'Overview',exact:true}).tap();await t('Review protected day').waitFor();await b('Use one grace pass').waitFor();assert.deepEqual(writes,['gift']);
    await b('Cancel grace review').tap();assert.deepEqual(writes,['gift']);await b('Review grace day').tap();await b('Use one grace pass').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/grace-review-'+w+'.png'});await b('Use one grace pass').tap();
    if(w===390){await t('Could not confirm the result. Retry the same review or refresh your saved pass.').waitFor();await b('Retry exact grace review').tap();}
    await t('Protected continuity: 2 good days · 1 protected day.').waitFor();await t('Actual streak: 0').waitFor();assert.deepEqual(writes,['gift','use']);
