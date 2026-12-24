@@ -7,6 +7,7 @@ proven by the PostgreSQL workflow, not by this HTTP contract.
 import os
 import sys
 import subprocess
+import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
@@ -34,7 +35,10 @@ def fill(label, value, clear=False, dismiss=True):
         elif ch == "|":
             ui.adb("shell", "input", "text", r"\|")
         else:
-            ui.adb("shell", "input", "text", "%s" if ch == " " else ch)
+            # adb joins shell arguments on the device. Quote literal shell
+            # metacharacters (e.g. ? expanded to s in the exact b2bcc native
+            # recall artifact), rather than accepting altered authored text.
+            ui.adb("shell", "input", "text", "%s" if ch == " " else shlex.quote(ch))
         time.sleep(.06)
     ime = ui.adb("shell", "dumpsys", "input_method").decode(errors="replace")
     if dismiss and ("mInputShown=true" in ime or "mIsInputViewShown=true" in ime):
@@ -468,7 +472,8 @@ def multi_day_study():
     def open_recall():
         fill("Message X","Add recall cards to Cedar roadmap: "+recall,clear=True);button("Send message")
         ui.scroll_find("Recall cards from X")
-        assert ui.editable_input("Recall card list").get("text")==recall
+        actual=ui.editable_input("Recall card list").get("text")
+        assert actual==recall, f"Recall capture changed authored text: {actual!r} != {recall!r}"
         button("Review recall cards",scroll=True);ui.scroll_find("Answer: Ordered items")
     button("Chat with X",scroll=True);open_recall()
     button("Cancel recall card review",scroll=True);ui.scroll_find("Recall card review closed. Nothing was saved.")
@@ -480,6 +485,21 @@ def multi_day_study():
     button("Save selected recall cards",scroll=True);ui.scroll_find("A question or card ID is already saved, repeated, or invalid. Edit the list before saving.")
     button("Cancel recall card review",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X recall-card review, cancel, exact save, duplicate refusal after cold restore, no reward.",flush=True)
+    # Reach the actual saved due practice directly from X, without navigating
+    # through unrelated project controls or auto-starting an assessment.
+    button("Chat with X",scroll=True);fill("Message X","What should I revise today?",clear=True);button("Send message")
+    ui.scroll_find("You have 1 recall card due today.",exact=False);button("Open due revision card",scroll=True)
+    ui.scroll_find("Cedar roadmap");button("Open revision practice",scroll=True);button("Review due cards",scroll=True)
+    ui.scroll_find("Array?");button("Reveal answer",scroll=True);ui.scroll_find("Ordered items");button("I remembered",scroll=True)
+    ui.capture("due-recall-result");button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
+    button("Back to questions",scroll=True);ui.scroll_find("0 due · 1 total");button("Back to recall queue",scroll=True)
+    ui.scroll_find("Nothing is due on active cards today.");ui.capture("due-recall-empty")
+    button("Chat");button("Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
+    fill("Message X","What should I revise today?",clear=True);button("Send message")
+    ui.scroll_find("Nothing is due on your saved recall cards today.",exact=False);button("Home");ui.find("0 Coins")
+    print("PASS: installed X due recall handoff, real practice/result, updated queue and cold restore, no new reward.",flush=True)
+
 
 
 

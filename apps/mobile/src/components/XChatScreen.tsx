@@ -20,6 +20,7 @@ import DailyReviewPanel from './DailyReviewPanel';
 import WeeklyOverviewPanel from './WeeklyOverviewPanel';
 import ProjectBriefPanel from './ProjectBriefPanel';
 import ChatExamDeadlineChoices from './ChatExamDeadlineChoices';
+import {dueRecallQueue,makeDueRecallSeed,verifyDueRecallSeed,type DueRecallSeed} from '@foundation/core';
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,type ChatExamDeadlineRequest,type ChatExamDeadlineSeed} from '@foundation/core';
@@ -33,7 +34,7 @@ import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimed
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
 import {makeRestFollowUp,restFollowUpState,remainingReservedRest,isQuietHours,type RestFollowUp} from '@foundation/core';
-import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, dueRevisionCards, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
+import { parseCheckInFollowUp, type CheckInValues,type NamedStudyBlock, conversationIntent, chatActionReply,type ChatActionReaction, todayChatReply, freeWindowAnswer, activeStudyBlocks, resolveChatMoveDestination,parseChatMoveLookup,type ChatMoveSeed, countMissedStudy, detectChatSupport, type CatchUpAvailability, type CatchUpMove, type StudyHorizon, captureWorkload, chooseFreeTimeTask, formatProjectDate, missingExamDateTarget, interpretPlannerMessage, nextDatedProject, nextStudyForChat, studySessionClock, type StudySlotWindow,type StudySlotDayWindow,resolveChatStudyWindows,profileDayKey, selectMemory, studyProgressForChat, validateProject, type CheckInStage, type MemoryDraft, type MemoryEntry, type HomeTaskItem, type ProjectCard, type ReviewedCardInput, type ReviewedCardResult } from '@foundation/core';
 import WorkloadReview, { type WorkloadRow } from './WorkloadReview';
 import DayCheckIn from './DayCheckIn';
 import StudyCatchUpReview from './StudyCatchUpReview';
@@ -94,10 +95,11 @@ type ChatProps = {
   onExamDeadline?:(seed:ChatExamDeadlineSeed)=>void;
   onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
   onRevisionBatch?:(seed:ChatRevisionBatchSeed)=>void;
+  onDueRecall?:(seed:DueRecallSeed)=>void;
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onLearningRoadmap, onRevisionBatch, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft, onCaptureCards, onCaptureSyllabus, onCards, onExamDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -266,7 +268,23 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     }catch{if(serial===deadlineSerial.current){say('I couldn’t check the saved '+subject+'. Nothing was changed.');setDeadlineChoices(null);}}
     finally{if(serial===deadlineSerial.current){deadlineLock.current=false;setDeadlineOpening(false);}}
   }
-  const [revisionTarget,setRevisionTarget]=useState<{id:string;day:string}|null>(null);
+  const [revisionTarget,setRevisionTarget]=useState<DueRecallSeed|null>(null),[openingDueRecall,setOpeningDueRecall]=useState(false);
+  async function openDueRecall(){
+    const seed=revisionTarget;
+    if(!seed||openingDueRecall||!projectsReady||!onVerifyCards||!active)return;
+    const exact=()=>{const live=deadlineLive.current;return live.active&&live.projectsReady&&live.ownerId===seed.owner&&live.today===seed.day&&live.timeZone===seed.zone&&
+      profileDayKey(new Date(Date.now()),seed.zone)===seed.day&&!!verifyDueRecallSeed(seed,live.ownerId,live.today,live.timeZone,live.projects);};
+    if(!exact()){setRevisionTarget(null);say('Your saved recall cards changed. Ask me again for what is due.');return;}
+    const serial=++briefSerial.current;setOpeningDueRecall(true);
+    try{
+      const ok=await onVerifyCards(projects);
+      if(serial!==briefSerial.current)return;
+      if(!ok||!exact()){setRevisionTarget(null);say('I couldn’t verify the saved recall cards. Reload Cards and ask again. Nothing was changed.');return;}
+      setRevisionTarget(null);
+      if(onDueRecall)onDueRecall(seed);else onCards(seed.original.id);
+    }catch{if(serial===briefSerial.current){setRevisionTarget(null);say('I couldn’t open the saved recall cards. Nothing was changed.');}}
+    finally{setOpeningDueRecall(false);}
+  }
   const [showError, setShowError] = useState(false);
   const sendLock = useRef(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -928,7 +946,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if (!projectsReady) say('I can’t open your saved revision cards right now.');
       else {
-        const due=dueRevisionCards(projects,today);
+        const due=dueRecallQueue(projects,today);
         if(!due.length) say(projects.some(c=>!c.completed&&c.revisionQuestions?.length)
           ? 'Nothing is due on your saved recall cards today. You can practise early if you feel like it.'
           : 'No recall cards are saved on active cards yet. Add your own questions inside an exam or project.');
@@ -938,7 +956,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             due.slice(0,3).map(c=>`${c.title}: ${c.due}`).join(' · ')+
             (due.length>3?` · and ${due.length-3} more plans.`:'.')+
             ' Pick a few when you have time; no need to rush.');
-          setRevisionTarget({id:due[0].id,day:today});
+          setRevisionTarget(makeDueRecallSeed(projects,due[0].id,ownerId,today,timeZone));
         }
       }
       return;
@@ -1358,6 +1376,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Show my exams',action:()=>quickSubmit('What exams do I have?')},
       ...(onExamDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')}]:[]),
       {label:'Show my projects',action:()=>quickSubmit('Show my projects')},
+      {label:'Review due recall',disabled:!projectsReady||busy,action:()=>quickSubmit('What should I revise today?')},
       {label:'Draft next learning task',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!!taskError||!batchReady,action:()=>quickSubmit('Draft my next learning task')},
       ...(onRevisionBatch?[{label:'Draft recall cards',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add recall cards to ','Try “Add recall cards to Software testing: Q: What is regression? | A: Rechecking existing behavior”. You can edit the list before saving.')}]:[]),
       ...(onLearningRoadmap?[{label:'Draft learning roadmap',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Add learning steps to ','Try “Add learning steps to Kotlin course: Lesson: Collections; Practice: Build a list”. Nothing is saved until you review.')}]:[]),
@@ -1553,11 +1572,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {workload && <WorkloadReview rows={workload} saving={saving} error={workloadError || (!projectsReady?'Opening your cards…':'')}
           onChange={(id,update)=>setWorkload(current=>current?.map(row=>row.id===id?{...row,...update}:row) ?? null)}
           onSave={()=>void saveWorkload()} onDiscard={()=>{setWorkload(null);say('Discarded the review. Nothing was saved.');}}/>}
-        {revisionTarget && revisionTarget.day===today && projectsReady && !workload && !draft && !batchRows && !checkIn && !dailyReview && !statusReview && !catchUpOpen &&
-          dueRevisionCards(projects,today).some(c=>c.id===revisionTarget.id) &&
-          <Pressable accessibilityRole="button" accessibilityLabel="Open due revision card"
-            style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>{onCards(revisionTarget.id);setRevisionTarget(null)}}>
-            <Text style={styles.linkText}>Review {projects.find(c=>c.id===revisionTarget.id)?.title}</Text>
+        {revisionTarget&&revisionTarget.owner===ownerId&&revisionTarget.day===today&&revisionTarget.zone===timeZone&&projectsReady&&!workload&&!draft&&!batchRows&&!frozenBatch&&!checkIn&&!dailyReview&&!statusReview&&!statusCheck&&!catchUpOpen&&!syllabus.review&&!deadlineChoices&&!deadlineOpening&&
+          verifyDueRecallSeed(revisionTarget,ownerId,today,timeZone,projects)&&
+          <Pressable accessibilityRole="button" accessibilityLabel="Open due revision card" disabled={openingDueRecall||busy||saving}
+            style={({pressed})=>[styles.link,pressed&&buttonArt.pressed,(openingDueRecall||busy||saving)&&{opacity:.5}]} onPress={()=>void openDueRecall()}>
+            <Text style={styles.linkText}>{openingDueRecall?'Checking saved card…':'Review '+revisionTarget.original.title}</Text>
           </Pressable>}
         {showCardsLink && !workload && <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={()=>onCards()}>
           <Text style={styles.linkText}>Open project cards</Text>
