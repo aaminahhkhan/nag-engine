@@ -25,7 +25,7 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
     let data=[];
     if(u.pathname==='/auth/v1/user')data=user;
     if(u.pathname.endsWith('/rest/v1/profiles')){
-     if(method==='PATCH'){assert.equal(u.searchParams.get('user_id'),'eq.'+user.id);profiles.set(user.id,{...profiles.get(user.id),...route.request().postDataJSON()});data={user_id:user.id};}
+     if(method==='PATCH'){assert.equal(u.searchParams.get('user_id'),'eq.'+user.id);assert.equal(u.searchParams.get('onboarded_at'),'is.null');if(profiles.get(user.id).onboarded_at)data=null;else{profiles.set(user.id,{...profiles.get(user.id),...route.request().postDataJSON()});const saved=profiles.get(user.id);data={user_id:user.id,onboarded_at:saved.onboarded_at,nags_enabled:saved.nags_enabled};}}
      else data=profiles.get(user.id);
     }
     if(u.pathname.endsWith('/rest/v1/user_state'))data={level:1,xp_total:0,coins:0,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};

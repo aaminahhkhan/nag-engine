@@ -413,8 +413,11 @@ class Handler(BaseHTTPRequestHandler):
                 allowed = {"display_name", "gender", "timezone", "nags_enabled", "quiet_hours_start",
                            "quiet_hours_end", "prayer_location", "onboarded_at"}
                 if b.get("onboarded_at") and set(b) <= allowed and b.get("nags_enabled") is False:
+                    if q.get("user_id")!=["eq."+owner] or q.get("onboarded_at")!=["is.null"]:
+                        return self.reject("Exact first setup owner and null checkpoint required",403)
+                    if a["profile"].get("onboarded_at"):return self.respond(None)
                     a["profile"].update(b)
-                    return self.respond({"user_id": owner})
+                    return self.respond({"user_id":owner,"onboarded_at":a["profile"]["onboarded_at"],"nags_enabled":a["profile"]["nags_enabled"]})
                 # Only the dedicated returning-account Settings test may edit
                 # harmless intensity and quiet hours; never enable OS alerts.
                 settings=set(b)

@@ -351,7 +351,12 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/rpc/unknown_mutation", fresh, {})[0], 404)
         self.assertEqual(self.call("/rest/v1/rpc/log_owned_event", fresh, {"expected_owner":owner,"p_client_event_id":"x"})[0],403)
         self.assertEqual(self.call("/rest/v1/profiles", fresh, {"nags_enabled":True,"onboarded_at":"now"}, "PATCH")[0], 400)
-        self.assertEqual(self.call("/rest/v1/profiles", fresh, {"display_name":"Cedar","timezone":"UTC","nags_enabled":False,"onboarded_at":"now"}, "PATCH")[1]["user_id"],fresh_owner)
+        setup_path="/rest/v1/profiles?user_id=eq."+fresh_owner+"&onboarded_at=is.null&select=user_id,onboarded_at,nags_enabled"
+        setup={"display_name":"Cedar","timezone":"UTC","nags_enabled":False,"onboarded_at":"2026-12-23T12:00:00.000Z"}
+        self.assertEqual(self.call("/rest/v1/profiles",fresh,setup,"PATCH")[0],403)
+        self.assertEqual(self.call(setup_path,fresh,setup,"PATCH")[1],{"user_id":fresh_owner,"onboarded_at":setup["onboarded_at"],"nags_enabled":False})
+        self.assertEqual(self.call(setup_path,fresh,{**setup,"display_name":"Stale","timezone":"Asia/Karachi"},"PATCH"),(200,None))
+        self.assertEqual(self.call("/rest/v1/profiles",fresh)[1]["display_name"],"Cedar")
         date = fixture.now().date().isoformat()
         payload = {"expected_owner":fresh_owner,"expected_zone":"UTC","expected_today":date,"p_request_id":str(uuid.uuid4()),
                    "p_review":{"title":"Private","kind":"one_off","effort":1,"important":False,"clock":None,"duration":15,"days":None}}

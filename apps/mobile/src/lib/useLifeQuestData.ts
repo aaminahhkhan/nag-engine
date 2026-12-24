@@ -1616,7 +1616,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       setBusy(true);
       setError(null);
       try {
-        const { data:updated,error: updateErr } = await supabase
+        const client=supabase,owner=session.user.id;
+        const before=await client.auth.getSession();
+        if(before.error||before.data.session?.user.id!==owner){setError('Your account changed. Open setup again.');return false;}
+        const completedAt=new Date().toISOString();
+        const { data:updated,error: updateErr } = await client
           .from('profiles')
           .update({
             display_name: input.displayName || null,
@@ -1626,16 +1630,28 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             quiet_hours_start:input.quietHoursStart?input.quietHoursStart+':00':null,
             quiet_hours_end:input.quietHoursEnd?input.quietHoursEnd+':00':null,
             prayer_location: { method: 1, school: 1, ...latestRef.current.profile?.prayer_location, enabled: input.prayersEnabled },
-            onboarded_at: new Date().toISOString(),
+            onboarded_at: completedAt,
           })
-          .eq('user_id', session.user.id).select('user_id').single();
+          .eq('user_id',owner).is('onboarded_at',null).select('user_id,onboarded_at,nags_enabled').maybeSingle();
+        const after=await client.auth.getSession();
+        if(after.error||after.data.session?.user.id!==owner){setError('Your account changed. Setup was not confirmed on this device.');return false;}
 
         if (updateErr) {
           setError(updateErr.message);
           return false;
         }
 
-        if(updated?.user_id!==session.user.id){setError('Setup could not be confirmed. Try again.');return false;}
+        if(!updated){
+          // A stale setup or an earlier lost response must never overwrite a
+          // completed profile or request a new permission. Read the account's
+          // current choices, then let Settings be the explicit edit surface.
+          await refreshData({silent:true});
+          setError('Setup may already be completed. Your saved account choices were not replaced.');
+          return false;
+        }
+        if(updated.user_id!==owner||Date.parse(updated.onboarded_at??'')!==Date.parse(completedAt)||updated.nags_enabled!==input.nagsEnabled){
+          setError('Setup could not be confirmed. Try again.');return false;
+        }
         if(input.nagsEnabled && Platform.OS!=='web')await requestNotificationPermissions().catch(()=>false);
         await refreshData({ silent: true });
         return true;
