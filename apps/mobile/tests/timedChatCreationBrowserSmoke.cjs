@@ -9,7 +9,7 @@ const dayOffset=(day,n)=>new Date(Date.parse(day+'T00:00Z')+n*86400000).toISOStr
 const dow=day=>((new Date(day+'T00:00Z').getUTCDay()+6)%7)+1;
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'America/Los_Angeles':zone,isMobile:true,hasTouch:true});
- const page=await ctx.newPage(),errors=[],calls=[],receipts=new Map(),tasks=[],occurrences=[];
+ const page=await ctx.newPage(),errors=[],calls=[],statusReads=[],receipts=new Map(),tasks=[],occurrences=[];
  let drop=true,profileDay=today;
  page.on('pageerror',e=>errors.push(e.message));
  const generated=()=>tasks.filter(t=>t.kind==='routine').flatMap(t=>Array.from({length:7},(_,i)=>dayOffset(profileDay,i)).filter(day=>day>=t.routine_start_date&&t.recurrence.days.includes(dow(day))).map(day=>({
@@ -31,7 +31,7 @@ async function check(browser,width,height){
     const queries=u.searchParams.getAll('occurrence_date');data=[...occurrences,...generated()].filter(o=>o.user_id===owner&&queries.every(q=>q.startsWith('eq.')?o.occurrence_date===q.slice(3):q.startsWith('gt.')?o.occurrence_date>q.slice(3):q.startsWith('lte.')?o.occurrence_date<=q.slice(4):true));
    }else if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),args=req.postDataJSON();data={};
-    if(action==='save_reviewed_task_creation'){
+    if(action==='reviewed_task_creation_status'){statusReads.push(args);data=receipts.get(args.p_request_id)?.data??{owner_id:owner,request_id:args.p_request_id,outcome:'none'};}else if(action==='save_reviewed_task_creation'){
      assert.equal(args.expected_owner,owner);calls.push(args);
      const prior=receipts.get(args.p_request_id);
      if(prior){assert.deepEqual(args,prior.args);data=prior.data;}
@@ -40,7 +40,7 @@ async function check(browser,width,height){
       const tid='00000000-0000-4000-8000-'+String(100+tasks.length).padStart(12,'0'),oid='00000000-0000-4000-8000-'+String(200+tasks.length).padStart(12,'0'),t=args.p_review,day=t.target_day??profileDay;
       tasks.push({id:tid,user_id:owner,title:t.title,kind:t.kind,effort:t.effort,important:t.important,duration_min:t.duration,schedule_time:t.clock,recurrence:t.kind==='routine'?{days:t.days}:null,routine_start_date:t.kind==='routine'?day:null});
       if(t.kind==='one_off')occurrences.push({id:oid,user_id:owner,task_id:tid,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:t.clock?new Date(day+'T'+t.clock+':00+05:00').toISOString():null,planned_clock:t.clock,clock_override:false});
-      data={owner_id:owner,request_id:args.p_request_id,outcome:'saved',task_id:tid,occurrence_id:t.kind==='one_off'?oid:null};
+      data={owner_id:owner,request_id:args.p_request_id,outcome:'saved',task_id:tid,occurrence_id:t.kind==='one_off'?oid:null,review:{zone:args.expected_zone,today:args.expected_today,task:args.p_review}};
       receipts.set(args.p_request_id,{args,data});
       if(drop){drop=false;return route.abort();}
      }
@@ -65,9 +65,9 @@ async function check(browser,width,height){
   assert(header&&header.y>=0&&header.height>=44&&footer&&footer.y+footer.height<=height&&footer.height>=44,'Fixed close and save remain visible at '+width);
   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-timed-draft-'+width+'.png'});}
   await save();await dialog().getByText(/The save was not confirmed/).waitFor();assert.equal(calls.length,1);assert.equal(tasks.length,1);
-  const first=calls[0];assert.deepEqual(first.p_review,{title:'Read notes',kind:'one_off',effort:2,important:false,duration:30,clock:'15:10',days:null,target_day:tomorrow});
+  const first=calls[0];assert.deepEqual(first.p_review,{title:'Read notes',kind:'one_off',effort:2,important:false,duration:30,clock:'15:10',days:null,conflict_policy:'check',target_day:tomorrow});
   await dialog().getByRole('button',{name:'Retry same task'}).tap();await dialog().waitFor({state:'hidden'});
-  assert.deepEqual(calls[1],first);assert.equal(tasks.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
+  assert.deepEqual(statusReads,[{expected_owner:A,p_request_id:first.p_request_id}]);assert.equal(calls.length,1);assert.equal(tasks.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
   await page.getByText(/Saved “Read notes” for .* at 15:10/).waitFor();
   await send('Add routine: Drink water every day starting tomorrow at 09:00');
   await field('Task title').waitFor();assert.equal(await field('Task title').inputValue(),'Drink water');
@@ -76,14 +76,14 @@ async function check(browser,width,height){
   assert.equal(await dialog().getByRole('checkbox',{name:'Friday',exact:true}).getAttribute('aria-checked'),'true');
   await dialog().getByRole('button',{name:'Weekdays',exact:true}).tap();
   await field('Work time in minutes').fill('5');
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,1);
   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-routine-draft-'+width+'.png'});
   await save();await dialog().waitFor({state:'hidden'});
-  assert.deepEqual(calls[2].p_review,{title:'Drink water',kind:'routine',effort:2,important:false,duration:5,clock:'09:00',days:[1,2,3,4,5],target_day:tomorrow});
+  assert.deepEqual(calls[1].p_review,{title:'Drink water',kind:'routine',effort:2,important:false,duration:5,clock:'09:00',days:[1,2,3,4,5],conflict_policy:'check',target_day:tomorrow});
   await page.getByText(/Saved “Drink water” for .* at 09:00, starting/).waitFor();
   // Close without save and confirm no mutation, then inspect actual Agenda.
   await send('Add task: Check papers today at 18:00');await field('Task title').waitFor();
-  await dialog().getByRole('button',{name:'Close'}).tap();assert.equal(calls.length,3);
+  await dialog().getByRole('button',{name:'Close'}).tap();assert.equal(calls.length,2);
   await b('Agenda').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
   await page.getByText('Read notes',{exact:true}).waitFor();
   await b('Edit routine Drink water').waitFor();await page.getByText('Starts 25 Dec 2026',{exact:true}).waitFor();
@@ -93,7 +93,7 @@ async function check(browser,width,height){
   profileDay=tomorrow;await page.clock.fastForward(15*60*60*1000);
   await page.waitForTimeout(1200);
   await save();await dialog().getByText(/Your calendar changed. Close this editor and review the task again/).waitFor();
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,2);
   await dialog().getByRole('button',{name:'Close'}).tap();
   assert.deepEqual(errors,[]);console.log('Actual X timed and repeating task draft, future date, edit, lost response, Agenda, no premature write, stale calendar PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-timed-fail-'+width+'.png'}).catch(()=>{});throw e;}

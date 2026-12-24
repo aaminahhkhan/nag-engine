@@ -7,7 +7,7 @@ const session=owner=>({access_token:'fixture-'+owner,refresh_token:'fixture-refr
 const today='2026-12-24',zone='Asia/Karachi';
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:zone,isMobile:true,hasTouch:true});
- const page=await ctx.newPage(),errors=[],calls=[],receipts=new Map(),tasks=[],occurrences=[];
+ const page=await ctx.newPage(),errors=[],calls=[],statusReads=[],receipts=new Map(),tasks=[],occurrences=[];
  let drop=true;
  page.on('pageerror',e=>errors.push(e.message));
  try{
@@ -25,7 +25,7 @@ async function check(browser,width,height){
    else if(u.pathname.endsWith('/rest/v1/task_occurrences'))data=occurrences.filter(o=>o.user_id===owner&&u.searchParams.get('occurrence_date')==='eq.'+today);
    else if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),args=req.postDataJSON();data={};
-    if(action==='save_reviewed_task_creation'){
+    if(action==='reviewed_task_creation_status'){statusReads.push(args);data=receipts.get(args.p_request_id)?.data??{owner_id:owner,request_id:args.p_request_id,outcome:'none'};}else if(action==='save_reviewed_task_creation'){
      assert.equal(args.expected_owner,owner);calls.push(args);
      const prior=receipts.get(args.p_request_id);
      if(prior){assert.deepEqual(args,prior.args);data=prior.data;}
@@ -36,7 +36,7 @@ async function check(browser,width,height){
       assert.equal(t.kind,'one_off');
       tasks.push({id:tid,user_id:owner,title:t.title,kind:t.kind,effort:t.effort,important:t.important,duration_min:t.duration,schedule_time:t.clock,recurrence:null});
       occurrences.push({id:oid,user_id:owner,task_id:tid,occurrence_date:today,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:t.clock?new Date(today+'T'+t.clock+':00+05:00').toISOString():null,planned_clock:t.clock,clock_override:false});
-      data={owner_id:owner,request_id:args.p_request_id,outcome:'saved',task_id:tid,occurrence_id:oid};
+      data={owner_id:owner,request_id:args.p_request_id,outcome:'saved',task_id:tid,occurrence_id:oid,review:{zone:args.expected_zone,today:args.expected_today,task:args.p_review}};
       receipts.set(args.p_request_id,{args,data});
       if(drop){drop=false;return route.abort();}
      }
@@ -53,7 +53,7 @@ async function check(browser,width,height){
   await dialog().getByRole('textbox',{name:'Work time in minutes'}).fill('25');
   await save();await dialog().getByText('The save was not confirmed. Retry this exact task; it will not be added twice.',{exact:true}).waitFor();
   assert.equal(calls.length,1);assert.equal(tasks.length,1);
-  const original=calls[0];assert.deepEqual(original.p_review,{title:'Read notes before lunch',kind:'one_off',effort:2,important:false,duration:25,clock:'11:30',days:null});
+  const original=calls[0];assert.deepEqual(original.p_review,{title:'Read notes before lunch',kind:'one_off',effort:2,important:false,duration:25,clock:'11:30',days:null,conflict_policy:'check'});
   const persisted=await page.evaluate(k=>localStorage.getItem(k),key(A));assert(persisted);
   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/task-recovery-'+width+'.png'});}
   await page.reload();await add();await dialog().getByText('Read notes before lunch',{exact:true}).waitFor();
@@ -65,13 +65,13 @@ async function check(browser,width,height){
   await page.evaluate(({key,raw})=>localStorage.setItem(key,raw),{key:key(A),raw:persisted});
   await dialog().getByRole('button',{name:'Reload task recovery'}).tap();
   await dialog().getByRole('button',{name:'Retry same task'}).tap();await dialog().waitFor({state:'hidden'});
-  assert.deepEqual(calls[1],original);assert.equal(tasks.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
+  assert.deepEqual(statusReads,[{expected_owner:A,p_request_id:original.p_request_id}]);assert.equal(calls.length,1);assert.equal(tasks.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
   await page.getByRole('checkbox',{name:/Read notes before lunch/}).waitFor();
   await add();await fill('Expired clock','09:00');await save();
   await dialog().getByText('That reminder clock has passed or is unavailable in your time zone. Choose another time.',{exact:true}).waitFor();
   assert.equal(tasks.length,1);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
   await dialog().getByRole('textbox',{name:'Schedule time'}).fill('13:10');await save();await dialog().waitFor({state:'hidden'});
-  assert.equal(tasks.length,2);assert.notEqual(calls[2].p_request_id,calls[3].p_request_id);
+  assert.equal(tasks.length,2);assert.notEqual(calls[1].p_request_id,calls[2].p_request_id);
   await page.getByRole('checkbox',{name:/Expired clock/}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   // Cold start as a different owner; their add form cannot expose A's saved review.
@@ -79,7 +79,7 @@ async function check(browser,width,height){
   await page.reload();await add();
   await dialog().getByRole('textbox',{name:'Task title'}).waitFor();assert.equal(await dialog().getByRole('textbox',{name:'Task title'}).inputValue(),'');
   assert.equal(await dialog().getByText('Read notes before lunch',{exact:true}).count(),0);assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),persisted);
-  await dialog().getByRole('button',{name:'Close'}).tap();assert.equal(calls.length,4);
+  await dialog().getByRole('button',{name:'Close'}).tap();assert.equal(calls.length,3);
   await page.evaluate(k=>localStorage.setItem(k,'damaged{'),key(B));await add();
   await dialog().getByText('The saved task recovery could not be read. Nothing was sent.',{exact:true}).waitFor();
   await dialog().getByRole('button',{name:'Close damaged recovery'}).tap();
@@ -94,7 +94,7 @@ async function check(browser,width,height){
   await dialog().getByRole('textbox',{name:'Task title'}).waitFor();
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(B)),null);
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),persisted);
-  assert.equal(calls.length,4);
+  assert.equal(calls.length,3);
   assert.deepEqual(errors,[]);console.log('Reviewed ordinary timed task, cold retry, stale peer, elapsed clock, isolated owner PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/task-creation-fail-'+width+'.png'}).catch(()=>{});throw e;}
  finally{await ctx.close();}

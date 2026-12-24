@@ -167,6 +167,15 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(len(future_rows),1)
         self.assertEqual(future_rows[0]["planned_clock"],"09:30")
         self.assertEqual(future_rows[0]["scheduled_at"],tomorrow+"T09:30:00+00:00")
+        review_overlap={**timed,"p_request_id":str(uuid.uuid4()),"p_review":{**timed["p_review"],"title":"Overlap fixture","clock":"09:35","conflict_policy":"check"}}
+        rejected=self.call(path,fresh,review_overlap)
+        self.assertEqual(rejected[1]["outcome"],"conflict")
+        self.assertEqual(rejected,self.call(path,fresh,review_overlap))
+        status_path="/rest/v1/rpc/reviewed_task_creation_status"
+        self.assertEqual(rejected,self.call(status_path,fresh,{"expected_owner":fresh_owner,"p_request_id":review_overlap["p_request_id"]}))
+        allowed=self.call(path,fresh,{**review_overlap,"p_request_id":str(uuid.uuid4()),"p_review":{**review_overlap["p_review"],"conflict_policy":"allow"}})
+        self.assertEqual(allowed[1]["outcome"],"saved")
+
         later=(fixture.now().date()+fixture.timedelta(days=8)).isoformat()
         saved_later=self.call(path,fresh,{**timed,"p_request_id":str(uuid.uuid4()),"p_review":{**timed["p_review"],"target_day":later,"title":"Later clock"}})
         self.assertEqual(saved_later[0],200)

@@ -192,6 +192,7 @@ jobs:
             memoryCloudBrowserSmoke.cjs \
             routineWeekBrowserSmoke.cjs \
             reviewedTaskCreationBrowserSmoke.cjs \
+            creationConflictBrowserSmoke.cjs \
             timedChatCreationBrowserSmoke.cjs \
             laterAgendaBrowserSmoke.cjs \
             reviewedOneOffEditBrowserSmoke.cjs \

@@ -16,7 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,creationPrivateReview,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -687,6 +687,16 @@ function SignedInShell({
         task={editedTask}
         owner={session.user.id}
         onReviewedSubmit={data.submitReviewedTaskCreation}
+        onReviewedStatus={data.checkReviewedTaskCreation}
+        onReviewedCancel={data.cancelReviewedTaskCreation}
+        onVerifyCreation={async request=>{
+          const origin=currentPlan.current;
+          if(origin.owner!==request.owner||origin.day!==request.day||origin.zone!==request.zone||data.calendarChanging)return {kind:'unavailable',message:'Your account calendar changed. Open a fresh review.'};
+          if(!request.task.clock)return null;
+          if(!await verifyPlanSnapshot())return {kind:'unavailable',message:'Saved private commitments could not be verified. Refresh your plans first.'};
+          const problem=creationPrivateReview(request,origin.cards,origin.protectedPlan,origin.store);
+          return samePlanSnapshot(origin)?problem:{kind:'unavailable',message:'Your private plan changed. Review the time again.'};
+        }}
         initialDraft={chatTaskCreation?.draft}
         initialCalendarReview={chatTaskCreation?{day:chatTaskCreation.day,timeZone:chatTaskCreation.zone}:undefined}
         onReviewedSaved={chatTaskCreation?.reply}

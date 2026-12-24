@@ -33,10 +33,10 @@ async function check(browser,width,height){
        if(name==='prepare_routine_week'){assert.equal(args.p_date,today);prepared.push(args.p_date);data=0;}
        if(name==='save_reviewed_task_creation'){
          calls.push({name,args});assert.equal(args.expected_owner,user.id);assert.equal(args.expected_zone,'Asia/Karachi');assert.equal(args.expected_today,today);
-         const task=args.p_review;assert.equal(task.kind,'routine');assert.deepEqual(task.days,[1,5]);
+         const task=args.p_review;assert.equal(task.kind,'routine');assert.equal(task.conflict_policy,'check');assert.deepEqual(task.days,[1,5]);
          routine={id:'routine',title:task.title,kind:'routine',effort:task.effort,important:task.important,
            schedule_time:task.clock,duration_min:task.duration,recurrence:{days:task.days}};
-         data={owner_id:user.id,request_id:args.p_request_id,outcome:'saved',task_id:'00000000-0000-4000-8000-000000000042',occurrence_id:null};
+         data={owner_id:user.id,request_id:args.p_request_id,outcome:'saved',task_id:'00000000-0000-4000-8000-000000000042',occurrence_id:null,review:{zone:args.expected_zone,today:args.expected_today,task:args.p_review}};
        }
        if(name==='edit_reviewed_routine_clock'){
          calls.push({name,args});assert.equal(args.p_task_id,'routine');assert.deepEqual(args.p_expected.days,[1,5]);assert.deepEqual(args.p_days,[4]);assert.equal(args.p_expected.clock,'19:00');assert.equal(args.p_expected_timezone,'Asia/Karachi');assert.equal(args.p_expected_day,today);assert.equal(args.p_clock,'18:15');

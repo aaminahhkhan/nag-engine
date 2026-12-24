@@ -1248,6 +1248,19 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     }catch{return null;}
   },[session.user.id,refreshData]);
 
+  const checkReviewedTaskCreation=useCallback(async(request:ReviewedTaskCreation):Promise<ReviewedTaskCreationOutcome|null>=>{
+    if(!supabase||!validReviewedTaskCreation(request,session.user.id))return null;
+    try{const {data,error}=await supabase.rpc('reviewed_task_creation_status',{expected_owner:request.owner,p_request_id:request.id});
+      const outcome=error?null:parseReviewedTaskCreationReceipt(data,request);if(outcome==='saved')await refreshData({silent:true});return outcome;
+    }catch{return null;}
+  },[session.user.id,refreshData]);
+  const cancelReviewedTaskCreation=useCallback(async(request:ReviewedTaskCreation):Promise<ReviewedTaskCreationOutcome|null>=>{
+    if(!supabase||!validReviewedTaskCreation(request,session.user.id))return null;
+    try{const {data,error}=await supabase.rpc('cancel_reviewed_task_creation',{expected_owner:request.owner,expected_zone:request.zone,expected_today:request.day,p_request_id:request.id,p_review:request.task});
+      const outcome=error?null:parseReviewedTaskCreationReceipt(data,request);if(outcome==='saved')await refreshData({silent:true});return outcome;
+    }catch{return null;}
+  },[session.user.id,refreshData]);
+
   const submitReviewedTaskBatch=useCallback(async(batch:ChatTaskBatch):Promise<'saved'|'stale'|'unconfirmed'>=>{
     if(!supabase || !validateChatTaskBatch(batch)) {setError('The task review is invalid.');return 'unconfirmed';}
     setBusy(true);setError(null);
@@ -2204,7 +2217,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     togglePrayer,
     simulateEarlyPrayer,
     devUnlockPrayers,
-    createTask,submitReviewedTaskCreation,
+    createTask,submitReviewedTaskCreation,checkReviewedTaskCreation,cancelReviewedTaskCreation,
     importGuestTask,checkGuestImport,
     createChatTaskBatch,
     submitReviewedTaskBatch,

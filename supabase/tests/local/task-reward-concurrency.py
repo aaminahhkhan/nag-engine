@@ -996,3 +996,34 @@ with psycopg.connect(DSN,autocommit=True) as control:
     assert control.execute("select count(*) from one_off_edit_receipts where user_id=%s",(EDIT_OWNER,)).fetchone()==(1,)
     assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(EDIT_OWNER,)).fetchone()==before
 print("PASS: competing long-range edit/cancel produce one decisive receipt, preserve occurrence identity and wallet.")
+
+# Two separate manual timed requests for the same unoccupied interval race.
+# The calendar lock lets one create; the other gets a durable reviewable
+# conflict, and cannot silently become saved if retried later.
+CONFLICT_OWNER=uuid4()
+with psycopg.connect(DSN,autocommit=True) as control:
+    control.execute("insert into auth.users(id,email) values(%s,'creation-conflict@example.invalid')",(CONFLICT_OWNER,))
+    control.execute("update profiles set timezone='UTC' where user_id=%s",(CONFLICT_OWNER,))
+    today=control.execute("select (public._now() at time zone 'UTC')::date").fetchone()[0]
+    target=today+timedelta(days=8);ids=[uuid4(),uuid4()]
+    def draft(i):return {"title":"Concurrent manual "+str(i),"kind":"one_off","effort":2,"important":False,"duration":30,"clock":"14:00","days":None,"target_day":target.isoformat(),"conflict_policy":"check"}
+    def create_conflict(conn,i,request=None,payload=None):
+        return actor(conn,CONFLICT_OWNER,"select save_reviewed_task_creation(%s,'UTC',%s,%s,%s::jsonb)",(CONFLICT_OWNER,today,request or ids[i],json.dumps(payload or draft(i))))[0]
+    before=control.execute("select xp_total,coins,trust from user_state where user_id=%s",(CONFLICT_OWNER,)).fetchone()
+    with psycopg.connect(DSN) as gate,psycopg.connect(DSN) as a,psycopg.connect(DSN) as b,ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            gate.execute("select pg_advisory_xact_lock(hashtextextended('lifequest_calendar:'||%s,0))",(str(CONFLICT_OWNER),))
+            f1=pool.submit(create_conflict,a,0);wait_wallet(a,f1)
+            f2=pool.submit(create_conflict,b,1);wait_wallet(b,f2)
+            gate.commit()
+            results=[f1.result(timeout=10),f2.result(timeout=10)]
+        finally:gate.rollback()
+    assert sorted(r["outcome"] for r in results)==["conflict","saved"]
+    refused=next(i for i,r in enumerate(results) if r["outcome"]=="conflict")
+    assert create_conflict(control,refused)==results[refused]
+    assert control.execute("select count(*) from tasks where user_id=%s",(CONFLICT_OWNER,)).fetchone()==(1,)
+    override=create_conflict(control,refused,uuid4(),{**draft(refused),"conflict_policy":"allow"})
+    assert override["outcome"]=="saved"
+    assert control.execute("select count(*) from task_occurrences where user_id=%s",(CONFLICT_OWNER,)).fetchone()==(2,)
+    assert control.execute("select xp_total,coins,trust from user_state where user_id=%s",(CONFLICT_OWNER,)).fetchone()==before
+print("PASS: simultaneous manual timed creation produces one save and one durable conflict; explicit new override allowed, zero rewards.")

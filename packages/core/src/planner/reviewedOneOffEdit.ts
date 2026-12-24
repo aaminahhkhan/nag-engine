@@ -77,21 +77,24 @@ export function oneOffEditScheduleChanged(request:ReviewedOneOffEdit){
 }
 /** Select target-date private commitments locally, including preceding
  * overnight work. Never transmit their titles, times or health records. */
+export function privateTaskWindowCheck(day:string,clock:string,minutes:number|null,zone:string,cards:readonly ProjectCard[],protectedRows:readonly ProtectedTime[],medications:MedicationStore,allowOvernight=false):string|null{
+ const minute=clock.slice(0,5);
+ if(!validReminderTime(minute)||clock.length>5&&!/^\d{2}:\d{2}:00(?:\.0+)?$/.test(clock))return 'Choose a 24-hour time without seconds.';
+ const start=uniqueWallTimeDate(day,minute,zone);
+ if(!start)return 'This clock is unavailable in the saved time zone.';
+ const end=new Date(start.getTime()+(minutes??1)*60000);
+ if(!allowOvernight&&profileDayKey(new Date(end.getTime()-1),zone)!==day)return 'Choose a time and length that end on the selected day.';
+ const priorDay=shift(day,-1),anchor=new Date(start.getTime()-2*86400000);
+ if(unresolvedProtectedTimes(protectedRows,priorDay,zone).length||unresolvedStudySessions(cards,priorDay,zone).length)
+  return 'A saved private commitment has an unresolved clock near this date. Review it first.';
+ const medication=privateReminderPlanning(medications,day,zone);
+ if(medication.needsReview)return 'A private reminder near this date needs time-zone review.';
+ const all=[...activeStudyBlocks(cards,anchor,zone),...protectedTimeBlocks(protectedRows,anchor,zone),...medication.points];
+ if(all.some(b=>Date.parse(b.starts_at)<end.getTime()&&Date.parse(b.ends_at)>start.getTime()))return 'That time overlaps a saved study or private commitment. Choose another time.';
+ return null;
+}
 export function oneOffEditPrivateCheck(request:ReviewedOneOffEdit,cards:readonly ProjectCard[],protectedRows:readonly ProtectedTime[],medications:MedicationStore):string|null{
  const c=request.change;
  if(c.action==='archive'||!oneOffEditScheduleChanged(request)||c.clock===null)return null;
- const minute=c.clock.slice(0,5);
- if(!validReminderTime(minute)||c.clock.length>5&&!/^\d{2}:\d{2}:00(?:\.0+)?$/.test(c.clock))return 'Choose a 24-hour time without seconds.';
- const start=uniqueWallTimeDate(c.day,minute,request.zone);
- if(!start)return 'This clock is unavailable in the saved time zone.';
- const end=new Date(start.getTime()+(c.minutes??1)*60000);
- if(profileDayKey(new Date(end.getTime()-1),request.zone)!==c.day)return 'Choose a time and length that end on the selected day.';
- const priorDay=shift(c.day,-1),anchor=new Date(start.getTime()-2*86400000);
- if(unresolvedProtectedTimes(protectedRows,priorDay,request.zone).length||unresolvedStudySessions(cards,priorDay,request.zone).length)
-  return 'A saved private commitment has an unresolved clock near this date. Review it first.';
- const medication=privateReminderPlanning(medications,c.day,request.zone);
- if(medication.needsReview)return 'A private reminder near this date needs time-zone review.';
- const all=[...activeStudyBlocks(cards,anchor,request.zone),...protectedTimeBlocks(protectedRows,anchor,request.zone),...medication.points];
- if(all.some(b=>Date.parse(b.starts_at)<end.getTime()&&Date.parse(b.ends_at)>start.getTime()))return 'That time overlaps a saved study or private commitment. Choose another time.';
- return null;
+ return privateTaskWindowCheck(c.day,c.clock,c.minutes,request.zone,cards,protectedRows,medications);
 }

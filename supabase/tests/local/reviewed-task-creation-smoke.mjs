@@ -73,6 +73,24 @@ try {
  await val("select ensure_occurrences($1::date)",[tomorrow]);
  assert.equal(await val("select scheduled_at from task_occurrences where task_id=$1 and occurrence_date=$2::date",[futureRoutineResult.task_id,tomorrow]).then(v=>v.toISOString()),tomorrow+'T09:30:00.000Z');
  assert.deepEqual(await save(id(1)),first);
+ // Explicit timed manual creation: the first attempt records a non-mutating
+ // conflict receipt; a new acknowledged request may keep that exact time.
+ const same={...draft,title:'Overlap review',clock:'09:45',duration:15,target_day:tomorrow,conflict_policy:'check'};
+ const refused=await save(id(14),same);assert.equal(refused.outcome,'conflict');assert.deepEqual(await save(id(14),same),refused);
+ const status=await val("select reviewed_task_creation_status($1,$2)",[A,id(14)]);assert.deepEqual(status,refused);
+ const allowed=await save(id(15),{...same,conflict_policy:'allow'});assert.equal(allowed.outcome,'saved');
+ assert.deepEqual(await save(id(15),{...same,conflict_policy:'allow'}),allowed);
+ const cancel=await val("select cancel_reviewed_task_creation($1,'UTC',$2::date,$3,$4::jsonb)",[A,today,id(16),same]);
+ assert.equal(cancel.outcome,'cancelled');assert.deepEqual(await save(id(16),same),cancel);
+ const startDay=new Date(Date.parse(today+'T00:00Z')+4*86400000).toISOString().slice(0,10),nextDay=new Date(Date.parse(startDay+'T00:00Z')+86400000).toISOString().slice(0,10);
+ const d1=await val("select extract(isodow from $1::date)::int",[startDay]),d2=await val("select extract(isodow from $1::date)::int",[nextDay]);
+ await val("select task_id from create_task('Fixed second day','one_off',2::smallint,false,'12:05'::time,30,null,$1::date)",[nextDay]);
+ const repeat={...draft,title:'First-week review',kind:'routine',days:[d1,d2],clock:'12:00',duration:30,target_day:startDay,conflict_policy:'check'};
+ assert.equal((await save(id(17),repeat)).outcome,'conflict');
+ await val("select task_id from create_task('Next midnight fixed','one_off',2::smallint,false,'00:05'::time,20,null,$1::date)",[nextDay]);
+ const overnight={...draft,title:'Manual late task',clock:'23:50',duration:30,target_day:startDay,conflict_policy:'check'};
+ assert.equal((await save(id(18),overnight)).outcome,'conflict');
+
  // Isolated dev clock only: exercise the actual canonical missing and
  // repeated IANA wall-clock paths, not a guessed local-client equivalent.
  await db.exec('reset role');await db.query("update profiles set timezone='America/New_York' where user_id=$1",[B]);

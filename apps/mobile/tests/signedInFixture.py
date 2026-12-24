@@ -481,6 +481,23 @@ class Handler(BaseHTTPRequestHandler):
                     result.update({"outcome":"saved","day":target.isoformat(),"clock":clock,"at":at})
             a["one_off_edit_receipts"][req_id]={"payload":b,"result":result}
             return self.respond(result)
+        if action in {"reviewed_task_creation_status","cancel_reviewed_task_creation"}:
+            owner=a["user"]["id"]
+            if b.get("expected_owner")!=owner:return self.reject("Exact creation owner required",403)
+            rid=b.get("p_request_id")
+            try:
+                if str(uuid.UUID(rid))!=rid:return self.reject("Invalid request identity")
+            except (ValueError,TypeError,AttributeError):return self.reject("Invalid request identity")
+            old=a["creation_receipts"].get(rid)
+            if action=="reviewed_task_creation_status":
+                return self.respond(old["result"] if old else {"owner_id":owner,"request_id":rid,"outcome":"none"})
+            if set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_review"}:return self.reject("Invalid cancellation")
+            if old:
+                if old["payload"]!=b:return self.reject("Changed request identity")
+                return self.respond(old["result"])
+            result={"owner_id":owner,"request_id":rid,"outcome":"cancelled","review":{"zone":b["expected_zone"],"today":b["expected_today"],"task":b["p_review"]}}
+            a["creation_receipts"][rid]={"payload":b,"result":result}
+            return self.respond(result)
         if action == "save_reviewed_task_creation":
             if set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_review"} or b["expected_owner"]!=a["user"]["id"]:
                 return self.reject("Exact creation owner and request required",403)
@@ -497,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
             if b["expected_today"]!=date or b["expected_zone"]!=a["profile"]["timezone"]:
                 return self.respond(outcome("calendar_changed"))
             row=b["p_review"]
-            if (not isinstance(row,dict) or set(row)-{"target_day"}!={"title","kind","effort","important","duration","clock","days"}
+            if (not isinstance(row,dict) or set(row)-{"target_day","conflict_policy"}!={"title","kind","effort","important","duration","clock","days"}
                 or row["kind"]!="one_off" or row["days"] is not None
                 or not isinstance(row["title"],str) or not 1<=len(row["title"].strip())<=120
                 or type(row["effort"]) is not int or not 1<=row["effort"]<=5 or type(row["important"]) is not bool
@@ -518,12 +535,23 @@ class Handler(BaseHTTPRequestHandler):
                     scheduled=datetime.combine(target,parsed,tzinfo=timezone.utc)
                 except (ValueError,TypeError):return self.reject("Invalid clock")
                 if scheduled<=now():return self.respond(outcome("clock_unavailable"))
+                if row.get("conflict_policy")=="check":
+                    end=scheduled+timedelta(minutes=row["duration"] or 1)
+                    for other in a["occurrences"].values():
+                        old_at=other.get("scheduled_at")
+                        if other["status"]!="pending" or not old_at:continue
+                        old_task=a["tasks"].get(other["task_id"])
+                        old_start=datetime.fromisoformat(old_at)
+                        if old_start<end and (old_task["duration_min"] is None or old_start+timedelta(minutes=old_task["duration_min"])>scheduled):
+                            result={**outcome("conflict"),"review":{"zone":b["expected_zone"],"today":b["expected_today"],"task":row}}
+                            a["creation_receipts"][request_id]={"payload":b,"result":result}
+                            return self.respond(result)
             tid=add_task(a,row["title"],target.isoformat(),row["effort"],row["important"],row["duration"])
             oid=next(o["id"] for o in a["occurrences"].values() if o["task_id"]==tid)
             if scheduled:
                 a["tasks"][tid]["schedule_time"]=row["clock"]
                 a["occurrences"][oid].update({"scheduled_at":scheduled.isoformat(),"planned_clock":row["clock"]})
-            result={**outcome("saved"),"task_id":tid,"occurrence_id":oid}
+            result={**outcome("saved"),"task_id":tid,"occurrence_id":oid,"review":{"zone":b["expected_zone"],"today":b["expected_today"],"task":row}}
             a["creation_receipts"][request_id]={"payload":b,"result":result}
             return self.respond(result)
         if action == "create_reviewed_task":
