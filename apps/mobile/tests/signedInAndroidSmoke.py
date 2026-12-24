@@ -31,6 +31,8 @@ def fill(label, value, clear=False, dismiss=True):
     for ch in value:
         if ch == ";":
             ui.adb("shell", "input", "keyevent", "KEYCODE_SEMICOLON")
+        elif ch == "|":
+            ui.adb("shell", "input", "text", r"\|")
         else:
             ui.adb("shell", "input", "text", "%s" if ch == " " else ch)
         time.sleep(.06)
@@ -460,6 +462,25 @@ def multi_day_study():
     assert ui.editable_input("Draft task minutes").get("text","") in ("","Leave blank")
     ui.capture("learning-task-draft");button("Discard draft",scroll=True);button("Home");ui.find("0 Coins")
     print("PASS: installed ready learning step task draft uses exact title and no invented estimate; cancelled without reward.",flush=True)
+    # Recall batch is opened from normal X chat and saved into an active
+    # project, without inventing an answer or adding any game reward.
+    recall="Q: Array? | A: Ordered items"
+    def open_recall():
+        fill("Message X","Add recall cards to Cedar roadmap: "+recall,clear=True);button("Send message")
+        ui.scroll_find("Recall cards from X")
+        assert ui.editable_input("Recall card list").get("text")==recall
+        button("Review recall cards",scroll=True);ui.scroll_find("Answer: Ordered items")
+    button("Chat with X",scroll=True);open_recall()
+    button("Cancel recall card review",scroll=True);ui.scroll_find("Recall card review closed. Nothing was saved.")
+    button("Chat");open_recall();ui.capture("chat-recall-reviewed")
+    button("Save selected recall cards",scroll=True);ui.scroll_find("Recall cards saved. Start a practice round whenever you like.")
+    ui.scroll_find("1 due · 1 total");ui.scroll_find("Array?")
+    button("Chat");button("Home");ui.find("0 Coins")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True);open_recall()
+    button("Save selected recall cards",scroll=True);ui.scroll_find("A question or card ID is already saved, repeated, or invalid. Edit the list before saving.")
+    button("Cancel recall card review",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed X recall-card review, cancel, exact save, duplicate refusal after cold restore, no reward.",flush=True)
+
 
 
 

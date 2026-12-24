@@ -21,18 +21,18 @@ type Round = {
   logged: boolean;
 };
 
-export default function RevisionPractice({ questions, chapters, today, timeZone, saving, onChange, onLogResult }: {
+export default function RevisionPractice({ questions, chapters, today, timeZone, saving, onChange, onLogResult,initialOpen=false,onOpenBatch,batchDisabled=false }: {
   questions: readonly RevisionQuestion[];
   chapters: readonly ExamChapter[];
   today: string;
   timeZone: string;
-  saving: boolean;
+  saving: boolean;initialOpen?:boolean;onOpenBatch?:()=>void;batchDisabled?:boolean;
   onLogResult: (result:RevisionRound) => Promise<{ok:boolean;error?:string}>;
   onChange: (update: (before: RevisionQuestion[]) => RevisionQuestion[]) => Promise<boolean>;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const [editor, setEditor] = useState<RevisionQuestion | null>(null);
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [round, setRound] = useState<Round | null>(null);
@@ -192,6 +192,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
         {scoped.length>500&&<Text style={styles.muted}>Each round covers up to 500 cards. Use chapter filters for smaller rounds.</Text>}
         {!!questions.length&&<Text accessibilityLiveRegion="polite" style={styles.title}>{due.length} due · {scoped.length} total</Text>}
         <View style={styles.actions}>
+          {!!onOpenBatch&&<StudyAction label="Add several recall cards" disabled={saving||!!removeId||batchDisabled} onPress={onOpenBatch}/>}
           <StudyAction label="Add question" disabled={saving} onPress={() => {
             setRemoveId(null);
             setEditor({ id: Crypto.randomUUID(), prompt: '', answer: '', chapterId:activeScope??undefined });

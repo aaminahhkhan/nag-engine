@@ -5,26 +5,28 @@ import {theme} from '../theme/theme';
 import {formatProjectDate,type ProjectCard} from '@foundation/core';
 
 export default function ChatExamDeadlineChoices({cards,deadline,kind='exam',selected,disabled,stale,onSelect,onOpen,onClose}:{
-  cards:ProjectCard[];deadline?:string;kind?:'exam'|'project';selected:string|null;disabled:boolean;stale:boolean;
+  cards:ProjectCard[];deadline?:string;kind?:'exam'|'project'|'revision';selected:string|null;disabled:boolean;stale:boolean;
   onSelect:(id:string)=>void;onOpen:()=>void;onClose:()=>void;
 }){
   const styles=usePaletteStyles(base);
-  return <View style={styles.panel} testID={kind==='exam'?'chat-exam-deadline-choices':'chat-learning-roadmap-choices'}>
-    <Text accessibilityRole="header" style={styles.title}>Which {kind} did you mean?</Text>
-    <Text style={styles.copy}>{kind==='exam'&&deadline?'New date: '+formatProjectDate(deadline)+'. ':''}Pick the saved {kind}; nothing changes yet.</Text>
+ const noun=kind==='revision'?'card':kind;
+  return <View style={styles.panel} testID={kind==='exam'?'chat-exam-deadline-choices':kind==='revision'?'chat-revision-card-choices':'chat-learning-roadmap-choices'}>
+    <Text accessibilityRole="header" style={styles.title}>Which {noun} did you mean?</Text>
+    <Text style={styles.copy}>{kind==='exam'&&deadline?'New date: '+formatProjectDate(deadline)+'. ':''}Pick the saved {noun}; nothing changes yet.</Text>
     {stale?<Text accessibilityLiveRegion="polite" style={styles.copy}>The account, calendar or saved cards changed. Close this review and ask again.</Text>:
-      cards.map((card,index)=><Pressable key={card.id} accessibilityRole="radio" accessibilityLabel={`${kind==='exam'?'Exam':'Project'} ${index+1}: ${card.title}, ${card.dueDate?formatProjectDate(card.dueDate):'no date'}`} accessibilityState={{checked:selected===card.id,disabled}} aria-checked={selected===card.id}
+      cards.map((card,index)=><Pressable key={card.id} accessibilityRole="radio" accessibilityLabel={`${card.kind==='exam'?'Exam':'Project'} ${index+1}: ${card.title}, ${card.dueDate?formatProjectDate(card.dueDate):'no date'}`} accessibilityState={{checked:selected===card.id,disabled}} aria-checked={selected===card.id}
         disabled={disabled} onPress={()=>onSelect(card.id)} style={[styles.option,selected===card.id&&styles.selected]}>
         <Text style={styles.optionTitle}>{selected===card.id?'✓ ':''}{index+1}. {card.title}</Text>
+        {kind==='revision'&&<Text style={styles.copy}>{card.kind==='exam'?'Exam':'Project'}</Text>}
         <Text style={styles.copy}>Current date: {card.dueDate?formatProjectDate(card.dueDate):'Not set'}</Text>
         {!!card.nextStep&&<Text style={styles.copy}>Next: {card.nextStep}</Text>}
-        <Text style={styles.copy}>{kind==='exam'?(card.studyPlan?.sessions.length??0)+' study sessions':(card.learningPath?.length??0)+' learning steps'} · {card.progress.length} progress entries</Text>
+        <Text style={styles.copy}>{kind==='exam'?(card.studyPlan?.sessions.length??0)+' study sessions':kind==='revision'?(card.revisionQuestions?.length??0)+' recall cards':(card.learningPath?.length??0)+' learning steps'} · {card.progress.length} progress entries</Text>
       </Pressable>)}
     <Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||stale||!selected}} disabled={disabled||stale||!selected}
       onPress={onOpen} style={[styles.action,styles.primary,(disabled||stale||!selected)&&styles.disabled]}>
-      <Text style={styles.actionText}>Review selected {kind}</Text>
+      <Text style={styles.actionText}>Review selected {noun}</Text>
     </Pressable>
-    <Pressable accessibilityRole="button" onPress={onClose} style={styles.action}><Text style={styles.actionText}>Close {kind} review</Text></Pressable>
+    <Pressable accessibilityRole="button" onPress={onClose} style={styles.action}><Text style={styles.actionText}>Close {kind==='revision'?'recall card':kind} review</Text></Pressable>
   </View>;
 }
 const base=StyleSheet.create({

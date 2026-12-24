@@ -11,6 +11,8 @@ import WeeklyStudyPlan from './WeeklyStudyPlan';
 import CardFocusTimer from './CardFocusTimer';
 import LearningPathPanel from './LearningPathPanel';
 import LearningRoadmapEditor from './LearningRoadmapEditor';
+import RevisionBatchEditor from './RevisionBatchEditor';
+import {applyRevisionBatch,verifyChatRevisionBatchSeed,type ChatRevisionBatchSeed,type RevisionBatchReview} from '@foundation/core';
 import RevisionPractice from './RevisionPractice';
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
@@ -30,8 +32,8 @@ function Action({ label, onPress, primary, disabled }: {
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatExamDeadlineSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed;
+export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatExamDeadlineSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -45,6 +47,9 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const initialRoadmapText=ready?verifyChatLearningRoadmapSeed(initialRoadmapSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [chatRoadmap,setChatRoadmap]=useState<ChatLearningRoadmapSeed|undefined>(()=>initialRoadmapText?initialRoadmapSeed:undefined);
   const [roadmapNotice,setRoadmapNotice]=useState('');
+  const initialRevisionText=ready?verifyChatRevisionBatchSeed(initialRevisionSeed,projects.ownerId,today,projects.timeZone,cards):null;
+  const [revisionEditor,setRevisionEditor]=useState<{id:string;original:ProjectCard;seed?:ChatRevisionBatchSeed}|null>(()=>initialRevisionText&&initialRevisionSeed?{id:initialRevisionSeed.original.id,original:initialRevisionSeed.original,seed:initialRevisionSeed}:null);
+  const [revisionNotice,setRevisionNotice]=useState(''),[revealRevision,setRevealRevision]=useState<string|null>(null);
   const [revealLearningPath,setRevealLearningPath]=useState<string|null>(null);
   const [chatDeadline,setChatDeadline]=useState<ChatExamDeadlineSeed|undefined>(()=>initialForm?initialDeadlineSeed:undefined);
   const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(()=>
@@ -54,7 +59,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
     focusScope.current.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day;
 
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
-  const [validation, setValidation] = useState(()=>initialDeadlineSeed&&!initialForm?'The exam or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':'');
+  const [validation, setValidation] = useState(()=>initialDeadlineSeed&&!initialForm?'The exam or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':'');
   const [recallDetails,setRecallDetails]=useState<string|null>(null);
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
   const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string}|null>(null);
@@ -147,13 +152,26 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
     return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This project is no longer available.':undefined)};
   }
 
+  async function saveRevisionBatch(review:RevisionBatchReview){
+    let changed=false,blocker='';
+    const guard=()=>focusScope.current.owner===review.owner&&focusScope.current.today===review.day&&focusScope.current.zone===review.zone&&profileDayKey(new Date(),review.zone)===review.day;
+    if(!guard())return {ok:false,error:'The account or profile calendar changed. Open a new recall review.'};
+    const ok=await write(existing=>{
+      const matches=existing.filter(item=>item.id===review.original.id);
+      if(matches.length!==1||JSON.stringify(matches[0])!==JSON.stringify(review.original)){blocker='The saved card changed. Reload before reviewing the recall cards again.';return existing;}
+      const result=applyRevisionBatch(matches[0],review.rows,review.chapterId,review.day);
+      if('error'in result){blocker=result.error;return existing;}
+      changed=true;return existing.map(item=>item.id===review.original.id?result.card:item);
+    },guard);
+    return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This card is no longer available.':undefined)};
+  }
   return <View style={styles.root}>
-    <BlueHourHeader title="Project cards" back={{label:initialDeadlineSeed||initialRoadmapSeed?'Chat':'Home',onPress:onHome,disabled:saving}}
-      action={{label:'New card',onPress:()=>{ setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');clearMoves();setFocusCard(undefined);setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving||!!chatRoadmap}} />
+    <BlueHourHeader title="Project cards" back={{label:initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed?'Chat':'Home',onPress:onHome,disabled:saving}}
+      action={{label:'New card',onPress:()=>{ setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');clearMoves();setFocusCard(undefined);setEditing({ id:null,form:{...blank} }); setProgress(null); setValidation(''); },disabled:!ready||saving||!!chatRoadmap||!!revisionEditor}} />
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.muted}>Keep your deadlines, next steps, and progress in one place. Cards are saved on this device for this account. Study reminders are optional.</Text>
       <Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} onPress={onAgenda} disabled={saving} />
-      {!!focusCard && <Action label="Show all cards" onPress={()=>{setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setFocusCard(undefined);setEditing(null);setProgress(null);setValidation('');clearMoves();}} disabled={saving||!!chatRoadmap} />}
+      {!!focusCard && <Action label="Show all cards" onPress={()=>{setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setFocusCard(undefined);setEditing(null);setProgress(null);setValidation('');clearMoves();}} disabled={saving||!!chatRoadmap||!!revisionEditor} />}
       {ready && !!focusCard && !shownCards.length && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
@@ -161,6 +179,14 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       {!ready && !!error && <Action label="Try again" onPress={retryLoad} />}
       {ready&&!focusCard&&!editing&&!progress&&<FolderEvidenceReview projects={projects} today={today} initialOpen={initialFolderReview}/>}
       {!!roadmapNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{roadmapNotice}</Text>}
+      {!!revisionNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{revisionNotice}</Text>}
+      {revisionEditor&&<View style={styles.card}>
+        <Text style={styles.heading}>Recall cards for {revisionEditor.original.title}</Text>
+        <RevisionBatchEditor card={cards.find(card=>card.id===revisionEditor.id)??revisionEditor.original} owner={projects.ownerId} today={today} zone={projects.timeZone}
+          ready={ready&&cards.filter(card=>card.id===revisionEditor.id).length===1} saving={saving} initialSeed={revisionEditor.seed}
+          onClose={()=>{setRevealRevision(revisionEditor.id);setRevisionEditor(null);setRevisionNotice('Recall card review closed. Nothing was saved.');}}
+          onSave={async review=>{const result=await saveRevisionBatch(review);if(result.ok){setRevealRevision(review.original.id);setRevisionEditor(null);setRevisionNotice('Recall cards saved. Start a practice round whenever you like.');}return result;}}/>
+      </View>}
       {chatRoadmap&&<View style={styles.card}>
         <Text style={styles.heading}>Learning roadmap for {chatRoadmap.original.title}</Text>
         <LearningRoadmapEditor card={cards.find(card=>card.id===chatRoadmap.original.id)??chatRoadmap.original} owner={projects.ownerId} today={today} zone={projects.timeZone}
@@ -222,7 +248,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       </View>}
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
       {ready && !cards.length && !editing && <Text style={styles.muted}>No cards yet. Add an exam or ongoing project when you’re ready.</Text>}
-      {sortProjectCards(chatRoadmap?[]:shownCards).map((card: ProjectCard) => <View key={card.id} style={styles.card}>
+      {sortProjectCards(chatRoadmap||revisionEditor?[]:shownCards).map((card: ProjectCard) => <View key={card.id} style={styles.card}>
         <Text style={styles.label}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
         <Text style={styles.heading} accessibilityRole="header">{card.title}</Text>
         <Text style={styles.copy}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
@@ -341,7 +367,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             },guard);
             return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local save; your timer remains available after reload.':undefined)};
           }}/>}
-        <RevisionPractice questions={card.revisionQuestions ?? []} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
+        <RevisionPractice initialOpen={revealRevision===card.id} batchDisabled={!!editing||!!progress||!!deadlineReview||!!chatDeadline} onOpenBatch={card.completed?undefined:()=>{setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();}} questions={card.revisionQuestions ?? []} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
           onLogResult={async round => {
             let blocker='';
             const ok=await write(existing=>existing.map(item=>{
