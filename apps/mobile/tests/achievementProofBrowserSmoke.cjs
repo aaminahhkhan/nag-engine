@@ -128,11 +128,20 @@ async function run(browser,width,height){
     await button('Keep memory').tap();
     await page.getByTestId('personal-achievement-detail').getByText('Finished my demo',{exact:true}).waitFor();
     await button('Remove memory').tap();
+    const proofPrefix='@lifequest/achievement-proof/v1/'+encodeURIComponent(first.id)+'/';
+    const exactSavedKey=await page.evaluate(prefix=>Object.entries(localStorage).find(([k,v])=>k.startsWith(prefix)&&v.includes('Finished my demo'))?.[0],proofPrefix);
+    assert(exactSavedKey,'The exact saved proof still exists before explicit removal');
     await button('Confirm remove memory').tap();
+    // The card is already unmounted while the detail/review is open. Its
+    // detachment is not proof that the async local deletion finished.
+    await page.getByText('A little shelf for your first achievement.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),exactSavedKey),null);
     await card.waitFor({state:'detached'});
     await page.reload();
     await openMemories();await button('New achievement').waitFor();
+    await page.getByText('A little shelf for your first achievement.',{exact:true}).waitFor();
     assert.equal(await card.count(),0,'Deleted photo does not return after reload');
+    assert.equal(await page.evaluate(k=>localStorage.getItem(k),exactSavedKey),null);
     assert.deepEqual(writes,[],'Personal achievements never call the rewards write API');
     assert.deepEqual(errors,[]);
     console.log(width+' px: actual photo selection, validation, review, account-scoped persistence and deletion passed');

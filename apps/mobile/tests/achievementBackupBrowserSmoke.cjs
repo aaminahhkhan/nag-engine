@@ -75,7 +75,7 @@ const key=(owner,id)=>'@lifequest/achievement-proof/v1/'+owner+'/'+id;
  assert.equal(revision,1);assert.equal(writes.length,w===320?2:1);assert.deepEqual(JSON.parse(await storedLocal(A,card)),card);
  await b('View account backups').tap();await b('Review restore: '+card.title).waitFor();
  // Explicit device-only removal must not remove the account copy.
- await b('Close private backups').tap();await b('Open memory: '+card.title).tap();await b('Remove memory').tap();await b('Confirm remove memory').tap();await cards.waitFor({state:'detached'});
+ await b('Close private backups').tap();await b('Open memory: '+card.title).tap();await b('Remove memory').tap();await b('Confirm remove memory').tap();await t('A little shelf for your first achievement.').waitFor();await cards.waitFor({state:'detached'});
  assert.equal(await storedLocal(A,card),null);assert(stored);
  // The panel was closed by the local deletion review. Reopen and restore.
  await b('Manage private backups').tap();await b('View account backups').tap();await b('Review restore: '+card.title).tap();

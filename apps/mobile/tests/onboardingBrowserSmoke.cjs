@@ -40,15 +40,21 @@ async function firstRun(browser, width, height, prayers) {
     await start.click();
     await page.getByRole('alert').filter({hasText:'Enter a valid time zone'}).waitFor();
     await tz.fill('Asia/Karachi');
+    const quietToggle=page.getByRole('button',{name:'Quiet hours (optional)',exact:true});
+    assert.equal(await quietToggle.getAttribute('aria-expanded'),'false');
+    assert.equal(await page.getByRole('textbox',{name:'Setup quiet hours start'}).count(),0);
+    await quietToggle.click();
     const quietStart=page.getByRole('textbox',{name:'Setup quiet hours start'});
     const quietEnd=page.getByRole('textbox',{name:'Setup quiet hours end'});
     await quietStart.fill('22:00');await start.click();
     await page.getByRole('alert').filter({hasText:'Set both quiet-hours'}).waitFor();
     await quietEnd.fill('07:00');
+    await quietToggle.click();assert.equal(await quietStart.count(),0);await quietToggle.click();assert.equal(await quietStart.inputValue(),'22:00');assert.equal(await quietEnd.inputValue(),'07:00');
     assert.equal(await page.getByRole('radio',{name:'Keep reminders off'}).getAttribute('aria-checked'),'true');
     if(prayers)await page.getByRole('radio',{name:'Enable X reminders'}).click();
-    const startBounds=await quietStart.boundingBox(),endBounds=await quietEnd.boundingBox();
+    await quietEnd.scrollIntoViewIfNeeded();const startBounds=await quietStart.boundingBox(),endBounds=await quietEnd.boundingBox();
     assert(startBounds&&endBounds&&startBounds.x>=0&&endBounds.x+endBounds.width<=width&&endBounds.width>=72,'Both quiet-hour controls fit inside the phone');
+    const footer=page.getByTestId('onboarding-actions');await footer.waitFor();const primary=await start.boundingBox();assert(primary&&primary.height>=44&&primary.y>=0&&primary.y+primary.height<=height,'Start remains fixed and touchable while optional details scroll');
     const shots=process.env.LIFEQUEST_QA_SHOTS;if(shots){fs.mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/onboarding-'+width+'.png'});}
     await start.evaluate(el => {el.click(); el.click();});
     await page.getByRole('alert').filter({hasText:'Offline test: save failed once.'}).waitFor();

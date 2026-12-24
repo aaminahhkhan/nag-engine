@@ -69,6 +69,7 @@ const key=(owner,id)=>'@lifequest/achievement-proof/v1/'+owner+'/'+id;
  await peer.getByTestId('personal-achievement-card').getByText(card.title,{exact:true}).waitFor();
  await peer.getByRole('button',{name:'Open memory: '+card.title,exact:true}).tap();await peer.getByRole('button',{name:'Remove memory',exact:true}).tap();
  await peer.getByRole('button',{name:'Confirm remove memory',exact:true}).tap();
+ await peer.getByText('A little shelf for your first achievement.',{exact:true}).waitFor();
  await peer.getByTestId('personal-achievement-card').waitFor({state:'detached'});
  assert.equal(await storedLocal(A,card),null);await peer.close();
  await b('Confirm private backup').tap();
