@@ -119,3 +119,50 @@ export function applyStudySlots(cards:ProjectCard[],snapshot:StudySlotSnapshot,w
  }
  return next;
 }
+
+/** A batch is a single read-only remote snapshot of explicit profile dates.
+ * A malformed or incomplete response invalidates the entire review. */
+export function parseStudySlotBatchSnapshot(raw:unknown,owner:string,today:string,zone:string,days:readonly string[]):StudySlotSnapshot[]|null{
+ if(!raw||typeof raw!=='object'||days.length<2||days.length>7||new Set(days).size!==days.length)return null;
+ const v=raw as Record<string,unknown>,ordered=[...days].sort();
+ if(v.owner_id!==owner||v.today!==today||v.zone!==zone||!Array.isArray(v.snapshots)||v.snapshots.length!==ordered.length)return null;
+ const out:StudySlotSnapshot[]=[];
+ for(let i=0;i<ordered.length;i++){
+  const row=parseStudySlotSnapshot(v.snapshots[i],owner,ordered[i],zone,today);
+  if(!row||out.length&&row.at!==out[0].at)return null;
+  out.push(row);
+ }
+ return out;
+}
+export type StudySlotDayPlan={day:string;slots:StudySlot[];left:number};
+export type StudySlotBatchProposal={days:StudySlotDayPlan[];slots:StudySlot[];left:number}|{error:string;day:string};
+/** Each date has its own saved commitments and may legitimately contain no
+ * suitable slot. No date is silently substituted or dropped. */
+export function proposeStudySlotBatch(cards:readonly ProjectCard[],snapshots:readonly StudySlotSnapshot[],window:StudySlotWindow,blocks:readonly NamedStudyBlock[],now:Date):StudySlotBatchProposal{
+ const plans:StudySlotDayPlan[]=[];let previous='';
+ if(!snapshots.length||snapshots.length>7)return {error:'Choose at least one reviewed study day.',day:''};
+ for(const snapshot of snapshots){
+  if(snapshot.day<=previous||snapshot.zone!==snapshots[0].zone||(snapshot.today??snapshot.day)!==(snapshots[0].today??snapshots[0].day))return {error:'The calendar could not be verified.',day:snapshot.day};
+  const result=proposeStudySlots(cards,snapshot,window,blocks,now);
+  if('error'in result)return {...result,day:snapshot.day};
+  plans.push({day:snapshot.day,...result});previous=snapshot.day;
+ }
+ const slots=plans.flatMap(p=>p.slots);
+ if(new Set(slots.map(key)).size!==slots.length)return {error:'A study session has conflicting dates.',day:''};
+ return {days:plans,slots,left:plans.reduce((n,p)=>n+p.left,0)};
+}
+/** Compute every selected write on a temporary value. Any changed or unknown
+ * selected record cancels the whole device write, including earlier days. */
+export function applyStudySlotBatch(cards:ProjectCard[],snapshots:readonly StudySlotSnapshot[],window:StudySlotWindow,blocks:readonly NamedStudyBlock[],now:Date,selected:readonly StudySlot[]):ProjectCard[]|null{
+ if(!selected.length||new Set(selected.map(key)).size!==selected.length)return null;
+ const proposal=proposeStudySlotBatch(cards,snapshots,window,blocks,now);
+ if('error'in proposal)return null;
+ const reviewed=new Map(proposal.slots.map(s=>[key(s),s]));
+ if(selected.some(s=>JSON.stringify(reviewed.get(key(s)))!==JSON.stringify(s)))return null;
+ let next=cards;
+ for(const snapshot of snapshots){
+  const rows=selected.filter(s=>s.day===snapshot.day);
+  if(rows.length){const applied=applyStudySlots(next,snapshot,window,blocks,now,rows);if(!applied)return null;next=applied;}
+ }
+ return next;
+}

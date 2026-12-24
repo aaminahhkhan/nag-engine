@@ -238,6 +238,20 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call("/rest/v1/promises",token)[1][0]["status"],"active")
         self.assertEqual(self.call("/rest/v1/promise_results",token)[1][0]["trust_delta"],0)
 
+    def test_multi_day_study_snapshot(self):
+        from datetime import timedelta
+        token,owner=self.login(fixture.EXISTING)
+        foreign,_=self.login(fixture.REPEAT_USER)
+        current=fixture.now().date()
+        dates=[(current+timedelta(days=i)).isoformat() for i in (1,3)]
+        args={"expected_owner":owner,"expected_zone":"UTC","expected_day":current.isoformat(),"target_days":dates[::-1]}
+        path="/rest/v1/rpc/multi_day_study_slot_snapshot"
+        status,data=self.call(path,token,args);self.assertEqual(status,200)
+        self.assertEqual([x["day"] for x in data["snapshots"]],dates)
+        self.assertEqual(data["snapshots"][0]["at"],data["snapshots"][1]["at"])
+        self.assertEqual(self.call(path,foreign,args)[0],403)
+        self.assertNotEqual(self.call(path,token,{**args,"target_days":[dates[0],dates[0]]})[0],200)
+
     def test_account_separation_and_unsupported_mutation(self):
         returning, owner = self.login(fixture.EXISTING)
         status, result = self.call("/auth/v1/signup", data={"email": fixture.FRESH, "password": fixture.PASSWORD})

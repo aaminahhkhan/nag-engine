@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,studySlotDay,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
+import {proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,parseStudySlotBatchSnapshot,proposeStudySlotBatch,applyStudySlotBatch,studySlotDay,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',now=new Date(day+'T10:00Z');
 const snapshot:StudySlotSnapshot={day,zone,at:now.toISOString(),tasks:[{id:'tuition',day,clock:'16:00',at:day+'T11:00Z',minutes:30}]};
 const window={start:'15:30',end:'18:10'};
@@ -85,5 +85,37 @@ describe('future quiet study review',()=>{
   expect(parseStudySlotSnapshot({...raw,today:prev},'a',future,zone,day)).toBeNull();
   expect(parseStudySlotSnapshot({...raw,day:'2026-12-30'},'a','2026-12-30',zone,day)).toBeNull();
   expect(proposeStudySlots(futureCards,{...tomorrow,tasks:[{...tomorrow.tasks[0],at:null}]},win,[],now)).toHaveProperty('error');
+ });
+});
+
+
+describe('multi-day quiet study plan',()=>{
+ const d1='2026-12-24',d2='2026-12-26',win={start:'08:00',end:'10:00'};
+ const snapshots:StudySlotSnapshot[]=[{day:d1,today:day,zone,at:now.toISOString(),tasks:[{id:'class',day:d1,clock:'08:00',at:d1+'T03:00Z',minutes:30}]},{day:d2,today:day,zone,at:now.toISOString(),tasks:[]}];
+ const futureCards=[card('exam','2027-01-01',[item('one',30,{day:d1}),item('two',40,{day:d2}),item('three',25,{day:d2}),item('untouched',30)])];
+ const rest=[{id:'break',title:'Breakfast',starts_at:d2+'T03:00Z',ends_at:d2+'T03:15Z'}];
+ it('verifies exact whole read in order and rejects missing, repeated, wrong-owner and different-snapshot dates',()=>{
+  const response={owner_id:'a',today:day,zone,snapshots:snapshots.map(s=>({...s,owner_id:'a'}))};
+  expect(parseStudySlotBatchSnapshot(response,'a',day,zone,[d2,d1])).toEqual(snapshots);
+  expect(parseStudySlotBatchSnapshot({...response,snapshots:response.snapshots.slice(1)},'a',day,zone,[d1,d2])).toBeNull();
+  expect(parseStudySlotBatchSnapshot(response,'b',day,zone,[d1,d2])).toBeNull();
+  expect(parseStudySlotBatchSnapshot(response,'a',day,zone,[d1,d1])).toBeNull();
+  expect(parseStudySlotBatchSnapshot({...response,snapshots:[response.snapshots[0],{...response.snapshots[1],at:day+'T10:01Z'}]},'a',day,zone,[d1,d2])).toBeNull();
+ });
+ it('keeps selected quiet clocks only, no reminders and no other-day edits',()=>{
+  const result=proposeStudySlotBatch(futureCards,snapshots,win,rest,now);
+  if('error'in result)throw Error(result.error);
+  expect(result.days.map(x=>x.day)).toEqual([d1,d2]);expect(result.slots.map(s=>s.time)).toEqual(['08:30','08:15','08:45']);
+  const picked=result.slots.filter(s=>s.sessionId!=='three');
+  const next=applyStudySlotBatch(futureCards,snapshots,win,rest,now,picked)!;
+  expect(Object.fromEntries(next[0].studyPlan!.sessions.map(s=>[s.id,s.plannedTime??null]))).toEqual({one:'08:30',two:'08:45',three:null,untouched:null});
+  expect(computeStudyReminderPlan(next,'owner',now,{enabled:true,timeZone:zone}).items).toEqual([]);
+ });
+ it('refuses all selected rows if a later day changes, preserving original cards',()=>{
+  const result=proposeStudySlotBatch(futureCards,snapshots,win,rest,now);if('error'in result)throw Error(result.error);
+  const changed=[snapshots[0],{...snapshots[1],tasks:[{id:'new',day:d2,clock:'08:15',at:d2+'T03:15Z',minutes:30}]}];
+  expect(applyStudySlotBatch(futureCards,changed,win,rest,now,result.slots)).toBeNull();
+  expect(applyStudySlotBatch(futureCards,snapshots,win,rest,now,[result.slots[0],result.slots[0]])).toBeNull();
+  expect(futureCards[0].studyPlan!.sessions.every(s=>!s.plannedTime)).toBe(true);
  });
 });

@@ -326,6 +326,30 @@ def quick_chat_tools():
     print("PASS: installed local chat opt-in, cold-restored saved text and unsent draft, explicit delete and opt-out.",flush=True)
 
 
+def multi_day_study():
+    # Genuine installed local card/session authoring followed by one exact
+    # synthetic remote snapshot of two days; no fixture-injected local plan.
+    current=datetime.now(timezone.utc).date()
+    dates=[(current+timedelta(days=i)).isoformat() for i in (1,2)]
+    button("Agenda");button("Study");button("Open project cards",scroll=True)
+    button("New card");button("Exam",scroll=True);fill("Card name","Cedar study week",clear=True);button("Save card",scroll=True)
+    button("Weekly study plan",scroll=True)
+    button("Study tomorrow",scroll=True);fill("Study topic","Cedar arrays",clear=True);button("Show in Agenda",scroll=True);button("Add study session",scroll=True)
+    button("Add another session",scroll=True);fill("Study day",dates[1],clear=True);fill("Study topic","Cedar graphs",clear=True)
+    assert ui.editable_input("Study day").get("text")==dates[1]
+    # Show-in-Agenda stays selected after the previous save.
+    button("Add study session",scroll=True);ui.scroll_find("Cedar graphs")
+    button("Open Agenda",scroll=True);button("Study");button("Plan quiet study time",scroll=True);button("Plan several study days",scroll=True)
+    for day in dates:button("Study day "+day,scroll=True)
+    fill("Free window start","06:00",clear=True);fill("Free window end","07:30",clear=True)
+    button("Review study times",scroll=True);ui.scroll_find("Choose Cedar arrays at 06:00 on "+dates[0]);ui.scroll_find("Choose Cedar graphs at 06:00 on "+dates[1])
+    ui.capture("multi-day-study-reviewed");button("Save selected study times",scroll=True);ui.scroll_find("Study times saved. No reminders were enabled.")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Open project cards",scroll=True);button("Weekly study plan",scroll=True)
+    ui.scroll_find("Cedar arrays");ui.scroll_find("Study time: 06:00 · No alert");ui.scroll_find("Cedar graphs");ui.scroll_find("Study time: 06:00 · No alert")
+    ui.capture("multi-day-study-restarted");button("Home");ui.find("0 Coins")
+    print("PASS: installed authored multi-day study agenda, explicit review and cold-restored quiet clocks without reminders.",flush=True)
+
+
 def passive_nag_claim():
     credentials(PASSIVE_USER,"fixturepass123");ui.find("Reminder Birch");ui.find("0 Coins")
     def result():
@@ -470,6 +494,7 @@ def run():
     ui.find("0 Coins")
     offline_agenda()
     quick_chat_tools()
+    multi_day_study()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")

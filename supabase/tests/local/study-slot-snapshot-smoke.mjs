@@ -48,11 +48,18 @@ try{
  await assert.rejects(readFuture(A,'UTC',today,future),/calendar_changed/);
  await assert.rejects(readFuture(A,zone,today,today),/calendar_changed/);
  await assert.rejects(readFuture(A,zone,today,await val("select ($1::date+7)::text",[today])),/calendar_changed/);
+ const multi=(owner,timezone,day,days)=>val('select multi_day_study_slot_snapshot($1,$2,$3::date,$4::date[])',[owner,timezone,day,days]);
+ const batch=await multi(A,zone,today,[future,today]);assert.deepEqual(batch.snapshots.map(s=>s.day),[today,future]);assert.equal(batch.snapshots[0].at,batch.snapshots[1].at);
+ assert.deepEqual(batch.snapshots[0].tasks,x.tasks);assert.deepEqual(batch.snapshots[1].tasks,f.tasks);
+ await assert.rejects(multi(A,zone,today,[today,today]),/invalid_selected_days/);
+ await assert.rejects(multi(A,zone,today,[today]),/invalid_selected_days/);
+ await assert.rejects(multi(B,zone,today,[today,future]),/account_changed/);
+ await assert.rejects(multi(A,'UTC',today,[today,future]));
  await actor(B);assert.deepEqual((await readFuture(B,zone,today,future)).tasks.map(r=>r.id),['routine:'+excluded+':'+future]);
  assert.deepEqual((await read(B,zone,today)).tasks.map(r=>r.id),[other]);
  await db.exec('reset role');assert.deepEqual(await val("select jsonb_agg(to_jsonb(o) order by id) from task_occurrences o"),before);
  await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,$2,1,0,false)",[A,today]);await actor(A);await assert.rejects(read(A,zone,today),/day_closed/);
- await db.exec('reset role');await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,$2,1,0,false)",[A,future]);await actor(A);await assert.rejects(readFuture(A,zone,today,future),/day_closed/);
+ await db.exec('reset role');await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,$2,1,0,false)",[A,future]);await actor(A);await assert.rejects(readFuture(A,zone,today,future),/day_closed/);await assert.rejects(multi(A,zone,today,[prior,future]),/day_closed/);
  await db.exec('reset role;set role anon');await assert.rejects(readFuture(A,zone,today,future),/permission denied/);await assert.rejects(read(A,zone,today),/permission denied/);
- console.log('Study slot snapshot PASS: exact owner/calendar, pending timed rows across midnight, unresolved durations and clock retained, no titles or writes, closed-day refusal, future routine projection/overrides and no materialization.');
+ console.log('Study slot snapshot PASS: exact owner/calendar, pending timed rows across midnight, unresolved durations and clock retained, no titles or writes, closed-day refusal, future routine projection/overrides and no materialization; multi-date atomic read exact owner and closed-day refusal.');
 }finally{await db.close()}

@@ -505,27 +505,34 @@ class Handler(BaseHTTPRequestHandler):
                 a["passive_shown"].append(payload)
             a["events"].add(b["p_client_event_id"])
             return self.respond({"client_event_id": b["p_client_event_id"], "logged": True})
-        if action in {"study_slot_snapshot","future_study_slot_snapshot"}:
+        if action in {"study_slot_snapshot","future_study_slot_snapshot","multi_day_study_slot_snapshot"}:
             current = now().date()
             owner = a["user"]["id"]
             fields={"expected_owner","expected_zone","expected_day"}
             if action=="future_study_slot_snapshot": fields.add("target_day")
+            if action=="multi_day_study_slot_snapshot": fields.add("target_days")
             if (set(b)!=fields or b.get("expected_owner")!=owner or b.get("expected_zone")!="UTC"
                     or b.get("expected_day")!=current.isoformat()):
                 return self.reject("Fixture calendar changed",403)
+            multiple=action=="multi_day_study_slot_snapshot"
             try:
-                target=calendar_date.fromisoformat(b.get("target_day",current.isoformat()))
+                raw=b["target_days"] if multiple else [b.get("target_day",current.isoformat())]
+                if not isinstance(raw,list) or multiple and not 2<=len(raw)<=7:return self.reject("Bad fixture days")
+                targets=sorted(calendar_date.fromisoformat(d) for d in raw)
             except (ValueError,TypeError):
                 return self.reject("Bad fixture day")
-            if not current<=target<=current+timedelta(days=6):
+            if len(set(targets))!=len(targets) or any(not current<=target<=current+timedelta(days=6) or target.isoformat() in a["closures"] for target in targets):
                 return self.reject("Fixture day outside review range")
-            tasks=[]
-            for item in a["occurrences"].values():
-                if item["status"]!="pending" or item["occurrence_date"] not in (target.isoformat(),(target-timedelta(days=1)).isoformat()):
-                    continue
-                task=a["tasks"][item["task_id"]]
-                tasks.append({"id":item["id"],"day":item["occurrence_date"],"clock":item["planned_clock"],"at":item["scheduled_at"],"minutes":task["duration_min"]})
-            return self.respond({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":now().isoformat(),"tasks":tasks})
+            snapshots=[];checked_at=now().isoformat()
+            for target in targets:
+                tasks=[]
+                for item in a["occurrences"].values():
+                    if item["status"]!="pending" or item["occurrence_date"] not in (target.isoformat(),(target-timedelta(days=1)).isoformat()):
+                        continue
+                    task=a["tasks"][item["task_id"]]
+                    tasks.append({"id":item["id"],"day":item["occurrence_date"],"clock":item["planned_clock"],"at":item["scheduled_at"],"minutes":task["duration_min"]})
+                snapshots.append({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":checked_at,"tasks":tasks})
+            return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":"UTC","snapshots":snapshots} if multiple else snapshots[0])
         if action=="reviewed_agenda_plan_snapshot":
             owner=a["user"]["id"];current=now().date()
             if set(b)!={"expected_owner","expected_zone","expected_today","target_day"} or b.get("expected_owner")!=owner or b.get("expected_zone")!="UTC" or b.get("expected_today")!=current.isoformat():
