@@ -78,7 +78,20 @@ fs.mkdirSync(out,{recursive:true});
    const confirm=review.getByRole('button',{name:'Confirm completion',exact:true});
    await confirm.waitFor();
    assert.equal(await confirm.isEnabled(),false,'Two matching task titles require selection');
-   await review.getByRole('radio',{name:'Task choice 2: Check tests',exact:true}).tap();
+   const selected=review.getByRole('radio',{name:'Task choice 2: Check tests',exact:true});
+   await selected.tap();
+   assert.equal(await confirm.isEnabled(),true,'Confirm requires the exact selected occurrence');
+   // A scroll away from the newest message can cross the jump-control threshold
+   // while a review is open. Its appearance must not resize the conversation
+   // viewport and move a control underneath an impending tap.
+   const feed=page.getByTestId('chat-conversation-feed'),jump=page.getByRole('button',{name:'Jump to latest message'});
+   await feed.evaluate(el=>el.scrollTo({top:0,behavior:'instant'}));await jump.waitFor();
+   const heightAway=await feed.evaluate(el=>el.clientHeight);
+   await jump.tap();await jump.waitFor({state:'hidden'});
+   const heightAtLatest=await feed.evaluate(el=>el.clientHeight);
+   assert.equal(heightAway,heightAtLatest,'Latest control must not resize the review feed during a scroll: '+JSON.stringify({heightAtLatest,heightAway}));
+   await page.waitForFunction(()=>{const el=document.querySelector('[data-testid="chat-conversation-feed"]');return el.scrollHeight-el.clientHeight-el.scrollTop<10;});
+   assert.equal(await selected.getAttribute('aria-checked'),'true');assert.equal(await confirm.isEnabled(),true);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await review.getByRole('heading',{name:'Review task completion',exact:true}).scrollIntoViewIfNeeded();
    await page.screenshot({path:out+'/status-'+w+'.png'});

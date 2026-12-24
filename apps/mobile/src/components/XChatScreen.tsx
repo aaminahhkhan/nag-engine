@@ -1639,7 +1639,6 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           </View>
         </View>}
       </ScrollView>
-      {!toolsOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message" style={styles.jumpLatest} onPress={latestMessage}><Text style={styles.linkText}>↓ Latest message</Text></Pressable>}
       {!!pendingTemplate&&<View style={styles.templateReview} testID="chat-template-review">
         <Text accessibilityLiveRegion="polite" style={styles.linkText}>You have unsent text. Replace it with this template?</Text>
         <View style={styles.examples}>
@@ -1652,6 +1651,10 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}
           value={input} onChangeText={text=>{setPendingTemplate(null);setInput(text);}} editable={!saving&&!syllabus.saving&&history.mode!=='loading'} maxLength={1500} returnKeyType="send" blurOnSubmit={false}
           onSubmitEditing={event => submit(event.nativeEvent.text)} />
+        {/* Keep the feed height fixed when the scroll threshold changes. A
+            late scroll event must not move an in-flight review button. */}
+        {!toolsOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
+          style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving || history.mode==='loading'}
           style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
       </View>
@@ -1678,7 +1681,8 @@ const styles = StyleSheet.create({
   starter:{...buttonArt.tile,minHeight:52,padding:9,gap:3},
   starterHint:{color:blue.cream,fontSize:12,lineHeight:17},
   templateReview:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:7,marginHorizontal:12,marginBottom:5},
-  jumpLatest:{...buttonArt.tile,minHeight:44,paddingHorizontal:14,alignItems:'center',justifyContent:'center',marginHorizontal:12,marginBottom:5},
+  jumpLatest:{...buttonArt.tile,minHeight:44,minWidth:56,paddingHorizontal:7,alignItems:'center',justifyContent:'center'},
+  jumpLabel:{...buttonArt.label,fontSize:12},
   heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
   feed: { flex: 1 },
   feedContent: { padding: 14, gap: 10 },

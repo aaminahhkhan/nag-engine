@@ -15,7 +15,7 @@ export default function ChatTaskStatusReview({choices,selected,desired,disabled,
    <Text accessibilityRole="header" style={styles.heading}>{desired==='done'?'Review task completion':'Review undo completion'}</Text>
    <Text style={styles.text}>Today · {today}. {choices.length>1?'Choose the exact task first.':'Confirm the exact task below.'} Nothing changes until you confirm.</Text>
    {choices.map((item,index)=><Pressable key={item.id} accessibilityRole="radio"
-     accessibilityLabel={'Task choice '+(index+1)+': '+item.title} accessibilityState={{checked:selected===item.id,disabled:disabled||item.status===desired}}
+     accessibilityLabel={'Task choice '+(index+1)+': '+item.title} accessibilityState={{checked:selected===item.id,disabled:disabled||item.status===desired}} aria-checked={selected===item.id}
      disabled={disabled||item.status===desired} onPress={()=>onSelect(item.id)} style={[styles.button,selected===item.id?art.selected:art.tile]}>
      <Text style={art.label}>{index+1}. {item.title}</Text>
      <Text style={styles.text}>{item.status==='done'?'Done':'Pending'} · {item.kind==='routine'?'Habit':'One-off'} · Effort {item.effort}{item.schedule_time?' · '+item.schedule_time.slice(0,5):''}{item.duration_min?' · '+item.duration_min+' min':''}</Text>
