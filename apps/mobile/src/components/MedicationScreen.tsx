@@ -10,6 +10,8 @@ import {
 import type {useMedicationLog} from '../lib/useMedicationLog';
 import {cancelMedicationSnooze,scheduleMedicationSnooze,requestNotificationPermissions,type MedicationNotificationTarget} from '../lib/notifications';
 import BlueHourHeader from './BlueHourHeader';
+import QuestArtBadge from './QuestArtBadge';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -24,13 +26,13 @@ const outcomes:{value:MedicationOutcome;label:string}[]=[
 ];
 const outcomeLabel=(value:MedicationOutcome)=>outcomes.find(item=>item.value===value)?.label??value;
 
-function Action({label,displayLabel,onPress,disabled=false,primary=false,danger=false,centered=false}:{label:string;displayLabel?:string;onPress:()=>void;disabled?:boolean;primary?:boolean;danger?:boolean;centered?:boolean}){
+function Action({label,displayLabel,onPress,disabled=false,primary=false,danger=false,centered=false,recorded}:{label:string;displayLabel?:string;onPress:()=>void;disabled?:boolean;primary?:boolean;danger?:boolean;centered?:boolean;recorded?:boolean}){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
-    style={({pressed})=>[styles.action,primary&&styles.primary,danger&&styles.dangerAction,centered&&styles.centeredAction,disabled&&styles.disabled,pressed&&buttons.pressed]}>
-    <Text style={danger?styles.dangerText:styles.actionText}>{displayLabel??label}</Text>
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={recorded===undefined?undefined:{selected:recorded}} aria-pressed={recorded} disabled={disabled} onPress={onPress}
+    style={({pressed})=>[styles.action,primary&&styles.primary,recorded&&styles.recordedAction,danger&&styles.dangerAction,centered&&styles.centeredAction,disabled&&styles.disabled,pressed&&buttons.pressed]}>
+    <Text style={danger?styles.dangerText:recorded?styles.recordedText:styles.actionText}>{recorded?'✓ ':''}{displayLabel??label}</Text>
   </Pressable>;
 }
 
@@ -131,7 +133,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     :'Checking device reminders…';
   const safetyPanel=<View style={styles.safety}>
         <Text style={styles.safetyTitle}>Your instructions only</Text>
-        <Text style={styles.safetyCopy}>LifeQuest never chooses doses, changes timing or suggests a second dose. If unsure, choose Not sure and check your saved source or ask your clinician or pharmacist.</Text>
+        <Text style={styles.safetyCopy}>LifeQuest never chooses doses or changes timing. If unsure, choose Not sure; check your saved source or ask your clinician or pharmacist. Never take a second dose based on this log.</Text>
         <Text accessibilityLiveRegion="polite" style={styles.safetyCopy}>{alertCopy}</Text>
       {Platform.OS!=='web'&&log.notificationStatus==='permission'&&<Action label="Allow medication alerts" onPress={()=>void askAlerts()} disabled={log.saving}/>}
       </View>;
@@ -146,7 +148,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
     {leave?<View style={styles.leave} testID="medication-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished reminder?</Text><Text style={styles.copy}>Your saved private reminders stay unchanged. Keep editing to retain this draft.</Text><Action label="Keep editing" onPress={()=>setLeave(false)}/><Action label="Discard draft and continue" danger onPress={()=>{setLeave(false);cancelEdit();if(!chatSeed)onHome();}}/></View>:<>
     {!focused&&!selected&&<FocusedSectionTabs sections={medSections} selected={section} label="Medication views" onSelect={chooseSection} disabled={formBusy}/>}
     <ScrollView ref={scroll} contentContainerStyle={[styles.content,focused&&styles.focusedContent]} keyboardShouldPersistTaps="handled">
-      {todayView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Today’s reminders</Text><Text style={styles.meta}>Record your actual outcomes.</Text></View>{!!onOpenCare&&<Action label="Water & sleep log" onPress={onOpenCare} disabled={log.saving}/>}</View>}
+      {todayView&&<View style={[styles.todayIntro,styles.careIntro]}><QuestArtBadge id="medications" tone={semantic.care} inset/><View style={styles.introText}><Text accessibilityRole="header" style={styles.careHeading}>Today’s reminders</Text><Text style={styles.careCopy}>Record your actual outcomes.</Text></View>{!!onOpenCare&&<Action label="Water & sleep log" displayLabel="Water & sleep" onPress={onOpenCare} disabled={log.saving}/>}</View>}
       {schedulesView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your saved schedules</Text><Text style={styles.meta}>Pause or resume your entered reminder times. No intake record is created.</Text></View></View>}
       {historyView&&<View style={styles.todayIntro}><View style={styles.introText}><Text accessibilityRole="header" style={styles.lightHeading}>Your recorded outcomes</Text><Text style={styles.meta}>Corrections retain the earlier record. A missing entry does not mean you missed a dose.</Text></View></View>}
       {(todayView||schedulesView)&&safetyPanel}
@@ -212,7 +214,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
             style={[styles.slot,opened&&styles.openedSlot]}>
             <Text accessibilityLiveRegion="polite" style={styles.today}>{time+' · '+(latest
               ? outcomeLabel(latest.outcome)+(latest.correctionOf?' · corrected':''):'no entry')}</Text>
-            <View style={styles.actions}>{choices.map(item=><View key={item.value} style={choices.length===4?styles.slotActionHalf:styles.slotActionThird}><Action centered
+            <View style={styles.actions}>{choices.map(item=><View key={item.value} style={choices.length===4?styles.slotActionHalf:styles.slotActionThird}><Action centered recorded={latest?.outcome===item.value}
               label={item.label+': '+nameFor(reminder)+' at '+time} displayLabel={item.label} disabled={log.saving}
               onPress={()=>void record(reminder.id,date,time,item.value)}/></View>)}</View>
           </View>;
@@ -259,7 +261,7 @@ export default function MedicationScreen({log,today,timeZone,target,onHome,onSho
   </View>;
 }
 const styles=StyleSheet.create({
-  root:{flex:1,minHeight:0,backgroundColor:blue.night},todayIntro:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8},introText:{flex:1,minWidth:150,gap:3},lightHeading:{fontSize:18,fontWeight:'800',color:blue.cream},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:12,gap:10},focusedContent:{paddingBottom:16},formGroup:{gap:10},footer:{padding:12,gap:8,borderTopWidth:1,borderTopColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:8},footerPrimary:{flex:1.3},footerSecondary:{flex:1},footerError:{fontSize:13,lineHeight:18,color:'#ffe1c1'},disclosure:{minHeight:44,justifyContent:'center',borderTopWidth:1,borderTopColor:blue.paperBorder},disclosureLabel:{color:blue.ink,fontWeight:'700',fontSize:13},
+  root:{flex:1,minHeight:0,backgroundColor:blue.night},todayIntro:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8},introText:{flex:1,minWidth:0,gap:3},careHeading:{fontSize:18,fontWeight:'800',color:semantic.care.ink},careCopy:{fontSize:12,lineHeight:17,color:semantic.care.ink},careIntro:{flexWrap:'nowrap',backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:10,padding:9},lightHeading:{fontSize:18,fontWeight:'800',color:blue.cream},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:12,gap:10},focusedContent:{paddingBottom:16},formGroup:{gap:10},footer:{padding:12,gap:8,borderTopWidth:1,borderTopColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:8},footerPrimary:{flex:1.3},footerSecondary:{flex:1},footerError:{fontSize:13,lineHeight:18,color:'#ffe1c1'},disclosure:{minHeight:44,justifyContent:'center',borderTopWidth:1,borderTopColor:blue.paperBorder},disclosureLabel:{color:blue.ink,fontWeight:'700',fontSize:13},
   safety:{backgroundColor:'#f9e4c2',borderRadius:10,padding:9,gap:4,borderWidth:1,borderColor:'#b98766'},
   safetyTitle:{fontSize:14,fontWeight:'800',color:blue.ink},safetyCopy:{fontSize:12,lineHeight:17,color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.ink},
   meta:{fontSize:12,lineHeight:17,color:'#d8cce5'},card:{backgroundColor:blue.paper,borderRadius:10,padding:12,gap:7,borderWidth:1,borderColor:blue.paperBorder},
@@ -267,7 +269,7 @@ const styles=StyleSheet.create({
   input:{minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:7,paddingHorizontal:9,color:blue.ink,backgroundColor:'#fffaf0'},
   multiline:{minHeight:72,paddingTop:8},row:{flexDirection:'row',gap:7},field:{flex:1,minWidth:0,gap:4},
   actions:{flexDirection:'row',flexWrap:'wrap',gap:6},slotActionHalf:{flexBasis:'47%',flexGrow:1,minWidth:0},slotActionThird:{flex:1,minWidth:0},centeredAction:{alignItems:'center'},action:{...buttons.tile,minHeight:44,justifyContent:'center',paddingHorizontal:8},
-  primary:{...buttons.selected},actionText:{...buttons.label,fontSize:12},disabled:{opacity:.5},error:{color:'#8e2f36',fontSize:13},notice:{color:'#f5dfb8',fontSize:13,fontWeight:'700'},
+  primary:{...buttons.selected},recordedAction:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},recordedText:{color:semantic.plan.ink,fontSize:12,fontWeight:'800'},actionText:{...buttons.label,fontSize:12},disabled:{opacity:.5},error:{color:'#8e2f36',fontSize:13},notice:{color:'#f5dfb8',fontSize:13,fontWeight:'700'},
   opened:{backgroundColor:'#f4d79e',borderColor:blue.gold,borderWidth:2,borderRadius:9,padding:10,gap:2},
   openedTitle:{fontSize:14,fontWeight:'900',color:blue.ember},openedSlot:{borderWidth:2,borderColor:blue.gold,borderRadius:8,padding:7},
   today:{fontSize:14,fontWeight:'800',color:blue.ember},slot:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:7,gap:6},history:{borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:6,gap:2},

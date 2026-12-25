@@ -85,7 +85,7 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
     await b('Close damaged retry copy and check').tap();await b('Start focus session').waitFor();assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
    }
    await b('Start focus session').waitFor();assert.equal(await b('Start focus session').isEnabled(),false);assert.equal(mutations().length,0);
-   await b('15 min').tap();await b('Start focus session').tap();
+   await page.screenshot({path:out+'/focus-choose-'+w+'.png'});await b('15 min').tap();await b('Start focus session').tap();
    await t('Couldn’t confirm the session. Your exact saved request is kept. Check the server before trying again.').waitFor();
    const pending=await read(A);assert.equal(pending.stage,'start_pending');assert.equal(sessions.size,w===390?0:1);assert.equal(mutations()[0].p_session_id,pending.id);
    await page.reload();await panel.waitFor();
@@ -94,6 +94,8 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
    if(w===390)assert.equal(mutations()[1].p_session_id,pending.id);
    assert.equal((await read(A)).stage,'known');assert.equal(mutations().length,w===390?2:1);assert.equal(sessions.size,1);
    assert.equal(await b('Confirm halfway check-in').isEnabled(),false);assert.equal(await b('Claim focus reward').isEnabled(),false);
+   const meter=page.getByRole('progressbar',{name:'Estimated session time elapsed'});
+   const startMeter=await meter.getAttribute('aria-valuenow');assert(startMeter!==null&&Number(startMeter)>=0&&Number(startMeter)<=2,'New session elapsed meter starts near zero');
    if(w===390||w===430){
     const before=mutations().length;
     await page.evaluate(k=>localStorage.setItem(k,'{damaged active'),key(A));
@@ -124,6 +126,8 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
    now+=8*60000;await page.clock.fastForward(8*60000);
    await b('Confirm halfway check-in').waitFor({state:'visible'});await b('Confirm halfway check-in').tap();await t('Halfway check-in saved. Finish at your own pace.').waitFor();
    assert.equal(await b('Claim focus reward').isEnabled(),false);
+   const elapsed=Number(await meter.getAttribute('aria-valuenow'));assert(elapsed>=53&&elapsed<=55,'Only server-anchored elapsed estimate after halfway; got '+elapsed);
+   const meterBounds=await meter.boundingBox();assert(meterBounds&&meterBounds.width>180&&meterBounds.x>=0&&meterBounds.x+meterBounds.width<=w,'Timer meter fits viewport');
    await page.screenshot({path:out+'/focus-active-'+w+'.png'});
    const claimBounds=await b('Claim focus reward').boundingBox();assert(claimBounds.height>=44&&claimBounds.y+claimBounds.height<h,'claim control fits active phone view');
    now+=7*60000;await page.clock.fastForward(7*60000);await b('Claim focus reward').tap();

@@ -1,11 +1,13 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
-import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {Image,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {careDay,careDuration,careSummary,formatProjectDate,MAX_CARE_ENTRIES,reviewedCareEntry,validProjectDate,sameChatCareScope,duplicateChatCareEntry,type ChatDailyCareSeed,type CareEntry,type CareInput} from '@foundation/core';
 import {useDailyCareLog} from '../lib/useDailyCareLog';
 import BlueHourHeader from './BlueHourHeader';
 import FocusedSectionTabs from './FocusedSectionTabs';
+import QuestArtBadge from './QuestArtBadge';
+import {pixelRendering} from '../theme/pixelArt';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -29,7 +31,7 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
 
  const [day,setDay]=useState(today),[dayDraft,setDayDraft]=useState(today),[editor,setEditor]=useState<CareInput|null>(()=>chatScope?.input??null);
  const [editing,setEditing]=useState<CareEntry|null>(null),[error,setError]=useState(chatSeed&&!chatScope?'The profile calendar or account changed. Open a new care review from Chat. Nothing was saved.':''),[notice,setNotice]=useState(''),[removing,setRemoving]=useState<CareEntry|null>(null);
- const [recordView,setRecordView]=useState<RecordView>('all'),[leave,setLeave]=useState(false);
+ const [recordView,setRecordView]=useState<RecordView>('all'),[leave,setLeave]=useState(false),[chooseDate,setChooseDate]=useState(false);
  const previousToday=useRef(today),locked=useRef(false);
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  useEffect(()=>{if(day===previousToday.current&&!editor){setDay(today);setDayDraft(today);}previousToday.current=today;},[today]);
@@ -40,11 +42,11 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
  const clockNow=()=>{try{return new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);}catch{return '';}};
  const showDay=(candidate:string)=>{
    if(!validProjectDate(candidate)||candidate>today){setError('Choose today or a date in the past.');return;}
-   setDay(candidate);setDayDraft(candidate);setError('');setNotice('');setRemoving(null);
+   setDay(candidate);setDayDraft(candidate);setChooseDate(false);setError('');setNotice('');setRemoving(null);
  };
  const start=(kind:CareInput['kind'],entry?:CareEntry)=>{
    if(!editable||locked.current)return;
-   setChatScope(undefined);chatSnapshot.current=null;setRemoving(null);setEditing(entry??null);setError('');setNotice('');
+   setChatScope(undefined);chatSnapshot.current=null;setChooseDate(false);setRemoving(null);setEditing(entry??null);setError('');setNotice('');
    if(entry?.kind==='water')setEditor({kind:'water',day:entry.day,time:entry.time,ml:String(entry.ml)});
    else if(entry?.kind==='sleep')setEditor({kind:'sleep',startDay:entry.startDay,startTime:entry.startTime,wakeDay:entry.wakeDay,wakeTime:entry.wakeTime});
    else if(kind==='water')setEditor({kind,day,time:day===today?clockNow():'',ml:''});
@@ -92,7 +94,7 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
   {leave?<View style={styles.leave} testID="care-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished record?</Text><Text style={styles.copy}>Your saved log stays unchanged. Keep editing to retain this draft.</Text>{action('Keep editing',()=>setLeave(false))}{action('Discard draft and continue',()=>{setLeave(false);cancelEditor();onBack();},false,false,true)}</View>:<>
   <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    {!editor&&!!error&&(!profileReady||!log.ready)&&<Text accessibilityRole="alert" style={styles.lightCopy}>{error}</Text>}
-   {!editor&&<View style={styles.intro}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.introCopy}>Private records of what happened. No tasks, goals or rewards.</Text></View>}
+   {!editor&&<View style={styles.intro}><QuestArtBadge id="rest" tone={semantic.care} inset/><View style={styles.introText}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.introCopy}>Private records, not goals or rewards.</Text></View></View>}
    {!!log.error&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{log.error}</Text>{!log.ready&&action('Retry daily care',log.retry)}</View>}
    {!log.ready&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.lightCopy}>Opening private records…</Text>}
    {editor?<View style={[styles.card,editor.kind==='water'?styles.waterEditor:styles.sleepEditor]} testID="daily-care-editor">
@@ -114,12 +116,13 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
     </View>:profileReady&&log.ready?<>
       <View style={styles.card}>
        <View style={styles.dateHead}>{action('Previous day',()=>showDay(shift(day,-1)))}<Text accessibilityRole="header" style={styles.heading}>{day===today?'Today':formatProjectDate(day)}</Text>{action('Next day',()=>showDay(shift(day,1)),false,day===today)}</View>
-       <View style={styles.row}>{field('View date',dayDraft,setDayDraft,'YYYY-MM-DD')}{action('Show date',()=>showDay(dayDraft))}{day!==today&&action('Today',()=>showDay(today))}</View>
+       <View style={styles.dateTools}><Pressable accessibilityRole="button" accessibilityLabel="Choose record date" accessibilityState={{expanded:chooseDate}} aria-expanded={chooseDate} onPress={()=>{setChooseDate(v=>!v);setDayDraft(day);setError('');}} style={styles.dateLink}><Text style={styles.linkText}>{chooseDate?'Close date picker':'Choose date'}</Text></Pressable>{day!==today&&action('Today',()=>showDay(today))}</View>
+       {chooseDate&&<View style={styles.row} testID="care-date-picker">{field('View date',dayDraft,setDayDraft,'YYYY-MM-DD')}{action('Show date',()=>showDay(dayDraft))}</View>}
        {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       </View>
       <View style={styles.statRow}>
-       <View style={[styles.stat,styles.water]}><Text style={[styles.statIcon,styles.waterInk]}>◈ WATER</Text><Text testID="water-total" style={[styles.statValue,{color:semantic.plan.ink}]}>{summary.waterMl} mL</Text><Text style={[styles.hint,styles.waterInk]}>{summary.waterCount} recorded {summary.waterCount===1?'drink':'drinks'}</Text>{action('Record water',()=>start('water'),false,!editable,false,'water')}</View>
-       <View style={[styles.stat,styles.sleep]}><Text style={[styles.statIcon,styles.sleepInk]}>☾ SLEEP</Text><Text testID="sleep-total" style={[styles.statValue,{color:semantic.care.ink}]}>{summary.sleepCount?careDuration(summary.sleepMinutes):'Not logged'}</Text><Text style={[styles.hint,styles.sleepInk]}>{summary.sleepCount} {summary.sleepCount===1?'interval':'intervals'} ending this day</Text>{action('Record sleep',()=>start('sleep'),false,!editable,false,'sleep')}</View>
+       <View style={[styles.stat,styles.water]}><View style={styles.metricHeader}><Image source={require('../../assets/home/care-water.png')} accessible={false} accessibilityElementsHidden style={[styles.waterArt,pixelRendering]}/><Text style={[styles.statIcon,styles.waterInk]}>WATER</Text></View><Text testID="water-total" style={[styles.statValue,{color:semantic.plan.ink}]}>{summary.waterMl} mL</Text><Text style={[styles.hint,styles.waterInk]}>{summary.waterCount} recorded {summary.waterCount===1?'drink':'drinks'}</Text>{action('Record water',()=>start('water'),false,!editable,false,'water')}</View>
+       <View style={[styles.stat,styles.sleep]}><View style={styles.metricHeader}><QuestArtBadge id="rest" tone={semantic.care} inset compact/><Text style={[styles.statIcon,styles.sleepInk]}>SLEEP</Text></View><Text testID="sleep-total" style={[styles.statValue,{color:semantic.care.ink}]}>{summary.sleepCount?careDuration(summary.sleepMinutes):'Not logged'}</Text><Text style={[styles.hint,styles.sleepInk]}>{summary.sleepCount} {summary.sleepCount===1?'interval':'intervals'} ending this day</Text>{action('Record sleep',()=>start('sleep'),false,!editable,false,'sleep')}</View>
       </View>
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       <View style={styles.card}><Text accessibilityRole="header" style={styles.heading}>Your records</Text>
@@ -140,12 +143,12 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
  </View>;
 }
 const styles=StyleSheet.create({
- root:{flex:1,minHeight:0,backgroundColor:blue.night},footer:{padding:12,gap:8,borderTopWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:7},cancel:{flex:1},save:{flex:1.3},footerError:{color:'#ffe1c1',fontSize:13,lineHeight:18},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:10,gap:10,paddingBottom:24},intro:{padding:10,gap:5,borderWidth:1,borderColor:semantic.care.border,borderRadius:12,backgroundColor:semantic.care.surface},
- kicker:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:semantic.care.ink,fontSize:24,fontWeight:'800'},introCopy:{color:semantic.care.ink,fontSize:13,lineHeight:19},lightCopy:{color:blue.cream,fontSize:13,lineHeight:19},
+ root:{flex:1,minHeight:0,backgroundColor:blue.night},footer:{padding:12,gap:8,borderTopWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:7},cancel:{flex:1},save:{flex:1.3},footerError:{color:'#ffe1c1',fontSize:13,lineHeight:18},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:10,gap:10,paddingBottom:24},intro:{padding:10,gap:8,flexDirection:'row',alignItems:'center',borderWidth:1,borderColor:semantic.care.border,borderRadius:12,backgroundColor:semantic.care.surface},
+ introText:{flex:1,minWidth:0,gap:3},kicker:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:semantic.care.ink,fontSize:24,fontWeight:'800'},introCopy:{color:semantic.care.ink,fontSize:13,lineHeight:19},lightCopy:{color:blue.cream,fontSize:13,lineHeight:19},
  card:{backgroundColor:blue.paper,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,padding:11,gap:9},
  heading:{color:blue.ink,fontSize:17,fontWeight:'800'},label:{color:blue.ink,fontSize:12,fontWeight:'700'},copy:{color:blue.ink,fontSize:14,lineHeight:20},hint:{color:blue.ink,fontSize:12,lineHeight:17,opacity:.85},
  row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'flex-end'},field:{minWidth:100,flex:1,gap:4},input:{minHeight:44,padding:8,borderRadius:6,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#fffaf0',color:blue.ink},
- dateHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:5},statRow:{flexDirection:'row',gap:7},
+ dateHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:5},statRow:{flexDirection:'row',gap:7},dateTools:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},dateLink:{minHeight:44,paddingHorizontal:5,justifyContent:'center'},linkText:{color:semantic.paperLink,fontWeight:'800',fontSize:13,textDecorationLine:'underline'},metricHeader:{flexDirection:'row',alignItems:'center',gap:5},waterArt:{width:32,height:32,flexShrink:0},
  stat:{flex:1,minWidth:0,padding:10,borderRadius:11,borderWidth:1,borderColor:blue.paperBorder,gap:9,justifyContent:'space-between'},
  water:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},sleep:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},waterInk:{color:semantic.plan.ink,fontWeight:'700'},sleepInk:{color:semantic.care.ink,fontWeight:'700'},waterAction:{backgroundColor:'#c7dce9',borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},sleepAction:{backgroundColor:'#c4e2d2',borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},waterEditor:{borderTopWidth:4,borderTopColor:semantic.plan.ink},sleepEditor:{borderTopWidth:4,borderTopColor:semantic.care.ink},statIcon:{color:blue.ink,fontSize:12,fontWeight:'800',letterSpacing:1},statValue:{color:blue.ink,fontSize:21,fontWeight:'800'},
  primary:{...buttons.primary,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},

@@ -7,6 +7,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
+import QuestArtBadge from './QuestArtBadge';
 import { useEffect,useRef,useState,type ComponentRef,type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -224,7 +225,7 @@ export default function PromisesScreen({
       <View style={styles.stage}>
         {panel('active',<>
       <View style={styles.summaryRow}>
-        <Text style={styles.summaryTitle}>One day at a time.</Text>
+        <View style={styles.summaryHead}><QuestArtBadge id="promises" tone={semantic.care} inset/><Text style={styles.summaryTitle}>One day at a time.</Text></View>
         <Text style={styles.summaryText}>
           Today: {taskSummary??tasksDoneToday+'/'+tasksTotalToday+' tasks'} · {prayerSummary??prayersDoneToday+'/5 prayers'}
         </Text>
@@ -491,7 +492,7 @@ const styles = StyleSheet.create({
   errorDismiss: { color: '#ffc2c8', fontWeight: '700', paddingLeft: 8 },
   summaryRow: { backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:12,padding:12,gap:5 },
   eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1.2,fontWeight:'800'},
-  summaryTitle:{color:semantic.care.ink,fontSize:21,fontWeight:'800'},
+  summaryHead:{flexDirection:'row',alignItems:'center',gap:8},summaryTitle:{flex:1,minWidth:0,color:semantic.care.ink,fontSize:21,fontWeight:'800'},
   summaryText: { color: semantic.care.ink, fontSize: 13,fontWeight:'700' },
   summaryNote:{color:semantic.care.ink,fontSize:13,lineHeight:18},
   formCard: {

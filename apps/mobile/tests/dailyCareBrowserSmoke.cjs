@@ -58,7 +58,14 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    const metricPaint=l=>l.evaluate(e=>({ink:getComputedStyle(e).color,surface:getComputedStyle(e.parentElement).backgroundColor}));
    const paints=await Promise.all([metricPaint(water),metricPaint(sleep)]);assert.deepEqual(paints,[{ink:'rgb(49, 78, 102)',surface:'rgb(224, 234, 241)'},{ink:'rgb(36, 87, 71)',surface:'rgb(220, 238, 230)'}]);
    for(const label of ['Record water','Record sleep']){const box=await btn(label).boundingBox();assert(box&&box.height>=44&&box.width>=44);}
+   assert.equal(await field('View date').count(),0,'Date details do not crowd the daily overview');
    await page.screenshot({path:out+'/care-overview-'+w+'.png'});
+   await btn('Choose record date').tap();await field('View date').fill('2099-12-31');await btn('Show date').tap();
+   await page.getByText('Choose today or a date in the past.').waitFor();
+   await field('View date').fill('2026-12-22');await btn('Show date').tap();await page.getByRole('button',{name:'Today',exact:true}).waitFor();
+   assert.equal(await page.getByTestId('care-date-picker').count(),0,'Successful date navigation closes the picker');
+   await btn('Today').tap();await water.getByText('0 mL',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null,'Browsing dates never writes records');
    await recordWater('250','17:00');await page.getByText(/Record water you actually drank/).waitFor();
    await btn('Health log').tap();await page.getByTestId('care-draft-leave').waitFor();await btn('Keep editing').tap();assert.equal(await field('Amount (mL)').inputValue(),'250');assert.equal(await field('Water time').inputValue(),'17:00');
    await field('Water time').fill('15:00');await btn('250 mL').tap();

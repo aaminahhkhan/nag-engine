@@ -3,6 +3,7 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
+import QuestArtBadge from './QuestArtBadge';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react';
 import * as Crypto from 'expo-crypto';
@@ -178,7 +179,7 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
      <Text style={s.copy}>This removes the device note and stops X recalling it. It does not erase an independently shared cloud copy.</Text>
      {(forgetStale||validation)&&<Text accessibilityRole="alert" style={s.error}>{validation||'This note changed. Choose its current version before removing it.'}</Text>}
     </View>:memory.ready?<>
-     <View style={s.intro} testID="memory-library-intro"><Text style={s.kicker}>YOUR DEVICE</Text><Text accessibilityRole="header" style={s.title}>What X remembers</Text>
+     <View style={s.intro} testID="memory-library-intro"><View style={s.introRow}><QuestArtBadge id="cards" tone={semantic.care} inset/><View style={s.introText}><Text style={s.kicker}>YOUR DEVICE</Text><Text accessibilityRole="header" style={s.title}>What X remembers</Text></View></View>
       <Text style={s.introCopy}>Only notes you choose. Nothing here is sent to AI.</Text>
       <View style={s.summary}><View style={[s.stat,s.localStat]}><Text style={[s.number,s.localInk]}>{memory.entries.length}</Text><Text style={[s.statLabel,s.localInk]}>Saved notes</Text></View><View style={[s.stat,s.chatStat]}><Text style={[s.number,s.chatInk]}>{shared}</Text><Text style={[s.statLabel,s.chatInk]}>Enabled in chat</Text></View></View>
       <View style={s.row}><View style={s.startChoice}>{action('Add memory',()=>start(),memory.busy,'primary',false,true)}</View><View style={s.startChoice}>{action('Check cloud memory',()=>{setCloud(true);restoreOffset.current=true;},memory.busy,'secondary',false,true)}</View></View>
@@ -206,7 +207,7 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
 const base=StyleSheet.create({
  root:{flex:1,minHeight:0,backgroundColor:blue.night},body:{padding:10,gap:10,paddingBottom:24},
  intro:{padding:12,gap:8,borderWidth:1,borderColor:semantic.care.border,borderRadius:10,backgroundColor:semantic.care.surface},
- kicker:{color:semantic.care.ink,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:semantic.care.ink,fontSize:23,fontWeight:'800'},
+ introRow:{flexDirection:'row',alignItems:'center',gap:8},introText:{flex:1,minWidth:0,gap:2},kicker:{color:semantic.care.ink,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:semantic.care.ink,fontSize:23,fontWeight:'800'},
  light:{fontSize:13,lineHeight:19,color:blue.cream},summary:{flexDirection:'row',gap:8},stat:{flex:1,padding:8,borderRadius:8,borderWidth:1},number:{fontSize:24,fontWeight:'800'},statLabel:{fontSize:13,lineHeight:19},introCopy:{color:semantic.care.ink,fontSize:13,lineHeight:19},localStat:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},localInk:{color:semantic.muted.ink},chatStat:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},chatInk:{color:semantic.done.ink},
  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:11,gap:9},
  heading:{fontSize:17,fontWeight:'800',color:blue.ink},label:{fontSize:13,fontWeight:'700',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.ink},detail:{fontSize:12,lineHeight:17,color:blue.secondary},

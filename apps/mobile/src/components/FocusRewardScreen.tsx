@@ -6,6 +6,8 @@ import {FOCUS_REWARD_MINUTES,decodeFocusRewardJournal,ownedFocusRewardReceipt,fo
 import {supabase} from '../lib/supabase';
 import storage from '../lib/accountStorage';
 import BlueHourHeader from './BlueHourHeader';
+import QuestArtBadge from './QuestArtBadge';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -175,16 +177,21 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  const safeStart=ready&&(receipt?.outcome==='none'||isTerminal(receipt))&&journal?.stage!=='start_pending';
  const pending=ready&&receipt?.outcome==='none'&&journal?.stage==='start_pending';
  const running=!!active&&!isTerminal(active);
+ // This is elapsed time estimated from the verified receipt's monotonic clock,
+ // never evidence of work or permission to claim. The RPC still gates every action.
+ const elapsedPercent=active?Math.round(100*Math.max(0,Math.min(1,1-remaining/(active.minutes*60000)))):0;
  const button=(label:string,press:()=>void,disabled=false,primary=false,selected=false)=><Pressable accessibilityRole="button" accessibilityState={{disabled:busy||historyBusy||disabled,selected}}
   disabled={busy||historyBusy||disabled} onPress={press} style={({pressed})=>[styles.button,primary?buttons.primary:buttons.tile,selected&&buttons.selected,(busy||historyBusy||disabled)&&styles.disabled,pressed&&buttons.pressed]}>
   <Text style={selected?buttons.selectedLabel:buttons.label}>{label}</Text></Pressable>;
  return <View style={styles.root} testID="focus-reward-screen">
   <BlueHourHeader title="Focus & earn" back={{label:backLabel,onPress:onBack,disabled:busy}} action={{label:'Check',onPress:()=>void perform('view'),disabled:busy||historyBusy}}/>
   <ScrollView contentContainerStyle={styles.content}>
-   <View style={styles.hero}>
-    <Text style={styles.eyebrow}>A MOMENT WITH X</Text>
-    <Text accessibilityRole="header" style={styles.title}>{running?'One thing at a time.':'Make time for what matters.'}</Text>
-    <Text style={styles.light}>{running?'X isn’t monitoring your work. Check in when you’re ready.':'A task check records what you did. Earn game XP and Coins through a separate, optional timed session.'}</Text>
+   <View style={[styles.hero,running&&styles.compactHero]}>
+    <View style={styles.heroRow}><QuestArtBadge id="focus" tone={semantic.pending}/><View style={styles.heroText}>
+     <Text style={styles.eyebrow}>A MOMENT WITH X</Text>
+     <Text accessibilityRole="header" style={styles.title}>{running?'One thing at a time.':'Make time for what matters.'}</Text>
+    </View></View>
+    {!running&&<Text style={styles.light}>A task check records what you did. Earn game XP and Coins through a separate, optional timed session.</Text>}
     <Text numberOfLines={1} style={styles.wallet}>{coins!==undefined&&level!==undefined?'Lv. '+level+' · '+coins+' Coins':'Wallet not loaded'}</Text>
    </View>
    <View style={styles.panel}>
@@ -211,13 +218,15 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
      {button('Start focus session',()=>void perform('start',choice??undefined),choice===null,true)}
      <Text style={styles.copy}>No reward is granted just for starting. You can keep using ordinary study timers without earning anything.</Text></>}
     {!!active&&!isTerminal(active)&&<>
-     <View style={styles.timer}><Text style={styles.eyebrow}>SERVER-TIMED SESSION · {active.minutes} MIN</Text><Text style={styles.digits}>{timeText(remaining)}</Text>
-      <Text style={styles.light}>{phase==='confirm'?'Ready for your halfway check-in.':phase==='claim'?'Your time is up. You may claim.':phase==='refresh'?'Check the server for the current status.':active.confirmedAt!==null?'Halfway check-in recorded.':'Halfway check-in opens after '+timeText(active.confirmAt-active.serverNow-Math.max(0,tick-anchor))+'.'}</Text></View>
+     <View style={styles.timer} testID="focus-clock"><Text style={styles.timerKicker}>SERVER-TIMED SESSION · {active.minutes} MIN</Text><Text style={styles.digits}>{timeText(remaining)}</Text>
+      <View accessibilityRole="progressbar" accessibilityLabel="Estimated session time elapsed" accessibilityValue={{min:0,max:100,now:elapsedPercent}} aria-valuemin={0} aria-valuemax={100} aria-valuenow={elapsedPercent} style={styles.track} testID="focus-elapsed-progress"><View style={[styles.fill,{width:`${elapsedPercent}%`}]}/><View style={styles.halfMarker}/></View>
+      <View style={styles.milestones} accessible={false}><Text style={styles.milestone}>Start</Text><Text style={styles.milestone}>Halfway</Text><Text style={styles.milestone}>Finish</Text></View>
+      <Text style={styles.timerCopy}>{phase==='confirm'?'Ready for your halfway check-in.':phase==='claim'?'Your time is up. You may claim.':phase==='refresh'?'Check the server for the current status.':active.confirmedAt!==null?'Halfway check-in recorded.':'Halfway check-in opens after '+timeText(active.confirmAt-active.serverNow-Math.max(0,tick-anchor))+'.'}</Text></View>
      {button('Confirm halfway check-in',()=>void perform('confirm'),phase!=='confirm',phase==='confirm')}
      {button('Claim focus reward',()=>void perform('claim'),phase!=='claim',phase==='claim')}
      {phase==='refresh'&&button('Check saved session',()=>void perform('view'),false,true)}
      {!cancelReview?button('Cancel session',()=>setCancelReview(true)):<><Text style={styles.copy}>Cancel this session? You will not earn its reward, and no other progress is affected.</Text>{button('Keep session',()=>setCancelReview(false))}{button('Confirm cancellation',()=>void perform('cancel'))}</>}
-     <Text style={styles.copy}>You can leave this screen and return. The server keeps the session; it never claims automatically.</Text>
+     <Text style={styles.copy}>X isn’t monitoring your work. You can leave and return; the server never claims automatically.</Text>
     </>}
     {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
    </View>
@@ -239,4 +248,4 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
   </ScrollView>
  </View>;
 }
-const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,borderRadius:12,padding:14},eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},title:{fontSize:23,lineHeight:29,color:blue.cream,fontWeight:'800'},light:{fontSize:14,lineHeight:20,color:blue.cream},wallet:{fontSize:14,lineHeight:20,minHeight:20,color:blue.gold,fontWeight:'700'},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:12,borderWidth:1,padding:12,gap:12},heading:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},error:{fontSize:14,lineHeight:20,color:'#943f45'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:8,justifyContent:'center',alignItems:'center'},disabled:{opacity:.5},choices:{flexDirection:'row',gap:6},choice:{flex:1,minWidth:0,gap:4,alignItems:'stretch'},timer:{backgroundColor:blue.tile,borderRadius:10,padding:12,gap:8,alignItems:'center'},digits:{fontSize:42,color:blue.cream,fontWeight:'800',fontVariant:['tabular-nums']},result:{padding:10,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,gap:5},reward:{fontSize:22,fontWeight:'800',color:blue.ink}});
+const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,borderRadius:12,padding:12},compactHero:{gap:5,padding:10},heroRow:{flexDirection:'row',alignItems:'center',gap:9},heroText:{flex:1,minWidth:0,gap:2},eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},title:{fontSize:23,lineHeight:29,color:blue.cream,fontWeight:'800'},light:{fontSize:14,lineHeight:20,color:blue.cream},wallet:{fontSize:14,lineHeight:20,minHeight:20,color:blue.gold,fontWeight:'700'},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:12,borderWidth:1,padding:12,gap:12},heading:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},error:{fontSize:14,lineHeight:20,color:'#943f45'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:8,justifyContent:'center',alignItems:'center'},disabled:{opacity:.5},choices:{flexDirection:'row',gap:6},choice:{flex:1,minWidth:0,gap:4,alignItems:'stretch'},timer:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:12,gap:6,alignItems:'center'},timerKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.8},timerCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:18,textAlign:'center'},digits:{fontSize:46,color:semantic.plan.ink,fontWeight:'800',fontVariant:['tabular-nums']},track:{height:12,width:'100%',borderRadius:4,backgroundColor:'#bdcfdd',overflow:'hidden',borderWidth:1,borderColor:semantic.plan.ink},fill:{height:'100%',backgroundColor:semantic.plan.ink},halfMarker:{position:'absolute',left:'50%',top:0,bottom:0,width:2,backgroundColor:'#fff0cf'},milestones:{flexDirection:'row',justifyContent:'space-between',width:'100%'},milestone:{color:semantic.plan.ink,fontSize:11,fontWeight:'700'},result:{padding:10,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,gap:5},reward:{fontSize:22,fontWeight:'800',color:blue.ink}});
