@@ -7,7 +7,7 @@ import type {UserStateData} from '../lib/useLifeQuestData';
 import { RewardGlint } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState,type ComponentRef } from 'react';
 import { AppState, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { describeDailyGift, parseOwnedRewards, shopItems, wardrobeItems, paperStarJarItem, type RewardAction, type RoomExitMemory, type RewardsState, type WardrobeItemId } from '@foundation/core';
 import { supabase } from '../lib/supabase';
@@ -62,6 +62,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
+  const giftScroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const [returnEntry,setReturnEntry]=useState<AchievementEntry|undefined>();
   const [state, setState] = useState<RewardsState | null>(null);
   const [error, setError] = useState('');
@@ -159,7 +160,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
   const catalog=state?.star_jar_available ? (jarFirst ? [paperStarJarItem,...shopItems] : [...shopItems,paperStarJarItem]) : shopItems;
   return <View style={[styles.root, styles.blueRoot]} testID="rewards-screen">
     <BlueHourHeader title={titles[page]} back={{label:backLabel,onPress:onHome}} />
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView ref={page==='gift'?giftScroll:undefined} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <View style={styles.topRow}>
           <Text style={styles.eyebrow}>{page === 'gift' ? 'FROM X' : 'ROOM GOODS'}</Text>
@@ -167,7 +168,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
         </View>
         {page !== 'gift' && <Text style={styles.onNight}>{'Decorate X’s room. Try an item before buying.'}</Text>}
       </View>
-      {!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
+      {page!=='gift'&&!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
       <View style={styles.tabs}>
         {blueTabs
           .map(key => button(titles[key], () => { if (key !== page) onPage(key); },
@@ -176,7 +177,8 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       {!!error && <><Text accessibilityLiveRegion="polite" style={[styles.error, styles.onNight]}>{error}</Text>{button('Try again', () => void apply('view'), busy, undefined, 'night')}</>}
       {!state && busy && page !== 'gift' && <Text style={[styles.body, styles.onNight]}>Loading rewards…</Text>}
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
-        notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpenGrace={onOpenProgress} onOpen={() => void apply('gift')}/>}
+        notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpenGrace={onOpenProgress} onViewChange={()=>giftScroll.current?.scrollTo({y:0,animated:false})} onOpen={() => void apply('gift')}/>}
+      {page==='gift'&&!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
       {page==='shop'&&<StreakGracePanel owner={owner} day={roomNoteKey.split('/')[1]} zone={profileZone} mode="shop" ready={profileReady&&!!state} refreshKey={String(state?.coins??'')} onWalletChanged={()=>{void apply('view');onWalletChanged();}}/>}
       {state && <>
         {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>
