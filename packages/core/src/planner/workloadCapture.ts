@@ -1,5 +1,5 @@
 import { validProjectDate, type ProjectInput } from './projects';
-import {resolveChatTaskDay,CHAT_WEEKDAY_SOURCE} from './chatTimeWords';
+import {resolveChatTaskDay,CHAT_WEEKDAY_SOURCE,CHAT_NAMED_DATE_SOURCE,normalizeChatNamedDate,hasChatCalendarDateHint} from './chatTimeWords';
 
 const months = 'January February March April May June July August September October November December'.split(' ');
 const gradeNames: Record<string,string> = {'9':'Grade 9','9th':'Grade 9','ix':'Grade 9','10':'Grade 10','10th':'Grade 10','x':'Grade 10',
@@ -11,9 +11,7 @@ const ownExams = /\b(?:my (?:own )?(?:upcoming )?(?:exams?|papers?|finals)|i hav
 export type WorkloadCapture = { items: ProjectInput[]; needsSubjects: boolean };
 
 function absoluteCardDate(value:string):string|null {
- const text=value.trim(),parts=/^(\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]+) (\d{4})$/i.exec(text);
- const month=parts?months.findIndex(m=>m.toLowerCase()===parts[2].toLowerCase())+1:0;
- const dueDate=parts&&month?parts[3]+'-'+String(month).padStart(2,'0')+'-'+parts[1].padStart(2,'0'):text;
+ const text=value.trim(),dueDate=normalizeChatNamedDate(text)??text;
  return validProjectDate(dueDate)?dueDate:null;
 }
 
@@ -40,7 +38,7 @@ function resolveCardDate(phrase:string,today:string):{dueDate:string;dateChoices
 
 // Keep a month-only announcement undated. Accept only unambiguous complete dates.
 function datedPersonalExam(text: string): ProjectInput | null {
-  const found = /^(?:my (.{1,90}?) (?:is|are)|i have (?:an? |my )?(.{1,90}?)(?: is| are)?) on (\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)? [A-Za-z]+ \d{4})[.!]?$/i.exec(text);
+  const found = new RegExp('^(?:my (.{1,90}?) (?:is|are)|i have (?:an? |my )?(.{1,90}?)(?: is| are)?) on (\\d{4}-\\d{2}-\\d{2}|'+CHAT_NAMED_DATE_SOURCE+')[.!]?$','i').exec(text);
   if (!found) return null;
   const name = (found[1] ?? found[2]).trim();
   if (!/\b(?:exam|exams|finals)\b$/i.test(name) || /^to\b/i.test(name) || !/^[\p{L}\p{N} .&'-]+$/u.test(name)
@@ -135,7 +133,7 @@ export function captureProjectDraft(input:string,today:string):ProjectChatCaptur
   }
   const due=/^(.+?)\s+due\s+(.+)$/i.exec(parts[0]);
   title=(due?.[1]??parts[0]).trim();phrase=due?.[2]??null;
-  if(!phrase&&(/\bdue$/i.test(title)||new RegExp('\\b(?:today|tomorrow|yesterday|(?:next|this) (?:week|month|year|'+CHAT_WEEKDAY_SOURCE+')|'+CHAT_WEEKDAY_SOURCE+'|\\d{4}-\\d{2}-\\d{2})$','i').test(title)))return {kind:'clarify'};
+  if(!phrase&&(hasChatCalendarDateHint(title)||/\bdue$/i.test(title)||new RegExp('\\b(?:today|tomorrow|yesterday|(?:next|this) (?:week|month|year|'+CHAT_WEEKDAY_SOURCE+')|'+CHAT_WEEKDAY_SOURCE+'|\\d{4}-\\d{2}-\\d{2})$','i').test(title)))return {kind:'clarify'};
  }else{
   title=(natural![1]??natural![2]).trim();phrase=natural![3];
   if(!/^[\p{L}\p{N} .&'’-]+$/u.test(title)||/^to\b/i.test(title)||/\b(?:no|not|cancelled|canceled|student(?:s)?|classes|finished)\b/i.test(title))return null;

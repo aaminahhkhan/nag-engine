@@ -78,7 +78,7 @@ const baseline=[original,card('dup1','Portfolio','2027-01-15','Draft'),card('dup
   assert.equal((await stored()).find(c=>c.id==='dup2').dueDate,'2027-01-25');
   await b('Save project date').tap();await t('Deadline: 20 Jan 2027').waitFor();
   assert.equal((await stored()).find(c=>c.id==='dup1').dueDate,'2027-01-15');assert.equal((await stored()).find(c=>c.id==='dup2').dueDate,'2027-01-20');
-  await goChat();await open('Move my Software testing project to 2026-12-26');
+  await goChat();await open('Move my Software testing project to December 26, 2026');
   assert.equal(await f('Deadline').inputValue(),'2026-12-26');await editor.getByText('Software testing',{exact:true}).waitFor();
   assert.equal(await editor.getByRole('textbox').count(),1);assert.deepEqual((await stored()).find(c=>c.id==='project'),original);
   await f('Deadline').fill('2026-12-22');await b('Save project date').tap();await editor.getByText(/Choose a real project date today or later/).waitFor();

@@ -1,4 +1,4 @@
-import { CHAT_WEEKDAY_SOURCE, resolveChatTaskDay } from './chatTimeWords';
+import { CHAT_WEEKDAY_SOURCE, resolveChatTaskDay, normalizeChatNamedDate } from './chatTimeWords';
 import { validProjectDate, type ProjectCard, type ProjectInput } from './projects';
 
 export type ChatExamDeadlineRequest = {title:string;literalTitle:string;deadline:string};
@@ -30,7 +30,9 @@ export function parseChatCardDeadline(message:string,today:string):ChatCardDeadl
   const dateText=body.slice(split+4).trim().toLowerCase();
   const iso=/^(?:on )?(\d{4}-\d{2}-\d{2})$/.exec(dateText);
   const bareWeekday=new RegExp('^'+CHAT_WEEKDAY_SOURCE+'$','i').test(dateText);
-  const deadline=iso?(validProjectDate(iso[1])&&iso[1]>=today?iso[1]:null):
+  const named=normalizeChatNamedDate(dateText.replace(/^on /,''));
+  const absolute=iso?.[1]??named;
+  const deadline=absolute?(validProjectDate(absolute)&&absolute>=today?absolute:null):
     resolveChatTaskDay(bareWeekday?'on '+dateText:dateText,today);
   if(!deadline)return clarify;
   return {kind:'review',request:{cardKind,title,literalTitle:explicit||quoted?title:name,deadline}};

@@ -69,7 +69,7 @@ const baseline=[card('existing','Existing project','project',{dueDate:'2027-01-1
    }
    await send('Add project: Temporary name');await review.waitFor();await f('Card title 1').fill('Existing');await save.tap();await review.waitFor({state:'hidden'});
    await page.getByText(/I left matching cards unchanged/).last().waitFor();assert.deepEqual(await stored(),before);
-   await send('Add project: Software testing due 2027-01-20');await review.waitFor();await save.tap();await review.waitFor({state:'hidden'});
+   await send('Add project: Software testing due January 20, 2027');await review.waitFor();await save.tap();await review.waitFor({state:'hidden'});
    assert.equal((await stored()).filter(c=>c.title==='Software testing').length,2,'Exam and project stay different card kinds');
    await send('Add project: Never save; next: Leave this alone');await review.waitFor();await discard.tap();await review.waitFor({state:'hidden'});assert.equal((await stored()).some(c=>c.title==='Never save'),false);
    // Existing teaching capture also lets the user give each card its real

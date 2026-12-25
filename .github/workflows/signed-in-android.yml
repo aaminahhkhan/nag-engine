@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [account, domain]
+        phase: [account, domain, evidence]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -94,7 +94,7 @@ jobs:
         with:
           name: lifequest-native-qa-binaries
           path: /tmp/lifequest-native-binaries
-      - name: Verify both phases use the exact same QA binaries
+      - name: Verify all phases use the exact same QA binaries
         run: sha256sum -c /tmp/lifequest-native-binaries/sha256.txt
       - name: Enable emulator acceleration
         run: |
@@ -104,7 +104,7 @@ jobs:
       - name: Test the installed app on a fresh emulator and fictional loopback service
         # Each independent phase keeps every assertion. The previous combined
         # 35-minute step reached a timeout after successful account/history
-        # stages (run 51581031075). Build once and run both phases in parallel.
+        # stages (run 51581031075). Build once and run all phases in parallel.
         timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -123,13 +123,13 @@ jobs:
           retention-days: 3
 
   android:
-    # Preserve the existing required check name. Both phases must pass.
+    # Preserve the existing required check name. All phases must pass.
     needs: [android-build, android-phase]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Both installed QA phases passed
+      - name: All installed QA phases passed
         run: |
           test "${{ needs['android-build'].result }}" = success
           test "${{ needs['android-phase'].result }}" = success

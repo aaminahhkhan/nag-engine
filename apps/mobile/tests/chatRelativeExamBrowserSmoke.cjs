@@ -53,7 +53,7 @@ const baseline=[card('calc','Calculus','exam',{progress:[{id:'note',date:today,n
    await send('I have Statistics exam on Thursday');await review.waitFor();await radio('Use 2026-12-24').waitFor();await radio('Use 2026-12-31').waitFor();
    await radio('Leave date unknown').tap();await save.tap();await t('Saved 1 new card. No tasks moved or reminders were scheduled.').last().waitFor();await review.waitFor({state:'hidden'});
    assert.equal((await stored()).find(c=>c.title==='Statistics exam').dueDate,'');
-   await send('My Algorithms exam is on 2027-01-18');await review.waitFor();
+   await send('My Algorithms exam is on January 18, 2027');await review.waitFor();
    assert.equal(await f('Card title 1').inputValue(),'Algorithms');await save.tap();await review.waitFor({state:'hidden'});
    assert.deepEqual((await stored()).find(c=>c.id==='algo'),{...baseline[5],dueDate:'2027-01-18'});
    await send('I have Biology exam on 2027-01-20');await review.waitFor();

@@ -21,6 +21,42 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertFalse(smoke.document_overflow_open(menu))
         self.assertFalse(smoke.document_overflow_open(ET.fromstring('<hierarchy><node text="Allow" package="com.google.android.documentsui"/></hierarchy>')))
 
+    def test_picker_target_requires_unique_real_row_above_footer(self):
+        # Minimized real DocumentsUI geometry from aa2f881 artifact. Two
+        # duplicate rows at the same coordinates are one control. The
+        # uncompressed hierarchy omitted Download despite a visible tile.
+        root=ET.fromstring(
+            '<hierarchy><node package="com.google.android.documentsui" content-desc="List view" clickable="true" enabled="true" bounds="[248,24][296,66]"/>'
+            '<node package="com.google.android.documentsui" resource-id="com.google.android.documentsui:id/dir_list" bounds="[0,24][320,640]" scrollable="true">'
+            '<node package="com.google.android.documentsui" clickable="true" enabled="true" bounds="[24,292][156,340]"><node package="com.google.android.documentsui" text="Documents"/></node>'
+            '</node><node package="com.google.android.documentsui" clickable="true" enabled="false" text="USE THIS FOLDER" bounds="[14,568][306,616]"/></hierarchy>')
+        self.assertIsNone(smoke.document_picker_target(root,["Download","Downloads"],directory_only=True))
+        self.assertIsNone(smoke.document_picker_target(root,["List view"],directory_only=True))
+        directory=smoke.document_picker_directory(root)
+        row={'package':'com.google.android.documentsui','clickable':'true','enabled':'true','bounds':'[164,292][296,340]'}
+        label={'package':'com.google.android.documentsui','text':'Download'}
+        for _ in range(2):
+            ET.SubElement(ET.SubElement(directory,'node',row),'node',label)
+        self.assertEqual(smoke.document_picker_target(root,["Download"],directory_only=True).get('bounds'),row['bounds'])
+        below={**row,'bounds':'[164,580][296,628]'}
+        ET.SubElement(ET.SubElement(directory,'node',below),'node',label)
+        self.assertEqual(smoke.document_picker_target(root,["Download"],directory_only=True).get('bounds'),row['bounds'])
+        ambiguous={**row,'bounds':'[24,348][156,396]'}
+        ET.SubElement(ET.SubElement(directory,'node',ambiguous),'node',label)
+        self.assertIsNone(smoke.document_picker_target(root,["Download"],directory_only=True))
+
+    def test_compressed_tree_is_fresh_and_rejects_non_picker(self):
+        directory=b'<hierarchy><node package="com.google.android.documentsui" resource-id="com.google.android.documentsui:id/dir_list" bounds="[0,24][320,640]"/></hierarchy>'
+        with patch.object(smoke.ui,'adb',side_effect=[b'',b'UI hierarchy dumped',directory]) as adb:
+            self.assertIsNotNone(smoke.compressed_document_picker_tree())
+            path='/sdcard/lifequest-documents-compressed.xml'
+            self.assertEqual([c.args for c in adb.call_args_list],[('shell','rm','-f',path),('shell','uiautomator','dump','--compressed',path),('shell','cat',path)])
+        nonpicker=b'<hierarchy><node package="com.aaminahhkhan.lifequest.authqa" resource-id="com.aaminahhkhan.lifequest.authqa:id/dir_list" bounds="[0,24][320,640]"/></hierarchy>'
+        with patch.object(smoke.ui,'adb',side_effect=[b'',b'UI hierarchy dumped',nonpicker]):
+            self.assertIsNone(smoke.compressed_document_picker_tree())
+        with patch.object(smoke.ui,'adb',side_effect=[b'',b'ERROR: could not get idle state']):
+            self.assertIsNone(smoke.compressed_document_picker_tree())
+
     def test_fill_never_clears_or_types_until_focus_verified(self):
         with patch.object(smoke.ui,'focus_editable_input',side_effect=AssertionError('not focused')),patch.object(smoke.ui,'adb') as adb:
             with self.assertRaises(AssertionError):smoke.fill('Password','fixturepass123',clear=True,dismiss=False,verify_focus=True)
@@ -40,15 +76,18 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_all_original_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","domain_phase"]),
+            ("all",["setup_native","account_phase","evidence_phase","domain_phase"]),
             ("account",["setup_native","account_phase"]),
             ("domain",["setup_native","domain_phase"]),
+            ("evidence",["setup_native","evidence_phase"]),
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"domain_phase",calls.domain_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
+                    if phase in ("all","evidence"):
+                        calls.evidence_phase.assert_called_once_with(existing=phase=="all")
         with patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":"invalid"}),patch.object(smoke,"setup_native") as setup:
             with self.assertRaises(ValueError):smoke.run()
             setup.assert_not_called()
@@ -61,7 +100,11 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertEqual(top_level_calls("domain_phase")[:-1],[
             "reviewed_agenda_schedule","historical_repeating_promise","prayer_break","focus_earning","passive_nag_claim","private_reminder_chat","focused_memory","focused_achievements","focused_first_plan"])
         calls=top_level_calls("account_phase")
-        for required in ["profile_settings_peer","offline_agenda","quick_chat_tools","multi_day_study","relative_exam_review","native_folder_evidence","project_chat_capture"]:
+        for required in ["profile_settings_peer","offline_agenda","quick_chat_tools","multi_day_study"]:
             self.assertEqual(calls.count(required),1,required)
+        evidence=top_level_calls("evidence_phase")
+        for required in ["relative_exam_review","native_folder_evidence","project_chat_capture"]:
+            self.assertEqual(evidence.count(required),1,required)
+            self.assertNotIn(required,calls)
 
 if __name__=="__main__":unittest.main()

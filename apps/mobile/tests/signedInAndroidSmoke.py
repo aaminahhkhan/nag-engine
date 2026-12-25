@@ -16,6 +16,7 @@ from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER,
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
+from xml.etree import ElementTree as ET
 import agendaAndroidSmoke as ui
 
 ui.PACKAGE = "com.aaminahhkhan.lifequest.authqa"
@@ -752,9 +753,10 @@ def relative_exam_review():
 def project_chat_capture():
     # Explicit project details belong in a reviewed card, not in Agenda or
     # an alarm. Fresh Cedar's verified profile calendar is UTC.
-    due=(datetime.now(timezone.utc).date()+timedelta(days=3)).isoformat()
+    due_day=datetime.now(timezone.utc).date()+timedelta(days=3)
+    due=due_day.isoformat()
     button("Chat with X",scroll=True)
-    fill("Message X","Add project: Cedar QA due "+due+"; next: Review",clear=True);button("Send message")
+    fill("Message X","Add project: Cedar QA due "+due_day.strftime("%b %d, %Y")+"; next: Review",clear=True);button("Send message")
     ui.scroll_find("Review what’s on your plate")
     assert ui.editable_input("Card title 1").get("text")=="Cedar QA"
     assert ui.editable_input("Exact project date").get("text")==due
@@ -765,7 +767,7 @@ def project_chat_capture():
     ui.capture("native-project-chat-saved");button("Home");ui.find("0 Coins")
     revised=(datetime.now(timezone.utc).date()+timedelta(days=5))
     button("Chat with X",scroll=True)
-    fill("Message X","Move project Cedar QA to "+revised.isoformat(),clear=True);button("Send message")
+    fill("Message X","Move project Cedar QA to "+revised.strftime("%d %b %Y"),clear=True);button("Send message")
     ui.scroll_find("Review project date from Chat");ui.scroll_find("Next: Review")
     assert ui.editable_input("Deadline").get("text")==revised.isoformat()
     ui.capture("native-project-date-review");button("Save project date",scroll=True)
@@ -800,6 +802,70 @@ def document_overflow_open(tree):
             and not any(n.get("resource-id","").endswith(":id/dir_list") for n in nodes))
 
 
+def document_picker_directory(tree):
+    """Only the system directory list, never an app list or overflow menu."""
+    return next((node for node in tree.iter("node")
+                 if "documentsui" in node.get("package","").lower()
+                 and node.get("resource-id","").endswith(":id/dir_list")
+                 and ui.visible_bounds(node)), None)
+
+
+def document_picker_footer(tree):
+    parents={child:parent for parent in tree.iter("node") for child in parent}
+    footer=next((node for node in tree.iter("node")
+                 if "documentsui" in node.get("package","").lower()
+                 and "use this folder" in (node.get("text","").casefold(),node.get("content-desc","").casefold())
+                 and ui.visible_bounds(node)),None)
+    while footer is not None and footer.get("clickable")!="true" and parents.get(footer) is not None:
+        parent=parents[footer]
+        if not ui.visible_bounds(parent) or ui.visible_bounds(parent)[3]-ui.visible_bounds(parent)[1]>86:break
+        footer=parent
+    return ui.visible_bounds(footer)[1] if footer is not None else None
+
+
+def document_picker_target(tree, labels, *, directory_only=False):
+    """A unique enabled exact label; duplicate tree nodes at the same bounds
+    are the same control. For folder rows require the actual directory ancestry
+    and a center visibly above the pinned footer.
+    """
+    wanted={label.casefold() for label in labels}
+    parents={child:parent for parent in tree.iter("node") for child in parent}
+    directory=document_picker_directory(tree) if directory_only else None
+    if directory_only and directory is None:return None
+    allowed=set(directory.iter("node")) if directory is not None else None
+    footer_top=document_picker_footer(tree) if directory_only else None
+    candidates={}
+    for node in tree.iter("node"):
+        if "documentsui" not in node.get("package","").lower():continue
+        if allowed is not None and node not in allowed:continue
+        if not wanted.intersection({node.get("text","").casefold(),node.get("content-desc","").casefold()}):continue
+        target=node
+        while target is not None and target.get("clickable")!="true":
+            target=parents.get(target)
+        if target is None or "documentsui" not in target.get("package","").lower() or target.get("enabled")!="true":continue
+        if allowed is not None and target not in allowed:continue
+        bounds=ui.visible_bounds(target)
+        if not bounds:continue
+        left,top,right,bottom=bounds;center=(top+bottom)//2
+        if directory_only and (bottom-top<28 or (footer_top is not None and center>=footer_top-10)):continue
+        candidates[bounds]=target
+    return next(iter(candidates.values())) if len(candidates)==1 else None
+
+
+def compressed_document_picker_tree():
+    """Fresh independent UiAutomator dump; API36 may omit visible grid rows
+    from an uncompressed tree. Never use cached paths or an app window.
+    """
+    path="/sdcard/lifequest-documents-compressed.xml"
+    try:
+        ui.adb("shell","rm","-f",path)
+        out=ui.adb("shell","uiautomator","dump","--compressed",path)
+        if b"error" in out.lower():return None
+        tree=ET.fromstring(ui.adb("shell","cat",path))
+    except (ET.ParseError,subprocess.CalledProcessError):return None
+    return tree if document_picker_directory(tree) is not None else None
+
+
 def native_folder_evidence():
     # Only synthetic emulator files. The actual DocumentsUI activity is used,
     # not injected metadata, app state, broad storage permission or a fake picker.
@@ -812,8 +878,7 @@ def native_folder_evidence():
     ui.adb("push",str(fixture),folder+"/unrelated fixture.txt")
 
     def document_node(labels,timeout=25,scroll=False):
-        end=time.monotonic()+timeout
-        keys={label.casefold() for label in labels};moves=0
+        end=time.monotonic()+timeout;moves=0;keyboard_steps=0
         while time.monotonic()<end:
             tree=ui.ui_tree()
             if document_overflow_open(tree):
@@ -821,43 +886,30 @@ def native_folder_evidence():
                 ui.adb("shell","input","keyevent","KEYCODE_BACK")
                 time.sleep(.3)
                 continue
-            parents={child:parent for parent in tree.iter("node") for child in parent}
-            # API 36's dir_list reports the entire screen, even for rows
-            # physically under the pinned Use this folder button. The
-            # 1f8d357 failure artifact shows Documents at y=618 under a
-            # footer starting at y=568. Only tap row centers in the usable
-            # directory area; otherwise scroll the real list first.
-            footer=next((node for node in tree.iter("node")
-                         if "documentsui" in node.get("package","").lower()
-                         and "use this folder" in (node.get("text","").casefold(),node.get("content-desc","").casefold())
-                         and ui.visible_bounds(node)),None)
-            while footer is not None and footer.get("clickable")!="true" and parents.get(footer) is not None:
-                parent=parents[footer]
-                # Some versions disable the whole button. Do not climb
-                # to its full-screen non-clickable container.
-                if not ui.visible_bounds(parent) or ui.visible_bounds(parent)[3]-ui.visible_bounds(parent)[1]>86:break
-                footer=parent
-            footer_top=ui.visible_bounds(footer)[1] if footer is not None else None
-            for node in tree.iter("node"):
-                if "documentsui" not in node.get("package","").lower():continue
-                if not keys.intersection({node.get("text","").casefold(),node.get("content-desc","").casefold()}):continue
-                target=node
-                while target is not None and target.get("clickable")!="true":target=parents.get(target)
-                if target is None or "documentsui" not in target.get("package","").lower() or target.get("enabled")!="true":continue
-                bounds=ui.visible_bounds(target)
-                if not bounds:continue
-                left,top,right,bottom=bounds;center=(top+bottom)//2
-                if scroll and (bottom-top<28 or (footer_top is not None and center>=footer_top-10)):continue
-                return target
-            if scroll and moves<12:
-                directory=next((node for node in tree.iter("node") if "documentsui" in node.get("package","").lower()
-                                and node.get("resource-id","").endswith(":id/dir_list") and node.get("scrollable")=="true" and ui.visible_bounds(node)),None)
-                if directory is not None:
+            target=document_picker_target(tree,labels,directory_only=scroll)
+            if target is not None:return target
+            directory=document_picker_directory(tree) if scroll else None
+            if directory is not None:
+                # The real aa2f881 screen showed Download but the default
+                # dump omitted it, with duplicate grid rows and overlapping
+                # toolbar coordinates. Try a fresh compressed dump before
+                # scrolling. Never guess a row or choose the toolbar by XY.
+                compressed=compressed_document_picker_tree()
+                if compressed is not None:
+                    target=document_picker_target(compressed,labels,directory_only=True)
+                    if target is not None:return target
+                if moves<4 and directory.get("scrollable")=="true":
+                    footer_top=document_picker_footer(tree)
                     left,top,right,bottom=ui.visible_bounds(directory)
                     safe_bottom=min(bottom,footer_top-10) if footer_top is not None else bottom
                     x=(left+right)//2;y1=top+(safe_bottom-top)*9//10;y2=top+(safe_bottom-top)*2//5
-                    if moves>=6:y1,y2=y2,y1
+                    if moves>=2:y1,y2=y2,y1
                     ui.adb("shell","input","swipe",str(x),str(y1),str(x),str(y2),"400");moves+=1
+                elif keyboard_steps<12:
+                    # Tab only navigates focus within the confirmed picker;
+                    # it cannot grant the folder. A subsequent fresh tree
+                    # must expose the exact enabled target above the footer.
+                    ui.adb("shell","input","keyevent","KEYCODE_TAB");keyboard_steps+=1
             time.sleep(.2)
         raise AssertionError("System folder picker did not expose "+str(labels))
 
@@ -880,13 +932,13 @@ def native_folder_evidence():
         # Do not toggle layouts: the ae52fc0 artifact showed the overflow
         # menu, not the list, after the optional toggle intercepted navigation.
         try:
-            downloads=document_node(["Download","Downloads"],timeout=15,scroll=True)
+            downloads=document_node(["Download","Downloads"],timeout=60,scroll=True)
         except AssertionError:
             ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
-            downloads=document_node(["Downloads","Download"],timeout=15,scroll=True)
+            downloads=document_node(["Downloads","Download"],timeout=15)
         ui.capture("native-folder-root-visible-download")
         ui.touch(downloads)
-        qa_folder=document_node(["LifeQuestFolderQA"],scroll=True)
+        qa_folder=document_node(["LifeQuestFolderQA"],timeout=60,scroll=True)
     ui.capture("native-folder-visible-fixture")
     ui.touch(qa_folder)
     ui.touch(document_node(["Use this folder"]))
@@ -921,18 +973,9 @@ def setup_native():
     ui.find("Sign in")
 
 
-def account_phase():
-    credentials("returning@example.invalid", "incorrect123")
-    ui.find("Invalid login credentials")
-    credentials("returning@example.invalid", "fixturepass123")
-    ui.find("Returning River")
-    ui.find("River private task", exact=False)
-    ui.capture("returning-first-sign-in")
-    ui.launch_clean_qa()
-    ui.find("Returning River")
-    ui.find("River private task", exact=False)
-    profile_settings_peer()
-    sign_out()
+def fresh_cedar():
+    # The evidence phase uses a genuinely new fictional owner and the same
+    # installed signup/onboarding UI as the account phase, not injected data.
     button("Create an account")
     credentials("fresh@example.invalid", "fixturepass123")
     fill("What X should call you", "Fresh Cedar", clear=True)
@@ -955,6 +998,21 @@ def account_phase():
     button("Not now")
     absent("River private task")
     ui.find("No tasks today");ui.capture("home-compact-empty")
+
+
+def account_phase():
+    credentials("returning@example.invalid", "incorrect123")
+    ui.find("Invalid login credentials")
+    credentials("returning@example.invalid", "fixturepass123")
+    ui.find("Returning River")
+    ui.find("River private task", exact=False)
+    ui.capture("returning-first-sign-in")
+    ui.launch_clean_qa()
+    ui.find("Returning River")
+    ui.find("River private task", exact=False)
+    profile_settings_peer()
+    sign_out()
+    fresh_cedar()
     # Home's primary destinations and X remain visible without a swipe.
     for label in ("Agenda", "Chat with X", "X's room", "Add task", "Poke X"):
         assert ui.visible_bounds(ui.find(label)), f"Missing visible Home destination: {label}"
@@ -1048,14 +1106,29 @@ def account_phase():
     offline_agenda()
     quick_chat_tools()
     multi_day_study()
-    relative_exam_review()
-    native_folder_evidence()
-    project_chat_capture()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
     print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and authored study/exam/recall reviews, logout", flush=True)
+
+
+def evidence_phase(existing=False):
+    # Separate slow real picker and reviewed card journeys from the long
+    # account/Agenda chain. The aggregate hosted check still requires all
+    # phases; no assertion is bypassed. When the local "all" path is selected
+    # the prior account phase already created this fictional owner.
+    if existing:
+        credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
+    else:
+        fresh_cedar()
+    relative_exam_review()
+    native_folder_evidence()
+    project_chat_capture()
+    sign_out()
+    ui.launch_clean_qa();ui.find("Sign in")
+    ui.capture("evidence-signed-out-after-restart")
+    print("PASS: evidence phase, installed exam/project reviews, real folder picker and selected metadata persistence, logout",flush=True)
 
 
 def private_reminder_chat():
@@ -1198,11 +1271,13 @@ def domain_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","domain"):
+    if phase not in ("all","account","domain","evidence"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
         account_phase()
+    if phase in ("all","evidence"):
+        evidence_phase(existing=phase=="all")
     if phase in ("all","domain"):
         domain_phase()
     print("PASS: signed-in native QA phase "+phase,flush=True)

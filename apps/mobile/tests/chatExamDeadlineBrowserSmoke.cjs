@@ -84,7 +84,7 @@ const baseline=[original,card('dup1','Algorithms','2027-01-15','Arrays'),card('d
   await b('Save exam date').tap();await t('Deadline: 20 Jan 2027').waitFor();
   assert.equal((await stored()).find(c=>c.id==='dup1').dueDate,'2027-01-15');assert.equal((await stored()).find(c=>c.id==='dup2').dueDate,'2027-01-20');
   await goChat();
-  await open('Move my Software testing exam to 2026-12-26');
+  await open('Move my Software testing exam to December 26, 2026');
   assert.equal(await f('Deadline').inputValue(),'2026-12-26');assert.equal(await f('Card name').inputValue(),'Software testing');
   assert.deepEqual((await stored()).find(c=>c.id==='exam'),original);
   await f('New date for Arrays on 2026-12-29').fill('2026-12-24');await b('Use exam date for Queues').tap();
