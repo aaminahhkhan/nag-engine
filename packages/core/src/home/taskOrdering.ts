@@ -16,6 +16,7 @@ export interface EditableTask {
 export interface HomeTaskItem extends EditableTask {
   id: string;
   scheduled_at?: string | null;
+  completed_at?: string | null;
   clock_override?: boolean;
   occurrence_date: string;
   status: 'pending' | 'done' | 'skipped';

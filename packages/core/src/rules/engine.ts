@@ -11,6 +11,7 @@ import { taskDueDetector } from './detectors/taskDueDetector';
 import { taskMoveDetector } from './detectors/taskMoveDetector';
 import {eveningReviewDetector} from './detectors/eveningReviewDetector';
 import {morningReviewDetector} from './detectors/morningReviewDetector';
+import {lateCompletionDetector} from './detectors/lateCompletionDetector';
 import {planCheckInDetector} from './detectors/planCheckInDetector';
 import {rhythmCheckInDetector} from './detectors/rhythmCheckInDetector';
 import { taskOverdueDetector } from './detectors/taskOverdueDetector';
@@ -67,7 +68,6 @@ export function getMissingLinePoolsReport(): {
     missingCatalogSusPools: [
       'A2 (merged into A1_taps_3_5 / 6_9 / 10_up)',
       'C1 (trivial tasks — silent by design)',
-      'D6 (merged into D5)',
       'E4 (delegates to I2)',
       'F2 / F3 / F4 (grouped as F1_cooldown_screen, F1_back_too_soon, F1_back_and_calm)',
       'H1_beat_2 / H1_beat_3 (safe single claimed care beat instead of repeat nags)',
@@ -96,7 +96,7 @@ export function voicePoolSuffix(intensity?: number): 'mild' | 'strict' | null {
 
 export function interpolateText(
   template: string,
-  data: { task?: string; title?: string; n?: string | number; thing?: string; prayer?: string }
+  data: { task?: string; title?: string; n?: string | number; thing?: string; prayer?: string; time?: string }
 ): string {
   let text = template;
   if (!data.title && /\{title\}/i.test(text)) {
@@ -109,7 +109,7 @@ export function interpolateText(
   }
   // One pass over the authored template: a user's title may literally
   // contain "$&", "{prayer}" or "(beat 2)" and must remain ordinary text.
-  text=text.replace(/\{(task|thing|prayer|n|title)\}/g,(match,key:keyof typeof data)=>{
+  text=text.replace(/\{(task|thing|prayer|n|title|time)\}/g,(match,key:keyof typeof data)=>{
     const value=data[key];return value===undefined?match:String(value);
   });
 
@@ -177,6 +177,7 @@ export class RulesEngine {
       morningReviewDetector,
       rhythmCheckInDetector,
       planCheckInDetector,
+      lateCompletionDetector,
       idleDetector,
       promiseDetector,
       streakAndPraiseDetector,
@@ -275,7 +276,7 @@ export class RulesEngine {
           // shared by all the user's tasks. Legacy records still count toward the cap.
           return !ruleHistory.some((h) => h.fired_at<=now && h.reminder_key === signal.data.reminder_key);
         }
-        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review'||rule.detector==='rhythm_checkin'||rule.detector==='plan_checkin') && signal.data?.reminder_key &&
+        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review'||rule.detector==='rhythm_checkin'||rule.detector==='plan_checkin'||rule.detector==='late_completion') && signal.data?.reminder_key &&
           ruleHistory.some(h=>h.fired_at<=now&&h.reminder_key===signal.data.reminder_key))return false;
         return rule.cooldown_s <= 0 || !ruleHistory.some(
           (h) => h.fired_at<=now && (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
@@ -315,6 +316,9 @@ export class RulesEngine {
           prayer_date: matchingSignal.data.prayer_date,
           reminder_key: matchingSignal.data.reminder_key,
         } : {}),
+        ...(rule.detector==='late_completion'&&matchingSignal.data?.late_completion_target?{
+          reminder_key:matchingSignal.data.reminder_key,late_completion_target:matchingSignal.data.late_completion_target,
+        }:{}),
         ...(rule.detector==='plan_checkin'&&matchingSignal.data?.plan_target?{
           reminder_key:matchingSignal.data.reminder_key,plan_target:matchingSignal.data.plan_target,
         }:{}),
@@ -362,6 +366,7 @@ export class RulesEngine {
       task: signal.data?.task_title || 'task',
       thing: signal.data?.thing || signal.data?.task_title || 'that',
       prayer: signal.data?.prayer || 'prayer',
+      time: signal.data?.time,
       title,
       n: signal.data?.n ?? signal.data?.tap_count ?? signal.data?.flip_count ?? ''
     };

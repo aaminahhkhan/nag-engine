@@ -50,6 +50,7 @@ export interface TaskContext {
   status?: 'pending' | 'done' | 'skipped';
   important?: boolean;
   duration_min?: number | null;
+  completed_at?: string | null;
 }
 
 export interface PrayerContext {
@@ -66,6 +67,7 @@ export interface PrayerContext {
 export type DeferredTaskReminder={key:string;phase:'at_time'|'unmarked_grace_passed';dueAt:number;expiresAt:number;day:string;zone:string};
 export type ReviewSlotTarget={day:string;zone:string;clock:string;at:number};
 export type EveningReviewTarget=ReviewSlotTarget&{total:number;pending:number};
+export type LateCompletionTarget={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number;clock:string;pattern:boolean};
 export type MoveNagTarget={taskId:string;occurrenceId:string;day:string;scheduledAt:number;at:number};
 export interface EngineContext {
   current_screen?: string;
@@ -75,6 +77,7 @@ export interface EngineContext {
   task_snapshot_authoritative?: boolean;
   rhythm_target?:ReviewSlotTarget;
   plan_target?:ReviewSlotTarget;
+  late_completion_target?:LateCompletionTarget;
   rhythm_protected_ready?:boolean;
   move_tasks?: TaskContext[];
   deferred_task_reminders?:readonly DeferredTaskReminder[];
@@ -182,6 +185,7 @@ export interface Nag {
   morning_target?:ReviewSlotTarget;
   rhythm_target?:ReviewSlotTarget;
   plan_target?:ReviewSlotTarget;
+  late_completion_target?:LateCompletionTarget;
   prayer?: string;
   prayer_date?: string;
 }

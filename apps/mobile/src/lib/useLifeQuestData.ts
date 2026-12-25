@@ -9,7 +9,7 @@ import {
   canShowInAppNag,
   nagTargetStillRelevant,
   requiresPassiveNagClaim,makePassiveNagClaim,parsePassiveNagClaimReceipt,profileDayKey,
-  RHYTHM_RULE,RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot,rhythmProtectionAllows,PLAN_CHECKIN_RULE,isCareCheckInRule,parsePlanCheckInSnapshot,type ReviewSlotTarget,type ProtectedTime,
+  RHYTHM_RULE,RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot,rhythmProtectionAllows,PLAN_CHECKIN_RULE,isCareCheckInRule,parsePlanCheckInSnapshot,LATE_COMPLETION_RULE,LATE_PATTERN_RULE,LATE_COMPLETION_WINDOW_MS,isLateCompletionRule,lateCompletionClock,parseLateCompletionSnapshot,type LateCompletionTarget,type ReviewSlotTarget,type ProtectedTime,
   type PassiveNagClaim,type PassiveClaimOutcome,
   PRAYER_ORDER,prayerVisibleOnDay,
   checkedPrayerTimings,
@@ -128,6 +128,7 @@ type OccurrenceRow = {
   task_id: string;
   occurrence_date: string;
   scheduled_at?: string | null;
+  completed_at?: string | null;
   planned_clock?: string | null;
   clock_override?: boolean;
   status: 'pending' | 'done' | 'skipped';
@@ -213,12 +214,14 @@ function toTaskContexts(items: HomeTaskItem[]): TaskContext[] {
     scheduled_time: item.schedule_time,
     duration_min: item.duration_min,
     scheduled_at: item.scheduled_at,
+    completed_at: item.completed_at,
     occurrence_date: item.occurrence_date,
     status: item.status,
     important: item.important,
   }));
 }
 
+const isProtectedCareRule=(rule:string)=>isCareCheckInRule(rule)||isLateCompletionRule(rule);
 type RhythmProtection={rows:ProtectedTime[];ready:boolean;verifyCurrent:(rows:ProtectedTime[])=>Promise<boolean>};
 export function useLifeQuestData(session: Session, currentScreen: string, nagsSuspended=false,rhythmProtection?:RhythmProtection) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
@@ -243,9 +246,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const [nagHistoryStatus,setNagHistoryStatus]=useState<'loading'|'ready'|'partial'|'error'>('loading');
   const rhythmSnapshot=useRef<ReviewSlotTarget|null>(null);
   const planSnapshot=useRef<ReviewSlotTarget|null>(null);
+  const lateCompletionSnapshot=useRef<LateCompletionTarget|null>(null);
   const rhythmProtectionRef=useRef(rhythmProtection);rhythmProtectionRef.current=rhythmProtection;
   const rhythmLocallyAllowed=useCallback((state:EngineUserState,at:Date,rule:string=RHYTHM_RULE)=>{
     const protection=rhythmProtectionRef.current;
+    if(isLateCompletionRule(rule))return !!protection&&!!lateCompletionClock(at,state.timezone??'UTC')&&rhythmProtectionAllows(protection.rows,protection.ready,at,state.timezone??'UTC');
     return (state.streak_current??0)>=(rule===PLAN_CHECKIN_RULE?3:5)&&!state.morning_review_time&&
       (rule!==PLAN_CHECKIN_RULE||!state.evening_review_time||state.evening_review_time<'15:40'||state.evening_review_time>='17:00')&&!!protection&&rhythmProtectionAllows(protection.rows,protection.ready,at,state.timezone??'UTC');
   },[]);
@@ -346,7 +351,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       claim.day!==localDateForTimezone(claim.zone,now))){
       controllerRef.current.discardUndeliveredNag(nag);return false;
     }
-    if(!visible||(isCareCheckInRule(nag.rule_id)&&!rhythmLocallyAllowed(state,now,nag.rule_id))||(!historyReadyRef.current&&!nag.rule_id.startsWith('A1_poke_')&&!nag.rule_id.startsWith('D1_toggle_loop'))||!nag.beats.length||!shouldPreemptInFlightNag(activeRuleIdRef.current,nag.rule_id,pendingBeatsCountRef.current>0)){
+    if(!visible||(isProtectedCareRule(nag.rule_id)&&!rhythmLocallyAllowed(state,now,nag.rule_id))||(!historyReadyRef.current&&!nag.rule_id.startsWith('A1_poke_')&&!nag.rule_id.startsWith('D1_toggle_loop'))||!nag.beats.length||!shouldPreemptInFlightNag(activeRuleIdRef.current,nag.rule_id,pendingBeatsCountRef.current>0)){
       controllerRef.current.discardUndeliveredNag(nag);
       return false;
     }
@@ -398,7 +403,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     const active=activeNagRef.current;
     if(!active)return;
     const now=getNow(),state=toEngineState(profile,userState);
-    if(active.screen!==currentScreen||(isCareCheckInRule(active.nag.rule_id)&&!rhythmLocallyAllowed(state,now,active.nag.rule_id))||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
+    if(active.screen!==currentScreen||(isProtectedCareRule(active.nag.rule_id)&&!rhythmLocallyAllowed(state,now,active.nag.rule_id))||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
       !nagTargetStillRelevant(active.nag,toTaskContexts([...occurrences,...upcomingOccurrences]),prayerOccurrences,now,state.timezone,state.evening_review_time,state.morning_review_time))clearActiveNag();
   },[currentScreen,nagsSuspended,profile,userState,occurrences,upcomingOccurrences,prayerOccurrences,nowTick,getNow,clearActiveNag,rhythmLocallyAllowed,rhythmProtection?.ready,rhythmProtection?.rows]);
 
@@ -495,7 +500,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       }else state.morning_review_time=null;
       // A gentle care cue cannot displace a higher-priority visible task or
       // prayer. It may replace a lower-priority idle line after rest ends.
-      const priorRule=activeNagRef.current?.nag.rule_id,storedRhythm=rhythmSnapshot.current,storedPlan=planSnapshot.current;
+      const priorRule=activeNagRef.current?.nag.rule_id,storedRhythm=rhythmSnapshot.current,storedPlan=planSnapshot.current,storedLate=lateCompletionSnapshot.current;
       const careState=toEngineState(activeProfile,activeState);
       // Avoid scanning the private protected calendar on every ordinary tick
       // unless an exact verified care window is actually due.
@@ -503,8 +508,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         (!priorRule||getRulePriority(priorRule)<getRulePriority(RHYTHM_RULE))&&rhythmLocallyAllowed(careState,now)?storedRhythm:undefined;
       const planTarget=storedPlan&&now.getTime()>=storedPlan.at&&now.getTime()<storedPlan.at+RHYTHM_WINDOW_MS&&
         (!priorRule||getRulePriority(priorRule)<getRulePriority(PLAN_CHECKIN_RULE))&&rhythmLocallyAllowed(careState,now,PLAN_CHECKIN_RULE)?storedPlan:undefined;
+      const lateRule=storedLate?.pattern?LATE_PATTERN_RULE:LATE_COMPLETION_RULE;
+      const lateCompletionTarget=storedLate&&now.getTime()>=storedLate.at&&now.getTime()<storedLate.at+LATE_COMPLETION_WINDOW_MS&&
+        (!priorRule||getRulePriority(priorRule)<getRulePriority(lateRule))&&rhythmLocallyAllowed(careState,now,lateRule)?storedLate:undefined;
       const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks,authoritativeTasks:true,
-        rhythmTarget,planTarget,rhythmProtectedReady:!!rhythmTarget||!!planTarget,
+        rhythmTarget,planTarget,lateCompletionTarget,rhythmProtectedReady:!!rhythmTarget||!!planTarget||!!lateCompletionTarget,
         moveTasks:moveSnapshotReadyRef.current?toTaskContexts(overrideMoveTasks??[...activeOccurrences,...latest.upcomingOccurrences]):[],
         deferredTaskReminders:heldTaskReminders.current,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[],
         excludedPassiveClaims:[...claimState.excluded.values()]});
@@ -524,7 +532,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             claimSurfaceEpoch.current===epoch&&refreshVersion.current===version&&taskSnapshotReadyRef.current&&historyReadyRef.current&&
             !calendarChangeRef.current&&!data.busy&&activeNagRef.current===priorNag&&data.screen===screen&&
             current.timezone===request.zone&&localDateForTimezone(request.zone,at)===request.day&&
-            (!isCareCheckInRule(nag.rule_id)||rhythmLocallyAllowed(current,at,nag.rule_id))&&
+            (!isProtectedCareRule(nag.rule_id)||rhythmLocallyAllowed(current,at,nag.rule_id))&&
             canShowInAppNag({state:current,screen,now:at,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:data.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})&&
             nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,request.zone,current.evening_review_time,current.morning_review_time);
         };
@@ -542,16 +550,17 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           },8000);
           try{
             const checkRhythmPrivate=async()=>{
-              if(!isCareCheckInRule(nag.rule_id))return true;
+              if(!isProtectedCareRule(nag.rule_id))return true;
               const protection=rhythmProtectionRef.current;
               if(!protection?.ready||!await protection.verifyCurrent(protection.rows)||rhythmProtectionRef.current?.rows!==protection.rows||!relevant())return false;
+              if(isLateCompletionRule(nag.rule_id))return relevant();
               const raw=await AsyncStorage.getItem('@lifequest/day-reviews/v1/'+session.user.id);
               return !readDailyReviews(raw).some(r=>r.day===request.day)&&relevant();
             };
-            if(isCareCheckInRule(nag.rule_id)&&(!await checkRhythmPrivate()||abort.signal.aborted))return;
-            const {data,error}=await client.rpc('claim_passive_nag',{p_request:request}).abortSignal(abort.signal);
+            if(isProtectedCareRule(nag.rule_id)&&(!await checkRhythmPrivate()||abort.signal.aborted))return;
+            const {data,error}=await client.rpc(isLateCompletionRule(nag.rule_id)?'claim_late_completion_nag':'claim_passive_nag',{p_request:request}).abortSignal(abort.signal);
             if(!error&&!abort.signal.aborted)outcome=parsePassiveNagClaimReceipt(data,request);
-            if(outcome!=='claimed'||!relevant()||(isCareCheckInRule(nag.rule_id)&&!await checkRhythmPrivate()))return;
+            if(outcome!=='claimed'||!relevant()||(isProtectedCareRule(nag.rule_id)&&!await checkRhythmPrivate()))return;
             // The private morning check-in may have been saved while the
             // network response was pending. Never upload its local contents.
             if(nag.rule_id==='B6_morning_review'){
@@ -595,7 +604,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     async (options?: { silent?: boolean }) => {
       if(calendarChangeRef.current)return;
       const version = ++refreshVersion.current;
-      taskSnapshotReadyRef.current=false;moveSnapshotReadyRef.current=false;rhythmSnapshot.current=null;planSnapshot.current=null;
+      taskSnapshotReadyRef.current=false;moveSnapshotReadyRef.current=false;rhythmSnapshot.current=null;planSnapshot.current=null;lateCompletionSnapshot.current=null;
       // Resume, manual refresh and task mutations can fetch at the same time.
       const isCurrent = () => refreshOwnerMounted.current && version === refreshVersion.current;
       if (!supabase) {
@@ -682,7 +691,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           return;
         }
 
-        const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at, planned_clock, clock_override';
+        const occurrenceSelect = 'id, task_id, occurrence_date, status, xp_awarded, coins_awarded, scheduled_at, completed_at, planned_clock, clock_override';
         const agendaDays = catchUpDays(occurrenceDate);
         const horizon = agendaDays.at(-1) ?? occurrenceDate;
         // Seed the full bounded week with one call, including days the app is closed.
@@ -744,6 +753,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
                   duration_min: task.duration_min,
                   routineDays: task.kind==='routine'?readRoutineDays(task.recurrence):undefined,
                   scheduled_at: occurrence.scheduled_at,
+                  completed_at: occurrence.completed_at,
                   occurrence_date: occurrence.occurrence_date,
                   status: occurrence.status,
                   xp_awarded: occurrence.xp_awarded,
@@ -1082,6 +1092,26 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
                 if(rhythmSnapshot.current||planSnapshot.current)runDueTaskCheck();
               }
             }catch{/* Optional care cue fails quiet; Agenda is not affected. */}finally{clearTimeout(timer);}
+          })();
+        }
+        // D6 is a response to a recent, real completed occurrence, never a
+        // background clock nag. Only the exact currently visible late mark
+        // can justify a bounded read; no private local record leaves the app.
+        const lateNow=getNow();
+        if(isCurrent()&&completeAgenda&&nextProfile?.onboarded_at&&nextProfile.nags_enabled&&lateCompletionClock(lateNow,activeTimezone)&&
+           mergedOccurrences.some(row=>row.status==='done'&&!!row.completed_at&&Number.isFinite(Date.parse(row.completed_at))&&
+             lateNow.getTime()>=Date.parse(row.completed_at)&&lateNow.getTime()<Date.parse(row.completed_at)+LATE_COMPLETION_WINDOW_MS)&&
+           isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden')){
+          const client=supabase;
+          void (async()=>{
+            const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),5000);
+            try{
+              const {data,error}=await client.rpc('late_completion_snapshot',{expected_owner:session.user.id,expected_zone:activeTimezone,expected_today:occurrenceDate}).abortSignal(abort.signal);
+              if(isCurrent()&&!error&&!abort.signal.aborted){
+                lateCompletionSnapshot.current=parseLateCompletionSnapshot(data,session.user.id,occurrenceDate,activeTimezone);
+                if(lateCompletionSnapshot.current)runDueTaskCheck();
+              }
+            }catch{/* Optional cue fails quiet; no effect on task completion. */}finally{clearTimeout(timer);}
           })();
         }
         // Run task_due check after load/task change

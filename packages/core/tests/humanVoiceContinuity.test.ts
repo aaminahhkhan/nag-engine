@@ -52,10 +52,10 @@ describe('conversation and room voice',()=>{
   expect(chatActionReply({kind:'batch_saved',count:1},[])).toContain('1 task');
  });
  it('has no template author notes, unknown substitutions, or praise accidentally assigned to edit loops',()=>{
-  const lines=Object.values(bank.pools).flat();
-  for(const line of lines){
-   expect(line).not.toMatch(/\*bot panel|\(accepted\)|\(second warning\)|\{time\}/i);
-   for(const token of line.matchAll(/\{([a-z]+)\}/g))expect(['task','title','thing','prayer','n']).toContain(token[1]);
+  for(const [pool,lines] of Object.entries(bank.pools))for(const line of lines){
+   expect(line).not.toMatch(/\*bot panel|\(accepted\)|\(second warning\)/i);
+   const allowed=['task','title','thing','prayer','n',...(/^D6_(late|pattern)(_|$)/.test(pool)?['time']:[])];
+   for(const token of line.matchAll(/\{([a-z]+)\}/g))expect(allowed).toContain(token[1]);
   }
   expect(bank.pools.C4.some(s=>/you got it done|made it off the list/i.test(s))).toBe(false);
  });

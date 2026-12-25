@@ -12,6 +12,7 @@ import { computeTeaseScore, freshShutdownEvidence, idleTeasingDetector } from '.
 import { FIRST_THREE_RULES } from '../rules/rules';
 import {eveningReviewDetector} from '../rules/detectors/eveningReviewDetector';
 import {morningReviewDetector} from '../rules/detectors/morningReviewDetector';
+import {lateCompletionDetector} from '../rules/detectors/lateCompletionDetector';
 import {planCheckInDetector} from '../rules/detectors/planCheckInDetector';
 import {rhythmCheckInDetector} from '../rules/detectors/rhythmCheckInDetector';
 import {taskMoveDetector} from '../rules/detectors/taskMoveDetector';
@@ -686,6 +687,7 @@ export class XSessionController {
     authoritativeTasks?:boolean;
     rhythmTarget?:import('../rules/types').ReviewSlotTarget;
     planTarget?:import('../rules/types').ReviewSlotTarget;
+    lateCompletionTarget?:import('../rules/types').LateCompletionTarget;
     rhythmProtectedReady?:boolean;
     moveTasks?:TaskContext[];
     deferredTaskReminders?:readonly import('../rules/types').DeferredTaskReminder[];
@@ -697,12 +699,12 @@ export class XSessionController {
       events: this.events,
       state,
       now,
-      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector,rhythmCheckInDetector,planCheckInDetector],
+      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector,rhythmCheckInDetector,planCheckInDetector,lateCompletionDetector],
       context: {
         current_screen: screen,
         tasks,
         task_snapshot_authoritative:params.authoritativeTasks===true,
-        rhythm_target:params.rhythmTarget,plan_target:params.planTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
+        rhythm_target:params.rhythmTarget,plan_target:params.planTarget,late_completion_target:params.lateCompletionTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
         move_tasks:params.moveTasks,
         deferred_task_reminders:params.deferredTaskReminders,
         excluded_passive_claims:params.excludedPassiveClaims,

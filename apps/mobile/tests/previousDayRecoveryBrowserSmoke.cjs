@@ -58,7 +58,7 @@ async function until(test){for(let i=0;i<100;i++){if(test())return;await new Pro
  const contrast=(fg,bg)=>{const lum=s=>{const c=s.match(/\d+/g).slice(0,3).map(n=>{const x=+n/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4});return .2126*c[0]+.7152*c[1]+.0722*c[2]};const a=lum(fg),b=lum(bg);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
  const tones=await Promise.all(['Done','Left open','Skipped'].map(name=>page.getByTestId('history-stat-'+name).evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.firstElementChild).color}))));
  assert.equal(new Set(tones.map(x=>x.bg)).size,3);assert.ok(tones.every(t=>contrast(t.fg,t.bg)>=4.5));
- for(const name of ['Earlier day','Later day','Jump to date','Refresh previous day','Close previous day review']){const rect=await b(name).boundingBox();assert.ok(rect&&rect.height>=44&&rect.width>=44,name+' is touchable')}
+ for(const name of ['Earlier day','Later day','Jump to date','Refresh previous day','Close previous day review']){const rect=await b(name).boundingBox();assert.ok(rect&&rect.height>=44&&rect.width>=44,name+' is touchable: '+JSON.stringify(rect))}
 
  const top=await panel.boundingBox();assert(top&&top.y<350,'direct X route should open the prior-day section above the day planner');
  await page.screenshot({path:out+'/recovery-opening-'+w+'.png'});

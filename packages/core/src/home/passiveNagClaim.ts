@@ -1,9 +1,10 @@
 import {profileDayKey} from '../clock/profileDay';
 import type {Nag} from '../rules/types';
+import {isLateCompletionRule,LATE_PATTERN_RULE,parseLateCompletionSnapshot,LATE_COMPLETION_WINDOW_MS,lateCompletionClock} from '../rules/detectors/lateCompletionDetector';
 import {PLAN_CHECKIN_RULE,parsePlanCheckInSnapshot} from '../rules/detectors/planCheckInDetector';
 import {RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot} from '../rules/detectors/rhythmCheckInDetector';
 
-export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move','H1_rhythm_checkin','C5_plan_checkin'] as const;
+export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move','H1_rhythm_checkin','C5_plan_checkin','D6_late_completion','D6_late_pattern'] as const;
 export type ClaimedPassiveRule=typeof CLAIMED_PASSIVE_RULES[number];
 export function requiresPassiveNagClaim(rule:string):rule is ClaimedPassiveRule {
  return (CLAIMED_PASSIVE_RULES as readonly string[]).includes(rule);
@@ -13,6 +14,7 @@ type ClaimTarget=
  |{kind:'move';task_id:string;occurrence_id:string;event_id:string;target_day:string;target_ms:number;event_ms:number}
  |{kind:'rhythm';clock:string;at_ms:number}
  |{kind:'plan';clock:string;at_ms:number}
+ |{kind:'late_completion';task_id:string;occurrence_id:string;event_id:string;at_ms:number;clock:string;pattern:boolean}
  |{kind:'morning';clock:string;at_ms:number}
  |{kind:'evening';clock:string;at_ms:number;total:number;pending:number};
 export type PassiveNagClaim={owner_id:string;claim_id:string;day:string;zone:string;rule_id:ClaimedPassiveRule;reminder_key:string;target:ClaimTarget};
@@ -44,6 +46,12 @@ export function makePassiveNagClaim(nag:Nag,owner:string,id:string,now:Date,zone
       !validMillis(move.scheduledAt)||!validMillis(move.at)||profileDayKey(new Date(move.scheduledAt),zone)!==move.day||
       now.getTime()<move.at||now.getTime()>=move.at+90_000)return null;
    target={kind:'move',task_id:move.taskId,occurrence_id:move.occurrenceId,event_id:event,target_day:move.day,target_ms:move.scheduledAt,event_ms:move.at};
+ }else if(isLateCompletionRule(nag.rule_id)){
+   const r=nag.late_completion_target;
+   if(!r||r.day!==day||r.zone!==zone||key!=='late-completion/'+day||r.pattern!==(nag.rule_id===LATE_PATTERN_RULE)||
+      !lateCompletionClock(now,zone)||now.getTime()<r.at||now.getTime()>=r.at+LATE_COMPLETION_WINDOW_MS)return null;
+   target={kind:'late_completion',task_id:r.taskId,occurrence_id:r.occurrenceId,event_id:r.eventId,at_ms:r.at,clock:r.clock,pattern:r.pattern};
+   if(!parseLateCompletionSnapshot({owner_id:owner,profile_day:day,profile_timezone:zone,target},owner,day,zone))return null;
  }else if(nag.rule_id===PLAN_CHECKIN_RULE){
    const r=nag.plan_target;
    if(!r||r.day!==day||r.zone!==zone||key!=='plan-checkin/'+day||now.getTime()<r.at||now.getTime()>=r.at+RHYTHM_WINDOW_MS)return null;

@@ -236,6 +236,12 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.phase === 'warn'
   },
 
+  // D6: factual late mark, with a once-ever optional pattern check-in, no penalty.
+  {id:'D6_late_completion',enabled:true,family:'care',detector:'late_completion',priority:42,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'D6_late',delivery:'bubble',match:signal=>signal.data?.pattern===false},
+  {id:'D6_late_pattern',enabled:true,family:'care',detector:'late_completion',priority:42,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'D6_pattern',delivery:'bubble',match:signal=>signal.data?.pattern===true},
+
   // C5 uses verified recent one-off planning receipts and a quiet bounded window.
   {id:'C5_plan_checkin',enabled:true,family:'streak',detector:'plan_checkin',priority:43,
     screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'C5_plan',delivery:'bubble'},
