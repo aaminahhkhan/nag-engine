@@ -281,6 +281,7 @@ jobs:
             examSyllabusBrowserSmoke.cjs \
             chatSyllabusBrowserSmoke.cjs \
             learningPathBrowserSmoke.cjs \
+            projectLearningFocusBrowserSmoke.cjs \
             learningRoadmapBrowserSmoke.cjs \
             chatLearningRoadmapBrowserSmoke.cjs \
             chatRevisionBatchBrowserSmoke.cjs \

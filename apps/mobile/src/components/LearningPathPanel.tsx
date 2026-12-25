@@ -1,9 +1,10 @@
 import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import {useRef,useState} from 'react';
+import {useMemo,useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {formatProjectDate,learningKindLabels,learningPathSummary,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard,type LearningRoadmapReview} from '@foundation/core';
+import {formatProjectDate,learningKindLabels,learningPathSummary,learningFocusTotals,parseLearningStep,type LearningKind,type LearningChange,type LearningStep,type LearningStepInput,type ProjectCard,type LearningRoadmapReview} from '@foundation/core';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {StudyAction} from './StudySessionForm';
@@ -20,6 +21,7 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
   const styles=usePaletteStyles(paletteBase_styles);
 
  const path=card.learningPath??[],summary=learningPathSummary(path);
+ const focusTotals=useMemo(()=>learningFocusTotals(card.progress),[card.progress]);
  const [open,setOpen]=useState(initialOpen),[draft,setDraft]=useState<Draft|null>(null),[review,setReview]=useState<Review|null>(null),
        [notice,setNotice]=useState(''),[pending,setPending]=useState(false),[roadmapOpen,setRoadmapOpen]=useState(false);
  useProjectDraftGuard(open&&!!(draft||review||roadmapOpen));
@@ -50,10 +52,12 @@ export default function LearningPathPanel({card,owner,today,zone,ready,saving,on
   const missing=step.prerequisites.filter(id=>!byId.get(id)?.completedOn),done=!!step.completedOn,locked=!done&&missing.length>0;
   const reviewing=review?.expected.id===step.id;
   const available=!disabled&&!draft&&!review&&!roadmapOpen;
-  return <View key={step.id} style={styles.step}>
+  const minutes=focusTotals.get(step.id)??0,tone=done?semantic.done:locked?semantic.pending:semantic.plan;
+  return <View key={step.id} style={[styles.step,{borderLeftColor:tone.ink}]}>
    <View style={styles.row}><Text style={styles.tag}>{learningKindLabels[step.kind]}</Text><Text style={[styles.badge,done?styles.done:locked?styles.locked:styles.ready]}>{done?'Checked':locked?'Waiting':'Ready'}</Text></View>
    <Text accessibilityRole="header" style={styles.subtitle}>{step.title}</Text>
    <Text style={styles.copy}>{step.minutes===null?'No estimate':step.minutes+' min estimated'}{step.completedOn?' · '+formatProjectDate(step.completedOn):''}</Text>
+   {minutes>0&&<View style={styles.focusEvidence}><Text style={styles.focusEvidenceText}>{minutes} min focus logged</Text><Text style={styles.copy}>Time evidence only · check completion separately</Text></View>}
    {!!step.prerequisites.length&&<View style={styles.prereqs}><Text style={styles.label}>Requires</Text>{step.prerequisites.map(id=><Text key={id} style={styles.copy}>{byId.get(id)?.completedOn?'✓ ':'□ '}{byId.get(id)?.title??'Unavailable step'}</Text>)}</View>}
    {reviewing?<View style={styles.review}>
     <Text style={styles.subtitle}>{review.kind==='complete'?'Check this learning step?':review.kind==='undo'?'Reopen this learning step?':'Remove this learning step?'}</Text>
@@ -103,8 +107,9 @@ const styles=StyleSheet.create({
  panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:8},
  headingRow:{flexDirection:'row',alignItems:'center',gap:6,flexWrap:'wrap'},headingText:{flex:1,minWidth:100},title:{fontSize:17,fontWeight:'800',color:blue.ink},subtitle:{color:blue.ink,fontSize:15,fontWeight:'800'},copy:{color:blue.secondary,fontSize:13,lineHeight:19},label:{color:blue.ink,fontWeight:'700',fontSize:13},
  track:{height:8,borderRadius:6,backgroundColor:blue.paperBorder,overflow:'hidden'},fill:{height:8,backgroundColor:blue.violet},
- step:{borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,backgroundColor:'#fffbf0',padding:9,gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},
+ step:{borderColor:blue.paperBorder,borderWidth:1,borderLeftWidth:4,borderRadius:10,backgroundColor:'#fffbf0',padding:9,gap:6},row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'center'},
  tag:{color:blue.secondary,fontWeight:'700',fontSize:12},badge:{fontWeight:'800',fontSize:12,borderRadius:6,paddingHorizontal:7,paddingVertical:4},ready:{backgroundColor:'#e4e8cb',color:'#36543a'},locked:{backgroundColor:'#eee1ca',color:'#795927'},done:{backgroundColor:'#ded5ed',color:blue.ink},
+ focusEvidence:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:7,padding:8,gap:3},focusEvidenceText:{fontSize:14,color:semantic.care.ink,fontWeight:'800'},
  prereqs:{borderLeftWidth:2,borderLeftColor:blue.tileBorder,paddingLeft:8,gap:3},review:{borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:8,gap:7,backgroundColor:'#eee8f7'},
  input:{minHeight:44,borderColor:blue.paperBorder,borderWidth:1,borderRadius:6,padding:8,color:blue.ink,backgroundColor:'#fffbf0'},
  pick:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center'},selected:{...buttons.selected},disabled:{opacity:.5},notice:{fontWeight:'700',color:blue.ember,fontSize:13,lineHeight:18}

@@ -15,7 +15,7 @@ export function parseLearningStep(input:LearningStepInput):{step:LearningStep}|{
   return {error:'Choose distinct prerequisites other than this step.'};
  return {step:{id:input.id,kind:input.kind,title,minutes,prerequisites:[...input.prerequisites]}};
 }
-function validStep(value:unknown):value is LearningStep{
+export function validLearningStep(value:unknown):value is LearningStep{
  const s=value as LearningStep;
  return !!s&&validId(s.id)&&validKind(s.kind)&&typeof s.title==='string'&&s.title.trim()===s.title&&s.title.length>0&&s.title.length<=100&&
    (s.minutes===null||Number.isInteger(s.minutes)&&s.minutes>=1&&s.minutes<=240)&&Array.isArray(s.prerequisites)&&s.prerequisites.length<=MAX_DEPS&&
@@ -25,7 +25,7 @@ function validStep(value:unknown):value is LearningStep{
 const identity=(s:Pick<LearningStep,'title'>)=>s.title.trim().replace(/\s+/g,' ').toLowerCase();
 /** A valid path is a bounded DAG; every completed step has complete prerequisites. */
 export function validLearningPath(value:unknown):value is LearningStep[]{
- if(!Array.isArray(value)||value.length>MAX_STEPS||!value.every(validStep)||new Set(value.map(s=>s.id)).size!==value.length||
+ if(!Array.isArray(value)||value.length>MAX_STEPS||!value.every(validLearningStep)||new Set(value.map(s=>s.id)).size!==value.length||
    new Set(value.map(identity)).size!==value.length)return false;
  const byId=new Map(value.map(s=>[s.id,s])),done=new Set<string>(),visiting=new Set<string>();
  function visit(id:string):boolean{
@@ -55,7 +55,7 @@ export function applyLearningChange(card:ProjectCard,change:LearningChange,today
  if(change.expected?JSON.stringify(current)!==JSON.stringify(change.expected):!!current)return {error:'That learning step changed. Open its current review before saving.'};
  let next:LearningStep[];
  if(change.kind==='save'){
-  if(change.step.id!==id||!validStep(change.step)||change.step.completedOn||current?.completedOn)return {error:'A completed learning step cannot be rewritten.'};
+  if(change.step.id!==id||!validLearningStep(change.step)||change.step.completedOn||current?.completedOn)return {error:'A completed learning step cannot be rewritten.'};
   if(path.some(s=>s.id!==id&&identity(s)===identity(change.step)))return {error:'That learning step name already exists in this path.'};
   next=current?path.map(s=>s.id===id?change.step:s):[...path,change.step];
  }else{

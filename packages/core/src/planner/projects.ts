@@ -53,7 +53,7 @@ export function studySessionsAfterDeadline(card: ProjectCard | undefined, deadli
 }
 
 export function checkProjectEdit(card: ProjectCard, input: ProjectInput): string | null {
-  if(input.kind!=='project'&&card.learningPath?.length)return 'Keep this as a project to preserve its learning path.';
+  if(input.kind!=='project'&&(card.learningPath?.length||card.progress.some(p=>p.focusLog?.learningTarget)))return 'Keep this as a project to preserve its learning path.';
   if (input.kind !== 'exam' && (card.studyPlan?.sessions.length || card.chapters?.length)) {
     return 'This card has study history. Keep it as an exam card to keep that history visible.';
   }

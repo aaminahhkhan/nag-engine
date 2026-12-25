@@ -4,7 +4,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react
 import {AccessibilityInfo,AppState,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
-  focusDurations,focusRemainingMs,focusLogReview,focusMayCreditStudy,matchingFocusStudy,formatProjectDate,studySessionClock,
+  focusDurations,focusRemainingMs,focusLogReview,focusMayCreditStudy,matchingFocusStudy,matchingFocusLearningSteps,learningKindLabels,formatProjectDate,studySessionClock,
   type FocusAction,type FocusLogReview,type FocusCredit,type FocusSession,type ProjectCard,type StudySession,
 } from '@foundation/core';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
@@ -53,16 +53,16 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const session=card.focusSession;
+  const session=card.focusSession,projectLayout=card.kind==='project',compactLayout=focusedLayout||projectLayout;
   const [now,setNow]=useState(Date.now),[confirmDiscard,setConfirmDiscard]=useState(false),[review,setReview]=useState<FocusLogReview|null>(null),
     [saving,setSaving]=useState(false),[error,setError]=useState(''),[creditOptionsOpen,setCreditOptionsOpen]=useState(false);
   useProjectDraftGuard(!!review||confirmDiscard);
   const changeCreditRef=useRef<ComponentRef<typeof Pressable>>(null),restoreCreditFocus=useRef(false);
   useLayoutEffect(()=>{
-    if(Platform.OS!=='web'||!focusedLayout||creditOptionsOpen||!restoreCreditFocus.current)return;
+    if(Platform.OS!=='web'||!compactLayout||creditOptionsOpen||!restoreCreditFocus.current)return;
     restoreCreditFocus.current=false;
     (changeCreditRef.current as unknown as {focus?:(options?:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true});
-  },[focusedLayout,creditOptionsOpen]);
+  },[compactLayout,creditOptionsOpen]);
   const lock=useRef(false),alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const remaining=session?focusRemainingMs(session,now):0;
@@ -104,12 +104,12 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   };
   const choice=(label:string,selected:boolean,credit:FocusCredit,key:string)=><Pressable key={key} accessibilityRole="radio" accessibilityLabel={label}
     aria-checked={selected} accessibilityState={{checked:selected,disabled:blocked}} disabled={blocked}
-    onPress={()=>{setReview(old=>old?{...old,credit}:null);setError('');if(focusedLayout&&creditOptionsOpen){restoreCreditFocus.current=true;setCreditOptionsOpen(false);}}} style={[styles.choice,selected&&styles.selected,blocked&&styles.disabled]}>
-    <Text style={styles.choiceText}>{selected?'✓ ':''}{label}</Text>
+    onPress={()=>{setReview(old=>old?{...old,credit}:null);setError('');if(compactLayout&&creditOptionsOpen){restoreCreditFocus.current=true;setCreditOptionsOpen(false);}}} style={[styles.choice,selected&&(projectLayout?styles.learningSelected:styles.selected),blocked&&styles.disabled]}>
+    <Text style={[styles.choiceText,selected&&projectLayout&&styles.learningSelectedText]}>{selected?'✓ ':''}{label}</Text>
   </Pressable>;
   const primaryAction=(label:string,press:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} disabled={blocked} style={[styles.startPlanned,styles.focusPrimary,blocked&&styles.disabled]}><Text style={styles.primaryText}>{label}</Text></Pressable>;
   const secondaryAction=(label:string,press:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={blocked} onPress={press} style={[styles.focusSecondary,blocked&&styles.disabled]}><Text style={styles.secondaryText}>{label}</Text></Pressable>;
-  if(!session)return <View style={[styles.panel,focusedLayout&&styles.focusPanel,focusedLayout&&styles.readyPanel]} testID={'focus-timer-'+card.id}>
+  if(!session)return <View style={[styles.panel,compactLayout&&styles.focusPanel,compactLayout&&styles.readyPanel]} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={[styles.title,focusedLayout&&styles.center]}>{focusedLayout?"Ready when you are":"Focus timer"}</Text>
     {anotherCardActive?<Text style={styles.copy}>A focus session is open on another card.</Text>:<>
       {plannedTarget?<>
@@ -126,6 +126,7 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   </View>;
   const canCredit=!!review&&focusMayCreditStudy(card,review);
   const candidates=review?matchingFocusStudy(card,review):[];
+  const learningCandidates=review?matchingFocusLearningSteps(card,review):[];
   const candidateLabel=(s:typeof candidates[number],index:number)=>{const base='Credit planned: '+(s.topic||'Study block')+' · '+s.minutes+' min · '+(studySessionClock(s)||'No start time');
     return candidates.filter(c=>c.topic===s.topic&&studySessionClock(c)===studySessionClock(s)).length>1?base+' · row '+(index+1):base;};
   const chosen=review?review.credit:null;
@@ -134,24 +135,27 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
     ...(canCredit?candidates.map((s,index)=>({key:s.id,label:candidateLabel(s,index),credit:{kind:'planned',session:{...s}} as FocusCredit,selected:chosen?.kind==='planned'&&JSON.stringify(chosen.session)===JSON.stringify(s)})):[]),
     ...(canCredit?[{key:'new',label:'Record separate study time',credit:{kind:'new'} as FocusCredit,selected:chosen?.kind==='new'&&!chosen.chapter},
        ...(card.chapters??[]).map(c=>({key:'chapter:'+c.id,label:'Record study for '+c.subject+': '+c.title,credit:{kind:'new',chapter:{id:c.id,title:c.title,subject:c.subject}} as FocusCredit,selected:chosen?.kind==='new'&&chosen.chapter?.id===c.id&&chosen.chapter.title===c.title&&chosen.chapter.subject===c.subject}))]:[]),
+    ...learningCandidates.map(target=>({key:'learning:'+target.step.id,label:'Record focus for '+learningKindLabels[target.step.kind]+': '+target.step.title,
+      credit:{kind:'learning',target} as FocusCredit,selected:chosen?.kind==='learning'&&JSON.stringify(chosen.target)===JSON.stringify(target)})),
   ]:[];
   const selectedOption=options.find(o=>o.selected);
   const focusedReview=review&&<View style={styles.focusCredit} testID="focus-log-review">
     <Text accessibilityRole="header" style={styles.title}>Review completed focus</Text>
-    <Text style={styles.copy}>{review.session.minutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>
-    <Text style={styles.copy}>Choose what you actually studied. Nothing is logged until you confirm.</Text>
+    {projectLayout?<View style={styles.learningSummary}><Text style={styles.learningMinutes}>{review.session.minutes} min</Text><Text style={styles.learningCaption}>{formatProjectDate(review.finishDay)} · {review.finishZone}</Text><Text style={styles.learningCaption}>Completed timer, not proof of learning</Text></View>:<Text style={styles.copy}>{review.session.minutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>}
+    <Text style={styles.copy}>{projectLayout?'Keep a focus note or link the time to a ready learning step. Nothing is logged until you confirm.':'Choose what you actually studied. Nothing is logged until you confirm.'}</Text>
     {!!session.studyTarget&&!candidates.some(s=>JSON.stringify(s)===JSON.stringify(session.studyTarget))&&<Text style={styles.copy}>The original block is no longer an exact match. Check what you actually studied.</Text>}
     {!canCredit&&card.kind==='exam'&&<Text style={styles.copy}>The timer’s date or zone differs from the study calendar. Keep the focus note without changing study progress.</Text>}
     {selectedOption?<>{choice(selectedOption.label,true,selectedOption.credit,selectedOption.key)}</>:<Text style={styles.error}>The selected credit is no longer available. Choose another option.</Text>}
+    {projectLayout&&<Text style={styles.copy}>{chosen?.kind==='learning'?'This keeps a dated time record for the exact step. It does not check the step off or award XP or Coins.':'A focus note does not change a learning step or award XP or Coins.'}</Text>}
     {options.some(o=>!o.selected)&&<Pressable accessibilityRole="button" ref={changeCreditRef} accessibilityLabel="Change how to log focus" accessibilityState={{expanded:creditOptionsOpen,disabled:blocked}} aria-expanded={creditOptionsOpen} disabled={blocked} onPress={()=>setCreditOptionsOpen(v=>!v)} style={styles.focusSecondary}><Text style={styles.secondaryText}>{creditOptionsOpen?'Hide other credit options ↑':'Change how to log focus ↓'}</Text></Pressable>}
     {creditOptionsOpen&&<View style={styles.alternatives} testID="focus-credit-options">
-      <Text style={styles.copy}>Separate study time adds history without changing the planned blocks. Choose one option.</Text>
+      <Text style={styles.copy}>{projectLayout?'Ready learning steps only. Prerequisites must have been checked by the timer’s finish day. Choose one option.':'Separate study time adds history without changing the planned blocks. Choose one option.'}</Text>
       {options.filter(o=>!o.selected).map(o=>choice(o.label,false,o.credit,o.key))}
     </View>}
     <Pressable accessibilityRole="button" accessibilityLabel="Confirm focus log" disabled={blocked||!selectedOption} onPress={()=>void saveReview()} style={[styles.startPlanned,styles.focusPrimary,(blocked||!selectedOption)&&styles.disabled]}><Text style={styles.primaryText}>Confirm focus log</Text></Pressable>
     {secondaryAction('Cancel focus review',()=>{setReview(null);setError('');setCreditOptionsOpen(false);})}
   </View>;
-  if(focusedLayout)return <View style={[styles.panel,styles.focusPanel,review?styles.reviewPanel:remaining===0?styles.completePanel:running?styles.readyPanel:styles.pausedPanel]} testID={'focus-timer-'+card.id}>
+  if(compactLayout)return <View style={[styles.panel,styles.focusPanel,review?styles.reviewPanel:remaining===0?styles.completePanel:running?styles.readyPanel:styles.pausedPanel]} testID={'focus-timer-'+card.id}>
     {review?focusedReview:<>
       <Text accessibilityRole="header" style={[styles.title,styles.center]}>{remaining===0?'Focus complete':running?'Focus session running':'Focus session paused'}</Text>
       {!!session.studyTarget&&<Text style={styles.focusTopic}>{session.studyTarget.topic||card.title}</Text>}
@@ -202,6 +206,8 @@ const styles=StyleSheet.create({
  panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:8},
  title:{color:blue.ink,fontWeight:'800',fontSize:17},copy:{color:blue.secondary,fontSize:13,lineHeight:19},
  countdown:{color:blue.ink,fontWeight:'800',fontSize:30,fontVariant:['tabular-nums']},focusedCountdown:{fontSize:52,lineHeight:65,textAlign:'center'},center:{textAlign:'center'},focusPanel:{padding:14,gap:12},readyPanel:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},pausedPanel:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},completePanel:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},reviewPanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder},timerInk:{color:semantic.plan.ink},timerTrack:{height:8,borderRadius:5,overflow:'hidden'},focusTopic:{color:blue.ink,fontSize:19,lineHeight:24,fontWeight:'700',textAlign:'center'},focusPrimary:{...buttons.primary,minHeight:48},primaryText:{...buttons.selectedLabel,fontSize:15,textAlign:'center'},focusSecondary:{minHeight:44,justifyContent:'center',alignItems:'center',paddingVertical:6},secondaryText:{color:blue.secondary,fontSize:14,fontWeight:'700',textAlign:'center'},focusCredit:{gap:8},alternatives:{gap:6,paddingTop:5,borderTopWidth:1,borderTopColor:blue.paperBorder},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
+ learningSummary:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border,borderWidth:1,borderRadius:10,padding:12,gap:4},learningMinutes:{fontSize:28,lineHeight:34,fontWeight:'800',color:semantic.done.ink},learningCaption:{fontSize:13,lineHeight:18,color:semantic.done.ink},
+ learningSelected:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},learningSelectedText:{color:semantic.plan.ink,fontWeight:'800'},
  review:{backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:9,gap:8},
  label:{color:blue.ink,fontWeight:'700',fontSize:13},choice:{...buttons.tile,minHeight:44,paddingHorizontal:8,paddingVertical:7,justifyContent:'center'},
  startPlanned:{...buttons.selected,minHeight:44,padding:10,alignItems:'center',justifyContent:'center'},selected:{...buttons.selected},choiceText:{...buttons.label,fontSize:13,lineHeight:18},disabled:{opacity:.45},error:{color:blue.ember,fontWeight:'700'},

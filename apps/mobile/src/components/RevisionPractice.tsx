@@ -26,12 +26,12 @@ type Round = {
   logged: boolean;
 };
 
-export default function RevisionPractice({ questions, chapters, today, timeZone, saving, onChange, onLogResult,initialOpen=false,onOpenBatch,batchDisabled=false,onRoundActive,onOpenChange }: {
+export default function RevisionPractice({ questions, chapters, today, timeZone, saving, onChange, onLogResult,initialOpen=false,onOpenBatch,batchDisabled=false,onRoundActive,onOpenChange,secondaryEntry=false }: {
   questions: readonly RevisionQuestion[];
   chapters: readonly ExamChapter[];
   today: string;
   timeZone: string;
-  saving: boolean;initialOpen?:boolean;onOpenBatch?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;
+  saving: boolean;initialOpen?:boolean;onOpenBatch?:()=>void;batchDisabled?:boolean;onRoundActive?:(active:boolean)=>void;onOpenChange?:(open:boolean)=>void;secondaryEntry?:boolean;
   onLogResult: (result:RevisionRound) => Promise<{ok:boolean;error?:string}>;
   onChange: (update: (before: RevisionQuestion[]) => RevisionQuestion[]) => Promise<boolean>;
 }) {
@@ -119,7 +119,7 @@ export default function RevisionPractice({ questions, chapters, today, timeZone,
   }
 
   return <View style={styles.panel}>
-    {(!open||!editor&&!removeId&&!round)&&<RecallAction primary={!open} label={open ? 'Close revision practice' : 'Open revision practice'} disabled={saving} onPress={() => {
+    {(!open||!editor&&!removeId&&!round)&&<RecallAction primary={!open&&!secondaryEntry} label={open ? 'Close revision practice' : 'Open revision practice'} disabled={saving} onPress={() => {
       if (open) {
         setEditor(null);
         setRound(null);

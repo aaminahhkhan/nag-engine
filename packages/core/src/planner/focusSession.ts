@@ -5,6 +5,7 @@ import {studyClockNeedsReview,type StudySession} from './studyWeek';
 import {validReminderTime} from '../notifications/studyReminders';
 import {validChapterStudyMethod} from './revisionPlan';
 import type {ExamChapter} from './revisionPlan';
+import {validLearningPath,validLearningStep,type LearningStep} from './learningPath';
 
 export const focusDurations = [15, 25, 45] as const;
 type FocusDuration = (typeof focusDurations)[number];
@@ -121,13 +122,31 @@ export function updateCardFocus(
 export type FocusCredit =
   | {kind:'note'}
   | {kind:'planned';session:StudySession}
-  | {kind:'new';chapter?:Pick<ExamChapter,'id'|'subject'|'title'>};
+  | {kind:'new';chapter?:Pick<ExamChapter,'id'|'subject'|'title'>}
+  | {kind:'learning';target:LearningFocusTarget};
 export type FocusLogReview={cardId:string;session:FocusSession;reviewDay:string;zone:string;finishDay:string;finishZone:string;credit:FocusCredit};
-export type FocusLogRecord={minutes:number;finishedAtMs:number;finishedZone:string;studySessionId?:string;studyTopic?:string;plannedTargetId?:string};
+export type LearningFocusTarget={step:LearningStep;prerequisites:{id:string;completedOn:string}[]};
+export type FocusLogRecord={minutes:number;finishedAtMs:number;finishedZone:string;studySessionId?:string;studyTopic?:string;plannedTargetId?:string;learningTarget?:LearningFocusTarget};
+
+/** Historical evidence is self-contained; it does not depend on a still-present
+ * step or mutable title. Only prerequisites that were checked by the timer's
+ * saved finish day qualify. We have dates, not exact prerequisite timestamps. */
+function validLearningFocusTarget(value:unknown,finishDay:string):value is LearningFocusTarget{
+ const target=value as LearningFocusTarget;
+ return !!target&&validProjectDate(finishDay)&&validLearningStep(target.step)&&target.step.completedOn===undefined&&
+   Array.isArray(target.prerequisites)&&target.prerequisites.length===target.step.prerequisites.length&&
+   target.prerequisites.every((p,i)=>!!p&&p.id===target.step.prerequisites[i]&&typeof p.completedOn==='string'&&validProjectDate(p.completedOn)&&p.completedOn<=finishDay);
+}
+
 
 export function validFocusLogRecord(value:unknown):value is FocusLogRecord {
  if(!value||typeof value!=='object')return false;
  const r=value as FocusLogRecord;
+ if(r.learningTarget!==undefined){
+  if(r.studySessionId!==undefined||r.studyTopic!==undefined||r.plannedTargetId!==undefined||!validLifeQuestTimezone(r.finishedZone)||!Number.isFinite(r.finishedAtMs))return false;
+  const day=profileDayKey(new Date(r.finishedAtMs),r.finishedZone);
+  if(!day||!validLearningFocusTarget(r.learningTarget,day))return false;
+ }
  return (r.plannedTargetId===undefined?presetMinutes(r.minutes):validId(r.plannedTargetId)&&studyDuration(r.minutes))&&Number.isFinite(r.finishedAtMs)&&validLifeQuestTimezone(r.finishedZone)&&
    ((r.studySessionId===undefined&&r.studyTopic===undefined)||
    (typeof r.studySessionId==='string'&&r.studySessionId.length>0&&r.studySessionId.length<=140&&typeof r.studyTopic==='string'&&r.studyTopic.length<=100));
@@ -150,15 +169,42 @@ export function matchingFocusStudy(card:ProjectCard,review:FocusLogReview):Study
  if(!focusMayCreditStudy(card,review))return [];
  return (card.studyPlan?.sessions??[]).filter(s=>!s.complete&&s.day===review.finishDay&&s.minutes===review.session.minutes);
 }
+export function matchingFocusLearningSteps(card:ProjectCard,review:FocusLogReview):LearningFocusTarget[]{
+ const path=card.learningPath??[];
+ if(card.kind!=='project'||card.completed||review.session.studyTarget||review.zone!==review.finishZone||
+    !validProjectDate(review.finishDay)||review.finishDay>review.reviewDay||!validLearningPath(path))return [];
+ const byId=new Map(path.map(step=>[step.id,step]));
+ return path.flatMap(step=>{
+  if(step.completedOn)return [];
+  const prerequisites=step.prerequisites.map(id=>({id,completedOn:byId.get(id)?.completedOn??''}));
+  const target:LearningFocusTarget={step:{...step,prerequisites:[...step.prerequisites]},prerequisites};
+  return validLearningFocusTarget(target,review.finishDay)?[target]:[];
+ });
+}
+export function learningFocusTotals(progress:ProjectCard['progress']):Map<string,number>{
+ const seen=new Set<string>(),totals=new Map<string,number>();
+ for(const entry of progress){
+  const log=entry.focusLog;
+  if(seen.has(entry.id)||!validFocusLogRecord(log)||!log.learningTarget||
+    profileDayKey(new Date(log.finishedAtMs),log.finishedZone)!==entry.date)continue;
+  seen.add(entry.id);const id=log.learningTarget.step.id;totals.set(id,(totals.get(id)??0)+log.minutes);
+ }
+ return totals;
+}
+export function learningFocusMinutes(card:ProjectCard,stepId:string):number{return learningFocusTotals(card.progress).get(stepId)??0;}
 export function applyFocusLogReview(cards:ProjectCard[],review:FocusLogReview,currentDay:string,currentZone:string,nowMs:number):{cards:ProjectCard[]}|{error:string}{
- const card=cards.find(c=>c.id===review.cardId);
+ const matches=cards.filter(c=>c.id===review.cardId),card=matches.length===1?matches[0]:undefined;
  const fresh=card&&focusLogReview(card,currentDay,currentZone,nowMs);
  const changed='The timer or LifeQuest calendar changed. Close this review and reopen the saved timer.';
  if(!card||!fresh||fresh.reviewDay!==review.reviewDay||fresh.zone!==review.zone||fresh.finishDay!==review.finishDay||
    fresh.finishZone!==review.finishZone||!same(fresh.session,review.session)||cards.some(c=>c.progress.some(p=>p.id===review.session.id)))return {error:changed};
- let plan=card.studyPlan,studySessionId:string|undefined,studyTopic:string|undefined;
+ let plan=card.studyPlan,studySessionId:string|undefined,studyTopic:string|undefined,learningTarget:LearningFocusTarget|undefined;
  const credit=review.credit;
- if(credit.kind!=='note'){
+ if(credit.kind==='learning'){
+  const target=matchingFocusLearningSteps(card,fresh).find(t=>same(t,credit.target));
+  if(!target)return {error:'That learning step or its prerequisite checks changed. Reopen the review or log focus only.'};
+  learningTarget=target;
+ }else if(credit.kind!=='note'){
   if(!focusMayCreditStudy(card,review))return {error:'This timer’s original calendar is different. Log focus alone, without changing a study block.'};
   const current=card.studyPlan??{targetMinutes:0,sessions:[]};
   if(credit.kind==='planned'){
@@ -180,7 +226,7 @@ export function applyFocusLogReview(cards:ProjectCard[],review:FocusLogReview,cu
   }else return {error:'Choose a valid study credit option.'};
  }
  const focusLog:FocusLogRecord={minutes:review.session.minutes,finishedAtMs:review.session.endAtMs!,finishedZone:review.finishZone,
-   ...(studySessionId?{studySessionId,studyTopic:studyTopic??''}:{}),...(review.session.studyTarget?{plannedTargetId:review.session.studyTarget.id}:{})};
+   ...(studySessionId?{studySessionId,studyTopic:studyTopic??''}:{}),...(review.session.studyTarget?{plannedTargetId:review.session.studyTarget.id}:{}),...(learningTarget?{learningTarget}:{})};
  const entry={id:review.session.id,date:review.finishDay,note:`Focus session: ${review.session.minutes} min.`,focusLog};
  return {cards:cards.map(c=>c===card?{...c,focusSession:undefined,...(plan?{studyPlan:plan}:{}),progress:[entry,...card.progress]}:c)};
 }

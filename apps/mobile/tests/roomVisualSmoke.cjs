@@ -733,6 +733,10 @@ async function checkRevision(browser, width, height) {
     await button('Reveal answer').click();
     await page.getByText('Generate cellular ATP.', { exact: true }).waitFor();
 
+    // Recall is now deliberately focused: a running, unanswered round
+    // must be ended explicitly before the inactive timer becomes available.
+    assert.equal(await button('Focus for 15 min').count(),0);
+    await button('End round').click();await button('Close revision practice').click();
     await cardSection(page,'Practice');await button('Focus for 15 min').click();
     await button('Pause focus').waitFor();
     await page.clock.fastForward(5 * 60_000);
@@ -767,6 +771,7 @@ async function checkRevision(browser, width, height) {
     for(const [width,height] of [[360,780],[390,844],[430,900]]) {
       await checkAgenda(browser,width,height);
       await checkRevision(browser, width, height);
+      if(process.env.LIFEQUEST_QA_CARDS_ONLY==="1")continue; // Explicit focused regression mode; CI still runs the full room suite.
       await checkRoom(browser,width,height);
       await checkPlant(browser,width,height);
       await checkNoteThenAirplane(browser,width,height);

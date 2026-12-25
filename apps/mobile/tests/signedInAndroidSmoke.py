@@ -1020,7 +1020,11 @@ def fresh_cedar():
     ui.find("Make first plan");ui.find("First promise");ui.find("Not now");ui.capture("home-first-plan-choices")
     button("Not now")
     absent("River private task")
-    ui.find("No tasks today");ui.capture("home-compact-empty")
+    # Dismissing first-plan choices may leave Home's scroll position below
+    # Today. c49a7bb evidence captured the exact empty label with clipped
+    # bounds [83,150][284,56]; scroll it into view rather than loosening the
+    # visibility assertion or accepting an offscreen hierarchy node.
+    ui.scroll_find("No tasks today");ui.capture("home-compact-empty")
 
 
 def account_phase():

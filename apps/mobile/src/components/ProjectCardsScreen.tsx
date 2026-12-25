@@ -235,7 +235,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   }
   function renderRevisionPractice(card:ProjectCard,fromQueue=false){
     return <RevisionPractice key={(fromQueue?'queue:':'card:')+card.id} initialOpen={revealRevision===card.id}
-      onRoundActive={fromQueue?setDueRoundActive:undefined} onOpenChange={fromQueue?undefined:setRevisionOpen}
+      onRoundActive={fromQueue?setDueRoundActive:undefined} onOpenChange={fromQueue?undefined:setRevisionOpen} secondaryEntry={!fromQueue&&!!card.focusSession}
       batchDisabled={!!editing||!!progress||!!deadlineReview||!!chatDeadline}
       onOpenBatch={card.completed?undefined:()=>askLeave('open the recall card editor',()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();})}
       questions={card.revisionQuestions??[]} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
@@ -392,10 +392,10 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
 
       {sortProjectCards(chatRoadmap||revisionEditor||dueQueueOpen||folderOpen?[]:shownCards).map((card: ProjectCard) => <View key={card.id+'-'+draftReset} testID="project-card-detail" style={[styles.card,editorOpen&&styles.hidden]} accessibilityElementsHidden={editorOpen} importantForAccessibility={editorOpen?'no-hide-descendants':'auto'} aria-hidden={editorOpen}>
-        <View style={[styles.detailHero,detailSection==='practice'&&revisionOpen&&styles.compactRecallHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
+        <View style={[styles.detailHero,detailSection==='practice'&&(revisionOpen||!!card.focusSession)&&styles.compactRecallHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
           <View style={styles.detailHeadingRow}><QuestArtBadge id={card.completed?'achievements':card.kind==='exam'?'cards':'plan'} tone={card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care} inset/><View style={styles.detailHeadingCopy}><Text style={[styles.label,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
-          <Text style={[styles.detailHeading,detailSection==='practice'&&revisionOpen&&styles.compactRecallTitle,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
-          {!(detailSection==='practice'&&revisionOpen)&&<>
+          <Text style={[styles.detailHeading,detailSection==='practice'&&(revisionOpen||!!card.focusSession)&&styles.compactRecallTitle,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
+          {!(detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&<>
           <Text style={[styles.copy,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
           <Text style={[styles.copy,styles.nextStep,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
           </>}
@@ -537,7 +537,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         {card.progress.map(entry => <View key={entry.id} style={styles.entry}>
           <Text style={styles.muted}>{formatProjectDate(entry.date)}</Text>
           <Text style={styles.copy}>{entry.note}</Text>
-          {!!entry.focusLog&&<Text style={styles.muted}>{entry.focusLog.studySessionId?'Credited to study: '+(entry.focusLog.studyTopic||'Study block'):'Focus note only · no study credit'} · {entry.focusLog.finishedZone}</Text>}
+          {!!entry.focusLog&&(entry.focusLog.learningTarget?<View style={styles.learningFocusReceipt}><Text style={styles.learningFocusReceiptText}>Learning focus: {entry.focusLog.learningTarget.step.title} · {entry.focusLog.finishedZone}</Text><Text style={styles.muted}>Recorded time only · learning completion unchanged</Text></View>:<Text style={styles.muted}>{entry.focusLog.studySessionId?'Credited to study: '+(entry.focusLog.studyTopic||'Study block'):'Focus note only · no study credit'} · {entry.focusLog.finishedZone}</Text>)}
           {entry.revisionRound&&<>
             <Action label={recallDetails===entry.id?'Hide recall details':'View recall details'} disabled={saving} onPress={()=>setRecallDetails(previous=>previous===entry.id?null:entry.id)}/>
             {recallDetails===entry.id&&entry.revisionRound.answers.map(a=><View key={a.question.id} style={styles.entry}>
@@ -561,6 +561,7 @@ const styles = StyleSheet.create({
   hidden:{display:'none'},
   folderStage:{flex:1,minHeight:0},
   leavePanel:{margin:14,gap:12,padding:16,borderRadius:14,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surfaceMuted},
+  learningFocusReceipt:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:8,padding:8,gap:4},learningFocusReceiptText:{fontSize:14,lineHeight:20,color:semantic.care.ink,fontWeight:'800'},
   detailHero:{borderWidth:1,borderRadius:12,padding:12,gap:5},compactRecallHero:{padding:8},compactRecallTitle:{fontSize:17,lineHeight:22},doneHero:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},examHero:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},projectHero:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},doneInk:{color:semantic.done.ink},examInk:{color:semantic.plan.ink},projectInk:{color:semantic.care.ink},detailHeading:{fontWeight:'800',fontSize:22,lineHeight:28},detailHeadingRow:{flexDirection:'row',alignItems:'center',gap:10},detailHeadingCopy:{flex:1,minWidth:0,gap:2},nextStep:{fontWeight:'700'},
   cardSummary:{borderTopWidth:1,borderColor:theme.colors.border,paddingTop:10,gap:6},
   card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
