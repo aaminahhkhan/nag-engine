@@ -7,6 +7,7 @@ import {useDailyCareLog} from '../lib/useDailyCareLog';
 import BlueHourHeader from './BlueHourHeader';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {blueHourHome as blue} from '../theme/blueHourHome';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 type RecordView='all'|'water'|'sleep';
@@ -84,17 +85,17 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
  const cancelEditor=()=>{setChatScope(undefined);chatSnapshot.current=null;setEditing(null);setEditor(null);setError('');};
  const back=()=>{if(log.saving)return;if(editor){setLeave(true);return;}onBack();};
 
- const action=(label:string,fn:()=>void,primary=false,disabled=false,danger=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={fn} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,danger&&styles.dangerAction,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={danger?styles.dangerText:buttons.label}>{label}</Text></Pressable>;
+ const action=(label:string,fn:()=>void,primary=false,disabled=false,danger=false,kind?:'water'|'sleep')=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={fn} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,kind==='water'?styles.waterAction:kind==='sleep'?styles.sleepAction:null,danger&&styles.dangerAction,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={danger?styles.dangerText:kind==='water'?styles.waterInk:kind==='sleep'?styles.sleepInk:buttons.label}>{label}</Text></Pressable>;
  const field=(label:string,value:string,change:(v:string)=>void,placeholder?:string,number=false,maxLength=10)=><View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} editable={editable} value={value} onChangeText={v=>{setError('');change(v);}} style={styles.input} placeholder={placeholder} keyboardType={number?'number-pad':'default'} maxLength={maxLength}/></View>;
  return <View style={styles.root} testID="daily-care-screen">
   <BlueHourHeader title={editor?'Review care record':'Daily care'} back={{label:backLabel,onPress:back,disabled:log.saving||leave}}/>
   {leave?<View style={styles.leave} testID="care-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished record?</Text><Text style={styles.copy}>Your saved log stays unchanged. Keep editing to retain this draft.</Text>{action('Keep editing',()=>setLeave(false))}{action('Discard draft and continue',()=>{setLeave(false);cancelEditor();onBack();},false,false,true)}</View>:<>
   <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    {!editor&&!!error&&(!profileReady||!log.ready)&&<Text accessibilityRole="alert" style={styles.lightCopy}>{error}</Text>}
-   {!editor&&<View style={styles.intro}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.lightCopy}>Private records of what happened. No tasks, goals or rewards.</Text></View>}
+   {!editor&&<View style={styles.intro}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.introCopy}>Private records of what happened. No tasks, goals or rewards.</Text></View>}
    {!!log.error&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{log.error}</Text>{!log.ready&&action('Retry daily care',log.retry)}</View>}
    {!log.ready&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.lightCopy}>Opening private records…</Text>}
-   {editor?<View style={styles.card} testID="daily-care-editor">
+   {editor?<View style={[styles.card,editor.kind==='water'?styles.waterEditor:styles.sleepEditor]} testID="daily-care-editor">
       <Text accessibilityRole="header" style={styles.heading}>{editing?'Edit record':editor.kind==='water'?'Record water':'Record sleep'}</Text>
       {!!chatScope&&<Text style={styles.hint}>Private review from Chat. Check the details before saving.</Text>}
       {chatStale&&<Text accessibilityRole="alert" style={styles.error}>The account, profile calendar or records changed. Cancel and reopen from Chat. Nothing was saved.</Text>}
@@ -117,14 +118,14 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
        {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
       </View>
       <View style={styles.statRow}>
-       <View style={[styles.stat,styles.water]}><Text style={styles.statIcon}>◈ WATER</Text><Text testID="water-total" style={styles.statValue}>{summary.waterMl} mL</Text><Text style={styles.hint}>{summary.waterCount} recorded {summary.waterCount===1?'drink':'drinks'}</Text>{action('Record water',()=>start('water'),true,!editable)}</View>
-       <View style={[styles.stat,styles.sleep]}><Text style={styles.statIcon}>☾ SLEEP</Text><Text testID="sleep-total" style={styles.statValue}>{summary.sleepCount?careDuration(summary.sleepMinutes):'Not logged'}</Text><Text style={styles.hint}>{summary.sleepCount} {summary.sleepCount===1?'interval':'intervals'} ending this day</Text>{action('Record sleep',()=>start('sleep'),true,!editable)}</View>
+       <View style={[styles.stat,styles.water]}><Text style={[styles.statIcon,styles.waterInk]}>◈ WATER</Text><Text testID="water-total" style={[styles.statValue,{color:semantic.plan.ink}]}>{summary.waterMl} mL</Text><Text style={[styles.hint,styles.waterInk]}>{summary.waterCount} recorded {summary.waterCount===1?'drink':'drinks'}</Text>{action('Record water',()=>start('water'),false,!editable,false,'water')}</View>
+       <View style={[styles.stat,styles.sleep]}><Text style={[styles.statIcon,styles.sleepInk]}>☾ SLEEP</Text><Text testID="sleep-total" style={[styles.statValue,{color:semantic.care.ink}]}>{summary.sleepCount?careDuration(summary.sleepMinutes):'Not logged'}</Text><Text style={[styles.hint,styles.sleepInk]}>{summary.sleepCount} {summary.sleepCount===1?'interval':'intervals'} ending this day</Text>{action('Record sleep',()=>start('sleep'),false,!editable,false,'sleep')}</View>
       </View>
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
       <View style={styles.card}><Text accessibilityRole="header" style={styles.heading}>Your records</Text>
        <FocusedSectionTabs sections={careSections} selected={recordView} label="Care record views" onSelect={view=>{setRecordView(view);setRemoving(null);setError('');}} disabled={log.saving}/>
        {!dated.length?<Text style={styles.copy}>Nothing recorded for this day. It doesn’t mean you did nothing.</Text>:!visible.length?<Text style={styles.copy}>Nothing recorded in this category for the selected day.</Text>:null}
-       {visible.map(entry=><View key={entry.id} style={styles.record}>
+       {visible.map(entry=><View key={entry.id} style={[styles.record,entry.kind==='water'?styles.water:styles.sleep]}>
          <Text style={styles.heading}>{entry.kind==='water'?'Water · '+entry.ml+' mL':'Sleep · '+careDuration((Date.parse(entry.endsAt)-Date.parse(entry.startsAt))/60000)}</Text>
          <Text style={styles.copy}>{entry.kind==='water'?entry.time:formatProjectDate(entry.startDay)+' '+entry.startTime+' → '+formatProjectDate(entry.wakeDay)+' '+entry.wakeTime}</Text>
          <Text style={styles.hint}>{entry.zone}</Text>
@@ -139,18 +140,18 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
  </View>;
 }
 const styles=StyleSheet.create({
- root:{flex:1,minHeight:0,backgroundColor:blue.night},footer:{padding:12,gap:8,borderTopWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:7},cancel:{flex:1},save:{flex:1.3},footerError:{color:'#ffe1c1',fontSize:13,lineHeight:18},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:10,gap:10,paddingBottom:24},intro:{padding:10,gap:5,borderWidth:1,borderColor:blue.violet,borderRadius:12,backgroundColor:'#302b48'},
- kicker:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:24,fontWeight:'800'},lightCopy:{color:blue.cream,fontSize:13,lineHeight:19},
+ root:{flex:1,minHeight:0,backgroundColor:blue.night},footer:{padding:12,gap:8,borderTopWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.night},footerRow:{flexDirection:'row',gap:7},cancel:{flex:1},save:{flex:1.3},footerError:{color:'#ffe1c1',fontSize:13,lineHeight:18},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},dangerAction:{backgroundColor:blue.paper,borderColor:blue.ember},dangerText:{...buttons.label,color:blue.ember},content:{padding:10,gap:10,paddingBottom:24},intro:{padding:10,gap:5,borderWidth:1,borderColor:semantic.care.border,borderRadius:12,backgroundColor:semantic.care.surface},
+ kicker:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:semantic.care.ink,fontSize:24,fontWeight:'800'},introCopy:{color:semantic.care.ink,fontSize:13,lineHeight:19},lightCopy:{color:blue.cream,fontSize:13,lineHeight:19},
  card:{backgroundColor:blue.paper,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,padding:11,gap:9},
  heading:{color:blue.ink,fontSize:17,fontWeight:'800'},label:{color:blue.ink,fontSize:12,fontWeight:'700'},copy:{color:blue.ink,fontSize:14,lineHeight:20},hint:{color:blue.ink,fontSize:12,lineHeight:17,opacity:.85},
  row:{flexDirection:'row',flexWrap:'wrap',gap:6,alignItems:'flex-end'},field:{minWidth:100,flex:1,gap:4},input:{minHeight:44,padding:8,borderRadius:6,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:'#fffaf0',color:blue.ink},
  dateHead:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:5},statRow:{flexDirection:'row',gap:7},
  stat:{flex:1,minWidth:0,padding:10,borderRadius:11,borderWidth:1,borderColor:blue.paperBorder,gap:9,justifyContent:'space-between'},
- water:{backgroundColor:'#dbe5ed'},sleep:{backgroundColor:'#ecdff5'},statIcon:{color:blue.ink,fontSize:12,fontWeight:'800',letterSpacing:1},statValue:{color:blue.ink,fontSize:21,fontWeight:'800'},
- primary:{...buttons.selected,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},
- disabled:{opacity:.5},amount:{minHeight:44,justifyContent:'center',borderWidth:1,borderColor:blue.paperBorder,borderRadius:7,padding:8},amountActive:{backgroundColor:'#dbe5ed',borderColor:blue.violet,borderWidth:2,padding:7},amountText:{color:blue.ink,fontSize:13,fontWeight:'800'},
- preview:{padding:8,backgroundColor:'#ecdff5',borderColor:blue.paperBorder,borderRadius:7,borderWidth:1,gap:4},
- notice:{color:blue.gold,fontSize:14,fontWeight:'700'},error:{color:blue.ember,fontSize:13,lineHeight:19,fontWeight:'700'},record:{borderColor:blue.paperBorder,borderTopWidth:1,paddingTop:9,gap:6},
+ water:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},sleep:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},waterInk:{color:semantic.plan.ink,fontWeight:'700'},sleepInk:{color:semantic.care.ink,fontWeight:'700'},waterAction:{backgroundColor:'#c7dce9',borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},sleepAction:{backgroundColor:'#c4e2d2',borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},waterEditor:{borderTopWidth:4,borderTopColor:semantic.plan.ink},sleepEditor:{borderTopWidth:4,borderTopColor:semantic.care.ink},statIcon:{color:blue.ink,fontSize:12,fontWeight:'800',letterSpacing:1},statValue:{color:blue.ink,fontSize:21,fontWeight:'800'},
+ primary:{...buttons.primary,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},
+ disabled:{opacity:.5},amount:{minHeight:44,justifyContent:'center',borderWidth:1,borderColor:blue.paperBorder,borderRadius:7,padding:8},amountActive:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderWidth:2,padding:7},amountText:{color:blue.ink,fontSize:13,fontWeight:'800'},
+ preview:{padding:8,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderRadius:7,borderWidth:1,gap:4},
+ notice:{color:semantic.done.ink,backgroundColor:semantic.done.surface,borderRadius:8,padding:9,fontSize:14,fontWeight:'700'},error:{color:blue.ember,fontSize:13,lineHeight:19,fontWeight:'700'},record:{borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:9,gap:6},
 });
 
 const paletteBase_buttons=buttons;

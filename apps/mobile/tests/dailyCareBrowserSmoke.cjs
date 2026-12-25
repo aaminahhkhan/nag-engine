@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
+const out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-care-shots';
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
 const A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072',today='2026-12-23',zone='Asia/Karachi';
@@ -7,9 +8,10 @@ const session=id=>({access_token:'offline-test-'+id,refresh_token:'fictional-ref
 const key=id=>'@lifequest/daily-care/v1/'+id;
 const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:today,time:'12:00',zone,at:today+'T07:00:00.000Z',ml:777,recordedAt:today+'T08:00:00.000Z'}]});
 (async()=>{
+ await fs.mkdir(out,{recursive:true});
  const browser=await chromium.launch({headless:true,...(process.env.LIFEQUEST_QA_CHROMIUM?{executablePath:process.env.LIFEQUEST_QA_CHROMIUM}:{})});
  try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
-  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,acceptDownloads:true});
+  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,acceptDownloads:true,reducedMotion:w===430?'reduce':'no-preference'});
   try{
    const page=await ctx.newPage(),errors=[],writes=[],external=[];let owner=A;
    page.on('pageerror',error=>errors.push(error.message));
@@ -52,6 +54,11 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    }
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();await open();
    await water.getByText('0 mL',{exact:true}).waitFor();assert.equal(await page.getByText(/777 mL/).count(),0);
+   await page.clock.runFor(250);
+   const metricPaint=l=>l.evaluate(e=>({ink:getComputedStyle(e).color,surface:getComputedStyle(e.parentElement).backgroundColor}));
+   const paints=await Promise.all([metricPaint(water),metricPaint(sleep)]);assert.deepEqual(paints,[{ink:'rgb(49, 78, 102)',surface:'rgb(224, 234, 241)'},{ink:'rgb(36, 87, 71)',surface:'rgb(220, 238, 230)'}]);
+   for(const label of ['Record water','Record sleep']){const box=await btn(label).boundingBox();assert(box&&box.height>=44&&box.width>=44);}
+   await page.screenshot({path:out+'/care-overview-'+w+'.png'});
    await recordWater('250','17:00');await page.getByText(/Record water you actually drank/).waitFor();
    await btn('Health log').tap();await page.getByTestId('care-draft-leave').waitFor();await btn('Keep editing').tap();assert.equal(await field('Amount (mL)').inputValue(),'250');assert.equal(await field('Water time').inputValue(),'17:00');
    await field('Water time').fill('15:00');await btn('250 mL').tap();
@@ -85,8 +92,8 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
      await btn('Keep care record').tap();assert.equal(await page.getByText('This record changed. Close this review and choose the saved record again.',{exact:true}).count(),0);await btn('Remove water record').last().tap();
    }
    await btn('Confirm remove care record').tap();await water.getByText('300 mL',{exact:true}).waitFor();
-   await btn('Record sleep').tap();await field('Sleep start time').fill('23:00');await field('Wake time').fill('07:30');
-   await page.getByText('8h 30m',{exact:true}).waitFor();await btn('Save care record').tap();await sleep.getByText('8h 30m',{exact:true}).waitFor();
+   await btn('Record sleep').tap();assert.equal(await btn('Save care record').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(129, 63, 72)');await field('Sleep start time').fill('23:00');await field('Wake time').fill('07:30');
+   await page.getByText('8h 30m',{exact:true}).waitFor();await btn('Save care record').tap();await sleep.getByText('8h 30m',{exact:true}).waitFor();await page.clock.runFor(250);await page.screenshot({path:out+'/care-records-'+w+'.png'});
    await page.getByRole('tab',{name:'Water',exact:true}).tap();assert.equal(await btn('Edit sleep record').count(),0);await btn('Edit water record').waitFor();
    await page.getByRole('tab',{name:'Sleep',exact:true}).tap();assert.equal(await btn('Edit water record').count(),0);await btn('Edit sleep record').waitFor();await water.getByText('300 mL',{exact:true}).waitFor();
    await page.getByRole('tab',{name:'All records',exact:true}).tap();

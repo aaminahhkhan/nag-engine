@@ -1,3 +1,4 @@
+const {verifyThemeControls}=require('./selectedThemeContrast.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-style-shots';
@@ -22,6 +23,11 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),a=route.request().postDataJSON();
      if(action==='x_rewards_action')return reply({owner_id:current,coins:current===owner?coins:0,level:current===owner?level:1,tasks:0,best_streak:0,gift_day:1,claimed_today:false,room_open:true,owned:[],claimed:[],equipped:null,outcome:'view'});
+     if(action==='progress_history_snapshot'){
+      assert.equal(a.expected_owner,current);const day=a.expected_today,count=a.window_days;
+      const days=Array.from({length:count},(_,i)=>({day:new Date(Date.parse(day+'T00:00:00Z')-(count-1-i)*86400000).toISOString().slice(0,10),closed:false,done:0,pending:0,skipped:0,task_xp:0,task_coins:0}));
+      return reply({owner_id:current,profile_day:day,profile_timezone:a.expected_zone,window_days:count,days});
+     }
      if(action==='log_owned_event')return reply({client_event_id:a.p_client_event_id,logged:true});
      if(action==='buy_lifequest_player_style'){
       assert.equal(current,owner);assert.equal(a.expected_owner,owner);writes.push(a);
@@ -71,7 +77,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await page.getByRole('tab',{name:'Home icons',exact:true}).tap();skinWrong=true;await b('Use Starlight icons').tap();await t('Could not confirm the icon change. Refresh and try again.').waitFor();assert.equal(icons,null);
    await b('Use Starlight icons').tap();await t('Icons saved.').waitFor();assert.equal(icons,'starlight_icons');
    await b('Home').tap();await color('home-task-paper','rgb(234, 241, 223)');await page.getByTestId('starlight-icon-chat').waitFor();assert.deepEqual((await page.locator('[data-testid^="starlight-icon-"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('data-testid')).sort())),['achievements','agenda','cards','chat','daily_gift','focus','help','medications','progress','promises','shop','x_room'].map(id=>'starlight-icon-'+id).sort());await page.screenshot({path:out+'/paid-styles-home-'+w+'.png'});
-   await b('Agenda').tap();await color('agenda-blue-hour-review','rgb(33, 59, 64)');await b('← Home').tap();await b('Chat with X').tap();await color('x-chat-screen','rgb(33, 59, 64)');
+   await b('Agenda').tap();await color('agenda-blue-hour-review','rgb(33, 59, 64)');await b('← Home').tap();await b('Chat with X').tap();await color('x-chat-screen','rgb(33, 59, 64)');await verifyThemeControls(page,out,w,'teal');
    await page.goto(site);await t('Nora').waitFor();await page.getByTestId('starlight-icon-help').waitFor();level=1;await b('Refresh').tap();await t('Lv.1').waitFor();await color('home-task-paper','rgb(234, 241, 223)');
    await b('Achievements').tap();await styleTab('Home icons');await b('Use original icons').tap();await t('Icons saved.').waitFor();assert.equal(icons,null);assert.equal(theme,'rainy_teal');
    await b('Home').tap();await page.getByTestId('starlight-icon-chat').waitFor({state:'hidden'});await color('home-task-paper','rgb(234, 241, 223)');

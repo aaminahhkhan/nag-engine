@@ -9,7 +9,7 @@ const palettes:Record<PlayerThemeId,Palette>={
  // Keep contrast, reward and warning semantics. The sky illustration and
  // original pixel sprites are not color-filtered.
  plum_glow:{...defaultPalette,surface:'#fff2ec',surfaceAlt:'#fff4ef',night:'#38273e',tile:'#51354d',tileBorder:'#a97c96',violet:'#785172',paper:'#f9eadf',paperBorder:'#c2a5a9',ink:'#302337',secondary:'#644559',shadow:'#211729'},
- rainy_teal:{...defaultPalette,surface:'#f1f8f0',surfaceAlt:'#f7fcf4',night:'#213b40',tile:'#315157',tileBorder:'#7eaaa2',violet:'#497c78',paper:'#eaf1df',paperBorder:'#aabfb2',ink:'#203738',secondary:'#476360',shadow:'#13272d'},
+ rainy_teal:{...defaultPalette,surface:'#f1f8f0',surfaceAlt:'#f7fcf4',night:'#213b40',tile:'#315157',tileBorder:'#7eaaa2',violet:'#396762',paper:'#eaf1df',paperBorder:'#aabfb2',ink:'#203738',secondary:'#476360',shadow:'#13272d'},
  indigo_moon:{...defaultPalette,surface:'#f7f4fe',surfaceAlt:'#f9f7ff',night:'#252a49',tile:'#343d61',tileBorder:'#8c98c3',violet:'#515e8f',paper:'#edeaf7',paperBorder:'#afb0c9',ink:'#232841',secondary:'#474d70',shadow:'#171c32'},
 };
 const PaletteContext=createContext<Palette>(defaultPalette);

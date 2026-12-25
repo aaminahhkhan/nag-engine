@@ -59,7 +59,10 @@ const key=id=>'@lifequest/local-ai/v1/'+id,origin='http://127.0.0.1:11500',model
   await b('Close settings').tap();await page.goto(site+'#/chat');await page.reload();await t('Rules · Local AI optional').waitFor();
   await b('Quick actions').tap();await page.getByRole('tab',{name:'X & me',exact:true}).tap();
   const hint=page.getByText(/Local AI is optional. X asks before sending only your current message/);await hint.waitFor();
-  assert.equal(await hint.evaluate(e=>getComputedStyle(e).color),'rgb(255, 240, 206)','AI help must be readable on the dark quick-actions panel');
+  const hintPaint=await hint.evaluate(e=>{let p=e;while(p&&['rgba(0, 0, 0, 0)','transparent'].includes(getComputedStyle(p).backgroundColor))p=p.parentElement;return {ink:getComputedStyle(e).color,surface:getComputedStyle(p).backgroundColor};});
+  const luminance=s=>s.match(/\d+/g).slice(0,3).map(v=>{const c=Number(v)/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+  assert.deepEqual(hintPaint,{ink:'rgb(81, 68, 103)',surface:'rgb(246, 237, 214)'},'AI help follows the paper quick-actions panel');
+  const l=[luminance(hintPaint.ink),luminance(hintPaint.surface)];assert((Math.max(...l)+.05)/(Math.min(...l)+.05)>=4.5,'AI help contrast is readable');
   await b('Ask local AI to explain').tap();assert.equal(await f('Message X').inputValue(),'Explain with local AI: ');assert.equal(network.filter(n=>n[0]==='POST').length,0);
   await f('Message X').fill('Today please help me prepare the slides for 20 minutes');await b('Send message').tap();await b('Ask local AI').waitFor();
   assert.equal(network.filter(n=>n[0]==='POST').length,0);

@@ -1,3 +1,4 @@
+const {verifyThemeControls}=require('./selectedThemeContrast.cjs');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-theme-shots';
@@ -26,6 +27,11 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),a=route.request().postDataJSON();
      if(action==='x_rewards_action')return reply({owner_id:current,coins:13,level:current===owner?level:1,tasks:0,best_streak:0,gift_day:1,claimed_today:false,room_open:true,owned:[],claimed:[],equipped:null,outcome:'view'});
+     if(action==='progress_history_snapshot'){
+      assert.equal(a.expected_owner,current);const day=a.expected_today,count=a.window_days;
+      const days=Array.from({length:count},(_,i)=>({day:new Date(Date.parse(day+'T00:00:00Z')-(count-1-i)*86400000).toISOString().slice(0,10),closed:false,done:0,pending:0,skipped:0,task_xp:0,task_coins:0}));
+      return reply({owner_id:current,profile_day:day,profile_timezone:a.expected_zone,window_days:count,days});
+     }
      if(action==='log_owned_event')return reply({client_event_id:a.p_client_event_id,logged:true});
      if(action==='equip_lifequest_theme'){
       assert.equal(current,owner);assert.equal(a.expected_owner,owner);writes.push(a);
@@ -55,7 +61,7 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await b('Home').tap();await color(page.getByTestId('home-task-paper'),'rgb(249, 234, 223)');
    await page.screenshot({path:out+'/plum-home-'+w+'.png'});await page.reload();await color(page.getByTestId('home-task-paper'),'rgb(249, 234, 223)');
    await b('Agenda').tap();await color(page.getByTestId('agenda-blue-hour-review'),'rgb(56, 39, 62)');await page.screenshot({path:out+'/plum-agenda-'+w+'.png'});
-   await b('← Home').tap();await b('Chat with X').tap();await color(page.getByTestId('x-chat-screen'),'rgb(56, 39, 62)');await page.screenshot({path:out+'/plum-chat-'+w+'.png'});
+   await b('← Home').tap();await b('Chat with X').tap();await color(page.getByTestId('x-chat-screen'),'rgb(56, 39, 62)');await page.screenshot({path:out+'/plum-chat-'+w+'.png'});await verifyThemeControls(page,out,w,'plum');
    await page.goto(site);await t('Nora').waitFor();await b('Settings').tap();await t('Profile & Settings').waitFor();await color(page.getByTestId('profile-settings-sheet'),'rgb(255, 242, 236)');assert.equal(await page.getByTestId('profile-settings-sheet').evaluate(el=>{for(let p=el;p;p=p.parentElement)if(Number(getComputedStyle(p).opacity)<.999)return false;return true;}),true);await page.screenshot({path:out+'/plum-settings-'+w+'.png'});
    await page.goto(site);await t('Nora').waitFor();level=15;reached=15;await b('Refresh').tap();await t('Lv.15').waitFor();
    await b('Achievements').tap();await styleTab('Themes');await b('Use Indigo Moon theme').waitFor();
@@ -63,11 +69,11 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
     await b('Use Plum Glow theme').tap();await t('Theme saved.').waitFor();}
    await b('Use Indigo Moon theme').tap();await t('Theme saved.').waitFor();assert.equal(selected,'indigo_moon');
    await color(page.getByTestId('rewards-screen'),'rgb(37, 42, 73)');await b('Home').tap();await color(page.getByTestId('home-task-paper'),'rgb(237, 234, 247)');
-   level=1;await b('Refresh').tap();await t('Lv.1').waitFor();await color(page.getByTestId('home-task-paper'),'rgb(237, 234, 247)');await page.screenshot({path:out+'/indigo-home-'+w+'.png'});
+   level=1;await b('Refresh').tap();await t('Lv.1').waitFor();await color(page.getByTestId('home-task-paper'),'rgb(237, 234, 247)');await page.screenshot({path:out+'/indigo-home-'+w+'.png'});await b('Chat with X').tap();await verifyThemeControls(page,out,w,'indigo');await b('Home').tap();
    // Use independent owner identity, not a stale palette from the previous account.
    current=other;await page.evaluate(session=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session)),ses(other));await page.reload();await t('Other account').waitFor();await color(page.getByTestId('home-task-paper'),'rgb(246, 237, 214)');
    current=owner;await page.evaluate(session=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session)),ses(owner));await page.reload();await t('Nora').waitFor();await color(page.getByTestId('home-task-paper'),'rgb(237, 234, 247)');
-   await b('Achievements').tap();await styleTab('Themes');await b('Use Blue Hour theme').tap();await t('Theme saved.').waitFor();assert.equal(selected,null);await b('Home').tap();await color(page.getByTestId('home-task-paper'),'rgb(246, 237, 214)');await t('13 Coins').waitFor();
+   await b('Achievements').tap();await styleTab('Themes');await b('Use Blue Hour theme').tap();await t('Theme saved.').waitFor();assert.equal(selected,null);await b('Home').tap();await color(page.getByTestId('home-task-paper'),'rgb(246, 237, 214)');await t('13 Coins').waitFor();await b('Chat with X').tap();await verifyThemeControls(page,out,w,'blue-hour');
    assert.deepEqual(errors,[]);console.log('Actual earned themes '+w+'px: level gates, failure/owner, Home/Agenda/Chat, persistence, switch and original palette PASS');
   }catch(e){await page.screenshot({path:out+'/theme-failure-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close()}
  }}finally{await browser.close()}

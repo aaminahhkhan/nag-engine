@@ -63,8 +63,13 @@ const contrast=(bg,ink)=>{const l=s=>s.match(/[\d.]+/g).slice(0,3).map(v=>{let c
    await row('Review chapter').waitFor();await row('Private reminder').getByText('16:10',{exact:true}).waitFor();await row('Asr').waitFor();await row('Dinner break').waitFor();await row('Portfolio deadline').waitFor();
    assert.equal(await page.getByRole('checkbox',{name:/Private reminder|Dinner break|Asr|Old errand|Portfolio deadline|Mock exam/}).count(),0);
    assert.equal(await page.getByText(/DO-NOT-EXPOSE|OTHER OWNER SECRET/).count(),0);
-   const manage=await b('Manage protected time').boundingBox(),privateAction=await b('Private reminders').boundingBox();
-   assert(manage&&privateAction&&manage.height>=44&&privateAction.height>=44&&Math.abs(manage.y-privateAction.y)<2&&manage.x+manage.width<=privateAction.x+1,'Related actions stay together even at 320px');
+   // Both actions move together during the deliberately animated section reveal.
+   // Separate boundingBox calls may sample different frames (observed in CI).
+   // Measure them simultaneously only when the actual section is fully opaque.
+   await page.clock.runFor(250);
+   await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('[data-testid="agenda-panel-motion"]')).opacity)>=.999);
+   const [manage,privateAction]=await page.evaluate(()=>['Manage protected time','Private reminders'].map(label=>{const el=[...document.querySelectorAll('[role="button"]')].find(el=>el.textContent.trim()===label);if(!el)return null;const r=el.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};}));
+   assert(manage&&privateAction&&manage.height>=44&&privateAction.height>=44&&Math.abs(manage.y-privateAction.y)<2&&manage.x+manage.width<=privateAction.x+1,'Related actions stay together at '+w+'px: '+JSON.stringify([manage,privateAction]));
    await shot('timeline-top');await scrollParent(row('Regression'));await shot('timeline-mixed');
    await tab('Study').tap();const summary=page.getByTestId('study-today-summary'),priority=page.getByTestId('study-priority-block');
    await summary.getByText('15 / 70 min',{exact:true}).waitFor();await priority.getByText('Regression',{exact:true}).waitFor();await shot('study-top');
