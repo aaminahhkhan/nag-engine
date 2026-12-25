@@ -493,7 +493,10 @@ def smoke():
     find("Open Arrays", exact=False)
     tap("Open Arrays", exact=False)
     find("Study sessions")
+    find("Open project cards")
+    assert matching_node(ui_tree(),"Add task",exact=True,checkable=False) is None, "Study must not show the task-only dock"
     capture("study")
+    tap("Today")
     tap("Add task")
     find("New task")
     capture("add-task")

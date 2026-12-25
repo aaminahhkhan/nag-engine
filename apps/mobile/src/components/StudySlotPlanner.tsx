@@ -7,7 +7,7 @@ import {supabase} from '../lib/supabase';
 import {agendaReview as review} from '../theme/blueHourAgendaReview';
 import {blueHourButtons} from '../theme/blueHourButtons';
 
-type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;projects:ReturnType<typeof useProjectCards>;protectedBlocks:NamedStudyBlock[];verifyPrivatePlan?:()=>Promise<boolean>;initialOpen?:boolean;initialWindow?:StudySlotWindow;initialWindows?:StudySlotDayWindow[];initialDay?:string;initialZone?:string;onActiveChange?:(active:boolean)=>void};
+type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;projects:ReturnType<typeof useProjectCards>;protectedBlocks:NamedStudyBlock[];verifyPrivatePlan?:()=>Promise<boolean>;initialOpen?:boolean;initialWindow?:StudySlotWindow;initialWindows?:StudySlotDayWindow[];initialDay?:string;initialZone?:string;onActiveChange?:(active:boolean)=>void;onSaved?:()=>void};
 const slotKey=(s:StudySlot)=>JSON.stringify([s.cardId,s.sessionId]);
 
 /** An explicit review of local time reservations; never creates task or alarm. */
@@ -27,7 +27,8 @@ export default function StudySlotPlanner(props:Props){
  const latest=useRef(props);latest.current=props;
  const live=useRef(true),lock=useRef(false);
  useEffect(()=>{live.current=true;return()=>{live.current=false}},[]);
- useEffect(()=>{props.onActiveChange?.(open);return()=>props.onActiveChange?.(false)},[open,props.onActiveChange]);
+ useEffect(()=>{props.onActiveChange?.(open)},[open,props.onActiveChange]);
+ useEffect(()=>()=>props.onActiveChange?.(false),[props.onActiveChange]);
  const initialIdentity=useRef([props.owner,props.today,props.zone].join('|'));
  useEffect(()=>{const identity=[props.owner,props.today,props.zone].join('|');if(initialIdentity.current===identity)return;initialIdentity.current=identity;setPlan(null);setSelected([]);setNotice('The calendar changed. Choose your study dates again.');setDayWindows({});setSeparate(false);setMulti(false);setOffsets([]);},[props.owner,props.today,props.zone]);
  function validOrigin(origin:Props){
@@ -85,15 +86,17 @@ export default function StudySlotPlanner(props:Props){
    if(!live.current)return;
    if(!ok){setNotice('Couldn’t save the slots. Your review is still here to retry.');return;}
    setPlan(null);setSelected([]);
-   setNotice(applied?'Study times saved. No reminders were enabled.':'The schedule changed. Review the available times again; nothing was saved.');
+   setNotice(applied?(p.onSaved?'':'Study times saved. No reminders were enabled.'):'The schedule changed. Review the available times again; nothing was saved.');
+   if(applied){p.onSaved?.();setOpen(false);}
   }catch{if(live.current)setNotice('Couldn’t check the schedule. No changes saved.');}
   finally{lock.current=false;if(live.current)setBusy(false);}
  }
  const control=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled} style={[blueHourButtons.tile,styles.control,disabled&&styles.disabled]}><Text style={blueHourButtons.label}>{label}</Text></Pressable>;
  return <View style={[review.panel,styles.root]} testID="study-slot-planner">
   <Text style={review.heading} accessibilityRole="header">Find time to study</Text>
-  <Text style={review.body}>Choose when you're free over the next seven days. X finds space for your untimed Agenda study on the dates you choose, around timed tasks, routines, study, protected breaks and private reminders. Leave time free if you prefer.</Text>
+  {open?<Text style={review.body}>Choose when you're free over the next seven days. X finds space around tasks, routines, study, protected breaks and private reminders. Leave time free if you prefer.</Text>:<Text style={review.body}>Give untimed blocks a quiet space, around your commitments.</Text>}
   {control(open?'Close time planner':'Plan quiet study time',()=>{setOpen(!open);setPlan(null);setSelected([]);setNotice('');},busy)}
+  {!open&&!!notice&&<Text accessibilityLiveRegion="polite" style={review.body}>{notice}</Text>}
   {open&&<>
    {control(multi?'Use one study day':'Plan several study days',()=>{setMulti(v=>!v);setPlan(null);setSelected([]);setNotice('');},busy)}
    {multi?<View style={styles.dayGrid}>

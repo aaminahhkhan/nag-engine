@@ -2,16 +2,17 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import type {ProtectedTime,NamedStudyBlock,StudySlotWindow,StudySlotDayWindow,StudyFocusSeed} from '@foundation/core';
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, unresolvedStudySessions, taskClockNeedsReview, type AgendaSuggestion, type AgendaPlanningWindow, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, unresolvedStudySessions, studyAgendaPresentation, taskClockNeedsReview, type AgendaSuggestion, type AgendaPlanningWindow, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -134,6 +135,20 @@ export default function AgendaScreen({
   const showToday = !blueHourReview || section === 'Today';
   const showUpcoming = !blueHourReview || section === 'Coming up';
   const showStudy = !blueHourReview || section === 'Study';
+  const studyOnly=blueHourReview&&section==='Study';
+  const studyOverview=studyOnly&&projects.ready&&!projects.error?studyAgendaPresentation(projects.cards,todayDate,timeZone):null;
+  const [studyPlannerOpen,setStudyPlannerOpen]=useState(!!initialStudySlots);
+  const [studySaveNotice,setStudySaveNotice]=useState(false);
+  const studySaveStatus=useRef<ComponentRef<typeof View>>(null);
+  useLayoutEffect(()=>{
+    if(Platform.OS==='web'&&studyOnly&&studySaveNotice&&!studyPlannerOpen)
+      (studySaveStatus.current as unknown as {focus?:(options?:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true});
+  },[studyOnly,studySaveNotice,studyPlannerOpen]);
+  const onStudyTimesSaved=useCallback(()=>setStudySaveNotice(true),[]);
+  const onStudyPlannerOpen=useCallback((open:boolean)=>{setStudyPlannerOpen(open);if(open)setStudySaveNotice(false);onStudySlotsActive?.(open);},[onStudySlotsActive]);
+  // The planner is first only while a person is actively planning. After
+  // saving/closing, today's actionable study is first again.
+  useEffect(()=>{if(studyOnly)list.current?.scrollTo({y:0,animated:false});},[studyOnly,studyPlannerOpen]);
   const showScheduled=showUpcoming&&(!blueHourReview||upcomingView==='scheduled');
   const showRoutines=showUpcoming&&(!blueHourReview||upcomingView==='routines');
   // Use saved occurrence dates (profile calendar), not device-local dates.
@@ -171,6 +186,9 @@ export default function AgendaScreen({
               });
             }} />;
 
+  const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
+  const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />;
+
   return (
     <View testID={blueHourReview ? "agenda-blue-hour-review" : undefined} style={[styles.root, blueHourReview && review.root]}>
       {/* Header */}
@@ -198,7 +216,7 @@ export default function AgendaScreen({
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
+          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setStudySaveNotice(false);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
@@ -358,8 +376,9 @@ export default function AgendaScreen({
                 else {setUpcomingView('scheduled');setDeleteRoutine(null);setSection('Coming up');}
               }
             }} />}
-          {showStudy && recoveryOwner && <StudySlotPlanner key={recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudySlotsActive}/>}
-          {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />}
+          {studyOnly&&studySaveNotice&&!studyPlannerOpen&&<View style={review.panel} testID="study-slot-save-status" ref={studySaveStatus} {...(Platform.OS==='web'?{tabIndex:-1}: {})}><Text accessibilityLiveRegion="polite" style={review.body}>Study times saved. No reminders were enabled.</Text></View>}
+          {showStudy&&(studyOnly&&!studyPlannerOpen?[studySection,studyPlanner]:[studyPlanner,studySection])}
+
           {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />
             <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Loading today’s tasks…</Text>
@@ -495,21 +514,22 @@ export default function AgendaScreen({
           onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn}
         />
         <Text style={[styles.countText, blueHourReview && review.dockText]}>
-          {sortedTasks.length} {sortedTasks.length === 1 ? 'task' : 'tasks'} today
+          {studyOnly?(studyOverview?(studyOverview.pending.length?studyOverview.pendingMinutes+' min left today':studyOverview.completed.length?'Today’s study done':'No blocks today'):'Study plans'):(sortedTasks.length+' '+(sortedTasks.length===1?'task':'tasks')+' today')}
         </Text>
         <Pressable
-          accessibilityLabel="Add task"
+          accessibilityLabel={studyOnly?"Open project cards":"Add task"}
           accessibilityRole="button"
-          disabled={busy}
-          onPress={onOpenAddTask}
+          disabled={studyOnly?projects.saving:busy}
+          onPress={studyOnly?()=>onOpenCards():onOpenAddTask}
           style={({ pressed }) => [
             styles.addButton,
             blueHourReview && review.add,
-            busy && styles.disabled,
+            studyOnly&&buttonArt.tile,
+            (studyOnly?projects.saving:busy) && styles.disabled,
             pressed && buttonArt.pressed,
           ]}
         >
-          <Text style={[styles.addButtonText, blueHourReview && review.addText]}>+ Add task</Text>
+          <Text style={[styles.addButtonText, blueHourReview && review.addText]}>{studyOnly?"Project cards":"+ Add task"}</Text>
         </Pressable>
       </View>
     </View>

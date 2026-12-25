@@ -144,3 +144,22 @@ export function nextStudyForChat(cards: ProjectCard[], today: string) {
     a.session.day.localeCompare(b.session.day) || (studySessionClock(a.session)??'99:99').localeCompare(studySessionClock(b.session)??'99:99') || a.title.localeCompare(b.title))[0] ?? null;
   return { next, missed: sessions.filter(({session}) => session.day < today).length };
 }
+
+/** A presentation-only projection of the real linked study rows. Today's
+ * pending work leads; saved active focus takes priority, followed by valid
+ * wall clocks and then untimed blocks. Missed/future/completed rows remain
+ * available, but are not presented as the next study action. */
+export function studyAgendaPresentation(cards:ProjectCard[],today:string,zone:string){
+  const rows=studyAgendaItems(cards,today);
+  const active=cards.find(card=>card.focusSession?.studyTarget);
+  const isActive=(row:typeof rows[number])=>row.cardId===active?.id&&row.sessionId===active?.focusSession?.studyTarget?.id;
+  const pending=rows.filter(row=>row.group==='today'&&!row.session.complete).sort((a,b)=>
+    Number(isActive(b))-Number(isActive(a))||
+    Number(studyClockNeedsReview(a.session,zone))-Number(studyClockNeedsReview(b.session,zone))||
+    (studySessionClock(a.session)??'99:99').localeCompare(studySessionClock(b.session)??'99:99')||
+    a.title.localeCompare(b.title)||a.cardId.localeCompare(b.cardId)||a.sessionId.localeCompare(b.sessionId));
+  const completed=rows.filter(row=>row.group==='today'&&row.session.complete);
+  const priority=pending.find(row=>!studyClockNeedsReview(row.session,zone))??null;
+  return {pending,completed,priority,missed:rows.filter(row=>row.group==='overdue'),upcoming:rows.filter(row=>row.group==='upcoming'),
+    pendingMinutes:pending.reduce((sum,row)=>sum+row.session.minutes,0),doneMinutes:completed.reduce((sum,row)=>sum+row.session.minutes,0)};
+}

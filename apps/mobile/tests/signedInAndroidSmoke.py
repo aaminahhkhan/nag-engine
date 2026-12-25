@@ -570,6 +570,13 @@ def multi_day_study():
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Focus study: Cedar direct focus",scroll=True)
     button("Resume focus",scroll=True);time.sleep(61)
     button("Log focus session",scroll=True);ui.scroll_find("Credit planned: Cedar direct focus · 1 min · No start time")
+    checked("Credit planned: Cedar direct focus",True)
+    # The default exact choice and confirmation are visible without a long
+    # list; alternate credit is still available and does not auto-submit.
+    ui.find("Confirm focus log")
+    assert ui.matching_node(ui.ui_tree(),"Log focus only",exact=True,checkable=False) is None
+    button("Change how to log focus",scroll=True);button("Log focus only",scroll=True);checked("Log focus only",True)
+    button("Change how to log focus",scroll=True);button("Credit planned: Cedar direct focus · 1 min · No start time",scroll=True)
     checked("Credit planned: Cedar direct focus",True);ui.capture("agenda-exact-focus-credit")
     button("Confirm focus log",scroll=True);ui.scroll_find("Focus session saved. The reviewed study block is marked studied.")
     button("Return to study agenda",scroll=True);ui.scroll_find("Studied: Cedar direct focus");checked("Studied: Cedar direct focus",True)
@@ -756,21 +763,40 @@ def native_folder_evidence():
         while time.monotonic()<end:
             tree=ui.ui_tree()
             parents={child:parent for parent in tree.iter("node") for child in parent}
+            # API 36's dir_list reports the entire screen, even for rows
+            # physically under the pinned Use this folder button. The
+            # 1f8d357 failure artifact shows Documents at y=618 under a
+            # footer starting at y=568. Only tap row centers in the usable
+            # directory area; otherwise scroll the real list first.
+            footer=next((node for node in tree.iter("node")
+                         if "documentsui" in node.get("package","").lower()
+                         and "use this folder" in (node.get("text","").casefold(),node.get("content-desc","").casefold())
+                         and ui.visible_bounds(node)),None)
+            while footer is not None and footer.get("clickable")!="true" and parents.get(footer) is not None:
+                parent=parents[footer]
+                # Some versions disable the whole button. Do not climb
+                # to its full-screen non-clickable container.
+                if not ui.visible_bounds(parent) or ui.visible_bounds(parent)[3]-ui.visible_bounds(parent)[1]>86:break
+                footer=parent
+            footer_top=ui.visible_bounds(footer)[1] if footer is not None else None
             for node in tree.iter("node"):
                 if "documentsui" not in node.get("package","").lower():continue
                 if not keys.intersection({node.get("text","").casefold(),node.get("content-desc","").casefold()}):continue
                 target=node
                 while target is not None and target.get("clickable")!="true":target=parents.get(target)
-                if target is not None and "documentsui" in target.get("package","").lower() and target.get("enabled")=="true" and ui.visible_bounds(target):return target
+                if target is None or "documentsui" not in target.get("package","").lower() or target.get("enabled")!="true":continue
+                bounds=ui.visible_bounds(target)
+                if not bounds:continue
+                left,top,right,bottom=bounds;center=(top+bottom)//2
+                if scroll and (bottom-top<28 or (footer_top is not None and center>=footer_top-10)):continue
+                return target
             if scroll and moves<12:
-                # Real DocumentsUI grid/list may expose only some visible
-                # cells to accessibility. Scroll its directory list, not the
-                # app underneath or the disabled root selection action.
                 directory=next((node for node in tree.iter("node") if "documentsui" in node.get("package","").lower()
                                 and node.get("resource-id","").endswith(":id/dir_list") and node.get("scrollable")=="true" and ui.visible_bounds(node)),None)
                 if directory is not None:
                     left,top,right,bottom=ui.visible_bounds(directory)
-                    x=(left+right)//2;y1=top+(bottom-top)*4//5;y2=top+(bottom-top)//3
+                    safe_bottom=min(bottom,footer_top-10) if footer_top is not None else bottom
+                    x=(left+right)//2;y1=top+(safe_bottom-top)*9//10;y2=top+(safe_bottom-top)*2//5
                     if moves>=6:y1,y2=y2,y1
                     ui.adb("shell","input","swipe",str(x),str(y1),str(x),str(y2),"400");moves+=1
             time.sleep(.2)
@@ -788,7 +814,7 @@ def native_folder_evidence():
     ui.find("Folder selection cancelled. Nothing was changed.")
     button("Choose a folder")
     try:
-        qa_folder=document_node(["LifeQuestFolderQA"],timeout=5)
+        qa_folder=document_node(["LifeQuestFolderQA"],timeout=5,scroll=True)
     except AssertionError:
         # API 36 can reopen at the internal-storage root with no navigation
         # drawer button at all. The actual root grid has a Download directory;
@@ -800,8 +826,10 @@ def native_folder_evidence():
         except AssertionError:
             ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))
             downloads=document_node(["Downloads","Download"],timeout=15,scroll=True)
+        ui.capture("native-folder-root-visible-download")
         ui.touch(downloads)
         qa_folder=document_node(["LifeQuestFolderQA"],scroll=True)
+    ui.capture("native-folder-visible-fixture")
     ui.touch(qa_folder)
     ui.touch(document_node(["Use this folder"]))
     ui.touch(document_node(["Allow"]))

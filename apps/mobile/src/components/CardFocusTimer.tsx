@@ -1,6 +1,6 @@
 import {useProjectDraftGuard} from './ProjectDraftGuard';
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react';
 import {AccessibilityInfo,AppState,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
 import {
@@ -14,7 +14,7 @@ import {StudyAction} from './StudySessionForm';
 // Tick only this visual clock, not the entire project card. The native
 // accessibility node changes at minute boundaries, not every second; a
 // screen-reader user can activate it for the exact current time.
-function FocusCountdown({session}:{session:FocusSession}){
+function FocusCountdown({session,focused=false}:{session:FocusSession;focused?:boolean}){
   const styles=usePaletteStyles(paletteBase_styles);
 
  const [now,setNow]=useState(Date.now);
@@ -29,19 +29,19 @@ function FocusCountdown({session}:{session:FocusSession}){
  },[session.id,session.endAtMs,session.remainingMs]);
  const remaining=focusRemainingMs(session,now),seconds=Math.ceil(remaining/1000);
  const clock=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
- if(Platform.OS==='web')return <Text accessibilityLabel={'Focus time remaining '+clock} style={styles.countdown}>{clock}</Text>;
+ if(Platform.OS==='web')return <Text accessibilityLabel={'Focus time remaining '+clock} style={[styles.countdown,focused&&styles.focusedCountdown]}>{clock}</Text>;
  const readable=seconds===0?'Focus time remaining zero':session.endAtMs==null?'Focus time remaining '+clock:
    seconds<60?'Focus time remaining less than one minute':'Focus time remaining about '+Math.ceil(seconds/60)+' minutes';
  return <Pressable accessible accessibilityRole="button" accessibilityLabel={readable} accessibilityHint="Activate to hear the exact time remaining"
     onPress={()=>{const n=Math.ceil(focusRemainingMs(session,Date.now())/1000);AccessibilityInfo.announceForAccessibility(Math.floor(n/60)+' minutes '+n%60+' seconds remaining');}}>
    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-    <Text accessible={false} style={styles.countdown}>{clock}</Text>
+    <Text accessible={false} style={[styles.countdown,focused&&styles.focusedCountdown]}>{clock}</Text>
    </View>
  </Pressable>;
 }
 
-export default function CardFocusTimer({card,today,zone,disabled,anotherCardActive,onAction,onLog,plannedTarget}:{
-  card:ProjectCard;today:string;zone:string;disabled:boolean;anotherCardActive:boolean;plannedTarget?:StudySession;
+export default function CardFocusTimer({card,today,zone,disabled,anotherCardActive,onAction,onLog,plannedTarget,focusedLayout=false}:{
+  card:ProjectCard;today:string;zone:string;disabled:boolean;anotherCardActive:boolean;plannedTarget?:StudySession;focusedLayout?:boolean;
   onAction:(action:FocusAction)=>Promise<boolean>;
   onLog:(review:FocusLogReview)=>Promise<{ok:boolean;error?:string}>;
 }) {
@@ -49,15 +49,21 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
 
   const session=card.focusSession;
   const [now,setNow]=useState(Date.now),[confirmDiscard,setConfirmDiscard]=useState(false),[review,setReview]=useState<FocusLogReview|null>(null),
-    [saving,setSaving]=useState(false),[error,setError]=useState('');
+    [saving,setSaving]=useState(false),[error,setError]=useState(''),[creditOptionsOpen,setCreditOptionsOpen]=useState(false);
   useProjectDraftGuard(!!review||confirmDiscard);
+  const changeCreditRef=useRef<ComponentRef<typeof Pressable>>(null),restoreCreditFocus=useRef(false);
+  useLayoutEffect(()=>{
+    if(Platform.OS!=='web'||!focusedLayout||creditOptionsOpen||!restoreCreditFocus.current)return;
+    restoreCreditFocus.current=false;
+    (changeCreditRef.current as unknown as {focus?:(options?:{preventScroll:boolean})=>void}|null)?.focus?.({preventScroll:true});
+  },[focusedLayout,creditOptionsOpen]);
   const lock=useRef(false),alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const remaining=session?focusRemainingMs(session,now):0;
   const running=session?.endAtMs!=null&&remaining>0;
   const blocked=disabled||saving;
   useEffect(()=>{
-    setNow(Date.now());setReview(null);setConfirmDiscard(false);setError('');
+    setNow(Date.now());setReview(null);setConfirmDiscard(false);setError('');setCreditOptionsOpen(false);
   },[session?.id]);
   useEffect(()=>{
     let timer:ReturnType<typeof setTimeout>|undefined;
@@ -88,20 +94,22 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   const openReview=()=>{
     const draft=focusLogReview(card,today,zone,Date.now());
     if(!draft){setError('The timer or profile day changed. Reopen this card to review its current session.');return;}
-    setReview(draft);setError('');setConfirmDiscard(false);
+    setReview(draft);setError('');setConfirmDiscard(false);setCreditOptionsOpen(false);
   };
   const choice=(label:string,selected:boolean,credit:FocusCredit,key:string)=><Pressable key={key} accessibilityRole="radio" accessibilityLabel={label}
     aria-checked={selected} accessibilityState={{checked:selected,disabled:blocked}} disabled={blocked}
-    onPress={()=>{setReview(old=>old?{...old,credit}:null);setError('');}} style={[styles.choice,selected&&styles.selected,blocked&&styles.disabled]}>
+    onPress={()=>{setReview(old=>old?{...old,credit}:null);setError('');if(focusedLayout&&creditOptionsOpen){restoreCreditFocus.current=true;setCreditOptionsOpen(false);}}} style={[styles.choice,selected&&styles.selected,blocked&&styles.disabled]}>
     <Text style={styles.choiceText}>{selected?'✓ ':''}{label}</Text>
   </Pressable>;
-  if(!session)return <View style={styles.panel} testID={'focus-timer-'+card.id}>
-    <Text accessibilityRole="header" style={styles.title}>Focus timer</Text>
+  const primaryAction=(label:string,press:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} disabled={blocked} style={[styles.startPlanned,styles.focusPrimary,blocked&&styles.disabled]}><Text style={styles.primaryText}>{label}</Text></Pressable>;
+  const secondaryAction=(label:string,press:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={blocked} onPress={press} style={[styles.focusSecondary,blocked&&styles.disabled]}><Text style={styles.secondaryText}>{label}</Text></Pressable>;
+  if(!session)return <View style={[styles.panel,focusedLayout&&styles.focusPanel]} testID={'focus-timer-'+card.id}>
+    <Text accessibilityRole="header" style={[styles.title,focusedLayout&&styles.center]}>{focusedLayout?"Ready when you are":"Focus timer"}</Text>
     {anotherCardActive?<Text style={styles.copy}>A focus session is open on another card.</Text>:<>
       {plannedTarget?<>
-        <Text style={styles.copy}>Study block: {plannedTarget.topic||card.title} · {plannedTarget.minutes} min{studySessionClock(plannedTarget)?' · '+studySessionClock(plannedTarget):''}</Text>
-        <Text style={styles.copy}>Start when you’re ready. This local timer never awards XP or Coins. Study is recorded only after your review.</Text>
-        <Pressable accessibilityRole="button" disabled={blocked} onPress={()=>void act({kind:'start-study',target:{...plannedTarget},id:Crypto.randomUUID(),zone})} style={[styles.startPlanned,blocked&&styles.disabled]}><Text style={styles.choiceText}>Start planned study focus</Text></Pressable>
+        {focusedLayout?<><Text style={styles.focusTopic}>{plannedTarget.topic||card.title}</Text><Text style={[styles.countdown,styles.focusedCountdown]}>{plannedTarget.minutes}:00</Text><Text style={[styles.copy,styles.center]}>Start when ready. Study is recorded only after your review; no XP or Coins.</Text></>:<><Text style={styles.copy}>Study block: {plannedTarget.topic||card.title} · {plannedTarget.minutes} min{studySessionClock(plannedTarget)?' · '+studySessionClock(plannedTarget):''}</Text>
+        <Text style={styles.copy}>Start when you’re ready. This local timer never awards XP or Coins. Study is recorded only after your review.</Text></>}
+        <Pressable accessibilityRole="button" disabled={blocked} onPress={()=>void act({kind:'start-study',target:{...plannedTarget},id:Crypto.randomUUID(),zone})} style={[styles.startPlanned,focusedLayout&&styles.focusPrimary,blocked&&styles.disabled]}><Text style={focusedLayout?styles.primaryText:styles.choiceText}>Start planned study focus</Text></Pressable>
       </>:<>
         <Text style={styles.copy}>Pick a quiet block, pause whenever you need to, then decide how to log it when you’re done. This timer does not award XP or Coins.</Text>
         <View style={styles.actions}>{focusDurations.map(minutes=><StudyAction key={minutes} label={'Focus for '+minutes+' min'} disabled={blocked}
@@ -114,6 +122,39 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   const candidates=review?matchingFocusStudy(card,review):[];
   const candidateLabel=(s:typeof candidates[number],index:number)=>{const base='Credit planned: '+(s.topic||'Study block')+' · '+s.minutes+' min · '+(studySessionClock(s)||'No start time');
     return candidates.filter(c=>c.topic===s.topic&&studySessionClock(c)===studySessionClock(s)).length>1?base+' · row '+(index+1):base;};
+  const chosen=review?review.credit:null;
+  const options=review?[
+    {key:'note',label:'Log focus only',credit:{kind:'note'} as FocusCredit,selected:chosen?.kind==='note'},
+    ...(canCredit?candidates.map((s,index)=>({key:s.id,label:candidateLabel(s,index),credit:{kind:'planned',session:{...s}} as FocusCredit,selected:chosen?.kind==='planned'&&JSON.stringify(chosen.session)===JSON.stringify(s)})):[]),
+    ...(canCredit?[{key:'new',label:'Record separate study time',credit:{kind:'new'} as FocusCredit,selected:chosen?.kind==='new'&&!chosen.chapter},
+       ...(card.chapters??[]).map(c=>({key:'chapter:'+c.id,label:'Record study for '+c.subject+': '+c.title,credit:{kind:'new',chapter:{id:c.id,title:c.title,subject:c.subject}} as FocusCredit,selected:chosen?.kind==='new'&&chosen.chapter?.id===c.id&&chosen.chapter.title===c.title&&chosen.chapter.subject===c.subject}))]:[]),
+  ]:[];
+  const selectedOption=options.find(o=>o.selected);
+  const focusedReview=review&&<View style={styles.focusCredit} testID="focus-log-review">
+    <Text accessibilityRole="header" style={styles.title}>Review completed focus</Text>
+    <Text style={styles.copy}>{review.session.minutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>
+    <Text style={styles.copy}>Choose what you actually studied. Nothing is logged until you confirm.</Text>
+    {!!session.studyTarget&&!candidates.some(s=>JSON.stringify(s)===JSON.stringify(session.studyTarget))&&<Text style={styles.copy}>The original block is no longer an exact match. Check what you actually studied.</Text>}
+    {!canCredit&&card.kind==='exam'&&<Text style={styles.copy}>The timer’s date or zone differs from the study calendar. Keep the focus note without changing study progress.</Text>}
+    {selectedOption?<>{choice(selectedOption.label,true,selectedOption.credit,selectedOption.key)}</>:<Text style={styles.error}>The selected credit is no longer available. Choose another option.</Text>}
+    {options.some(o=>!o.selected)&&<Pressable accessibilityRole="button" ref={changeCreditRef} accessibilityLabel="Change how to log focus" accessibilityState={{expanded:creditOptionsOpen,disabled:blocked}} aria-expanded={creditOptionsOpen} disabled={blocked} onPress={()=>setCreditOptionsOpen(v=>!v)} style={styles.focusSecondary}><Text style={styles.secondaryText}>{creditOptionsOpen?'Hide other credit options ↑':'Change how to log focus ↓'}</Text></Pressable>}
+    {creditOptionsOpen&&<View style={styles.alternatives} testID="focus-credit-options">
+      <Text style={styles.copy}>Separate study time adds history without changing the planned blocks. Choose one option.</Text>
+      {options.filter(o=>!o.selected).map(o=>choice(o.label,false,o.credit,o.key))}
+    </View>}
+    <Pressable accessibilityRole="button" accessibilityLabel="Confirm focus log" disabled={blocked||!selectedOption} onPress={()=>void saveReview()} style={[styles.startPlanned,styles.focusPrimary,(blocked||!selectedOption)&&styles.disabled]}><Text style={styles.primaryText}>Confirm focus log</Text></Pressable>
+    {secondaryAction('Cancel focus review',()=>{setReview(null);setError('');setCreditOptionsOpen(false);})}
+  </View>;
+  if(focusedLayout)return <View style={[styles.panel,styles.focusPanel]} testID={'focus-timer-'+card.id}>
+    {review?focusedReview:<>
+      <Text accessibilityRole="header" style={[styles.title,styles.center]}>{remaining===0?'Focus complete':running?'Focus session running':'Focus session paused'}</Text>
+      {!!session.studyTarget&&<Text style={styles.focusTopic}>{session.studyTarget.topic||card.title}</Text>}
+      <FocusCountdown session={session} focused/>
+      {confirmDiscard?<><Text style={[styles.copy,styles.center]}>Discard this timer? No progress will be logged.</Text>{primaryAction('Confirm discard',()=>void act({kind:'discard',id:session.id}))}{secondaryAction('Keep session',()=>setConfirmDiscard(false))}</>:
+        <>{remaining===0?primaryAction('Log focus session',openReview):primaryAction(running?'Pause focus':'Resume focus',()=>void act({kind:running?'pause':'resume',id:session.id}))}{secondaryAction('Discard session',()=>setConfirmDiscard(true))}</>}
+    </>}
+    {!!error&&<Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+  </View>;
   return <View style={styles.panel} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={styles.title}>Focus timer</Text>
     <Text accessibilityLiveRegion="polite" style={styles.copy}>{remaining===0?'Session ready to log':running?'Focus session running':'Focus session paused'}</Text>
@@ -154,7 +195,7 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
 const styles=StyleSheet.create({
  panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:10,gap:8},
  title:{color:blue.ink,fontWeight:'800',fontSize:17},copy:{color:blue.secondary,fontSize:13,lineHeight:19},
- countdown:{color:blue.ink,fontWeight:'800',fontSize:30,fontVariant:['tabular-nums']},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
+ countdown:{color:blue.ink,fontWeight:'800',fontSize:30,fontVariant:['tabular-nums']},focusedCountdown:{fontSize:52,lineHeight:65,textAlign:'center'},center:{textAlign:'center'},focusPanel:{padding:14,gap:12},focusTopic:{color:blue.ink,fontSize:19,lineHeight:24,fontWeight:'700',textAlign:'center'},focusPrimary:{minHeight:48},primaryText:{...buttons.selectedLabel,fontSize:15,textAlign:'center'},focusSecondary:{minHeight:44,justifyContent:'center',alignItems:'center',paddingVertical:6},secondaryText:{color:blue.secondary,fontSize:14,fontWeight:'700',textAlign:'center'},focusCredit:{gap:8},alternatives:{gap:6,paddingTop:5,borderTopWidth:1,borderTopColor:blue.paperBorder},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
  review:{backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:9,gap:8},
  label:{color:blue.ink,fontWeight:'700',fontSize:13},choice:{...buttons.tile,minHeight:44,paddingHorizontal:8,paddingVertical:7,justifyContent:'center'},
  startPlanned:{...buttons.selected,minHeight:44,padding:10,alignItems:'center',justifyContent:'center'},selected:{...buttons.selected},choiceText:{...buttons.label,fontSize:13,lineHeight:18},disabled:{opacity:.45},error:{color:blue.ember,fontWeight:'700'},

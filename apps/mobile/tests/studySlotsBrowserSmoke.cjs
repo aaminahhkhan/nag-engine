@@ -90,6 +90,15 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
  assert.equal((await saved())[0].plannedTime,'16:30');assert.equal((await saved())[0].reminderTime,null);assert.equal((await saved())[1].plannedTime,undefined);
  await t('Study time: 16:30 · No alert').waitFor();
+ // A live priority reorder must not remount another row's unsaved edit.
+ // The first focused hierarchy candidate lost this draft on completion.
+ await b('Edit study: Graphs').tap();await f('Study topic').fill('Unsaved graph notes');
+ const arraysCheck=page.getByRole('checkbox',{name:'Studied: Arrays',exact:true});
+ await arraysCheck.tap();await page.getByTestId('study-priority-block').getByText('Graphs',{exact:true}).waitFor();
+ assert.equal(await f('Study topic').inputValue(),'Unsaved graph notes');
+ await arraysCheck.tap();await page.getByTestId('study-priority-block').getByText('Arrays',{exact:true}).waitFor();
+ assert.equal(await f('Study topic').inputValue(),'Unsaved graph notes');
+ await b('Cancel edit').tap();assert.equal((await saved())[1].topic,'Graphs');assert.equal((await saved())[0].complete,false);
  // Manual edit sets an optional alarm separately and turning it off keeps the clock.
  await b('Edit study: Arrays').tap();
  await page.getByRole('checkbox',{name:'Set a reminder',exact:true}).tap();
