@@ -21,6 +21,14 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertFalse(smoke.document_overflow_open(menu))
         self.assertFalse(smoke.document_overflow_open(ET.fromstring('<hierarchy><node text="Allow" package="com.google.android.documentsui"/></hierarchy>')))
 
+    def test_fill_never_clears_or_types_until_focus_verified(self):
+        with patch.object(smoke.ui,'focus_editable_input',side_effect=AssertionError('not focused')),patch.object(smoke.ui,'adb') as adb:
+            with self.assertRaises(AssertionError):smoke.fill('Password','fixturepass123',clear=True,dismiss=False,verify_focus=True)
+            adb.assert_not_called()
+        with patch.object(smoke.ui,'focus_editable_input'),patch.object(smoke.ui,'ui_tree'),patch.object(smoke.ui,'focused_editable_input',return_value=None),patch.object(smoke.ui,'adb') as adb,patch.object(smoke.time,'sleep'):
+            with self.assertRaisesRegex(AssertionError,'no replacement text'):smoke.fill('Password','fixturepass123',clear=True,dismiss=False,verify_focus=True)
+            self.assertFalse(any(c.args[:3]==('shell','input','text') for c in adb.call_args_list))
+
     def test_all_original_phase_routes(self):
         for phase,expected in [
             ("all",["setup_native","account_phase","domain_phase"]),

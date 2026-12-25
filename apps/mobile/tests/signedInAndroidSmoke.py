@@ -25,12 +25,15 @@ ui.OUTPUT = Path("/tmp/lifequest-signed-in-android")
 focus_live_enabled=os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT", None)
 
 
-def fill(label, value, clear=False, dismiss=True):
-    ui.study_tap(label)
+def fill(label, value, clear=False, dismiss=True, verify_focus=False):
+    if verify_focus:ui.focus_editable_input(label)
+    else:ui.study_tap(label)
     if clear:
         ui.adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
         ui.adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 64))
         time.sleep(.25)
+        if verify_focus and ui.focused_editable_input(ui.ui_tree(),label) is None:
+            raise AssertionError(f"Focus changed while clearing {label!r}; no replacement text injected")
     for ch in value:
         if ch == ";":
             ui.adb("shell", "input", "keyevent", "KEYCODE_SEMICOLON")
@@ -76,8 +79,10 @@ def credentials(email, password):
     # Use the real password field's submit action. A stale IME visibility
     # flag can cause an injected Back to leave the app (022d native artifact).
     # No Back, relaunch, or auth injection in this path.
-    fill("Email", email, clear=True, dismiss=False)
-    fill("Password", password, clear=True, dismiss=False)
+    fill("Email", email, clear=True, dismiss=False, verify_focus=True)
+    fill("Password", password, clear=True, dismiss=False, verify_focus=True)
+    if ui.focused_editable_input(ui.ui_tree(),"Password") is None:
+        raise AssertionError("Password lost focus before native sign-in submit")
     ui.adb("shell","input","keyevent","KEYCODE_ENTER")
 
 
@@ -219,7 +224,7 @@ def reviewed_agenda_schedule():
     # recorded a pending IME showing transition and BACK closing the activity.
     # These are single-line clock/minutes inputs: submit the field, not Back.
     for label,value in (("Window start","09:00"),("Window end","13:00"),("Rest minutes at start","15")):
-        fill(label,value,clear=True,dismiss=False)
+        fill(label,value,clear=True,dismiss=False,verify_focus=True)
         ui.adb("shell","input","keyevent","KEYCODE_ENTER")
     button("Review available task times",scroll=True)
     ui.scroll_find("Select suggested time for Birch read chapter · 09:15 – 09:45 · 30 min",exact=False)

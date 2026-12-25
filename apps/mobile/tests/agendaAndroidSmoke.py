@@ -788,8 +788,37 @@ def editable_input(label):
     raise AssertionError(f"No visible editable input {label!r}")
 
 
+def focused_editable_input(tree,label):
+    # Restrict this check to the isolated foreground QA app's actual focused
+    # EditText. The previous auth artifacts showed a still-focused Email while
+    # stale password coordinates had been tapped during IME resize.
+    node=matching_editable_input(tree,label)
+    return node if node is not None and node.get("package")==PACKAGE and node.get("focused")=="true" else None
+
+
+def focus_editable_input(label):
+    # Never inject a character (or clear a field) on the assumption that a tap
+    # succeeded. Each retry obtains fresh, scroll-aware coordinates and is
+    # allowed only after a fresh hierarchy confirms the target was not focused.
+    for attempt in range(3):
+        target=editable_input(label)
+        if target.get("package")!=PACKAGE:
+            raise AssertionError(f"Editable field {label!r} belongs to a different app")
+        if target.get("focused")!="true":touch(target)
+        # Two actual reads allow an IME resize to settle before the next input.
+        time.sleep(.25)
+        first=ui_tree()
+        if focused_editable_input(first,label) is not None:
+            time.sleep(.20)
+            second=ui_tree()
+            focused=focused_editable_input(second,label)
+            if focused is not None:return focused
+        if attempt<2:time.sleep(.25)
+    raise AssertionError(f"Native QA could not confirm focus on {label!r}; no text injected")
+
+
 def agenda_search(value):
-    touch(editable_input("Search today's tasks"))
+    focus_editable_input("Search today's tasks")
     adb("shell", "input", "text", value.replace(" ", "%s"))
     adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
