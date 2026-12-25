@@ -609,8 +609,12 @@ class Handler(BaseHTTPRequestHandler):
         if action=="late_completion_snapshot":
             owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
             if b.get("expected_owner")!=owner:return self.reject("Exact late owner required",403)
-            if b!={"expected_owner":owner,"expected_zone":zone,"expected_today":today}:return self.reject("Exact late calendar required",409)
-            return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":late_fixture_target(a)})
+            if b!={"expected_owner":owner,"expected_zone":zone,"expected_today":today}:
+                if a["user"]["email"]==LATE_USER:print("D6 fictional snapshot: calendar rejected",flush=True)
+                return self.reject("Exact late calendar required",409)
+            target=late_fixture_target(a)
+            if a["user"]["email"]==LATE_USER:print(f"D6 fictional snapshot: target_ready={target is not None}, mark_count={len(a['late_receipts'])}",flush=True)
+            return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":target})
         if action=="claim_late_completion_nag":
             if set(b)!={"p_request"} or not isinstance(b["p_request"],dict):return self.reject("Exact late claim required")
             r=b["p_request"];owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
@@ -625,8 +629,11 @@ class Handler(BaseHTTPRequestHandler):
             if a["user"]["email"]!=LATE_USER or r["day"]!=today or r["zone"]!=zone or r["reminder_key"]!=key:return self.respond({**r,"outcome":"ineligible"})
             if key in a["passive_claims"] or any(c["claim_id"]==r["claim_id"] for c in a["passive_claims"].values()):return self.respond({**r,"outcome":"already_claimed"})
             actual=late_fixture_target(a)
-            if actual is None or t!=actual:return self.respond({**r,"outcome":"ineligible"})
+            if actual is None or t!=actual:
+                if a["user"]["email"]==LATE_USER:print(f"D6 fictional claim: exact target rejected; target_ready={actual is not None}",flush=True)
+                return self.respond({**r,"outcome":"ineligible"})
             a["passive_claims"][key]=r
+            if a["user"]["email"]==LATE_USER:print("D6 fictional claim: accepted",flush=True)
             return self.respond({**r,"outcome":"claimed"})
         if action=="rhythm_checkin_snapshot":
             zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
@@ -1273,6 +1280,7 @@ class Handler(BaseHTTPRequestHandler):
                         if new=="done":
                             marked=now().isoformat();item["completed_at"]=marked
                             a["late_receipts"][item["id"]]={"event_id":event,"at":marked}
+                            print("D6 fictional occurrence: completed with exact receipt",flush=True)
                         else:
                             item["completed_at"]=None
                             a["late_receipts"].pop(item["id"],None)

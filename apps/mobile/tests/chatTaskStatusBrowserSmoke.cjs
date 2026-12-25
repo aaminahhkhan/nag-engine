@@ -54,6 +54,8 @@ fs.mkdirSync(out,{recursive:true});
    await page.goto(site+'#/chat');await message.waitFor();
    await send('What’s left today?');await page.getByText(/0 done, 3 left/).waitFor();
    await send('I finished Read a chapter');await review.getByRole('heading',{name:'Review task completion',exact:true}).waitFor();
+   const change=review.getByTestId('chat-task-status-change');
+   await change.getByText('Now · Pending',{exact:true}).waitFor();await change.getByText('After · Done',{exact:true}).waitFor();
    await send('yes');await page.getByText(/Saying yes won’t mark another task/).waitFor();assert.deepEqual(writes,[]);
    await review.getByRole('button',{name:'Confirm completion',exact:true}).tap();
    // The authored X reply bank intentionally avoids repeating a single line.
@@ -71,6 +73,7 @@ fs.mkdirSync(out,{recursive:true});
    await agendaTask.waitFor();assert.equal(await agendaTask.getAttribute('aria-checked'),'true');
    await page.goto(site+'#/chat');await message.waitFor();
    await send('Undo completion of Read a chapter');
+   await change.getByText('Now · Done',{exact:true}).waitFor();await change.getByText('After · Pending',{exact:true}).waitFor();
    await review.getByRole('button',{name:'Confirm undo',exact:true}).tap();
    await confirmedReply('pending','Read a chapter');
    assert.deepEqual(writes,[['complete_occurrence','a'],['uncomplete_occurrence','a']]);assert.deepEqual(exactReads,['a','a']);
@@ -78,9 +81,16 @@ fs.mkdirSync(out,{recursive:true});
    const confirm=review.getByRole('button',{name:'Confirm completion',exact:true});
    await confirm.waitFor();
    assert.equal(await confirm.isEnabled(),false,'Two matching task titles require selection');
+   assert.equal(await change.count(),0);await review.getByText('Choose one task to see the change.',{exact:true}).waitFor();
    const selected=review.getByRole('radio',{name:'Task choice 2: Check tests',exact:true});
    await selected.tap();
    assert.equal(await confirm.isEnabled(),true,'Confirm requires the exact selected occurrence');
+   await change.getByText('Check tests',{exact:true}).waitFor();
+   await change.getByText('Now · Pending',{exact:true}).waitFor();await change.getByText('After · Done',{exact:true}).waitFor();
+   const geometry=await review.evaluate(el=>({width:el.clientWidth,scrollWidth:el.scrollWidth,choices:[...el.querySelectorAll('[role=radio]')].map(r=>({height:r.getBoundingClientRect().height,bg:getComputedStyle(r).backgroundColor})),buttons:[...el.querySelectorAll('[role=button]')].map(r=>({height:r.getBoundingClientRect().height,bg:getComputedStyle(r).backgroundColor}))}));
+   assert(geometry.width>=geometry.scrollWidth-1);assert(geometry.choices.every(r=>r.height>=44));assert(geometry.buttons.every(r=>r.height>=44));
+   assert.notEqual(geometry.choices[0].bg,geometry.choices[1].bg,'Selected task must be visibly distinct');
+   assert.notEqual(geometry.buttons[0].bg,geometry.buttons[1].bg,'Confirm and cancel must be visibly distinct');
    // A scroll away from the newest message can cross the jump-control threshold
    // while a review is open. Its appearance must not resize the conversation
    // viewport and move a control underneath an impending tap.
@@ -151,6 +161,7 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await review.getByRole('heading',{name:'Review task completion',exact:true}).scrollIntoViewIfNeeded();
    await page.screenshot({path:out+'/status-'+w+'.png'});
+   await confirm.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/status-decision-'+w+'.png'});
    await confirm.tap();
    await confirmedReply('done','Check tests');
    assert.equal(writes.at(-1)[0],'complete_occurrence');assert.equal(writes.at(-1)[1],'c');
@@ -185,7 +196,7 @@ fs.mkdirSync(out,{recursive:true});
      await page.clock.fastForward(11*60000);
      await review.getByText('Your profile day changed. Close this review and open a new one.',{exact:true}).waitFor();
      assert.equal(await review.getByRole('button',{name:'Confirm completion',exact:true}).isEnabled(),false);
-     assert.equal(writes.length,4);
+     assert.equal(writes.length,4);assert.equal(await change.count(),0);assert.equal(await review.getByRole('radio').first().isEnabled(),false);
    }
    assert.deepEqual(errors,[]);
    console.log('X task status '+w+'px: explicit review, no yes shortcut, canonical complete/undo, duplicate selection, future exclusion, cancel/error PASS');

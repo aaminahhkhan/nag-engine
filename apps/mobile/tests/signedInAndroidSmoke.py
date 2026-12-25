@@ -1262,12 +1262,15 @@ def focused_late_completion_checkin():
     before=result();assert before=={"attempts":0,"claims":0,"shown":[]}
     button("Agenda")
     ui.touch(checked("Night notes",False));checked("Night notes",True)
+    # Diagnose device/server skew without altering either clock or the eligibility window.
+    before_clock=time.time();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=time.time()
+    print(f"D6 fictional device-host clock delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
     deadline=time.monotonic()+35
     while time.monotonic()<deadline:
         state=result()
         if len(state["shown"])==1:break
         time.sleep(.25)
-    else:raise AssertionError("Installed D6 did not produce an exact late mark receipt")
+    else:raise AssertionError(f"Installed D6 did not produce an exact late mark receipt: attempts={state['attempts']}, claims={state['claims']}, shown_count={len(state['shown'])}")
     assert state["claims"]==1 and state["shown"][0]["rule_id"]=="D6_late_pattern"
     assert "?" in state["shown"][0]["line_text"]
     ui.find("A late-night check-in");ui.capture("native-late-completion-checkin")
