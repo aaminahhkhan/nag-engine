@@ -144,13 +144,41 @@ async function checkRoom(browser,width,height){
     assert.equal(await page.getByTestId('rain-saved-marks').locator('div').count(),0);
     await page.getByRole('button',{name:'‹ Back'}).click();
 
+    async function observeTeaMovement() {
+      await page.getByRole('dialog',{name:'Tea with X',exact:true}).waitFor();
+      await page.evaluate(()=>{
+        const scene = document.querySelector('[aria-label="Tea with X"]');
+        if (!scene) throw new Error('Tea scene is missing');
+        const frames = [];
+        const sample = () => {
+          const actor = scene.querySelector('[data-testid="x-fetching-tea-table"]');
+          if (!actor) return;
+          const label = actor.getAttribute('aria-label');
+          const table = !!scene.querySelector('[data-testid="tea-table-in-room"]');
+          const previous = frames.at(-1);
+          if (!previous || previous.label !== label || previous.table !== table) frames.push({label,table});
+        };
+        const observer = new MutationObserver(sample);
+        observer.observe(scene,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-label']});
+        window.readTeaMovement = () => { observer.disconnect(); return frames; };
+      });
+    }
+    async function assertTeaMovement() {
+      const frames = await page.evaluate(()=>window.readTeaMovement());
+      const reach = 'X reaches into the gap beside the desk';
+      const pull = 'X pulls the table out';
+      const reaching = frames.filter(frame=>frame.label===reach);
+      assert(reaching.length>0,prefix+' X must show a reach pose before pulling');
+      assert(reaching.every(frame=>!frame.table),prefix+' the table stays behind the desk throughout the reach');
+      assert(frames.findIndex(frame=>frame.label===pull&&frame.table)>frames.findIndex(frame=>frame.label===reach),
+        prefix+' the table appears on the subsequent pull');
+    }
     await page.getByRole('button',{name:'Share tea at X’s desk'}).click();
     const table = page.getByTestId('tea-table-in-room');
+    await observeTeaMovement();
     await page.getByRole('button',{name:'Pour tea'}).click();
-    await page.getByLabel('X reaches into the gap beside the desk').waitFor({state:'visible'});
-    assert.equal(await table.count(),0,prefix+' table stays hidden while X first reaches');
-    await page.screenshot({path:path.join(output,prefix+'-tea-desk-gap.png')});
     await page.getByRole('button',{name:'Take your cup'}).waitFor({state:'visible'});
+    await assertTeaMovement();
     await table.getByTestId('tea-serving-cue').waitFor({state:'visible'});
     const teaBounds = await table.boundingBox();
     assert(teaBounds && teaBounds.x >= width * .4 && teaBounds.x <= width * .54,
@@ -162,8 +190,10 @@ async function checkRoom(browser,width,height){
     await page.getByRole('button',{name:'Back to room',exact:true}).click();
 
     await page.getByRole('button',{name:'Kettle on the side table'}).click();
+    await observeTeaMovement();
     await page.getByRole('button',{name:'Share biscuits'}).click();
     await page.getByRole('button',{name:'Take your plate'}).click();
+    await assertTeaMovement();
     await page.getByRole('button',{name:'Finish the moment'}).click();
     await page.getByText('Moments shared: 2',{exact:true}).waitFor({state:'visible'});
     await page.screenshot({path:path.join(output,prefix+'-biscuits-on-rug.png')});
