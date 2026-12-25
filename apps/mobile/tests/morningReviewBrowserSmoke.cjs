@@ -89,7 +89,7 @@ async function wait(pred){for(let i=0;i<140;i++){if(pred())return;await new Prom
    await review.getByRole('heading',{name:'Morning check-in',exact:true}).waitFor();
    await review.getByRole('radio',{name:'Energy low',exact:true}).tap();
    await review.getByRole('button',{name:'Save private check-in',exact:true}).tap();
-   await page.getByText('Saved your private check-in on this device. Nothing was moved or marked.',{exact:true}).waitFor();
+   await review.getByText('Check-in saved on this device.',{exact:true}).waitFor();
    await review.getByRole('button',{name:'Close check-in',exact:true}).tap();
    await b('Home').tap();await page.reload();await page.getByText('Nora',{exact:true}).waitFor();
    await page.clock.fastForward(60000);assert.equal(shown.length,1,'same-day receipt survives reload');

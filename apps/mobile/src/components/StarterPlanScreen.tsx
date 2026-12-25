@@ -114,7 +114,7 @@ function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,regis
    <Text style={styles.copy}>Optional exam or project card. Unknown deadlines can stay blank.</Text>
    <Field disabled={busy} label="Goal name" value={draft.goal.title} onChange={title=>update({...draft,goal:{...draft.goal,title}})} placeholder="e.g. Upcoming exam"/>
    {!!draft.goal.title.trim()&&<>
-    <View style={styles.row}>{(['exam','project'] as const).map(kind=><Pressable accessibilityRole="radio" accessibilityState={{checked:draft.goal.kind===kind}} accessibilityLabel={kind==='exam'?'Exam goal':'Project goal'} key={kind}
+    <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel="Goal type">{(['exam','project'] as const).map(kind=><Pressable accessibilityRole="radio" accessibilityState={{checked:draft.goal.kind===kind,disabled:busy}} aria-checked={draft.goal.kind===kind} accessibilityLabel={kind==='exam'?'Exam goal':'Project goal'} key={kind}
      disabled={busy} onPress={()=>update({...draft,goal:{...draft.goal,kind}})} style={[styles.day,draft.goal.kind===kind?buttons.selected:buttons.tile]}>
      <Text style={buttons.label}>{kind==='exam'?'Exam':'Project'}</Text></Pressable>)}</View>
     <Field disabled={busy} label="Goal deadline (optional)" value={draft.goal.dueDate} onChange={dueDate=>update({...draft,goal:{...draft.goal,dueDate}})} maxLength={10} placeholder="YYYY-MM-DD"/>

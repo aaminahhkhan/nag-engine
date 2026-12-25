@@ -43,6 +43,26 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_calendar_recovery_uses_profile_day_not_utc(self):
+        from datetime import datetime, timezone, timedelta
+        from unittest.mock import patch
+        token, owner = self.login(fixture.EXISTING)
+        fixture.ACCOUNTS[fixture.EXISTING]["profile"]["timezone"] = "Asia/Karachi"
+        frozen = datetime(2026, 12, 24, 21, 30, tzinfo=timezone.utc)
+        today = "2026-12-25"
+        expected = {"expected_owner": owner, "expected_today": today, "expected_zone": "Asia/Karachi"}
+        days = [(frozen.date()+timedelta(days=1-i)).isoformat() for i in range(7, 0, -1)]
+        with patch.object(fixture, "now", return_value=frozen):
+            close = "/rest/v1/rpc/close_day"
+            evaluate = "/rest/v1/rpc/evaluate_promises"
+            self.assertEqual(self.call(close, token, {**expected, "expected_zone":"UTC", "p_date":days[0]})[0], 403)
+            self.assertEqual(self.call(close, token, {**expected, "expected_today":"2026-12-24", "p_date":days[0]})[0], 403)
+            self.assertEqual(self.call(evaluate, token, {**expected, "p_date":today})[0], 409)
+            for day in days:
+                self.assertEqual(self.call(close, token, {**expected, "p_date":day})[0], 200)
+            self.assertEqual(self.call(evaluate, token, {**expected, "p_date":today})[0], 200)
+            self.assertEqual(sorted(fixture.ACCOUNTS[fixture.EXISTING]["closures"]), days)
+
     def test_chat_routine_read_filters_exact_owner_and_active_series(self):
         fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
         token,owner=self.login(fixture.AGENDA_USER)

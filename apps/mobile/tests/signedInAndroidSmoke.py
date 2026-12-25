@@ -981,8 +981,16 @@ def private_reminder_chat():
     ui.capture("private-care-chat-review");button("Save care record",scroll=True)
     ui.scroll_find("Water · 125 mL");ui.capture("private-care-chat-saved")
     button("Chat");ui.scroll_find("Your care record is saved privately on this device.",exact=False)
-    button("Home");sign_out()
-    print("PASS: installed private reminder handoff, exact schedule, explicit cancel/save, focused schedule and private water record/restart and Chat care review; no inferred dose.",flush=True)
+    fill("Message X","Morning check-in",clear=True);button("Send message");ui.find("Morning check-in")
+    ui.find("Save private check-in");assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
+    button("Energy low",scroll=True);fill("Private check-in note","Need quiet time",clear=True)
+    button("Close check-in");ui.find("Leave this unfinished check-in?");button("Keep editing")
+    assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
+    ui.capture("focused-morning-review");button("Save private check-in");ui.find("Check-in saved on this device.")
+    button("Close check-in");ui.scroll_find("Saved your private check-in on this device.",exact=False)
+    fill("Message X","Daily review history",clear=True);button("Send message");ui.scroll_find("Need quiet time");ui.capture("focused-checkin-history")
+    button("Close check-in");button("Home");sign_out()
+    print("PASS: installed private reminder handoff, exact schedule, focused care review/restart and focused private morning review/history; no inferred dose.",flush=True)
 
 
 def focused_memory():

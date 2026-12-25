@@ -1,13 +1,14 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import AsyncStorage from '../lib/accountStorage';
 import {useEffect,useRef,useState} from 'react';
-import {Platform,Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
-import {dailyReviewSnapshot,readDailyReviews,saveDailyReview,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewStage,type HomeTaskItem,type ProjectCard} from '@foundation/core';
+import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {dailyReviewSnapshot,readDailyReviews,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewStage,type HomeTaskItem,type ProjectCard} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
+import BlueHourHeader from './BlueHourHeader';
 
-type Props={ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
-export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,onClose,onAgenda,onCards,onSaved}:Props){
+type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
+export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,onClose,onAgenda,onCards,onSaved}:Props){
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -20,6 +21,7 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
   const [error,setError]=useState('');
   const [saving,setSaving]=useState(false);
   const [saved,setSaved]=useState(false);
+  const [dirty,setDirty]=useState(false),[leave,setLeave]=useState(false);
   const [visibleCount,setVisibleCount]=useState(mode==='history'?8:5);
   const lock=useRef(false),savedBytes=useRef<string|null>(null),generation=useRef(0),loadedScope=useRef<string|null>(null);
   const [reload,setReload]=useState(0),[stale,setStale]=useState(false);
@@ -29,7 +31,7 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
   useEffect(()=>{
     const id=++generation.current;let active=true;loadedScope.current=null;
     setHistory(null);setError('');setStale(false);setSaving(false);lock.current=false;
-    setFocus(null);setSavedFocus(null);setDeleteKey(null);setSaved(false);
+    setFocus(null);setSavedFocus(null);setDeleteKey(null);setSaved(false);setDirty(false);setLeave(false);
     setVisibleCount(mode==='history'?8:5);
 
     void AsyncStorage.getItem(key).then(raw=>{
@@ -41,7 +43,7 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
     return()=>{active=false;++generation.current;loadedScope.current=null;};
   },[key,day,mode,timeZone,reload]);
   const snapshot=dailyReviewSnapshot(tasks,projects,day,now);
-  const current=day===today&&dataReady,opened=loadedScope.current===scope&&history!==null;
+  const current=day===today&&dataReady&&profileDayKey(new Date(),timeZone)===day,opened=loadedScope.current===scope&&history!==null;
   const chosen=snapshot.focus.find(item=>item.id===focus);
   const activeFocus=chosen?.title??savedFocus;
   const time=(iso?:string|null)=>{
@@ -52,11 +54,11 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
   const write=async(next:DailyReviewEntry[],checkCalendar:boolean)=>{
     const id=generation.current,expected=savedBytes.current,bytes=JSON.stringify(next);
     const isCurrent=()=>id===generation.current&&loadedScope.current===scope&&latest.current.scope===scope&&
-      (!checkCalendar||(latest.current.today===day&&latest.current.dataReady));
+      (!checkCalendar||(latest.current.today===day&&latest.current.dataReady&&profileDayKey(new Date(),timeZone)===day));
     const commit=()=>AsyncStorage.compareAndSetItem(key,expected,bytes,isCurrent);
     const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
       await navigator.locks.request('lifequest:'+key,commit):await commit();
-    if(!isCurrent())return false;
+    if(!isCurrent()){if(id===generation.current&&loadedScope.current===scope&&checkCalendar)setError('Your profile day or plan changed. Nothing was saved.');return false;}
     if(!saved){setStale(true);setError('Your saved check-ins changed. Reload before editing so nothing is overwritten.');return false;}
     savedBytes.current=bytes;setHistory(next);return true;
   };
@@ -67,7 +69,7 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
     lock.current=true;setSaving(true);setError('');
     try{
       const next=saveDailyReview(history,{day,stage:mode,energy,note:note.trim(),focusTitle:activeFocus,counts:snapshot.counts,updatedAt:new Date().toISOString()});
-      if(await write(next,true)&&id===generation.current){setSaved(true);onSaved();}
+      if(await write(next,true)&&id===generation.current){setSaved(true);setDirty(false);onSaved();}
     }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:'Could not save this review. Try again.');}
     finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
@@ -80,9 +82,14 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
     }catch{if(id===generation.current)setError('Could not remove the saved review. Try again.');}
     finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
-  const button=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.primary:art.tile]}><Text style={art.label}>{label}</Text></Pressable>;
+  const button=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.selected:art.tile,(disabled||saving)&&styles.disabled]}><Text style={art.label}>{label}</Text></Pressable>;
+  const title=mode==='history'?'Your check-in history':mode==='morning'?'Morning check-in':'Evening wrap-up';
+  const close=()=>{if(saving||lock.current)return;if(leave){setLeave(false);return;}if(dirty&&mode!=='history')setLeave(true);else onClose();};
+  useEffect(()=>{if(Platform.OS==='web'||!active)return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{close();return true;});return()=>sub.remove();},[active,dirty,saving,leave,mode,onClose]);
   return <View style={styles.panel} testID="daily-review">
-    <Text accessibilityRole="header" style={styles.heading}>{mode==='history'?'Your check-in history':mode==='morning'?'Morning check-in':'Evening wrap-up'}</Text>
+    <BlueHourHeader title={title} back={{label:'Close check-in',visibleLabel:'Chat',onPress:close,disabled:saving||leave}}/>
+    {leave?<View style={styles.leave} testID="daily-review-leave"><Text accessibilityRole="header" style={styles.title}>Leave this unfinished check-in?</Text><Text style={styles.note}>Your previously saved review stays unchanged.</Text>{button('Keep editing',()=>setLeave(false),true)}{button('Discard changes and close',()=>{setLeave(false);onClose();})}</View>:<>
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <Text style={styles.note}>{mode==='history'?'Private snapshots saved on this device. They are not current Agenda records.':day+' · '+timeZone}</Text>
     {!opened&&!error&&<Text style={styles.note}>Opening your saved reviews…</Text>}
     {mode==='history'&&opened&&history!==null&&<>
@@ -105,7 +112,7 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
       {visibleCount>8&&button('Show recent reviews',()=>setVisibleCount(8))}
     </>}
     {mode!=='history'&&opened&&history!==null&&<>
-      {!current?<Text style={styles.note}>{day!==today?'Your profile day changed. Close this review and open the new day.':'Your plan is still loading. Nothing can be saved until it is ready.'}</Text>:<>
+      {!current?<Text style={styles.note}>{(day!==today||profileDayKey(new Date(),timeZone)!==day)?'Your profile day changed. Close this review and open the new day.':'Your plan is still loading. Nothing can be saved until it is ready.'}</Text>:<>
         <View style={styles.card}>
           <Text style={styles.title}>{mode==='morning'?'What’s on your plate':'What you actually did'}</Text>
           <View style={styles.stats}>
@@ -116,41 +123,46 @@ export default function DailyReviewPanel({ownerId,mode,day,today,timeZone,now,ta
           <Text style={styles.note}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. You can review it in Agenda.'}</Text>
         </View>
         <Text style={styles.title}>Energy right now</Text>
-        <View style={styles.actions}>{(['low','steady','high','unspecified'] as const).map(value=><Pressable key={value} accessibilityRole="radio" accessibilityLabel={'Energy '+value}
-          accessibilityState={{checked:energy===value}} disabled={saving} style={[styles.button,energy===value?art.selected:art.tile]}
-          onPress={()=>{setEnergy(value);setSaved(false);}}><Text style={art.label}>{value==='low'?'Low':value==='steady'?'Steady':value==='high'?'High':'Skip'}</Text></Pressable>)}</View>
+        <View style={styles.actions} accessibilityRole="radiogroup" accessibilityLabel="Energy right now">{(['low','steady','high','unspecified'] as const).map(value=><Pressable key={value} accessibilityRole="radio" accessibilityLabel={'Energy '+value}
+          accessibilityState={{checked:energy===value,disabled:saving}} aria-checked={energy===value} disabled={saving} style={[styles.button,energy===value?art.selected:art.tile]}
+          onPress={()=>{setEnergy(value);setSaved(false);setDirty(true);}}><Text style={art.label}>{value==='low'?'Low':value==='steady'?'Steady':value==='high'?'High':'Skip'}</Text></Pressable>)}</View>
         <Text style={styles.title}>{mode==='morning'?'One thing to focus on':'One thing to revisit later'}</Text>
         {snapshot.focus.length===0&&<Text style={styles.note}>Nothing pending today.</Text>}
-        {snapshot.focus.slice(0,visibleCount).map(item=><Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={'Focus '+item.title}
-          accessibilityState={{checked:focus===item.id}} disabled={saving} onPress={()=>{setFocus(item.id);setSavedFocus(null);setSaved(false);}} style={[styles.button,focus===item.id?art.selected:art.tile]}>
+        <View style={styles.focusChoices} accessibilityRole="radiogroup" accessibilityLabel={mode==='morning'?'Focus choice':'Revisit choice'}>{snapshot.focus.slice(0,visibleCount).map(item=><Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={'Focus '+item.title}
+          accessibilityState={{checked:focus===item.id,disabled:saving}} aria-checked={focus===item.id} disabled={saving} onPress={()=>{setFocus(item.id);setSavedFocus(null);setSaved(false);setDirty(true);}} style={[styles.button,styles.focusChoice,focus===item.id?art.selected:art.tile]}>
           <Text style={art.label}>{item.kind==='study'?'Study · ':''}{item.title}{item.minutes?' · '+item.minutes+' min':''}{time(item.scheduledAt)?' · '+time(item.scheduledAt):''}</Text>
-        </Pressable>)}
+        </Pressable>)}</View>
         {snapshot.focus.length>visibleCount&&button('Show 5 more pending items',()=>setVisibleCount(value=>value+5))}
         {visibleCount>5&&button('Show fewer items',()=>setVisibleCount(5))}
         {!!savedFocus&&!focus&&<Text style={styles.note}>Previously saved focus: {savedFocus} (snapshot)</Text>}
-        {button('Leave focus open',()=>{setFocus(null);setSavedFocus(null);setSaved(false);})}
+        {button('Leave focus open',()=>{setFocus(null);setSavedFocus(null);setSaved(false);setDirty(true);})}
         <TextInput accessibilityLabel="Private check-in note" placeholder="Anything you want to remember (optional)" placeholderTextColor={blue.gold}
-          style={styles.input} value={note} maxLength={280} multiline editable={!saving} onChangeText={value=>{setNote(value);setSaved(false);}}/>
-        <Text style={styles.note}>No tasks, study sessions, reminders or rewards change when you save this check-in.</Text>
-        {saved&&<Text style={styles.note}>Check-in saved on this device.</Text>}
-        {button(saving?'Saving…':history.some(entry=>entry.day===day&&entry.stage===mode)?'Update private check-in':'Save private check-in',()=>void save(),true,!current||stale)}
+          style={styles.input} value={note} maxLength={280} multiline editable={!saving} onChangeText={value=>{setNote(value);setSaved(false);setDirty(true);}}/>
+        <Text style={styles.note}>Your note stays on this device. The saved check-in does not change tasks, study, alerts or rewards.</Text>
         <View style={styles.actions}>{button('Open Agenda',onAgenda)}{button('Open study cards',onCards)}</View>
       </>}
     </>}
-    {!!error&&<Text style={styles.note} accessibilityLiveRegion="polite">{error}</Text>}
-    {stale&&button('Reload saved check-ins',()=>setReload(n=>n+1))}
-    {button('Close check-in',onClose)}
+    {mode==='history'&&!!error&&<Text style={styles.note} accessibilityLiveRegion="polite">{error}</Text>}
+    {mode==='history'&&stale&&button('Reload saved check-ins',()=>setReload(n=>n+1))}
+    </ScrollView>
+    {mode!=='history'&&<View style={styles.footer} testID="daily-review-actions">
+      {!!error&&<Text accessibilityRole="alert" style={styles.note}>{error}</Text>}
+      {stale&&button('Reload saved check-ins',()=>setReload(n=>n+1))}
+      {saved&&!dirty&&<Text accessibilityLiveRegion="polite" style={styles.note}>Check-in saved on this device.</Text>}
+      {current&&opened&&history!==null&&button(saving?'Saving…':history.some(entry=>entry.day===day&&entry.stage===mode)?'Update private check-in':'Save private check-in',()=>void save(),true,stale)}
+    </View>}
+    </>}
   </View>;
 }
 const styles=StyleSheet.create({
- panel:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:9,padding:12,gap:9},
+ panel:{flex:1,minHeight:0,backgroundColor:blue.night},scroll:{flex:1,minHeight:0},content:{padding:12,gap:10,paddingBottom:18},footer:{padding:12,gap:6,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},leave:{margin:12,padding:12,gap:9,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,backgroundColor:blue.tile},disabled:{opacity:.5},
  heading:{color:blue.cream,fontWeight:'800',fontSize:18},title:{color:blue.gold,fontSize:15,fontWeight:'700'},note:{color:blue.cream,fontSize:13,lineHeight:19},
- card:{padding:10,gap:8,borderRadius:6,borderWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},
+ card:{padding:12,gap:8,borderRadius:8,borderWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.tile},
  actions:{flexDirection:'row',flexWrap:'wrap',gap:6},stats:{flexDirection:'row',gap:4},
  stat:{flex:1,alignItems:'center',paddingVertical:8,borderWidth:1,borderColor:blue.tileBorder,borderRadius:4},
  number:{color:blue.gold,fontWeight:'800',fontSize:23},
- button:{minHeight:44,justifyContent:'center',padding:8},
- input:{minHeight:90,textAlignVertical:'top',color:blue.cream,borderWidth:1,borderColor:blue.tileBorder,padding:8,borderRadius:5,backgroundColor:blue.night},
+ button:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},
+ focusChoices:{gap:10},focusChoice:{alignItems:'flex-start'},input:{minHeight:80,textAlignVertical:'top',color:blue.cream,borderWidth:1,borderColor:blue.tileBorder,padding:8,borderRadius:5,backgroundColor:blue.night},
 });
 
 const paletteBase_art=art;

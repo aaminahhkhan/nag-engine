@@ -6,7 +6,7 @@ fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
-  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true});
+  const ctx=await browser.newContext({viewport:{width:w,height:h},timezoneId:w===430?'UTC':'Asia/Karachi',locale:'en-GB',isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});
   try{
     const page=await ctx.newPage(),errors=[],mutations=[];
     page.on('pageerror',e=>errors.push(e.message));
@@ -58,15 +58,30 @@ fs.mkdirSync(out,{recursive:true});
     await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Check-ins',exact:true}).tap();await page.getByRole('button',{name:'Morning check-in',exact:true}).tap();
     await review.getByText('Study: 20 min logged today · 30 min left today',{exact:true}).waitFor();
     await review.getByText('Next deadline: Software exam · 2026-12-24',{exact:true}).waitFor();
+    const saveAction=review.getByRole('button',{name:'Save private check-in',exact:true});
+    await saveAction.waitFor();
+    assert.equal(await message.count(),0,'Chat composer is not in the accessibility tree while reviewing');
+    assert.equal(await page.getByRole('button',{name:'Quick actions',exact:true}).count(),0,'Unrelated tools are not competing with the check-in');
+    const saveDock=await saveAction.boundingBox();assert(saveDock&&saveDock.height>=44&&saveDock.y+saveDock.height<=h,'Save remains visible before scrolling the review');
+    await page.screenshot({path:out+'/morning-focused-'+w+'.png'});
     await review.getByRole('radio',{name:'Energy low',exact:true}).tap();
     await review.getByRole('radio',{name:'Focus Check tests',exact:true}).tap();
     await review.getByRole('textbox',{name:'Private check-in note',exact:true}).fill('Need time to rest');
+    if(w===390){
+      await review.getByRole('button',{name:'Open Agenda',exact:true}).tap();await page.getByRole('checkbox',{name:/Check tests/}).waitFor();
+      await page.getByRole('button',{name:'← Home',exact:true}).tap();await page.getByRole('button',{name:'Chat with X',exact:true}).tap();
+      await review.waitFor();assert.equal(await review.getByRole('textbox',{name:'Private check-in note',exact:true}).inputValue(),'Need time to rest');
+      assert.equal(await review.getByRole('radio',{name:'Energy low',exact:true}).getAttribute('aria-checked'),'true');
+      await review.getByRole('button',{name:'Close check-in',exact:true}).tap();await review.getByRole('heading',{name:'Leave this unfinished check-in?',exact:true}).waitFor();
+      assert.equal((await saved()).length,0);await review.getByRole('button',{name:'Keep editing',exact:true}).tap();
+      assert.equal(await review.getByRole('textbox',{name:'Private check-in note',exact:true}).inputValue(),'Need time to rest');
+    }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     await review.getByRole('heading',{name:'Morning check-in',exact:true}).scrollIntoViewIfNeeded();
     await page.screenshot({path:out+'/morning-'+w+'.png'});
     assert.equal((await saved()).length,0);
     await review.getByRole('button',{name:'Save private check-in',exact:true}).tap();
-    await page.getByText('Saved your private check-in on this device. Nothing was moved or marked.',{exact:true}).waitFor();
+    await review.getByText('Check-in saved on this device.',{exact:true}).waitFor();
     const morning=(await saved())[0];
     assert.deepEqual(morning.counts,{done:1,pending:1,skipped:1,studyDoneMinutes:20,studyPendingMinutes:30});
     assert.equal(morning.note,'Need time to rest');assert.equal(morning.energy,'low');assert.equal(morning.focusTitle,'Check tests');
@@ -89,7 +104,7 @@ fs.mkdirSync(out,{recursive:true});
     await review.getByRole('textbox',{name:'Private check-in note',exact:true}).fill('Need time to rest');
     await review.getByRole('button',{name:'Update private check-in',exact:true}).tap();
     await review.getByText('Check-in saved on this device.',{exact:true}).waitFor();
-    await review.getByRole('button',{name:'Close check-in',exact:true}).tap();
+    await review.getByRole('button',{name:'Close check-in',exact:true}).tap();await message.waitFor();await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Message X');
     await send('Wrap up my day');
     await review.getByRole('heading',{name:'Evening wrap-up',exact:true}).waitFor();
     await review.getByRole('radio',{name:'Energy steady',exact:true}).tap();
@@ -124,11 +139,15 @@ fs.mkdirSync(out,{recursive:true});
     if(w===430){
       await review.getByRole('button',{name:'Close check-in',exact:true}).tap();
       await send('Evening review');
-      await review.getByRole('button',{name:'Save private check-in',exact:true}).waitFor();
+      const saveButton=review.getByRole('button',{name:'Save private check-in',exact:true});await saveButton.waitFor();
+      const before=await saved();
+      await page.evaluate(k=>new Promise(resolve=>{navigator.locks.request('lifequest:'+k,()=>new Promise(release=>{window.__releaseCheckinLock=release;resolve(true);}));}),key(A));
+      await saveButton.tap();await review.getByRole('button',{name:'Saving…',exact:true}).waitFor();
       await page.clock.fastForward(11*60000);
       await review.getByText('Your profile day changed. Close this review and open the new day.',{exact:true}).waitFor();
+      await page.evaluate(()=>window.__releaseCheckinLock());await review.getByText('Your profile day or plan changed. Nothing was saved.',{exact:true}).waitFor();
       assert.equal(await review.getByRole('button',{name:'Save private check-in',exact:true}).count(),0);
-      assert.equal((await saved()).length,1);
+      assert.deepEqual(await saved(),before);assert.equal(await review.getByRole('button',{name:'Close check-in',exact:true}).isEnabled(),true);
     }
     assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);
     console.log('Daily X review '+w+'px: actual dated counts, focus, private save, evening, two-step delete, conflicting-write refusal, reload, isolation and no task/reward writes PASS');

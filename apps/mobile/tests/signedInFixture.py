@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from zoneinfo import ZoneInfo
 import json
+import os
 import copy
 import hashlib
 import threading
@@ -26,8 +27,18 @@ REPEAT_USER = "repeat-promise@example.invalid"
 LOCK = threading.RLock()
 
 
+# Optional frozen time for the whole-day browser fixture only. Existing
+# tests use the real loopback clock unless explicitly configured.
+_FROZEN_CLOCK = os.environ.get("LIFEQUEST_QA_FIXED_NOW")
+if _FROZEN_CLOCK:
+    _FROZEN_CLOCK = datetime.fromisoformat(_FROZEN_CLOCK.replace("Z", "+00:00"))
+    if _FROZEN_CLOCK.utcoffset() is None:
+        raise ValueError("Synthetic QA clock requires an explicit timezone")
+    _FROZEN_CLOCK = _FROZEN_CLOCK.astimezone(timezone.utc)
+
+
 def now():
-    return datetime.now(timezone.utc)
+    return _FROZEN_CLOCK or datetime.now(timezone.utc)
 
 
 def account(email, name=None):
@@ -523,10 +534,12 @@ class Handler(BaseHTTPRequestHandler):
                     inserted+=1
             return self.respond(inserted)
         if action in {"close_day", "evaluate_promises"}:
-            today = now().date().isoformat()
-            dates = [(now().date()-timedelta(days=i)).isoformat() for i in range(7, 0, -1)]
+            zone_name = a["profile"]["timezone"]
+            local_day = now().astimezone(ZoneInfo(zone_name)).date()
+            today = local_day.isoformat()
+            dates = [(local_day-timedelta(days=i)).isoformat() for i in range(7, 0, -1)]
             if (b.get("expected_owner") != a["user"]["id"] or b.get("expected_today") != today
-                    or b.get("expected_zone") != "UTC"):
+                    or b.get("expected_zone") != zone_name):
                 return self.reject("Fixture calendar changed", 403)
             if action == "evaluate_promises":
                 if b.get("p_date") != today or not set(dates).issubset(a["closures"]):

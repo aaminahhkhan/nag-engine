@@ -1251,6 +1251,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         return;
       }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      composerRef.current?.blur();if(Platform.OS!=='web')Keyboard.dismiss();
       setDailyReview({mode:daily,day:today});
       say(daily==='morning'?'Let’s check the real plan before we choose anything. How much energy do you have?':daily==='evening'?'Let’s see what actually got done today. We don’t have to finish everything.':'Here are your private saved check-ins.');
       return;
@@ -1785,6 +1786,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
 
   return (
     <View style={styles.root} testID="x-chat-screen">
+      <View style={[styles.chatSurface,dailyReview&&styles.threadHidden]} pointerEvents={dailyReview?'none':'auto'} accessibilityElementsHidden={!!dailyReview} importantForAccessibility={dailyReview?'no-hide-descendants':'auto'} aria-hidden={!!dailyReview}>
       <BlueHourHeader title="Chat with X" back={{label:'Home',onPress:onHome}} action={{label:'Agenda',onPress:onAgenda}} />
       <View style={styles.memoryRail}>
         <View style={styles.railMode}><View style={styles.modeDot}/><Text style={styles.chatKicker}>{aiConfig ? 'Rules · Local AI optional' : 'Rules · No AI required'}</Text></View>
@@ -2023,10 +2025,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
           zone={weekContext.zone} stale={weekStale}
           onClose={()=>setWeekContext(null)} onTimeline={()=>{setWeekContext(null);(onWeeklyTimeline??onAgenda)();}} onCards={()=>{setWeekContext(null);onCards();}}/>}
-        {dailyReview&&<DailyReviewPanel key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
-          timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
-          onClose={()=>{setDailyReview(null);say('Closed the check-in. Your Agenda stays as it is.');}} onAgenda={onAgenda} onCards={onCards}
-          onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />}
+
         {offlineAgenda&&!!onOfflineDrafts&&<View style={styles.draft}>
           <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>
           <Pressable accessibilityRole="button" onPress={onOfflineDrafts} style={styles.primary}><Text style={styles.primaryText}>Open offline task drafts</Text></Pressable>
@@ -2105,12 +2104,22 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving || history.mode==='loading'}
           style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
       </View>
+      </View>
+      {/* Keep Chat mounted, but remove it from the visible and accessible
+          surface while one personal check-in is being reviewed. */}
+      {dailyReview&&<View style={styles.focusedReviewSurface}>
+        <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
+          timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
+          onClose={()=>{setDailyReview(null);startFollowing();say('Closed the check-in. Your Agenda stays as it is.');if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}} onAgenda={onAgenda} onCards={onCards}
+          onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />
+      </View>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, backgroundColor: blue.night },
+  chatSurface:{flex:1,minHeight:0},focusedReviewSurface:{position:'absolute',top:0,left:0,right:0,bottom:0,backgroundColor:blue.night},
   memoryRail:{gap:3,paddingVertical:5,paddingHorizontal:12,borderBottomWidth:1,borderBottomColor:blue.tileBorder,backgroundColor:blue.night},
   railMode:{flexDirection:'row',alignItems:'center',gap:6},
   modeDot:{width:6,height:6,borderRadius:3,backgroundColor:blue.gold},
