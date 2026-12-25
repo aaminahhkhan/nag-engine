@@ -37,7 +37,7 @@ async function check(browser,w,h){
   async function openHelp(){await page.goto(site+'#/help');await help.waitFor();}
   await page.goto(site);await b('Help').tap();await help.waitFor();
   assert.equal(await tab('Daily life').getAttribute('aria-selected'),'true');
-  for(const [label] of topics){const r=await tab(label).boundingBox();assert(r&&r.width>=44&&r.height>=44&&r.x>=0&&r.x+r.width<=w,'Minimum guide tab target '+label);}
+  for(const [label] of topics){const r=await tab(label).boundingBox();assert(r&&r.width>=44&&r.height>=44&&r.x>=0&&r.x+r.width<=w,'Minimum guide tab target '+label+' at '+w+'px: '+JSON.stringify(r));}
   await tab('Daily life').focus();await page.keyboard.press('End');await page.getByTestId('help-topic-settings').waitFor();assert.equal(await tab('Settings').getAttribute('aria-selected'),'true');
   await page.keyboard.press('Home');await page.getByTestId('help-topic-plan').waitFor();assert.equal(await tab('Daily life').getAttribute('aria-selected'),'true');
   for(const [label,id,links] of topics){

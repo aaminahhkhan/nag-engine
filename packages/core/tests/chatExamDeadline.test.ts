@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardDeadlineSeed,type ProjectCard,type ChatExamDeadlineSeed} from '../src';
+import {parseChatCardNextStep,verifyChatCardReviewSeed,parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardDeadlineSeed,type ProjectCard,type ChatExamDeadlineSeed} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',owner='owner';
 const make=(id:string,title:string,kind:'exam'|'project'='exam'):ProjectCard=>({id,title,kind,dueDate:'2027-01-29',nextStep:'Practice',progress:[]});
 const card=make('a','Software testing'),literal=make('b','Software testing exam'),same=make('c',' SOFTWARE  TESTING '),project=make('p','Software testing','project');
@@ -63,5 +63,29 @@ describe('explicit project deadlines share exact card review guards',()=>{
   expect(verifyChatCardDeadlineSeed(seed,owner,day,zone,[{...original,completed:true}])).toBeNull();
   expect(verifyChatCardDeadlineSeed(seed,owner,day,zone,[{...original,nextStep:'Practice'}])).toBeNull();
   expect(verifyChatCardDeadlineSeed(seed,owner,day,zone,[original,original])).toBeNull();
+ });
+});
+
+describe('explicit card next-step review',()=>{
+ it('preserves user words, including punctuation and internal spaces, and keeps dates distinct',()=>{
+  expect(parseChatCardNextStep('Set project Portfolio next step to Draft  a case study.')).toEqual({kind:'review',request:{cardKind:'project',title:'Portfolio',literalTitle:'Portfolio',nextStep:'Draft  a case study.'}});
+  expect(parseChatCardNextStep('Please update my Software testing exam next step: Review chapter 1')).toEqual({kind:'review',request:{cardKind:'exam',title:'Software testing',literalTitle:'Software testing exam',nextStep:'Review chapter 1'}});
+  expect(parseChatCardNextStep('Change project "Portfolio project" next step to Read this')).toMatchObject({request:{literalTitle:'Portfolio project',title:'Portfolio project'}});
+  for(const text of ['Set project next step to Review','Set project Portfolio next step','Set project Portfolio next step to','Set project Portfolio next step: ','Set project Portfolio next step to '+ 'x'.repeat(201),'Set project Portfolio next step to one\ntwo'])expect(parseChatCardNextStep(text),text).toEqual({kind:'clarify'});
+  for(const text of ['Add project Portfolio next step to something','Move project Portfolio to tomorrow','Change task next step to read'])expect(parseChatCardNextStep(text)).toBeNull();
+ });
+ it('keeps exactly one chosen card and all non-step data unchanged in the verified proposal',()=>{
+  const original={...project,title:' Software testing ',dueDate:'2026-01-01',nextStep:'  Practice  '},seed={original,owner,day,zone,nextStep:'Draft  the report'};
+  expect(verifyChatCardReviewSeed(seed,owner,day,zone,[original])).toEqual({title:original.title,kind:'project',dueDate:original.dueDate,nextStep:seed.nextStep});
+  expect(verifyChatCardReviewSeed({...seed,nextStep:''},owner,day,zone,[original])).toBeNull();
+  expect(verifyChatCardReviewSeed(seed,'other',day,zone,[original])).toBeNull();
+  expect(verifyChatCardReviewSeed(seed,owner,'2026-12-24',zone,[original])).toBeNull();
+  expect(verifyChatCardReviewSeed(seed,owner,day,'UTC',[original])).toBeNull();
+  expect(verifyChatCardReviewSeed(seed,owner,day,zone,[original,original])).toBeNull();
+  expect(verifyChatCardReviewSeed(seed,owner,day,zone,[{...original,progress:[{id:'p',date:day,note:'changed'}]}])).toBeNull();
+  expect(verifyChatCardReviewSeed({...seed,original:{...original,completed:true}},owner,day,zone,[{...original,completed:true}])).toBeNull();
+  const intent=parseChatCardNextStep('Set my Software testing project next step to Review');
+  if(intent?.kind!=='review')throw Error('parse');
+  expect(chatCardDeadlineMatches([card,project],intent.request)).toEqual([project]);
  });
 });

@@ -239,6 +239,7 @@ jobs:
             signedDeadlineReviewBrowserSmoke.cjs \
             chatExamDeadlineBrowserSmoke.cjs \
             chatProjectDeadlineBrowserSmoke.cjs \
+            chatCardNextStepBrowserSmoke.cjs \
             chatRelativeExamBrowserSmoke.cjs \
             chatProjectCaptureBrowserSmoke.cjs \
             focusEarningBrowserSmoke.cjs \

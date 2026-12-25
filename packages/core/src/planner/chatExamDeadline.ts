@@ -45,7 +45,7 @@ export function parseChatExamDeadline(message:string,today:string):ChatExamDeadl
   return cardKind==='exam'?{kind:'review',request}:null;
 }
 
-export function chatCardDeadlineMatches(cards:readonly ProjectCard[],request:ChatCardDeadlineRequest):ProjectCard[]{
+export function chatCardDeadlineMatches(cards:readonly ProjectCard[],request:Pick<ChatCardDeadlineRequest,'title'|'literalTitle'|'cardKind'>):ProjectCard[]{
   const names=new Set([key(request.title),key(request.literalTitle)]);
   const idCounts=new Map<string,number>();
   for(const card of cards)idCounts.set(card.id,(idCounts.get(card.id)??0)+1);
@@ -69,4 +69,39 @@ export function verifyChatCardDeadlineSeed(seed:ChatCardDeadlineSeed|undefined,o
 }
 export function verifyChatExamDeadlineSeed(seed:ChatExamDeadlineSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
   return seed?.original?.kind==='exam'?verifyChatCardDeadlineSeed(seed,owner,today,zone,cards):null;
+}
+
+// Explicit next-step edits share the exact active-card matching and review mechanism.
+// Keep the authored step intact apart from surrounding whitespace. Do not interpret it as a task.
+export type ChatCardNextStepRequest=Pick<ChatCardDeadlineRequest,'title'|'literalTitle'|'cardKind'>&{nextStep:string};
+export type ChatCardNextStepIntent={kind:'review';request:ChatCardNextStepRequest}|{kind:'clarify'};
+export function parseChatCardNextStep(message:string):ChatCardNextStepIntent|null{
+  const text=message.trim();
+  const prefix=/^(?:please )?(?:set|change|update) (?:my )?/i.exec(text);
+  if(!prefix)return null;
+  const body=text.slice(prefix[0].length);
+  const marker=/\s+next step(?:\s+to(?:\s+|$)|\s*:\s*|$)/i.exec(body);
+  if(!marker)return null;
+  const name=body.slice(0,marker.index).trim();
+  const explicit=/^(exam|project)\s+(.+)$/i.exec(name);
+  const suffix=/^(.+)\s+(exam|project)$/i.exec(name);
+  const cardKind=(explicit?.[1]??suffix?.[2])?.toLowerCase() as ProjectInput['kind']|undefined;
+  if(!cardKind)return /^(exam|project)$/i.test(name)?{kind:'clarify'}:null;
+  const raw=(explicit?.[2]??suffix?.[1]??'').trim(),quoted=/^["“](.+)["”]$/.exec(raw);
+  const title=(quoted?.[1]??raw).trim(),nextStep=body.slice(marker.index+marker[0].length).trim();
+  if(!title||title.length>100||!nextStep||nextStep.length>200||/[\r\n]/.test(text))return {kind:'clarify'};
+  return {kind:'review',request:{cardKind,title,literalTitle:explicit||quoted?title:name,nextStep}};
+}
+export type ChatCardNextStepSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{nextStep:string};
+export type ChatCardReviewSeed=ChatCardDeadlineSeed|ChatCardNextStepSeed;
+export function verifyChatCardReviewSeed(seed:ChatCardReviewSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
+  if(!seed)return null;
+  if('deadline'in seed)return verifyChatCardDeadlineSeed(seed,owner,today,zone,cards);
+  if(!owner||!zone||seed.owner!==owner||seed.day!==today||seed.zone!==zone||!validProjectDate(today)||
+    typeof seed.nextStep!=='string'||!seed.nextStep.trim()||seed.nextStep.length>200||/[\r\n]/.test(seed.nextStep)||!seed.original)return null;
+  const matches=cards.filter(card=>card.id===seed.original.id);
+  if(matches.length!==1)return null;
+  const card=matches[0];
+  if((card.kind!=='exam'&&card.kind!=='project')||card.completed||JSON.stringify(card)!==JSON.stringify(seed.original))return null;
+  return {title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:seed.nextStep};
 }

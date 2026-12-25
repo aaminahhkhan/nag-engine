@@ -81,6 +81,16 @@ async function check(browser,width,height){
     await study.press('Home');await tabs.getByRole('tab',{name:'All',exact:true,selected:true}).waitFor();
    }else await tabs.getByRole('tab',{name:'All',exact:true}).tap();
    const search=page.getByRole('textbox',{name:'Search saved notes'});
+   // Simulate the next independent focus immediately after a keyboard tab
+   // command. An older queued focus must never steal the active search field.
+   await tabs.getByRole('tab',{name:'Study',exact:true}).tap();
+   await tabs.getByRole('tab',{name:'Study',exact:true}).evaluate(el=>{
+     el.focus();el.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true,cancelable:true}));
+     document.querySelector('input[aria-label="Search saved notes"]').focus();
+   });
+   await tabs.getByRole('tab',{name:'All',exact:true,selected:true}).waitFor();
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   assert.equal(await search.evaluate(el=>document.activeElement===el),true,'Independent search focus must survive tab selection');
    await search.fill('device-only');await noteCard(privateNote.text).waitFor();assert.equal(await page.getByTestId('saved-memory-note').count(),1);
    await search.fill('');await noteCard(first.text).waitFor();
    // One editor only; neither the notes list nor cloud entry remains in the way.

@@ -16,7 +16,9 @@ export default function FocusedSectionTabs<T extends string>({sections,selected,
   const key=event.key,at=sections.findIndex(item=>item.id===id);
   const n=key==='ArrowRight'||key==='ArrowDown'?(at+1)%sections.length:key==='ArrowLeft'||key==='ArrowUp'?(at+sections.length-1)%sections.length:key==='Home'?0:key==='End'?sections.length-1:key===' '||key==='Spacebar'||key==='Enter'?at:-1;
   if(n<0)return;event.preventDefault();event.stopPropagation();const next=sections[n].id;onSelect(next);
-  requestAnimationFrame(()=>{(refs.current[next] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});
+  // Every tab stays mounted. Focus synchronously while handling the key so a
+  // later click or typing focus cannot be stolen by a queued animation frame.
+  (refs.current[next] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});
  };
  return <View style={[styles.tabs,wrap&&styles.wrap]} accessibilityRole="tablist" accessibilityLabel={label}>
   {sections.map(item=><Pressable key={item.id} ref={node=>{refs.current[item.id]=node;}} accessibilityRole="tab" accessibilityLabel={item.accessibleLabel??item.label}
@@ -28,6 +30,6 @@ export default function FocusedSectionTabs<T extends string>({sections,selected,
 }
 const base=StyleSheet.create({
  tabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:8,borderBottomWidth:1,borderColor:blue.tileBorder},
- wrap:{flexWrap:'wrap'},wrappedTab:{flexBasis:'28%',flexGrow:1},tab:{...buttons.tile,minHeight:44,flex:1,minWidth:0,justifyContent:'center',alignItems:'center',padding:4},active:{...buttons.selected},
+ wrap:{flexWrap:'wrap'},wrappedTab:{flexBasis:'28%',flexGrow:1},tab:{...buttons.tile,minHeight:46,flex:1,minWidth:0,justifyContent:'center',alignItems:'center',padding:4},active:{...buttons.selected},
  label:{...buttons.label,fontSize:12,textAlign:'center'},activeLabel:{...buttons.selectedLabel,fontSize:12,textAlign:'center'},disabled:{opacity:.55},
 });

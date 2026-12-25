@@ -17,7 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,creationPrivateReview,routineEditPrivateReview,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow,type StudySlotDayWindow,type ChatAgendaWindowSeed, type ChatCardDeadlineSeed, type ChatLearningRoadmapSeed, type ChatRevisionBatchSeed, type RecallNavigationSeed, isRecallWeekSeed, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
+import { plannerRestPreference, activeStudyBlocks, checkAgendaSuggestion, type AgendaSuggestion, type AgendaPlanningWindow, formatProjectDate, type ChatTaskMoveDraft, type MemoryDraft, applyStudyCatchUp, applyReviewedCards, applyChapterImport, type ChapterImportOutcome, type ReviewedCardResult, ROOM_SULK_MS, recordRoomExit, type RoomExitMemory, type EditableTask, type HomeTaskItem, oneOffEditPrivateCheck,oneOffEditScheduleChanged,creationPrivateReview,routineEditPrivateReview,type ReviewedOneOffEdit, type ChatTaskCreationDraft,type ReviewedTaskCreation,type StudySlotWindow,type StudySlotDayWindow,type ChatAgendaWindowSeed, type ChatCardReviewSeed, type ChatLearningRoadmapSeed, type ChatRevisionBatchSeed, type RecallNavigationSeed, isRecallWeekSeed, unresolvedStudySessions,type ProtectedReminderTarget } from '@foundation/core';
 import * as Crypto from 'expo-crypto';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/lib/supabase';
@@ -197,7 +197,7 @@ function SignedInShell({
   const [returnToStudy, setReturnToStudy] = useState(false);
   const [folderReviewRequested,setFolderReviewRequested]=useState(false);
   const [timelineCardId,setTimelineCardId] = useState<string|undefined>();
-  const [cardDeadlineSeed,setCardDeadlineSeed]=useState<ChatCardDeadlineSeed|undefined>();
+  const [cardDeadlineSeed,setCardDeadlineSeed]=useState<ChatCardReviewSeed|undefined>();
   const [learningRoadmapSeed,setLearningRoadmapSeed]=useState<ChatLearningRoadmapSeed|undefined>();
   const [revisionBatchSeed,setRevisionBatchSeed]=useState<ChatRevisionBatchSeed|undefined>();
   const [dueRecallSeed,setDueRecallSeed]=useState<RecallNavigationSeed|undefined>();

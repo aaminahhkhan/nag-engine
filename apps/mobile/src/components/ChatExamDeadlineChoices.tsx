@@ -4,23 +4,23 @@ import {blueHourButtons} from '../theme/blueHourButtons';
 import {theme} from '../theme/theme';
 import {formatProjectDate,type ProjectCard} from '@foundation/core';
 
-export default function ChatExamDeadlineChoices({cards,deadline,kind='exam',selected,disabled,stale,onSelect,onOpen,onClose}:{
-  cards:ProjectCard[];deadline?:string;kind?:'exam'|'project'|'project-date'|'revision';selected:string|null;disabled:boolean;stale:boolean;
+export default function ChatExamDeadlineChoices({cards,deadline,nextStep,kind='exam',selected,disabled,stale,onSelect,onOpen,onClose}:{
+  cards:ProjectCard[];deadline?:string;nextStep?:string;kind?:'exam'|'project'|'project-date'|'next-step'|'revision';selected:string|null;disabled:boolean;stale:boolean;
   onSelect:(id:string)=>void;onOpen:()=>void;onClose:()=>void;
 }){
   const styles=usePaletteStyles(base);
- const noun=kind==='revision'?'card':kind==='project-date'?'project':kind;
-  return <View style={styles.panel} testID={kind==='exam'?'chat-exam-deadline-choices':kind==='project-date'?'chat-project-deadline-choices':kind==='revision'?'chat-revision-card-choices':'chat-learning-roadmap-choices'}>
+ const noun=kind==='revision'||kind==='next-step'?'card':kind==='project-date'?'project':kind;
+  return <View style={styles.panel} testID={kind==='exam'?'chat-exam-deadline-choices':kind==='project-date'?'chat-project-deadline-choices':kind==='next-step'?'chat-card-next-step-choices':kind==='revision'?'chat-revision-card-choices':'chat-learning-roadmap-choices'}>
     <Text accessibilityRole="header" style={styles.title}>Which {noun} did you mean?</Text>
-    <Text style={styles.copy}>{(kind==='exam'||kind==='project-date')&&deadline?'New date: '+formatProjectDate(deadline)+'. ':''}Pick the saved {noun}; nothing changes yet.</Text>
+    <Text style={styles.copy}>{(kind==='exam'||kind==='project-date')&&deadline?'New date: '+formatProjectDate(deadline)+'. ':''}{kind==='next-step'&&nextStep?'New next step: '+nextStep+'. ':''}Pick the saved {noun}; nothing changes yet.</Text>
     {stale?<Text accessibilityLiveRegion="polite" style={styles.copy}>The account, calendar or saved cards changed. Close this review and ask again.</Text>:
       cards.map((card,index)=><Pressable key={card.id} accessibilityRole="radio" accessibilityLabel={`${card.kind==='exam'?'Exam':'Project'} ${index+1}: ${card.title}, ${card.dueDate?formatProjectDate(card.dueDate):'no date'}`} accessibilityState={{checked:selected===card.id,disabled}} aria-checked={selected===card.id}
         disabled={disabled} onPress={()=>onSelect(card.id)} style={[styles.option,selected===card.id&&styles.selected]}>
         <Text style={styles.optionTitle}>{selected===card.id?'✓ ':''}{index+1}. {card.title}</Text>
-        {kind==='revision'&&<Text style={styles.copy}>{card.kind==='exam'?'Exam':'Project'}</Text>}
+        {(kind==='revision'||kind==='next-step')&&<Text style={styles.copy}>{card.kind==='exam'?'Exam':'Project'}</Text>}
         <Text style={styles.copy}>Current date: {card.dueDate?formatProjectDate(card.dueDate):'Not set'}</Text>
         {!!card.nextStep&&<Text style={styles.copy}>Next: {card.nextStep}</Text>}
-        <Text style={styles.copy}>{kind==='exam'?(card.studyPlan?.sessions.length??0)+' study sessions':kind==='revision'?(card.revisionQuestions?.length??0)+' recall cards':(card.learningPath?.length??0)+' learning steps'} · {card.progress.length} progress entries</Text>
+        <Text style={styles.copy}>{kind==='revision'?(card.revisionQuestions?.length??0)+' recall cards':card.kind==='exam'?(card.studyPlan?.sessions.length??0)+' study sessions':(card.learningPath?.length??0)+' learning steps'} · {card.progress.length} progress entries</Text>
       </Pressable>)}
     <Pressable accessibilityRole="button" accessibilityState={{disabled:disabled||stale||!selected}} disabled={disabled||stale||!selected}
       onPress={onOpen} style={[styles.action,styles.primary,(disabled||stale||!selected)&&styles.disabled]}>

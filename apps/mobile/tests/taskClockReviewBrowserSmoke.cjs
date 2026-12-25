@@ -72,6 +72,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByText('09:00',{exact:true}).waitFor();
    assert.equal(writes.length,2);assert.equal(writes.every(w=>w.action==='repair_routine_occurrence_clock'),true);
    await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
+   await page.getByRole('tab',{name:'Routines',exact:true}).tap();
    await page.getByText('Sun · 02:30',{exact:true}).waitFor();
    assert.deepEqual(errors,[]);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
