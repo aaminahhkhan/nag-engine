@@ -63,6 +63,22 @@ class FixtureContract(unittest.TestCase):
             self.assertEqual(self.call(evaluate, token, {**expected, "p_date":today})[0], 200)
             self.assertEqual(sorted(fixture.ACCOUNTS[fixture.EXISTING]["closures"]), days)
 
+    def test_study_slots_use_exact_profile_calendar(self):
+        from datetime import datetime, timezone
+        from unittest.mock import patch
+        token,owner=self.login(fixture.EXISTING)
+        fixture.ACCOUNTS[fixture.EXISTING]["profile"]["timezone"]="Asia/Karachi"
+        frozen=datetime(2026,12,24,21,30,tzinfo=timezone.utc)
+        path="/rest/v1/rpc/study_slot_snapshot"
+        payload={"expected_owner":owner,"expected_zone":"Asia/Karachi","expected_day":"2026-12-25"}
+        with patch.object(fixture,"now",return_value=frozen):
+            self.assertEqual(self.call(path,token,{**payload,"expected_zone":"UTC"})[0],403)
+            self.assertEqual(self.call(path,token,{**payload,"expected_day":"2026-12-24"})[0],403)
+            status,result=self.call(path,token,payload)
+            self.assertEqual(status,200);self.assertEqual((result["owner_id"],result["today"],result["day"],result["zone"]),(owner,"2026-12-25","2026-12-25","Asia/Karachi"))
+            status,batch=self.call("/rest/v1/rpc/multi_day_study_slot_snapshot",token,{**payload,"target_days":["2026-12-25","2026-12-26"]})
+            self.assertEqual(status,200);self.assertEqual([r["zone"] for r in batch["snapshots"]],["Asia/Karachi","Asia/Karachi"])
+
     def test_chat_routine_read_filters_exact_owner_and_active_series(self):
         fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
         token,owner=self.login(fixture.AGENDA_USER)

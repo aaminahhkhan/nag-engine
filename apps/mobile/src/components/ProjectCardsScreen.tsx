@@ -47,7 +47,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
   const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone};
   const [focusCard,setFocusCard] = useState(selectedCardId);
-  const [detailSection,setDetailSection]=useState<CardSection>(returnToTimeline||selectedCardId?'plan':'overview');
+  const [detailSection,setDetailSection]=useState<CardSection>(cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
   const [practiceNotice,setPracticeNotice]=useState('');
   useLayoutEffect(()=>setPracticeNotice(''),[focusCard]);
   const shownCards=focusCard?cards.filter(card=>card.id===focusCard):[];

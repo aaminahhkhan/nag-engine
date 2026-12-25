@@ -555,8 +555,26 @@ def multi_day_study():
     ui.scroll_find("Set a reminder")
     assert ui.find("Set a reminder",checkable=True).get("checked")=="false"
     button("Cancel edit",scroll=True);ui.capture("chat-exam-deadline-restored")
-    button("Home");ui.find("0 Coins")
     print("PASS: installed Chat existing-exam date handoff, cancel retained original, exact atomic moves and cold restore, no new reward.",flush=True)
+
+    # Author a real short study block from the installed form, then follow
+    # Agenda straight to its private timer. No seeded focus or accelerated clock.
+    button("Study today",scroll=True);fill("Study minutes","1",clear=True);fill("Study topic","Cedar direct focus",clear=True)
+    ui.scroll_find("Show in Agenda")
+    if ui.find("Show in Agenda",checkable=True).get("checked")!="true":
+        button("Show in Agenda",scroll=True)
+    button("Add study session",scroll=True);ui.scroll_find("Cedar direct focus")
+    button("Open Agenda",scroll=True);button("Study");button("Focus study: Cedar direct focus",scroll=True)
+    ui.scroll_find("Study focus");button("Start planned study focus",scroll=True);button("Pause focus",scroll=True)
+    ui.capture("agenda-exact-focus-paused")
+    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Focus study: Cedar direct focus",scroll=True)
+    button("Resume focus",scroll=True);time.sleep(61)
+    button("Log focus session",scroll=True);ui.scroll_find("Credit planned: Cedar direct focus · 1 min · No start time")
+    checked("Credit planned: Cedar direct focus",True);ui.capture("agenda-exact-focus-credit")
+    button("Confirm focus log",scroll=True);ui.scroll_find("Focus session saved. The reviewed study block is marked studied.")
+    button("Return to study agenda",scroll=True);ui.scroll_find("Studied: Cedar direct focus");checked("Studied: Cedar direct focus",True)
+    button("← Home");ui.find("0 Coins")
+    print("PASS: installed Agenda exact focus duration, paused cold restoration and explicit credit of only the owned planned block, no reward.",flush=True)
 
     # The normal signed-in route must prefill the existing project roadmap,
     # not just a fixture panel. No step is checked or written before review.

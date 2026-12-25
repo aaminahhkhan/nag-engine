@@ -445,18 +445,26 @@ def smoke():
     tap("Draft the Grade 10 test", exact=False, checkable=True)
     find("1 of 5 done")
     tap("Filter & find")
-    tap("Show done tasks")
-    find("Showing 1 of 5 tasks")
+    # On the 320px installed QA display the expanded rows extend below the
+    # list viewport. The ae95930 artifact shows the launcher, no app crash,
+    # after the earlier unscrolled tap. Bring each control into the actual
+    # scrolling viewport before touching it; keep the same strict counts.
+    scroll_find("Filter & find")
+    capture("agenda-filters-open")
+    scroll_tap("Show done tasks")
+    scroll_find("Showing 1 of 5 tasks")
+    capture("agenda-filter-done")
     undo_completed_task("Draft the Grade 10 test")
-    find("No matching tasks")
-    tap("Clear task filters")
-    tap("Find tasks")
+    scroll_find("No matching tasks")
+    scroll_tap("Clear task filters")
+    scroll_tap("Find tasks")
     study_input("Search today's tasks","Grade 10")
-    find("Showing 1 of 5 tasks")
-    find("Draft the Grade 10 test",exact=False,checkable=True)
+    scroll_find("Showing 1 of 5 tasks")
+    scroll_find("Draft the Grade 10 test",exact=False)
+    assert find("Draft the Grade 10 test",exact=False,checkable=True).get("checked")=="false"
     capture("agenda-task-search")
-    tap("Clear task filters")
-    find("0 of 5 done")
+    scroll_tap("Clear task filters")
+    scroll_find("0 of 5 done")
 
     tap("Plan or rest", exact=False)
     tap("Rest")

@@ -1,5 +1,5 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import type {ProtectedTime,NamedStudyBlock,StudySlotWindow,StudySlotDayWindow} from '@foundation/core';
+import type {ProtectedTime,NamedStudyBlock,StudySlotWindow,StudySlotDayWindow,StudyFocusSeed} from '@foundation/core';
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
@@ -47,6 +47,7 @@ type AgendaScreenProps = {
   onPreviewMove: (task: HomeTaskItem, onResult:(notice:string|null)=>void) => void;
   projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string };
   onOpenCards: (cardId?: string) => void;
+  onFocusStudy?:(seed:StudyFocusSeed)=>void;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
   now: Date;
@@ -84,7 +85,7 @@ export default function AgendaScreen({
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
   protectedTimes=[],protectedBlocks=[],protectedReady=true,onProtectedTime,privateReminders=[],privateReminderIssue=false,verifyPrivatePlan,onPrivateReminders,
-  onOpenCards,
+  onOpenCards,onFocusStudy,
   userState,
   occurrences,
   now,
@@ -358,7 +359,7 @@ export default function AgendaScreen({
               }
             }} />}
           {showStudy && recoveryOwner && <StudySlotPlanner key={recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudySlotsActive}/>}
-          {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />}
+          {showStudy && <AgendaStudySection blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />}
           {loading && (!blueHourReview || (section!=='Study' && section!=='Timeline')) ? <View style={styles.stateBox}>
             <ActivityIndicator color={theme.colors.primary} />
             <Text style={[styles.stateText,blueHourReview&&review.streamMeta]}>Loading today’s tasks…</Text>

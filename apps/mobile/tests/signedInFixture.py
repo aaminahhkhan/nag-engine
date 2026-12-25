@@ -637,12 +637,13 @@ class Handler(BaseHTTPRequestHandler):
             a["events"].add(b["p_client_event_id"])
             return self.respond({"client_event_id": b["p_client_event_id"], "logged": True})
         if action in {"study_slot_snapshot","future_study_slot_snapshot","multi_day_study_slot_snapshot"}:
-            current = now().date()
+            zone_name = a["profile"]["timezone"]
+            current = now().astimezone(ZoneInfo(zone_name)).date()
             owner = a["user"]["id"]
             fields={"expected_owner","expected_zone","expected_day"}
             if action=="future_study_slot_snapshot": fields.add("target_day")
             if action=="multi_day_study_slot_snapshot": fields.add("target_days")
-            if (set(b)!=fields or b.get("expected_owner")!=owner or b.get("expected_zone")!="UTC"
+            if (set(b)!=fields or b.get("expected_owner")!=owner or b.get("expected_zone")!=zone_name
                     or b.get("expected_day")!=current.isoformat()):
                 return self.reject("Fixture calendar changed",403)
             multiple=action=="multi_day_study_slot_snapshot"
@@ -662,8 +663,8 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     task=a["tasks"][item["task_id"]]
                     tasks.append({"id":item["id"],"day":item["occurrence_date"],"clock":item["planned_clock"],"at":item["scheduled_at"],"minutes":task["duration_min"]})
-                snapshots.append({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":"UTC","at":checked_at,"tasks":tasks})
-            return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":"UTC","snapshots":snapshots} if multiple else snapshots[0])
+                snapshots.append({"owner_id":owner,"today":current.isoformat(),"day":target.isoformat(),"zone":zone_name,"at":checked_at,"tasks":tasks})
+            return self.respond({"owner_id":owner,"today":current.isoformat(),"zone":zone_name,"snapshots":snapshots} if multiple else snapshots[0])
         if action in {"reviewed_agenda_plan_snapshot","reviewed_multi_agenda_plan_snapshot"}:
             owner=a["user"]["id"];current=now().date();multiple=action=="reviewed_multi_agenda_plan_snapshot"
             fields={"expected_owner","expected_zone","expected_today","target_days" if multiple else "target_day"}

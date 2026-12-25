@@ -5,7 +5,7 @@ import {AccessibilityInfo,AppState,Platform,Pressable,StyleSheet,Text,View} from
 import * as Crypto from 'expo-crypto';
 import {
   focusDurations,focusRemainingMs,focusLogReview,focusMayCreditStudy,matchingFocusStudy,formatProjectDate,studySessionClock,
-  type FocusAction,type FocusLogReview,type FocusCredit,type FocusSession,type ProjectCard,
+  type FocusAction,type FocusLogReview,type FocusCredit,type FocusSession,type ProjectCard,type StudySession,
 } from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
@@ -40,8 +40,8 @@ function FocusCountdown({session}:{session:FocusSession}){
  </Pressable>;
 }
 
-export default function CardFocusTimer({card,today,zone,disabled,anotherCardActive,onAction,onLog}:{
-  card:ProjectCard;today:string;zone:string;disabled:boolean;anotherCardActive:boolean;
+export default function CardFocusTimer({card,today,zone,disabled,anotherCardActive,onAction,onLog,plannedTarget}:{
+  card:ProjectCard;today:string;zone:string;disabled:boolean;anotherCardActive:boolean;plannedTarget?:StudySession;
   onAction:(action:FocusAction)=>Promise<boolean>;
   onLog:(review:FocusLogReview)=>Promise<{ok:boolean;error?:string}>;
 }) {
@@ -98,9 +98,15 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   if(!session)return <View style={styles.panel} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={styles.title}>Focus timer</Text>
     {anotherCardActive?<Text style={styles.copy}>A focus session is open on another card.</Text>:<>
-      <Text style={styles.copy}>Pick a quiet block, pause whenever you need to, then decide how to log it when you’re done. This timer does not award XP or Coins.</Text>
-      <View style={styles.actions}>{focusDurations.map(minutes=><StudyAction key={minutes} label={'Focus for '+minutes+' min'} disabled={blocked}
-        onPress={()=>void act({kind:'start',minutes,id:Crypto.randomUUID(),zone})}/>)}</View>
+      {plannedTarget?<>
+        <Text style={styles.copy}>Study block: {plannedTarget.topic||card.title} · {plannedTarget.minutes} min{studySessionClock(plannedTarget)?' · '+studySessionClock(plannedTarget):''}</Text>
+        <Text style={styles.copy}>Start when you’re ready. This local timer never awards XP or Coins. Study is recorded only after your review.</Text>
+        <Pressable accessibilityRole="button" disabled={blocked} onPress={()=>void act({kind:'start-study',target:{...plannedTarget},id:Crypto.randomUUID(),zone})} style={[styles.startPlanned,blocked&&styles.disabled]}><Text style={styles.choiceText}>Start planned study focus</Text></Pressable>
+      </>:<>
+        <Text style={styles.copy}>Pick a quiet block, pause whenever you need to, then decide how to log it when you’re done. This timer does not award XP or Coins.</Text>
+        <View style={styles.actions}>{focusDurations.map(minutes=><StudyAction key={minutes} label={'Focus for '+minutes+' min'} disabled={blocked}
+          onPress={()=>void act({kind:'start',minutes,id:Crypto.randomUUID(),zone})}/>)} </View>
+      </>}
     </>}
     {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
   </View>;
@@ -111,11 +117,13 @@ export default function CardFocusTimer({card,today,zone,disabled,anotherCardActi
   return <View style={styles.panel} testID={'focus-timer-'+card.id}>
     <Text accessibilityRole="header" style={styles.title}>Focus timer</Text>
     <Text accessibilityLiveRegion="polite" style={styles.copy}>{remaining===0?'Session ready to log':running?'Focus session running':'Focus session paused'}</Text>
+    {!!session.studyTarget&&<Text style={styles.copy}>Planned block: {session.studyTarget.topic||card.title} · {session.minutes} min · {formatProjectDate(session.studyTarget.day)}</Text>}
     <FocusCountdown session={session}/>
     {review?<View style={styles.review} testID="focus-log-review">
       <Text accessibilityRole="header" style={styles.title}>Review completed focus</Text>
       <Text style={styles.copy}>{review.session.minutes} min timer · {formatProjectDate(review.finishDay)} · {review.finishZone}</Text>
       <Text style={styles.copy}>A timer alone doesn’t prove you studied. Choose what you actually did. Nothing is logged until you confirm.</Text>
+      {!!session.studyTarget&&!candidates.some(s=>JSON.stringify(s)===JSON.stringify(session.studyTarget))&&<Text style={styles.copy}>The original planned block is no longer an exact match. Check the actual study before you save.</Text>}
       {choice('Log focus only',review.credit.kind==='note',{kind:'note'},'note')}
       {canCredit&&<>
         {candidates.length>0&&<Text style={styles.label}>Match a planned study block of the same length</Text>}
@@ -149,7 +157,7 @@ const styles=StyleSheet.create({
  countdown:{color:blue.ink,fontWeight:'800',fontSize:30,fontVariant:['tabular-nums']},actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
  review:{backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:9,padding:9,gap:8},
  label:{color:blue.ink,fontWeight:'700',fontSize:13},choice:{...buttons.tile,minHeight:44,paddingHorizontal:8,paddingVertical:7,justifyContent:'center'},
- selected:{...buttons.selected},choiceText:{...buttons.label,fontSize:13,lineHeight:18},disabled:{opacity:.45},error:{color:blue.ember,fontWeight:'700'},
+ startPlanned:{...buttons.selected,minHeight:44,padding:10,alignItems:'center',justifyContent:'center'},selected:{...buttons.selected},choiceText:{...buttons.label,fontSize:13,lineHeight:18},disabled:{opacity:.45},error:{color:blue.ember,fontWeight:'700'},
 });
 
 const paletteBase_styles=styles;

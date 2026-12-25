@@ -1,15 +1,15 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatProjectDate, studySessionClock, studyClockNeedsReview, studyAgendaItems, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, studySessionClock, studyClockNeedsReview, studyAgendaItems, makeStudyFocusSeed, type StudyFocusSeed, type StudySessionRef } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import StudySessionForm, { StudyAction } from './StudySessionForm';
 
-export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, selectedStudy, onShowAll }: {
+export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, onFocusStudy, selectedStudy, onShowAll }: {
   blueHourReview?: boolean;
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onOpenCards: () => void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onOpenCards: () => void; onFocusStudy?:(seed:StudyFocusSeed)=>void; selectedStudy?:StudySessionRef|null; onShowAll?:()=>void;
 }) {
   const review=usePaletteStyles(paletteBase_review);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -36,6 +36,8 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
       const ref = {cardId:row.cardId,sessionId:row.sessionId};
       const editOpen = editing?.cardId === row.cardId && editing.sessionId === row.sessionId;
       const disabled = saving || (!session.complete && group === 'upcoming');
+      const card=cards.find(c=>c.id===row.cardId);
+      const focusSeed=card&&makeStudyFocusSeed(projects.ownerId,today,projects.timeZone,card,session);
       return <View style={[styles.row, blueHourReview && review.divider]} key={JSON.stringify([row.cardId,row.sessionId])}>
         <Text style={[styles.title, blueHourReview && review.ink]}>{label}</Text>
         <Text style={[styles.muted, blueHourReview && review.body]}>{session.topic ? title+' · ' : ''}{session.day === today ? 'Today' : formatProjectDate(session.day)} · {session.minutes} min{group === 'overdue' ? ' · Missed' : ''}</Text>
@@ -53,7 +55,8 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
             style={[styles.check,disabled && styles.disabled]}>
             <Text style={[styles.muted, blueHourReview && review.body]}>{session.complete ? '✓ Studied · Undo' : group === 'upcoming' ? 'Upcoming' : '□ Mark studied'}</Text>
           </Pressable>
-          {!session.complete && <StudyAction blueHourReview={blueHourReview} label={'Edit study: '+label} onPress={() => setEditing(ref)} disabled={saving} />}
+          {!session.complete && <StudyAction blueHourReview={blueHourReview} label='Edit' accessibilityLabel={'Edit study: '+label} onPress={() => setEditing(ref)} disabled={saving} />}
+          {focusSeed&&onFocusStudy&&<StudyAction blueHourReview={blueHourReview} label={card?.focusSession?.studyTarget?.id===session.id?'Continue focus':'Focus '+session.minutes+' min'} accessibilityLabel={'Focus study: '+label} onPress={()=>onFocusStudy(focusSeed)} disabled={saving}/>}
         </View>}
       </View>;
     })}
