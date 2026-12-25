@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/';
 const out=process.env.LIFEQUEST_QA_SHOTS;
+if(out)require('node:fs').mkdirSync(out,{recursive:true});
 const today='2026-12-23',next='2026-12-24',zone='Asia/Karachi';
 const user={id:'00000000-0000-4000-8000-000000000121',aud:'authenticated',role:'authenticated',email:'prayers@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'};
 const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
@@ -12,9 +13,10 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
 (async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.LIFEQUEST_QA_CHROMIUM?{executablePath:process.env.LIFEQUEST_QA_CHROMIUM}:{})});
  try{for(const [width,height] of [[320,700],[390,844],[430,900]]){
-   const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,timezoneId:width===430?'UTC':zone,locale:'en-GB'});
-   try{
+   const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,timezoneId:width===430?'UTC':zone,locale:'en-GB',reducedMotion:width===430?'reduce':'no-preference'});
    const page=await ctx.newPage(),errors=[],external=[],previews=[],saves=[],profileWrites=[],prayerWrites=[];
+   let releaseInitialAgenda,initialAgendaHeld=false;const initialAgendaGate=new Promise(resolve=>{releaseInitialAgenda=resolve;});
+   try{
    let currentDay=today,profile={display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:today+'T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
    let days={},wrongZone=true,failSave=true,outage=false;
    page.on('pageerror',e=>errors.push(e.message));
@@ -60,6 +62,7 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
          if(args.p_day===currentDay)days[currentDay]=rows(currentDay,args.p_times);
          data={user_id:user.id,day:args.p_day,location:loc};
        }
+       if(action==='ensure_occurrences'&&!initialAgendaHeld){initialAgendaHeld=true;await initialAgendaGate;}
        if(action==='ensure_prayer_occurrences'){assert.equal(args.p_date,currentDay);if(!days[currentDay])days[currentDay]=rows(currentDay,{...timings,Asr:profile.prayer_location.lat===31.52?'15:30':'15:25'});data=5;}
        if(['mark_prayer','unmark_prayer','x_rewards_action'].includes(action))prayerWrites.push(action);
      }
@@ -67,16 +70,28 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    });
    await page.goto(site+'#/dev'); // release route guard
    await page.getByRole('button',{name:'Settings',exact:true}).waitFor();
-   await page.getByRole('button',{name:'Set prayer location',exact:true}).tap();
+   const setup=page.getByRole('button',{name:'Set prayer location',exact:true});
+   // The actual primary card changes its geometry when the initial Agenda
+   // load finishes. The old product exposed an actionable prayer button
+   // before that change; a real touch could land on the moving layout.
+   await page.getByText('Nora',{exact:true}).waitFor();await setup.waitFor();
+   try{assert.equal(await setup.isEnabled(),false,'Prayer setup must not be actionable during the initial calendar load');assert.equal(previews.length,0);}
+   finally{releaseInitialAgenda();}
+   await setup.tap();
    const modal=page.getByTestId('prayer-location-settings');
-   await modal.getByRole('heading',{name:'Prayer location',exact:true}).waitFor();
+   await modal.getByRole('heading',{name:'Prayer location',exact:true}).waitFor();await page.clock.runFor(220);
+   const dock=modal.getByTestId('prayer-location-action-dock'),body=modal.getByTestId('prayer-location-scroll');
+   const fixedAction=async name=>{const b=dock.getByRole('button',{name,exact:true}),r=await b.boundingBox();assert(r&&r.height>=44&&r.y>=0&&r.y+r.height<=height,'Fixed action is visible and accessible: '+name);assert(await b.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),'Action is not covered');return r;};
+   const formAction=await fixedAction('Review prayer times');await body.evaluate(el=>{el.scrollTop=el.scrollHeight;});await page.clock.runFor(150);assert.deepEqual(await fixedAction('Review prayer times'),formAction,'Review action stays visible when form scrolls');await body.evaluate(el=>{el.scrollTop=0;});
+   if(out)await page.screenshot({path:out+'/prayer-form-'+width+'.png'});
    await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
    await modal.getByText(/Enter valid latitude/).waitFor();assert.equal(previews.length,0);
-   await modal.getByRole('radio',{name:'Faisalabad',exact:true}).tap();
+   const city=modal.getByRole('radio',{name:'Faisalabad',exact:true});await city.tap();assert.equal(await city.getAttribute('aria-checked'),'true');
+   const color=await city.evaluate(el=>getComputedStyle(el).backgroundColor);assert.notEqual(color,await modal.getByRole('radio',{name:'Lahore',exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),'Selection is visually distinct');
    await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
    await modal.getByText(/timetable does not match/).waitFor();assert.equal(saves.length,0);
    await modal.getByRole('button',{name:'Review prayer times',exact:true}).tap();
-   await page.getByTestId('review-prayer-timetable').waitFor();
+   await page.getByTestId('review-prayer-timetable').waitFor();await fixedAction('Confirm prayer location');await fixedAction('Discard review');
    await modal.getByText('05:10 – 07:00 sunrise',{exact:true}).waitFor();
    await modal.getByText('18:45 – 05:11 next day',{exact:true}).waitFor();
    assert.equal(profile.prayer_location,null);assert.equal(saves.length,0);
@@ -92,7 +107,7 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    await modal.getByRole('button',{name:'Confirm prayer location',exact:true}).tap();
    await modal.getByText(/Location saved from/).waitFor();
    assert.equal(profile.prayer_location.lat,31.45);assert.equal(days[today].length,5);
-   await modal.getByRole('button',{name:'Done',exact:true}).tap();
+   await fixedAction('Done');await modal.getByRole('button',{name:'Done',exact:true}).tap();
    await page.getByRole('checkbox',{name:/Asr/}).waitFor();
    const original=JSON.stringify(days[today]);const previousCount=previews.length;
    await page.reload();await page.getByRole('checkbox',{name:/Asr/}).waitFor();
@@ -126,6 +141,6 @@ const rows=(day,t)=>clockRows.map(([prayer,start,end])=>({id:day+'-'+prayer,pray
    assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    console.log(width+'px Prayer location: real Home/Settings review, invalid and wrong zone, stale receipt, saved timetable, future change, isolated draft and outage/retry PASS');
-   }finally{await ctx.close();}
+   }catch(e){if(out)await page.screenshot({path:out+'/prayer-location-failure-'+width+'.png'}).catch(()=>{});console.error(width+'px prayer UI',await page.locator('body').innerText().catch(()=>''),{errors,previews:previews.length,saves:saves.length});throw e;}finally{releaseInitialAgenda();await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

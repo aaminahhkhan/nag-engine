@@ -48,6 +48,7 @@ type HomeScreenProps = {
   prayerEarlyAttempts: number;
   hasPrayerLocation: boolean;
   prayersEnabled: boolean;
+  prayerSetupReady: boolean;
   now: Date;
   loading: boolean;
   busy: boolean;
@@ -132,6 +133,7 @@ export default function HomeScreen({
   prayerEarlyAttempts,
   hasPrayerLocation,
   prayersEnabled,
+  prayerSetupReady,
   now,
   loading,
   busy,
@@ -178,7 +180,7 @@ export default function HomeScreen({
   };
   const prayerStrip=prayersEnabled?<PrayerStrip
     busy={busy} dayLocked={prayerDayLocked} earlyAttempts={prayerEarlyAttempts}
-    hasLocation={hasPrayerLocation} now={now} onOpenLocation={onOpenPrayerLocation}
+    hasLocation={hasPrayerLocation} locationReady={prayerSetupReady} now={now} onOpenLocation={onOpenPrayerLocation}
     onTogglePrayer={onTogglePrayer} prayers={prayerOccurrences} timeZone={prayerTimeZone}
     selectedPrayerId={selectedPrayerId}/>:null;
   const companion=equippedPlayerCompanion(userState?.equipped_companion,userState?.title_level_reached);

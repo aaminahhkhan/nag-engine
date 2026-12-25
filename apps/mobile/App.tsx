@@ -698,7 +698,8 @@ function SignedInShell({
           prayerDayLocked={data.prayerDayLocked}
           prayerEarlyAttempts={data.prayerEarlyAttempts}
           hasPrayerLocation={data.hasPrayerLocation}
-          prayersEnabled={data.prayersEnabled}
+          prayersEnabled={!!data.profile&&data.prayersEnabled}
+          prayerSetupReady={!!data.profile&&!data.loading&&!data.calendarChanging&&!data.needsOnboarding&&!data.agendaUnavailable}
           now={data.now}
           loading={data.loading}
           busy={data.busy}
@@ -726,7 +727,7 @@ function SignedInShell({
           onOpenAddTask={() => setAddModalOpen(true)}
           onOpenSettings={() => { data.clearError(); setSettingsOpen(true); }}
           onOpenDev={() => setRoute('dev')}
-          onOpenPrayerLocation={()=>{data.clearError();setPrayerLocationOpen(true);}}
+          onOpenPrayerLocation={()=>{if(!data.profile||data.loading||data.calendarChanging||data.needsOnboarding||data.agendaUnavailable)return;data.clearError();setPrayerLocationOpen(true);}}
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles} onOpenMorningCheckIn={openMorningCheckIn}
         />

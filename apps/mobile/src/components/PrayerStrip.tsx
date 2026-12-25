@@ -17,6 +17,7 @@ type PrayerStripProps = {
   dayLocked: boolean;
   earlyAttempts: number;
   hasLocation: boolean;
+  locationReady: boolean;
   onTogglePrayer: (item: PrayerOccurrenceItem) => void;
   onOpenLocation: () => void;
 };
@@ -30,6 +31,7 @@ export default function PrayerStrip({
   dayLocked,
   earlyAttempts,
   hasLocation,
+  locationReady,
   onTogglePrayer,
   onOpenLocation,
 }: PrayerStripProps) {
@@ -52,9 +54,9 @@ export default function PrayerStrip({
     </Pressable>;
   if(!current.length)return <View style={styles.card}>
     <View style={styles.header}><Text style={styles.title}>Prayers</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={hasLocation?'Review prayer location':'Set prayer location'} onPress={onOpenLocation} style={{minHeight:44,justifyContent:'center'}}><Text style={styles.setupLink}>{hasLocation?'Review location →':'Set location →'}</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={hasLocation?'Review prayer location':'Set prayer location'} disabled={!locationReady} accessibilityState={{disabled:!locationReady}} onPress={onOpenLocation} style={{minHeight:44,justifyContent:'center'}}><Text style={styles.setupLink}>{!locationReady?'Checking…':hasLocation?'Review location →':'Set location →'}</Text></Pressable>
     </View>
-    <Text style={styles.emptyHint}>{hasLocation?'Verified prayer times are not loaded yet. Refresh or review your location and timezone.':'Choose your location and review calculated prayer times.'}</Text>
+    <Text style={styles.emptyHint}>{!locationReady?'Checking your saved day and prayer settings.':hasLocation?'Verified prayer times are not loaded yet. Refresh or review your location and timezone.':'Choose your location and review calculated prayer times.'}</Text>
     {!!selected&&<Text testID="selected-prayer-window" style={styles.selectedWindow}>Last night’s Isha · {formatClock(selected.window_start)}–{formatClock(selected.window_end)}</Text>}
     {carry}
   </View>;
