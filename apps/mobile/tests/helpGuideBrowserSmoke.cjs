@@ -4,6 +4,7 @@ const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.en
 fs.mkdirSync(out,{recursive:true});
 const day='2026-12-24',owner='00000000-0000-4000-8000-000000000071';
 const user={id:owner,aud:'authenticated',role:'authenticated',email:'guide@example.invalid',app_metadata:{},user_metadata:{},created_at:day+'T00:00:00Z'};
+const altTheme=process.env.LIFEQUEST_HELP_THEME==='plum_glow'?'plum_glow':null;
 const session={access_token:'guide-fixture-only',refresh_token:'guide-fixture-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
 const topics=[['Daily life','plan',[['Agenda','heading','Agenda'],['First plan','id','starter-plan-screen'],['Protected time','id','protected-time-screen'],['Health reminders','heading','Medication & supplements']]],
  ['Study','study',[['Study & project cards','heading','Project cards'],['Focus sessions','id','focus-reward-screen'],['Progress journal','id','progress-journal'],['Chat with X','id','x-chat-screen']]],
@@ -21,7 +22,7 @@ async function check(browser,w,h){
    let data=[];
    if(u.pathname==='/auth/v1/user')data=user;
    if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:day+'T00:00:00Z',prayer_location:null,intensity:2,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
-   if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0};
+   if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,...(altTheme?{user_id:owner,level:3,title_level_reached:3,equipped_theme:altTheme}: {})};
    if(u.pathname.includes('/rpc/')){
     const name=u.pathname.split('/').at(-1),args=req.postDataJSON()??{};data={};
     if(name==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
@@ -36,6 +37,7 @@ async function check(browser,w,h){
   const tab=name=>page.getByRole('tab',{name,exact:true});
   async function openHelp(){await page.goto(site+'#/help');await help.waitFor();}
   await page.goto(site);await b('Help').tap();await help.waitFor();
+  if(altTheme)assert.equal(await help.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(56, 39, 62)','Actual equipped Plum palette must reach Help');
   assert.equal(await tab('Daily life').getAttribute('aria-selected'),'true');
   for(const [label] of topics){const r=await tab(label).boundingBox();assert(r&&r.width>=44&&r.height>=44&&r.x>=0&&r.x+r.width<=w,'Minimum guide tab target '+label+' at '+w+'px: '+JSON.stringify(r));}
   await tab('Daily life').focus();await page.keyboard.press('End');await page.getByTestId('help-topic-settings').waitFor();assert.equal(await tab('Settings').getAttribute('aria-selected'),'true');
@@ -43,7 +45,12 @@ async function check(browser,w,h){
   for(const [label,id,links] of topics){
    await tab(label).tap();const panel=page.getByTestId('help-topic-'+id);await panel.waitFor();
    for(const [,other] of topics)if(other!==id)assert.equal(await page.getByTestId('help-topic-'+other).count(),0);
-   assert.equal(await tab(label).getAttribute('aria-selected'),'true');await page.screenshot({path:out+'/help-'+id+'-'+w+'.png'});
+   assert.equal(await tab(label).getAttribute('aria-selected'),'true');
+   const colors=await Promise.all(links.map(async([link])=>{const route=panel.getByRole('button',{name:link,exact:true});return {bg:await route.evaluate(el=>getComputedStyle(el).backgroundColor),fg:await route.getByText(link,{exact:true}).evaluate(el=>getComputedStyle(el).color)};}));
+   const lum=value=>value.match(/\d+/g).slice(0,3).map(n=>{const c=+n/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+   assert(new Set(colors.map(x=>x.bg)).size>=2,'Guide links must express different meanings');
+   assert(colors.every(({bg,fg})=>{const a=lum(bg),b=lum(fg);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5;}),'Actual guide labels must have readable contrast');
+   await page.screenshot({path:out+'/help-'+id+'-'+w+'.png'});
    for(const [link,kind,target] of links){
     const choice=panel.getByRole('button',{name:link,exact:true});const r=await choice.boundingBox();assert(r&&r.height>=44&&r.width>=44,'Guide action target '+link);
     await choice.tap();

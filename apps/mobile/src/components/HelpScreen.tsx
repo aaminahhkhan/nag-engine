@@ -2,6 +2,9 @@ import {useState} from 'react';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
+import QuestArtBadge from './QuestArtBadge';
+import type {HomeQuestGlyphId} from './HomeQuestGlyph';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {Platform,Pressable,ScrollView,StyleSheet,Text,View} from 'react-native';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -18,11 +21,11 @@ const guides:Record<Topic,Guide>={
   {label:'Agenda',description:'Today, routines, upcoming tasks and the timeline.',route:'agenda'},
   {label:'First plan',description:'Set up a task, routine or goal at your own pace.',route:'starter'},
   {label:'Protected time',description:'Keep appointments, sleep and rest clear of study plans.',route:'protected'},
-  {label:'Health reminders',description:'Manage your own medicine or care reminders; no inferred doses.',route:'medications'},
+  {label:'Health reminders',description:'Record water and sleep or set your own medication reminders. No inferred doses.',route:'medications'},
  ],note:'A free moment can be a break. X offers ideas; you decide what to do.'},
  study:{title:'Study in your own rhythm',intro:'Keep the next step visible, rather than cramming everything into today.',actions:[
   {label:'Study & project cards',description:'Exams, deadlines, chapters, roadmaps, recall and file clues.',route:'cards'},
-  {label:'Focus sessions',description:'Start a timer and review the finished session before credit.',route:'focus-earn'},
+  {label:'Focus sessions',description:'Optional server-timed earning: check in halfway, then explicitly claim XP and Coins.',route:'focus-earn'},
   {label:'Progress journal',description:'Review saved tasks, study time and Coins by date.',route:'progress'},
   {label:'Chat with X',description:'Ask for a study plan or a chapter idea; review any proposed changes.',route:'chat'},
  ],note:'File clues are chosen by you. They do not prove task completion or award Coins.'},
@@ -41,6 +44,15 @@ const guides:Record<Topic,Guide>={
  ],note:Platform.OS==='web'?'This browser build does not send phone reminders. Installed-app reminders also need the phone’s notification permission.':'Phone notifications need permission, reminders switched on and a scheduled time. You can turn reminders off anytime.'},
 };
 
+// The visual cue identifies what the real route does, not a new action.
+const guideAppearance:Record<GuideAction['route'],{glyph:HomeQuestGlyphId;tone:typeof meaning.plan|typeof meaning.care|typeof meaning.pending|typeof meaning.muted}>={
+ agenda:{glyph:'agenda',tone:meaning.plan},starter:{glyph:'plan',tone:meaning.plan},protected:{glyph:'rest',tone:meaning.care},
+ medications:{glyph:'medications',tone:meaning.care},cards:{glyph:'cards',tone:meaning.plan},'focus-earn':{glyph:'focus',tone:meaning.pending},
+ progress:{glyph:'progress',tone:meaning.pending},chat:{glyph:'chat',tone:meaning.muted},room:{glyph:'x_room',tone:meaning.muted},promises:{glyph:'promises',tone:meaning.care},
+ gift:{glyph:'daily_gift',tone:meaning.pending},shop:{glyph:'shop',tone:meaning.pending},achievements:{glyph:'achievements',tone:meaning.pending},
+ settings:{glyph:'help',tone:meaning.muted},memory:{glyph:'cards',tone:meaning.care},privacy:{glyph:'cards',tone:meaning.plan},
+};
+
 export default function HelpScreen({onHome,onOpen,onSettings}:{
  onHome:()=>void;onOpen:(route:HelpDestination)=>void;onSettings:()=>void;
 }){
@@ -49,19 +61,20 @@ export default function HelpScreen({onHome,onOpen,onSettings}:{
  const guide=guides[topic];
  return <View style={styles.root} testID="lifequest-help">
   <BlueHourHeader title="Help" back={{label:'Home',onPress:onHome}}/>
-  <View style={styles.banner}><Text style={styles.eyebrow}>LIFEQUEST GUIDE</Text><Text style={styles.subtitle}>Find your next step.</Text></View>
+  <View style={styles.banner}><QuestArtBadge id="help" tone={meaning.pending}/><View style={styles.bannerText}><Text style={styles.eyebrow}>LIFEQUEST GUIDE</Text><Text style={styles.subtitle}>Find your next step.</Text></View></View>
   <FocusedSectionTabs sections={topics} selected={topic} onSelect={setTopic} label="Guide topics"/>
   <ScrollView key={topic} testID={'help-topic-'+topic} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
    <View style={styles.card}>
     <Text accessibilityRole="header" style={styles.heading}>{guide.title}</Text>
     <Text style={styles.body}>{guide.intro}</Text>
     <View style={styles.links}>
-     {guide.actions.map(action=><Pressable key={action.route} accessibilityRole="button" accessibilityLabel={action.label}
+     {guide.actions.map(action=>{const appearance=guideAppearance[action.route];return <Pressable key={action.route} accessibilityRole="button" accessibilityLabel={action.label}
       accessibilityHint={action.description} onPress={()=>action.route==='settings'?onSettings():onOpen(action.route)}
-      style={({pressed})=>[styles.button,pressed&&styles.pressed]}>
-      <View style={styles.buttonText}><Text style={styles.buttonLabel}>{action.label}</Text><Text style={styles.buttonCopy}>{action.description}</Text></View>
-      <Text accessible={false} importantForAccessibility="no" style={styles.chevron}>›</Text>
-     </Pressable>)}
+      style={({pressed})=>[styles.button,{backgroundColor:appearance.tone.surface,borderColor:appearance.tone.border,borderBottomColor:appearance.tone.ink},pressed&&styles.pressed]}>
+      <QuestArtBadge id={appearance.glyph} tone={appearance.tone} compact inset/>
+      <View style={styles.buttonText}><Text style={[styles.buttonLabel,{color:appearance.tone.ink}]}>{action.label}</Text><Text style={[styles.buttonCopy,{color:appearance.tone.ink}]}>{action.description}</Text></View>
+      <Text accessible={false} importantForAccessibility="no" style={[styles.chevron,{color:appearance.tone.ink}]}>›</Text>
+     </Pressable>})}
     </View>
    </View>
    {!!guide.note&&<View style={styles.note}><Text style={styles.noteLabel}>GOOD TO KNOW</Text><Text style={styles.noteCopy}>{guide.note}</Text></View>}
@@ -70,7 +83,7 @@ export default function HelpScreen({onHome,onOpen,onSettings}:{
 }
 const base=StyleSheet.create({
  root:{flex:1,minHeight:0,backgroundColor:blue.night},
- banner:{paddingHorizontal:14,paddingTop:10,gap:2},
+ banner:{paddingHorizontal:14,paddingTop:10,gap:8,flexDirection:'row',alignItems:'center'},bannerText:{flex:1,minWidth:0,gap:2},
  eyebrow:{fontSize:11,letterSpacing:1.2,fontWeight:'800',color:blue.gold},
  subtitle:{fontSize:18,lineHeight:24,fontWeight:'800',color:blue.cream},
  content:{padding:12,paddingBottom:24,gap:10},
@@ -84,7 +97,7 @@ const base=StyleSheet.create({
  buttonCopy:{color:blue.cream,fontSize:12,lineHeight:17},
  chevron:{color:blue.gold,fontSize:24,lineHeight:27,fontWeight:'800'},
  pressed:{opacity:.84},
- note:{backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,borderRadius:10,padding:12,gap:4},
- noteLabel:{fontSize:10,letterSpacing:1,fontWeight:'800',color:blue.gold},
- noteCopy:{fontSize:13,lineHeight:19,color:blue.cream},
+ note:{backgroundColor:meaning.care.surface,borderWidth:1,borderColor:meaning.care.border,borderRadius:10,padding:12,gap:4},
+ noteLabel:{fontSize:10,letterSpacing:1,fontWeight:'800',color:meaning.care.ink},
+ noteCopy:{fontSize:13,lineHeight:19,color:meaning.care.ink},
 });
