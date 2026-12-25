@@ -65,15 +65,13 @@ class NativePhaseFixture(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,'no replacement text'):smoke.fill('Password','fixturepass123',clear=True,dismiss=False,verify_focus=True)
             self.assertFalse(any(c.args[:3]==('shell','input','text') for c in adb.call_args_list))
 
-    def test_contiguous_fictional_secret_keeps_focus_and_one_keyboard_input(self):
-        with patch.object(smoke.ui,'focus_editable_input') as focused,patch.object(smoke.ui,'ui_tree'),patch.object(smoke.ui,'focused_editable_input',return_value=object()),patch.object(smoke.ui,'adb',return_value=b'') as adb,patch.object(smoke.time,'sleep'):
-            smoke.fill('Password','fixturepass123',clear=True,dismiss=False,verify_focus=True,contiguous_fixture_secret=True)
+    def test_fictional_secure_input_is_paced_with_exact_focus(self):
+        with patch.object(smoke.ui,'focus_editable_input') as focused,patch.object(smoke.ui,'ui_tree'),patch.object(smoke.ui,'focused_editable_input',return_value=object()),patch.object(smoke.ui,'adb',return_value=b'') as adb,patch.object(smoke.time,'sleep') as sleep:
+            smoke.fill('Password','fixturepass123',clear=True,dismiss=False,verify_focus=True)
             focused.assert_called_once_with('Password')
-            self.assertEqual([c.args for c in adb.call_args_list if c.args[:3]==('shell','input','text')],[('shell','input','text','fixturepass123')])
+            self.assertEqual([c.args for c in adb.call_args_list if c.args[:3]==('shell','input','text')],[('shell','input','text',ch) for ch in 'fixturepass123'])
+            self.assertEqual([c.args for c in sleep.call_args_list].count((.18,)),14)
             self.assertFalse(any(c.args[:2]==('shell','dumpsys') for c in adb.call_args_list))
-        with patch.object(smoke.ui,'adb') as adb:
-            with self.assertRaises(ValueError):smoke.fill('Email','abc123',clear=True,verify_focus=True,contiguous_fixture_secret=True)
-            adb.assert_not_called()
 
     def test_explicit_ime_path_does_not_query_or_dismiss_keyboard(self):
         with patch.object(smoke.ui,'focus_editable_input') as focused,patch.object(smoke.ui,'adb',return_value=b'mInputShown=true') as adb,patch.object(smoke.time,'sleep'):

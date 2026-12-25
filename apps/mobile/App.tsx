@@ -990,6 +990,9 @@ function AuthenticatedApp() {
       if(!bindSelectedUsageOwner(ownerRef.current))setMessage('Private app-use session could not be bound. Usage checks remain disabled.');
       setSession(nextSession);
       if(nextSession&&previous!==nextSession.user.id){
+        // The secure input belongs to the signed-out form, not the session.
+        // Never restore the previous account password after sign-out.
+        authFields.current.password='';setPassword('');
         // Queue auth calls must happen outside the auth callback.
         const owner=nextSession.user.id;
         setTimeout(()=>{
@@ -1153,6 +1156,7 @@ function AuthenticatedApp() {
                 style={styles.input}
                 textContentType="emailAddress"
                 value={email}
+                editable={!busy}
               /></View>
 
               <View onLayout={e=>{authFieldY.current.password=e.nativeEvent.layout.y;}}><Text style={styles.label}>Password</Text>
@@ -1172,7 +1176,10 @@ function AuthenticatedApp() {
                 secureTextEntry
                 style={styles.input}
                 textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
-                value={password}
+                // Keep native editing authoritative: React renders must not
+                // replay a stale controlled password into an active IME.
+                defaultValue=""
+                editable={!busy}
               /></View>
 
               {!!message && (
@@ -1210,7 +1217,7 @@ function AuthenticatedApp() {
                 </Text>
               </Pressable>
             </>}
-            <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void guest.enterGuest()} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={()=>{passwordInput.current?.clear();authFields.current.password='';setPassword('');void guest.enterGuest();}} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
             <Text style={styles.guestNote}>Your offline plan stays on this device until you choose to import it. Local checks don’t earn Coins.</Text>
           </View>
         </ScrollView>

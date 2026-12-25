@@ -27,8 +27,8 @@ fs.mkdirSync(out,{recursive:true});
   };
   const email=()=>page.getByRole('textbox',{name:'Email',exact:true});
   const password=()=>page.getByLabel('Password',{exact:true});
-  const credentials=async (address,pass)=>{await email().fill(address);await email().press('Enter');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Password');await password().fill(pass)};
-  const signOut=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor()};
+  const credentials=async (address,pass)=>{await email().fill(address);await email().press('Enter');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Password');await password().fill('');await password().pressSequentially(pass,{delay:12});assert(await password().inputValue()===pass,'Actual field retains exact typed password through rerenders')};
+  const signOut=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor();assert(await password().inputValue()==='','Previous password must not survive sign-out');assert.equal(await b('Sign in').isEnabled(),false)};
   try{
   await page.goto(site);
   await credentials('returning@example.invalid','abc');assert.equal(await b('Sign in').isEnabled(),false);await password().press('Enter');await t('Enter a password with at least 6 characters.').waitFor();assert.deepEqual(auth,[],'Invalid keyboard input must not submit');await page.screenshot({path:out+'/short-password-'+width+'.png'});
