@@ -24,6 +24,7 @@ PRAYER_USER = "prayer@example.invalid"
 AGENDA_USER = "agenda@example.invalid"
 PASSIVE_USER = "passive@example.invalid"
 RHYTHM_USER = "rhythm@example.invalid"
+PLAN_USER = "plan@example.invalid"
 GIFT_USER = "gift@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
 LOCK = threading.RLock()
@@ -225,6 +226,31 @@ def rhythm_account():
     a["rhythm_target"]={"kind":"rhythm","clock":start.strftime("%H:%M"),"at_ms":int(start.timestamp()*1000)}
     return a
 
+def plan_account():
+    a=account(PLAN_USER,"Planning Maple")
+    at=now()
+    # Any UTC hour maps to local 16 using a legal fixed-offset IANA zone.
+    offset=(16-at.hour+12)%24-12
+    zone="UTC" if offset==0 else "Etc/GMT"+("-" if offset>0 else "+")+str(abs(offset))
+    local=at.astimezone(ZoneInfo(zone))
+    a["profile"].update(timezone=zone,nags_enabled=True)
+    a["state"].update(streak_current=3,streak_best=3)
+    a["closures"].update((local.date()-timedelta(days=i)).isoformat() for i in range(1,8))
+    start=local.replace(hour=16,minute=0,second=0,microsecond=0)
+    # A known fictional aggregate; authoritative prior receipt eligibility
+    # is separately verified against real migrations, never fabricated by app.
+    a["plan_target"]={"kind":"plan","clock":"16:00","at_ms":int(start.timestamp()*1000)}
+    return a
+
+
+def plan_fixture_target(a):
+    target=a.get("plan_target");zone=a["profile"]["timezone"];at=now();local=at.astimezone(ZoneInfo(zone));day=local.date().isoformat()
+    if not target or not a["profile"]["nags_enabled"] or a["profile"].get("morning_review_time") or a["state"]["streak_current"]<3:return None
+    if any(row["occurrence_date"]==day and row["status"]=="done" for row in a["occurrences"].values()):return None
+    if not target["at_ms"]<=at.timestamp()*1000<target["at_ms"]+3600000:return None
+    return target
+
+
 def rhythm_fixture_target(a):
     target=a.get("rhythm_target");zone=a["profile"]["timezone"];at=now();local=at.astimezone(ZoneInfo(zone));day=local.date().isoformat()
     if not target or not a["profile"]["nags_enabled"] or a["profile"].get("morning_review_time") or a["state"]["streak_current"]<5:return None
@@ -392,7 +418,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a["passive_attempts"],"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -413,6 +439,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=passive_account()
                 if email==GIFT_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=gift_account()
+                if email==PLAN_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=plan_account()
                 if email==RHYTHM_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=rhythm_account()
                 if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
@@ -539,7 +567,7 @@ class Handler(BaseHTTPRequestHandler):
             owner=a["user"]["id"]
             if b.get("expected_owner")!=owner:return self.reject("Exact rhythm owner required",403)
             if b!={"expected_owner":owner,"expected_zone":zone,"expected_today":today}:return self.reject("Exact rhythm calendar required",409)
-            return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":rhythm_fixture_target(a)})
+            return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":rhythm_fixture_target(a),"plan_target":plan_fixture_target(a)})
         if action=="recovery_day_snapshot":
             owner=a["user"]["id"];zone=a["profile"]["timezone"]
             if b.get("expected_owner")!=owner:return self.reject("Exact history owner required",403)
@@ -703,6 +731,17 @@ class Handler(BaseHTTPRequestHandler):
             if set(r)!={"owner_id","claim_id","day","zone","rule_id","reminder_key","target"}:
                 return self.reject("Exact claim required")
             t=r.get("target")
+            if r["rule_id"]=="C5_plan_checkin":
+                a["passive_attempts"]+=1;zone=a["profile"]["timezone"];at=now()
+                today=at.astimezone(ZoneInfo(zone)).date().isoformat()
+                try:uuid.UUID(r["claim_id"])
+                except (ValueError,TypeError,KeyError):return self.reject("Invalid plan claim")
+                key="plan-checkin/"+today
+                if r["day"]!=today or r["zone"]!=zone or r["reminder_key"]!=key or not t or t!=plan_fixture_target(a):
+                    return self.respond({**r,"outcome":"ineligible"})
+                if key in a["passive_claims"] or any(c["claim_id"]==r["claim_id"] for c in a["passive_claims"].values()):return self.respond({**r,"outcome":"already_claimed"})
+                a["passive_claims"][key]=r
+                return self.respond({**r,"outcome":"claimed"})
             if r["rule_id"]=="H1_rhythm_checkin":
                 at=now();zone=a["profile"]["timezone"];today=at.astimezone(ZoneInfo(zone)).date().isoformat()
                 try:uuid.UUID(r["claim_id"])
@@ -740,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
         if action == "log_owned_event":
             if not b.get("p_client_event_id"):
                 return self.reject("Missing event receipt")
-            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin"):
+            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin","C5_plan_checkin"):
                 payload=b.get("p_payload") or {};claimed=a["passive_claims"].get(payload.get("reminder_key"))
                 if not claimed or payload.get("passive_claim_id")!=claimed["claim_id"] or payload.get("sequence_id")!=claimed["claim_id"] or payload.get("beat_index")!=0:
                     return self.respond({"client_event_id":b["p_client_event_id"],"logged":False,"outcome":"invalid_passive_claim"})

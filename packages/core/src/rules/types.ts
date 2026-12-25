@@ -74,6 +74,7 @@ export interface EngineContext {
   tasks?: TaskContext[];
   task_snapshot_authoritative?: boolean;
   rhythm_target?:ReviewSlotTarget;
+  plan_target?:ReviewSlotTarget;
   rhythm_protected_ready?:boolean;
   move_tasks?: TaskContext[];
   deferred_task_reminders?:readonly DeferredTaskReminder[];
@@ -180,6 +181,7 @@ export interface Nag {
   evening_target?:EveningReviewTarget;
   morning_target?:ReviewSlotTarget;
   rhythm_target?:ReviewSlotTarget;
+  plan_target?:ReviewSlotTarget;
   prayer?: string;
   prayer_date?: string;
 }

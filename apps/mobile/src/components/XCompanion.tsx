@@ -5,7 +5,7 @@ import type { BubbleMessage } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
-import {RHYTHM_RULE} from '@foundation/core';
+import {RHYTHM_RULE,PLAN_CHECKIN_RULE} from '@foundation/core';
 
 type XCompanionProps = {
   bubbles: BubbleMessage[];
@@ -86,12 +86,14 @@ export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,ful
               style={[
                 styles.bubble,
                 bubble.ruleId===RHYTHM_RULE&&styles.careBubble,
+                bubble.ruleId===PLAN_CHECKIN_RULE&&styles.planBubble,
                 fullWidth&&styles.homeBubble,
                 idx === bubbles.length - 1 && styles.bubbleLast,
               ]}
             >
               {bubble.ruleId===RHYTHM_RULE&&<Text style={styles.careCaption}>A little check-in</Text>}
-              <Text accessibilityLiveRegion="polite" style={[styles.bubbleText,bubble.ruleId===RHYTHM_RULE&&styles.careText]}>
+              {bubble.ruleId===PLAN_CHECKIN_RULE&&<Text testID="plan-checkin-caption" style={styles.planCaption}>A little planning nudge</Text>}
+              <Text accessibilityLiveRegion="polite" style={[styles.bubbleText,bubble.ruleId===RHYTHM_RULE&&styles.careText,bubble.ruleId===PLAN_CHECKIN_RULE&&styles.planText]}>
                 {bubble.text}
               </Text>
             </View>
@@ -154,6 +156,9 @@ const styles = StyleSheet.create({
   careBubble:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},
   careCaption:{color:meaning.care.ink,fontSize:11,fontWeight:'800',marginBottom:2},
   careText:{color:meaning.care.ink},
+  planBubble:{backgroundColor:meaning.prayer.surface,borderColor:meaning.prayer.border},
+  planCaption:{color:meaning.prayer.ink,fontSize:11,fontWeight:"800",marginBottom:2},
+  planText:{color:meaning.prayer.ink},
   bubbleLast: {
     borderBottomLeftRadius: theme.radii.sm / 2,
   },

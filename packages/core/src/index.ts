@@ -146,6 +146,7 @@ export * from './planner/chatSyllabus';
 export * from './game/playerTitles';
 export * from './planner/previousDayRecovery';
 export * from './rules/detectors/rhythmCheckInDetector';
+export * from './rules/detectors/planCheckInDetector';
 
 export * from './planner/studySlots';
 

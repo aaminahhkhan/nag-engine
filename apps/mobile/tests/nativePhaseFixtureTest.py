@@ -103,7 +103,7 @@ class NativePhaseFixture(unittest.TestCase):
         for required in ["profile_settings_peer","offline_agenda","quick_chat_tools","multi_day_study"]:
             self.assertEqual(calls.count(required),1,required)
         evidence=top_level_calls("evidence_phase")
-        for required in ["relative_exam_review","native_folder_evidence","project_chat_capture","focused_gift_keepsakes"]:
+        for required in ["relative_exam_review","native_folder_evidence","project_chat_capture","focused_gift_keepsakes","focused_plan_checkin"]:
             self.assertEqual(evidence.count(required),1,required)
             self.assertNotIn(required,calls)
 

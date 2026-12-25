@@ -53,6 +53,6 @@ export const rhythmCheckInDetector:Detector=(events,state,now,_config,context)=>
  if(!target||!context?.task_snapshot_authoritative||!context.rhythm_protected_ready||!['home','agenda'].includes(context.current_screen??'')||
     (state.streak_current??0)<5||!rhythmTargetStillRelevant(target,context.tasks??[],now,state.timezone??'UTC',state.morning_review_time))return [];
  if(events.some(e=>['task_completed','task_uncompleted','task_created'].includes(e.type)&&profileDayKey(e.occurred_at,target.zone)===target.day&&new Date(e.occurred_at)<=now))return [];
- if((context.rule_history??[]).some(h=>h.rule_id==='B6_morning_review'&&profileDayKey(h.fired_at,target.zone)===target.day&&h.fired_at<=now))return [];
+ if((context.rule_history??[]).some(h=>(h.rule_id==='B6_morning_review'||h.rule_id==='C5_plan_checkin')&&profileDayKey(h.fired_at,target.zone)===target.day&&h.fired_at<=now))return [];
  return [{id:key(target.day),detector:'rhythm_checkin',data:{rhythm_target:target,reminder_key:key(target.day)},occurred_at:new Date(target.at),confidence:1}];
 };

@@ -9,7 +9,7 @@ import {
   canShowInAppNag,
   nagTargetStillRelevant,
   requiresPassiveNagClaim,makePassiveNagClaim,parsePassiveNagClaimReceipt,profileDayKey,
-  RHYTHM_RULE,RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot,rhythmProtectionAllows,type ReviewSlotTarget,type ProtectedTime,
+  RHYTHM_RULE,RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot,rhythmProtectionAllows,PLAN_CHECKIN_RULE,isCareCheckInRule,parsePlanCheckInSnapshot,type ReviewSlotTarget,type ProtectedTime,
   type PassiveNagClaim,type PassiveClaimOutcome,
   PRAYER_ORDER,prayerVisibleOnDay,
   checkedPrayerTimings,
@@ -242,10 +242,12 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const [error, setError] = useState<string | null>(null);
   const [nagHistoryStatus,setNagHistoryStatus]=useState<'loading'|'ready'|'partial'|'error'>('loading');
   const rhythmSnapshot=useRef<ReviewSlotTarget|null>(null);
+  const planSnapshot=useRef<ReviewSlotTarget|null>(null);
   const rhythmProtectionRef=useRef(rhythmProtection);rhythmProtectionRef.current=rhythmProtection;
-  const rhythmLocallyAllowed=useCallback((state:EngineUserState,at:Date)=>{
+  const rhythmLocallyAllowed=useCallback((state:EngineUserState,at:Date,rule:string=RHYTHM_RULE)=>{
     const protection=rhythmProtectionRef.current;
-    return (state.streak_current??0)>=5&&!state.morning_review_time&&!!protection&&rhythmProtectionAllows(protection.rows,protection.ready,at,state.timezone??'UTC');
+    return (state.streak_current??0)>=(rule===PLAN_CHECKIN_RULE?3:5)&&!state.morning_review_time&&
+      (rule!==PLAN_CHECKIN_RULE||!state.evening_review_time||state.evening_review_time<'15:40'||state.evening_review_time>='17:00')&&!!protection&&rhythmProtectionAllows(protection.rows,protection.ready,at,state.timezone??'UTC');
   },[]);
   const historyReadyRef=useRef(false);
   const taskSnapshotReadyRef=useRef(false);
@@ -344,7 +346,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       claim.day!==localDateForTimezone(claim.zone,now))){
       controllerRef.current.discardUndeliveredNag(nag);return false;
     }
-    if(!visible||(nag.rule_id===RHYTHM_RULE&&!rhythmLocallyAllowed(state,now))||(!historyReadyRef.current&&!nag.rule_id.startsWith('A1_poke_')&&!nag.rule_id.startsWith('D1_toggle_loop'))||!nag.beats.length||!shouldPreemptInFlightNag(activeRuleIdRef.current,nag.rule_id,pendingBeatsCountRef.current>0)){
+    if(!visible||(isCareCheckInRule(nag.rule_id)&&!rhythmLocallyAllowed(state,now,nag.rule_id))||(!historyReadyRef.current&&!nag.rule_id.startsWith('A1_poke_')&&!nag.rule_id.startsWith('D1_toggle_loop'))||!nag.beats.length||!shouldPreemptInFlightNag(activeRuleIdRef.current,nag.rule_id,pendingBeatsCountRef.current>0)){
       controllerRef.current.discardUndeliveredNag(nag);
       return false;
     }
@@ -396,7 +398,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     const active=activeNagRef.current;
     if(!active)return;
     const now=getNow(),state=toEngineState(profile,userState);
-    if(active.screen!==currentScreen||(active.nag.rule_id===RHYTHM_RULE&&!rhythmLocallyAllowed(state,now))||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
+    if(active.screen!==currentScreen||(isCareCheckInRule(active.nag.rule_id)&&!rhythmLocallyAllowed(state,now,active.nag.rule_id))||!canShowInAppNag({state,screen:currentScreen,now,foreground:isAppForeground(),suspended:nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(now),nag:active.nag})||
       !nagTargetStillRelevant(active.nag,toTaskContexts([...occurrences,...upcomingOccurrences]),prayerOccurrences,now,state.timezone,state.evening_review_time,state.morning_review_time))clearActiveNag();
   },[currentScreen,nagsSuspended,profile,userState,occurrences,upcomingOccurrences,prayerOccurrences,nowTick,getNow,clearActiveNag,rhythmLocallyAllowed,rhythmProtection?.ready,rhythmProtection?.rows]);
 
@@ -493,13 +495,16 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       }else state.morning_review_time=null;
       // A gentle care cue cannot displace a higher-priority visible task or
       // prayer. It may replace a lower-priority idle line after rest ends.
-      const priorRule=activeNagRef.current?.nag.rule_id,storedRhythm=rhythmSnapshot.current;
+      const priorRule=activeNagRef.current?.nag.rule_id,storedRhythm=rhythmSnapshot.current,storedPlan=planSnapshot.current;
+      const careState=toEngineState(activeProfile,activeState);
       // Avoid scanning the private protected calendar on every ordinary tick
       // unless an exact verified care window is actually due.
       const rhythmTarget=storedRhythm&&now.getTime()>=storedRhythm.at&&now.getTime()<storedRhythm.at+RHYTHM_WINDOW_MS&&
-        (!priorRule||getRulePriority(priorRule)<getRulePriority(RHYTHM_RULE))&&rhythmLocallyAllowed(state,now)?storedRhythm:undefined;
+        (!priorRule||getRulePriority(priorRule)<getRulePriority(RHYTHM_RULE))&&rhythmLocallyAllowed(careState,now)?storedRhythm:undefined;
+      const planTarget=storedPlan&&now.getTime()>=storedPlan.at&&now.getTime()<storedPlan.at+RHYTHM_WINDOW_MS&&
+        (!priorRule||getRulePriority(priorRule)<getRulePriority(PLAN_CHECKIN_RULE))&&rhythmLocallyAllowed(careState,now,PLAN_CHECKIN_RULE)?storedPlan:undefined;
       const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks,authoritativeTasks:true,
-        rhythmTarget,rhythmProtectedReady:!!rhythmTarget,
+        rhythmTarget,planTarget,rhythmProtectedReady:!!rhythmTarget||!!planTarget,
         moveTasks:moveSnapshotReadyRef.current?toTaskContexts(overrideMoveTasks??[...activeOccurrences,...latest.upcomingOccurrences]):[],
         deferredTaskReminders:heldTaskReminders.current,prayers:prayerDataReadyRef.current?(overridePrayers??latest.prayerOccurrences):[],
         excludedPassiveClaims:[...claimState.excluded.values()]});
@@ -519,7 +524,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             claimSurfaceEpoch.current===epoch&&refreshVersion.current===version&&taskSnapshotReadyRef.current&&historyReadyRef.current&&
             !calendarChangeRef.current&&!data.busy&&activeNagRef.current===priorNag&&data.screen===screen&&
             current.timezone===request.zone&&localDateForTimezone(request.zone,at)===request.day&&
-            (nag.rule_id!==RHYTHM_RULE||rhythmLocallyAllowed(current,at))&&
+            (!isCareCheckInRule(nag.rule_id)||rhythmLocallyAllowed(current,at,nag.rule_id))&&
             canShowInAppNag({state:current,screen,now:at,foreground:isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden'),suspended:data.nagsSuspended,cooldown:!!controllerRef.current.getCooldownUntil(at),nag})&&
             nagTargetStillRelevant(nag,toTaskContexts([...data.occurrences,...data.upcomingOccurrences]),data.prayerOccurrences,at,request.zone,current.evening_review_time,current.morning_review_time);
         };
@@ -537,16 +542,16 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
           },8000);
           try{
             const checkRhythmPrivate=async()=>{
-              if(nag.rule_id!==RHYTHM_RULE)return true;
+              if(!isCareCheckInRule(nag.rule_id))return true;
               const protection=rhythmProtectionRef.current;
               if(!protection?.ready||!await protection.verifyCurrent(protection.rows)||rhythmProtectionRef.current?.rows!==protection.rows||!relevant())return false;
               const raw=await AsyncStorage.getItem('@lifequest/day-reviews/v1/'+session.user.id);
               return !readDailyReviews(raw).some(r=>r.day===request.day)&&relevant();
             };
-            if(nag.rule_id===RHYTHM_RULE&&(!await checkRhythmPrivate()||abort.signal.aborted))return;
+            if(isCareCheckInRule(nag.rule_id)&&(!await checkRhythmPrivate()||abort.signal.aborted))return;
             const {data,error}=await client.rpc('claim_passive_nag',{p_request:request}).abortSignal(abort.signal);
             if(!error&&!abort.signal.aborted)outcome=parsePassiveNagClaimReceipt(data,request);
-            if(outcome!=='claimed'||!relevant()||(nag.rule_id===RHYTHM_RULE&&!await checkRhythmPrivate()))return;
+            if(outcome!=='claimed'||!relevant()||(isCareCheckInRule(nag.rule_id)&&!await checkRhythmPrivate()))return;
             // The private morning check-in may have been saved while the
             // network response was pending. Never upload its local contents.
             if(nag.rule_id==='B6_morning_review'){
@@ -590,7 +595,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     async (options?: { silent?: boolean }) => {
       if(calendarChangeRef.current)return;
       const version = ++refreshVersion.current;
-      taskSnapshotReadyRef.current=false;moveSnapshotReadyRef.current=false;rhythmSnapshot.current=null;
+      taskSnapshotReadyRef.current=false;moveSnapshotReadyRef.current=false;rhythmSnapshot.current=null;planSnapshot.current=null;
       // Resume, manual refresh and task mutations can fetch at the same time.
       const isCurrent = () => refreshOwnerMounted.current && version === refreshVersion.current;
       if (!supabase) {
@@ -1059,11 +1064,11 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             }catch{morningVerified=false;}
           }
         }
-        // H1 only reads the aggregate after an ordinary foreground refresh,
-        // from a confirmed opted-in profile with >=5 real streak days.
+        // H1/C5 read a small aggregate after an ordinary foreground refresh,
+        // from a confirmed opted-in profile with >=3 real streak days.
         // It never sends private/local records or observes device activity.
         if(isCurrent()&&completeAgenda&&nextProfile?.onboarded_at&&nextProfile.nags_enabled&&!nextProfile.morning_review_time&&
-           (nextState?.streak_current??0)>=5&&isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden')){
+           (nextState?.streak_current??0)>=3&&isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden')){
           const client=supabase;
           // Optional aggregate never blocks initial Agenda rendering or more
           // important reminder checks. A newer refresh/owner discards it.
@@ -1073,7 +1078,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
               const {data,error}=await client.rpc('rhythm_checkin_snapshot',{expected_owner:session.user.id,expected_zone:activeTimezone,expected_today:occurrenceDate}).abortSignal(abort.signal);
               if(isCurrent()&&!error&&!abort.signal.aborted){
                 rhythmSnapshot.current=parseRhythmCheckInSnapshot(data,session.user.id,occurrenceDate,activeTimezone);
-                if(rhythmSnapshot.current)runDueTaskCheck();
+                planSnapshot.current=parsePlanCheckInSnapshot(data,session.user.id,occurrenceDate,activeTimezone);
+                if(rhythmSnapshot.current||planSnapshot.current)runDueTaskCheck();
               }
             }catch{/* Optional care cue fails quiet; Agenda is not affected. */}finally{clearTimeout(timer);}
           })();

@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, KEY, PORT
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -1220,6 +1220,36 @@ def focused_gift_keepsakes():
     print("PASS: installed focused Daily Gift and keepsake entry, exact fifth-step photo reward, restart receipt and different-owner collection isolation.",flush=True)
 
 
+def focused_plan_checkin():
+    # The fixture chooses a legal IANA fixed offset to put the real device at
+    # 16:xx. Near the very end of that hour, wait before login rather than
+    # weakening the exact 16:00-17:00 production window assertion.
+    while datetime.now(timezone.utc).minute>=57:time.sleep(2)
+    credentials(PLAN_USER,"fixturepass123");ui.find("Planning Maple");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":PLAN_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.3)
+    else:raise AssertionError("Installed C5 did not produce its exact claimed display receipt")
+    assert state["claims"]==1 and state["shown"][0]["rule_id"]=="C5_plan_checkin"
+    ui.find("A little planning nudge");ui.find("No tasks today");ui.capture("native-plan-nudge-empty-agenda")
+    ui.launch_clean_qa();ui.find("Planning Maple");ui.find("0 Coins")
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not recheck plan claim")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    ui.capture("native-plan-nudge-restart");sign_out()
+    print("PASS: installed C5 on an empty actual Home, exact one-shot claim and cold restart without rewards.",flush=True)
+
+
 def evidence_phase(existing=False):
     # Separate slow real picker and reviewed card journeys from the long
     # account/Agenda chain. The aggregate hosted check still requires all
@@ -1236,6 +1266,7 @@ def evidence_phase(existing=False):
     ui.launch_clean_qa();ui.find("Sign in")
     ui.capture("evidence-signed-out-after-restart")
     focused_gift_keepsakes()
+    focused_plan_checkin()
     print("PASS: evidence phase, installed exam/project reviews, real folder picker and selected metadata persistence, logout",flush=True)
 
 

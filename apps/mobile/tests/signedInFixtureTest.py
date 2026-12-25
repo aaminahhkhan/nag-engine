@@ -169,6 +169,25 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(action("claim")[1]["coins_awarded"],1)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
 
+    def test_plan_claim_owner_clock_and_once(self):
+        token,owner=self.login(fixture.PLAN_USER)
+        other,_=self.login(fixture.EXISTING)
+        a=fixture.ACCOUNTS[fixture.PLAN_USER];zone=a["profile"]["timezone"]
+        day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
+        request={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
+        route="/rest/v1/rpc/rhythm_checkin_snapshot"
+        status,result=self.call(route,token,request)
+        self.assertEqual(status,200);self.assertEqual(result["plan_target"],a["plan_target"]);self.assertIsNone(result["target"])
+        self.assertEqual(self.call(route,other,request)[0],403)
+        claim={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"C5_plan_checkin","reminder_key":"plan-checkin/"+day,"target":result["plan_target"]}
+        path="/rest/v1/rpc/claim_passive_nag"
+        self.assertEqual(self.call(path,token,{"p_request":{**claim,"target":{**claim["target"],"clock":"15:00"}}})[1]["outcome"],"ineligible")
+        self.assertEqual(self.call(path,token,{"p_request":claim})[1]["outcome"],"claimed")
+        self.assertEqual(self.call(path,token,{"p_request":{**claim,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+        self.assertEqual(self.call(path,other,{"p_request":claim})[0],403)
+        self.assertEqual(a["state"]["coins"],0)
+        self.assertEqual(len(a["occurrences"]),0)
+
     def test_rhythm_claim_and_snapshot_exact_owner(self):
         token,owner=self.login(fixture.RHYTHM_USER)
         other,_=self.login(fixture.EXISTING)

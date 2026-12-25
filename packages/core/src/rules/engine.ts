@@ -11,6 +11,7 @@ import { taskDueDetector } from './detectors/taskDueDetector';
 import { taskMoveDetector } from './detectors/taskMoveDetector';
 import {eveningReviewDetector} from './detectors/eveningReviewDetector';
 import {morningReviewDetector} from './detectors/morningReviewDetector';
+import {planCheckInDetector} from './detectors/planCheckInDetector';
 import {rhythmCheckInDetector} from './detectors/rhythmCheckInDetector';
 import { taskOverdueDetector } from './detectors/taskOverdueDetector';
 import {
@@ -175,6 +176,7 @@ export class RulesEngine {
       eveningReviewDetector,
       morningReviewDetector,
       rhythmCheckInDetector,
+      planCheckInDetector,
       idleDetector,
       promiseDetector,
       streakAndPraiseDetector,
@@ -273,7 +275,7 @@ export class RulesEngine {
           // shared by all the user's tasks. Legacy records still count toward the cap.
           return !ruleHistory.some((h) => h.fired_at<=now && h.reminder_key === signal.data.reminder_key);
         }
-        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review'||rule.detector==='rhythm_checkin') && signal.data?.reminder_key &&
+        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review'||rule.detector==='rhythm_checkin'||rule.detector==='plan_checkin') && signal.data?.reminder_key &&
           ruleHistory.some(h=>h.fired_at<=now&&h.reminder_key===signal.data.reminder_key))return false;
         return rule.cooldown_s <= 0 || !ruleHistory.some(
           (h) => h.fired_at<=now && (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
@@ -313,6 +315,9 @@ export class RulesEngine {
           prayer_date: matchingSignal.data.prayer_date,
           reminder_key: matchingSignal.data.reminder_key,
         } : {}),
+        ...(rule.detector==='plan_checkin'&&matchingSignal.data?.plan_target?{
+          reminder_key:matchingSignal.data.reminder_key,plan_target:matchingSignal.data.plan_target,
+        }:{}),
         ...(rule.detector==='rhythm_checkin'&&matchingSignal.data?.rhythm_target?{
           reminder_key:matchingSignal.data.reminder_key,rhythm_target:matchingSignal.data.rhythm_target,
         }:{}),

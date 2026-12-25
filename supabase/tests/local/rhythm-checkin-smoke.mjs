@@ -37,7 +37,7 @@ try{
  const target={kind:'rhythm',clock:'12:00',at_ms};
  const req={owner_id:A,claim_id:uuid(),day,zone,rule_id:'H1_rhythm_checkin',reminder_key:'rhythm-checkin/'+day,target};
  await actor(A);const before=await state();
- assert.deepEqual(await read(),{owner_id:A,profile_day:day,profile_timezone:zone,target});
+ assert.deepEqual(await read(),{owner_id:A,profile_day:day,profile_timezone:zone,target,plan_target:null});
  await assert.rejects(read(B),/account_changed/);await assert.rejects(read(A,'UTC'===zone?'Asia/Karachi':'UTC'),/calendar_changed/);
  assert.equal((await claim({...req,target:{...target,clock:'11:59'}})).outcome,'ineligible');
  await db.exec('reset role');await db.query("update task_occurrences set completed_at=$1 where id=$2",[new Date(Date.parse(prior[0].date+'T06:01:00Z')-offsetMs).toISOString(),prior[0].oid]);
