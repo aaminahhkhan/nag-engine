@@ -1,16 +1,17 @@
 import {editableRoutineSource,type ChatRoutineSeed,type ChatMoveSeed} from '@foundation/core';
 import {equippedPlayerCompanion} from '@foundation/core';
 import {PlayerPaletteProvider} from './src/theme/PlayerPalette';
-import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics, SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { BlueHourReveal } from './src/components/BlueHourMotion';
 import XPortrait from './src/components/XPortrait';
 import {visualSemantics as semantic} from './src/theme/visualSemantics';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   AppState,
   type AppStateStatus,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -875,6 +876,22 @@ function AuthenticatedApp() {
   const ownerRef=useRef<string|null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const passwordInput=useRef<ComponentRef<typeof TextInput>|null>(null);
+  const authScroll=useRef<ComponentRef<typeof ScrollView>|null>(null);
+  const authFieldY=useRef({email:0,password:0});
+  const activeAuthField=useRef<'email'|'password'|null>(null);
+  const authInsets=useContext(SafeAreaInsetsContext);
+  const revealAuthField=(field:'email'|'password')=>{
+    if(Platform.OS!=='android')return;
+    // Native keyboard insets can arrive after the focused field. Scroll the
+    // actual measured field, not a hard-coded screen coordinate.
+    authScroll.current?.scrollTo({y:Math.max(0,authFieldY.current[field]+6),animated:false});
+  };
+  useEffect(()=>{
+    if(Platform.OS!=='android')return;
+    const shown=Keyboard.addListener('keyboardDidShow',()=>{if(activeAuthField.current)revealAuthField(activeAuthField.current);});
+    return()=>shown.remove();
+  },[]);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -1039,11 +1056,12 @@ function AuthenticatedApp() {
   return (
     <PhoneFrame>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS==='android'?'height':undefined}
+        keyboardVerticalOffset={Platform.OS==='android'?(authInsets?.top??0):0}
         style={styles.screen}
       >
         <View style={styles.topRule} />
-        <ScrollView style={styles.authScroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="auth-scroll">
+        <ScrollView ref={authScroll} style={styles.authScroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="auth-scroll">
           <View style={styles.panel}>
             <View style={styles.authWelcome} testID="auth-welcome">
               <XPortrait size={52} testID="auth-x-portrait"/>
@@ -1056,27 +1074,35 @@ function AuthenticatedApp() {
               <Text accessibilityRole="header" style={styles.title}>{mode === 'sign-in' ? 'Sign in' : 'Create account'}</Text>
               <Text style={styles.body}>Use your email and password to continue.</Text>
 
-              <Text style={styles.label}>Email</Text>
+              <View onLayout={e=>{authFieldY.current.email=e.nativeEvent.layout.y;}}><Text style={styles.label}>Email</Text>
               <TextInput
                 accessibilityLabel="Email"
                 autoCapitalize="none"
                 autoComplete="email"
                 autoCorrect={false}
                 keyboardType="email-address"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={()=>passwordInput.current?.focus()}
+                onFocus={()=>{activeAuthField.current='email';if(Platform.OS==='android'&&Keyboard.isVisible())revealAuthField('email');}}
+                onBlur={()=>{if(activeAuthField.current==='email')activeAuthField.current=null;}}
                 onChangeText={setEmail}
                 placeholder="you@example.com"
                 placeholderTextColor={theme.colors.textMuted}
                 style={styles.input}
                 textContentType="emailAddress"
                 value={email}
-              />
+              /></View>
 
-              <Text style={styles.label}>Password</Text>
-              <TextInput
+              <View onLayout={e=>{authFieldY.current.password=e.nativeEvent.layout.y;}}><Text style={styles.label}>Password</Text>
+              <TextInput ref={passwordInput}
                 accessibilityLabel="Password"
                 autoCapitalize="none"
                 autoComplete={mode === 'sign-up' ? 'new-password' : 'password'}
                 onChangeText={setPassword}
+                returnKeyType="go"
+                onFocus={()=>{activeAuthField.current='password';if(Platform.OS==='android'&&Keyboard.isVisible())revealAuthField('password');}}
+                onBlur={()=>{if(activeAuthField.current==='password')activeAuthField.current=null;}}
                 onSubmitEditing={submitAuth}
                 placeholder="At least 6 characters"
                 placeholderTextColor={theme.colors.textMuted}
@@ -1084,7 +1110,7 @@ function AuthenticatedApp() {
                 style={styles.input}
                 textContentType={mode === 'sign-up' ? 'newPassword' : 'password'}
                 value={password}
-              />
+              /></View>
 
               {!!message && (
                 <Text accessibilityLiveRegion="polite" style={styles.message}>

@@ -80,6 +80,10 @@ def credentials(email, password):
     # flag can cause an injected Back to leave the app (022d native artifact).
     # No Back, relaunch, or auth injection in this path.
     fill("Email", email, clear=True, dismiss=False, verify_focus=True)
+    # Exercise the real Email keyboard Next action, not a coordinate underneath
+    # the keyboard. The 6e394da screenshot showed Gboard's Clipboard panel
+    # covering Password even though its old accessibility bounds remained.
+    ui.adb("shell","input","keyevent","KEYCODE_ENTER")
     fill("Password", password, clear=True, dismiss=False, verify_focus=True)
     if ui.focused_editable_input(ui.ui_tree(),"Password") is None:
         raise AssertionError("Password lost focus before native sign-in submit")

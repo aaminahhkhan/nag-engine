@@ -26,7 +26,7 @@ fs.mkdirSync(out,{recursive:true});
   };
   const email=()=>page.getByRole('textbox',{name:'Email',exact:true});
   const password=()=>page.getByLabel('Password',{exact:true});
-  const credentials=async (address,pass)=>{await email().fill(address);await password().fill(pass)};
+  const credentials=async (address,pass)=>{await email().fill(address);await email().press('Enter');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Password');await password().fill(pass)};
   const signOut=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor()};
   try{
   await page.goto(site);
