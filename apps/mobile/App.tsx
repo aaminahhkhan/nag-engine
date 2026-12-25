@@ -921,6 +921,8 @@ function AuthenticatedApp() {
   const ownerRef=useRef<string|null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const authFields=useRef({email:'',password:''});
+  const authSubmitLock=useRef(false);
   const passwordInput=useRef<ComponentRef<typeof TextInput>|null>(null);
   const authScroll=useRef<ComponentRef<typeof ScrollView>|null>(null);
   const authFieldY=useRef({email:0,password:0});
@@ -1027,21 +1029,35 @@ function AuthenticatedApp() {
     }
   }, [ready, session]);
 
-  async function submitAuth() {
-    if (!supabase || busy) return;
+  async function submitAuth(submittedPassword?:string) {
+    if (!supabase || busy || authSubmitLock.current) return;
+    // Native IME submission can precede the next React render. Use the
+    // exact event value when supplied, otherwise the latest input callback.
+    const exactPassword=submittedPassword??authFields.current.password;
+    const exactEmail=authFields.current.email.trim();
+    if(!exactEmail||exactPassword.length<6){
+      setMessage(!exactEmail?'Enter your email.':'Enter a password with at least 6 characters.');
+      return;
+    }
+    authFields.current.password=exactPassword;
+    setPassword(exactPassword);
+    authSubmitLock.current=true;
     setBusy(true);
     setMessage('');
-
-    const result =
-      mode === 'sign-up'
-        ? await supabase.auth.signUp({ email: email.trim(), password })
-        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
-
-    setBusy(false);
-    if (result.error) {
-      setMessage(result.error.message);
-    } else if (mode === 'sign-up' && !result.data.session) {
-      setMessage('Check your email to confirm your account.');
+    try{
+      const result = mode === 'sign-up'
+        ? await supabase.auth.signUp({ email:exactEmail, password:exactPassword })
+        : await supabase.auth.signInWithPassword({ email:exactEmail, password:exactPassword });
+      if (result.error) {
+        setMessage(result.error.message);
+      } else if (mode === 'sign-up' && !result.data.session) {
+        setMessage('Check your email to confirm your account.');
+      }
+    }catch{
+      setMessage('Could not connect to sign-in. Try again.');
+    }finally{
+      authSubmitLock.current=false;
+      setBusy(false);
     }
   }
 
@@ -1131,7 +1147,7 @@ function AuthenticatedApp() {
                 onSubmitEditing={()=>passwordInput.current?.focus()}
                 onFocus={()=>{activeAuthField.current='email';if(Platform.OS==='android'&&Keyboard.isVisible())revealAuthField('email');}}
                 onBlur={()=>{if(activeAuthField.current==='email')activeAuthField.current=null;}}
-                onChangeText={setEmail}
+                onChangeText={value=>{authFields.current.email=value;setEmail(value);}}
                 placeholder="you@example.com"
                 placeholderTextColor={theme.colors.textMuted}
                 style={styles.input}
@@ -1144,11 +1160,13 @@ function AuthenticatedApp() {
                 accessibilityLabel="Password"
                 autoCapitalize="none"
                 autoComplete={mode === 'sign-up' ? 'new-password' : 'password'}
-                onChangeText={setPassword}
+                autoCorrect={false}
+                spellCheck={false}
+                onChangeText={value=>{authFields.current.password=value;setPassword(value);}}
                 returnKeyType="go"
                 onFocus={()=>{activeAuthField.current='password';if(Platform.OS==='android'&&Keyboard.isVisible())revealAuthField('password');}}
                 onBlur={()=>{if(activeAuthField.current==='password')activeAuthField.current=null;}}
-                onSubmitEditing={submitAuth}
+                onSubmitEditing={event=>void submitAuth(typeof event.nativeEvent.text==='string'?event.nativeEvent.text:undefined)}
                 placeholder="At least 6 characters"
                 placeholderTextColor={theme.colors.textMuted}
                 secureTextEntry
@@ -1166,7 +1184,7 @@ function AuthenticatedApp() {
               <Pressable
                 accessibilityRole="button"
                 disabled={busy || !email.trim() || password.length < 6}
-                onPress={submitAuth}
+                onPress={()=>void submitAuth()}
                 style={({ pressed }) => [
                   styles.primaryButton,
                   (busy || !email.trim() || password.length < 6) && styles.disabled,

@@ -8,7 +8,8 @@ fs.mkdirSync(out,{recursive:true});
  const browser=await chromium.launch({headless:true});
  try{
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,timezoneId:'UTC'});
-  const page=await context.newPage(),errors=[],external=[],calendar=[];
+  const page=await context.newPage(),errors=[],external=[],calendar=[],auth=[];
+  page.on('request',r=>{if(r.method()==='POST'&&/\/auth\/v1\/(token|signup)($|\?)/.test(r.url()))auth.push(r.url().includes('/signup')?'signup':'token');});
   page.on('response',r=>{if(/\/rpc\/(close_day|evaluate_promises)$/.test(r.url()))calendar.push({method:r.url().split('/').at(-1),data:r.request().postDataJSON(),status:r.status()});});
   page.on('pageerror',e=>errors.push(e.message));
   await context.route('**/*',route=>{
@@ -30,12 +31,13 @@ fs.mkdirSync(out,{recursive:true});
   const signOut=async()=>{await b('Settings').tap();await b('Sign out').tap();await b('Sign in').waitFor()};
   try{
   await page.goto(site);
-  await credentials('returning@example.invalid','incorrect123');await b('Sign in').tap();
-  await t('Invalid login credentials').waitFor();await credentials('returning@example.invalid','fixturepass123');await b('Sign in').tap();
+  await credentials('returning@example.invalid','abc');assert.equal(await b('Sign in').isEnabled(),false);await password().press('Enter');await t('Enter a password with at least 6 characters.').waitFor();assert.deepEqual(auth,[],'Invalid keyboard input must not submit');await page.screenshot({path:out+'/short-password-'+width+'.png'});
+  await credentials('returning@example.invalid','incorrect123');await password().press('Enter');
+  await t('Invalid login credentials').waitFor();assert.deepEqual(auth,['token']);await page.screenshot({path:out+'/rejected-'+width+'.png'});await credentials('returning@example.invalid','fixturepass123');await password().press('Enter');
   await t('Returning River').waitFor();await t('River private task').waitFor();await assertCalendar(1);
   await page.reload();await t('Returning River').waitFor();await t('River private task').waitFor();
-  await signOut();await b('Create an account').tap();await credentials('fresh@example.invalid','fixturepass123');await b('Create account').tap();
-  await page.getByRole('textbox',{name:'What X should call you'}).fill('Fresh Cedar');
+  await signOut();await b('Create an account').tap();await credentials('fresh@example.invalid','fixturepass123');await password().press('Enter');
+  await page.getByRole('textbox',{name:'What X should call you'}).fill('Fresh Cedar');assert.deepEqual(auth,['token','token','signup'],'One exact request per valid keyboard submit');
   await b('Next').tap();await b('Next').tap();await page.getByRole('radio',{name:/Tasks only for now/}).tap();await b('Next').tap();
   await page.getByRole('textbox',{name:'LifeQuest time zone'}).fill('UTC');
   assert.equal(await page.getByRole('radio',{name:'Keep reminders off'}).getAttribute('aria-checked'),'true');
