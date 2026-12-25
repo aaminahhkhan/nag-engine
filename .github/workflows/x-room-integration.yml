@@ -238,6 +238,7 @@ jobs:
             chatMultiAgendaWindowsBrowserSmoke.cjs \
             signedDeadlineReviewBrowserSmoke.cjs \
             chatExamDeadlineBrowserSmoke.cjs \
+            chatProjectDeadlineBrowserSmoke.cjs \
             chatRelativeExamBrowserSmoke.cjs \
             chatProjectCaptureBrowserSmoke.cjs \
             focusEarningBrowserSmoke.cjs \

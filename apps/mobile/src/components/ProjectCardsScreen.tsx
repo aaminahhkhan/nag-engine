@@ -6,7 +6,7 @@ import ProjectCardLibrary,{type ProjectLibraryFilter} from './ProjectCardLibrary
 import {ProjectDraftContext} from './ProjectDraftGuard';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatExamDeadlineSeed, type ChatExamDeadlineSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardDeadlineSeed, type ChatCardDeadlineSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
@@ -40,7 +40,7 @@ function Action({ label, onPress, primary, disabled, danger=false }: {
 }
 
 export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatExamDeadlineSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardDeadlineSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -58,7 +58,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const [leave,setLeave]=useState<{label:string;run:()=>void}|null>(null);
   // A Chat seed is a one-time unsaved navigation draft, never a delayed
   // mutation. Refuse it in full if any authored identity has changed.
-  const initialForm=ready?verifyChatExamDeadlineSeed(initialDeadlineSeed,projects.ownerId,today,projects.timeZone,cards):null;
+  const initialForm=ready?verifyChatCardDeadlineSeed(initialDeadlineSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const initialRoadmapText=ready?verifyChatLearningRoadmapSeed(initialRoadmapSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [chatRoadmap,setChatRoadmap]=useState<ChatLearningRoadmapSeed|undefined>(()=>initialRoadmapText?initialRoadmapSeed:undefined);
   const [roadmapNotice,setRoadmapNotice]=useState('');
@@ -77,15 +77,17 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const hasRecall=recallCards.length>0;
 
   const [revealLearningPath,setRevealLearningPath]=useState<string|null>(null);
-  const [chatDeadline,setChatDeadline]=useState<ChatExamDeadlineSeed|undefined>(()=>initialForm?initialDeadlineSeed:undefined);
+  const [chatDeadline,setChatDeadline]=useState<ChatCardDeadlineSeed|undefined>(()=>initialForm?initialDeadlineSeed:undefined);
   const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(()=>
     initialForm&&initialDeadlineSeed?{id:initialDeadlineSeed.original.id,form:initialForm}:null);
-  const chatDeadlineStale=!!chatDeadline&&(!ready||!verifyChatExamDeadlineSeed(chatDeadline,projects.ownerId,today,projects.timeZone,cards));
-  const sameChatCalendar=(seed:ChatExamDeadlineSeed)=>focusScope.current.owner===seed.owner&&focusScope.current.today===seed.day&&
+  const deadlineKind=chatDeadline?.original.kind??'exam';
+  const projectDateOnly=!!chatDeadline&&deadlineKind==='project';
+  const chatDeadlineStale=!!chatDeadline&&(!ready||!verifyChatCardDeadlineSeed(chatDeadline,projects.ownerId,today,projects.timeZone,cards));
+  const sameChatCalendar=(seed:ChatCardDeadlineSeed)=>focusScope.current.owner===seed.owner&&focusScope.current.today===seed.day&&
     focusScope.current.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day;
 
   const [progress, setProgress] = useState<{ id: string; note: string } | null>(null);
-  const [validation, setValidation] = useState(()=>initialDeadlineSeed&&!initialForm?'The exam or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
+  const [validation, setValidation] = useState(()=>initialDeadlineSeed&&!initialForm?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
   const [recallDetails,setRecallDetails]=useState<string|null>(null);
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
   const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string}|null>(null);
@@ -104,13 +106,14 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
     if (!editing) return;
     const seed=chatDeadline;
     if(seed&&(chatDeadlineStale||!sameChatCalendar(seed)||editing.id!==seed.original.id)){
-      setValidation('The saved exam or profile calendar changed. Open a fresh review. Nothing was saved.');return;
+      setValidation('The saved '+deadlineKind+' or profile calendar changed. Open a fresh review. Nothing was saved.');return;
     }
     const result = validateProject(editing.form);
     if ('error' in result) { setValidation(result.error); return; }
-    const { value } = result;
-    if(seed&&(!validProjectDate(value.dueDate)||value.dueDate<today||value.title!==seed.original.title||value.kind!=='exam'||value.nextStep!==seed.original.nextStep)){
-      setValidation('Choose a real exam date today or later. Other card details stay unchanged.');return;
+    // The only editable field of a Chat deadline draft is the date. Keep exact authored strings.
+    const value=seed?{...result.value,title:seed.original.title,kind:seed.original.kind,nextStep:seed.original.nextStep}:result.value;
+    if(seed&&(!validProjectDate(value.dueDate)||value.dueDate<today||editing.form.title!==seed.original.title||editing.form.kind!==seed.original.kind||editing.form.nextStep!==seed.original.nextStep)){
+      setValidation('Choose a real '+deadlineKind+' date today or later. Other card details stay unchanged.');return;
     }
     const id = editing.id ?? Crypto.randomUUID();
     if(conflicts.length){
@@ -125,8 +128,8 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       if (!editing.id) return [...existing, { ...value, id, progress: [] }];
       const latest = existing.find(card => card.id === id);
       if (!latest) { blocker = 'This card is no longer available.'; return existing; }
-      if(seed&&!verifyChatExamDeadlineSeed(seed,projects.ownerId,today,projects.timeZone,existing)){
-        blocker='The saved exam changed. Open a new review. Nothing was saved.';return existing;
+      if(seed&&!verifyChatCardDeadlineSeed(seed,projects.ownerId,today,projects.timeZone,existing)){
+        blocker='The saved '+deadlineKind+' changed. Open a new review. Nothing was saved.';return existing;
       }
       blocker = checkProjectEdit(latest, value) ?? '';
       if (blocker) return existing;
@@ -139,19 +142,19 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   async function confirmDeadline() {
     const plan=deadlineReview,seed=chatDeadline;
     if(!plan)return;
-    if(seed&&(chatDeadlineStale||!sameChatCalendar(seed))){setDeadlineReview(null);setValidation('The saved exam or profile calendar changed. Open a fresh review. Nothing was saved.');return;}
+    if(seed&&(chatDeadlineStale||!sameChatCalendar(seed))){setDeadlineReview(null);setValidation('The saved '+deadlineKind+' or profile calendar changed. Open a fresh review. Nothing was saved.');return;}
     const guard=()=>focusScope.current.owner===plan.owner&&focusScope.current.today===plan.day&&
       focusScope.current.zone===plan.zone&&profileDayKey(new Date(),plan.zone)===plan.day&&(!seed||sameChatCalendar(seed));
     if(!guard()){setDeadlineReview(null);setValidation('The profile calendar changed. Review the deadline again.');return;}
     let blocker='';
     const ok=await write(existing=>{
       const latest=existing.find(card=>card.id===plan.original.id);
-      if(!latest||JSON.stringify(latest)!==JSON.stringify(plan.original)||seed&&!verifyChatExamDeadlineSeed(seed,projects.ownerId,today,projects.timeZone,existing)){
+      if(!latest||JSON.stringify(latest)!==JSON.stringify(plan.original)||seed&&!verifyChatCardDeadlineSeed(seed,projects.ownerId,today,projects.timeZone,existing)){
         blocker='The saved exam changed. Cancel and reopen before reviewing again.';return existing;
       }
       const fresh=reviewDeadlineMoves(latest,plan.next,plan.dates,plan.day);
       if('error' in fresh){blocker=fresh.error;return existing;}
-      return existing.map(card=>card.id===latest.id?fresh.card:card);
+      return existing.map(card=>card.id===latest.id?(seed?{...fresh.card,title:seed.original.title,nextStep:seed.original.nextStep}:fresh.card):card);
     },guard);
     if(blocker){setDeadlineReview(null);setValidation(blocker);return;}
     if(ok){setFocusCard(plan.original.id);setDetailSection('plan');setEditing(null);setChatDeadline(undefined);clearMoves();setValidation('');}
@@ -295,10 +298,11 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           onClose={()=>{setChatRoadmap(undefined);setRoadmapNotice('Roadmap closed. Nothing was saved.');}}
           onSave={async review=>{const result=await saveLearningRoadmap(review);if(result.ok){setFocusCard(review.original.id);setDetailSection('plan');setRevealLearningPath(review.original.id);setChatRoadmap(undefined);setRoadmapNotice('Learning roadmap saved. No tasks or rewards were added.');}return result;}}/>
       </View>}
-      {editing && <View style={styles.card}>
-        <Text style={styles.heading}>{chatDeadline?'Review exam date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
-        {chatDeadline&&<Text style={styles.muted}>Current date: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. Only the exam date and reviewed study moves can change.</Text>}
-        {chatDeadlineStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved exam or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
+      {editing && <View style={styles.card} testID={projectDateOnly?'project-date-review':undefined}>
+        <Text accessibilityRole="header" style={styles.heading}>{chatDeadline?'Review '+deadlineKind+' date from Chat':editing.id ? 'Edit card' : 'New card'}</Text>
+        {chatDeadline&&<Text style={styles.muted}>Current date: {chatDeadline.original.dueDate?formatProjectDate(chatDeadline.original.dueDate):'Not set'}. {projectDateOnly?'Only the project date can change.':'Only the exam date and reviewed study moves can change.'}</Text>}
+        {chatDeadlineStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved {deadlineKind} or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
+        {projectDateOnly?<View style={styles.field}><Text style={styles.label}>Project</Text><Text style={styles.copy}>{editing.form.title}</Text>{!!editing.form.nextStep&&<Text style={styles.muted}>Next: {editing.form.nextStep}</Text>}</View>:<>
         <Text style={styles.label}>Card type: {editing.form.kind === 'exam' ? 'Exam' : 'Project'}</Text>
         <View style={styles.row}>
           <Action label="Exam" onPress={() => updateForm({ kind: 'exam' })} primary={editing.form.kind === 'exam'} disabled={!!chatDeadline} />
@@ -306,13 +310,13 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         </View>
         <Text style={styles.label}>Name</Text>
         <TextInput accessibilityLabel="Card name" value={editing.form.title} onChangeText={title => updateForm({title})}
-          placeholder="e.g. NCST exam" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={100} editable={!saving&&!chatDeadline} />
-        <Text style={styles.label}>Deadline (optional)</Text>
+          placeholder="e.g. NCST exam" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={100} editable={!saving&&!chatDeadline} /></>}
+        <Text style={styles.label}>{chatDeadline?'Deadline':'Deadline (optional)'}</Text>
         <TextInput accessibilityLabel="Deadline" value={editing.form.dueDate} onChangeText={dueDate => updateForm({dueDate})}
           placeholder="YYYY-MM-DD" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={10} editable={!saving} />
-        <Text style={styles.label}>Next step (optional)</Text>
+        {!projectDateOnly&&<><Text style={styles.label}>Next step (optional)</Text>
         <TextInput accessibilityLabel="Next step" value={editing.form.nextStep} onChangeText={nextStep => updateForm({nextStep})}
-          placeholder="e.g. Practice recursion questions" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving&&!chatDeadline} />
+          placeholder="e.g. Practice recursion questions" placeholderTextColor={theme.colors.textMuted} style={styles.input} maxLength={200} editable={!saving&&!chatDeadline} /></>}
         {!!conflicts.length && <View style={styles.field}>
           <Text style={styles.label}>Study sessions after the new deadline</Text>
           <Text style={styles.muted}>Choose a new date for each unfinished session. Review them together with the exam date before anything changes.</Text>
@@ -343,7 +347,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         </View>}
         {!!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
         <View style={styles.row}>
-          {!deadlineReview&&<Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':chatDeadline?'Save exam date':'Save card'} primary disabled={saving||!ready||chatDeadlineStale} onPress={() => void saveCard()} />}
+          {!deadlineReview&&<Action label={saving ? 'Saving…' : conflicts.length?'Review exam and study moves':chatDeadline?'Save '+deadlineKind+' date':'Save card'} primary disabled={saving||!ready||chatDeadlineStale} onPress={() => void saveCard()} />}
           <Action label="Cancel" disabled={saving} onPress={() => { setEditing(null);setChatDeadline(undefined); setValidation(''); clearMoves(); }} />
         </View>
       </View>}

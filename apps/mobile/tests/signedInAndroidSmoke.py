@@ -698,7 +698,15 @@ def project_chat_capture():
     ui.scroll_find("Saved 1 new card.",exact=False);button("Open project cards",scroll=True)
     button("Open card: Cedar QA",scroll=True);ui.scroll_find("Next: Review")
     ui.capture("native-project-chat-saved");button("Home");ui.find("0 Coins")
-    print("PASS: installed X project name, authored deadline and next step save through actual reviewed project card, no reward.",flush=True)
+    revised=(datetime.now(timezone.utc).date()+timedelta(days=5))
+    button("Chat with X",scroll=True)
+    fill("Message X","Move project Cedar QA to "+revised.isoformat(),clear=True);button("Send message")
+    ui.scroll_find("Review project date from Chat");ui.scroll_find("Next: Review")
+    assert ui.editable_input("Deadline").get("text")==revised.isoformat()
+    ui.capture("native-project-date-review");button("Save project date",scroll=True)
+    ui.scroll_find("Deadline: "+str(revised.day)+" "+revised.strftime("%b %Y"),exact=False)
+    ui.capture("native-project-date-saved");button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed X project name, authored deadline and next step, reviewed deadline change, no reward.",flush=True)
 
 
 def native_folder_evidence():
