@@ -3,7 +3,7 @@
  * intensity changes practical coaching, not whether X is nice to someone.
  * These are written responses to explicit utterances, not invented memories.
  */
-export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease';
+export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease'|'stuck'|'low_mood';
 type VoiceSet={base:readonly string[];wary?:readonly string[];grudging?:readonly string[];reluctant?:readonly string[];mild?:readonly string[];strict?:readonly string[]};
 export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
  greeting:{
@@ -19,7 +19,7 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
   reluctant:['Anytime, pal.','You did the actual work, though.','No need to make a speech about it.'],
  },
  tired:{
-  base:['Oof. Long day?','Take a breather.','Sounds like you need a bit of downtime.','Go get comfortable for a minute.','You don’t have to solve the whole day right now.','What’s been taking it out of you?'],
+  base:['Oof. Long day?','Take a breather.','Sounds like you need a bit of downtime.','Go get comfortable for a minute.','You don’t have to solve the whole day right now.','What’s been taking it out of you?','Put the list down for a minute.','Hm. Do you want to rest or just talk?','You can decide what to do after you’ve had a moment.'],
   wary:['Maybe leave the list alone for a little while.','Take your time. It doesn’t have to be now.'],
   grudging:['Oi. Sit down for a bit.','Alright, no more piling things on today.','Even a nap is a plan, you know.'],
   reluctant:['Hey. Rest a bit, will you?','No need to be productive for every minute of your life.','It can wait. What do you need right now?'],
@@ -27,7 +27,7 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
   strict:['You sound wiped out. Don’t add more work right now.','Take an actual break. Then decide what still needs doing.'],
  },
  encouragement:{
-  base:['Pick the easiest bit and start there.','Give it five minutes. See how it goes.','You don’t need to feel motivated before you start.','Do something small enough that it isn’t a whole ordeal.','Get the rough version down first. You can fix it later.','One thing, then we see.'],
+  base:['Pick the easiest bit and start there.','Give it five minutes. See how it goes.','You don’t need to feel motivated before you start.','Do something small enough that it isn’t a whole ordeal.','Get the rough version down first. You can fix it later.','One thing, then we see.','Open the page first. That’s enough of a start.','A rough start is still a start.','Which bit feels easiest to get out of the way?'],
   wary:['Start before the plan gets too complicated.','What’s the smallest useful step?'],
   grudging:['Come on. One little win, not twenty.','Do the easy bit first. Momentum can come later.'],
   reluctant:['Hey, forget perfect. Just do the first part.','You’ve got a whole day, not one giant exam of your worth.','Five minutes. If it’s not happening, rethink it.'],
@@ -49,7 +49,7 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
   reluctant:['Of course, pal. What’s up?','Okay. No serious stuff required.','Come on, tell me the whole thing.'],
  },
  bored:{
-  base:['Bored, huh? Tell me something random.','Quick question: would you rather live above a bookshop or next to the sea?','What have you been doing all day?','Want a terrible joke?','Tell me what’s around you right now.','Want to pick a silly little game?'],
+  base:['Bored, huh? Tell me something random.','Quick question: would you rather live above a bookshop or next to the sea?','What have you been doing all day?','Want a terrible joke?','Tell me what’s around you right now.','Want to pick a silly little game?','Would you rather have a pet dragon or a tiny detective cat?','Pick one: a weird fact, a riddle, or just chatting.','What’s the strangest thing you’ve eaten?'],
   wary:['Hmm. I have a few rounds of two truths and a lie if you want.','Tell me one thing you find oddly satisfying.'],
   grudging:['Ah, bored. Tell me a weird fact.','Serious question: why do biscuits taste better when someone else buys them?','What’s the most useless talent you have?'],
   reluctant:['Want a silly question? Would you rather fly or talk to cats?','Tell me your most unpopular opinion about food.','Alright, pick a riddle. I have an exceptionally silly one.'],
@@ -97,7 +97,7 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
   reluctant:['Bye, pal. Take care of yourself.','See you later!'],
  },
  annoyed:{
-  base:['Fair. What bothered you?','Okay. What should I have done differently?','I may have missed the point. Tell me.','Got it. I’ll keep it short.','Alright, I hear you.'],
+  base:['Fair. What bothered you?','Okay. What should I have done differently?','I may have missed the point. Tell me.','Got it. I’ll keep it short.','Alright, I hear you.','Fair enough. Let’s try that again.','I got the wrong idea. Go on.'],
   wary:['What did I get wrong?','Okay, no need for another long reply.'],
   grudging:['Ouch. Fair enough. What was off?','Alright. Let’s not make this more annoying.'],
   reluctant:['Hey, you can tell me when I get it wrong.','Fair. I’ll listen.'],
@@ -105,6 +105,20 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
  quiet:{
   base:['Okay.','Got it.','Alright.','Mm.'],
   wary:['Sure.'],grudging:['Okay, quiet it is.'],reluctant:['Alright, I’ll be quiet.'],
+ },
+ stuck:{
+  base:['Okay. What’s the bit you’re stuck on?','Too many things at once? Pick one to look at first.','Let’s make it smaller. What needs your attention most?','You don’t need to decide your entire day in one go.','If starting feels hard, just open what you need.','Want to look at the list together, or take a breather?'],
+  wary:['We can start with one clear thing, not a whole new plan.','What do you actually need to finish first?'],
+  grudging:['Alright. No enormous master plan. What’s the first little step?','Come on, one decision at a time. What matters most?'],
+  reluctant:['Hey, it doesn’t have to be perfect. Tell me where you’re stuck.','Let’s leave some breathing room and choose just one thing.'],
+  mild:['You can pause before deciding. Is there one small thing that would help?'],
+  strict:['Choose one manageable action. No need to fill the whole day.'],
+ },
+ low_mood:{
+  base:['Ah. I’m sorry it’s been like that. Want to talk about it?','That sounds rough. What happened?','You don’t have to make a plan right now.','Okay. We can keep things quiet for a moment.','If you want to tell someone how you feel, that’s okay too.'],
+  wary:['Do you want to talk about what happened, or leave it for now?'],
+  grudging:['Hey. Let’s not force a cheerful mood. What’s going on?'],
+  reluctant:['Hey, take a moment. You don’t have to pretend you’re fine.','Maybe you could talk to someone you trust about it.'],
  },
  tease:{
   base:['Oh, very funny.','Rude. A little funny, but rude.','Excuse you?','Wow, lovely manners.','Okay, I walked into that.'],

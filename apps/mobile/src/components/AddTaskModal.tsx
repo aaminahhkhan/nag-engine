@@ -1,5 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { useEffect,useRef,useState } from 'react';
 import * as Crypto from 'expo-crypto';
 import {useReviewedTaskCreation} from '../lib/useReviewedTaskCreation';
@@ -224,14 +225,14 @@ export default function AddTaskModal({
     return <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
       <View style={styles.backdrop}><ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent}>
         <View style={styles.header}><Text style={styles.title}>{review.kind==='private'?'Private time overlap':'Agenda time overlap'}</Text><Pressable accessibilityRole="button" disabled={recovery.busy} onPress={handleClose} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
-        <View style={styles.recoveryCard}>
-          <Text style={styles.label}>{original.task.title}</Text>
-          <Text style={styles.hint}>{original.task.series?'Future schedule from ':''}{formatProjectDate(original.task.series?(original.task.series.start&&original.task.series.start>original.day?original.task.series.start:new Date(Date.parse(original.day+'T00:00:00Z')+86400000).toISOString().slice(0,10)):original.task.target_day??original.day)} · {original.zone}</Text>
-          <Text style={styles.hint}>{original.task.kind==='routine'?routineDaysLabel(original.task.days??[]):'One-off'} · {original.task.clock} · {original.task.duration===null?'No length':original.task.duration+' min'}</Text>
-          <Text style={styles.hint}>{review.kind==='private'?(review.message??'This time overlaps a saved study or private commitment.'):review.message??(original.private_overlap_ack?'You reviewed private time. This second check shows it also overlaps a saved scheduled task or routine.':'This time overlaps a saved scheduled task or routine.')} {original.task.series?'Review covers 365 days of changed routine times. '+(original.task.duration!==original.task.series.duration?'The new length also affects today’s pending entry. ':'')+'Later clock gaps still need review. ':original.task.kind==='routine'?'Review covers the first 365 days from the routine start. Later clock gaps still need review. ':''}You can choose a new time or keep this exact time. Other commitments will not move.</Text>
+        <View testID="conflict-review-card" style={[styles.recoveryCard,styles.conflictCard]}>
+          <Text style={[styles.label,styles.conflictInk]}>{original.task.title}</Text>
+          <Text style={[styles.hint,styles.conflictInk]}>{original.task.series?'Future schedule from ':''}{formatProjectDate(original.task.series?(original.task.series.start&&original.task.series.start>original.day?original.task.series.start:new Date(Date.parse(original.day+'T00:00:00Z')+86400000).toISOString().slice(0,10)):original.task.target_day??original.day)} · {original.zone}</Text>
+          <Text style={[styles.hint,styles.conflictInk]}>{original.task.kind==='routine'?routineDaysLabel(original.task.days??[]):'One-off'} · {original.task.clock} · {original.task.duration===null?'No length':original.task.duration+' min'}</Text>
+          <Text style={[styles.hint,styles.conflictInk]}>{review.kind==='private'?(review.message??'This time overlaps a saved study or private commitment.'):review.message??(original.private_overlap_ack?'You reviewed private time. This second check shows it also overlaps a saved scheduled task or routine.':'This time overlaps a saved scheduled task or routine.')} {original.task.series?'Review covers 365 days of changed routine times. '+(original.task.duration!==original.task.series.duration?'The new length also affects today’s pending entry. ':'')+'Later clock gaps still need review. ':original.task.kind==='routine'?'Review covers the first 365 days from the routine start. Later clock gaps still need review. ':''}You can choose a new time or keep this exact time. Other commitments will not move.</Text>
         </View>
-        <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void keep()} style={styles.submitBtn}><Text style={styles.submitText}>Keep overlapping time</Text></Pressable>
-        <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={recovery.clearConflict} style={styles.templateButton}><Text style={buttonArt.label}>Choose another time</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={recovery.clearConflict} style={[styles.submitBtn,recovery.busy&&styles.conflictDisabled]}><Text style={[styles.submitText,recovery.busy&&styles.conflictDisabledText]}>Choose another time</Text></Pressable>
+        <Pressable accessibilityRole="button" disabled={recovery.busy} onPress={()=>void keep()} style={[styles.conflictOverride,recovery.busy&&styles.conflictDisabled]}><Text style={[styles.conflictOverrideText,recovery.busy&&styles.conflictDisabledText]}>Keep overlapping time</Text></Pressable>
       </ScrollView></View>
     </Modal>;
   }
@@ -559,6 +560,12 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.sm,
   },
   segmentTextSelected: { ...buttonArt.selectedLabel },
+  conflictCard:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
+  conflictInk:{color:semantic.pending.ink},
+  conflictOverride:{...buttonArt.tile,minHeight:48,paddingHorizontal:12,alignItems:'center',justifyContent:'center',backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderBottomColor:semantic.pending.ink},
+  conflictOverrideText:{color:semantic.pending.ink,fontWeight:'800',fontSize:theme.typography.size.base},
+  conflictDisabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},
+  conflictDisabledText:{color:semantic.muted.ink},
   recoveryCard: {gap:theme.spacing.xxs,padding:theme.spacing.sm,backgroundColor:theme.colors.surfaceMuted,borderColor:theme.colors.border,borderWidth:1,borderRadius:theme.radii.sm},
   templateSection: { gap: theme.spacing.xxs },
   templateOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },

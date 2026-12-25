@@ -50,11 +50,20 @@ async function check(browser,width,height){
   const dialog=()=>page.getByRole('dialog'),b=name=>page.getByRole('button',{name,exact:true}),db=name=>dialog().getByRole('button',{name,exact:true}),f=name=>dialog().getByRole('textbox',{name,exact:true});
   const add=async(title,date,clock)=>{await b('Add task').first().tap();await f('Task title').fill(title);await f('Task date').fill(date);await f('Schedule time').fill(clock);await f('Work time in minutes').fill('30');};
   const save=()=>db('Add task').tap();
+  const verifyConflictHierarchy=async()=>{
+   const choose=db('Choose another time'),override=db('Keep overlapping time'),card=page.getByTestId('conflict-review-card');
+   await choose.waitFor();await card.waitFor();
+   const paint=loc=>loc.evaluate(e=>({bg:getComputedStyle(e).backgroundColor,fg:getComputedStyle(e.firstElementChild||e).color}));
+   const contrast=({bg,fg})=>{const lum=s=>s.match(/\d+/g).slice(0,3).map(n=>{const c=+n/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);const a=lum(bg),b=lum(fg);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+   const c=await paint(choose),o=await paint(override);assert.equal(c.bg,'rgb(129, 63, 72)');assert.equal(o.bg,'rgb(247, 228, 186)');assert(contrast(c)>=4.5&&contrast(o)>=4.5);
+   const [cb,ob]=await Promise.all([choose.boundingBox(),override.boundingBox()]);assert(cb&&ob&&cb.height>=44&&ob.height>=44&&cb.y+cb.height<=ob.y,'Choosing another time is the first, distinct primary action');
+   assert.equal(await card.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(247, 228, 186)');
+  };
   await page.goto(site+'#/agenda');
   await add('Far overlap',far,'14:30');await save();
-  await dialog().getByText(/overlaps a saved study or private commitment/).waitFor();assert.equal(calls.length,0);
+  await dialog().getByText(/overlaps a saved study or private commitment/).waitFor();await verifyConflictHierarchy();assert.equal(calls.length,0);
   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/creation-private-overlap-'+width+'.png'});}
-  await db('Keep overlapping time').tap();await dialog().getByText(/overlaps a saved scheduled task or routine/).waitFor();assert.equal(calls.length,1);assert.equal(writes.length,0);
+  await db('Keep overlapping time').tap();await dialog().getByText(/overlaps a saved scheduled task or routine/).waitFor();await verifyConflictHierarchy();assert.equal(calls.length,1);assert.equal(writes.length,0);
   assert.equal(calls[0].args.p_review.conflict_policy,'check');
   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/creation-server-overlap-'+width+'.png'});
   await db('Keep overlapping time').tap();await dialog().getByText(/save was not confirmed/).waitFor();

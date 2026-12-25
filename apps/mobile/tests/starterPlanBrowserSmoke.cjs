@@ -55,6 +55,7 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
    await page.getByRole('radio',{name:/Tasks only for now/}).tap();await button('Next').tap();
    await field('LifeQuest time zone').fill('Asia/Karachi');await button('Start').tap();
    const invitation=page.getByTestId('starter-plan-invitation');
+   await invitation.waitFor();assert.equal(await invitation.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(220, 238, 230)');const start=button('Make first plan');assert.equal(await start.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(129, 63, 72)');const inviteBox=await start.boundingBox();assert(inviteBox&&inviteBox.height>=44);
    await invitation.waitFor();assert.equal(tasks.length,0);await page.screenshot({path:out+'/first-invitation-'+w+'.png'});
    if(w===390){
     await button('First promise').tap();await page.getByRole('textbox',{name:'Promise text'}).waitFor();assert.equal(await page.getByRole('textbox',{name:'Promise text'}).inputValue(),'');assert.equal(requests.length,0);await button('Home').tap();await invitation.waitFor();

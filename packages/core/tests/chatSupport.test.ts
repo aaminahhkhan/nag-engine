@@ -8,6 +8,10 @@ describe('X understands check-ins and finals separately', () => {
   it('recognizes explicit danger before self-criticism', () => {
     expect(detectChatSupport('I hate myself and I want to hurt myself')).toBe('urgent');
   });
+  it('recognizes narrow explicit colloquial danger while allowing ordinary frustration',()=>{
+    for(const text of ['i wanna die 😭','I wanna end my life','I dont want to live anymore.'])expect(detectChatSupport(text)).toBe('urgent');
+    for(const text of ['I don’t want to die','I wanna die in this game','I can’t focus','I feel lonely'])expect(detectChatSupport(text)).toBeNull();
+  });
   it('creates an undated draft for the screenshot example, not a mood response', () => {
     const text = 'i have finals in january';
     expect(detectChatSupport(text)).toBeNull();

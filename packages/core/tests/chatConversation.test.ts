@@ -7,6 +7,13 @@ describe('natural local X chat',()=>{
    .toEqual(['greeting','tired','today_plan','today_progress','small_talk','thanks']);
   for(const input of ['I need to finish homework','I have 25 minutes free','I want to hurt myself','Add: Hello','I think I am tired but add a task'])expect(conversationIntent(input)).toBeNull();
  });
+ it('handles casual shorthand and explicit stuck/down feelings without mistaking instructions for social talk',()=>{
+  expect(['im so tired rn 😴','exhausted today','can u talk?','u there?','I can’t focus rn','I don’t know where to start','I feel lonely 😔','why are u ignoring me?','thank u ❤️'].map(conversationIntent)).toEqual(['tired','tired','small_talk','presence','stuck','stuck','low_mood','annoyed','thanks']);
+  for(const text of ['im tired, add a task','I feel sad and cancel my reminder','I need to finish an exam','I wanna die','I do not want to live anymore','cancel my task 😭','I feel like a failure'])expect(conversationIntent(text)).toBeNull();
+  const replies:string[]=[];for(let i=0;i<12;i++)replies.push(conversationalReply('stuck',replies,{trust:80,intensity:3}));
+  expect(new Set(replies).size).toBeGreaterThanOrEqual(8);
+  expect(conversationalReply('low_mood',[],{trust:20,intensity:3})).toBe(conversationalReply('low_mood',[],{trust:20,intensity:1}));
+ });
  it('rotates responses without pretending a new state or randomly repeating',()=>{
   const history:string[]=[];for(let i=0;i<8;i++)history.push(conversationalReply('greeting',history));
   expect(new Set(history).size).toBe(8);

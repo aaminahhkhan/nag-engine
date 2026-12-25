@@ -8,24 +8,29 @@ export type ConversationIntent=CasualIntent|'today_plan'|'today_progress';
 
 function clean(message:string){return message.toLowerCase().trim().replace(/[’‘]/g,"'").replace(/\s+/g,' ').replace(/[.!?]+$/,'');}
 export function conversationIntent(message:string):ConversationIntent|null {
- const s=clean(message);
+ // Recognize a small set of casual texting suffixes, not arbitrary prose.
+ // The result is only used for exact read-only conversational phrases; no
+ // task/date/reminder parsing is broadened by this normalization.
+ const s=clean(message.replace(/(?:\s|[.!?]|😭|😩|😫|😴|🥲|😂|😅|🙂|🙃|🥺|😔|😞|🙄|😒|👍|❤️|❤|✨|😎|🤔|😐)+$/u,'')).replace(/\bu\b/g,'you').replace(/\brn\b/g,'right now');
  if(/^(hi+|he+y+|hello+|hiya|yo|good (morning|afternoon|evening))( x| pal)?$/.test(s))return 'greeting';
  if(/^(thanks|thank you|ty|thx|thanks x|thank you x|thanks pal|thank u|thank u x|ty x)$/.test(s))return 'thanks';
- if(/^(i'm|i am|im|i feel|feeling) (really |so |very |a bit |too )?(tired|exhausted|sleepy|drained|burnt out)( today| right now)?$/.test(s))return 'tired';
+ if(/^(i'm|i am|im|i feel|feeling) (really |so |very |a bit |too )?(tired|exhausted|sleepy|drained|burnt out)( today| right now)?$/.test(s)||/^(so tired|tired|exhausted|drained)( today| right now)?$/.test(s))return 'tired';
  if(/^(motivate me|i need some motivation|give me some motivation|i feel lazy|i don't feel like working)$/.test(s))return 'encouragement';
  if(/^(what('?s| is) left (for )?today|what (do|should|can) i (have to |need to )?do today|what('?s| is) on (my )?(agenda|list) today|show (me )?(my )?(tasks|agenda|plan)( for today)?|today'?s? (tasks|plan|agenda))$/.test(s))return 'today_plan';
  if(/^(how (many tasks have i (done|completed)|much (have i done|did i do)( today)?)|how am i doing today|today'?s? progress|what have i (done|completed) today)$/.test(s))return 'today_progress';
+ if(/^(i'm stuck|im stuck|i am stuck|i can't focus|i cant focus|i cannot focus|i keep procrastinating|i don't know where to start|i dont know where to start|too much to do|i have too much to do)( right now| today)?$/.test(s))return 'stuck';
+ if(/^(i'm|im|i am|i feel|feeling) (really |so |very |a bit )?(sad|lonely|upset|down)( today| right now)?$/.test(s))return 'low_mood';
  if(/^(help|what can you do|how do i use (this|you)|what can you help me with)$/.test(s))return 'help';
  if(/^(i'm|im|i am|feeling) (so |really |very )?bored( right now)?$/.test(s)||/^(bored|boredd+|nothing to do)$/.test(s))return 'bored';
  if(/^(are you there|you there|hello\?? anyone|anyone there|x+|hey x are you there|still there)$/.test(s))return 'presence';
  if(/^(how are you|how'?s it going|what are you doing|what are you up to|what'?s up)( x)?$/.test(s))return 'ask_x';
- if(/^(wanna chat|let'?s talk|can we talk|i just want to talk|i wanna talk|just checking in|can i tell you something|wanna hear a story|listen|i have a story|tell you something|guess what)$/.test(s))return 'small_talk';
+ if(/^(wanna chat|let'?s talk|can we talk|can you talk|wanna talk|i just want to talk|i wanna talk|just checking in|can i tell you something|wanna hear a story|listen|i have a story|tell you something|guess what)( right now)?$/.test(s))return 'small_talk';
  if(/^(tell me (a joke|something funny)|make me laugh|say something funny|give me a joke)$/.test(s))return 'joke';
  if(/^(i did it|i passed|i won|good news|i'm (so |really )?happy|i am (so |really )?happy)$/.test(s))return 'good_news';
  if(/^(i failed|i messed up|i lost|bad news|i got rejected|that went badly|i got a bad grade)$/.test(s))return 'setback';
  if(/^(sorry|i'm sorry|im sorry|my bad|sorry x|i apologize|forgive me)$/.test(s))return 'apology';
  if(/^(bye+|goodbye|see you|see ya|see you later|good night|goodnight|i'm going now|im going now)( x| pal)?$/.test(s))return 'farewell';
- if(/^(you're|you are|youre) (not listening|annoying|being annoying|boring|so boring|not helping)$/.test(s)||/^(you ignored me|you don't get it|that's annoying|i don't like that|not funny|that wasn't funny)$/.test(s))return 'annoyed';
+ if(/^(you're|you are|youre) (not listening|annoying|being annoying|boring|so boring|not helping)$/.test(s)||/^(you ignored me|are you ignoring me|why are you ignoring me|you don't get it|that's annoying|i don't like that|not funny|that wasn't funny)$/.test(s))return 'annoyed';
  if(/^(shut up|be quiet|quiet please|stop talking|don't talk|dont talk)$/.test(s))return 'quiet';
  if(/^(you are silly|you're silly|silly x|you look funny|you are funny|you're funny|lol x|haha x|you dork|you goof|you dummy)$/.test(s))return 'tease';
  return null;

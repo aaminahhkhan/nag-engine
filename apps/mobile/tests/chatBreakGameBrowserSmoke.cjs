@@ -50,7 +50,18 @@ const fixture={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    const field=page.getByRole('textbox',{name:'Message X'}),b=name=>page.getByRole('button',{name,exact:true});
    const send=async(text)=>{await field.fill(text);await b('Send message').tap()};
    const game=page.getByTestId('x-break-game'),menu=page.getByTestId('x-break-menu');
-   await field.waitFor();await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await b('Draft several tasks').waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role="button"]')).some(e=>e.textContent==='Draft several tasks'&&e.getAttribute('aria-disabled')!=='true'));
+   await field.waitFor();
+   // Ordinary shorthand and emoji are read as social input, not a new task,
+   // and real X reply rotation survives a cold reload without persisting user text.
+   await send('im so tired rn 😴');await page.getByText('Oof. Long day?',{exact:true}).waitFor();
+   await send('I can’t focus rn');await page.getByText('Okay. What’s the bit you’re stuck on?',{exact:true}).waitFor();
+   await send('I feel lonely 😔');await page.getByText('Ah. I’m sorry it’s been like that. Want to talk about it?',{exact:true}).waitFor();
+   assert.equal(await menu.count(),0);assert.deepEqual(writes,[]);
+   const voiceKey='@lifequest/chat-voice-history/v1/'+user.id;await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k)||'{"lines":[]}').lines.includes('Okay. What’s the bit you’re stuck on?'),voiceKey);
+   await page.reload();await field.waitFor();await send('I cant focus');await page.getByText('Too many things at once? Pick one to look at first.',{exact:true}).waitFor();
+   const voiceLines=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'{"lines":[]}').lines,voiceKey);assert(!voiceLines.some(line=>line==='I can’t focus rn'||line==='I feel lonely 😔'));
+   await page.screenshot({path:out+'/casual-voice-'+w+'.png'});
+   await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await b('Draft several tasks').waitFor();await page.waitForFunction(()=>Array.from(document.querySelectorAll('[role="button"]')).some(e=>e.textContent==='Draft several tasks'&&e.getAttribute('aria-disabled')!=='true'));
    await send("I'm bored");await menu.waitFor();await b('Play riddles').tap();await game.getByText('Riddle · Round 1',{exact:true}).waitFor();
    await game.getByRole('button',{name:'Option 2: Menus',exact:true}).tap();
    await game.getByText('Correct!',{exact:true}).waitFor();

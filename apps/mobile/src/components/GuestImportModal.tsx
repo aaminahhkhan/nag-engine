@@ -5,6 +5,7 @@ import {formatProjectDate,guestTaskSame,makeGuestImportReview,routineDaysLabel,t
 import type {GuestPlannerState} from '../lib/useGuestPlanner';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 
 export default function GuestImportModal({visible,guest,accountId,today,zone,busy,onClose,onImport,onCheck}:{visible:boolean;guest:GuestPlannerState;accountId:string;today:string;zone:string;busy:boolean;onClose:()=>void;onImport:(review:GuestImportReview)=>Promise<boolean>;onCheck:(review:GuestImportReview)=>Promise<'confirmed'|'not_found'|'blocked'>}){
   const buttons=usePaletteStyles(paletteBase_buttons);
@@ -59,20 +60,21 @@ export default function GuestImportModal({visible,guest,accountId,today,zone,bus
    }else setMessage('The previous import could not be verified. Your exact local copy is unchanged. Review the account Agenda before trying again.');
   }finally{lock.current=false;if(alive.current)setWorking(false);}
  };
- const action=(label:string,onPress:()=>void,disabled=false,primary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} style={[primary?s.primary:s.secondary,disabled&&s.disabled]}><Text style={buttons.label}>{label}</Text></Pressable>;
+ const action=(label:string,onPress:()=>void,disabled=false,primary=false,utility=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[primary?s.primary:utility?s.utility:s.secondary,disabled&&s.disabled]}><Text style={[primary?buttons.label:utility?s.utilityText:s.secondaryText,disabled&&s.disabledText]}>{label}</Text></Pressable>;
  return <Modal visible={visible} transparent animationType="none" onRequestClose={working?()=>{}:onClose}><View style={s.backdrop}><View style={s.sheet} testID="guest-import-sheet" accessibilityViewIsModal>
-  <Text accessibilityRole="header" style={s.title}>Import your offline plan?</Text>
-  <Text style={s.copy}>Review the exact account plan for {formatProjectDate(today)} · {zone}. Imported tasks start pending (no XP, Coins or Trust); local completion history stays archived on this device.</Text>
+  <View style={s.intro} testID="guest-import-intro"><Text accessibilityRole="header" style={[s.title,s.introInk]}>Import your offline plan?</Text>
+  <Text style={[s.copy,s.introInk]}>Review the exact account plan for {formatProjectDate(today)} · {zone}. Imported tasks start pending (no XP, Coins or Trust); local completion history stays archived on this device.</Text></View>
+  <Text style={s.selectionCount} accessibilityLiveRegion="polite" testID="guest-import-selection-count">{picks.length} of {shown.length} selected</Text>
   <ScrollView style={s.list} contentContainerStyle={{gap:8}} keyboardShouldPersistTaps="handled">{shown.map(r=>{
    const t=r.task,pending=guest.pendingImports.some(p=>p.task.id===t.id),allowed=r.accountId===accountId,checked=selected.includes(t.id)&&allowed,stale=!guest.tasks.some(current=>guestTaskSame(current,t));
-   return <View key={t.id} style={s.row}>
+   return <View key={t.id} style={[s.row,checked&&s.selectedRow,(!allowed||stale)&&s.warningRow]}>
     <Pressable accessibilityRole="checkbox" accessibilityLabel={'Import '+t.title} accessibilityState={{checked,disabled:working||busy||guest.loading||guest.damaged||!allowed||stale}} aria-checked={checked} disabled={working||busy||guest.loading||guest.damaged||!allowed||stale}
-     onPress={()=>setSelected(old=>checked?old.filter(id=>id!==t.id):[...old,t.id])} style={s.selection}><Text style={s.item}>{checked?'✓':'□'} · {t.title}</Text></Pressable>
+     onPress={()=>setSelected(old=>checked?old.filter(id=>id!==t.id):[...old,t.id])} style={[s.selection,checked&&s.selectionSelected]}><Text style={[s.item,checked&&s.selectionInk]}>{checked?'✓':'□'} · {t.title}</Text></Pressable>
     <Text style={s.copy}>{t.kind==='routine'?routineDaysLabel(t.routineDays)+' · starts '+formatProjectDate(r.targetDate!):formatProjectDate(r.targetDate!)}{t.scheduleTime?' · '+t.scheduleTime:''}{t.durationMinutes?' · '+t.durationMinutes+' min':''}{t.important?' · Priority':''}</Text>
-    {!!r.targetDate&&r.targetDate!==t.occurrenceDate&&<Text style={s.notice}>Original date {formatProjectDate(t.occurrenceDate)} has passed. This review starts the account {t.kind==='routine'?'routine':'task'} on {formatProjectDate(r.targetDate)}; the original date stays in local history.</Text>}
-    {(t.completed||!!t.completedDays?.length)&&<Text style={s.notice}>Completed locally{t.completedDays?.length?' · '+t.completedDays.length+' dated routine check-ins':''}. Original history retained in the local archive; no reward is imported.</Text>}
-    {!allowed&&<Text style={s.notice}>A different account owns this pending review. Sign in to that account to recover it; the local copy is kept.</Text>}
-    {stale&&<Text style={s.notice}>This local task changed. Reload before importing it.</Text>}
+    {!!r.targetDate&&r.targetDate!==t.occurrenceDate&&<Text style={[s.notice,s.warningNotice]}>Original date {formatProjectDate(t.occurrenceDate)} has passed. This review starts the account {t.kind==='routine'?'routine':'task'} on {formatProjectDate(r.targetDate)}; the original date stays in local history.</Text>}
+    {(t.completed||!!t.completedDays?.length)&&<Text style={[s.notice,s.completedNotice]}>Completed locally{t.completedDays?.length?' · '+t.completedDays.length+' dated routine check-ins':''}. Original history retained in the local archive; no reward is imported.</Text>}
+    {!allowed&&<Text style={[s.notice,s.warningNotice]}>A different account owns this pending review. Sign in to that account to recover it; the local copy is kept.</Text>}
+    {stale&&<Text style={[s.notice,s.warningNotice]}>This local task changed. Reload before importing it.</Text>}
     {pending&&allowed&&!stale&&action('Verify pending: '+t.title,()=>void recover(r),working||busy||guest.loading||guest.damaged||!guest.ready)}
    </View>;
   })}
@@ -80,12 +82,12 @@ export default function GuestImportModal({visible,guest,accountId,today,zone,bus
   {stalePick&&<Text accessibilityRole="alert" style={s.message}>A selected local task changed or was removed. Refresh the local review before importing anything.</Text>}
   {!!guest.error&&<Text accessibilityRole="alert" style={s.message}>{guest.error}</Text>}
   {!!message&&<Text accessibilityRole="alert" style={s.message}>{message}</Text>}
-  {!working&&action('Refresh local review',()=>{refreshRequested.current=true;void guest.reload();},busy||guest.loading)}
+  {!working&&action('Refresh local review',()=>{refreshRequested.current=true;void guest.reload();},busy||guest.loading,false,true)}
   {action(working?'Importing…':picks.length===shown.length?'Import all local tasks':'Import selected local tasks',()=>void run(),working||busy||guest.loading||guest.damaged||stalePick||!picks.length||!guest.ready,true)}
   {action(shown.length===0?'Done':'Not now — keep local copy',onClose,working)}
  </View></View></Modal>;
 }
-const s=StyleSheet.create({backdrop:{flex:1,backgroundColor:'rgba(6,9,25,.78)',padding:12,justifyContent:'center'},sheet:{backgroundColor:blue.paper,borderColor:blue.gold,borderWidth:1,borderRadius:18,padding:14,maxHeight:'92%',flexShrink:1},title:{fontSize:22,fontWeight:'800',color:blue.ink},copy:{color:blue.secondary,lineHeight:20,marginTop:5},list:{maxHeight:360,flexShrink:1,flexGrow:0,marginVertical:8},row:{backgroundColor:'#fffdf7',borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10},selection:{minHeight:44,justifyContent:'center'},item:{color:blue.ink,fontWeight:'700'},notice:{color:blue.ink,fontSize:13,lineHeight:19,marginTop:4},message:{color:blue.ink,backgroundColor:'#efe3bd',padding:10,borderRadius:8,marginBottom:8},primary:{...buttons.primary,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:6},secondary:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',marginTop:8},disabled:{opacity:.45}});
+const s=StyleSheet.create({backdrop:{flex:1,backgroundColor:'rgba(6,9,25,.78)',padding:12,justifyContent:'center'},sheet:{backgroundColor:blue.paper,borderColor:blue.gold,borderWidth:1,borderRadius:18,padding:14,maxHeight:'92%',flexShrink:1},title:{fontSize:22,fontWeight:'800',color:blue.ink},intro:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:12,padding:10},introInk:{color:semantic.care.ink},selectionCount:{fontSize:12,color:blue.ink,fontWeight:'800',marginTop:7},copy:{color:blue.secondary,lineHeight:20,marginTop:5},list:{maxHeight:360,flexShrink:1,flexGrow:0,marginVertical:8},row:{backgroundColor:'#fffdf7',borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10},selectedRow:{borderColor:semantic.plan.border,borderLeftColor:semantic.plan.ink,borderLeftWidth:4},warningRow:{borderColor:semantic.pending.border,borderLeftColor:semantic.pending.ink,borderLeftWidth:4},selection:{minHeight:44,justifyContent:'center',paddingHorizontal:8,borderRadius:7},selectionSelected:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},selectionInk:{color:semantic.plan.ink},item:{color:blue.ink,fontWeight:'700'},notice:{color:blue.ink,fontSize:13,lineHeight:19,marginTop:4},warningNotice:{backgroundColor:semantic.pending.surface,color:semantic.pending.ink,borderRadius:6,padding:7},completedNotice:{backgroundColor:semantic.done.surface,color:semantic.done.ink,borderRadius:6,padding:7},message:{color:semantic.pending.ink,backgroundColor:semantic.pending.surface,padding:10,borderRadius:8,marginBottom:8},primary:{...buttons.primary,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:6},secondary:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',marginTop:8,backgroundColor:blue.paper,borderColor:blue.paperBorder,borderBottomColor:blue.paperBorder},secondaryText:{color:blue.ink,fontWeight:'800'},utility:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',marginTop:8,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink},utilityText:{color:semantic.plan.ink,fontWeight:'800'},disabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},disabledText:{color:semantic.muted.ink}});
 
 const paletteBase_buttons=buttons;
 const paletteBase_s=s;
