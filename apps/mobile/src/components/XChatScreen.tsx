@@ -29,7 +29,7 @@ import {projectBrief,projectBriefIntent,validProjectDate,type ProjectBriefReques
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
-import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
+import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
 import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -93,6 +93,7 @@ type ChatProps = {
   onLaterAgenda?:()=>void;
   onWeeklyTimeline?:()=>void;
   onPrivateReminder?:(intent:ChatPrivateReminderIntent,onSaved:()=>void)=>boolean;
+  onCareReview?:(intent:ChatDailyCareIntent,onSaved:()=>void)=>boolean;
   onEarlyDeparture?:(seed:EarlyDepartureSeed,guard:()=>boolean)=>Promise<boolean>;
   onProtectedEdit?:(seed:ChatProtectedEditSeed,reply:(title:string)=>void)=>void;
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
@@ -106,7 +107,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -123,7 +124,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   useEffect(()=>{keepBreak(null);setBreakMenu(false);},[ownerId,active]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
-  const history=useDeviceChatHistory(ownerId,messages,privateReminderHistoryDraft(input),saved=>setInput(current=>current||saved));
+  const history=useDeviceChatHistory(ownerId,messages,privateCareHistoryDraft(privateReminderHistoryDraft(input)),saved=>setInput(current=>current||saved));
   const [historyOpen,setHistoryOpen]=useState(false),[historyConfirm,setHistoryConfirm]=useState<'clear'|'disable'|'remove-damaged'|null>(null),[historyCount,setHistoryCount]=useState(20);
   const priorHistory=history.past.slice(-historyCount);
   const hasConversation=messages.length>0||history.past.length>0;
@@ -795,14 +796,23 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     setRevisionTarget(null);setChapterTarget(null);setWeekContext(null);setBriefContext(null);++briefSerial.current;
     setInput('');
     const privateIntent=parseChatPrivateReminder(trimmed,today);
+    const careIntent=parseChatDailyCare(trimmed,today,timeZone,new Date());
     const support = detectChatSupport(trimmed);
     if (support) {
       closeRoutineReview();cancelRestFollow();keepBreak(null);setBreakMenu(false);
-      setMessages(previous => [...previous, {from:'you', text:privateIntent?'Private reminder request':trimmed}]);
+      setMessages(previous => [...previous, {from:'you', text:careIntent?'Private care request':privateIntent?'Private reminder request':trimmed}]);
       say(support === 'urgent'
         ? 'I’m glad you said something. Are you in immediate danger right now? If you might hurt yourself, call local emergency services now and ask someone you trust to stay with you. I can’t contact anyone for you.'
         : 'That sounds painful. You don’t have to fix anything right now. Do you want to tell me what happened?');
       return;
+    }
+    if(careIntent){
+      // The amount and interval are private local health records, not chat
+      // memories, optional model prompts or an automatically logged task.
+      setMessages(previous=>[...previous,{from:'you',text:careIntent.kind==='open'?'Open private care log':'Private care request'}]);
+      if(routineReview||routineLock.current||deadlineChoices||deadlineLock.current||draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){say('Finish or close your current review first. No care record was saved.');return;}
+      if(!onCareReview?.(careIntent,()=>say('Your care record is saved privately on this device. I won’t repeat its details in chat.'))){say('I can’t open your private care log just now. Nothing was saved.');return;}
+      say(careIntent.kind==='open'?'Here’s your private care log.':careIntent.kind==='draft'?'Check the actual amount or times in the private review before saving. Nothing was recorded yet.':'Enter the actual measurements and times in the private review. I haven’t guessed any details. Nothing was recorded yet.');return;
     }
     if(privateIntent){
       // Never copy a recognized private command into chat, memory, history,
@@ -1727,6 +1737,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     {id:'today',label:'Today',description:'Make sense of this day.',tools:[
       {label:'What’s left today?',action:()=>quickSubmit('What’s left today?')},
       {label:'I have 25 minutes free',action:()=>quickSubmit('I have 25 minutes free')},
+      ...(onCareReview?[{label:'Water & sleep log',action:()=>quickSubmit('Open daily care')},{label:'Record water',action:()=>fillComposer('Log water: ','Enter the measured amount, date and time, for example 250 mL at 09:00 today.')},{label:'Record sleep',action:()=>fillComposer('Log sleep: ','Enter both actual dates and times, for example yesterday 23:00 to today 07:00.')}]:[]),
       ...(onPrivateReminder?[{label:'Private reminders',action:()=>quickSubmit('Open private reminders')},{label:'Add private reminder',action:()=>quickSubmit('Add private reminder')}]:[]),
       {label:'Leaving uni now',action:()=>quickSubmit('Leaving uni now')},
       ...(onRecovery?[{label:'Review yesterday',action:()=>quickSubmit('Review yesterday')}]:[]),
@@ -2081,7 +2092,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setPendingTemplate(null);requestAnimationFrame(()=>composerRef.current?.focus());}}><Text style={styles.linkText}>Keep writing</Text></Pressable>
         </View>
       </View>}
-      {isPrivateReminderText(input)&&<View style={styles.templateReview}><Text accessibilityLiveRegion="polite" style={styles.linkText}>Private request. Details stay out of the saved chat draft and open separately for review.</Text></View>}
+      {(isPrivateReminderText(input)||isPrivateCareText(input))&&<View style={styles.templateReview}><Text accessibilityLiveRegion="polite" style={styles.linkText}>Private request. Details stay out of the saved chat draft and open separately for review.</Text></View>}
       <View style={styles.composer}>
         <TextInput ref={composerRef} accessibilityLabel="Message X" placeholder="Tell X what’s on your plate"
           placeholderTextColor={theme.colors.textMuted} style={[styles.input, styles.flex]}

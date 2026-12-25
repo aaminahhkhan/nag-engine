@@ -1,8 +1,8 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
-import {useEffect,useRef,useState,type ComponentRef} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {careDay,careDuration,careSummary,formatProjectDate,MAX_CARE_ENTRIES,reviewedCareEntry,validProjectDate,type CareEntry,type CareInput} from '@foundation/core';
+import {careDay,careDuration,careSummary,formatProjectDate,MAX_CARE_ENTRIES,reviewedCareEntry,validProjectDate,sameChatCareScope,duplicateChatCareEntry,type ChatDailyCareSeed,type CareEntry,type CareInput} from '@foundation/core';
 import {useDailyCareLog} from '../lib/useDailyCareLog';
 import BlueHourHeader from './BlueHourHeader';
 import FocusedSectionTabs from './FocusedSectionTabs';
@@ -12,18 +12,27 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 type RecordView='all'|'water'|'sleep';
 const careSections=[{id:'all',label:'All records'},{id:'water',label:'Water'},{id:'sleep',label:'Sleep'}] as const;
 const shift=(day:string,n:number)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
-export default function DailyCareScreen({owner,today,zone,now,profileReady,onBack}:{owner:string;today:string;zone:string;now:Date;profileReady:boolean;onBack:()=>void}){
+export default function DailyCareScreen({owner,today,zone,now,profileReady,onBack,chatSeed,backLabel='Health log',onChatSaved}:{owner:string;today:string;zone:string;now:Date;profileReady:boolean;onBack:()=>void;chatSeed?:ChatDailyCareSeed;backLabel?:string;onChatSaved?:()=>void}){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
  const log=useDailyCareLog(owner);
- const [day,setDay]=useState(today),[dayDraft,setDayDraft]=useState(today),[editor,setEditor]=useState<CareInput|null>(null);
- const [editing,setEditing]=useState<CareEntry|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[removing,setRemoving]=useState<CareEntry|null>(null);
+ const [chatScope,setChatScope]=useState<ChatDailyCareSeed|undefined>(()=>chatSeed&&profileReady&&sameChatCareScope(chatSeed,owner,today,zone,new Date())?chatSeed:undefined);
+ const scopeRef=useRef({owner,today,zone,profileReady});scopeRef.current={owner,today,zone,profileReady};
+ const chatSnapshot=useRef<string|null>(null);
+ const logIdentity=useMemo(()=>chatScope?JSON.stringify(log.entries):null,[chatScope,log.entries]);
+ const logChanged=!!chatScope&&chatSnapshot.current!==null&&logIdentity!==chatSnapshot.current;
+ useLayoutEffect(()=>{if(chatScope&&log.ready&&chatSnapshot.current===null)chatSnapshot.current=logIdentity;},[chatScope,log.ready,logIdentity]);
+ const currentChatScope=()=>{const live=scopeRef.current;return !chatScope||(live.profileReady&&sameChatCareScope(chatScope,live.owner,live.today,live.zone,new Date()));};
+ const chatStale=!!chatScope&&(!currentChatScope()||logChanged);
+
+ const [day,setDay]=useState(today),[dayDraft,setDayDraft]=useState(today),[editor,setEditor]=useState<CareInput|null>(()=>chatScope?.input??null);
+ const [editing,setEditing]=useState<CareEntry|null>(null),[error,setError]=useState(chatSeed&&!chatScope?'The profile calendar or account changed. Open a new care review from Chat. Nothing was saved.':''),[notice,setNotice]=useState(''),[removing,setRemoving]=useState<CareEntry|null>(null);
  const [recordView,setRecordView]=useState<RecordView>('all'),[leave,setLeave]=useState(false);
  const previousToday=useRef(today),locked=useRef(false);
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  useEffect(()=>{if(day===previousToday.current&&!editor){setDay(today);setDayDraft(today);}previousToday.current=today;},[today]);
- const editable=log.ready&&profileReady&&!log.saving;
+ const editable=log.ready&&profileReady&&!log.saving&&!chatStale;
  const summary=careSummary(log.entries,day);
  const dated=log.entries.filter(entry=>careDay(entry)===day);
  const visible=dated.filter(entry=>recordView==='all'||entry.kind===recordView).sort((a,b)=>(a.kind==='water'?a.at:a.endsAt).localeCompare(b.kind==='water'?b.at:b.endsAt));
@@ -34,30 +43,33 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
  };
  const start=(kind:CareInput['kind'],entry?:CareEntry)=>{
    if(!editable||locked.current)return;
-   setRemoving(null);setEditing(entry??null);setError('');setNotice('');
+   setChatScope(undefined);chatSnapshot.current=null;setRemoving(null);setEditing(entry??null);setError('');setNotice('');
    if(entry?.kind==='water')setEditor({kind:'water',day:entry.day,time:entry.time,ml:String(entry.ml)});
    else if(entry?.kind==='sleep')setEditor({kind:'sleep',startDay:entry.startDay,startTime:entry.startTime,wakeDay:entry.wakeDay,wakeTime:entry.wakeTime});
    else if(kind==='water')setEditor({kind,day,time:day===today?clockNow():'',ml:''});
    else setEditor({kind,startDay:shift(day,-1),startTime:'',wakeDay:day,wakeTime:day===today?clockNow():''});
    scroll.current?.scrollTo({y:0,animated:false});
  };
- const editZone=editing?.zone??zone;
- const preview=editor&&log.ready?reviewedCareEntry(editor,editZone,editing?.id??'preview',now,log.entries):null;
+ const editZone=editing?.zone??chatScope?.zone??zone;
+ const preview=editor&&log.ready?reviewedCareEntry(editor,editZone,editing?.id??'preview',chatScope?new Date():now,log.entries):null;
  const save=async()=>{
    if(!editor||!editable||locked.current)return;
+   if(chatScope&&(!currentChatScope()||chatSnapshot.current===null||logChanged)){setError('The private review changed. Open it again from Chat. Nothing was saved.');return;}
    if(!editing&&log.entries.length>=MAX_CARE_ENTRIES){setError('The local log is full. Export your records, then remove entries you no longer need.');return;}
    if(editing&&!log.entries.some(row=>JSON.stringify(row)===JSON.stringify(editing))){setError('This record changed since you opened it. Close this edit and choose the saved record again.');return;}
    const id=editing?.id??Crypto.randomUUID();
-   const reviewed=reviewedCareEntry(editor,editZone,id,now,log.entries);
+   const saveNow=chatScope?new Date():now;
+   const reviewed=reviewedCareEntry(editor,editZone,id,saveNow,log.entries);
    if('error' in reviewed){setError(reviewed.error);return;}
+   if(chatScope&&duplicateChatCareEntry(reviewed.value,log.entries)){setError('This identical care record is already saved. Nothing was added.');return;}
    locked.current=true;setError('');
    try{
      const ok=await log.write(rows=>{
-       const latest=reviewedCareEntry(editor,editZone,id,now,rows);
-       if('error' in latest||editing&&!rows.some(row=>JSON.stringify(row)===JSON.stringify(editing)))throw Error('Care entry changed');
+       const latest=reviewedCareEntry(editor,editZone,id,saveNow,rows);
+       if('error' in latest||editing&&!rows.some(row=>JSON.stringify(row)===JSON.stringify(editing))||chatScope&&(JSON.stringify(rows)!==chatSnapshot.current||duplicateChatCareEntry(latest.value,rows)))throw Error('Care entry changed');
        return editing?rows.map(row=>row.id===id?latest.value:row):[...rows,latest.value];
-     });
-     if(ok){if(recordView!=='all'&&recordView!==editor.kind)setRecordView(editor.kind);setDay(careDay(reviewed.value));setDayDraft(careDay(reviewed.value));setNotice(editing?'Record updated.':'Recorded.');setEditor(null);setEditing(null);}
+     },currentChatScope);
+     if(ok){if(chatScope){setChatScope(undefined);chatSnapshot.current=null;onChatSaved?.();}if(recordView!=='all'&&recordView!==editor.kind)setRecordView(editor.kind);setDay(careDay(reviewed.value));setDayDraft(careDay(reviewed.value));setNotice(editing?'Record updated.':'Recorded.');setEditor(null);setEditing(null);}
    }finally{locked.current=false;}
  };
  const remove=async(entry:CareEntry)=>{
@@ -69,20 +81,23 @@ export default function DailyCareScreen({owner,today,zone,now,profileReady,onBac
      return rows.filter(row=>row.id!==entry.id);
    })){setRemoving(null);setNotice('Record removed.');}}finally{locked.current=false;}
  };
- const cancelEditor=()=>{setEditing(null);setEditor(null);setError('');};
+ const cancelEditor=()=>{setChatScope(undefined);chatSnapshot.current=null;setEditing(null);setEditor(null);setError('');};
  const back=()=>{if(log.saving)return;if(editor){setLeave(true);return;}onBack();};
 
  const action=(label:string,fn:()=>void,primary=false,disabled=false,danger=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={fn} disabled={disabled} style={({pressed})=>[primary?styles.primary:styles.button,danger&&styles.dangerAction,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={danger?styles.dangerText:buttons.label}>{label}</Text></Pressable>;
  const field=(label:string,value:string,change:(v:string)=>void,placeholder?:string,number=false,maxLength=10)=><View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} editable={editable} value={value} onChangeText={v=>{setError('');change(v);}} style={styles.input} placeholder={placeholder} keyboardType={number?'number-pad':'default'} maxLength={maxLength}/></View>;
  return <View style={styles.root} testID="daily-care-screen">
-  <BlueHourHeader title={editor?'Review care record':'Daily care'} back={{label:'Health log',onPress:back,disabled:log.saving||leave}}/>
+  <BlueHourHeader title={editor?'Review care record':'Daily care'} back={{label:backLabel,onPress:back,disabled:log.saving||leave}}/>
   {leave?<View style={styles.leave} testID="care-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished record?</Text><Text style={styles.copy}>Your saved log stays unchanged. Keep editing to retain this draft.</Text>{action('Keep editing',()=>setLeave(false))}{action('Discard draft and continue',()=>{setLeave(false);cancelEditor();onBack();},false,false,true)}</View>:<>
   <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+   {!editor&&!!error&&(!profileReady||!log.ready)&&<Text accessibilityRole="alert" style={styles.lightCopy}>{error}</Text>}
    {!editor&&<View style={styles.intro}><Text style={styles.title}>Water &amp; sleep</Text><Text style={styles.lightCopy}>Private records of what happened. No tasks, goals or rewards.</Text></View>}
    {!!log.error&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{log.error}</Text>{!log.ready&&action('Retry daily care',log.retry)}</View>}
    {!log.ready&&!log.error&&<Text accessibilityLiveRegion="polite" style={styles.lightCopy}>Opening private records…</Text>}
    {editor?<View style={styles.card} testID="daily-care-editor">
       <Text accessibilityRole="header" style={styles.heading}>{editing?'Edit record':editor.kind==='water'?'Record water':'Record sleep'}</Text>
+      {!!chatScope&&<Text style={styles.hint}>Private review from Chat. Check the details before saving.</Text>}
+      {chatStale&&<Text accessibilityRole="alert" style={styles.error}>The account, profile calendar or records changed. Cancel and reopen from Chat. Nothing was saved.</Text>}
       <Text style={styles.hint}>Actual dates and times · {editZone}{editing&&editZone!==zone?' (original record timezone)':''}</Text>
       {editor.kind==='water'?<>
         <View style={styles.row}>{field('Water date',editor.day,value=>setEditor({...editor,day:value}),'YYYY-MM-DD')}{field('Water time',editor.time,value=>setEditor({...editor,time:value}),'HH:MM',false,5)}</View>

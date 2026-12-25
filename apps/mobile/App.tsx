@@ -79,7 +79,7 @@ import {useOfflineTaskStatus} from './src/lib/useOfflineTaskStatus';
 import {useOfflineMoveIntent} from './src/lib/useOfflineMoveIntent';
 import {profileDayKey,appendOfflineAgendaDraft,type ChatTaskBatch} from '@foundation/core';
 import {useProtectedTime} from './src/lib/useProtectedTime';
-import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft,type ChatProtectedEditSeed,type EarlyDepartureSeed,applyReviewedEarlyDeparture,type ChatPrivateReminderSeed} from '@foundation/core';
+import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft,type ChatProtectedEditSeed,type EarlyDepartureSeed,applyReviewedEarlyDeparture,type ChatPrivateReminderSeed,type ChatDailyCareSeed,blankChatCareInput} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
 import {requestAccountDeletion} from './src/lib/deleteAccount';
 import CooldownLockoutOverlay, {CooldownNotice} from './src/components/CooldownLockoutOverlay';
@@ -212,6 +212,10 @@ function SignedInShell({
   const [medicationFromChat,setMedicationFromChat]=useState(false);
   const [medicationChatSeed,setMedicationChatSeed]=useState<ChatPrivateReminderSeed|undefined>();
   const medicationChatReply=useRef<(()=>void)|null>(null);
+  const [careFromChat,setCareFromChat]=useState(false);
+  const [careChatSeed,setCareChatSeed]=useState<ChatDailyCareSeed|undefined>();
+  const careChatReply=useRef<(()=>void)|null>(null);
+  useEffect(()=>{if(route!=='care'){setCareFromChat(false);setCareChatSeed(undefined);careChatReply.current=null;}},[route]);
   const [medicationTarget,setMedicationTarget] = useState<MedicationNotificationTarget|undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prayerLocationOpen,setPrayerLocationOpen]=useState(false);
@@ -468,6 +472,11 @@ function SignedInShell({
             if(intent.kind!=='open'&&(!medications.ready||medications.saving||medications.error))return false;
             setMedicationTarget(undefined);setMedicationFromAgenda(false);setMedicationFromChat(true);medicationChatReply.current=reply;
             setMedicationChatSeed(intent.kind==='open'?undefined:{owner:session.user.id,day:data.todayDate,zone:data.timezone,store:medications.store,intent});setRoute('medications');return true;
+          }} onCareReview={(intent,reply)=>{
+            if(!data.profile||data.calendarChanging||profileDayKey(new Date(),data.timezone)!==data.todayDate)return false;
+            setCareFromChat(true);careChatReply.current=reply;
+            setCareChatSeed(intent.kind==='open'?undefined:{owner:session.user.id,day:data.todayDate,zone:data.timezone,input:intent.kind==='draft'?intent.input:blankChatCareInput(intent.recordKind)});
+            setRoute('care');return true;
           }} onEarlyDeparture={async(seed:EarlyDepartureSeed,guard)=>{
             const current=()=>guard()&&currentPlan.current.owner===seed.owner&&currentPlan.current.day===seed.day&&currentPlan.current.zone===seed.zone&&currentPlan.current.protectedPlan===seed.rows&&profileDayKey(new Date(),seed.zone)===seed.day;
             if(!protectedReady||!current()||!await protectedPlan.verifyCurrent(seed.rows)||!current())return false;
@@ -549,9 +558,9 @@ function SignedInShell({
         <AccountPrivacyScreen key={session.user.id} owner={session.user.id} onDeleteAccount={onDeleteAccount} onBack={()=>{setRoute('home');setSettingsOpen(true);}}/>
       ) : route === 'medications' ? (
         <MedicationScreen key={session.user.id+':'+(medicationChatSeed?'chat-reminder':'reminders')} owner={session.user.id} chatSeed={medicationChatSeed} onChatSaved={()=>{medicationChatReply.current?.();setMedicationChatSeed(undefined);setRoute('chat');}} log={medications} today={data.todayDate} timeZone={data.timezone} target={medicationTarget} profileReady={!!data.profile} onShowToday={()=>setMedicationTarget(undefined)}
-          onOpenCare={()=>setRoute('care')} backLabel={medicationFromChat?'Chat':medicationFromAgenda?'Agenda':'Home'} onHome={()=>{setMedicationTarget(undefined);setMedicationChatSeed(undefined);setMedicationFromAgenda(false);setRoute(medicationFromChat?'chat':medicationFromAgenda?'agenda':'home');}}/>
+          onOpenCare={()=>{setCareFromChat(false);setCareChatSeed(undefined);careChatReply.current=null;setRoute('care');}} backLabel={medicationFromChat?'Chat':medicationFromAgenda?'Agenda':'Home'} onHome={()=>{setMedicationTarget(undefined);setMedicationChatSeed(undefined);setMedicationFromAgenda(false);setRoute(medicationFromChat?'chat':medicationFromAgenda?'agenda':'home');}}/>
       ) : route==='care'? (
-        <DailyCareScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone} now={data.now} profileReady={!!data.profile} onBack={()=>setRoute('medications')}/>
+        <DailyCareScreen key={session.user.id} owner={session.user.id} today={data.todayDate} zone={data.timezone} now={data.now} profileReady={!!data.profile&&!data.calendarChanging} chatSeed={careChatSeed} backLabel={careFromChat?'Chat':'Health log'} onChatSaved={()=>{careChatReply.current?.();careChatReply.current=null;setCareChatSeed(undefined);}} onBack={()=>setRoute(careFromChat?'chat':'medications')}/>
       ) : route==='focus-earn' ? (
         <FocusRewardScreen key={session.user.id} owner={session.user.id} coins={data.userState?.coins} level={data.userState?.level}
           backLabel={focusBack==='home'?'Home':focusBack==='chat'?'Chat':focusBack==='shop'?'Shop':focusBack==='gift'?'Gift':focusBack==='achievements'?'Achievements':'Room'}

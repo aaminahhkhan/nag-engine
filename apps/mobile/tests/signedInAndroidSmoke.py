@@ -974,8 +974,15 @@ def private_reminder_chat():
     ui.launch_clean_qa();ui.find("Agenda Birch");button("Health log",scroll=True);button("Water & sleep log",scroll=True)
     ui.scroll_find("250 mL");button("Water",scroll=True);ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-restart")
-    button("Health log");button("Home");sign_out()
-    print("PASS: installed private reminder handoff, exact schedule, explicit cancel/save, focused schedule and private water record/restart; no inferred dose.",flush=True)
+    button("Health log");button("Home");button("Chat with X",scroll=True)
+    fill("Message X","Log water: 125 mL now",clear=True);button("Send message")
+    ui.scroll_find("Private review from Chat.",exact=False)
+    assert ui.editable_input("Amount (mL)").get("text")=="125"
+    ui.capture("private-care-chat-review");button("Save care record",scroll=True)
+    ui.scroll_find("Water · 125 mL");ui.capture("private-care-chat-saved")
+    button("Chat");ui.scroll_find("Your care record is saved privately on this device.",exact=False)
+    button("Home");sign_out()
+    print("PASS: installed private reminder handoff, exact schedule, explicit cancel/save, focused schedule and private water record/restart and Chat care review; no inferred dose.",flush=True)
 
 
 def focused_memory():

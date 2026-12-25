@@ -75,7 +75,7 @@ const baseline=[original,card('dup1','Portfolio','2027-01-15','Draft'),card('dup
   }
   await b('Review selected card').tap();await editor.waitFor();
   assert.equal(await f('Progress note').inputValue(),'Drafted slides');assert.equal((await stored()).find(c=>c.id==='dup2').progress.length,0);
-  await b('Save progress').tap();await t('Drafted slides').waitFor();
+  await b('Save progress').tap();await t('Progress note saved for 23 Dec 2026. No tasks or rewards changed.').waitFor();await editor.waitFor({state:'detached'});await t('Drafted slides').waitFor();
   const afterDup=await stored();
   assert.equal(afterDup.find(c=>c.id==='dup1').progress.length,0);assert.equal(afterDup.find(c=>c.id==='dup2').progress.length,1);
   assert.equal(afterDup.find(c=>c.id==='dup2').progress[0].date,today);assert.equal(afterDup.find(c=>c.id==='dup2').progress[0].note,'Drafted slides');
@@ -116,14 +116,14 @@ Next discussion: testing scope.`;
   const repeatReply=t('That progress note is already saved for today. Nothing changed.'),priorRepeats=await repeatReply.count();
   await send('Log progress for project Software testing: '+authored);await repeatReply.nth(priorRepeats).waitFor();assert.equal(await repeatReply.count(),priorRepeats+1);assert.equal(await editor.count(),0);assert.deepEqual(await stored(),final);
   await open('Log progress for exam Software testing: Practised MCQs');
-  await b('Save progress').tap();await t('Practised MCQs').waitFor();const examSaved=await stored(),examEntry=examSaved.find(c=>c.id==='exam').progress[0];
+  await b('Save progress').tap();await page.getByText(/Progress note saved for /).waitFor();await editor.waitFor({state:'detached'});await t('Practised MCQs').waitFor();const examSaved=await stored(),examEntry=examSaved.find(c=>c.id==='exam').progress[0];
   assert.equal(examEntry.note,'Practised MCQs');assert.deepEqual(examSaved.find(c=>c.id==='exam'),{...baseline.find(c=>c.id==='exam'),progress:[examEntry]});
   assert.deepEqual(examSaved.find(c=>c.id==='project'),savedProject);
   await page.goto(site+'#/cards');await page.reload();await page.getByTestId('project-library-card-project').tap();
   await page.getByRole('tab',{name:'Card records',exact:true}).tap();await t(authored).waitFor();assert.deepEqual(await stored(),examSaved);
   // Existing manual path remains real and can add a separate note.
   await page.getByRole('tab',{name:'Card overview',exact:true}).tap();await b('Log progress').tap();await page.getByTestId('project-progress-editor').waitFor();
-  await f('Progress note').fill('Manual follow-up');await b('Save progress').tap();await t('Manual follow-up').waitFor();
+  await f('Progress note').fill('Manual follow-up');await b('Save progress').tap();await page.getByText(/Progress note saved for /).waitFor();await page.getByTestId('project-progress-editor').waitFor({state:'detached'});await t('Manual follow-up').waitFor();
   const saved=await stored(),manual=saved.find(c=>c.id==='project').progress[0];
   assert.deepEqual(saved.find(c=>c.id==='project'),{...savedProject,progress:[manual,...savedProject.progress]});assert.equal(manual.note,'Manual follow-up');
   if(w===430){

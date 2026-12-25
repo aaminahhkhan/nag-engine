@@ -249,6 +249,7 @@ jobs:
             medicationTimezoneBrowserSmoke.cjs \
             privateReminderPlannerBrowserSmoke.cjs \
             chatPrivateReminderBrowserSmoke.cjs \
+            chatDailyCareBrowserSmoke.cjs \
             profileTimezoneReviewBrowserSmoke.cjs \
             profileTimezoneApplyBrowserSmoke.cjs \
             taskClockReviewBrowserSmoke.cjs \

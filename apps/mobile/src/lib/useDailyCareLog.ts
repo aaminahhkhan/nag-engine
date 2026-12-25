@@ -28,8 +28,8 @@ export function useDailyCareLog(owner:string){
    const peer=(event:StorageEvent)=>{if(event.key===key||event.key===null)invalidate();};
    window.addEventListener('storage',peer);return()=>window.removeEventListener('storage',peer);
  },[key,invalidate]);
- const write=useCallback(async(change:(rows:readonly CareEntry[])=>CareEntry[])=>{
-   if(!ready||lock.current||activeKey.current!==key)return false;
+ const write=useCallback(async(change:(rows:readonly CareEntry[])=>CareEntry[],guard:()=>boolean=()=>true)=>{
+   if(!ready||lock.current||activeKey.current!==key||!guard())return false;
    const v=generation.current;
    const valid=()=>generation.current===v&&activeKey.current===key;
    lock.current=true;setSaving(true);setError('');
@@ -37,10 +37,10 @@ export function useDailyCareLog(owner:string){
      const next=change(current.current);
      if(!careEntriesValid(next))throw Error('Invalid or overlapping care record');
      const bytes=JSON.stringify({version:1,entries:next});
-     const commit=()=>AsyncStorage.compareAndSetItem(key,rawBytes.current,bytes,valid);
+     const commit=()=>AsyncStorage.compareAndSetItem(key,rawBytes.current,bytes,()=>valid()&&guard());
      const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,commit):await commit();
      if(!valid())return false;
-     if(!saved){invalidate();return false;}
+     if(!saved){if(!guard()){setError('The private review expired. Open a fresh review. Nothing was overwritten.');return false;}invalidate();return false;}
      rawBytes.current=bytes;current.current=next;setEntries(next);return true;
    }catch{if(valid())setError('Could not save daily care. Your previous records remain.');return false;}
    finally{if(valid()){lock.current=false;setSaving(false);}}
