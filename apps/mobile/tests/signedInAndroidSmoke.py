@@ -26,7 +26,9 @@ ui.OUTPUT = Path("/tmp/lifequest-signed-in-android")
 focus_live_enabled=os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT", None)
 
 
-def fill(label, value, clear=False, dismiss=True, verify_focus=False):
+def fill(label, value, clear=False, dismiss=True, verify_focus=False, contiguous_fixture_secret=False):
+    if contiguous_fixture_secret and (label!="Password" or not verify_focus or not clear or not re.fullmatch(r"[A-Za-z0-9]{6,64}",value)):
+        raise ValueError("Contiguous input is limited to explicit fictional secure-field credentials")
     if verify_focus:ui.focus_editable_input(label)
     else:ui.study_tap(label)
     if clear:
@@ -35,17 +37,23 @@ def fill(label, value, clear=False, dismiss=True, verify_focus=False):
         time.sleep(.25)
         if verify_focus and ui.focused_editable_input(ui.ui_tree(),label) is None:
             raise AssertionError(f"Focus changed while clearing {label!r}; no replacement text injected")
-    for ch in value:
-        if ch == ";":
-            ui.adb("shell", "input", "keyevent", "KEYCODE_SEMICOLON")
-        elif ch == "|":
-            ui.adb("shell", "input", "text", r"\|")
-        else:
-            # adb joins shell arguments on the device. Quote literal shell
-            # metacharacters (e.g. ? expanded to s in the exact b2bcc native
-            # recall artifact), rather than accepting altered authored text.
-            ui.adb("shell", "input", "text", "%s" if ch == " " else shlex.quote(ch))
-        time.sleep(.06)
+    if contiguous_fixture_secret:
+        # One Android input invocation still generates ordinary key events,
+        # avoiding separate shell processes for every fictional character.
+        # The real backend must still reject incorrect input.
+        ui.adb("shell","input","text",shlex.quote(value))
+    else:
+        for ch in value:
+            if ch == ";":
+                ui.adb("shell", "input", "keyevent", "KEYCODE_SEMICOLON")
+            elif ch == "|":
+                ui.adb("shell", "input", "text", r"\|")
+            else:
+                # adb joins shell arguments on the device. Quote literal shell
+                # metacharacters (e.g. ? expanded to s in the exact b2bcc native
+                # recall artifact), rather than accepting altered authored text.
+                ui.adb("shell", "input", "text", "%s" if ch == " " else shlex.quote(ch))
+            time.sleep(.06)
     # The credential/clock paths use the explicit Next/Go IME action.
     # They do not dismiss the keyboard, so an unused input_method dump
     # is neither an assertion nor useful evidence (92492e9 ADB offline).
@@ -95,7 +103,7 @@ def credentials(email, password):
     # the keyboard. The 6e394da screenshot showed Gboard's Clipboard panel
     # covering Password even though its old accessibility bounds remained.
     ui.adb("shell","input","keyevent","KEYCODE_ENTER")
-    fill("Password", password, clear=True, dismiss=False, verify_focus=True)
+    fill("Password", password, clear=True, dismiss=False, verify_focus=True, contiguous_fixture_secret=True)
     time.sleep(.35)
     node=ui.focused_editable_input(ui.ui_tree(),"Password")
     if node is None:

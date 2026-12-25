@@ -425,7 +425,8 @@ class Handler(BaseHTTPRequestHandler):
                     # Diagnostics never echo the submitted email or password.
                     print("Synthetic auth mismatch: action="+("signup" if u.path.endswith("/signup") else "password")+
                           " known_email="+str(known_email)+" password_length="+str(len(supplied) if isinstance(supplied,str) else -1)+
-                          " expected_password_match="+str(supplied==PASSWORD),flush=True)
+                          " expected_password_match="+str(supplied==PASSWORD)+
+                          " mismatch_count="+str(sum(a!=b for a,b in zip(supplied,PASSWORD)) if isinstance(supplied,str) and len(supplied)==len(PASSWORD) else -1),flush=True)
                     return self.reject("Invalid login credentials", 400)
                 if u.path.endswith("/signup"):
                     if email != FRESH or email in ACCOUNTS:
