@@ -84,7 +84,7 @@ import OfflineAgendaScreen from './src/components/OfflineAgendaScreen';
 import {useOfflineAgendaDraft} from './src/lib/useOfflineAgendaDraft';
 import {useOfflineTaskStatus} from './src/lib/useOfflineTaskStatus';
 import {useOfflineMoveIntent} from './src/lib/useOfflineMoveIntent';
-import {profileDayKey,weeklyOverviewContainsDate,appendOfflineAgendaDraft,type ChatTaskBatch} from '@foundation/core';
+import {profileDayKey,weeklyOverviewContainsDate,laterAgendaOffset,appendOfflineAgendaDraft,type ChatTaskBatch} from '@foundation/core';
 import {useProtectedTime} from './src/lib/useProtectedTime';
 import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft,type ChatProtectedEditSeed,type EarlyDepartureSeed,applyReviewedEarlyDeparture,type ChatPrivateReminderSeed,type ChatDailyCareSeed,blankChatCareInput} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
@@ -192,9 +192,11 @@ function SignedInShell({
   const [roomSulkEndsAt, setRoomSulkEndsAt] = useState(0);
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
-  const [agendaDateTaskSeed,setAgendaDateTaskSeed]=useState<{owner:string;day:string;zone:string;date:string}>();
+  const [agendaDateTaskSeed,setAgendaDateTaskSeed]=useState<{owner:string;day:string;zone:string;date:string;source:'agenda'|'later'}>();
   const [agendaDateTaskNotice,setAgendaDateTaskNotice]=useState<{owner:string;day:string;zone:string;date:string;message:string}>();
   useEffect(()=>{if(route!=='agenda')setAgendaDateTaskNotice(undefined);},[route]);
+  const [laterDateTaskNotice,setLaterDateTaskNotice]=useState<{owner:string;day:string;zone:string;date:string;message:string}>();
+  useEffect(()=>{if(route!=='agenda-later')setLaterDateTaskNotice(undefined);},[route]);
   const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
   const [oneOffEditor,setOneOffEditor]=useState<{id:string|null;archive?:boolean;chatSeed?:ChatMoveSeed;offlineMoveId?:string;reply?:(notice:string)=>void}|null>(null);
   const [laterRevision,setLaterRevision]=useState(0);
@@ -629,6 +631,12 @@ function SignedInShell({
           backLabel={laterAgendaBack==='chat'?'Chat':'Agenda'} onBack={()=>{setReturnToTimeline(false);setReturnToStudy(false);setReturnToUpcoming(laterAgendaBack==='agenda');setRoute(laterAgendaBack);}}
           cardSource={{owner:projects.ownerId,cards:projects.cards,ready:projects.ready&&!projects.error,verify:projects.verifyCurrent,retry:projects.retryLoad}}
           onOpenCard={(id,date)=>{setLaterCardReturn({owner:session.user.id,today:data.todayDate,zone:data.timezone,date,includeCards:true});setTimelineCardId(id);setReturnToTimeline(false);setReturnToStudy(false);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(undefined);setRoute('cards');}}
+          onCreateTask={date=>{
+            if(!data.profile?.onboarded_at||data.calendarChanging||data.loading||data.agendaUnavailable||profileDayKey(new Date(),data.timezone)!==data.todayDate||laterAgendaOffset(data.todayDate,date)===null)return;
+            setAgendaDateTaskSeed({owner:session.user.id,day:data.todayDate,zone:data.timezone,date,source:'later'});setLaterDateTaskNotice(undefined);setAddModalOpen(true);
+          }}
+          creationNotice={laterDateTaskNotice&&laterDateTaskNotice.owner===session.user.id&&laterDateTaskNotice.day===data.todayDate&&laterDateTaskNotice.zone===data.timezone?laterDateTaskNotice:undefined}
+          onDismissCreation={()=>setLaterDateTaskNotice(undefined)}
           onRefreshProfile={()=>void data.refreshData({silent:true})} revision={laterRevision} onReviewTask={id=>setOneOffEditor({id})} onReviewRecovery={()=>setOneOffEditor({id:null})}/>
       ) : route === 'agenda' ? (
         <AgendaScreen
@@ -676,7 +684,7 @@ function SignedInShell({
           onReviewEditRecovery={()=>setOneOffEditor({id:null})}
           onOpenAddTask={date=>{
             if(date){if(!timelineChatFocus||timelineChatFocus.owner!==session.user.id||timelineChatFocus.today!==data.todayDate||timelineChatFocus.zone!==data.timezone||timelineChatFocus.date!==date||!weeklyOverviewContainsDate(data.todayDate,date)||data.calendarChanging||data.agendaUnavailable||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;
-              setAgendaDateTaskSeed({owner:session.user.id,day:data.todayDate,zone:data.timezone,date});
+              setAgendaDateTaskSeed({owner:session.user.id,day:data.todayDate,zone:data.timezone,date,source:'agenda'});
             }else setAgendaDateTaskSeed(undefined);
             setAgendaDateTaskNotice(undefined);setAddModalOpen(true);
           }}
@@ -838,7 +846,11 @@ function SignedInShell({
           const seed=agendaDateTaskSeed;
           if(seed&&seed.owner===request.owner&&seed.day===request.day&&seed.zone===request.zone&&seed.owner===session.user.id){
             const date=request.task.target_day??request.day;
-            setAgendaDateTaskNotice({...seed,date,message:'Saved “'+request.task.title+'” '+(request.task.kind==='routine'?'starting ':'for ')+formatProjectDate(date)+'.'+(weeklyOverviewContainsDate(request.day,date)?'':' Open Coming up → Later tasks to view it.')});
+            const message='Saved “'+request.task.title+'” '+(request.task.kind==='routine'?'starting ':'for ')+formatProjectDate(date)+'.';
+            if(seed.source==='later'){
+              setLaterDateTaskNotice({...seed,date,message:message+(laterAgendaOffset(request.day,date)===null?' Open Agenda to view near dates.':request.task.kind==='routine'?' View the routine under Coming up → Routines.':'')});
+              setLaterRevision(n=>n+1);
+            }else setAgendaDateTaskNotice({...seed,date,message:message+(weeklyOverviewContainsDate(request.day,date)?'':' Open Coming up → Later tasks to view it.')});
           }
         }}
         timeZone={data.timezone}

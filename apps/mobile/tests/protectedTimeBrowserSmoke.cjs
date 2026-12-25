@@ -44,7 +44,7 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    assert.equal(await page.getByText('Other account private',{exact:true}).count(),0);
    const header=screen.getByTestId('blue-hour-screen-header');
    const backBox=await header.getByRole('button',{name:'Agenda',exact:true}).boundingBox(),addBox=await screen.getByTestId('protected-list-dock').getByRole('button',{name:'Add window',exact:true}).boundingBox();
-   assert.ok(backBox.height>=44&&addBox.height>=44&&addBox.width>=44&&addBox.y+addBox.height<=h,'Return and full-width Add remain reachable at narrow widths');
+   assert.ok(backBox.height>=44&&addBox.height>=44&&addBox.width>=44&&addBox.y+addBox.height<=h,'Return and full-width Add remain reachable at narrow widths: '+JSON.stringify({backBox,addBox,h}));
    const beforeDraft=await page.evaluate(k=>localStorage.getItem(k),key(A));
    await btn('Add window').tap();await field('Window name').fill('Discard me');
    await btn('Agenda').tap();await btn('Discard and leave').tap();await page.getByRole('checkbox',{name:/Review lecture/}).waitFor();

@@ -117,6 +117,31 @@ fs.mkdirSync(out,{recursive:true});
   const prayerSession=await auth();assert.equal(dateCalls.at(-1).body.expected_owner,prayerSession.user.id);assert.equal(dateCalls.at(-1).body.p_review.target_day,next);
   await b('Show all dates').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();assert.equal(await page.getByRole('checkbox',{name:/Future date practice/}).count(),0);
   await checkpoint('14-selected-date-task');
+  // Exact long-term task creation is a separate user action, never a
+  // projection of routines or an accidental save into the current day.
+  await b('← Chat').tap();await f('Message X').waitFor();await send('Show my saved plan on January 15, 2027');
+  const later=page.getByTestId('later-agenda-screen');await later.getByRole('heading',{name:'Saved plan',exact:true}).waitFor();
+  await later.getByText('No saved one-off tasks on this date.',{exact:true}).waitFor();
+  await b('Add task on selected date').tap();await f('Task date').waitFor();assert.equal(await f('Task date').inputValue(),'2027-01-15');
+  await f('Task title').fill('Long-term project milestone');await f('Task date').fill('2027-01-16');await f('Work time in minutes').fill('25');
+  const beforeFarAdds=count('save_reviewed_task_creation');await b('Add task').tap();
+  await later.getByTestId('later-date-task-saved').getByText('Saved “Long-term project milestone” for 16 Jan 2027.',{exact:true}).waitFor();
+  assert.equal(await later.getByText('Long-term project milestone',{exact:true}).count(),0);
+  await b('Open saved date').tap();await later.getByText('Long-term project milestone',{exact:true}).waitFor();
+  assert.equal(await later.getByRole('radio',{name:'Tasks + cards',exact:true}).getAttribute('aria-checked'),'true');
+  const farCalls=rpc.filter(r=>r.name==='save_reviewed_task_creation');assert.equal(farCalls.length,beforeFarAdds+1);
+  assert.equal(farCalls.at(-1).body.expected_owner,prayerSession.user.id);assert.equal(farCalls.at(-1).body.p_review.target_day,'2027-01-16');
+  await checkpoint('15-long-term-date-task');
+  // Saving another task without changing the picked date refreshes that
+  // exact saved snapshot, without opening a different date or duplicating it.
+  await b('Add task on selected date').tap();await f('Task date').waitFor();assert.equal(await f('Task date').inputValue(),'2027-01-16');
+  await f('Task title').fill('Second long-term task');await b('Add task').tap();
+  await later.getByText('Second long-term task',{exact:true}).waitFor();
+  assert.equal(await later.getByText('Long-term project milestone',{exact:true}).count(),1);
+  assert.equal(await later.getByText('Second long-term task',{exact:true}).count(),1);
+  assert.equal(count('save_reviewed_task_creation'),beforeFarAdds+2);
+  await b('Chat').tap();await f('Message X').waitFor();await b('Agenda').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();
+  assert.equal(await page.getByRole('checkbox',{name:/Long-term project milestone|Second long-term task/}).count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert(!bad.length,JSON.stringify(bad));console.log('OWNER DAY JOURNEY PASS',width,JSON.stringify({calls:rpc.map(r=>r.name),outcomes:records.map(r=>({stage:r.stage,counts:r.counts}))}));
  }catch(e){console.error('FAIL stage',step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,external,errors}));await page.screenshot({path:out+'/failure-'+width+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1;});

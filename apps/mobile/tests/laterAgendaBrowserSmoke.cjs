@@ -48,6 +48,7 @@ async function check(browser,width,height){
   await page.goto(site+'#/agenda');await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
   await b('See later dates').tap();await screen.getByText('Later task 01',{exact:true}).waitFor();
   assert.equal(await screen.getByText('Later task 21',{exact:true}).count(),0);
+  assert.equal(await b('Add task on selected date').count(),0,'A date range does not implicitly select a creation date');
   await screen.getByText('09:30 · 25 min · Effort 3/5',{exact:true}).waitFor();
   await screen.getByText('Important · Pending',{exact:true}).waitFor();
   assert.equal(await screen.getByText('Birch secret later',{exact:true}).count(),0);
@@ -86,11 +87,16 @@ async function check(browser,width,height){
   assert.equal(await screen.getByText('Later task 09',{exact:true}).count(),0);
   await screen.getByText('Only tasks saved for this exact date. This is not your full schedule.',{exact:true}).waitFor();
   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-exact-date-'+width+'.png'});
+  await b('Add task on selected date').tap();const creation=page.getByRole('dialog');await creation.getByRole('heading',{name:'New task for 1 Jan 2027',exact:true}).waitFor();
+  assert.equal(await creation.getByRole('textbox',{name:'Task date',exact:true}).inputValue(),'2027-01-01');assert.equal(await creation.getByRole('textbox',{name:'Task title',exact:true}).inputValue(),'');
+  assert.equal(await creation.getByRole('button',{name:'+2 min',exact:true}).isDisabled(),true);
+  assert.deepEqual(writes,[]);await creation.getByRole('button',{name:'Close',exact:true}).tap();await creation.waitFor({state:'hidden'});assert.deepEqual(writes,[]);
+  await screen.getByText('Birch secret later',{exact:true}).waitFor();
   await b('Next day').tap();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
   assert.equal(reads.at(-1).start_day,'2027-01-02');assert.equal(reads.at(-1).end_day,'2027-01-02');
   assert.equal(await screen.getByText('Birch secret later',{exact:true}).count(),0);
   await b('Previous day').tap();await screen.getByText('Birch secret later',{exact:true}).waitFor();
-  await b('Show 30-day range').tap();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
+  await b('Show 30-day range').tap();await screen.getByText('Birch next-day task',{exact:true}).waitFor();assert.equal(await b('Add task on selected date').count(),0);
   assert.equal(reads.at(-1).start_day,'2027-01-01');assert.equal(reads.at(-1).end_day,'2027-01-30');
   await b('Chat').tap();await msg.waitFor();
   await msg.fill('Show my later tasks');await b('Send message').tap();await screen.getByRole('heading',{name:'Date range',exact:true}).waitFor();
@@ -110,7 +116,7 @@ async function check(browser,width,height){
   await screen.getByText(/Not your full schedule/).waitFor();
   const selected=screen.getByRole('radio',{name:'Tasks + cards',exact:true});
   assert.equal(await selected.getAttribute('aria-checked'),'true');
-  for(const target of [selected,b('Previous day'),b('Next day'),b('Jump to date'),b('Show 30-day range')]){
+  for(const target of [selected,b('Previous day'),b('Next day'),b('Jump to date'),b('Show 30-day range'),b('Add task on selected date')]){
    const box=await target.boundingBox();assert(box&&box.width>=44&&box.height>=44,'Saved plan touch target must be at least 44px: '+JSON.stringify({box,label:await target.getAttribute('aria-label')}));
   }
   const bg=locator=>locator.evaluate(el=>{for(let i=0;i<8&&el;i++,el=el.parentElement){const c=getComputedStyle(el).backgroundColor;if(c!=='rgba(0, 0, 0, 0)'&&c!=='transparent')return c;}return null;});
@@ -119,6 +125,10 @@ async function check(browser,width,height){
   const firstCard=await cards.boundingBox();assert(firstCard&&firstCard.y<height-120,'Combined content must begin in the first viewport');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   if(process.env.LIFEQUEST_QA_SHOTS){await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-saved-plan-'+width+'.png'});await screen.getByText('Birch secret later',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-saved-plan-tasks-'+width+'.png'});}
+  await b('Add task on selected date').tap();await creation.getByRole('heading',{name:'New task for 1 Jan 2027',exact:true}).waitFor();
+  assert.equal(await creation.getByRole('textbox',{name:'Task date',exact:true}).inputValue(),'2027-01-01');
+  if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-date-review-'+width+'.png'});
+  await creation.getByRole('button',{name:'Close',exact:true}).tap();await creation.waitFor({state:'hidden'});await cards.getByText('Subnet practice',{exact:true}).waitFor();assert.deepEqual(writes,[]);
   await b('Open card Networks').tap();await page.getByRole('heading',{name:'Networks',exact:true}).waitFor();
   await b('Saved plan').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();await screen.getByText('Birch secret later',{exact:true}).waitFor();
   await screen.getByRole('radio',{name:'Tasks only',exact:true}).tap();assert.equal(await cards.count(),0);
@@ -139,10 +149,11 @@ async function check(browser,width,height){
   await cards.getByText('Updated prototype',{exact:true}).waitFor();
   assert.equal(await screen.getByText('Birch secret later',{exact:true}).count(),0);
   assert.equal(await screen.getByText('No saved one-off tasks on this date.',{exact:true}).count(),0);
+  assert.equal(await b('Add task on selected date').isDisabled(),true,'Unverified tasks cannot seed creation');
   foreign=false;await b('Refresh saved tasks').tap();await screen.getByText('Birch secret later',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(writes,[]);assert.deepEqual(errs,[]);
-  console.log('Later Agenda actual paginated read, 365-day jump, account/calendar switch, rejected response, X handoff, zero task writes PASS',width,height);
+  console.log('Later Agenda actual paginated read, 365-day jump, account/calendar switch, rejected response, X handoff, reviewed date prefill/cancel, zero task writes PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-fail-'+width+'.png'}).catch(()=>{});throw e;}
  finally{await ctx.close();}
 }

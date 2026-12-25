@@ -1121,6 +1121,11 @@ def account_phase():
     ui.scroll_find("No saved active-card study or deadlines on this date.")
     ui.scroll_find("Cedar later revised")
     ui.capture("native-later-combined-date")
+    button("Add task on selected date",scroll=True)
+    assert ui.editable_input("Task date").get("text")==exact_later_date.isoformat()
+    ui.capture("native-later-date-task-prefill");button("Close")
+    ui.scroll_find("Cedar later revised")
+
     button("Chat");button("Home")
     sign_out()
     credentials("returning@example.invalid", "fixturepass123")

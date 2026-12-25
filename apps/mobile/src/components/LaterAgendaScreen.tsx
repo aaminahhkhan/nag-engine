@@ -10,7 +10,7 @@ import {theme} from '../theme/theme';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;initialSeed?:LaterAgendaSeed;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void;cardSource?:LaterPlanCardSource;onOpenCard?:(id:string,day:string)=>void};
+type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;initialSeed?:LaterAgendaSeed;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void;cardSource?:LaterPlanCardSource;onOpenCard?:(id:string,day:string)=>void;onCreateTask?:(date:string)=>void;creationNotice?:{message:string;date:string};onDismissCreation?:()=>void};
 export default function LaterAgendaScreen(props:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
  const scope=JSON.stringify([props.owner,props.today,props.zone]);
@@ -82,9 +82,20 @@ export default function LaterAgendaScreen(props:Props){
       <Pressable accessibilityRole="button" accessibilityLabel={jumpOpen?'Hide date jump':'Jump to date'} accessibilityState={{expanded:jumpOpen}} onPress={()=>setJumpOpen(v=>!v)} style={styles.secondary}><Text style={styles.secondaryText}>{jumpOpen?'Hide jump':'Jump to date'}</Text></Pressable></View>:
     <Pressable accessibilityRole="button" accessibilityState={{expanded:jumpOpen}} onPress={()=>setJumpOpen(v=>!v)} style={[styles.button,buttons.tile]}><Text style={buttons.label}>{jumpOpen?'Hide date jump':'Jump to date'}</Text></Pressable>}
     {full&&visible&&<Text style={styles.savedCountLabel}>{rows.length}{more?'+':''} saved task{rows.length===1&&!more?'':'s'} · listed below</Text>}
+    {singleDay&&range&&props.onCreateTask&&<Pressable accessibilityRole="button" accessibilityLabel="Add task on selected date"
+      accessibilityHint={'Open reviewed task creation for '+formatProjectDate(range.start)}
+      accessibilityState={{disabled:!visible||busy||!!error||!props.ready}} disabled={!visible||busy||!!error||!props.ready}
+      onPress={()=>{if(!lock.current&&visible&&!busy&&!error&&props.ready&&currentIdentity.current===identity)props.onCreateTask?.(range.start);}}
+      style={[styles.planAdd,buttons.primary,(!visible||busy||!!error||!props.ready)&&styles.disabled]}><Text style={buttons.label}>+ Add task for date</Text></Pressable>}
+
     {jumpOpen&&<><TextInput accessibilityLabel="Later task start date" placeholder="YYYY-MM-DD" placeholderTextColor={theme.colors.textMuted} value={jump} onChangeText={setJump} maxLength={10} style={styles.input}/>
     {button(singleDay?'Show selected date':'Show date range',go,busy,true)}</>}
    </View>
+   {singleDay&&props.creationNotice&&<View style={styles.creationNotice} testID="later-date-task-saved">
+    <Text accessibilityLiveRegion="polite" style={styles.creationText}>{props.creationNotice.message}</Text>
+    <View style={styles.row}>{range?.start!==props.creationNotice.date&&laterAgendaOffset(props.today,props.creationNotice.date)!==null&&button('Open saved date',()=>{const next=laterAgendaOffset(props.today,props.creationNotice!.date);if(next!==null){choose(next);setJumpOpen(false);}},busy)}
+    {props.onDismissCreation&&button('Dismiss saved task notice',props.onDismissCreation)}</View>
+   </View>}
    {!props.ready?<View style={styles.panel}><Text style={styles.copy}>Your account calendar is not available yet. Refresh when connected.</Text>{button('Refresh calendar',refresh,busy)}</View>:null}
    {!!error&&<View style={styles.panel}><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>{button('Refresh saved tasks',refresh,busy)}</View>}
    {busy&&<Text style={styles.status} accessibilityLiveRegion="polite">Checking saved tasks…</Text>}
@@ -114,6 +125,7 @@ const base=StyleSheet.create({
  input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,paddingHorizontal:12,color:theme.colors.textPrimary,backgroundColor:theme.colors.surfaceMuted},
  row:{flexDirection:'row',flexWrap:'wrap',gap:8},button:{minHeight:44,paddingHorizontal:12,paddingVertical:8,alignItems:'center',justifyContent:'center',flexGrow:1},disabled:{opacity:.48},
  dateNavigation:{flexDirection:'row',alignItems:'center',gap:8},dateCenter:{flex:1,alignItems:'center',gap:2},dateKicker:{fontSize:11,fontWeight:'800',color:theme.colors.textSecondary},dateLarge:{fontSize:18,fontWeight:'800',color:theme.colors.textPrimary,textAlign:'center'},dateArrow:{width:48,minWidth:48,minHeight:48,flexShrink:0,alignItems:'center',justifyContent:'center'},arrowText:{fontSize:26,fontWeight:'800',color:blue.paper},
+ planAdd:{minHeight:48,padding:8,alignItems:'center',justifyContent:'center'},creationNotice:{backgroundColor:semantic.done.surface,borderWidth:1,borderColor:semantic.done.border,borderRadius:10,padding:10,gap:6},creationText:{fontSize:14,lineHeight:20,color:semantic.done.ink,fontWeight:'800'},
  planLimit:{fontSize:12,lineHeight:17,color:semantic.plan.ink,backgroundColor:semantic.plan.surface,borderRadius:7,padding:8},savedCountLabel:{fontWeight:'700',fontSize:12,color:semantic.muted.ink},
  modeRow:{flexDirection:'row',gap:8},mode:{flex:1,minWidth:48,minHeight:48,alignItems:'center',justifyContent:'center',padding:6,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,backgroundColor:theme.colors.surfaceMuted},modeSelected:{borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},modeText:{fontSize:12,fontWeight:'700',color:theme.colors.textSecondary},modeSelectedText:{fontSize:12,fontWeight:'800',color:semantic.plan.ink},
  secondary:{flex:1,minWidth:48,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:theme.colors.border},secondaryText:{fontSize:12,fontWeight:'700',color:semantic.paperLink},
