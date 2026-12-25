@@ -35,16 +35,23 @@ export function datedOverviewIntent(message:string,today:string):DatedOverviewIn
  const distance=(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
  return distance>=0&&distance<7?{kind:'day',day}:(taskOnly||savedPlan)&&laterAgendaOffset(today,day)!==null?{kind:savedPlan?'later-plan':'later-tasks',day}:{kind:'outside',day};
 }
-export type WeeklyOverviewDay={day:string;entries:TimelineEntry[];openTasks:number;checkedTasks:number;skippedTasks:number;studyBlocks:number;studyMinutes:number;protectedWindows:number;deadlines:number};
+export function weeklyOverviewContainsDate(today:string,day:string):boolean{
+ if(!validProjectDate(today)||!validProjectDate(day))return false;
+ const offset=(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
+ return Number.isInteger(offset)&&offset>=0&&offset<7;
+}
+export type WeeklyOverviewEntry=TimelineEntry&{linkedToAgenda?:boolean};
+export type WeeklyOverviewDay={day:string;entries:WeeklyOverviewEntry[];openTasks:number;checkedTasks:number;skippedTasks:number;studyBlocks:number;studyMinutes:number;protectedWindows:number;deadlines:number};
 export function weeklyOverview(tasks:readonly HomeTaskItem[],cards:readonly ProjectCard[],personal:readonly ProtectedTime[],today:string,zone:string,privateReminders:readonly NamedStudyBlock[]=[]):WeeklyOverviewDay[]{
  if(!validProjectDate(today))return [];
  const at=Date.parse(today+'T00:00:00Z');
+ const linkedStudyKeys=new Set(cards.flatMap(card=>(card.studyPlan?.sessions??[]).filter(session=>session.onAgenda).map(session=>JSON.stringify(['study',card.id,session.id]))));
  const allStudy=cards.map(card=>card.studyPlan?{...card,studyPlan:{...card.studyPlan,sessions:card.studyPlan.sessions.map(session=>({...session,onAgenda:true}))}}:card);
  // Reuse the real Agenda time projection rather than separately interpreting
  // stored wall clocks. This recap includes unlinked study blocks as well.
  const timeline=agendaTimeline(tasks,allStudy,[],today,zone,personal,privateReminders);
  return Array.from({length:7},(_,i)=>{
-  const day=new Date(at+i*86400000).toISOString().slice(0,10),entries=timeline.filter(row=>row.day===day);
+  const day=new Date(at+i*86400000).toISOString().slice(0,10),entries:WeeklyOverviewEntry[]=timeline.filter(row=>row.day===day).map(row=>row.source==='study'?{...row,linkedToAgenda:linkedStudyKeys.has(row.key)}:row);
   const task=entries.filter(row=>row.source==='task'),study=entries.filter(row=>row.source==='study');
   return {day,entries,openTasks:task.filter(row=>row.status==='pending').length,checkedTasks:task.filter(row=>row.status==='done').length,
    skippedTasks:task.filter(row=>row.status==='skipped').length,studyBlocks:study.length,

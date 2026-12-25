@@ -33,7 +33,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
-  initialSection?: AgendaSection;
+  initialSection?: AgendaSection;timelineFocus?:{date:string;valid:boolean};onClearTimelineFocus?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string};onStudySlotsActive?:(active:boolean)=>void;
   todayDate: string;
@@ -84,7 +84,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today', initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
+  initialSection = 'Today', timelineFocus,onClearTimelineFocus,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
@@ -346,7 +346,7 @@ export default function AgendaScreen({
             <Text style={review.body}>Create a repeating task from Add task. Your saved routine definitions will appear here.</Text>
           </View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline
-            tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
+            tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers} focus={timelineFocus} onClearFocus={onClearTimelineFocus}
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
             projectError={projects.error} onRetryProjects={projects.retryLoad} onPlanPrayer={onPlanPrayer} canPlanPrayer={canPlanPrayer}
             getToggle={entry=>{

@@ -227,6 +227,7 @@ jobs:
             accountArchiveBrowserSmoke.cjs \
             accountDeletionBrowserSmoke.cjs \
             protectedTimeBrowserSmoke.cjs \
+            weeklyOverviewBrowserSmoke.cjs \
             chatProtectedEditBrowserSmoke.cjs \
             earlyDepartureBrowserSmoke.cjs \
             prayerLocationBrowserSmoke.cjs \

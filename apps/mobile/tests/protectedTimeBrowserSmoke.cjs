@@ -199,8 +199,9 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await send('Show my schedule on 2026-12-30');await page.getByText(/That date is beyond the seven days I can verify/).waitFor();assert.equal(await overview.count(),0);
    await send('What do I have next Friday?');await page.getByText(/Which exact date do you mean/).waitFor();assert.equal(await overview.count(),0);
    await send('Show my schedule on 2026-12-24');await overview.getByRole('heading',{name:'Your plan for 24 Dec 2026',exact:true}).waitFor();
-   await btn('Open Agenda timeline').tap();await page.getByTestId('agenda-timeline').waitFor();
-   await page.getByRole('button',{name:'Open University · Protected · Class / university',exact:true}).first().waitFor();
+   await btn('Open Agenda timeline').tap();await page.getByTestId('agenda-timeline').getByRole('heading',{name:'Agenda for 24 Dec 2026',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Open University · Protected · Class / university',exact:true}).waitFor();
+   assert.equal(await page.getByRole('button',{name:/Open Review lecture/}).count(),0);
    await page.evaluate(()=>location.hash='#/protected');
    await screen.waitFor();
    await btn('Remove University').tap();await btn('Confirm remove window').tap();await page.getByText('No protected windows yet',{exact:true}).waitFor();

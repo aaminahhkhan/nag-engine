@@ -94,7 +94,7 @@ type ChatProps = {
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[])=>void;
   onLaterAgenda?:(date?:string,includeCards?:boolean)=>void;
-  onWeeklyTimeline?:()=>void;
+  onWeeklyTimeline?:(date?:string)=>void;
   onPrivateReminder?:(intent:ChatPrivateReminderIntent,onSaved:()=>void)=>boolean;
   onCareReview?:(intent:ChatDailyCareIntent,onSaved:()=>void)=>boolean;
   onEarlyDeparture?:(seed:EarlyDepartureSeed,guard:()=>boolean)=>Promise<boolean>;
@@ -232,7 +232,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [workloadError, setWorkloadError] = useState('');
   const [showCardsLink,setShowCardsLink] = useState(false);
   const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string}|null>(null);
-  const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
+  const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
     [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone,privateReminders]);
   const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest;verifiedSnapshot?:string}|null>(null);
@@ -1014,7 +1014,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
         say('Finish or close the current review first. Nothing changed.');return;
       }
-      if(!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify that day yet. Refresh Agenda or Cards and ask again.');return;}
+      if(offlineAgenda||profileDayKey(new Date(Date.now()),timeZone)!==today||!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify that day yet. Refresh Agenda or Cards and ask again.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       setWeekContext({owner:ownerId,day:today,zone:timeZone,selectedDay:datedRead.day});
       say('Here’s what you have saved for '+formatProjectDate(datedRead.day)+'. Take a look before deciding what else fits.');return;
@@ -1024,7 +1024,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
         say('Finish or close the current review first. Nothing changed.');return;
       }
-      if(!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify the whole week yet. Refresh your Agenda or cards, then ask again.');return;}
+      if(offlineAgenda||profileDayKey(new Date(Date.now()),timeZone)!==today||!projectsReady||!protectedReady||agendaLoading||busy||taskError){say('I can’t verify the whole week yet. Refresh your Agenda or cards, then ask again.');return;}
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       setWeekContext({owner:ownerId,day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
     }
@@ -2051,7 +2051,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>}
         {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
           zone={weekContext.zone} stale={weekStale}
-          onClose={()=>setWeekContext(null)} onTimeline={()=>{setWeekContext(null);(onWeeklyTimeline??onAgenda)();}} onCards={()=>{setWeekContext(null);onCards();}}/>}
+          onClose={()=>setWeekContext(null)} onTimeline={date=>{if(weekStale||date&&!weekRows.some(row=>row.day===date))return;if(!date||!onWeeklyTimeline)setWeekContext(null);if(onWeeklyTimeline)onWeeklyTimeline(date);else onAgenda();}} onCards={()=>{if(!weekStale){setWeekContext(null);onCards();}}}/>}
 
         {offlineAgenda&&!!onOfflineDrafts&&<View style={styles.draft}>
           <Text style={styles.draftInfo}>Live Agenda is unavailable. Saved local drafts can be reviewed when you reconnect.</Text>
@@ -2138,7 +2138,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {dailyReview&&<View style={styles.focusedReviewSurface}>
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
-          prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline}
+          prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
           onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined}
           onClose={()=>{setDailyReview(null);startFollowing();say('Closed the check-in. Your Agenda stays as it is.');if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}} onAgenda={onAgenda} onCards={onCards}
           onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />

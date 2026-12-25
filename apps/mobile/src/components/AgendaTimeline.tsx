@@ -8,16 +8,13 @@ import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttons } from '../theme/blueHourButtons';
 import { visualSemantics as semantic } from '../theme/visualSemantics';
 
-// Status wins over event type; a settled item never looks like today's
-// urgent action. A private reminder remains generic schedule metadata.
-const entryTone=(entry:TimelineEntry)=>entry.status==='done'?semantic.done:entry.status==='skipped'?semantic.muted:
-  entry.clockNeedsReview?semantic.pending:entry.source==='study'?semantic.plan:entry.source==='prayer'?semantic.prayer:
-  entry.source==='personal'?semantic.care:entry.source==='private-reminder'?semantic.muted:entry.source==='deadline'?semantic.deadline:null;
+import {timelineEntryTone} from '../theme/timelineSemantics';
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
-export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer}:{
+export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer,focus,onClearFocus}:{
   tasks:HomeTaskItem[]; cards:ProjectCard[]; prayers:PrayerOccurrenceItem[];
   today:string; timeZone:string; ready:boolean; onOpen:(entry:TimelineEntry)=>void;
+  focus?:{date:string;valid:boolean};onClearFocus?:()=>void;
   getToggle?:(entry:TimelineEntry)=>TimelineToggle|null;
   projectError?:string; onRetryProjects?:()=>void;protectedTimes?:ProtectedTime[];privateReminders?:NamedStudyBlock[];onProtectedTime?:()=>void;onPrivateReminders?:()=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
 }) {
@@ -25,27 +22,30 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
-  const entries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders);
+  const allEntries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders);
+  const entries=focus?(focus.valid?allEntries.filter(row=>row.day===focus.date):[]):allEntries;
   return <View testID="agenda-timeline" style={styles.root}>
     <View style={styles.intro}>
-      <Text accessibilityRole="header" style={styles.introHeading}>Today and ahead</Text>
-      <Text style={styles.introCopy}>Open a row for details. Only today’s tasks and study can be checked here.</Text>
+      <Text accessibilityRole="header" style={styles.introHeading}>{focus?'Agenda for '+formatProjectDate(focus.date):'Today and ahead'}</Text>
+      <Text style={styles.introCopy}>{focus?'Showing this saved calendar date. Unlinked study remains in Cards.':'Open a row for details. Only today’s tasks and study can be checked here.'}</Text>
+      {focus&&<Pressable accessibilityRole="button" onPress={onClearFocus} style={[review.lightButton,styles.focusClear]}><Text style={review.actionText}>Show all dates</Text></Pressable>}
+      {focus&&!focus.valid&&<Text accessibilityRole="alert" style={styles.invalid}>Your profile calendar changed. Show all dates to refresh the view.</Text>}
     </View>
-    <View style={styles.actions}>
+    {(!focus||focus.valid)&&<View style={styles.actions}>
     {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.managementAction,styles.careAction]}><Text style={[review.actionText,styles.managementText,styles.careActionText]}>Manage protected time</Text></Pressable>}
     {!!onPrivateReminders&&<Pressable accessibilityRole="button" onPress={onPrivateReminders} style={[review.lightButton,styles.managementAction,styles.privateAction]}><Text style={[review.actionText,styles.managementText,styles.privateActionText]}>Private reminders</Text></Pressable>}
-    </View>
+    </View>}
     {!!projectError&&<View style={review.panel}>
       <Text accessibilityLiveRegion="polite" style={review.body}>{projectError}</Text>
       {!!onRetryProjects&&<Pressable accessibilityRole="button" onPress={onRetryProjects} style={({pressed})=>[review.lightButton,styles.retry,pressed&&buttons.pressed]}>
         <Text style={review.actionText}>Reload study plans</Text></Pressable>}
     </View>}
     {!ready && <Text accessibilityLiveRegion="polite" style={review.streamMeta}>Some plans are still loading or unavailable. This is not the complete timeline yet.</Text>}
-    {ready && !entries.length && <View style={review.panel}>
-      <Text accessibilityRole="header" style={review.heading}>No scheduled items</Text>
+    {ready && (!focus||focus.valid) && !entries.length && <View style={review.panel}>
+      <Text accessibilityRole="header" style={review.heading}>{focus?'No saved Agenda entries on this date':'No scheduled items'}</Text>
       <Text style={review.body}>Add a task or link a study session from Cards.</Text>
     </View>}
-    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=entryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
+    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=timelineEntryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
       {(index===0 || entries[index-1].day!==entry.day) &&
         <Text accessibilityRole="header" style={styles.date}>{entry.day===today?'Today':formatProjectDate(entry.day)}</Text>}
       <View style={[review.panel,styles.entry,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},!tone&&styles.taskEntry]}>
@@ -75,7 +75,7 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
 const styles=StyleSheet.create({
   root:{gap:8},
   intro:{paddingHorizontal:4,gap:3},introHeading:{color:blue.cream,fontSize:18,fontWeight:'800'},introCopy:{color:blue.cream,fontSize:13,lineHeight:18},
-  actions:{flexDirection:'row',gap:8},
+  actions:{flexDirection:'row',gap:8},focusClear:{alignSelf:'flex-start',minHeight:44,justifyContent:'center'},invalid:{color:blue.cream,fontWeight:'700',fontSize:13,lineHeight:18},
   managementAction:{flex:1,minWidth:0,minHeight:44,justifyContent:'center',paddingHorizontal:6,paddingVertical:4},managementText:{fontSize:13,textAlign:'center'},
   date:{color:blue.gold,fontSize:14,fontWeight:'800',paddingVertical:6},
   entry:{flexDirection:'row',alignItems:'center',minHeight:58,gap:5,padding:8,borderLeftWidth:4},
