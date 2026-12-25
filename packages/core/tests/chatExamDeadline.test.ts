@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {parseChatCardNextStep,verifyChatCardReviewSeed,parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardDeadlineSeed,type ProjectCard,type ChatExamDeadlineSeed} from '../src';
+import {parseChatCardProgress,verifyChatCardProgressSeed,applyChatCardProgress,hasSameProgressNote,parseChatCardNextStep,verifyChatCardReviewSeed,parseChatExamDeadline,chatExamDeadlineMatches,verifyChatExamDeadlineSeed,parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardDeadlineSeed,type ProjectCard,type ChatExamDeadlineSeed} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',owner='owner';
 const make=(id:string,title:string,kind:'exam'|'project'='exam'):ProjectCard=>({id,title,kind,dueDate:'2027-01-29',nextStep:'Practice',progress:[]});
 const card=make('a','Software testing'),literal=make('b','Software testing exam'),same=make('c',' SOFTWARE  TESTING '),project=make('p','Software testing','project');
@@ -87,5 +87,35 @@ describe('explicit card next-step review',()=>{
   const intent=parseChatCardNextStep('Set my Software testing project next step to Review');
   if(intent?.kind!=='review')throw Error('parse');
   expect(chatCardDeadlineMatches([card,project],intent.request)).toEqual([project]);
+ });
+});
+
+describe('reviewed card progress notes',()=>{
+ it('captures only explicit named project/exam notes and preserves literal punctuation',()=>{
+  expect(parseChatCardProgress('Log progress for project Portfolio: Finished  the outline.')).toEqual({kind:'review',request:{cardKind:'project',title:'Portfolio',literalTitle:'Portfolio',progressNote:'Finished  the outline.'}});
+  expect(parseChatCardProgress('Please record progress on my Software testing exam: Read section 1; review section 2')).toEqual({kind:'review',request:{cardKind:'exam',title:'Software testing',literalTitle:'Software testing exam',progressNote:'Read section 1; review section 2'}});
+  expect(parseChatCardProgress('Log progress for project "Design: Portfolio": Today: first draft\nNext: revise')).toEqual({kind:'review',request:{cardKind:'project',title:'Design: Portfolio',literalTitle:'Design: Portfolio',progressNote:'Today: first draft\nNext: revise'}});
+  for(const text of ['Log progress for project Portfolio','Log progress for project: Done','Log progress for project Portfolio:','Log progress for project Portfolio: '+ 'a'.repeat(401),'Log progress for Portfolio: Done'])expect(parseChatCardProgress(text),text).toEqual({kind:'clarify'});
+  for(const text of ['I made progress on my project','Add project Portfolio: Outline','Set project Portfolio next step to Review'])expect(parseChatCardProgress(text),text).toBeNull();
+ });
+ it('verifies the exact original account/day/zone/card and appends only a plain note',()=>{
+  const original={...project,title:' Software testing ',dueDate:'2026-01-01',nextStep:'  Practice  ',progress:[{id:'old',date:'2026-12-22',note:'Same thing'}],learningPath:[{id:'x',kind:'skill' as const,title:'Keep',minutes:null,prerequisites:[]}]};
+  const seed={owner,day,zone,original,progressNote:'Same thing'};
+  expect(verifyChatCardProgressSeed(seed,owner,day,zone,[original,card])).toEqual(original);
+  expect(verifyChatCardProgressSeed(seed,'other',day,zone,[original])).toBeNull();
+  expect(verifyChatCardProgressSeed(seed,owner,'2026-12-24',zone,[original])).toBeNull();
+  expect(verifyChatCardProgressSeed(seed,owner,day,'UTC',[original])).toBeNull();
+  expect(verifyChatCardProgressSeed(seed,owner,day,zone,[original,original])).toBeNull();
+  expect(verifyChatCardProgressSeed(seed,owner,day,zone,[{...original,nextStep:'Changed'}])).toBeNull();
+  expect(applyChatCardProgress(seed,owner,day,zone,[original,card],'  Same thing  ','new')).toEqual({cards:[{...original,progress:[{id:'new',date:day,note:'Same thing'},...original.progress]},card]});
+  expect(applyChatCardProgress(seed,owner,day,zone,[original],'','new')).toHaveProperty('error');
+  expect(applyChatCardProgress(seed,owner,day,zone,[original],'Different','old')).toHaveProperty('error');
+  const saved={...original,progress:[{id:'new',date:day,note:'Same thing'},...original.progress]};
+  expect(hasSameProgressNote(saved,day,' Same thing ')).toBe(true);
+  expect(hasSameProgressNote(saved,day,'Same\nthing')).toBe(true);
+  expect(hasSameProgressNote(saved,day,'same thing')).toBe(false);
+  expect(applyChatCardProgress({...seed,original:saved},owner,day,zone,[saved],'Same thing','other')).toEqual({error:'This progress note is already saved for today.'});
+  expect(applyChatCardProgress(seed,owner,day,zone,[saved],'Different','other')).toHaveProperty('error');
+  expect(verifyChatCardProgressSeed({...seed,original:{...original,completed:true}},owner,day,zone,[{...original,completed:true}])).toBeNull();
  });
 });

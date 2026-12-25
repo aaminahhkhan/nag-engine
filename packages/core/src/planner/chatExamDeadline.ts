@@ -58,14 +58,18 @@ export function chatExamDeadlineMatches(cards:readonly ProjectCard[],request:Cha
 /** Local navigation only; no automatic write or clock reservation. */
 export type ChatCardDeadlineSeed={owner:string;day:string;zone:string;original:ProjectCard;deadline:string};
 export type ChatExamDeadlineSeed=ChatCardDeadlineSeed;
-export function verifyChatCardDeadlineSeed(seed:ChatCardDeadlineSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
-  if(!seed||!owner||!zone||seed.owner!==owner||seed.day!==today||seed.zone!==zone||!validProjectDate(today)||
-    !validProjectDate(seed.deadline)||seed.deadline<today||!seed.original)return null;
+type ExactCardReviewScope=Pick<ChatCardDeadlineSeed,'owner'|'day'|'zone'|'original'>;
+function exactActiveCard(seed:ExactCardReviewScope|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectCard|null{
+  if(!seed||!owner||!zone||seed.owner!==owner||seed.day!==today||seed.zone!==zone||!validProjectDate(today)||!seed.original)return null;
   const matches=cards.filter(card=>card.id===seed.original.id);
   if(matches.length!==1)return null;
   const card=matches[0];
-  if((card.kind!=='exam'&&card.kind!=='project')||card.completed||JSON.stringify(card)!==JSON.stringify(seed.original))return null;
-  return {title:card.title,kind:card.kind,dueDate:seed.deadline,nextStep:card.nextStep};
+  return (card.kind==='exam'||card.kind==='project')&&!card.completed&&JSON.stringify(card)===JSON.stringify(seed.original)?card:null;
+}
+export function verifyChatCardDeadlineSeed(seed:ChatCardDeadlineSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
+  if(!seed||!validProjectDate(seed.deadline)||seed.deadline<today)return null;
+  const card=exactActiveCard(seed,owner,today,zone,cards);
+  return card?{title:card.title,kind:card.kind,dueDate:seed.deadline,nextStep:card.nextStep}:null;
 }
 export function verifyChatExamDeadlineSeed(seed:ChatExamDeadlineSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
   return seed?.original?.kind==='exam'?verifyChatCardDeadlineSeed(seed,owner,today,zone,cards):null;
@@ -93,15 +97,65 @@ export function parseChatCardNextStep(message:string):ChatCardNextStepIntent|nul
   return {kind:'review',request:{cardKind,title,literalTitle:explicit||quoted?title:name,nextStep}};
 }
 export type ChatCardNextStepSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{nextStep:string};
-export type ChatCardReviewSeed=ChatCardDeadlineSeed|ChatCardNextStepSeed;
-export function verifyChatCardReviewSeed(seed:ChatCardReviewSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
+export type ChatCardEditSeed=ChatCardDeadlineSeed|ChatCardNextStepSeed;
+export type ChatCardProgressSeed=Omit<ChatCardDeadlineSeed,'deadline'>&{progressNote:string};
+export type ChatCardReviewSeed=ChatCardEditSeed|ChatCardProgressSeed;
+export function verifyChatCardReviewSeed(seed:ChatCardEditSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectInput|null{
   if(!seed)return null;
   if('deadline'in seed)return verifyChatCardDeadlineSeed(seed,owner,today,zone,cards);
-  if(!owner||!zone||seed.owner!==owner||seed.day!==today||seed.zone!==zone||!validProjectDate(today)||
-    typeof seed.nextStep!=='string'||!seed.nextStep.trim()||seed.nextStep.length>200||/[\r\n]/.test(seed.nextStep)||!seed.original)return null;
-  const matches=cards.filter(card=>card.id===seed.original.id);
-  if(matches.length!==1)return null;
-  const card=matches[0];
-  if((card.kind!=='exam'&&card.kind!=='project')||card.completed||JSON.stringify(card)!==JSON.stringify(seed.original))return null;
-  return {title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:seed.nextStep};
+  if(typeof seed.nextStep!=='string'||!seed.nextStep.trim()||seed.nextStep.length>200||/[\r\n]/.test(seed.nextStep))return null;
+  const card=exactActiveCard(seed,owner,today,zone,cards);
+  return card?{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:seed.nextStep}:null;
+}
+
+
+// A progress note is authored by the user, not a completed task or a scored study session.
+// Split only at the first colon outside quotes, keeping the rest of the note literal.
+export type ChatCardProgressRequest=Pick<ChatCardDeadlineRequest,'title'|'literalTitle'|'cardKind'>&{progressNote:string};
+export type ChatCardProgressIntent={kind:'review';request:ChatCardProgressRequest}|{kind:'clarify'};
+export function parseChatCardProgress(message:string):ChatCardProgressIntent|null{
+  const text=message.trim();
+  const prefix=/^(?:please )?(?:log|record|add) (?:my )?progress (?:for|on) (?:my )?/i.exec(text);
+  if(!prefix)return null;
+  const body=text.slice(prefix[0].length);
+  // Only a quoted card name can contain a colon. Subsequent punctuation and line
+  // breaks belong to the note, which is never parsed as a second command.
+  let quote='',split=-1;
+  for(let i=0;i<body.length;i++){
+    const c=body[i];
+    if(quote){if(c===quote)quote='';continue;}
+    if(c==='"'||c==='“'){quote=c==='“'?'”':c;continue;}
+    if(c===':'){split=i;break;}
+  }
+  if(split<0)return {kind:'clarify'};
+  const name=body.slice(0,split).trim();
+  const explicit=/^(exam|project)\s+(.+)$/i.exec(name),suffix=/^(.+)\s+(exam|project)$/i.exec(name);
+  const cardKind=(explicit?.[1]??suffix?.[2])?.toLowerCase() as ProjectInput['kind']|undefined;
+  const raw=(explicit?.[2]??suffix?.[1]??'').trim(),quoted=/^["“](.+)["”]$/.exec(raw);
+  const title=(quoted?.[1]??raw).trim(),progressNote=body.slice(split+1).trim();
+  if(!cardKind||!title||title.length>100||!validChatProgressNote(progressNote))return {kind:'clarify'};
+  return {kind:'review',request:{cardKind,title,literalTitle:explicit||quoted?title:name,progressNote}};
+}
+export function validChatProgressNote(note:unknown):note is string{
+  return typeof note==='string'&&!!note.trim()&&note.trim().length<=400;
+}
+export function verifyChatCardProgressSeed(seed:ChatCardProgressSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectCard|null{
+  if(!seed||!validChatProgressNote(seed.progressNote))return null;
+  return exactActiveCard(seed,owner,today,zone,cards);
+}
+export function hasSameProgressNote(card:ProjectCard,day:string,note:string):boolean{
+  // The chat composer may flatten a pasted line break; compare only content,
+  // retaining the exact authored formatting of the stored note.
+  const content=(value:string)=>value.trim().replace(/\s+/g,' ');
+  return card.progress.some(entry=>entry.date===day&&!entry.focusLog&&!entry.revisionRound&&content(entry.note)===content(note));
+}
+/** Append only a dated plain note, preserving all other card fields and structured
+ * focus/revision records. Whitespace-equivalent notes on the same date are no-ops. */
+export function applyChatCardProgress(seed:ChatCardProgressSeed,owner:string,today:string,zone:string,cards:readonly ProjectCard[],note:string,id:string):{cards:ProjectCard[]}|{error:string}{
+  const card=verifyChatCardProgressSeed(seed,owner,today,zone,cards);
+  if(!card)return {error:'The saved card or profile calendar changed. Open a new review. Nothing was saved.'};
+  if(!validChatProgressNote(note))return {error:'Enter a progress note of up to 400 characters.'};
+  if(hasSameProgressNote(card,today,note))return {error:'This progress note is already saved for today.'};
+  if(!id||card.progress.some(entry=>entry.id===id))return {error:'Could not create a unique note. Try again.'};
+  return {cards:cards.map(item=>item.id===card.id?{...item,progress:[{id,date:today,note:note.trim()},...item.progress]}:item)};
 }

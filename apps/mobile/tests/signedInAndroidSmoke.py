@@ -711,8 +711,14 @@ def project_chat_capture():
     assert ui.editable_input("Next step").get("text")=="Review the evidence"
     ui.capture("native-project-next-step-review");button("Save next step",scroll=True)
     ui.scroll_find("Next: Review the evidence");ui.scroll_find("Deadline: "+str(revised.day)+" "+revised.strftime("%b %Y"),exact=False)
-    ui.capture("native-project-next-step-saved");button("Chat");button("Home");ui.find("0 Coins")
-    print("PASS: installed X project name, authored deadline and next step, reviewed deadline and next-step change, no reward.",flush=True)
+    ui.capture("native-project-next-step-saved");button("Chat")
+    fill("Message X","Log progress for project Cedar QA: Reviewed the report outline.",clear=True);button("Send message")
+    ui.scroll_find("Review progress note from Chat")
+    assert ui.editable_input("Progress note").get("text")=="Reviewed the report outline."
+    ui.capture("native-project-progress-review");button("Save progress",scroll=True)
+    ui.scroll_find("Progress note saved for ",exact=False);ui.scroll_find("Reviewed the report outline.")
+    ui.capture("native-project-progress-saved");button("Chat");button("Home");ui.find("0 Coins")
+    print("PASS: installed X project name, authored deadline and next step, reviewed deadline and next-step change, reviewed dated progress note, no reward.",flush=True)
 
 
 def native_folder_evidence():

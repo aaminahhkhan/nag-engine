@@ -240,6 +240,7 @@ jobs:
             chatExamDeadlineBrowserSmoke.cjs \
             chatProjectDeadlineBrowserSmoke.cjs \
             chatCardNextStepBrowserSmoke.cjs \
+            chatCardProgressBrowserSmoke.cjs \
             chatRelativeExamBrowserSmoke.cjs \
             chatProjectCaptureBrowserSmoke.cjs \
             focusEarningBrowserSmoke.cjs \
