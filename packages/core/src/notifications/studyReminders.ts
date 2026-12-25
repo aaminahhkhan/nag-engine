@@ -56,6 +56,24 @@ export function uniqueWallTimeDate(day:string,time:string,timeZone:string):Date|
   }catch{return null;}
 }
 
+/** Scope exact wall-clock reuse to a single review. Do not share private
+ * schedule data or mutable Date objects across accounts or review calls.
+ * Reuse null too: a repeated/skipped clock must stay unavailable. */
+export type UniqueWallTimeResolver=typeof uniqueWallTimeDate;
+export function scopedUniqueWallTimeResolver():UniqueWallTimeResolver{
+ const cache=new Map<string,number|null>();
+ const maxEntries=4096;
+ return (day,time,zone)=>{
+  const key=JSON.stringify([day,time,zone]);
+  if(!cache.has(key)){
+   if(cache.size>=maxEntries)cache.clear();
+   cache.set(key,uniqueWallTimeDate(day,time,zone)?.getTime()??null);
+  }
+  const instant=cache.get(key)!;
+  return instant===null?null:new Date(instant);
+ };
+}
+
 export type QuickTaskTime =
   | { time: string; at: number; day: string }
   | { error: 'tomorrow' | 'ambiguous' | 'invalid' };

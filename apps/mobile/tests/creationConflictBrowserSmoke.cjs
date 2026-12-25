@@ -78,7 +78,10 @@ async function check(browser,width,height){
   await db('Keep overlapping time').tap();await dialog().waitFor({state:'hidden'});assert.equal(writes.length,3);assert.equal(writes[2].kind,'routine');assert.equal(writes[2].target_day,far);
   // A one-off private window a month after starting should be discovered
   // without sending its contents. The explicit remote overlap is separate.
-  await page.evaluate(key=>localStorage.setItem(key,JSON.stringify({version:1,entries:[{id:'later-class',kind:'class',title:'Private class secret',day:'2027-04-10',time:'16:35',minutes:45}]})),privateKey);
+  // Twenty separate saved daily windows intentionally share a local clock.
+  // They must still be checked for the full projection before the later
+  // class, without leaking any of their titles or bypassing the review.
+  await page.evaluate(key=>localStorage.setItem(key,JSON.stringify({version:1,entries:[...Array.from({length:20},(_,i)=>({id:'early-rest-'+i,kind:'rest',title:'Private class secret',day:'2027-03-01',time:'06:00',minutes:20,days:[1,2,3,4,5,6,7]})),{id:'later-class',kind:'class',title:'Private class secret',day:'2027-04-10',time:'16:35',minutes:45}]})),privateKey);
   await page.reload();await msg.waitFor();
   await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();
   const beforeLater=calls.length;

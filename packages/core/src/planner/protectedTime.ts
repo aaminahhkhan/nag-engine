@@ -1,5 +1,5 @@
 import {validProjectDate} from './projects';
-import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyReminders';
+import {uniqueWallTimeDate,validReminderTime,type UniqueWallTimeResolver} from '../notifications/studyReminders';
 import {profileDayKey} from '../clock/profileDay';
 import {validLifeQuestTimezone} from './onboarding';
 import {normalizeRoutineDays} from './routineDays';
@@ -57,20 +57,20 @@ function occurrenceDates(entry:ProtectedTime,today:string){
  const dates=Array.from({length:10},(_,index)=>dayShift(today,index-1));
  return dates.filter(date=>date>=entry.day&&entry.days!.includes(weekDay(date)));
 }
-export function protectedOccurrence(entry:ProtectedTime,timeZone:string,date?:string):ProtectedOccurrence|null{
+export function protectedOccurrence(entry:ProtectedTime,timeZone:string,date?:string,resolve:UniqueWallTimeResolver=uniqueWallTimeDate):ProtectedOccurrence|null{
  const occurrenceDay=date??(entry.days?Array.from({length:7},(_,i)=>dayShift(entry.day,i)).find(day=>entry.days!.includes(weekDay(day))):entry.day);
  if(!occurrenceDay)return null;
- const start=uniqueWallTimeDate(occurrenceDay,entry.time,entry.prayerWindow?.zone??timeZone);
+ const start=resolve(occurrenceDay,entry.time,entry.prayerWindow?.zone??timeZone);
  if(!start)return null;
  const earlyEnd=isClassOrWork(entry.kind)?entry.earlyEnds?.find(e=>e.date===occurrenceDay&&e.kind===entry.kind&&e.clock===entry.time&&e.plannedMinutes===entry.minutes):undefined;
  return {entry,date:occurrenceDay,startsAt:start.toISOString(),endsAt:new Date(start.getTime()+(earlyEnd?.elapsedMs??entry.minutes*60000)).toISOString(),...(earlyEnd?{earlyEnd}:{})};
 }
 /** A time from the previous local day can still be active across midnight.
  * Never turn a protected window into a reward-bearing task. */
-export function protectedTimeBlocks(entries:readonly ProtectedTime[],now:Date,timeZone:string):NamedStudyBlock[]{
+export function protectedTimeBlocks(entries:readonly ProtectedTime[],now:Date,timeZone:string,resolve:UniqueWallTimeResolver=uniqueWallTimeDate):NamedStudyBlock[]{
  const today=profileDayKey(now,timeZone);if(!today)return [];
  return entries.flatMap(entry=>occurrenceDates(entry,today).flatMap(date=>{
-  const occurrence=protectedOccurrence(entry,timeZone,date);
+  const occurrence=protectedOccurrence(entry,timeZone,date,resolve);
   if(!occurrence||Date.parse(occurrence.endsAt)<=now.getTime()||Date.parse(occurrence.startsAt)>now.getTime()+8*DAY)return [];
   return [{id:'protected:'+entry.id+':'+date,title:entry.title,starts_at:occurrence.startsAt,ends_at:occurrence.endsAt,
    domain:entry.kind==='meal'?'food':entry.kind==='sleep'||entry.kind==='rest'?'rest':entry.kind==='hydration'?'hydration':entry.kind==='prayer'?'prayer':'personal'} as NamedStudyBlock];
@@ -78,10 +78,10 @@ export function protectedTimeBlocks(entries:readonly ProtectedTime[],now:Date,ti
 }
 /** If a profile-zone change makes a saved wall time impossible/ambiguous,
  * hold suggestions until the user explicitly fixes the affected window. */
-export function unresolvedProtectedTimes(entries:readonly ProtectedTime[],today:string,timeZone:string){
+export function unresolvedProtectedTimes(entries:readonly ProtectedTime[],today:string,timeZone:string,resolve:UniqueWallTimeResolver=uniqueWallTimeDate){
  if(!validProjectDate(today))return entries;
  const yesterday=dayShift(today,-1),horizon=dayShift(today,8);
- return entries.filter(entry=>occurrenceDates(entry,today).some(date=>date>=yesterday&&date<=horizon&&!protectedOccurrence(entry,timeZone,date)));
+ return entries.filter(entry=>occurrenceDates(entry,today).some(date=>date>=yesterday&&date<=horizon&&!protectedOccurrence(entry,timeZone,date,resolve)));
 }
 export function protectedTimelineOccurrences(entries:readonly ProtectedTime[],today:string,timeZone:string){
  return entries.flatMap(entry=>occurrenceDates(entry,today).flatMap(date=>{
