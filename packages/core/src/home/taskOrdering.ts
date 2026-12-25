@@ -91,3 +91,22 @@ export function selectHomeTasks<T extends HomeTaskItem>(
 ): T[] {
   return sortTasksUrgentFirst(tasks, now).slice(0, Math.max(0, limit));
 }
+
+
+/** Home presents the first known pending item, not an unsolicited work
+ * recommendation. A protected, unresolved, or locked moment must not turn
+ * into a different suggested task simply because it is next in the list. */
+export type HomePriorityState=
+  |{kind:'empty'|'settled'|'protected'|'unverified'}
+  |{kind:'priority'|'clock'|'locked';id:string};
+export function homePriorityState(tasks:readonly HomeTaskItem[],now:Date,context:{
+  planning:'ready'|'protected'|'unverified';lockedTaskIds:readonly string[];
+}):HomePriorityState{
+  const first=sortTasksUrgentFirst(tasks,now).find(task=>task.status==='pending');
+  if(!first)return {kind:tasks.length?'settled':'empty'};
+  if(context.planning==='protected')return {kind:'protected'};
+  if(context.planning==='unverified')return {kind:'unverified'};
+  if(taskClockNeedsReview(first))return {kind:'clock',id:first.id};
+  if(context.lockedTaskIds.includes(first.task_id))return {kind:'locked',id:first.id};
+  return {kind:'priority',id:first.id};
+}

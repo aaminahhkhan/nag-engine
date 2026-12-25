@@ -193,6 +193,7 @@ jobs:
           for script in \
             blueHourScreensBrowserSmoke.cjs \
             focusedHomeBrowserSmoke.cjs \
+            homeVisualStatesBrowserSmoke.cjs \
             achievementProofBrowserSmoke.cjs \
             achievementBackupBrowserSmoke.cjs \
             achievementBackupStaleBrowserSmoke.cjs \

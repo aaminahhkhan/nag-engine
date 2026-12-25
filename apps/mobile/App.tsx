@@ -687,6 +687,7 @@ function SignedInShell({
           displayName={data.displayName}
           userState={data.userState}
           occurrences={data.occurrences}
+          protectedBlocks={protectedBlocks} protectedReady={protectedReady}
           prayerOccurrences={data.prayerOccurrences}
           prayerTimeZone={data.timezone}
           selectedPrayerId={selectedPrayerId}

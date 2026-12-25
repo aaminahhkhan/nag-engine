@@ -1,6 +1,7 @@
 import StarlightIcon from './StarlightIcon';
 import {equippedPlayerIconSkin} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {
   ActivityIndicator,
@@ -13,6 +14,8 @@ import {
 } from 'react-native';
 import {
   selectHomeTasks,
+  homePriorityState,
+  type NamedStudyBlock,
   equippedPlayerTitle,
   equippedPlayerCharacter,
   equippedPlayerCompanion,
@@ -33,6 +36,8 @@ type HomeScreenProps = {
   displayName: string;
   userState: UserStateData | null;
   occurrences: HomeTaskItem[];
+  protectedBlocks:NamedStudyBlock[];
+  protectedReady:boolean;
   prayerOccurrences: PrayerOccurrenceItem[];
   prayerTimeZone:string;
   selectedPrayerId?:string;
@@ -95,6 +100,10 @@ const SECONDARY_GROUPS = [
   ]},
 ] as const;
 
+const destinationTones={
+  cards:'plan',focus:'pending',promises:'muted',medications:'care',progress:'done',
+  daily_gift:'prayer',shop:'muted',achievements:'pending',help:'plan'
+} as const;
 function formatScheduleLabel(scheduleTime?: string | null): string | null {
   if (!scheduleTime) return null;
   return scheduleTime.slice(0, 5);
@@ -113,7 +122,7 @@ const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
 export default function HomeScreen({
   displayName,
   userState,
-  occurrences,
+  occurrences,protectedBlocks,protectedReady,
   prayerOccurrences,
   prayerTimeZone,
   selectedPrayerId,
@@ -153,6 +162,9 @@ export default function HomeScreen({
   const styles=usePaletteStyles(paletteBase_styles);
 
   const homeTasks = selectHomeTasks(occurrences, now, 5);
+  const activeProtected=protectedBlocks.some(block=>Date.parse(block.starts_at)<=now.getTime()&&Date.parse(block.ends_at)>now.getTime());
+  const priority=homePriorityState(homeTasks,now,{planning:activeProtected?'protected':protectedReady?'ready':'unverified',
+    lockedTaskIds:homeTasks.filter(task=>isTaskLocked(task.task_id)).map(task=>task.task_id)});
   const totalCount = occurrences.length;
   const completedCount=occurrences.filter(task=>task.status==='done').length;
   const actionableCount=occurrences.filter(task=>task.status==='pending'||task.status==='done').length;
@@ -265,25 +277,31 @@ export default function HomeScreen({
                 <Text style={styles.stateText}>Loading tasks…</Text>
               </View>
             ) : homeTasks.length === 0 ? (
-              <View style={styles.stateBox}>
+              <View style={[styles.stateBox,styles.quietState]}>
                 <Text style={styles.emptyTitle}>No tasks today</Text>
-                <Text style={styles.stateText}>A little breathing room. Add a task if you need to, or leave the time free.</Text>
+                <Text style={styles.quietCopy}>{activeProtected?'Time set aside. Keep this window free.':'A little breathing room. Add a task only if you need to.'}</Text>
               </View>
             ) : (
               <View style={styles.taskList}>
+                {priority.kind==='settled'&&<View style={[styles.contextBanner,styles.quietState]}><Text style={styles.emptyTitle}>No pending tasks</Text><Text style={styles.quietCopy}>{completedCount?'Recent items stay below. Undo a completion if needed.':'Skipped items stay in history. Review them in Agenda if needed.'}</Text></View>}
+                {priority.kind==='protected'&&<View style={[styles.contextBanner,styles.quietState]}><Text style={styles.emptyTitle}>Time set aside</Text><Text style={styles.quietCopy}>Your task list can wait. Keep the protected window free.</Text></View>}
+                {priority.kind==='clock'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>Check the first task’s time</Text><Text style={styles.attentionCopy}>Review the saved clock in Agenda before treating it as due.</Text></View>}
+                {priority.kind==='locked'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>First task is temporarily locked</Text><Text style={styles.attentionCopy}>You can view the list while the lock clears.</Text></View>}
+                {priority.kind==='unverified'&&<View style={[styles.contextBanner,styles.attentionState]}><Text style={styles.attentionTitle}>Schedule not verified</Text><Text style={styles.attentionCopy}>Open Agenda to review your plan. Nothing is suggested automatically.</Text></View>}
                 {homeTasks.map((task) => {
                   const locked = isTaskLocked(task.task_id);
                   const lockRemainingMs = locked ? getTaskLockRemainingMs(task.task_id) : 0;
-                  const isDone = task.status === 'done';
+                  const isDone = task.status === 'done',isPending=task.status==='pending',isSkipped=task.status==='skipped';
+                  const isPrimary=priority.kind==='priority'&&priority.id===task.id;
                   const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time);
                   const isOverdue =
-                    !isDone &&
+                    isPending &&
                     Boolean(task.scheduled_at) &&
                     new Date(task.scheduled_at!).getTime() <= now.getTime();
 
                   return (
                     <Pressable
-                      key={task.id}
+                      key={task.id} testID={isPrimary?'home-priority-task':undefined}
                       accessibilityRole="checkbox" aria-checked={isDone}
                       accessibilityState={{ checked: isDone, disabled: busy || task.status === 'skipped' }}
                       disabled={busy || task.status === 'skipped'}
@@ -291,14 +309,18 @@ export default function HomeScreen({
                       style={({ pressed }) => [
                         styles.taskRow,
                         isDone && styles.taskRowDone,
+                        isSkipped && styles.taskRowSkipped,
+                        isPrimary && styles.taskRowPriority,
                         locked && styles.taskRowLocked,
                         pressed && buttonArt.pressed,
                       ]}
                     >
-                      <View style={[styles.checkCircle, isDone && styles.checkCircleDone]}>
-                        {isDone && <Text style={styles.checkMark}>✓</Text>}
+                      <View style={[styles.checkCircle,isDone&&styles.checkCircleDone,isSkipped&&styles.checkCircleSkipped]}>
+                        {isDone&&<Text style={styles.checkMark}>✓</Text>}
+                        {isSkipped&&<Text accessible={false} style={styles.skipMark}>—</Text>}
                       </View>
                       <View style={styles.taskInfo}>
+                        {isPrimary&&<Text style={styles.priorityKicker}>First on your list</Text>}
                         <Text
                           style={[styles.taskTitle, isDone && styles.taskTitleDone]}
                         >
@@ -306,7 +328,8 @@ export default function HomeScreen({
                         </Text>
                         <View style={styles.metaRow}>
                           {isOverdue && <Text style={styles.urgentTag}>Due</Text>}
-                          {task.important && <Text style={styles.urgentTag}>Urgent</Text>}
+                          {isPending&&task.important && <Text style={styles.urgentTag}>Urgent</Text>}
+                          {isSkipped&&<Text style={styles.skippedTag}>Skipped</Text>}
                           {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}
                           {locked && (
                             <Text style={styles.lockedTag}>
@@ -326,7 +349,7 @@ export default function HomeScreen({
               </View>
             )}
 
-            <Pressable
+            {totalCount>0&&<Pressable
               accessibilityRole="button"
               onPress={onOpenAgenda}
               style={({ pressed }) => [styles.agendaLink, pressed && buttonArt.pressed]}
@@ -334,7 +357,7 @@ export default function HomeScreen({
               <Text style={styles.agendaLinkText}>
                 See all in Agenda ({totalCount}) →
               </Text>
-            </Pressable>
+            </Pressable>}
           </View>
         {!selectedPrayerId&&prayerStrip}
         {SECONDARY_GROUPS.map(group=><View key={group.title} style={styles.destinationGroup}>
@@ -343,9 +366,9 @@ export default function HomeScreen({
             {group.items.filter(item=>!!destinations[item.id]).map(item=><Pressable key={item.id}
               accessibilityRole="button" accessibilityLabel={item.label}
               onPress={destinations[item.id]}
-              style={({pressed})=>[styles.destinationTile,pressed&&buttonArt.pressed]}>
-              {starIcons?<StarlightIcon id={item.id}/>:<Text style={styles.railIcon}>{item.icon}</Text>}
-              <Text style={styles.destinationLabel}>{item.label}</Text>
+              style={({pressed})=>[styles.destinationTile,{backgroundColor:meaning[destinationTones[item.id]].surface,borderColor:meaning[destinationTones[item.id]].border},pressed&&buttonArt.pressed]}>
+              {starIcons?<StarlightIcon id={item.id} color={meaning[destinationTones[item.id]].ink}/>:<Text style={[styles.railIcon,{color:meaning[destinationTones[item.id]].ink}]}>{item.icon}</Text>}
+              <Text style={[styles.destinationLabel,{color:meaning[destinationTones[item.id]].ink}]}>{item.label}</Text>
             </Pressable>)}
           </View>
         </View>)}
@@ -539,11 +562,18 @@ const styles = StyleSheet.create({
   stateBox: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: theme.spacing.xl,
+    paddingVertical: theme.spacing.sm,
     gap: theme.spacing.xs,
   },
+  quietState:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border,borderWidth:1,borderRadius:8,alignItems:'flex-start',padding:10},
+  quietCopy:{color:meaning.care.ink,fontSize:13,lineHeight:19},
+  contextBanner:{gap:4,padding:10,borderRadius:8,borderWidth:1},
+  attentionState:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},
+  attentionTitle:{color:meaning.pending.ink,fontSize:14,fontWeight:'800'},
+  attentionCopy:{color:meaning.pending.ink,fontSize:12,lineHeight:17},
+  priorityKicker:{color:meaning.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.3},
   emptyTitle: {
-    color: blue.ink,
+    color: meaning.care.ink,
     fontSize: theme.typography.size.md,
     fontWeight: theme.typography.weight.semibold,
   },
@@ -566,9 +596,10 @@ const styles = StyleSheet.create({
     borderColor: blue.paperBorder,
     backgroundColor: blue.paper,
   },
-  taskRowDone: {
-    backgroundColor: theme.colors.doneBg,
-  },
+  taskRowDone:{backgroundColor:meaning.done.surface,borderRadius:6,borderColor:meaning.done.border},
+  taskRowSkipped:{backgroundColor:meaning.muted.surface,borderRadius:6,borderColor:meaning.muted.border},
+  taskRowPriority:{backgroundColor:meaning.plan.surface,borderWidth:1,borderLeftWidth:4,borderColor:meaning.plan.border,borderLeftColor:meaning.plan.ink,borderRadius:8},
+  skippedTag:{color:meaning.muted.ink,fontSize:12,fontWeight:'700'},
   taskRowLocked: {
     backgroundColor: theme.colors.lockedBg,
     borderColor: theme.colors.errorBorder,
@@ -584,8 +615,9 @@ const styles = StyleSheet.create({
     backgroundColor: blue.paper,
   },
   checkCircleDone: {
-    backgroundColor: blue.violet,
+    backgroundColor: meaning.done.ink, borderColor:meaning.done.ink,
   },
+  checkCircleSkipped:{backgroundColor:meaning.muted.surface,borderColor:meaning.muted.ink},skipMark:{color:meaning.muted.ink,fontWeight:"800",fontSize:13},
   checkMark: {
     color: theme.colors.textInverse,
     fontSize: theme.typography.size.xs,
@@ -601,7 +633,7 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.semibold,
   },
   taskTitleDone: {
-    color: theme.colors.doneText,
+    color: meaning.done.ink,
     textDecorationLine: 'line-through',
   },
   metaRow: {
@@ -630,7 +662,7 @@ const styles = StyleSheet.create({
     fontSize: theme.typography.size.xs,
   },
   rewardText: {
-    color: theme.colors.xpText,
+    color: meaning.done.ink,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
@@ -648,7 +680,7 @@ const styles = StyleSheet.create({
   destinationGrid:{flexDirection:'row',flexWrap:'wrap',gap:6},
   destinationTile:{...buttonArt.tile,flexBasis:'48%',flexGrow:1,minHeight:48,paddingHorizontal:10,
     flexDirection:'row',alignItems:'center',gap:8},
-  destinationLabel:{color:blue.cream,fontSize:13,fontWeight:'600',flex:1},
+  destinationLabel:{fontSize:13,fontWeight:'700',flex:1},
   railIcon:{color:blue.gold,fontSize:16,fontWeight:'700'},
   railLabel:{color:blue.cream,fontSize:11,fontWeight:'600',textAlign:'center'},
   dockItem:{...buttonArt.tile,flex:1,minWidth:44,minHeight:46,alignItems:'center',justifyContent:'center',gap:2},

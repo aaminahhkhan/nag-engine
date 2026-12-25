@@ -11,6 +11,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 import XPortrait from './XPortrait';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 function Action({label,onPress,primary=false,disabled=false}:{label:string;onPress:()=>void;primary?:boolean;disabled?:boolean}){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -34,9 +35,9 @@ export function StarterInvite({pending,onOpen,onSkip,onFirstPromise}:{pending:bo
 
  return <View style={styles.invite} testID="starter-plan-invitation">
    <Text style={styles.inviteText}>{pending?'Your first plan is waiting for confirmation.':'Let’s make a plan for your first day.'}</Text>
-   <View style={styles.row}><Action label={pending?'Resume first plan':'Make first plan'} primary onPress={onOpen}/>
-    {!pending&&onFirstPromise&&<Action label="First promise" onPress={onFirstPromise}/>}
-    {!pending&&<Action label="Not now" onPress={onSkip}/>}</View>
+   <View style={styles.inviteActions}><Action label={pending?'Resume first plan':'Make first plan'} primary onPress={onOpen}/>
+    {!pending&&onFirstPromise&&<Pressable accessibilityRole="button" accessibilityLabel="First promise" onPress={onFirstPromise} style={styles.inviteSecondary}><Text style={styles.inviteSecondaryText}>First promise</Text></Pressable>}
+    {!pending&&<Pressable accessibilityRole="button" accessibilityLabel="Not now" onPress={onSkip} style={styles.inviteSecondary}><Text style={styles.inviteSecondaryText}>Not now</Text></Pressable>}</View>
  </View>;
 }
 type StarterSection='task'|'routine'|'goal';
@@ -227,7 +228,8 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
 }
 const styles=StyleSheet.create({
  root:{flex:1,minHeight:0,backgroundColor:blue.night},draftRoot:{flex:1,minHeight:0},footer:{borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night,gap:7,padding:12},actionRow:{flexDirection:'row',gap:7},actionCell:{flex:1,minWidth:0},leaveReview:{flex:1,justifyContent:'center',padding:16,gap:12},content:{padding:14,gap:12,paddingBottom:28},
- invite:{backgroundColor:blue.violet,padding:9,borderBottomWidth:1,borderColor:blue.tileBorder,gap:5},
+ invite:{backgroundColor:blue.tile,padding:9,borderBottomWidth:1,borderColor:blue.tileBorder,gap:5},
+ inviteActions:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:4},inviteSecondary:{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',paddingHorizontal:6},inviteSecondaryText:{color:meaning.secondaryLink,fontWeight:'700',fontSize:13},
  inviteText:{color:blue.cream,fontWeight:'700',fontSize:13},row:{flexDirection:'row',flexWrap:'wrap',gap:6},
  hero:{flexDirection:'row',alignItems:'center',gap:10,padding:8},portrait:{width:52,height:52,backgroundColor:blue.tile,borderColor:blue.gold,borderWidth:1,borderRadius:8,overflow:'hidden',alignItems:'center',justifyContent:'center'},
  heroCopy:{flex:1,gap:4},eyebrow:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},heroText:{color:blue.cream,fontSize:17,fontWeight:'700',lineHeight:23},

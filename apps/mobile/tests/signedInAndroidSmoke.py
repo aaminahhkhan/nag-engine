@@ -908,8 +908,10 @@ def account_phase():
     button("Start",scroll=True)
     ui.find("Fresh Cedar")
     absent("PRAYERS")
+    ui.find("Make first plan");ui.find("First promise");ui.find("Not now");ui.capture("home-first-plan-choices")
     button("Not now")
     absent("River private task")
+    ui.find("No tasks today");ui.capture("home-compact-empty")
     # Home's primary destinations and X remain visible without a swipe.
     for label in ("Agenda", "Chat with X", "X's room", "Add task", "Poke X"):
         assert ui.visible_bounds(ui.find(label)), f"Missing visible Home destination: {label}"
@@ -921,10 +923,13 @@ def account_phase():
     fill("Task title", "Cedar private task")
     button("Add task",scroll=True)
     ui.find("Cedar private task", exact=False)
+    ui.scroll_find("First on your list",exact=False);ui.capture("home-first-pending-priority")
     button("Agenda")
     ui.touch(checked("Cedar private task", False))
     checked("Cedar private task", True)
     ui.capture("fresh-completed-task")
+    button("← Home");ui.scroll_find("No pending tasks");ui.capture("home-no-pending-done")
+    button("Agenda")
     button("Add task")
     fill("Task title", "Cedar future clock")
     button("Tomorrow",scroll=True)
