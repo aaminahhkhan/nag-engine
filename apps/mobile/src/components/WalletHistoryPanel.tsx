@@ -3,6 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {ActivityIndicator,Pressable,StyleSheet,Text,View} from 'react-native';
 import {parseWalletHistory,walletHistoryLimit,type WalletHistory} from '@foundation/core';
 import {supabase} from '../lib/supabase';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
@@ -49,8 +50,8 @@ export default function WalletHistoryPanel({owner,zone,initialOpen=false,onClose
    {!!error&&<Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
    {history&&<>
     {history.rows.length===0&&<Text style={styles.copy}>No saved Coin receipts yet.</Text>}
-    {history.rows.slice(0,visibleCount).map(row=><View key={row.id} style={styles.receipt} testID={'wallet-receipt-'+row.id}>
-     <View style={styles.receiptText}><Text style={styles.label}>{row.label}</Text><Text style={styles.copy}>{time(row.createdAt)}</Text></View>
+    {history.rows.slice(0,visibleCount).map(row=><View key={row.id} style={[styles.receipt,row.delta<0?styles.spendReceipt:styles.earnReceipt]} testID={'wallet-receipt-'+row.id}>
+     <View style={styles.receiptText}><Text style={[styles.label,row.delta<0?styles.spent:styles.earned]}>{row.label}</Text><Text style={[styles.copy,row.delta<0?styles.spent:styles.earned]}>{time(row.createdAt)}</Text></View>
      <Text style={[styles.delta,row.delta<0?styles.spent:styles.earned]}>{row.delta>0?'+':''}{row.delta} Coins</Text>
     </View>)}
     {history.rows.length>visibleCount&&button('Show 10 more Coin receipts',()=>setVisibleCount(n=>n+10))}
@@ -65,8 +66,8 @@ const styles=StyleSheet.create({
  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},
  title:{color:blue.ink,fontSize:18,fontWeight:'800'},copy:{color:blue.secondary,fontSize:13,lineHeight:19},
  button:{...buttons.tile,minHeight:44,justifyContent:'center',alignItems:'center',padding:8},disabled:{opacity:.6},
- error:{color:blue.ember,fontWeight:'700'},receipt:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:8,gap:8,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
- receiptText:{flex:1,minWidth:0,gap:3},label:{fontWeight:'700',color:blue.ink},delta:{fontVariant:['tabular-nums'],fontWeight:'800',fontSize:15},earned:{color:'#375d48'},spent:{color:blue.ember}
+ error:{color:blue.ember,fontWeight:'700'},receipt:{borderWidth:1,borderRadius:9,padding:9,gap:8,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+ earnReceipt:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},spendReceipt:{backgroundColor:semantic.deadline.surface,borderColor:semantic.deadline.border},receiptText:{flex:1,minWidth:0,gap:3},label:{fontWeight:'700',color:blue.ink},delta:{fontVariant:['tabular-nums'],fontWeight:'800',fontSize:15},earned:{color:semantic.done.ink},spent:{color:semantic.deadline.ink}
 });
 
 const paletteBase_buttons=buttons;

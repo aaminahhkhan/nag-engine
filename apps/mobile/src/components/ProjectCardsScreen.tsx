@@ -8,6 +8,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import * as Crypto from 'expo-crypto';
 import { addChapterSession, applyRevisionRound, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardReviewSeed, verifyChatCardProgressSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { theme } from '../theme/theme';
 import WeeklyStudyPlan from './WeeklyStudyPlan';
 import CardFocusTimer from './CardFocusTimer';
@@ -28,14 +29,14 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 type CardSection='overview'|'plan'|'practice'|'records';
 const blank: ProjectInput = { title: '', kind: 'exam', dueDate: '', nextStep: '' };
 
-function Action({ label, onPress, primary, disabled, danger=false }: {
-  label: string; onPress: () => void; primary?: boolean; disabled?: boolean; danger?:boolean;
+function Action({ label, onPress, primary, disabled, danger=false, secondary=false }: {
+  label: string; onPress: () => void; primary?: boolean; disabled?: boolean; danger?:boolean; secondary?:boolean;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
   return <Pressable accessibilityRole="button" disabled={disabled} onPress={onPress}
-    style={[styles.action, primary && styles.primary, danger&&styles.dangerAction, disabled && styles.disabled]}>
-    <Text style={danger?styles.dangerText:primary?styles.primaryText:styles.actionText}>{label}</Text>
+    style={[styles.action, primary && styles.primary, secondary&&styles.secondaryAction, danger&&styles.dangerAction, disabled && styles.disabled]}>
+    <Text style={danger?styles.dangerText:primary?styles.primaryText:secondary?styles.secondaryText:styles.actionText}>{label}</Text>
   </Pressable>;
 }
 
@@ -263,7 +264,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const beginNew=()=>{setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank}});setProgress(null);setValidation('');};
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>
     <BlueHourHeader title={dueQueueOpen?"Recall practice":"Project cards"} back={{label:initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>askLeave(initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
-      action={(!dueQueueOpen&&!folderOpen&&!editorOpen)?{label:'New card',onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
+      action={(!dueQueueOpen&&!folderOpen&&!editorOpen)?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
     {leave&&<View style={styles.leavePanel} accessibilityRole="alert" testID="project-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished draft?</Text><Text style={styles.copy}>Your saved card will stay unchanged. The current unsaved choices will be lost if you {leave.label}.</Text><Action label="Keep editing" onPress={()=>setLeave(null)}/><Action label="Discard draft and continue" danger onPress={discardAndLeave}/></View>}
     {detailOpen&&!leave&&<FocusedSectionTabs label="Card sections" selected={detailSection} disabled={saving}
       sections={[{id:'overview',label:'Overview',accessibleLabel:'Card overview'},{id:'plan',label:'Plan',accessibleLabel:'Card plan'},{id:'practice',label:'Practise',accessibleLabel:'Card practice'},{id:'records',label:'Records',accessibleLabel:'Card records'}]}
@@ -272,15 +273,15 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       <FolderEvidenceReview key={'folder-'+draftReset} projects={projects} today={today} onClose={()=>askLeave('close the folder review',openLibrary)}/>
     </View>:<ScrollView ref={scroll} scrollEventThrottle={16} onScroll={({nativeEvent})=>{if(libraryOpen&&restoringOffset.current===null)libraryOffset.current=nativeEvent.contentOffset.y;}} onContentSizeChange={()=>{if(restoringOffset.current!==null)scroll.current?.scrollTo({y:restoringOffset.current,animated:false});}} style={leave?styles.hidden:undefined} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {libraryOpen&&<View style={styles.row}>
-      <Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} onPress={()=>askLeave('open Agenda',onAgenda)} disabled={saving}/>
-      {ready&&cards.length>0&&<Action label="Check project files" onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
-      {!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label="Show all cards" onPress={()=>askLeave('show all cards',openLibrary)} disabled={saving}/><Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} onPress={()=>askLeave('open Agenda',onAgenda)} disabled={saving}/></View>}
+      <Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave('open Agenda',onAgenda)} disabled={saving}/>
+      {ready&&cards.length>0&&<Action label="Check project files" secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
+      {!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label="Show all cards" secondary onPress={()=>askLeave('show all cards',openLibrary)} disabled={saving}/><Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave('open Agenda',onAgenda)} disabled={saving}/></View>}
       {ready && !dueQueueOpen && !editorOpen && !!focusCard && !shownCards.length && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!ready && <Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
       {!ready && !!error && <Action label="Try again" onPress={retryLoad} />}
-      {folderOpen&&<Action label="Show all cards" onPress={()=>askLeave('return to cards',openLibrary)} disabled={saving}/>}
+      {folderOpen&&<Action label="Show all cards" secondary onPress={()=>askLeave('return to cards',openLibrary)} disabled={saving}/>}
       {ready&&libraryOpen&&hasRecall&&<View style={styles.card}>
         <Text style={styles.heading}>Recall practice</Text>
         <Text style={styles.copy}>{dueTotal?dueTotal+' due across '+dueRows.length+(dueRows.length===1?' saved card.':' saved cards.'):'Nothing is due today.'}</Text>
@@ -389,13 +390,15 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
 
       {sortProjectCards(chatRoadmap||revisionEditor||dueQueueOpen||folderOpen?[]:shownCards).map((card: ProjectCard) => <View key={card.id+'-'+draftReset} testID="project-card-detail" style={[styles.card,editorOpen&&styles.hidden]} accessibilityElementsHidden={editorOpen} importantForAccessibility={editorOpen?'no-hide-descendants':'auto'} aria-hidden={editorOpen}>
-        <Text style={styles.label}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
-        <Text style={styles.heading} accessibilityRole="header">{card.title}</Text>
-        <Text style={styles.copy}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
-        <Text style={styles.copy}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
+        <View style={[styles.detailHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
+          <Text style={[styles.label,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
+          <Text style={[styles.detailHeading,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text>
+          <Text style={[styles.copy,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
+          <Text style={[styles.copy,styles.nextStep,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
+        </View>
         {detailSection==='overview'&&<View style={styles.row}>
           <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep}});setProgress(null);setValidation('');})} />
-          <Action label="Log progress" disabled={saving} onPress={() => askLeave('log progress',()=>{setProgressNotice('');setValidation('');setProgress({id:card.id,note:''});setEditing(null);setChatDeadline(undefined);clearMoves();})} />
+          <Action label="Log progress" primary disabled={saving} onPress={() => askLeave('log progress',()=>{setProgressNotice('');setValidation('');setProgress({id:card.id,note:''});setEditing(null);setChatDeadline(undefined);clearMoves();})} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving||childDrafts.size>0} onPress={() => {
             if (!card.completed && card.focusSession) {
               setValidation('Log or discard the focus session before closing this card.');
@@ -553,6 +556,7 @@ const styles = StyleSheet.create({
   hidden:{display:'none'},
   folderStage:{flex:1,minHeight:0},
   leavePanel:{margin:14,gap:12,padding:16,borderRadius:14,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surfaceMuted},
+  detailHero:{borderWidth:1,borderRadius:12,padding:12,gap:5},doneHero:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},examHero:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},projectHero:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},doneInk:{color:semantic.done.ink},examInk:{color:semantic.plan.ink},projectInk:{color:semantic.care.ink},detailHeading:{fontWeight:'800',fontSize:22,lineHeight:28},nextStep:{fontWeight:'700'},
   cardSummary:{borderTopWidth:1,borderColor:theme.colors.border,paddingTop:10,gap:6},
   card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
     borderRadius:14,padding:14,gap:7},
@@ -568,6 +572,7 @@ const styles = StyleSheet.create({
   action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:9 },
   actionText:{ ...buttonArt.label },
   primary:{ ...buttonArt.primary },
+  secondaryAction:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink},secondaryText:{...buttonArt.label,color:semantic.plan.ink},
   primaryText:{ ...buttonArt.label },
   dangerAction:{backgroundColor:theme.colors.surface,borderColor:theme.colors.errorText},
   dangerText:{...buttonArt.label,color:theme.colors.errorText},

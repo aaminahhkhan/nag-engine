@@ -3,9 +3,12 @@ import {Platform,Pressable,StyleSheet,Text,TextInput,View,type ViewProps} from '
 import {formatProjectDate,sortProjectCards,type ProjectCard} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {theme} from '../theme/theme';
 
 export type ProjectLibraryFilter='all'|'exam'|'project'|'complete';
+const filterTone=(id:ProjectLibraryFilter)=>id==='exam'?semantic.plan:id==='project'?semantic.care:id==='complete'?semantic.done:semantic.muted;
+const cardTone=(card:ProjectCard)=>card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care;
 const filters:readonly {id:ProjectLibraryFilter;label:string}[]=[{id:'all',label:'Current'},{id:'exam',label:'Exams'},{id:'project',label:'Projects'},{id:'complete',label:'Completed'}];
 
 /** A concise library, not a duplicate detail editor. All actions and reviews
@@ -32,28 +35,28 @@ export default function ProjectCardLibrary({cards,disabled,onOpen,filter,query,o
  return <View style={styles.library} testID="project-card-library">
    <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>Your cards</Text><Text style={styles.summary}>{counts.all} current · {counts.complete} completed</Text></View>
    <View style={styles.filters} accessibilityRole="radiogroup" accessibilityLabel="Filter cards">
-    {filters.map(({id,label})=><Pressable key={id} ref={node=>{radioRefs.current[id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===id?0:-1,onKeyDown:(event:KeyEvent)=>radioKey(event,id)}:{})} disabled={disabled} accessibilityRole="radio" accessibilityLabel={(id==='exam'?'Exam':id==='project'?'Project':label)+' cards'} accessibilityState={{checked:filter===id,disabled}} aria-checked={filter===id} onPress={()=>onFilter(id)} style={({pressed})=>[styles.filter,filter===id&&buttonArt.selected,pressed&&buttonArt.pressed]}>
-     <Text style={[styles.filterText,filter===id&&buttonArt.selectedLabel]}>{label} {counts[id]}</Text>
+    {filters.map(({id,label})=><Pressable key={id} ref={node=>{radioRefs.current[id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===id?0:-1,onKeyDown:(event:KeyEvent)=>radioKey(event,id)}:{})} disabled={disabled} accessibilityRole="radio" accessibilityLabel={(id==='exam'?'Exam':id==='project'?'Project':label)+' cards'} accessibilityState={{checked:filter===id,disabled}} aria-checked={filter===id} onPress={()=>onFilter(id)} style={({pressed})=>[styles.filter,filter===id&&[styles.selectedFilter,{backgroundColor:filterTone(id).surface,borderColor:filterTone(id).ink,borderBottomColor:filterTone(id).ink}],pressed&&buttonArt.pressed]}>
+     <Text style={[styles.filterText,filter===id&&{color:filterTone(id).ink,fontWeight:'800'}]}>{label} {counts[id]}</Text>
     </Pressable>)}
    </View>
    {cards.length>0&&<TextInput accessibilityLabel="Search cards" placeholder="Find a card…" placeholderTextColor={theme.colors.textMuted} value={query} onChangeText={onQuery} editable={!disabled} style={styles.search} maxLength={100}/>}
    {!cards.length?<Text style={styles.empty}>No cards yet. Add an exam or ongoing project when you’re ready.</Text>:
     !rows.length?<Text accessibilityLiveRegion="polite" style={styles.empty}>{query.trim()?'No matching cards. Try another search.':filter==='complete'?'No completed cards yet.':'No current cards in this group.'}</Text>:null}
-   {rows.map(card=>{const same=groups.get(card.title.trim().toLocaleLowerCase())??[];const suffix=same.length>1?' · card '+(same.indexOf(card.id)+1):'';const label='Open card: '+card.title+suffix;return <Pressable key={card.id} testID={'project-library-card-'+card.id} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={(card.kind==='exam'?'Exam':'Project')+(card.dueDate?', deadline '+formatProjectDate(card.dueDate):'')+(card.completed?', completed':'')} disabled={disabled} onPress={()=>onOpen(card.id)} style={({pressed})=>[styles.row,pressed&&buttonArt.pressed]}>
+   {rows.map(card=>{const same=groups.get(card.title.trim().toLocaleLowerCase())??[];const suffix=same.length>1?' · card '+(same.indexOf(card.id)+1):'';const label='Open card: '+card.title+suffix,tone=cardTone(card);return <Pressable key={card.id} testID={'project-library-card-'+card.id} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={(card.kind==='exam'?'Exam':'Project')+(card.dueDate?', deadline '+formatProjectDate(card.dueDate):'')+(card.completed?', completed':'')} disabled={disabled} onPress={()=>onOpen(card.id)} style={({pressed})=>[styles.row,{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},pressed&&buttonArt.pressed]}>
      <View style={styles.rowBody}>
-      <View style={styles.labels}><Text style={styles.kicker}>{card.kind==='exam'?'Exam':'Project'}{card.completed?' · Complete':''}</Text>{!!card.focusSession&&<Text style={styles.focus}>Focus in progress</Text>}</View>
-      <Text accessible={false} style={styles.title}>{card.title}{suffix}</Text>
-      <Text style={styles.meta}>{card.dueDate?'Deadline: '+formatProjectDate(card.dueDate):'No deadline set'}</Text>
-      {!!card.nextStep&&<Text style={styles.next} numberOfLines={2}>Next: {card.nextStep}</Text>}
+      <View style={styles.labels}><Text style={[styles.kicker,{color:tone.ink}]}>{card.kind==='exam'?'Exam':'Project'}{card.completed?' · Complete':''}</Text>{!!card.focusSession&&<Text style={styles.focus}>Focus in progress</Text>}</View>
+      <Text accessible={false} style={[styles.title,{color:tone.ink}]}>{card.title}{suffix}</Text>
+      <Text style={[styles.meta,{color:tone.ink}]}>{card.dueDate?'Deadline: '+formatProjectDate(card.dueDate):'No deadline set'}</Text>
+      {!!card.nextStep&&<Text style={[styles.next,{color:tone.ink}]} numberOfLines={2}>Next: {card.nextStep}</Text>}
      </View>
-     <Text accessible={false} style={styles.chevron}>›</Text>
+     <Text accessible={false} style={[styles.chevron,{color:tone.ink}]}>›</Text>
    </Pressable>})}
  </View>;
 }
 const paletteBase=StyleSheet.create({
  library:{gap:10},header:{gap:2},heading:{fontSize:20,fontWeight:'800',color:theme.colors.textPrimary},summary:{fontSize:13,color:theme.colors.textSecondary},
- filters:{flexDirection:'row',flexWrap:'wrap',gap:6},filter:{...buttonArt.tile,flexBasis:'47%',flexGrow:1,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:5},filterText:{...buttonArt.label,fontSize:12},
+ filters:{flexDirection:'row',flexWrap:'wrap',gap:6},filter:{...buttonArt.tile,flexBasis:'47%',flexGrow:1,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:5},filterText:{...buttonArt.label,fontSize:12,textAlign:'center'},selectedFilter:{borderBottomWidth:3},
  search:{minHeight:46,paddingHorizontal:12,borderWidth:1,borderColor:theme.colors.border,borderRadius:12,backgroundColor:theme.colors.surface,color:theme.colors.textPrimary},
- row:{flexDirection:'row',alignItems:'center',minHeight:76,borderWidth:1,borderColor:theme.colors.border,borderRadius:14,backgroundColor:theme.colors.surfaceMuted,padding:12,gap:10},
- rowBody:{flex:1,minWidth:0,gap:4},labels:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8},kicker:{fontSize:12,fontWeight:'700',color:theme.colors.textSecondary},focus:{fontSize:12,fontWeight:'700',color:theme.colors.primary},title:{fontSize:17,fontWeight:'800',color:theme.colors.textPrimary},meta:{fontSize:13,color:theme.colors.textSecondary},next:{fontSize:14,lineHeight:19,color:theme.colors.textPrimary},chevron:{fontSize:28,color:theme.colors.textSecondary},empty:{fontSize:14,lineHeight:20,color:theme.colors.textSecondary,paddingVertical:8},
+ row:{flexDirection:'row',alignItems:'center',minHeight:76,borderWidth:1,borderLeftWidth:4,borderColor:theme.colors.border,borderRadius:12,backgroundColor:theme.colors.surfaceMuted,padding:12,gap:10},
+ rowBody:{flex:1,minWidth:0,gap:4},labels:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:8},kicker:{fontSize:12,fontWeight:'700',color:theme.colors.textSecondary},focus:{fontSize:12,fontWeight:'700',color:semantic.pending.ink,backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:5,paddingHorizontal:5,paddingVertical:3},title:{fontSize:17,fontWeight:'800',color:theme.colors.textPrimary},meta:{fontSize:13,color:theme.colors.textSecondary},next:{fontSize:14,lineHeight:19,color:theme.colors.textPrimary},chevron:{fontSize:28,color:theme.colors.textSecondary},empty:{fontSize:14,lineHeight:20,color:theme.colors.textSecondary,paddingVertical:8},
 });

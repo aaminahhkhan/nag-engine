@@ -36,15 +36,19 @@ const seed=[
    assert.equal(await detail.count(),0);assert.equal(await b('Open syllabus').count(),0);assert.equal(await b('Open card: Old worksheet').count(),0);
    for(const label of ['Current cards','Exam cards','Project cards','Completed cards']){const size=await r(label).boundingBox();assert(size&&size.height>=44&&size.x>=0&&size.x+size.width<=w);}
    const row=await b('Open card: Networks exam').boundingBox();assert(row&&row.height>=44&&row.x>=0&&row.x+row.width<=w);
+   const tone=locator=>locator.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.querySelector('[dir="auto"]')||el.firstElementChild).color}));
+   const examTone=await tone(b('Open card: Networks exam')),projectTone=await tone(b('Open card: Kotlin course'));
+   assert.equal(examTone.bg,'rgb(224, 234, 241)');assert.equal(projectTone.bg,'rgb(220, 238, 230)');assert.equal((await tone(b('New card'))).bg,'rgb(129, 63, 72)','New card is the library primary action');
    await page.screenshot({path:out+'/library-'+w+'.png'});
    if(w===430){await r('Exam cards').focus();await page.keyboard.press('Space');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards'&&document.activeElement?.getAttribute('aria-checked')==='true');await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Project cards'&&document.activeElement?.getAttribute('aria-checked')==='true');await page.keyboard.press('ArrowLeft');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards'&&document.activeElement?.getAttribute('aria-checked')==='true');}else await r('Exam cards').tap();assert.equal(await r('Exam cards').getAttribute('aria-checked'),'true');assert.equal(await b('Open card: Kotlin course').count(),0);
    await r('Project cards').tap();await b('Open card: Kotlin course').waitFor();assert.equal(await b('Open card: Networks exam').count(),0);
    await f('Search cards').fill('nothing');await lib.getByText('No matching cards. Try another search.',{exact:true}).waitFor();
    await f('Search cards').fill('collections');await b('Open card: Kotlin course').waitFor();await f('Search cards').fill('');
-   await r('Completed cards').tap();await b('Open card: Old worksheet').waitFor();await b('Open card: Old worksheet').tap();await detail.waitFor();assert.equal(await lib.count(),0);await b('Reopen').waitFor();
+   await r('Completed cards').tap();await b('Open card: Old worksheet').waitFor();assert.equal((await tone(b('Open card: Old worksheet'))).bg,'rgb(220, 235, 220)');await page.screenshot({path:out+'/completed-'+w+'.png'});await b('Open card: Old worksheet').tap();await detail.waitFor();assert.equal(await lib.count(),0);await b('Reopen').waitFor();
    assert.equal(await detail.getByRole('heading',{name:'Old worksheet',exact:true}).count(),1);
    await b('Show all cards').tap();await lib.waitFor();assert.equal(await r('Completed cards').getAttribute('aria-checked'),'true');await r('Current cards').tap();await b('Open card: Networks exam').tap();await detail.getByRole('heading',{name:'Networks exam',exact:true}).waitFor();assert.equal(await b('Open learning path').count(),0);
    assert.equal(await b('Open syllabus').count(),0);assert.equal(await b('Focus for 15 min').count(),0);assert.equal(await b('File evidence').count(),0);
+   assert.equal((await tone(b('Log progress'))).bg,'rgb(129, 63, 72)');assert.notEqual((await tone(b('New card'))).bg,'rgb(129, 63, 72)','New card is secondary in a focused card');
    const fixedTabs=page.getByRole('tablist',{name:'Card sections'});await fixedTabs.waitFor();const tb=await fixedTabs.boundingBox();assert(tb&&tb.y+tb.height<=h);await page.screenshot({path:out+'/detail-'+w+'.png'});
    await b('Edit Networks exam').tap();await f('Card name').fill('Changed exam');
    assert.equal(await detail.isVisible(),false);assert.equal(await b('Open syllabus').count(),0);assert.equal(await b('New card').count(),0);
