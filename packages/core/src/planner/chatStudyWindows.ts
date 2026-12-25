@@ -1,4 +1,4 @@
-import {CHAT_CLOCK_SOURCE,CHAT_DAY_SOURCE,CHAT_WEEKDAY_SOURCE,normalizeChatClockRange,resolveChatTaskDay} from './chatTimeWords';
+import {CHAT_CLOCK_SOURCE,CHAT_DAY_SOURCE,CHAT_WEEKDAY_SOURCE,normalizeChatClockRange,resolveChatTaskDay,CHAT_NAMED_DATE_SOURCE,normalizeChatDateCommas} from './chatTimeWords';
 import {studySlotDay,type StudySlotDayWindow,type StudySlotWindow} from './studySlots';
 /** Each clause retains the person's own date and explicit clocks until it
  * can be resolved against the live profile calendar. */
@@ -6,14 +6,14 @@ export type ChatStudyWindowDraft={dateText:string;window:StudySlotWindow};
 const studyCommand=/^(?:please )?(?:plan (?:my )?(?:quiet )?study(?: time)?|find (?:me )?time to study|schedule (?:my )?study)\s+/i;
 const agendaCommand=/^(?:please )?(?:plan (?:my )?(?:(?:several|multiple) )?(?:tasks|agenda)|schedule (?:my )?(?:existing )?tasks|find (?:me )?time for my tasks)\s+/i;
 const clause=new RegExp('^('+CHAT_DAY_SOURCE+') from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')$','i');
-const agendaClause=new RegExp('^('+CHAT_DAY_SOURCE+'|'+CHAT_WEEKDAY_SOURCE+'|\\d{4}-\\d{2}-\\d{2}) from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')$','i');
+const agendaClause=new RegExp('^('+CHAT_DAY_SOURCE+'|'+CHAT_WEEKDAY_SOURCE+'|'+CHAT_NAMED_DATE_SOURCE+'|\\d{4}-\\d{2}-\\d{2}) from ('+CHAT_CLOCK_SOURCE+') to ('+CHAT_CLOCK_SOURCE+')$','i');
 function parseWindowClauses(text:string,command:RegExp,allowBareDate=false):ChatStudyWindowDraft[]|'invalid'|null{
  const cleaned=text.trim().replace(/\s+/g,' ').replace(/[!?]$/,'');
  const prefix=command.exec(cleaned);if(!prefix)return null;
  const body=cleaned.slice(prefix[0].length);
  // Single windows keep using the established parser. Multiple date clauses,
  // including malformed ones, never flatten into a single time or AI request.
- const pieces=body.split(/\s*[;,]\s*(?:and\s+)?|\s+and\s+/i);
+ const pieces=normalizeChatDateCommas(body).split(/\s*[;,]\s*(?:and\s+)?|\s+and\s+/i);
  if(pieces.length<2)return null;
  if(pieces.length>7||pieces.some(p=>!p.trim()))return 'invalid';
  const out:ChatStudyWindowDraft[]=[],seen=new Set<string>();

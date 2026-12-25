@@ -1,6 +1,6 @@
 import { validProjectDate } from './projects';
 import { normalizeRoutineDays } from './routineDays';
-import {CHAT_DAY_SOURCE,splitChatDuration,resolveChatTaskDay,containsUnresolvedChatSchedule} from './chatTimeWords';
+import {CHAT_DAY_SOURCE,splitChatDuration,resolveChatTaskDay,containsUnresolvedChatSchedule,hasChatCalendarDateHint} from './chatTimeWords';
 
 export type ChatTaskLine = { title: string; durationMinutes: number | null };
 export type ChatTaskBatchRow = ChatTaskLine & { effort: number; important: boolean; day: string; kind?:'one_off'|'routine'; routineDays?:number[] };
@@ -36,7 +36,7 @@ export function parseDatedChatTask(message:string,today:string):DatedChatTask|nu
  if(!explicit||!validProjectDate(today))return null;
  const body=explicit[1].trim();
  const dateWords=/\b(?:today|tomorrow|tonight|(?:this|next) (?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d{4}-\d{2}-\d{2})\b/i;
- if(!dateWords.test(body))return null;
+ if(!dateWords.test(body)&&!hasChatCalendarDateHint(body))return null;
  const parsed=splitChatDuration(body),minutes=parsed.minutes;
  const match=new RegExp('^(.+?)\\s+('+CHAT_DAY_SOURCE+')$','i').exec(parsed.body);
  if(parsed.invalid||!match||/[;\n]/.test(message))return {kind:'clarify'};

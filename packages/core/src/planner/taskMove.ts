@@ -3,7 +3,7 @@ import type { HomeTaskItem } from "../home/taskOrdering";
 import { studyReminderDate, uniqueWallTimeDate } from '../notifications/studyReminders';
 import {studySessionClock} from './studyWeek';
 import {validProjectDate,type ProjectCard} from './projects';
-import {CHAT_WEEKDAY_SOURCE,CHAT_CLOCK_SOURCE,normalizeChatClock,resolveChatTaskDay,containsUnresolvedChatSchedule,containsChatTimingCue} from './chatTimeWords';
+import {CHAT_WEEKDAY_SOURCE,CHAT_CLOCK_SOURCE,normalizeChatClock,resolveChatTaskDay,containsUnresolvedChatSchedule,containsChatTimingCue,CHAT_NAMED_DATE_SOURCE,normalizeChatNamedDate} from './chatTimeWords';
 
 export type StudyBlock = { starts_at: string; ends_at: string };
 export type NamedStudyBlock = StudyBlock & { id: string; title: string; domain?:'study'|'food'|'rest'|'hydration'|'personal'|'medication'|'prayer' };
@@ -33,7 +33,7 @@ export function parseTaskMoveRequest(message: string): ChatTaskMoveRequest | nul
   const command = /^(?:please )?(?:move|reschedule)\s+(.+?)\s*[.!?]?$/i.exec(message.trim());
   if (!command) return null;
   const rest=command[1];
-  const suffix = new RegExp('^(.*?)\\s+to\\s+(today|tomorrow|\\d{4}-\\d{2}-\\d{2}|'+CHAT_WEEKDAY_SOURCE+')(?:\\s+at\\s+('+CHAT_CLOCK_SOURCE+'))?$','i').exec(rest);
+  const suffix = new RegExp('^(.*?)\\s+to\\s+(today|tomorrow|\\d{4}-\\d{2}-\\d{2}|'+CHAT_WEEKDAY_SOURCE+'|'+CHAT_NAMED_DATE_SOURCE+')(?:\\s+at\\s+('+CHAT_CLOCK_SOURCE+'))?$','i').exec(rest);
   // If the person specified a temporal target but it is not an exact
   // supported one, ask rather than searching for that whole phrase as a title.
   if(!suffix&&/\bto\s+/i.test(rest)){
@@ -43,8 +43,8 @@ export function parseTaskMoveRequest(message: string): ChatTaskMoveRequest | nul
   const title = (suffix?.[1] ?? rest).trim().replace(/^["“](.*)["”]$/,'$1');
   if (!title || title.length>120||/[;\n]/.test(message)) return null;
   if(!suffix){if(!/^["“].*["”]$/.test(rest.trim())&&containsChatTimingCue(rest))return null;return {title};}
-  const day=suffix[2].toLowerCase(),time=suffix[3]?normalizeChatClock(suffix[3]):undefined;
-  if(suffix[3]&&!time||/^\d{4}-/.test(day)&&!validProjectDate(day))return null;
+  const rawDay=suffix[2].toLowerCase(),day=normalizeChatNamedDate(rawDay)??rawDay,time=suffix[3]?normalizeChatClock(suffix[3]):undefined;
+  if(day===rawDay&&!/^(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})$/.test(day)||suffix[3]&&!time||/^\d{4}-/.test(day)&&!validProjectDate(day))return null;
   return {title,day,...(time?{time}:{})};
 }
 

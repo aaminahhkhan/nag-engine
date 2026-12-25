@@ -72,6 +72,16 @@ async function check(browser,width,height){
   for(const text of ['Add task: Read notes tomorrow at 3','Add task: Read notes at 13pm','Add task: Read notes on Thursday at 3 pm','Add task: Read notes next Friday at 3 pm','Add task: Read notes tomorrow at 3pm for about an hour']){
    await send(text);await page.getByText(/Tell me the exact day and time/).last().waitFor();assert.equal(await dialog().count(),0);assert.equal(calls.length,0);
   }
+  await send('Add task: Submit HCI report on January 29, 2027 at 3 pm for an hour');
+  await field('Task title').waitFor();
+  assert.equal(await field('Task title').inputValue(),'Submit HCI report');
+  assert.equal(await field('Task date').inputValue(),'2027-01-29');
+  assert.equal(await field('Schedule time').inputValue(),'15:00');
+  assert.equal(await field('Work time in minutes').inputValue(),'60');
+  assert.equal(calls.length,0);
+  if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-named-date-'+width+'.png'});}
+  await dialog().getByRole('button',{name:'Close',exact:true}).tap();
+  await dialog().waitFor({state:'hidden'});assert.equal(calls.length,0);
   await send('Add task: Read notes on Friday at 3pm for an hour');
   await field('Task title').waitFor();assert.equal(await field('Task title').inputValue(),'Read notes');
   assert.equal(await field('Task date').inputValue(),tomorrow);assert.equal(await dialog().getByRole('button',{name:'+2 min',exact:true}).isDisabled(),true);assert.equal(await field('Schedule time').inputValue(),'15:00');assert.equal(await field('Work time in minutes').inputValue(),'60');assert.equal(calls.length,0);

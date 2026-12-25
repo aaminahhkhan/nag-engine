@@ -264,21 +264,7 @@ export default function AddTaskModal({
     </Modal>;
   }
 
-  return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
-      <View style={styles.backdrop}>
-        <View style={styles.sheetFrame}>
-          <View style={[styles.header,styles.stickyHeader]}>
-            <Text style={styles.title}>{task ? 'Edit task' : 'New task'}</Text>
-            <Pressable accessibilityRole="button" onPress={handleClose} style={styles.closeButton}>
-              <Text style={styles.closeText}>Close</Text>
-            </Pressable>
-          </View>
-
-          <ScrollView pointerEvents={preparing?'none':'auto'} style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
-          {initialDraft&&!task&&<Text style={styles.hint}>Draft from X. Review and edit it before saving.</Text>}
-          {initialRoutineProposal&&task&&<Text style={styles.hint}>Routine review from X. Check future days and time before saving. Today’s saved entry stays.</Text>}
-          {!task && <View style={styles.templateSection}>
+  const templateContent=<View style={styles.templateSection}>
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: templatesOpen }}
               aria-expanded={templatesOpen} disabled={busy} onPress={() => setTemplatesOpen(open => !open)}
               style={styles.templateButton}>
@@ -302,7 +288,26 @@ export default function AddTaskModal({
                 ? 'Choose a time and how long to keep free. Choose the days to repeat, or choose One-off.'
                 : 'Choose a time for a short water break. Choose the days to repeat, or choose One-off.'}
             </Text>}
+          </View>;
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={handleClose}>
+      <View style={styles.backdrop}>
+        <View style={styles.sheetFrame}>
+          <View style={[styles.header,styles.stickyHeader]}>
+            <Text style={styles.title}>{task ? 'Edit task' : 'New task'}</Text>
+            <Pressable accessibilityRole="button" onPress={handleClose} style={styles.closeButton}>
+              <Text style={styles.closeText}>Close</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView pointerEvents={preparing?'none':'auto'} style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
+          {initialDraft&&!task&&<View style={styles.xDraftIntro}>
+            <Text style={styles.xDraftKicker}>X · YOUR PLAN</Text>
+            <Text accessibilityRole="header" style={styles.xDraftHeading}>Check the details</Text>
+            <Text style={styles.xDraftCopy}>Nothing is saved yet. Make it yours before adding it.</Text>
           </View>}
+          {initialRoutineProposal&&task&&<Text style={styles.hint}>Routine review from X. Check future days and time before saving. Today’s saved entry stays.</Text>}
+          {!task&&!initialDraft&&templateContent}
 
           <Text style={styles.label}>Title</Text>
           <TextInput
@@ -379,7 +384,7 @@ export default function AddTaskModal({
             <Text style={styles.hint}>{task?'Today’s existing entry stays. Future dates follow your chosen days.':'Each selected day gets its own entry. Alerts follow your reminder settings.'}</Text>
           </View>}
 
-          {!task&&owner&&clockReview.day&&<View style={styles.templateSection}>
+          {!task&&owner&&clockReview.day&&<View style={[styles.templateSection,initialDraft&&styles.xDateCard]}>
             <Text style={styles.label}>{kind==='routine'?'Routine starts on':'Task date'}</Text>
             <View style={styles.presetRow}>
               {[{label:'Today',day:clockReview.day},{label:'Tomorrow',day:new Date(Date.parse(clockReview.day+'T00:00:00Z')+86400000).toISOString().slice(0,10)}].map(choice=><Pressable key={choice.label} accessibilityRole="button" accessibilityState={{selected:targetDay===choice.day}} onPress={()=>{setTargetDay(choice.day);setQuickSelection(null);setLocalError(null);}} style={[styles.repeatPreset,targetDay===choice.day&&buttonArt.selected]}><Text style={[buttonArt.label,targetDay===choice.day&&buttonArt.selectedLabel]}>{choice.label}</Text></Pressable>)}
@@ -437,6 +442,8 @@ export default function AddTaskModal({
             </View>
             <Text style={styles.checkLabel}>Mark as important (urgent)</Text>
           </Pressable>
+
+          {!task&&initialDraft&&templateContent}
 
           </ScrollView>
           <View style={styles.stickyFooter}>
@@ -567,6 +574,11 @@ const styles = StyleSheet.create({
   conflictDisabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},
   conflictDisabledText:{color:semantic.muted.ink},
   recoveryCard: {gap:theme.spacing.xxs,padding:theme.spacing.sm,backgroundColor:theme.colors.surfaceMuted,borderColor:theme.colors.border,borderWidth:1,borderRadius:theme.radii.sm},
+  xDraftIntro:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:theme.radii.sm,padding:theme.spacing.sm,gap:3},
+  xDraftKicker:{color:semantic.plan.ink,fontSize:theme.typography.size.xs,fontWeight:'800',letterSpacing:1},
+  xDraftHeading:{color:semantic.plan.ink,fontSize:theme.typography.size.lg,fontWeight:'800'},
+  xDraftCopy:{color:semantic.plan.ink,fontSize:theme.typography.size.sm},
+  xDateCard:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:theme.radii.sm,padding:theme.spacing.sm},
   templateSection: { gap: theme.spacing.xxs },
   templateOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs },
   templateButton: { ...buttonArt.tile, minHeight: 44, justifyContent: 'center', paddingHorizontal: theme.spacing.sm },
