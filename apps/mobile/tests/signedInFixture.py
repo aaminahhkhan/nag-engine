@@ -24,6 +24,7 @@ PRAYER_USER = "prayer@example.invalid"
 AGENDA_USER = "agenda@example.invalid"
 PASSIVE_USER = "passive@example.invalid"
 RHYTHM_USER = "rhythm@example.invalid"
+GIFT_USER = "gift@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
 LOCK = threading.RLock()
 
@@ -59,6 +60,15 @@ def account(email, name=None):
         "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "one_off_edit_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
         "passive_claims": {}, "passive_attempts": 0, "passive_shown": [], "offline_status_receipts": {}, "promises":{}, "repeat_receipts":{},
     }
+
+
+def gift_account():
+    a=account(GIFT_USER,"Gift Rowan")
+    a["state"].update(level=5,coins=40,title_level_reached=5)
+    # A known seeded fifth-step fictional snapshot. Do not model production
+    # ledger behavior or permit a fixture to exercise unrelated purchases.
+    a["gift_fixture"]={"day":5,"photo_pieces":1,"note_pages":0,"receipt_day":None}
+    return a
 
 
 def prayer_account():
@@ -382,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a["passive_attempts"],"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -401,6 +411,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=repeating_promise_account()
                 if email==PASSIVE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=passive_account()
+                if email==GIFT_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=gift_account()
                 if email==RHYTHM_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=rhythm_account()
                 if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
@@ -495,6 +507,33 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
+        if action=="x_rewards_action":
+            owner=a["user"]["id"]
+            if set(b)!={"expected_owner","p_action","p_item"} or b.get("expected_owner")!=owner or b.get("p_item") is not None:
+                return self.reject("Exact fictional gift owner and action required",403)
+            action_kind=b["p_action"]
+            reward=a.get("gift_fixture")
+            if action_kind not in ("view","gift") or (action_kind=="gift" and reward is None):
+                return self.reject("Unsupported fictional reward mutation",404)
+            today=now().astimezone(ZoneInfo(a["profile"]["timezone"])).date().isoformat()
+            claimed=bool(reward and reward["receipt_day"]==today)
+            outcome="view"
+            if action_kind=="gift":
+                if claimed:outcome="already_claimed"
+                elif reward["receipt_day"] is not None:
+                    return self.reject("Fictional gift scenario covers one exact day",409)
+                else:
+                    a["state"]["coins"]+=15
+                    reward["photo_pieces"]+=1
+                    reward["receipt_day"]=today
+                    claimed=True
+                    outcome="gift_claimed"
+            return self.respond({"owner_id":owner,"coins":a["state"]["coins"],"level":a["state"]["level"],"tasks":0,
+                "best_streak":a["state"]["streak_best"],"gift_day":reward["day"] if reward else 1,
+                "claimed_today":claimed,"room_open":bool(reward),"owned":[],"claimed":[],"equipped":None,
+                "outcome":outcome,"gift_photo_pieces":reward["photo_pieces"] if reward else 0,
+                "gift_note_pages":reward["note_pages"] if reward else 0})
+
         if action=="rhythm_checkin_snapshot":
             zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
             owner=a["user"]["id"]

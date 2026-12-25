@@ -173,6 +173,9 @@ jobs:
             done
             curl -fsS http://127.0.0.1:18765/health
             LIFEQUEST_AUTH_WIDTH="$width" NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInAuthBrowserSmoke.cjs
+            if [ "$width" = 390 ]; then
+              LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/gift NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInGiftBrowserSmoke.cjs
+            fi
             kill "$fixture"
             wait "$fixture" || true
           done

@@ -43,6 +43,27 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_fictional_gift_claim_once_and_owner_only(self):
+        token,owner=self.login(fixture.GIFT_USER)
+        other,foreign=self.login(fixture.EXISTING)
+        path="/rest/v1/rpc/x_rewards_action"
+        view={"expected_owner":owner,"p_action":"view","p_item":None}
+        claim={**view,"p_action":"gift"}
+        status,initial=self.call(path,token,view)
+        self.assertEqual((status,initial["coins"],initial["gift_day"],initial["gift_photo_pieces"],initial["claimed_today"]),(200,40,5,1,False))
+        self.assertEqual(self.call(path,other,claim)[0],403)
+        self.assertEqual(self.call(path,token,{**view,"p_action":"buy"})[0],404)
+        self.assertEqual(self.call(path,token,{**claim,"p_item":"other"})[0],403)
+        status,first=self.call(path,token,claim)
+        self.assertEqual((status,first["outcome"],first["coins"],first["gift_photo_pieces"]),(200,"gift_claimed",55,2))
+        status,retry=self.call(path,token,claim)
+        self.assertEqual((status,retry["outcome"],retry["coins"],retry["gift_photo_pieces"]),(200,"already_claimed",55,2))
+        retry_token,_=self.login(fixture.GIFT_USER)
+        self.assertTrue(self.call(path,retry_token,view)[1]["claimed_today"])
+        status,separate=self.call(path,other,{**view,"expected_owner":foreign})
+        self.assertEqual((status,separate["coins"],separate["gift_photo_pieces"],separate["claimed_today"]),(200,0,0,False))
+        self.assertEqual(self.call(path,other,{**claim,"expected_owner":foreign})[0],404)
+
     def test_exact_past_history_owner_calendar_and_bounds(self):
         from datetime import timedelta
         fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()

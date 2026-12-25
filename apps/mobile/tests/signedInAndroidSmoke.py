@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, KEY, PORT
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -1197,6 +1197,29 @@ def account_phase():
     print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and authored study/exam/recall reviews, logout", flush=True)
 
 
+def focused_gift_keepsakes():
+    # Real installed navigation, server-owned fifth-step fixture and actual
+    # secure sign-in. Separate owner keeps existing fixture tests untouched.
+    credentials(GIFT_USER,"fixturepass123");ui.find("Gift Rowan");ui.find("40 Coins")
+    button("Daily gift",scroll=True);ui.scroll_find("A photo piece is tucked inside today’s gift.")
+    ui.capture("gift-ready-post");button("Open keepsakes",scroll=True)
+    ui.scroll_find("Things you kept");ui.scroll_find("1/3 pieces");ui.capture("gift-keepsake-before")
+    button("← Back to today’s post",scroll=True)
+    button("Open gift · 15 Coins",scroll=True)
+    ui.scroll_find("Today’s gift is collected.");ui.scroll_find("55 Coins · Lv. 5")
+    button("Open keepsakes",scroll=True);ui.scroll_find("2/3 pieces")
+    ui.capture("gift-keepsake-earned");button("← Back to today’s post",scroll=True)
+    ui.scroll_find("Today’s gift is collected.");ui.capture("gift-collected-post")
+    ui.launch_clean_qa();ui.find("Gift Rowan");ui.find("55 Coins")
+    button("Daily gift",scroll=True);ui.scroll_find("Today’s gift is collected.")
+    button("Open keepsakes",scroll=True);ui.scroll_find("2/3 pieces");button("← Back to today’s post",scroll=True)
+    button("Home");sign_out()
+    credentials(EXISTING,"fixturepass123");ui.find("Returning River");ui.find("0 Coins")
+    button("Daily gift",scroll=True);button("Open keepsakes",scroll=True);ui.scroll_find("0/3 pieces")
+    ui.capture("gift-other-account-isolated");button("← Back to today’s post",scroll=True);button("Home");sign_out()
+    print("PASS: installed focused Daily Gift and keepsake entry, exact fifth-step photo reward, restart receipt and different-owner collection isolation.",flush=True)
+
+
 def evidence_phase(existing=False):
     # Separate slow real picker and reviewed card journeys from the long
     # account/Agenda chain. The aggregate hosted check still requires all
@@ -1212,6 +1235,7 @@ def evidence_phase(existing=False):
     sign_out()
     ui.launch_clean_qa();ui.find("Sign in")
     ui.capture("evidence-signed-out-after-restart")
+    focused_gift_keepsakes()
     print("PASS: evidence phase, installed exam/project reviews, real folder picker and selected metadata persistence, logout",flush=True)
 
 
