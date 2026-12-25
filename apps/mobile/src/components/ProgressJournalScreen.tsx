@@ -1,3 +1,5 @@
+import QuestArtBadge from './QuestArtBadge';
+import type {HomeQuestGlyphId} from './HomeQuestGlyph';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {useEffect,useRef,useState,type ReactNode,type ComponentRef} from 'react';
 import {ActivityIndicator,Platform,Pressable,ScrollView,StyleSheet,Text,View,type ViewProps} from 'react-native';
@@ -77,7 +79,11 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const totalStudy=local.reduce((n,d)=>n+d.studyMinutes,0),totalFocus=local.reduce((n,d)=>n+d.focusTimerMinutes,0);
  const action=(label:string,onPress:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
   style={({pressed})=>[styles.button,disabled&&styles.disabled,pressed&&buttons.pressed]}><Text style={buttons.label}>{label}</Text></Pressable>;
- const metric=(label:string,value:number|string,tone:typeof semantic.done|typeof semantic.pending|typeof semantic.muted|typeof semantic.care|typeof semantic.prayer|typeof semantic.plan,columns:2|3=2)=><View key={label} style={[styles.metric,columns===3?styles.metricThird:styles.metricHalf,{backgroundColor:tone.surface,borderColor:tone.border}]}><Text style={[styles.metricNumber,{color:tone.ink}]}>{value}</Text><Text style={[styles.metricLabel,{color:tone.ink}]}>{label}</Text></View>;
+ const metric=(label:string,value:number|string,tone:typeof semantic.done|typeof semantic.pending|typeof semantic.muted|typeof semantic.care|typeof semantic.prayer|typeof semantic.plan,columns:2|3=2,icon?:HomeQuestGlyphId)=><View key={label} style={[styles.metric,columns===3?styles.metricThird:styles.metricHalf,{backgroundColor:tone.surface,borderColor:tone.border}]}>
+  <View style={styles.metricTop}>{icon&&<QuestArtBadge id={icon} tone={tone} compact inset/>}<Text testID="progress-metric-number" style={[styles.metricNumber,{color:tone.ink}]}>{value}</Text></View>
+  <Text style={[styles.metricLabel,{color:tone.ink}]}>{label}</Text>
+ </View>;
+ const cardHeading=(label:string,icon:HomeQuestGlyphId,tone:{surface:string;border:string})=><View style={styles.titleRow}><QuestArtBadge id={icon} tone={tone}/><Text accessibilityRole="header" style={[styles.title,styles.titleFlexible]}>{label}</Text></View>;
  const historyStatus=<>{!profileReady?<Text style={styles.copy}>Waiting for your profile calendar.</Text>:busy?<View style={styles.row}><ActivityIndicator color={blue.violet}/><Text style={styles.copy}>Opening saved history…</Text></View>:null}
     {!!error&&<><Text accessibilityRole="alert" style={styles.error}>{error}</Text>{action('Retry history',()=>setReload(n=>n+1),busy)}</>}</>;
  const panel=(id:Exclude<JournalView,'coins'>,children:ReactNode)=><ScrollView key={id} style={[styles.panel,section!==id&&styles.hiddenPanel]} pointerEvents={section===id?'auto':'none'}
@@ -99,11 +105,11 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
   </View>}
   <View style={styles.stage}>
    {panel('overview',<>
-    <View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Your progress</Text><Text style={styles.copy}>Empty days don’t erase what you've earned.</Text>
-   {userState?<><View style={styles.metrics}>{metric('Level',userState.level,semantic.muted)}{metric('Total XP',userState.xp_total,semantic.plan)}{metric('Wallet Coins',userState.coins,semantic.prayer)}{metric('Trust',userState.trust,semantic.care)}</View>
+    <View style={styles.card}>{cardHeading('Your progress','progress',semantic.muted)}<Text style={styles.copy}>Empty days don’t erase what you've earned.</Text>
+   {userState?<><View style={styles.metrics}>{metric('Level',userState.level,semantic.muted,2,'progress')}{metric('Total XP',userState.xp_total,semantic.plan,2,'xp')}{metric('Wallet Coins',userState.coins,semantic.prayer,2,'coin')}{metric('Trust',userState.trust,semantic.care,2,'promises')}</View>
     <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This wallet balance is distinct from task credits below.</Text></>:<Text style={styles.copy}>Waiting for your saved progression.</Text>}</View>
    <View style={styles.card} testID="progress-agenda-summary">
-    <Text accessibilityRole="header" style={styles.title}>Agenda records</Text>
+    {cardHeading('Agenda records','agenda',semantic.plan)}
     <Text style={styles.copy}>Saved task statuses on their scheduled calendar days. Includes archived entries; no judgment about days without saved records.</Text>
     {historyStatus}
     {total&&<>
@@ -112,7 +118,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
      <Text style={styles.copy}>{total.daysWithEntries} of {windowDays} days have saved Agenda entries. Credits reflect saved completed task rows only, not gifts, purchases or any other wallet movement.</Text>
     </>}
    </View>
-   <View style={styles.card} testID="progress-local-summary"><Text accessibilityRole="header" style={styles.title}>Study & focus</Text>
+   <View style={styles.card} testID="progress-local-summary">{cardHeading('Study & focus','focus',semantic.care)}
     {studyReady?<><View style={styles.metrics}>{metric('Study min logged',totalStudy,semantic.plan)}{metric('Finished timer min',totalFocus,semantic.care)}</View>
      <Text style={styles.copy}>Device-local records, including completed cards. Finished timers and study credits may describe the same time, so they are never added together.</Text></>:<Text style={styles.copy}>Your saved study records could not be opened yet.</Text>}
     {!!localError&&<Text style={styles.error}>{localError}</Text>}
@@ -123,8 +129,8 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
 
    </>)}
    {panel('days',<>
-    {!visible&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Daily records</Text>{historyStatus}</View>}
-   {!!visible&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Day by day</Text>
+    {!visible&&<View style={styles.card}>{cardHeading('Daily records','agenda',semantic.plan)}{historyStatus}</View>}
+   {!!visible&&<View style={styles.card}>{cardHeading('Day by day','agenda',semantic.plan)}
     <View style={styles.legend}><Text style={styles.legendText}><Text style={styles.dotDone}>■ </Text>Checked</Text><Text style={styles.legendText}><Text style={styles.dotPending}>■ </Text>Left open</Text><Text style={styles.legendText}><Text style={styles.dotSkipped}>■ </Text>Skipped</Text></View>
     {visible.days.slice().reverse().map(d=>{
      const localDay=localByDay.get(d.day);
@@ -166,7 +172,7 @@ const styles=StyleSheet.create({
  rangeRow:{flexDirection:'row',flexWrap:'wrap',gap:6},range:{...buttons.tile,padding:8,minHeight:44,justifyContent:'center',alignItems:'center',flex:1,minWidth:72},
  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},title:{fontSize:18,color:blue.ink,fontWeight:'800'},copy:{color:blue.secondary,fontSize:13,lineHeight:19},
  metrics:{flexDirection:'row',flexWrap:'wrap',gap:6},metricHalf:{flexBasis:'45%'},metricThird:{flexBasis:'30%',paddingHorizontal:5},metric:{flexGrow:1,minWidth:0,backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:9,alignItems:'center'},
- metricNumber:{fontSize:23,color:blue.ink,fontWeight:'800',fontVariant:['tabular-nums']},metricLabel:{fontSize:12,color:blue.secondary,fontWeight:'700',textAlign:'center'},row:{flexDirection:'row',gap:8,alignItems:'center'},
+ metricTop:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7,maxWidth:'100%'},titleRow:{flexDirection:'row',alignItems:'center',gap:9},titleFlexible:{flex:1,minWidth:0},metricNumber:{fontSize:23,color:blue.ink,fontWeight:'800',fontVariant:['tabular-nums'],flexShrink:1},metricLabel:{fontSize:12,color:blue.secondary,fontWeight:'700',textAlign:'center'},row:{flexDirection:'row',gap:8,alignItems:'center'},
  button:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},disabled:{opacity:.5},error:{color:blue.ember,fontWeight:'700',lineHeight:19},
  legend:{flexDirection:'row',gap:8,flexWrap:'wrap'},legendText:{color:blue.ink,fontSize:12},dotDone:{color:semantic.done.ink},dotPending:{color:semantic.pending.ink},dotSkipped:{color:semantic.muted.ink},
  day:{borderTopColor:blue.paperBorder,borderTopWidth:1,paddingTop:9,gap:4},dayTop:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},date:{color:blue.ink,fontWeight:'800',fontSize:14},closed:{fontSize:11,fontWeight:'700',color:semantic.muted.ink,backgroundColor:semantic.muted.surface,borderRadius:5,padding:4},

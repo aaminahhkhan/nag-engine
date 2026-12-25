@@ -45,9 +45,14 @@ def fill(label, value, clear=False, dismiss=True, verify_focus=False):
             # recall artifact), rather than accepting altered authored text.
             ui.adb("shell", "input", "text", "%s" if ch == " " else shlex.quote(ch))
         time.sleep(.06)
-    ime = ui.adb("shell", "dumpsys", "input_method").decode(errors="replace")
-    if dismiss and ("mInputShown=true" in ime or "mIsInputViewShown=true" in ime):
-        ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    # The credential/clock paths use the explicit Next/Go IME action.
+    # They do not dismiss the keyboard, so an unused input_method dump
+    # is neither an assertion nor useful evidence (92492e9 ADB offline).
+    # Actual focus and submission assertions still follow immediately.
+    if dismiss:
+        ime = ui.adb("shell", "dumpsys", "input_method").decode(errors="replace")
+        if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+            ui.adb("shell", "input", "keyevent", "KEYCODE_BACK")
 
 
 def button(label, scroll=False):

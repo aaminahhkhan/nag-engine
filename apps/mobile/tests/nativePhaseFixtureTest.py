@@ -29,6 +29,15 @@ class NativePhaseFixture(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,'no replacement text'):smoke.fill('Password','fixturepass123',clear=True,dismiss=False,verify_focus=True)
             self.assertFalse(any(c.args[:3]==('shell','input','text') for c in adb.call_args_list))
 
+    def test_explicit_ime_path_does_not_query_or_dismiss_keyboard(self):
+        with patch.object(smoke.ui,'focus_editable_input') as focused,patch.object(smoke.ui,'adb',return_value=b'mInputShown=true') as adb,patch.object(smoke.time,'sleep'):
+            smoke.fill('Password','ab',dismiss=False,verify_focus=True)
+            focused.assert_called_once_with('Password')
+            self.assertEqual([c.args for c in adb.call_args_list],[('shell','input','text','a'),('shell','input','text','b')])
+        with patch.object(smoke.ui,'study_tap'),patch.object(smoke.ui,'adb',return_value=b'mInputShown=true') as adb,patch.object(smoke.time,'sleep'):
+            smoke.fill('Note','x',dismiss=True)
+            self.assertEqual([c.args for c in adb.call_args_list],[('shell','input','text','x'),('shell','dumpsys','input_method'),('shell','input','keyevent','KEYCODE_BACK')])
+
     def test_all_original_phase_routes(self):
         for phase,expected in [
             ("all",["setup_native","account_phase","domain_phase"]),

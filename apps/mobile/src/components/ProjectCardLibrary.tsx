@@ -1,3 +1,4 @@
+import QuestArtBadge from './QuestArtBadge';
 import {useMemo,useRef,type ComponentRef} from 'react';
 import {Platform,Pressable,StyleSheet,Text,TextInput,View,type ViewProps} from 'react-native';
 import {formatProjectDate,sortProjectCards,type ProjectCard} from '@foundation/core';
@@ -33,7 +34,7 @@ export default function ProjectCardLibrary({cards,disabled,onOpen,filter,query,o
   return sortProjectCards(cards.filter(c=>(filter==='complete'?!!c.completed:!c.completed&&(filter==='all'||c.kind===filter))&&(!q||[c.title,c.nextStep].some(v=>v?.toLocaleLowerCase().includes(q)))));
  },[cards,filter,query]);
  return <View style={styles.library} testID="project-card-library">
-   <View style={styles.header}><Text accessibilityRole="header" style={styles.heading}>Your cards</Text><Text style={styles.summary}>{counts.all} current · {counts.complete} completed</Text></View>
+   <View style={styles.header}><QuestArtBadge id="cards" tone={semantic.plan}/><View style={styles.headerCopy}><Text accessibilityRole="header" style={styles.heading}>Your cards</Text><Text style={styles.summary}>{counts.all} current · {counts.complete} completed</Text></View></View>
    <View style={styles.filters} accessibilityRole="radiogroup" accessibilityLabel="Filter cards">
     {filters.map(({id,label})=><Pressable key={id} ref={node=>{radioRefs.current[id]=node;}} {...(Platform.OS==='web'?{tabIndex:filter===id?0:-1,onKeyDown:(event:KeyEvent)=>radioKey(event,id)}:{})} disabled={disabled} accessibilityRole="radio" accessibilityLabel={(id==='exam'?'Exam':id==='project'?'Project':label)+' cards'} accessibilityState={{checked:filter===id,disabled}} aria-checked={filter===id} onPress={()=>onFilter(id)} style={({pressed})=>[styles.filter,filter===id&&[styles.selectedFilter,{backgroundColor:filterTone(id).surface,borderColor:filterTone(id).ink,borderBottomColor:filterTone(id).ink}],pressed&&buttonArt.pressed]}>
      <Text style={[styles.filterText,filter===id&&{color:filterTone(id).ink,fontWeight:'800'}]}>{label} {counts[id]}</Text>
@@ -43,6 +44,7 @@ export default function ProjectCardLibrary({cards,disabled,onOpen,filter,query,o
    {!cards.length?<Text style={styles.empty}>No cards yet. Add an exam or ongoing project when you’re ready.</Text>:
     !rows.length?<Text accessibilityLiveRegion="polite" style={styles.empty}>{query.trim()?'No matching cards. Try another search.':filter==='complete'?'No completed cards yet.':'No current cards in this group.'}</Text>:null}
    {rows.map(card=>{const same=groups.get(card.title.trim().toLocaleLowerCase())??[];const suffix=same.length>1?' · card '+(same.indexOf(card.id)+1):'';const label='Open card: '+card.title+suffix,tone=cardTone(card);return <Pressable key={card.id} testID={'project-library-card-'+card.id} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={(card.kind==='exam'?'Exam':'Project')+(card.dueDate?', deadline '+formatProjectDate(card.dueDate):'')+(card.completed?', completed':'')} disabled={disabled} onPress={()=>onOpen(card.id)} style={({pressed})=>[styles.row,{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},pressed&&buttonArt.pressed]}>
+     <QuestArtBadge id={card.completed?'achievements':card.kind==='exam'?'cards':'plan'} tone={tone} inset/>
      <View style={styles.rowBody}>
       <View style={styles.labels}><Text style={[styles.kicker,{color:tone.ink}]}>{card.kind==='exam'?'Exam':'Project'}{card.completed?' · Complete':''}</Text>{!!card.focusSession&&<Text style={styles.focus}>Focus in progress</Text>}</View>
       <Text accessible={false} style={[styles.title,{color:tone.ink}]}>{card.title}{suffix}</Text>
@@ -54,7 +56,7 @@ export default function ProjectCardLibrary({cards,disabled,onOpen,filter,query,o
  </View>;
 }
 const paletteBase=StyleSheet.create({
- library:{gap:10},header:{gap:2},heading:{fontSize:20,fontWeight:'800',color:theme.colors.textPrimary},summary:{fontSize:13,color:theme.colors.textSecondary},
+ library:{gap:10},header:{flexDirection:'row',alignItems:'center',gap:9},headerCopy:{flex:1,minWidth:0,gap:2},heading:{fontSize:20,fontWeight:'800',color:theme.colors.textPrimary},summary:{fontSize:13,color:theme.colors.textSecondary},
  filters:{flexDirection:'row',flexWrap:'wrap',gap:6},filter:{...buttonArt.tile,flexBasis:'47%',flexGrow:1,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:5},filterText:{...buttonArt.label,fontSize:12,textAlign:'center'},selectedFilter:{borderBottomWidth:3},
  search:{minHeight:46,paddingHorizontal:12,borderWidth:1,borderColor:theme.colors.border,borderRadius:12,backgroundColor:theme.colors.surface,color:theme.colors.textPrimary},
  row:{flexDirection:'row',alignItems:'center',minHeight:76,borderWidth:1,borderLeftWidth:4,borderColor:theme.colors.border,borderRadius:12,backgroundColor:theme.colors.surfaceMuted,padding:12,gap:10},

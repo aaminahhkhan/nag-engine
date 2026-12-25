@@ -76,12 +76,13 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    assert(Math.abs(metrics[0].x-metrics[2].x)<3&&Math.abs(metrics[1].x-metrics[3].x)<3);
    const counts=await Promise.all(['Checked','Left open','Skipped'].map(name=>summary.getByText(name,{exact:true}).locator('..').boundingBox()));
    assert(counts.every(Boolean)&&Math.max(...counts.map(r=>r.y))-Math.min(...counts.map(r=>r.y))<3,'Agenda status counts share one compact row');
-   const color=async(locator)=>locator.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.firstElementChild||el).color}));
+   const color=async(locator)=>locator.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.querySelector('[data-testid="progress-metric-number"]')).color,label:getComputedStyle(el.lastElementChild).color}));
    const contrast=({fg,bg})=>{const lum=str=>{const [r,g,b]=str.match(/\d+/g).slice(0,3).map(n=>{const x=Number(n)/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4});return .2126*r+.7152*g+.0722*b;};const a=lum(fg),b=lum(bg);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
    const tones=await Promise.all(['Level','Total XP','Wallet Coins','Trust'].map(name=>color(overview.getByText(name,{exact:true}).locator('..'))));
-   assert.equal(new Set(tones.map(t=>t.bg)).size,4,'progression concepts must not collapse to one color');assert.ok(tones.every(t=>contrast(t)>=4.5));
+   assert.equal(new Set(tones.map(t=>t.bg)).size,4,'progression concepts must not collapse to one color');assert.ok(tones.every(t=>contrast(t)>=4.5&&contrast({...t,fg:t.label})>=4.5));
+   for(const [label,id] of [['Level','progress'],['Total XP','xp'],['Wallet Coins','coin'],['Trust','promises']]){const art=overview.getByText(label,{exact:true}).locator('..').getByTestId('quest-glyph-'+id);await art.waitFor();const size=await art.boundingBox();assert(size&&size.width===28&&size.height===28,label+' icon is readable and not a separate action');}
    const statusTones=await Promise.all(['Checked','Left open','Skipped'].map(name=>color(summary.getByText(name,{exact:true}).locator('..'))));
-   assert.deepEqual(statusTones.map(t=>t.bg),['rgb(220, 235, 220)','rgb(247, 228, 186)','rgb(233, 225, 239)']);assert.ok(statusTones.every(t=>contrast(t)>=4.5));
+   assert.deepEqual(statusTones.map(t=>t.bg),['rgb(220, 235, 220)','rgb(247, 228, 186)','rgb(233, 225, 239)']);assert.ok(statusTones.every(t=>contrast(t)>=4.5&&contrast({...t,fg:t.label})>=4.5));
    await page.screenshot({path:out+'/progress-journal-'+w+'.png'});
    if(w===430){await tab('Overview').focus();await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='tab'&&document.activeElement?.getAttribute('aria-label')==='Day by day');assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');}else await choose('Day by day');assert.equal(await page.getByTestId('progress-agenda-summary').isVisible(),false);await row.waitFor();await row.getByText('3 checked · 1 left open · 1 skipped',{exact:true}).waitFor();
    await row.getByText('Task credit: 30 XP · 5 Coins',{exact:true}).waitFor();

@@ -1,3 +1,5 @@
+import QuestArtBadge from './QuestArtBadge';
+import type {HomeQuestGlyphId} from './HomeQuestGlyph';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
@@ -58,6 +60,7 @@ const webSwitchColors = Platform.OS === 'web' ? { activeThumbColor: blue.gold } 
 
 const HHMM_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 type SettingsSection='profile'|'calendar'|'reminders'|'checkins'|'localAI';
+const settingsGlyphs:Record<SettingsSection,HomeQuestGlyphId>={profile:'cards',calendar:'agenda',reminders:'chat',checkins:'rest',localAI:'help'};
 type LeaveSettings='close'|'privacy'|'timezone'|'signOut'|'dev';
 
 export default function ProfileSettingsModal({
@@ -125,7 +128,8 @@ export default function ProfileSettingsModal({
       <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityHint={summary+(dirty?' · Unsaved edits':'')} accessibilityState={{expanded,disabled:busy}} aria-expanded={expanded}
         disabled={busy} onPress={()=>{if(expanded){pendingScroll.current=null;setOpenSection(null);}else reveal(id);}}
         style={({pressed})=>[styles.groupHeader,expanded&&styles.groupHeaderOpen,tone&&{backgroundColor:tone.surface,borderBottomColor:tone.border},pressed&&styles.pressed]}>
-        <View style={styles.groupCopy}><Text style={[styles.groupTitle,tone&&{color:tone.ink}]}>{title}{dirty?' · Edited':''}</Text><Text style={[styles.groupSummary,tone&&{color:tone.ink}]}>{summary}</Text></View>
+        <QuestArtBadge id={settingsGlyphs[id]} tone={tone??semantic.muted} inset compact/>
+        <View style={styles.groupCopy}><Text testID={'settings-section-title-'+id} style={[styles.groupTitle,tone&&{color:tone.ink}]}>{title}{dirty?' · Edited':''}</Text><Text style={[styles.groupSummary,tone&&{color:tone.ink}]}>{summary}</Text></View>
         <Text accessible={false} aria-hidden style={[styles.groupChevron,tone&&{color:tone.ink}]}>{expanded?'−':'+'}</Text>
       </Pressable>
       <View testID={'settings-content-'+id} style={[styles.groupContent,!expanded&&styles.hiddenContent]} accessibilityElementsHidden={!expanded} importantForAccessibility={expanded?'auto':'no-hide-descendants'} aria-hidden={!expanded}>{children}</View>
