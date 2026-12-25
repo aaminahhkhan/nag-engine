@@ -59,6 +59,10 @@ const session=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-q
    await tab('Upcoming').focus();await page.keyboard.press('End');assert.equal(await tab('History').getAttribute('aria-selected'),'true');
    await tab('History').focus();await page.keyboard.press('Home');assert.equal(await tab('Today').getAttribute('aria-selected'),'true');
   }
+  const add=b('New task'),importLink=b('Sign in or create account to import');
+  for(const control of [add,importLink]){const box=await control.boundingBox();assert(box&&box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=w&&box.y+box.height<=h,'Guest actions fit the phone');}
+  assert.equal(await add.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(129, 63, 72)','Add is the main action');
+  assert.equal(await importLink.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(224, 234, 241)','Optional import is visually secondary');
   await page.screenshot({path:shots+'/guest-empty-'+w+'.png'});
   await b('New task').tap();await f('Offline task title').fill('Unsent draft');
   assert.equal(await tab('Today').count(),0,'No list competes with the actual editor');assert.equal(await f('Offline task duration').count(),0,'Optional timing stays collapsed until requested');

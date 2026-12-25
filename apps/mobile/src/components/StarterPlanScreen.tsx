@@ -11,6 +11,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 
 import XPortrait from './XPortrait';
+import QuestArtBadge from './QuestArtBadge';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 function Action({label,onPress,primary=false,disabled=false}:{label:string;onPress:()=>void;primary?:boolean;disabled?:boolean}){
   const buttons=usePaletteStyles(paletteBase_buttons);
@@ -88,7 +89,7 @@ function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,regis
   <ScrollView key={section} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
    {!!stale&&<View style={styles.card}><Text accessibilityRole="alert" style={styles.error}>{error}</Text><Action label="Reload saved first plan" onPress={reloadSaved}/></View>}
    {section==='task'&&<View style={styles.card}>
-   <Text accessibilityRole="header" style={styles.heading}>One thing to do</Text>
+   <View style={[styles.sectionHead,styles.taskHead]}><QuestArtBadge id="agenda" tone={meaning.plan} inset/><Text accessibilityRole="header" style={[styles.sectionTitle,styles.taskInk]}>One thing to do</Text></View>
    <Text style={styles.copy}>Something real, not a random task for coins. Leave blank to skip.</Text>
    <Field disabled={busy} label="First task" value={draft.task} onChange={task=>update({...draft,task})} placeholder="e.g. Check my notes"/>
    {!!draft.task.trim()&&<>
@@ -97,27 +98,27 @@ function DraftForm({state,today,save,onReview,onClose,error,stale,onReload,regis
    </>}
   </View>}
    {section==='routine'&&<View style={styles.card}>
-   <Text accessibilityRole="header" style={styles.heading}>A repeating routine</Text>
+   <View style={[styles.sectionHead,styles.routineHead]}><QuestArtBadge id="plan" tone={meaning.care} inset/><Text accessibilityRole="header" style={[styles.sectionTitle,styles.routineInk]}>A repeating routine</Text></View>
    <Text style={styles.copy}>Only on the days you actually need it.</Text>
    <Field disabled={busy} label="Routine name" value={draft.routine} onChange={routine=>update({...draft,routine})} placeholder="e.g. Review tomorrow’s lessons"/>
    {!!draft.routine.trim()&&<>
     <Field disabled={busy} label="Routine minutes (optional)" value={draft.routineMinutes} onChange={routineMinutes=>update({...draft,routineMinutes})} maxLength={4} keyboardType="number-pad"/>
     <View style={styles.row}>{ISO_WEEKDAYS.map(day=>{
       const selected=draft.routineDays.includes(day);
-      return <Pressable key={day} accessibilityRole="checkbox" accessibilityLabel={'Routine '+WEEKDAY_LABELS[day-1]} accessibilityState={{checked:selected}}
+      return <Pressable key={day} accessibilityRole="checkbox" accessibilityLabel={'Routine '+WEEKDAY_LABELS[day-1]} accessibilityState={{checked:selected,disabled:busy}} aria-checked={selected}
        disabled={busy} onPress={()=>update({...draft,routineDays:selected?draft.routineDays.filter(n=>n!==day):[...draft.routineDays,day].sort((a,b)=>a-b)})}
-       style={[styles.day,selected?buttons.selected:buttons.tile]}><Text style={buttons.label}>{WEEKDAY_LABELS[day-1].slice(0,3)}</Text></Pressable>;
+       style={[styles.day,selected?styles.selectedRoutine:buttons.tile]}><Text style={selected?styles.routineChoiceText:buttons.label}>{selected?'✓ ':''}{WEEKDAY_LABELS[day-1].slice(0,3)}</Text></Pressable>;
     })}</View>
    </>}
   </View>}
    {section==='goal'&&<View style={styles.card}>
-   <Text accessibilityRole="header" style={styles.heading}>Something you’re working towards</Text>
+   <View style={[styles.sectionHead,styles.goalHead]}><QuestArtBadge id="cards" tone={meaning.pending} inset/><Text accessibilityRole="header" style={[styles.sectionTitle,styles.goalInk]}>Something you’re working towards</Text></View>
    <Text style={styles.copy}>Optional exam or project card. Unknown deadlines can stay blank.</Text>
    <Field disabled={busy} label="Goal name" value={draft.goal.title} onChange={title=>update({...draft,goal:{...draft.goal,title}})} placeholder="e.g. Upcoming exam"/>
    {!!draft.goal.title.trim()&&<>
     <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel="Goal type">{(['exam','project'] as const).map(kind=><Pressable accessibilityRole="radio" accessibilityState={{checked:draft.goal.kind===kind,disabled:busy}} aria-checked={draft.goal.kind===kind} accessibilityLabel={kind==='exam'?'Exam goal':'Project goal'} key={kind}
-     disabled={busy} onPress={()=>update({...draft,goal:{...draft.goal,kind}})} style={[styles.day,draft.goal.kind===kind?buttons.selected:buttons.tile]}>
-     <Text style={buttons.label}>{kind==='exam'?'Exam':'Project'}</Text></Pressable>)}</View>
+     disabled={busy} onPress={()=>update({...draft,goal:{...draft.goal,kind}})} style={[styles.day,draft.goal.kind===kind?styles.selectedGoal:buttons.tile]}>
+     <Text style={draft.goal.kind===kind?styles.goalChoiceText:buttons.label}>{draft.goal.kind===kind?'✓ ':''}{kind==='exam'?'Exam':'Project'}</Text></Pressable>)}</View>
     <Field disabled={busy} label="Goal deadline (optional)" value={draft.goal.dueDate} onChange={dueDate=>update({...draft,goal:{...draft.goal,dueDate}})} maxLength={10} placeholder="YYYY-MM-DD"/>
     <Field disabled={busy} label="Next step (optional)" value={draft.goal.nextStep} maxLength={200} onChange={nextStep=>update({...draft,goal:{...draft.goal,nextStep}})}/>
    </>}
@@ -196,16 +197,22 @@ export default function StarterPlanScreen({plan,today,projects,onSubmit,onHome,o
    :state.review&&<>
     <View style={styles.card}>
      <Text accessibilityRole="header" style={styles.heading}>{state.stage==='done'?'Your plan is saved':'Review first plan'}</Text>
-     {state.review.batch?.rows.map((row,index)=><View key={index} style={styles.previewRow}>
-      <Text style={styles.heading}>{row.title}</Text>
-      <Text style={styles.copy}>{row.kind==='routine'?'Repeats · '+routineDaysLabel(row.routineDays??[]):'Task · '+formatProjectDate(row.day)} · {row.durationMinutes?row.durationMinutes+' min':'No estimate'}</Text>
-      <Text style={styles.copy}>{state.review!.tasksSaved?'✓ Saved in Agenda':'Not saved yet · no scheduled time'}</Text>
+     {state.review.batch?.rows.map((row,index)=><View key={index} style={[styles.previewRow,row.kind==='routine'?styles.routineHead:styles.taskHead]} testID={'starter-review-'+row.kind}>
+      <QuestArtBadge id={row.kind==='routine'?'plan':'agenda'} tone={row.kind==='routine'?meaning.care:meaning.plan} compact inset/>
+      <View style={styles.previewBody}>
+       <Text style={[styles.heading,row.kind==='routine'?styles.routineInk:styles.taskInk]}>{row.title}</Text>
+       <Text style={[styles.copy,row.kind==='routine'?styles.routineInk:styles.taskInk]}>{row.kind==='routine'?'Repeats · '+routineDaysLabel(row.routineDays??[]):'Task · '+formatProjectDate(row.day)} · {row.durationMinutes?row.durationMinutes+' min':'No estimate'}</Text>
+       <Text style={[styles.statusText,state.review!.tasksSaved?styles.savedState:styles.unsavedState]}>{state.review!.tasksSaved?'✓ Saved in Agenda':'Not saved yet · no scheduled time'}</Text>
+      </View>
      </View>)}
-     {!!state.review.goal&&<View style={styles.previewRow}>
-      <Text style={styles.heading}>{state.review.goal.title}</Text>
-      <Text style={styles.copy}>{state.review.goal.kind==='exam'?'Exam':'Project'} · {state.review.goal.dueDate?formatProjectDate(state.review.goal.dueDate):'Deadline unknown'}</Text>
-      {!!state.review.goal.nextStep&&<Text style={styles.copy}>{state.review.goal.nextStep}</Text>}
-      <Text style={styles.copy}>{state.review.goalSaved?'✓ Saved in Cards':'Not saved yet · no study sessions scheduled'}</Text>
+     {!!state.review.goal&&<View style={[styles.previewRow,styles.goalHead]} testID="starter-review-goal">
+      <QuestArtBadge id="cards" tone={meaning.pending} compact inset/>
+      <View style={styles.previewBody}>
+       <Text style={[styles.heading,styles.goalInk]}>{state.review.goal.title}</Text>
+       <Text style={[styles.copy,styles.goalInk]}>{state.review.goal.kind==='exam'?'Exam':'Project'} · {state.review.goal.dueDate?formatProjectDate(state.review.goal.dueDate):'Deadline unknown'}</Text>
+       {!!state.review.goal.nextStep&&<Text style={[styles.copy,styles.goalInk]}>{state.review.goal.nextStep}</Text>}
+       <Text style={[styles.statusText,state.review.goalSaved?styles.savedState:styles.unsavedState]}>{state.review.goalSaved?'✓ Saved in Cards':'Not saved yet · no study sessions scheduled'}</Text>
+      </View>
      </View>}
      {!!todayRows.length&&<Text style={styles.copy}>Today’s estimate: {knownMinutes} min{unknown?' + '+unknown+' without estimates':''}. Effort starts at 2/5 and can be edited in Agenda.</Text>}
      <Text style={styles.copy}>Nothing here schedules an alarm, awards XP or Coins, or fills your rest time. Set times later in Agenda.</Text>
@@ -237,7 +244,7 @@ const styles=StyleSheet.create({
  label:{fontSize:13,fontWeight:'700',color:blue.ink},field:{gap:4},input:{backgroundColor:'#fff9ec',borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,minHeight:44,paddingHorizontal:9,color:blue.ink},
  day:{minHeight:44,minWidth:44,alignItems:'center',justifyContent:'center',paddingHorizontal:5},action:{minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:10,paddingVertical:6},
  disabled:{opacity:.5},note:{fontSize:14,lineHeight:20,color:blue.cream},error:{backgroundColor:'#f4dbd5',color:blue.ember,borderRadius:6,padding:9,fontSize:14,lineHeight:19},
- previewRow:{borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:8,gap:3}
+ sectionHead:{flexDirection:'row',alignItems:'center',gap:8,borderWidth:1,borderRadius:8,padding:8},sectionTitle:{fontSize:17,fontWeight:'800',flex:1,minWidth:0},taskHead:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},routineHead:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},goalHead:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},taskInk:{color:meaning.plan.ink},routineInk:{color:meaning.care.ink},goalInk:{color:meaning.pending.ink},selectedRoutine:{...buttons.tile,backgroundColor:meaning.care.surface,borderColor:meaning.care.ink,borderBottomColor:meaning.care.ink},routineChoiceText:{color:meaning.care.ink,fontWeight:'800'},selectedGoal:{...buttons.tile,backgroundColor:meaning.pending.surface,borderColor:meaning.pending.ink,borderBottomColor:meaning.pending.ink},goalChoiceText:{color:meaning.pending.ink,fontWeight:'800'},previewRow:{flexDirection:'row',alignItems:'flex-start',borderWidth:1,borderRadius:8,padding:8,gap:8},previewBody:{flex:1,minWidth:0,gap:3},statusText:{fontSize:12,lineHeight:17,fontWeight:'700',paddingHorizontal:5,paddingVertical:3,borderRadius:4,alignSelf:'flex-start'},savedState:{backgroundColor:meaning.done.surface,color:meaning.done.ink},unsavedState:{backgroundColor:meaning.muted.surface,color:meaning.muted.ink}
 });
 
 const paletteBase_buttons=buttons;

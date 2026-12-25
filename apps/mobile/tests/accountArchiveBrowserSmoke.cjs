@@ -101,9 +101,13 @@ const profile=owner=>({user_id:owner,display_name:owner===A?'Nora':'Lina',gender
      return result;
    };
    await page.goto(site);await page.getByText('Nora',{exact:true}).waitFor();await open();
-   assert.equal(await btn('Prepare export').isEnabled(),false);const dock=await settledDock();assert(dock&&dock.height>=44&&dock.y+dock.height<=h);await page.screenshot({path:out+'/privacy-select-device-'+w+'.png'});assert.equal(await box('Cloud profile, tasks and commitments').count(),0);
-   await source('cloud');await page.screenshot({path:out+'/privacy-select-cloud-'+w+'.png'});assert.equal(await box('Plans and notes on this device').count(),0);assert.equal(await btn('Prepare export').isEnabled(),false);assert.deepEqual(exportReads,[]);await source('device');
-   await select('Plans and notes on this device');await select('Achievement proof photos and notes');await source('cloud');await source('device');assert.equal(await box('Plans and notes on this device').getAttribute('aria-checked'),'true');assert.deepEqual(await settledDock(),dock);
+   assert.equal(await btn('Prepare export').isEnabled(),false);assert.equal(await btn('Prepare export').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(233, 225, 239)','Disabled export is neutral and readable');const dock=await settledDock();assert(dock&&dock.height>=44&&dock.y+dock.height<=h);await page.screenshot({path:out+'/privacy-select-device-'+w+'.png'});assert.equal(await box('Cloud profile, tasks and commitments').count(),0);
+   const deviceTab=page.getByRole('radio',{name:'Only on this device',exact:true}),cloudTab=page.getByRole('radio',{name:'Saved in your account',exact:true});
+   const paint=loc=>loc.evaluate(e=>getComputedStyle(e).backgroundColor);
+   assert.equal(await paint(deviceTab),'rgb(224, 234, 241)');assert.match(await deviceTab.textContent(),/✓/);
+   assert.equal(await paint(page.getByTestId('account-removal-section')),'rgb(243, 221, 211)','Deletion review is visibly distinct from export');
+   await source('cloud');assert.equal(await paint(cloudTab),'rgb(220, 238, 230)');assert.match(await cloudTab.textContent(),/✓/);await page.screenshot({path:out+'/privacy-select-cloud-'+w+'.png'});assert.equal(await box('Plans and notes on this device').count(),0);assert.equal(await btn('Prepare export').isEnabled(),false);assert.deepEqual(exportReads,[]);await source('device');
+   await select('Plans and notes on this device');await select('Achievement proof photos and notes');await source('cloud');await source('device');assert.equal(await box('Plans and notes on this device').getAttribute('aria-checked'),'true');assert.equal(await paint(box('Plans and notes on this device')),'rgb(224, 234, 241)');assert.deepEqual(await settledDock(),dock);
    await prepare('Achievement proof photos and notes: 1 saved section');
    const local=await download(),raw=JSON.stringify(local);
    assert.equal(exportReads.length,0,'device-only export cannot query cloud snapshot');assert.equal(memoryReads,0,'device copy must not call memory archive RPC');

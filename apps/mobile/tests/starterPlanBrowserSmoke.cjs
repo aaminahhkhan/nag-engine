@@ -84,6 +84,8 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
    await field('Routine minutes (optional)').fill('15');
    await page.getByRole('checkbox',{name:'Routine Monday',exact:true}).tap();
    await page.getByRole('checkbox',{name:'Routine Wednesday',exact:true}).tap();
+   for(const day of ['Monday','Wednesday']){const choice=page.getByRole('checkbox',{name:'Routine '+day,exact:true});assert.equal(await choice.getAttribute('aria-checked'),'true');assert.match(await choice.textContent(),/✓/);}
+   assert.equal(await page.getByRole('checkbox',{name:'Routine Tuesday',exact:true}).getAttribute('aria-checked'),'false');
    await tab('Goal').tap();await field('Goal name').fill('January exam');
    await field('Goal deadline (optional)').fill('2027-01-29');
    await field('Next step (optional)').fill('Arrays');
@@ -107,6 +109,13 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
     if(w===320){await stalePeer.getByText(/Your first plan changed in another window/).waitFor();assert.equal(await stalePeer.getByRole('button',{name:'Confirm first plan',exact:true}).isEnabled(),false);}
    }
    await page.getByText('Repeats · Mon · Wed · 15 min',{exact:true}).waitFor();
+   const reviewKinds=['one_off','routine','goal'];
+   for(const [index,kind] of reviewKinds.entries()){
+    const row=page.getByTestId('starter-review-'+kind);await row.waitFor();
+    const paint=await row.evaluate(e=>({bg:getComputedStyle(e).backgroundColor,width:e.getBoundingClientRect().width,x:e.getBoundingClientRect().x}));
+    assert.equal(paint.bg,['rgb(224, 234, 241)','rgb(220, 238, 230)','rgb(247, 228, 186)'][index]);
+    assert(paint.x>=0&&paint.x+paint.width<=w,'Reviewed '+kind+' must fit the phone');
+   }
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:out+'/first-plan-'+w+'.png'});
    if(w===390){
