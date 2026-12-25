@@ -68,6 +68,7 @@ export type DeferredTaskReminder={key:string;phase:'at_time'|'unmarked_grace_pas
 export type ReviewSlotTarget={day:string;zone:string;clock:string;at:number};
 export type EveningReviewTarget=ReviewSlotTarget&{total:number;pending:number};
 export type LateCompletionTarget={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number;clock:string;pattern:boolean};
+export type TimedCompletionTarget={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number;startsAt:number;duration:number;mode:'early'|'on_time'};
 export type MoveNagTarget={taskId:string;occurrenceId:string;day:string;scheduledAt:number;at:number};
 export interface EngineContext {
   current_screen?: string;
@@ -78,6 +79,7 @@ export interface EngineContext {
   rhythm_target?:ReviewSlotTarget;
   plan_target?:ReviewSlotTarget;
   late_completion_target?:LateCompletionTarget;
+  timed_completion_target?:TimedCompletionTarget;
   rhythm_protected_ready?:boolean;
   move_tasks?: TaskContext[];
   deferred_task_reminders?:readonly DeferredTaskReminder[];
@@ -186,6 +188,7 @@ export interface Nag {
   rhythm_target?:ReviewSlotTarget;
   plan_target?:ReviewSlotTarget;
   late_completion_target?:LateCompletionTarget;
+  timed_completion_target?:TimedCompletionTarget;
   prayer?: string;
   prayer_date?: string;
 }

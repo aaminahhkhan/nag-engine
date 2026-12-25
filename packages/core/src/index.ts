@@ -205,3 +205,5 @@ export * from './planner/chatExamDeadline';
 export * from './planner/chatRoutineEdit';
 export * from './planner/chatPrivateReminder';
 export * from './planner/chatDailyCare';
+
+export * from './rules/detectors/timedCompletionDetector';

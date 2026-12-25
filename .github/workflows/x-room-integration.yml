@@ -116,6 +116,7 @@ jobs:
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/rhythm-checkin-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/plan-checkin-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/late-completion-smoke.mjs
+          PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/timed-completion-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/offline-task-status-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/vow-correction-smoke.mjs
           PGLITE_MODULE=/tmp/lifequest-db-qa/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/local/achievement-backups-smoke.mjs
@@ -302,6 +303,7 @@ jobs:
             rhythmCheckInBrowserSmoke.cjs \
             planCheckInBrowserSmoke.cjs \
             lateCompletionBrowserSmoke.cjs \
+            timedCompletionBrowserSmoke.cjs \
             profileSettingsPeerBrowserSmoke.cjs \
             restFollowupBrowserSmoke.cjs \
             chatNaturalAvailabilityBrowserSmoke.cjs \

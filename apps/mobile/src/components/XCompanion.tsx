@@ -5,7 +5,7 @@ import type { BubbleMessage } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
-import {RHYTHM_RULE,PLAN_CHECKIN_RULE,isLateCompletionRule} from '@foundation/core';
+import {RHYTHM_RULE,PLAN_CHECKIN_RULE,isLateCompletionRule,isTimedCompletionRule} from '@foundation/core';
 
 type XCompanionProps = {
   bubbles: BubbleMessage[];
@@ -85,7 +85,7 @@ export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,ful
               key={bubble.id}
               style={[
                 styles.bubble,
-                (bubble.ruleId===RHYTHM_RULE||isLateCompletionRule(bubble.ruleId??''))&&styles.careBubble,
+                (bubble.ruleId===RHYTHM_RULE||isLateCompletionRule(bubble.ruleId??'')||isTimedCompletionRule(bubble.ruleId??''))&&styles.careBubble,
                 bubble.ruleId===PLAN_CHECKIN_RULE&&styles.planBubble,
                 fullWidth&&styles.homeBubble,
                 idx === bubbles.length - 1 && styles.bubbleLast,
@@ -93,8 +93,9 @@ export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,ful
             >
               {bubble.ruleId===RHYTHM_RULE&&<Text style={styles.careCaption}>A little check-in</Text>}
               {isLateCompletionRule(bubble.ruleId??'')&&<Text testID="late-completion-caption" style={styles.careCaption}>A late-night check-in</Text>}
+              {isTimedCompletionRule(bubble.ruleId??'')&&<Text testID="timed-completion-caption" style={styles.careCaption}>A little acknowledgment</Text>}
               {bubble.ruleId===PLAN_CHECKIN_RULE&&<Text testID="plan-checkin-caption" style={styles.planCaption}>A little planning nudge</Text>}
-              <Text accessibilityLiveRegion="polite" style={[styles.bubbleText,(bubble.ruleId===RHYTHM_RULE||isLateCompletionRule(bubble.ruleId??''))&&styles.careText,bubble.ruleId===PLAN_CHECKIN_RULE&&styles.planText]}>
+              <Text accessibilityLiveRegion="polite" style={[styles.bubbleText,(bubble.ruleId===RHYTHM_RULE||isLateCompletionRule(bubble.ruleId??'')||isTimedCompletionRule(bubble.ruleId??''))&&styles.careText,bubble.ruleId===PLAN_CHECKIN_RULE&&styles.planText]}>
                 {bubble.text}
               </Text>
             </View>

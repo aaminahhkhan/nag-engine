@@ -11,6 +11,7 @@ import { taskDueDetector } from './detectors/taskDueDetector';
 import { taskMoveDetector } from './detectors/taskMoveDetector';
 import {eveningReviewDetector} from './detectors/eveningReviewDetector';
 import {morningReviewDetector} from './detectors/morningReviewDetector';
+import {timedCompletionDetector} from './detectors/timedCompletionDetector';
 import {lateCompletionDetector} from './detectors/lateCompletionDetector';
 import {planCheckInDetector} from './detectors/planCheckInDetector';
 import {rhythmCheckInDetector} from './detectors/rhythmCheckInDetector';
@@ -177,7 +178,7 @@ export class RulesEngine {
       morningReviewDetector,
       rhythmCheckInDetector,
       planCheckInDetector,
-      lateCompletionDetector,
+      lateCompletionDetector,timedCompletionDetector,
       idleDetector,
       promiseDetector,
       streakAndPraiseDetector,
@@ -276,7 +277,7 @@ export class RulesEngine {
           // shared by all the user's tasks. Legacy records still count toward the cap.
           return !ruleHistory.some((h) => h.fired_at<=now && h.reminder_key === signal.data.reminder_key);
         }
-        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review'||rule.detector==='rhythm_checkin'||rule.detector==='plan_checkin'||rule.detector==='late_completion') && signal.data?.reminder_key &&
+        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review'||rule.detector==='rhythm_checkin'||rule.detector==='plan_checkin'||rule.detector==='late_completion'||rule.detector==='timed_completion') && signal.data?.reminder_key &&
           ruleHistory.some(h=>h.fired_at<=now&&h.reminder_key===signal.data.reminder_key))return false;
         return rule.cooldown_s <= 0 || !ruleHistory.some(
           (h) => h.fired_at<=now && (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
@@ -316,6 +317,9 @@ export class RulesEngine {
           prayer_date: matchingSignal.data.prayer_date,
           reminder_key: matchingSignal.data.reminder_key,
         } : {}),
+        ...(rule.detector==='timed_completion'&&matchingSignal.data?.timed_completion_target?{
+          reminder_key:matchingSignal.data.reminder_key,timed_completion_target:matchingSignal.data.timed_completion_target,
+        }:{}),
         ...(rule.detector==='late_completion'&&matchingSignal.data?.late_completion_target?{
           reminder_key:matchingSignal.data.reminder_key,late_completion_target:matchingSignal.data.late_completion_target,
         }:{}),

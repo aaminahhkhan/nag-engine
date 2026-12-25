@@ -4,6 +4,7 @@ import type {Nag,PrayerContext,TaskContext,UserState} from '../rules/types';
 import {taskReminderKey,deferredReminderRelevant} from '../rules/detectors/taskDueDetector';
 import {eveningReviewStillRelevant} from '../rules/detectors/eveningReviewDetector';
 import {morningReviewStillRelevant} from '../rules/detectors/morningReviewDetector';
+import {isTimedCompletionRule,timedCompletionRelevant} from '../rules/detectors/timedCompletionDetector';
 import {isLateCompletionRule,lateCompletionTargetRelevant} from '../rules/detectors/lateCompletionDetector';
 import {planCheckInTargetRelevant,PLAN_CHECKIN_RULE} from '../rules/detectors/planCheckInDetector';
 import {rhythmTargetStillRelevant,RHYTHM_RULE} from '../rules/detectors/rhythmCheckInDetector';
@@ -24,6 +25,7 @@ export function canShowInAppNag(input:{state:UserState;screen:string;now:Date;fo
 /** Check the exact canonical occurrence/schedule before displaying an
  * additional beat or keeping a reminder on-screen after a data refresh. */
 export function nagTargetStillRelevant(nag:Nag,tasks:TaskContext[],prayers:PrayerContext[],now:Date,timezone='UTC',eveningTime?:string|null,morningTime?:string|null):boolean{
+ if(isTimedCompletionRule(nag.rule_id))return !!nag.timed_completion_target&&timedCompletionRelevant(nag.timed_completion_target,tasks,now,timezone);
  if(isLateCompletionRule(nag.rule_id))return !!nag.late_completion_target&&lateCompletionTargetRelevant(nag.late_completion_target,tasks,now,timezone);
  if(nag.rule_id===PLAN_CHECKIN_RULE)return !!nag.plan_target&&planCheckInTargetRelevant(nag.plan_target,tasks,now,timezone,morningTime,eveningTime);
  if(nag.rule_id===RHYTHM_RULE)return !!nag.rhythm_target&&rhythmTargetStillRelevant(nag.rhythm_target,tasks,now,timezone,morningTime);

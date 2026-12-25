@@ -12,6 +12,7 @@ import { computeTeaseScore, freshShutdownEvidence, idleTeasingDetector } from '.
 import { FIRST_THREE_RULES } from '../rules/rules';
 import {eveningReviewDetector} from '../rules/detectors/eveningReviewDetector';
 import {morningReviewDetector} from '../rules/detectors/morningReviewDetector';
+import {timedCompletionDetector} from '../rules/detectors/timedCompletionDetector';
 import {lateCompletionDetector} from '../rules/detectors/lateCompletionDetector';
 import {planCheckInDetector} from '../rules/detectors/planCheckInDetector';
 import {rhythmCheckInDetector} from '../rules/detectors/rhythmCheckInDetector';
@@ -687,6 +688,7 @@ export class XSessionController {
     authoritativeTasks?:boolean;
     rhythmTarget?:import('../rules/types').ReviewSlotTarget;
     planTarget?:import('../rules/types').ReviewSlotTarget;
+    timedCompletionTarget?:import('../rules/types').TimedCompletionTarget;
     lateCompletionTarget?:import('../rules/types').LateCompletionTarget;
     rhythmProtectedReady?:boolean;
     moveTasks?:TaskContext[];
@@ -699,12 +701,12 @@ export class XSessionController {
       events: this.events,
       state,
       now,
-      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector,rhythmCheckInDetector,planCheckInDetector,lateCompletionDetector],
+      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector,rhythmCheckInDetector,planCheckInDetector,lateCompletionDetector,timedCompletionDetector],
       context: {
         current_screen: screen,
         tasks,
         task_snapshot_authoritative:params.authoritativeTasks===true,
-        rhythm_target:params.rhythmTarget,plan_target:params.planTarget,late_completion_target:params.lateCompletionTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
+        rhythm_target:params.rhythmTarget,plan_target:params.planTarget,late_completion_target:params.lateCompletionTarget,timed_completion_target:params.timedCompletionTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
         move_tasks:params.moveTasks,
         deferred_task_reminders:params.deferredTaskReminders,
         excluded_passive_claims:params.excludedPassiveClaims,
