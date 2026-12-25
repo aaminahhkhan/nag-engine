@@ -1,6 +1,7 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { blueHourHome as blue } from '../theme/blueHourHome';
+import { visualSemantics as semantic } from '../theme/visualSemantics';
 import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -119,12 +120,13 @@ export default function ProfileSettingsModal({
   const quietSummary=!quietStart.trim()&&!quietEnd.trim()?'Quiet off':HHMM_REGEX.test(quietStart.trim())&&HHMM_REGEX.test(quietEnd.trim())?'Quiet '+quietStart.trim()+'–'+quietEnd.trim():'Quiet hours need review';
   const section=(id:SettingsSection,title:string,name:string,summary:string,dirty:boolean,children:ReactNode)=>{
     const expanded=openSection===id;
+    const tone=id==='calendar'?semantic.prayer:id==='reminders'?semantic.plan:id==='checkins'?semantic.care:id==='localAI'?semantic.muted:null;
     return <View key={id} testID={'settings-section-'+id} style={styles.group} onLayout={e=>{offsets.current[id]=e.nativeEvent.layout.y;if(pendingScroll.current===id)requestAnimationFrame(()=>{if(pendingScroll.current===id){scrollToSection(id);pendingScroll.current=null;}});}}>
       <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityHint={summary+(dirty?' · Unsaved edits':'')} accessibilityState={{expanded,disabled:busy}} aria-expanded={expanded}
         disabled={busy} onPress={()=>{if(expanded){pendingScroll.current=null;setOpenSection(null);}else reveal(id);}}
-        style={({pressed})=>[styles.groupHeader,expanded&&styles.groupHeaderOpen,pressed&&styles.pressed]}>
-        <View style={styles.groupCopy}><Text style={styles.groupTitle}>{title}{dirty?' · Edited':''}</Text><Text style={styles.groupSummary}>{summary}</Text></View>
-        <Text accessible={false} aria-hidden style={styles.groupChevron}>{expanded?'−':'+'}</Text>
+        style={({pressed})=>[styles.groupHeader,expanded&&styles.groupHeaderOpen,tone&&{backgroundColor:tone.surface,borderBottomColor:tone.border},pressed&&styles.pressed]}>
+        <View style={styles.groupCopy}><Text style={[styles.groupTitle,tone&&{color:tone.ink}]}>{title}{dirty?' · Edited':''}</Text><Text style={[styles.groupSummary,tone&&{color:tone.ink}]}>{summary}</Text></View>
+        <Text accessible={false} aria-hidden style={[styles.groupChevron,tone&&{color:tone.ink}]}>{expanded?'−':'+'}</Text>
       </Pressable>
       <View testID={'settings-content-'+id} style={[styles.groupContent,!expanded&&styles.hiddenContent]} accessibilityElementsHidden={!expanded} importantForAccessibility={expanded?'auto':'no-hide-descendants'} aria-hidden={!expanded}>{children}</View>
     </View>;
@@ -220,7 +222,7 @@ export default function ProfileSettingsModal({
             </View>
           )}
 
-          <Text accessibilityLiveRegion="polite" style={styles.dirtyNotice}>{anyDirty?"Unsaved changes · Save changes to apply":"No unsaved profile changes"}</Text>
+          <Text accessibilityLiveRegion="polite" style={[styles.dirtyNotice,anyDirty?styles.dirtyOn:styles.dirtyOff]}>{anyDirty?"Unsaved changes · Save changes to apply":"No unsaved profile changes"}</Text>
           {leaveReview&&<View testID="settings-unsaved-review" style={styles.leaveReview}>
             <Text accessibilityRole="header" style={styles.groupTitle}>Save your changes first?</Text>
             <Text style={styles.hint}>You are about to {leaveDescriptions[leaveReview]}. The profile edits in this sheet have not been saved.</Text>
@@ -423,8 +425,8 @@ export default function ProfileSettingsModal({
             {localAI&&section('localAI','Optional local AI','Optional local AI settings',!localAI.ready?'Checking this device…':localAI.config?(localAI.preconfigured?'Build-configured · approval per message':'Configured · approval per message'):'Off · rule-based chat works',false,<LocalAISettings state={localAI}/>)}
             <View style={styles.footerLinks}>
               <Text accessibilityRole="header" style={styles.groupTitle}>Account &amp; data</Text>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={()=>requestLeave('privacy')} style={styles.linkBtn}>
-                <Text style={styles.linkText}>Your data &amp; privacy</Text>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={()=>requestLeave('privacy')} style={[styles.linkBtn,styles.privacyLink]}>
+                <Text style={[styles.linkText,styles.privacyLinkText]}>Your data &amp; privacy</Text>
               </Pressable>
               {process.env.EXPO_PUBLIC_DEV_TOOLS==='true'&&<Pressable
                 accessibilityRole="button"
@@ -526,7 +528,9 @@ const styles = StyleSheet.create({
   groupChevron:{fontSize:19,color:blue.secondary,fontWeight:'700',paddingHorizontal:4},
   groupContent:{padding:10,gap:12},
   hiddenContent:{display:'none'},
-  dirtyNotice:{fontSize:12,fontWeight:'700',color:blue.secondary},
+  dirtyNotice:{fontSize:12,fontWeight:'700',paddingHorizontal:9,paddingVertical:6,borderRadius:6,borderWidth:1},
+  dirtyOn:{color:semantic.pending.ink,backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
+  dirtyOff:{color:semantic.done.ink,backgroundColor:semantic.done.surface,borderColor:semantic.done.border},
   leaveReview:{flex:1,gap:12,padding:12,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,backgroundColor:blue.paper},
   field: {
     gap: 6,
@@ -614,6 +618,8 @@ const styles = StyleSheet.create({
   linkText: { ...buttonArt.label,
     fontSize: theme.typography.size.sm,
   },
+  privacyLink:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:semantic.care.ink},
+  privacyLinkText:{color:semantic.care.ink},
   dangerLinkText: {
     fontSize: theme.typography.size.sm,
     color: theme.colors.accent,

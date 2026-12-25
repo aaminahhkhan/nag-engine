@@ -39,13 +39,18 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await page.goto(site+'#/chat');await input.waitFor();await page.getByTestId('chat-empty-welcome').waitFor();
    assert.equal(await tray.count(),0);assert.equal(await b('Quick actions').getAttribute('aria-expanded'),'false');
    assert.equal(await b('Draft timed task').count(),0);
+   const paint=async loc=>loc.evaluate(el=>{const bg=getComputedStyle(el).backgroundColor;const text=el.querySelector('[dir="auto"]')||el.firstElementChild||el;return {bg,ink:getComputedStyle(text).color};});
+   const ratio=({bg,ink})=>{const light=s=>s.match(/[\d.]+/g).slice(0,3).map(v=>{const c=+v/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);const a=light(bg),b=light(ink);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+   const starterPaint=await Promise.all(['I have 25 minutes free','What’s left today?','Play a game'].map(n=>paint(b(n))));
+   assert.equal(new Set(starterPaint.map(v=>v.bg)).size,3,'Care, planning and play must be visually distinct');assert(starterPaint.every(v=>ratio(v)>=4.5));
+   const sendDisabledPaint=await paint(b('Send message'));assert.equal(await b('Send message').isEnabled(),false);assert(ratio(sendDisabledPaint)>=4.5);
    const composerStart=await visible(input);assert(composerStart.height>=44);assert((await visible(b('Quick actions'))).height>=44);
    for(const name of ['X’s memory','Chat history']){const r=await visible(b(name));assert(r.height>=44&&r.width>=44,name+' is a visible utility, not hidden in another menu');}
    const thread=page.getByTestId('chat-thread-content'),utilityFeed=page.getByTestId('chat-utility-feed');
    assert(await thread.isVisible());
    await visible(page.getByText('Hey. What’s on your plate?',{exact:true}));
    await page.screenshot({path:out+'/chat-empty-'+w+'.png'});
-   await input.fill('Unsent idea');await b('Quick actions').focus();await page.keyboard.press('Enter');
+   await input.fill('Unsent idea');assert.notEqual((await paint(b('Send message'))).bg,sendDisabledPaint.bg);assert.equal(await b('Send message').isEnabled(),true);await b('Quick actions').focus();await page.keyboard.press('Enter');
    await tray.waitFor();assert.equal(await b('Close quick actions').getAttribute('aria-expanded'),'true');
    assert.equal(await thread.isVisible(),false,'Action browsing must not display the conversation or its review underneath');
    assert.equal(await thread.getAttribute('aria-hidden'),'true');await utilityFeed.waitFor();assert.equal(await feed.getAttribute('aria-hidden'),'true');assert.equal(await thread.isVisible(),false);
@@ -54,7 +59,7 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    assert.equal(await input.inputValue(),'Unsent idea');
    await tab('Today').focus();await page.keyboard.press('ArrowRight');
    await page.waitForFunction(()=>document.activeElement?.getAttribute('role')==='tab'&&document.activeElement.textContent.trim()==='Tasks');
-   await b('Draft timed task').waitFor();assert.equal(await tab('Tasks').getAttribute('aria-selected'),'true');
+   await b('Draft timed task').waitFor();assert.equal(await tab('Tasks').getAttribute('aria-selected'),'true');assert.notEqual((await paint(tab('Tasks'))).bg,(await paint(tab('Today'))).bg);assert(ratio(await paint(tab('Tasks')))>=4.5);
    await b('Draft timed task').scrollIntoViewIfNeeded();assert((await visible(b('Draft timed task'))).height>=44);
    await page.screenshot({path:out+'/chat-tools-tasks-'+w+'.png'});
    await page.keyboard.press('Escape');await tray.waitFor({state:'hidden'});
@@ -65,6 +70,10 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    await open('Tasks');await b('Draft a task').tap();await replace.waitFor();await b('Use template').tap();
    assert.equal(await input.inputValue(),'Add: ');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Message X');assert.deepEqual(writes,[]);
    await send('Hey X');await page.getByText(/Hey\.|Oh, hi\.|Hi\./).first().waitFor();
+   const human=page.getByTestId('chat-message-you').last(),x=page.getByTestId('chat-message-x').last();
+   await human.waitFor();await x.waitFor();const hp=await paint(human),xp=await paint(x);assert.notEqual(hp.bg,xp.bg);assert(ratio(hp)>=4.5&&ratio(xp)>=4.5);
+   const hb=await human.boundingBox(),xb=await x.boundingBox();assert(xb.x<hb.x,'X remains visually left, user right');
+   await page.screenshot({path:out+'/chat-bubbles-'+w+'.png'});
    // Opening a utility must preserve a real, unsubmitted task review, and
    // hide its mutation controls instead of stacking the review under tools.
    await send('Add: Read my review notes');const draftTitle=page.getByRole('textbox',{name:'Draft task title',exact:true});await draftTitle.waitFor();

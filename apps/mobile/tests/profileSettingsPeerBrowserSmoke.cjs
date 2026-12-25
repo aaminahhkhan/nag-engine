@@ -43,8 +43,16 @@ fs.mkdirSync(out,{recursive:true});
   const close=async d=>{await d.b('Close settings').tap();await d.b('Discard changes and continue').tap();await sheet(d).waitFor({state:'hidden'})};
   try{
    const a=await create(),b=await create();
-   await open(a);const footer=await a.b('Save changes').boundingBox();assert(footer?.height>=44&&footer.y+footer.height<=h);await a.page.screenshot({path:out+'/settings-overview-'+w+'.png'});
+   await open(a);
+   const headerPaint=async name=>a.b(name).evaluate(el=>({bg:getComputedStyle(el).backgroundColor,ink:getComputedStyle(el.querySelector('[dir="auto"]')||el.firstElementChild).color}));
+   const tones=await Promise.all(['Prayer and calendar settings','Reminder settings','Daily check-in settings','Optional local AI settings'].filter(n=>n!=='Optional local AI settings').map(headerPaint));
+   assert.equal(new Set(tones.map(v=>v.bg)).size,3,'Calendar, reminders and check-ins remain visually distinct');
+   const contrast=({bg,ink})=>{const l=s=>s.match(/[\d.]+/g).slice(0,3).map(v=>{const c=+v/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;}).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);const a=l(bg),b=l(ink);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+   assert(tones.every(t=>contrast(t)>=4.5));
+   const clean=await a.page.getByText('No unsaved profile changes',{exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor);
+   const footer=await a.b('Save changes').boundingBox();assert(footer?.height>=44&&footer.y+footer.height<=h);await a.page.screenshot({path:out+'/settings-overview-'+w+'.png'});
    await a.f('Display name').fill('Nora edited');
+   assert.notEqual(await a.page.getByText('Unsaved changes · Save changes to apply',{exact:true}).evaluate(el=>getComputedStyle(el).backgroundColor),clean);
    assert.equal(await a.f('Quiet hours start').count(),0,'Unrelated settings stay collapsed');
    if(w===430){await a.b('Reminder settings').focus();await a.page.keyboard.press('Enter');await a.page.getByTestId('settings-content-reminders').waitFor();}else await group(a,'Reminder settings');
    const reminderTarget=await a.sw('X reminders').boundingBox();assert(reminderTarget&&reminderTarget.height>=44&&reminderTarget.width>=44,'Reminder switch target is reachable');await a.f('Quiet hours start').fill('25:00');await a.f('Quiet hours end').fill('07:00');

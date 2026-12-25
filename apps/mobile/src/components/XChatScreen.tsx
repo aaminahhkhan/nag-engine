@@ -2,6 +2,7 @@ import {parseChatRoutineEdit,matchingRoutineSources,parseLiveRoutineSources,same
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {blueHourHome as blue} from '../theme/blueHourHome';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import PromiseRecapPanel from './PromiseRecapPanel';
 import {promiseChatIntent} from '@foundation/core';
 import XNameEncounterPanel from './XNameEncounterPanel';
@@ -1834,7 +1835,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {history.past.length>0&&<View style={styles.savedDivider}><Text style={styles.chatKicker}>Earlier saved messages · read-only</Text>
           {historyCount<history.past.length&&<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{stickToLatest.current=false;setHistoryCount(n=>n+20);}}><Text style={styles.linkText}>Show older messages</Text></Pressable>}
         </View>}
-        {priorHistory.map(message=><View key={message.id} style={[styles.message,message.from==='you'?styles.you:styles.x]}>
+        {priorHistory.map(message=><View key={message.id} testID={'chat-message-'+message.from} style={[styles.message,message.from==='you'?styles.you:styles.x]}>
           <Text style={[styles.by,message.from==='x'&&styles.xText]}>{message.from==='you'?'You':'X'} · {new Date(message.at).toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone})}</Text>
           <Text selectable style={[styles.copy,message.from==='x'&&styles.xText]}>{message.text}</Text>
         </View>)}
@@ -1849,22 +1850,22 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {!hasConversation&&!batchRows&&!dailyReview&&!statusReview&&!syllabus.review&&<View style={styles.starters}>
           <Text style={styles.starterTitle}>A few ways to start</Text>
           <View style={styles.starterList}>
-          <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,pressed&&styles.utilityPressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
+          <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,styles.starterCare,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
             <View style={styles.starterCopy}><Text style={styles.starterLabel}>I have 25 minutes free</Text><Text style={styles.starterHint}>Plan something small, or rest.</Text></View>
             <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="What’s left today?" accessibilityHint="See your actual Agenda." style={({pressed})=>[styles.starter,pressed&&styles.utilityPressed]} onPress={()=>quickSubmit('What’s left today?')}>
+          <Pressable accessibilityRole="button" accessibilityLabel="What’s left today?" accessibilityHint="See your actual Agenda." style={({pressed})=>[styles.starter,styles.starterPlan,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('What’s left today?')}>
             <View style={styles.starterCopy}><Text style={styles.starterLabel}>What’s left today?</Text><Text style={styles.starterHint}>See your actual Agenda.</Text></View>
             <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Play a game" accessibilityHint="A little break with X." style={({pressed})=>[styles.starter,styles.starterLast,pressed&&styles.utilityPressed]} onPress={()=>quickSubmit('Play a game')}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Play a game" accessibilityHint="A little break with X." style={({pressed})=>[styles.starter,styles.starterPlay,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('Play a game')}>
             <View style={styles.starterCopy}><Text style={styles.starterLabel}>Play a game</Text><Text style={styles.starterHint}>A little break with X.</Text></View>
             <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
           </View>
         </View>}
         {messages.map((message, index) => (
-          <View key={index} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
+          <View key={index} testID={'chat-message-'+message.from} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
             <Text style={[styles.by, message.from === 'x' && styles.xText]}>{message.from === 'you' ? 'You' : 'X'}</Text>
             <Text selectable style={[styles.copy, message.from === 'x' && styles.xText]}>{message.recall?.some(saved=>!memories.some(now=>now.id===saved.id && now.useInChat &&
               now.text===saved.text && now.updatedAt===saved.updatedAt &&
@@ -2102,7 +2103,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         {!auxiliaryOpen&&!atLatest&&hasConversation&&<Pressable accessibilityRole="button" accessibilityLabel="Jump to latest message"
           style={({pressed})=>[styles.jumpLatest,pressed&&buttonArt.pressed]} onPress={latestMessage}><Text numberOfLines={1} style={styles.jumpLabel}>↓ Latest</Text></Pressable>}
         <Pressable accessibilityRole="button" accessibilityLabel="Send message" disabled={!input.trim() || saving || syllabus.saving || history.mode==='loading'}
-          style={({pressed})=>[styles.primary,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={styles.primaryText}>Send</Text></Pressable>
+          accessibilityState={{disabled:!input.trim() || saving || syllabus.saving || history.mode==='loading'}}
+          style={({pressed})=>[styles.primary,(!input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabled,pressed&&buttonArt.pressed]} onPress={() => submit(input)}><Text style={[styles.primaryText,(!input.trim() || saving || syllabus.saving || history.mode==='loading')&&styles.sendDisabledText]}>Send</Text></Pressable>
       </View>
       </View>
       {/* Keep Chat mounted, but remove it from the visible and accessible
@@ -2128,9 +2130,9 @@ const styles = StyleSheet.create({
   chatKicker:{color:blue.gold,fontSize:11,fontWeight:'800'},
   railActions:{flexDirection:'row',gap:5,alignItems:'center'},
   railButton:{...buttonArt.tile,minHeight:44,paddingHorizontal:8,flex:1.2,minWidth:0,justifyContent:'center',alignItems:'center'},
-  railPrimaryText:{...buttonArt.label,fontSize:13,textAlign:'center'},
+  railPrimaryText:{...buttonArt.label,fontSize:12,textAlign:'center'},
   railUtility:{minHeight:44,minWidth:44,flex:1,paddingHorizontal:3,justifyContent:'center',alignItems:'center',borderRadius:5},
-  railUtilityText:{color:blue.cream,fontSize:12,fontWeight:'700',textAlign:'center'},
+  railUtilityText:{color:semantic.secondaryLink,fontSize:12,fontWeight:'700',textAlign:'center'},
   utilitySelected:{backgroundColor:blue.tile,borderWidth:1,borderColor:blue.gold},
   utilityPressed:{opacity:.82,backgroundColor:blue.tile},
   threadContent:{gap:10},
@@ -2146,33 +2148,36 @@ const styles = StyleSheet.create({
   historyDanger:{...buttonArt.danger,minHeight:44,justifyContent:'center',paddingHorizontal:10},historyDangerText:{...buttonArt.dangerLabel},
   historySecondary:{minHeight:44,paddingHorizontal:6,justifyContent:'center',borderBottomWidth:1,borderBottomColor:blue.paperBorder},historySecondaryText:{color:blue.secondary,fontSize:13,fontWeight:'700'},
   savedDivider:{gap:5,paddingVertical:5},
-  welcome:{flexDirection:'row',gap:10,alignItems:'flex-start',padding:12,borderRadius:10,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder},
+  welcome:{flexDirection:'row',gap:10,alignItems:'center',padding:12,borderRadius:12,backgroundColor:blue.paper,borderWidth:1,borderColor:blue.paperBorder},
   welcomeCopy:{flex:1,minWidth:0,gap:4},
-  welcomeTitle:{color:blue.cream,fontSize:17,lineHeight:22,fontWeight:'800'},
+  welcomeTitle:{color:blue.ink,fontSize:17,lineHeight:22,fontWeight:'800'},
   starters:{gap:6},
   starterTitle:{color:blue.gold,fontSize:12,fontWeight:'800'},
-  starterList:{borderWidth:1,borderColor:blue.tileBorder,borderRadius:8,backgroundColor:blue.tile,overflow:'hidden'},
-  starter:{minHeight:48,paddingHorizontal:11,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:10,borderBottomWidth:1,borderBottomColor:blue.tileBorder},
-  starterCopy:{flex:1,minWidth:0,gap:2},rowChevron:{width:7,height:7,borderRightWidth:2,borderTopWidth:2,borderColor:blue.gold,transform:[{rotate:'45deg'}],flexShrink:0,marginRight:3},
-  starterLast:{borderBottomWidth:0},
-  starterLabel:{color:blue.cream,fontSize:14,fontWeight:'700'},
-  starterHint:{color:blue.cream,fontSize:12,lineHeight:17},
+  starterList:{gap:6},
+  starter:{minHeight:48,paddingHorizontal:11,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:10,borderWidth:1,borderRadius:8,borderLeftWidth:4},
+  starterCare:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderLeftColor:semantic.care.ink},
+  starterPlan:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderLeftColor:semantic.plan.ink},
+  starterPlay:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderLeftColor:semantic.pending.ink},
+  starterPressed:{opacity:.84},
+  starterCopy:{flex:1,minWidth:0,gap:2},rowChevron:{width:7,height:7,borderRightWidth:2,borderTopWidth:2,borderColor:blue.secondary,transform:[{rotate:'45deg'}],flexShrink:0,marginRight:3},
+  starterLabel:{color:blue.ink,fontSize:14,fontWeight:'700'},
+  starterHint:{color:blue.secondary,fontSize:12,lineHeight:17},
   templateReview:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:7,marginHorizontal:12,marginBottom:5},
   jumpLatest:{...buttonArt.tile,minHeight:44,minWidth:56,paddingHorizontal:7,alignItems:'center',justifyContent:'center'},
   jumpLabel:{...buttonArt.label,fontSize:12},
   heading: { color: theme.colors.textPrimary, fontSize: 17, fontWeight: '700' },
   feed: { flex: 1 },
   feedContent: { padding: 14, gap: 10 },
-  intro: { color: blue.paper, fontSize: 14, lineHeight: 21 },
+  intro: { color: blue.secondary, fontSize: 14, lineHeight: 21 },
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   link: { ...buttonArt.tile, paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
   linkText: { ...buttonArt.label },
-  by: { color: theme.colors.textSecondary, fontSize: 12, fontWeight: '700' },
-  copy: { color: theme.colors.textPrimary, fontSize: 15, lineHeight: 22 },
+  by: { color: blue.secondary, fontSize: 12, fontWeight: '700' },
+  copy: { color: blue.ink, fontSize: 15, lineHeight: 22 },
   message: { maxWidth: '89%', padding: 12, borderRadius: 10, gap: 3 },
   you: { alignSelf: 'flex-end', backgroundColor: blue.paper, borderWidth: 1, borderColor: blue.paperBorder, borderBottomRightRadius: 3 },
-  xText: { color: blue.cream },
-  x: { alignSelf: 'flex-start', backgroundColor: blue.tile, borderWidth: 1, borderColor: blue.tileBorder, borderBottomLeftRadius: 3 },
+  xText: { color: semantic.care.ink },
+  x: { alignSelf: 'flex-start', backgroundColor: semantic.care.surface, borderWidth: 1, borderColor: semantic.care.border, borderBottomLeftRadius: 3 },
   aiPanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:8},
   draft: { backgroundColor: theme.colors.surfaceMuted, borderColor: theme.colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
   input: { minHeight: 44, paddingHorizontal: 10, color: theme.colors.textPrimary, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 9, backgroundColor: theme.colors.surface },
@@ -2180,6 +2185,8 @@ const styles = StyleSheet.create({
   composer: { backgroundColor:blue.tile, flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderColor: theme.colors.border },
   primary: { ...buttonArt.primary, minHeight: 44,   paddingHorizontal: 12, justifyContent: 'center' },
   primaryText: { ...buttonArt.label },
+  sendDisabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},
+  sendDisabledText:{color:semantic.muted.ink},
   draftInfo:{color:blue.secondary,fontSize:14,lineHeight:21},
   error: { color: theme.colors.errorText },
 });

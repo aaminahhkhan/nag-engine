@@ -3,6 +3,7 @@ import {Platform,Pressable,StyleSheet,Text,View,type ViewProps} from 'react-nati
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 
 export type ChatTool={label:string;action:()=>void;disabled?:boolean;hint?:string};
 export type ChatToolGroup={id:string;label:string;description:string;tools:readonly ChatTool[];note?:string};
@@ -12,6 +13,7 @@ export type ChatToolGroup={id:string;label:string;description:string;tools:reado
 export default function ChatQuickTools({groups,selected,onSelect,onAction}:{groups:readonly ChatToolGroup[];selected:string;onSelect:(id:string)=>void;onAction:(action:()=>void)=>void}){
  const s=usePaletteStyles(styles),art=usePaletteStyles(blueHourButtons);
  const group=groups.find(g=>g.id===selected)??groups[0];
+ const tone=group.id==='checkins'?semantic.care:group.id==='study'?semantic.pending:group.id==='x'?semantic.muted:semantic.plan;
  const tabs=useRef<Record<string,ComponentRef<typeof Pressable>|null>>({});
  type TabKeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
  const tabKeys=(event:TabKeyEvent)=>{
@@ -29,11 +31,11 @@ export default function ChatQuickTools({groups,selected,onSelect,onAction}:{grou
   <Text style={s.hint}>Pick a prompt or keep typing your own.</Text>
   <View accessibilityRole="tablist" accessibilityLabel="Chat quick action categories" style={s.tabs} {...(Platform.OS==='web'?{onKeyDown:tabKeys}:{})}>
    {groups.map(g=><Pressable key={g.id} ref={node=>{tabs.current[g.id]=node;}} accessibilityRole="tab" accessibilityState={{selected:g.id===group.id}} aria-selected={g.id===group.id} {...(Platform.OS==='web'?{tabIndex:g.id===group.id?0 as const:-1 as const}:{})}
-    onPress={()=>onSelect(g.id)} style={({pressed})=>[s.tab,g.id===group.id&&s.tabSelected,pressed&&art.pressed]}>
-    <Text style={[s.tabText,g.id===group.id&&s.tabSelectedText]}>{g.label}</Text>
+    onPress={()=>onSelect(g.id)} style={({pressed})=>[s.tab,g.id===group.id&&s.tabSelected,g.id===group.id&&{backgroundColor:tone.surface,borderColor:tone.ink,borderBottomColor:tone.ink},pressed&&art.pressed]}>
+    <Text style={[s.tabText,g.id===group.id&&s.tabSelectedText,g.id===group.id&&{color:tone.ink}]}>{g.label}</Text>
    </Pressable>)}
   </View>
-  <Text style={s.description}>{group.description}</Text>
+  <Text style={[s.description,{color:tone.ink,backgroundColor:tone.surface,borderColor:tone.border}]}>{group.description}</Text>
   <View style={s.actions}>
    {group.tools.map((tool,index)=><Pressable key={tool.label} accessibilityRole="button" accessibilityLabel={tool.label} accessibilityHint={tool.hint}
     accessibilityState={{disabled:!!tool.disabled}} disabled={tool.disabled} onPress={()=>onAction(tool.action)}
@@ -48,21 +50,21 @@ export default function ChatQuickTools({groups,selected,onSelect,onAction}:{grou
 }
 
 const styles=StyleSheet.create({
- panel:{padding:10,gap:9,borderWidth:1,borderColor:blue.tileBorder,borderRadius:10,backgroundColor:blue.tile},
- title:{color:blue.cream,fontSize:18,fontWeight:'800',lineHeight:23},
- hint:{color:blue.cream,fontSize:13,lineHeight:19},
+ panel:{padding:10,gap:9,borderWidth:1,borderColor:blue.paperBorder,borderRadius:10,backgroundColor:blue.paper},
+ title:{color:blue.ink,fontSize:18,fontWeight:'800',lineHeight:23},
+ hint:{color:blue.secondary,fontSize:13,lineHeight:19},
  tabs:{flexDirection:'row',flexWrap:'wrap',gap:6},
- tab:{backgroundColor:blue.night,minHeight:44, minWidth:44,paddingHorizontal:8,paddingVertical:6,justifyContent:'center',alignItems:'center',flexGrow:1,flexBasis:'30%',borderWidth:1,borderColor:blue.tileBorder,borderRadius:4},
+ tab:{backgroundColor:'#fff8e9',minHeight:44, minWidth:44,paddingHorizontal:8,paddingVertical:6,justifyContent:'center',alignItems:'center',flexGrow:1,flexBasis:'30%',borderWidth:1,borderColor:blue.tileBorder,borderRadius:4},
  tabSelected:{...blueHourButtons.selected},
- tabText:{...blueHourButtons.label,fontSize:13,textAlign:'center'},
+ tabText:{color:blue.ink,fontWeight:'700',fontSize:13,textAlign:'center'},
  tabSelectedText:{...blueHourButtons.selectedLabel},
- description:{color:blue.gold,fontWeight:'700',fontSize:13,lineHeight:19},
- actions:{backgroundColor:blue.night,borderWidth:1,borderColor:blue.tileBorder,borderRadius:7,overflow:'hidden'},
- action:{minHeight:48,paddingHorizontal:10,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:10,borderBottomWidth:1,borderBottomColor:blue.tileBorder},
- actionCopy:{flex:1,minWidth:0},chevron:{width:7,height:7,borderRightWidth:2,borderTopWidth:2,borderColor:blue.gold,transform:[{rotate:'45deg'}],flexShrink:0,marginRight:3},
- lastAction:{borderBottomWidth:0},actionPressed:{backgroundColor:blue.tile,opacity:.9},
- actionLabel:{...blueHourButtons.label,fontSize:14,lineHeight:19},
- actionHint:{color:blue.cream,fontSize:11,lineHeight:15,marginTop:3},
+ description:{fontWeight:'700',fontSize:13,lineHeight:19,padding:8,borderWidth:1,borderRadius:6},
+ actions:{backgroundColor:'#fff8e9',borderWidth:1,borderColor:blue.paperBorder,borderRadius:7,overflow:'hidden'},
+ action:{minHeight:48,paddingHorizontal:10,paddingVertical:7,flexDirection:'row',alignItems:'center',gap:10,borderBottomWidth:1,borderBottomColor:blue.paperBorder},
+ actionCopy:{flex:1,minWidth:0},chevron:{width:7,height:7,borderRightWidth:2,borderTopWidth:2,borderColor:blue.secondary,transform:[{rotate:'45deg'}],flexShrink:0,marginRight:3},
+ lastAction:{borderBottomWidth:0},actionPressed:{opacity:.82},
+ actionLabel:{color:blue.ink,fontWeight:'700',fontSize:14,lineHeight:19},
+ actionHint:{color:blue.secondary,fontSize:11,lineHeight:15,marginTop:3},
  disabled:{opacity:.55},
- note:{color:blue.cream,fontSize:12,lineHeight:18,borderTopWidth:1,borderTopColor:blue.tileBorder,paddingTop:8},
+ note:{color:blue.secondary,fontSize:12,lineHeight:18,borderTopWidth:1,borderTopColor:blue.paperBorder,paddingTop:8},
 });
