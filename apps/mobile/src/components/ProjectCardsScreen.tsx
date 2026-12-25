@@ -70,6 +70,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const initialRevisionText=ready?verifyChatRevisionBatchSeed(initialRevisionSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [revisionEditor,setRevisionEditor]=useState<{id:string;original:ProjectCard;seed?:ChatRevisionBatchSeed}|null>(()=>initialRevisionText&&initialRevisionSeed?{id:initialRevisionSeed.original.id,original:initialRevisionSeed.original,seed:initialRevisionSeed}:null);
   const [revisionNotice,setRevisionNotice]=useState(''),[revealRevision,setRevealRevision]=useState<string|null>(null);
+  const [revisionOpen,setRevisionOpen]=useState(false);
   const initialWeek=ready&&isRecallWeekSeed(initialDueRecallSeed)&&verifyRecallWeekSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards);
   const initialDueCard=ready&&!isRecallWeekSeed(initialDueRecallSeed)?verifyDueRecallSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [dueQueueOpen,setDueQueueOpen]=useState(!!initialDueCard||initialWeek),[dueCardId,setDueCardId]=useState<string|null>(initialDueCard?.id??null),[dueRoundActive,setDueRoundActive]=useState(false);
@@ -234,7 +235,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   }
   function renderRevisionPractice(card:ProjectCard,fromQueue=false){
     return <RevisionPractice key={(fromQueue?'queue:':'card:')+card.id} initialOpen={revealRevision===card.id}
-      onRoundActive={fromQueue?setDueRoundActive:undefined}
+      onRoundActive={fromQueue?setDueRoundActive:undefined} onOpenChange={fromQueue?undefined:setRevisionOpen}
       batchDisabled={!!editing||!!progress||!!deadlineReview||!!chatDeadline}
       onOpenBatch={card.completed?undefined:()=>askLeave('open the recall card editor',()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();})}
       questions={card.revisionQuestions??[]} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
@@ -391,11 +392,13 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
 
       {sortProjectCards(chatRoadmap||revisionEditor||dueQueueOpen||folderOpen?[]:shownCards).map((card: ProjectCard) => <View key={card.id+'-'+draftReset} testID="project-card-detail" style={[styles.card,editorOpen&&styles.hidden]} accessibilityElementsHidden={editorOpen} importantForAccessibility={editorOpen?'no-hide-descendants':'auto'} aria-hidden={editorOpen}>
-        <View style={[styles.detailHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
+        <View style={[styles.detailHero,detailSection==='practice'&&revisionOpen&&styles.compactRecallHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
           <View style={styles.detailHeadingRow}><QuestArtBadge id={card.completed?'achievements':card.kind==='exam'?'cards':'plan'} tone={card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care} inset/><View style={styles.detailHeadingCopy}><Text style={[styles.label,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
-          <Text style={[styles.detailHeading,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
+          <Text style={[styles.detailHeading,detailSection==='practice'&&revisionOpen&&styles.compactRecallTitle,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
+          {!(detailSection==='practice'&&revisionOpen)&&<>
           <Text style={[styles.copy,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
           <Text style={[styles.copy,styles.nextStep,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
+          </>}
         </View>
         {detailSection==='overview'&&<View style={styles.row}>
           <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep}});setProgress(null);setValidation('');})} />
@@ -488,7 +491,8 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
         </>}
         {detailSection==='practice'&&<>
         {!!practiceNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{practiceNotice}</Text>}
-        {(!card.completed || card.focusSession) && <CardFocusTimer card={card} today={today} zone={projects.timeZone} disabled={saving}
+        {!card.focusSession&&renderRevisionPractice(card)}
+        {(!card.completed || card.focusSession) && (!revisionOpen||!!card.focusSession) && <CardFocusTimer card={card} today={today} zone={projects.timeZone} disabled={saving}
           anotherCardActive={!!activeFocusCard && activeFocusCard !== card.id}
           onAction={async action=>{
             setPracticeNotice('');let changed=false;
@@ -511,7 +515,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
             if(ok&&changed)setPracticeNotice('Focus session saved. Open Records to see your log.');
             return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local save; your timer remains available after reload.':undefined)};
           }}/>}
-        {renderRevisionPractice(card)}
+        {!!card.focusSession&&renderRevisionPractice(card)}
         </>}
         {detailSection==='records'&&<>
         <ProjectEvidence key={card.id} saved={card.fileEvidence} title={card.title} zone={projects.timeZone} disabled={saving}
@@ -557,7 +561,7 @@ const styles = StyleSheet.create({
   hidden:{display:'none'},
   folderStage:{flex:1,minHeight:0},
   leavePanel:{margin:14,gap:12,padding:16,borderRadius:14,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surfaceMuted},
-  detailHero:{borderWidth:1,borderRadius:12,padding:12,gap:5},doneHero:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},examHero:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},projectHero:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},doneInk:{color:semantic.done.ink},examInk:{color:semantic.plan.ink},projectInk:{color:semantic.care.ink},detailHeading:{fontWeight:'800',fontSize:22,lineHeight:28},detailHeadingRow:{flexDirection:'row',alignItems:'center',gap:10},detailHeadingCopy:{flex:1,minWidth:0,gap:2},nextStep:{fontWeight:'700'},
+  detailHero:{borderWidth:1,borderRadius:12,padding:12,gap:5},compactRecallHero:{padding:8},compactRecallTitle:{fontSize:17,lineHeight:22},doneHero:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},examHero:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},projectHero:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},doneInk:{color:semantic.done.ink},examInk:{color:semantic.plan.ink},projectInk:{color:semantic.care.ink},detailHeading:{fontWeight:'800',fontSize:22,lineHeight:28},detailHeadingRow:{flexDirection:'row',alignItems:'center',gap:10},detailHeadingCopy:{flex:1,minWidth:0,gap:2},nextStep:{fontWeight:'700'},
   cardSummary:{borderTopWidth:1,borderColor:theme.colors.border,paddingTop:10,gap:6},
   card:{backgroundColor:theme.colors.surfaceMuted,borderWidth:1,borderColor:theme.colors.border,
     borderRadius:14,padding:14,gap:7},

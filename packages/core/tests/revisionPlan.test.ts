@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { addChapterSession, applyRevisionRound, canRemoveChapter, chapterStudySummary, checkProjectEdit, nextRevisionSchedule, revisionDue, updateStudySession, validateExamChapter, validRevisionRound, validRevisionSchedule, type ExamChapter, type ProjectCard, type RevisionQuestion, type RevisionRound } from '../src';
+import { addChapterSession, applyRevisionRound, canRemoveChapter, chapterStudySummary, checkProjectEdit, nextRevisionSchedule, revisionDue, revisionLibraryCards, updateStudySession, validateExamChapter, validRevisionRound, validRevisionSchedule, type ExamChapter, type ProjectCard, type RevisionQuestion, type RevisionRound } from '../src';
 const today='2026-12-23', zone='Asia/Karachi';
 const chapter:ExamChapter={id:'c1',subject:'Software quality',title:'Regression',estimatedMinutes:90,difficulty:'hard',status:'learning'};
 const a:RevisionQuestion={id:'a',prompt:'What regression tests check?',answer:'Existing behavior',chapterId:'c1'};
@@ -32,6 +32,19 @@ describe('exam syllabus and spaced recall',()=>{
   expect(chapterStudySummary(withStudy,chapter,'2026-12-24')).toMatchObject({studied:0,planned:0,missed:45,remaining:90});
   expect(canRemoveChapter(completed,'c1')).toBe(false);
   expect(canRemoveChapter({...card,revisionQuestions:[]},'c1')).toBe(true);
+ });
+ it('filters saved recall prompts, chapter and due date without revealing answers or changing order',()=>{
+  const scheduled={...a,id:'later',prompt:'Regression review timing',schedule:{stage:2,lastReviewedOn:'2026-12-22',dueOn:'2027-01-10'}};
+  const questions=[a,b,scheduled];
+  const original=JSON.stringify(questions);
+  expect(revisionLibraryCards(questions,today,{query:' tests   REGRESSION '})).toEqual([a]);
+  expect(revisionLibraryCards(questions,today,{query:'Existing behavior'})).toEqual([]);
+  expect(revisionLibraryCards(questions,today,{chapterId:'c1',filter:'due'})).toEqual([a]);
+  expect(revisionLibraryCards(questions,today,{chapterId:'c1',filter:'scheduled'})).toEqual([scheduled]);
+  expect(revisionLibraryCards(questions,'2027-01-10',{filter:'due'})).toEqual(questions);
+  expect(revisionLibraryCards(questions,'invalid',{filter:'scheduled'})).toEqual([]);
+  expect(revisionLibraryCards(questions,today,{chapterId:'missing'})).toEqual([]);
+  expect(JSON.stringify(questions)).toBe(original);
  });
  it('updates only due cards, uses calendar dates across month and year, and caps the interval',()=>{
   let q=a,day='2026-12-31';

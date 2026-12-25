@@ -689,7 +689,11 @@ def multi_day_study():
     # through unrelated project controls or auto-starting an assessment.
     button("Chat with X",scroll=True);fill("Message X","What should I revise today?",clear=True);button("Send message")
     ui.scroll_find("You have 1 recall card due today.",exact=False);button("Open due revision card",scroll=True)
-    ui.scroll_find("Cedar roadmap");ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True);button("Review due cards",scroll=True)
+    ui.scroll_find("Cedar roadmap");ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True)
+    fill("Search recall questions","unmatched private phrase",clear=True);ui.scroll_find("No matching recall cards.")
+    button("Clear recall filters",scroll=True);ui.scroll_find("1 due · 1 total")
+    fill("Search recall questions","Array?",clear=True);ui.scroll_find("1 due · 1 total");ui.capture("due-recall-filtered")
+    button("Review due cards",scroll=True)
     ui.scroll_find("Array?");button("Reveal answer",scroll=True);ui.scroll_find("Ordered items");button("I remembered",scroll=True)
     ui.capture("due-recall-result");button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
     button("Back to questions",scroll=True);ui.scroll_find("0 due · 1 total");button("Back to recall queue",scroll=True)

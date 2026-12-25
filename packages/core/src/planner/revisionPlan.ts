@@ -79,6 +79,19 @@ export function validRevisionRound(value:unknown):value is RevisionRound {
 export function revisionDue(question:RevisionQuestion, day:string):boolean {
   return validProjectDate(day) && (!question.schedule || question.schedule.dueOn<=day);
 }
+export type RevisionLibraryFilter='all'|'due'|'scheduled';
+/** Search only the question text (never the hidden answer), preserve saved
+ * order and return the exact set used for both the list and a new round. */
+export function revisionLibraryCards(questions:readonly RevisionQuestion[],day:string,options:{chapterId?:string|null;query?:string;filter?:RevisionLibraryFilter}={}):RevisionQuestion[]{
+  const words=(options.query??'').normalize('NFKC').toLowerCase().trim().split(/\s+/u).filter(Boolean);
+  return questions.filter(question=>{
+    if(options.chapterId&&question.chapterId!==options.chapterId)return false;
+    const due=revisionDue(question,day);
+    if(options.filter==='due'&&!due||options.filter==='scheduled'&&(due||!validProjectDate(day)))return false;
+    const prompt=question.prompt.normalize('NFKC').toLowerCase();
+    return words.every(word=>prompt.includes(word));
+  });
+}
 function daysAfter(day:string, days:number):string {
   const date=new Date(day+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+days);
   return date.toISOString().slice(0,10);
