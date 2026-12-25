@@ -16,6 +16,8 @@ describe('leaving-early check-in',()=>{
   it.each([
     'I just left uni early and I am heading home. I have 25 minutes free and I am tired.',
     'I’m leaving university early.',
+    'I just left uni early, I’m on my way home.',
+    'I just left uni early, I’ve got half an hour free but I’m tired.',
     'I just left class.',
     'I’m on my way home now. I need to rest.',
   ])('offers the same advisory check-in for %s', (message) => {
@@ -27,6 +29,9 @@ describe('leaving-early check-in',()=>{
     'I’m leaving university early tomorrow.',
     'I did not leave uni early.',
     'I just left uni early and I need to make a test.',
+    'I left uni early, yesterday.',
+    'I just left uni early, I have 25 minutes free tomorrow.',
+    'I just left uni early, I have to make a test.',
   ])('does not assume travel from %s', (message) => {
     expect(interpretPlannerMessage(message).kind).not.toBe('day_check_in');
   });
@@ -108,10 +113,14 @@ describe('typed check-in follow-up',()=>{
     .toEqual({kind:'values',values:{travel:'15',rest:'30'}});
    expect(parseCheckInFollowUp('Rest for 10 minutes, then 45 minutes free after rest','home'))
     .toEqual({kind:'values',values:{rest:'10',window:'45'}});
+   expect(parseCheckInFollowUp('It’ll take me 1 hour and 15 minutes to get home, then I need half an hour to rest and I’ll have an hour free','leaving'))
+    .toEqual({kind:'values',values:{travel:'75',rest:'30',window:'60'}});
+   expect(parseCheckInFollowUp('Rest 0 minutes, then 1 hour 30 minutes free after rest','home'))
+    .toEqual({kind:'values',values:{rest:'0',window:'90'}});
  });
  it('does not guess, accept invalid estimates, or partially change unknown clauses',async()=>{
    const {parseCheckInFollowUp}=await import('../src');
-   for(const text of ['20','20 min','rest 241','rest 20 and rest 30','travel 15 and maybe an hour free','travel 20']) {
+   for(const text of ['20','20 min','half an hour','1 hour and 30 minutes','travel half an hour and maybe some free time','rest 241','rest 20 and rest 30','travel 15 and maybe an hour free','travel 1 hour 60 minutes','rest 4 hours 1 minute','rest 15 and free 30 minutes tomorrow','travel 20']) {
      expect(parseCheckInFollowUp(text,text==='travel 20'?'home':'leaving')).toEqual({kind:'clarify'});
    }
    expect(parseCheckInFollowUp('travel 20','tentative')).toBeNull();

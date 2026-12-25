@@ -1396,7 +1396,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(intent.kind==='clarify'&&intent.reason){
       say(intent.reason==='window_clock'
         ? 'Tell me both times with AM or PM, or a 24-hour clock. The end needs to be later on the same day, like 4 pm to 7:30 pm. Nothing moved.'
-        : 'Tell me the exact task name, day and time, like “Move Read notes to tomorrow at 3 pm”. Nothing moved.');return;
+        : intent.reason==='free_window'
+          ? 'Tell me how much time is actually free right now (up to 4 hours), after your commitments. For later, choose a day and time in Agenda. Nothing moved.'
+          : 'Tell me the exact task name, day and time, like “Move Read notes to tomorrow at 3 pm”. Nothing moved.');return;
     }
     if (workload?.some(row=>row.kind==='exam')) {
       const subjects = /^(?:my subjects are\s+|subjects\s*:\s*)(.{2,180})$/i.exec(trimmed)?.[1]?.trim();

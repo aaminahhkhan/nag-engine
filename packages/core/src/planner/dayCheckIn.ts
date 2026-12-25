@@ -3,6 +3,7 @@ import type { HomeTaskItem } from '../home/taskOrdering';
 import { chooseFreeTimeTask } from './freeTime';
 import { nextLocalDayBoundary } from './agendaDayPreview';
 import type { NamedStudyBlock } from './taskMove';
+import {CHAT_DURATION_SOURCE,normalizeChatDuration} from './chatTimeWords';
 
 const MINUTE = 60_000;
 type Task = Pick<HomeTaskItem, 'id' | 'title' | 'status' | 'important' | 'duration_min' | 'scheduled_at'> & Partial<Pick<HomeTaskItem,'schedule_time'|'occurrence_date'>>;
@@ -73,16 +74,22 @@ export type CheckInFollowUp = {kind:'values';values:Partial<CheckInValues>}
 /** Parse only labeled estimates. Never invent which number means travel or rest. */
 export function parseCheckInFollowUp(text:string,stage:CheckInStage):CheckInFollowUp|null {
  if(stage==='tentative')return null;
- const s=text.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/[.!?]+$/,'')
-   .replace(/\bhalf an hour\b/g,'30 minutes').replace(/\b(?:an|one) hour\b/g,'60 minutes')
-   .replace(/\b(\d{1,2})\s+hours?\b/g,(_,hours)=>String(Number(hours)*60)+' minutes');
+ const s=text.trim().toLowerCase().replace(/[’‘]/g,"'").replace(/[.!?]+$/,'').replace(/\s+/g,' ')
+   // Keep a composite duration intact when the rest of the sentence is split
+   // into labeled travel/rest/free clauses. Never collapse an invalid value.
+   .replace(/\b(\d{1,4}\s*hours?)\s+and\s+(\d{1,3}\s*(?:minutes?|mins?))\b/g,'$1 $2');
  if(/^(see what fits|what fits|show (me )?(a|the) plan|suggest a task|what can i do)$/.test(s))return {kind:'preview'};
  if(/^(just rest|i (want|need) to rest|i just want to rest|take a break|rest)$/.test(s))return {kind:'rest'};
  if(/^(cancel( check-in)?|keep my plan|not now|leave it open)$/.test(s))return {kind:'cancel'};
- if(/^\d{1,3}(?:\s*(?:min(?:ute)?s?))?$/.test(s))return {kind:'clarify'};
- const unit='(?:\\s*(?:min(?:ute)?s?))?';
- const number='(\\d{1,3})';
- const pattern=(before:string,after:string)=>[new RegExp('^'+before+number+unit+'$'),new RegExp('^'+number+unit+after+'$')];
+ const duration='(?:'+CHAT_DURATION_SOURCE+'|\\d{1,3})';
+ if(new RegExp('^'+duration+'$').test(s))return {kind:'clarify'};
+ const pattern=(before:string,after:string)=>[new RegExp('^'+before+'('+duration+')$'),new RegExp('^('+duration+')'+after+'$')];
+ const parseEstimate=(raw:string):number|null=>{
+   if(/^\d{1,3}$/.test(raw))return parseCheckInMinutes(raw,240);
+   if(/^0{1,4}\s*(?:minutes?|mins?|hours?)$/.test(raw))return 0;
+   const minutes=normalizeChatDuration(raw);
+   return minutes!==null&&minutes<=240?minutes:null;
+ };
  const rules:[keyof CheckInValues,RegExp[]][]=[
   ['travel',pattern('(?:travel|trip|getting home|(?:it )?takes?)\\s*(?:for\\s+|:\\s*)?', '\\s+(?:travel|to (?:get|go) home|home|for travel)')],
   ['rest',pattern('(?:rest|break|(?:i )?(?:need|want) (?:to rest|a break))\\s*(?:for\\s+|:\\s*)?', '\\s+(?:rest|break|to rest|for rest)')],
@@ -94,19 +101,21 @@ export function parseCheckInFollowUp(text:string,stage:CheckInStage):CheckInFoll
  for(let part of parts){
    // Common natural wrappers; keep actual field labels.
    part=part.replace(/^(?:i(?:'ll| will) |i am going to |i(?:'d| would) like to )/,'')
-     .replace(/^(?:i )?(?:have|will have|need|want|(?:it )?takes?) (?=\d+\s*(?:min(?:ute)?s?)?\s+(?:free|to spare|rest|break|to rest|to (?:get|go) home))/, '');
+     .replace(/^(?:it(?:'ll| will) take(?: me)? )/,'')
+     .replace(new RegExp('^(?:i )?(?:have|will have|need|want|(?:it )?takes?) (?='+duration+'\\s+(?:free|to spare|rest|break|to rest|to (?:get|go) home))'), '');
    let matched=false;
    for(const [field,patterns] of rules){
      if(stage==='home'&&field==='travel')continue;
      for(const p of patterns){
        const found=p.exec(part);
        if(!found)continue;
-       if(values[field]!==undefined||parseCheckInMinutes(found[1],240)===null)return {kind:'clarify'};
-       values[field]=String(Number(found[1]));matched=true;break;
+       const minutes=parseEstimate(found[1]);
+       if(values[field]!==undefined||minutes===null)return {kind:'clarify'};
+       values[field]=String(minutes);matched=true;break;
      }
      if(matched)break;
    }
-   if(!matched)return /\d/.test(s)&&/\b(?:minutes?|mins?|travel|rest|free|home|break)\b/.test(s)?{kind:'clarify'}:null;
+   if(!matched)return Object.keys(values).length>0||/\d/.test(s)&&/\b(?:minutes?|mins?|travel|rest|free|home|break)\b/.test(s)?{kind:'clarify'}:null;
  }
  return Object.keys(values).length?{kind:'values',values}:null;
 }

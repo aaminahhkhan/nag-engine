@@ -1,5 +1,5 @@
 import {parseChatStudyWindows,parseChatAgendaWindows,type ChatStudyWindowDraft} from './chatStudyWindows';
-import {CHAT_CLOCK_SOURCE,normalizeChatClockRange,splitChatDuration,containsUnresolvedChatSchedule} from './chatTimeWords';
+import {CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,normalizeChatDuration,normalizeChatClockRange,splitChatDuration,containsUnresolvedChatSchedule} from './chatTimeWords';
 import type {StudySlotWindow} from './studySlots';
 import { parseTaskMoveRequest, type ChatTaskMoveRequest } from './taskMove';
 import type { CheckInStage } from './dayCheckIn';
@@ -25,7 +25,35 @@ export type PlannerChatIntent =
   | { kind: 'day_check_in'; stage: CheckInStage }
   | { kind: 'file_clue'; project: string }
   | { kind:'file_folder_review' }
-  | { kind: 'clarify'; reason?:'window_clock'|'move_clock' };
+  | { kind: 'clarify'; reason?:'window_clock'|'move_clock'|'free_window' };
+
+type AvailabilityIntent=Extract<PlannerChatIntent,{kind:'free_time'|'clarify'}>;
+const clarifyFree=():AvailabilityIntent=>({kind:'clarify',reason:'free_window'});
+
+/** A free window is advisory and starts now only if the user explicitly
+ * describes current availability. Never flatten future, conditional, or
+ * competing commitments into a present work/rest choice. */
+function parseFreeWindow(text:string):AvailabilityIntent|null{
+ const message=text.trim().replace(/[’‘]/g,"'").replace(/\s+/g,' ');
+ const duration='('+CHAT_DURATION_SOURCE+')';
+ const free=new RegExp("^(?:(?:i have|i've got)\\s+"+duration+"\\s+(?:free|to spare)|(?:i'm|im|i am) free for\\s+"+duration+")\\b(.*)$",'i').exec(message);
+ const work=new RegExp("^(?:what (?:can|should) i do in|suggest a task for|i want to work for)\\s+"+duration+"[.!?]?$",'i').exec(message);
+ if(work){const minutes=normalizeChatDuration(work[1]);return minutes!==null&&minutes<=240?{kind:'free_time',minutes,preference:'work'}:clarifyFree();}
+ if(!free){
+   // Even unsupported estimates attached to explicit availability should
+   // request a precise duration instead of being treated as an ordinary draft.
+   return /^(?:(?:i'm|im|i am) free for\b|(?:i have|i've got)\s+(?:\d|about\b|around\b|roughly\b|half\b|an\b|one\b).{0,65}\b(?:free|to spare)\b|(?:what (?:can|should) i do in|suggest a task for|i want to work for)\s+(?:\d|about\b|around\b|half\b|an\b|one\b))/i.test(message)?clarifyFree():null;
+ }
+ const minutes=normalizeChatDuration(free[1]??free[2]);
+ if(minutes===null||minutes>240)return clarifyFree();
+ const aside=free[3].trim().replace(/^[,.;!?]\s*/,'').replace(/[.!?]+$/,'').replace(/^(?:right )?now(?:\s*[,.;!?]\s*|\s+|$)/i,'');
+ if(!aside)return {kind:'free_time',minutes,preference:'ask'};
+ if(/^(?:(?:but|and) )?i (?:need|want) (?:a break|to rest)$/i.test(aside))return {kind:'free_time',minutes,preference:'rest'};
+ if(/^(?:(?:but|and) )?(?:i want to work|what (?:can|should) i do|suggest a task)$/i.test(aside))return {kind:'free_time',minutes,preference:'work'};
+ if(/^(?:(?:but|and) )?(?:i am|i'm|im|i feel) (?:really |so |very |a bit |a little |too )?(?:tired|exhausted|sleepy|drained|burnt out|lazy|unsure)(?: today| right now)?$/i.test(aside)||
+    /^(?:(?:but|and) )?i (?:don't know what to do|do not know what to do)$/i.test(aside))return {kind:'free_time',minutes,preference:'ask'};
+ return clarifyFree();
+}
 
 export function interpretPlannerMessage(text: string): PlannerChatIntent {
   const message = text.trim().replace(/\s+/g, ' ');
@@ -42,10 +70,14 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   const leavingNow = /^(?:(?:i am|i'm|i’m) )?leaving(?: (?:uni(?:versity)?|class|work))?(?: early)?(?: (?:right )?now)?$/i;
   const justLeft = /^i (?:just left|left) (?:uni(?:versity)?|class|work)(?: early)?(?: (?:just )?now)?$/i;
   const headingHome = /^i(?: am|'m|’m) (?:heading|on my way) home(?: (?:right )?now)?$/i;
+  const commaDeparture=/^([^,]+),\s*(.+)$/.exec(leavingClause);
+  const commaAvailability=commaDeparture?parseFreeWindow(commaDeparture[2]):null;
   if ([leavingNow, justLeft].some(pattern =>
     pattern.test(leavingClause) ||
     (headingHome.test(leavingClause.split(/,? and /i)[1] ?? '') &&
-      pattern.test(leavingClause.split(/,? and /i)[0]))
+      pattern.test(leavingClause.split(/,? and /i)[0])) ||
+    (!!commaDeparture&&pattern.test(commaDeparture[1])&&
+      (headingHome.test(commaDeparture[2])||commaAvailability?.kind==='free_time'))
   ) || headingHome.test(leavingClause)) {
     return {kind:'day_check_in',stage:'leaving'};
   }
@@ -99,26 +131,8 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (/^(?:i (?:need|want) (?:a break|to rest)|rest|take a break)[.!?]?$/i.test(message)) {
     return { kind: 'rest' };
   }
-  const free = /^(?:(?:i have|i've got)\s+(\d{1,3})\s*(?:min(?:ute)?s?)\s+(?:free|to spare)|(?:i'm|i am) free for\s+(\d{1,3})\s*(?:min(?:ute)?s?))\b(.*)$/i.exec(message);
-  const work = /^(?:(?:what (?:can|should) i do in|suggest a task for|i want to work for)\s+(\d{1,3})\s*(?:min(?:ute)?s?))[.!?]?$/i.exec(message);
-  if (work) {
-    const minutes = Number(work[1]);
-    return minutes >= 1 && minutes <= 240 ? { kind: 'free_time', minutes, preference: 'work' } : { kind: 'clarify' };
-  }
-  if (free) {
-    const minutes = Number(free[1] ?? free[2]);
-    if (minutes < 1 || minutes > 240) return { kind: 'clarify' };
-    const aside = free[3].trim().replace(/^[,.;!?]\s*/, '').replace(/[.!?]$/, '');
-    if (!aside) return { kind: 'free_time', minutes, preference: 'ask' };
-    if (/^(?:(?:but|and) )?i (?:need|want) (?:a break|to rest)$/i.test(aside)) {
-      return { kind: 'free_time', minutes, preference: 'rest' };
-    }
-    if (/^(?:(?:but|and) )?(?:i want to work|what (?:can|should) i do|suggest a task)$/i.test(aside)) {
-      return { kind: 'free_time', minutes, preference: 'work' };
-    }
-    // Being tired or hesitant is context, not a directive to schedule work or a break.
-    return { kind: 'free_time', minutes, preference: 'ask' };
-  }
+  const availability=parseFreeWindow(message);
+  if(availability)return availability;
   const requested = /^(?:please )?(?:add(?: a)? task\s*[:–-]\s*|add\s*:\s*|i need to\s+|i have to\s+)(.+)$/i.exec(message)?.[1];
   if (!requested || /\b(?:and (?:i )?(?:need|have|want) to|also i)\b/i.test(requested)) {
     return { kind: 'clarify' };

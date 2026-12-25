@@ -14,7 +14,7 @@ describe('X chat input', () => {
     expect(interpretPlannerMessage('I have 25 minutes free.')).toEqual({kind:'free_time',minutes:25,preference:'ask'});
     expect(interpretPlannerMessage("I'm free for 45 minutes")).toEqual({kind:'free_time',minutes:45,preference:'ask'});
     expect(interpretPlannerMessage('I need to rest.')).toEqual({kind:'rest'});
-    expect(interpretPlannerMessage('I am free for 999 minutes')).toEqual({kind:'clarify'});
+    expect(interpretPlannerMessage('I am free for 999 minutes')).toEqual({kind:'clarify',reason:'free_window'});
   });
   it('separates sharing availability from choosing a task or a break', () => {
     expect(interpretPlannerMessage('I have 25 minutes free but I am exhausted'))
@@ -25,6 +25,24 @@ describe('X chat input', () => {
       .toEqual({kind:'free_time',minutes:25,preference:'work'});
     expect(interpretPlannerMessage('I have 25 minutes free. Suggest a task.'))
       .toEqual({kind:'free_time',minutes:25,preference:'work'});
+  });
+
+  it('understands exact natural hour-and-minute availability without guessing future windows', () => {
+    expect(interpretPlannerMessage('I’ve got half an hour free, but I’m tired.'))
+      .toEqual({kind:'free_time',minutes:30,preference:'ask'});
+    expect(interpretPlannerMessage('I am free for 1 hour and 15 minutes right now'))
+      .toEqual({kind:'free_time',minutes:75,preference:'ask'});
+    expect(interpretPlannerMessage('What can I do in an hour?'))
+      .toEqual({kind:'free_time',minutes:60,preference:'work'});
+    expect(interpretPlannerMessage('I have half an hour free, but I need to rest.'))
+      .toEqual({kind:'free_time',minutes:30,preference:'rest'});
+    for(const message of [
+      'I have 25 minutes free tomorrow','I have 25 minutes free after tuition',
+      'I have half an hour free later','I have 25 minutes free but my class starts in 5 minutes',
+      'I have 25 minutes free if class is cancelled','I have 5 hours free',
+      'I am free for 1 hour 60 minutes','I am free for about an hour',
+      'I am free for 0 minutes','What can I do in an hour tomorrow',
+    ]) expect(interpretPlannerMessage(message),message).toEqual({kind:'clarify',reason:'free_window'});
   });
 
   it('does not turn unsupported commitments into tasks', () => {

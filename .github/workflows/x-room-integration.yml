@@ -294,6 +294,7 @@ jobs:
             morningReviewBrowserSmoke.cjs \
             profileSettingsPeerBrowserSmoke.cjs \
             restFollowupBrowserSmoke.cjs \
+            chatNaturalAvailabilityBrowserSmoke.cjs \
             playerTitlesBrowserSmoke.cjs \
             playerThemesBrowserSmoke.cjs \
             playerStylesBrowserSmoke.cjs \
