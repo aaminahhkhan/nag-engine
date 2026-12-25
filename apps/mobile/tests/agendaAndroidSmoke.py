@@ -458,7 +458,11 @@ def smoke():
     scroll_find("No matching tasks")
     scroll_tap("Clear task filters")
     scroll_tap("Find tasks")
-    study_input("Search today's tasks","Grade 10")
+    # Search is a single-line input with an IME Search action. On b2be258
+    # the keyboard was still transitioning when study_input sent BACK; the
+    # log shows that key closed MainActivity, not the keyboard (no crash).
+    # Submit the actual focused search field instead of navigating Back.
+    agenda_search("Grade 10")
     scroll_find("Showing 1 of 5 tasks")
     scroll_find("Draft the Grade 10 test",exact=False)
     assert find("Draft the Grade 10 test",exact=False,checkable=True).get("checked")=="false"
@@ -782,6 +786,12 @@ def editable_input(label):
             if node is not None:return node
             if not swipe_agenda_list(tree,down=down):break
     raise AssertionError(f"No visible editable input {label!r}")
+
+
+def agenda_search(value):
+    touch(editable_input("Search today's tasks"))
+    adb("shell", "input", "text", value.replace(" ", "%s"))
+    adb("shell", "input", "keyevent", "KEYCODE_ENTER")
 
 
 def study_find(label, exact=True, actionable=False):

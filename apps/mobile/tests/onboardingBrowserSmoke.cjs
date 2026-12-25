@@ -18,18 +18,24 @@ async function firstRun(browser, width, height, prayers) {
     await page.goto(url.href);
     const guide=page.getByTestId('onboarding-x-guide');await guide.waitFor();await page.getByTestId('onboarding-x-portrait').waitFor();
     assert.equal(await guide.getByRole('progressbar',{name:'Setup progress'}).getAttribute('aria-valuenow'),'1');
+    const paint=loc=>loc.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.querySelector('div')||el).color}));
+    const contrast=({bg,fg})=>{const lum=c=>c.match(/\d+/g).slice(0,3).map(n=>{const v=+n/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);const a=lum(bg),b=lum(fg);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+    assert.equal((await paint(guide)).bg,'rgb(220, 238, 230)');
     const name = page.getByRole('textbox',{name:'What X should call you'});
     assert.equal(await name.inputValue(),'Sample player');
     await name.fill('  River  ');
     const next = page.getByRole('button',{name:'Next',exact:true});
     await next.click();
-    await page.getByRole('radio',{name:'Prefer not to say'}).waitFor();assert.equal(await guide.getByRole('progressbar',{name:'Setup progress'}).getAttribute('aria-valuenow'),'2');
+    const unset=page.getByRole('radio',{name:'Prefer not to say'});await unset.waitFor();assert.equal(await unset.getAttribute('aria-checked'),'true');assert.match(await unset.textContent(),/✓/);assert.equal((await paint(unset)).bg,'rgb(224, 234, 241)');assert(contrast(await paint(unset))>=4.5);assert.equal(await guide.getByRole('progressbar',{name:'Setup progress'}).getAttribute('aria-valuenow'),'2');
     await page.getByRole('button',{name:'Back',exact:true}).click();
     assert.equal(await name.inputValue(),'  River  ');
     await next.click();
     await next.click();
     assert.ok(await next.isDisabled(), 'Should require an explicit prayer choice, even with an existing name');
-    await page.getByRole('radio',{name:prayers ? /Track daily prayers/ : /Tasks only for now/}).click();
+    const yes=page.getByRole('radio',{name:/Track daily prayers/}),no=page.getByRole('radio',{name:/Tasks only for now/});
+    assert.equal(await yes.getAttribute('aria-checked'),'false');assert.equal(await no.getAttribute('aria-checked'),'false');assert.equal((await paint(yes)).bg,(await paint(no)).bg);assert.equal((await paint(next)).bg,'rgb(233, 225, 239)');assert(contrast(await paint(next))>=4.5);
+    const choice=prayers?yes:no;await choice.click();assert.equal(await choice.getAttribute('aria-checked'),'true');assert.match(await choice.textContent(),/✓/);assert.equal((await paint(choice)).bg,prayers?'rgb(248, 231, 193)':'rgb(224, 234, 241)');assert(contrast(await paint(choice))>=4.5);assert.equal((await paint(next)).bg,'rgb(129, 63, 72)');
+    if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+`/setup-choice-${width}.png`});}
     await next.click();
     await page.getByRole('heading',{name:'Make the day yours.'}).waitFor();
     await page.reload();

@@ -69,6 +69,14 @@ class ScrollContract(unittest.TestCase):
             self.assertEqual(smoke.editable_input("Task date").get("text"),"2026-12-25")
             swipe.assert_not_called()
 
+    def test_agenda_search_submits_single_line_without_back_navigation(self):
+        target=ET.fromstring('<node class="android.widget.EditText" bounds="[0,50][200,100]"/>')
+        with patch.object(smoke,"editable_input",return_value=target) as field, patch.object(smoke,"touch") as touch, patch.object(smoke,"adb") as adb:
+            smoke.agenda_search("Grade 10")
+            field.assert_called_once_with("Search today's tasks")
+            touch.assert_called_once_with(target)
+            self.assertEqual([c.args for c in adb.call_args_list],[('shell','input','text','Grade%s10'),('shell','input','keyevent','KEYCODE_ENTER')])
+
     def test_missing_action_never_fakes_a_tap(self):
         with patch.object(smoke,"ui_tree",return_value=tree(2)),patch.object(smoke,"swipe_agenda_list",return_value=False),patch.object(smoke,"touch") as touch:
             with self.assertRaises(AssertionError):

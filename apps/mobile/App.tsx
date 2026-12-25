@@ -3,6 +3,8 @@ import {equippedPlayerCompanion} from '@foundation/core';
 import {PlayerPaletteProvider} from './src/theme/PlayerPalette';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { BlueHourReveal } from './src/components/BlueHourMotion';
+import XPortrait from './src/components/XPortrait';
+import {visualSemantics as semantic} from './src/theme/visualSemantics';
 import { blueHourButtons as buttonArt } from './src/theme/blueHourButtons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -12,6 +14,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -453,7 +456,7 @@ function SignedInShell({
         </View>
       )}
       {!!data.nagHistoryNotice&&!appLocked&&<View style={styles.devClockBanner}><Text accessibilityLiveRegion="polite" style={styles.devClockBannerText}>{data.nagHistoryNotice}</Text></View>}
-      {!data.agendaUnavailable&&guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
+      {!data.needsOnboarding&&!data.agendaUnavailable&&guest.tasks.length>0&&<View style={styles.guestImportBanner}><Text style={styles.guestImportText}>{guest.tasks.length} offline task{guest.tasks.length===1?'':'s'} ready</Text><Pressable accessibilityRole="button" onPress={()=>setGuestImportOpen(true)} style={styles.guestImportButton}><Text style={buttonArt.label}>Import offline plan</Text></Pressable></View>}
       {draftOnline&&route!=='offline-plan'&&(route==='home'||route==='agenda')&&(offlineDrafts.record||offlineDrafts.error)&&<View style={styles.guestImportBanner}>
         <Text style={styles.guestImportText}>{offlineDrafts.record?'Saved offline task drafts':'Offline drafts need review'}</Text>
         <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review drafts</Text></Pressable>
@@ -832,7 +835,7 @@ function SignedInShell({
         }}
       />}
 
-      <GuestImportModal visible={!appLocked&&guestImportOpen&&!!data.profile&&!data.calendarChanging} guest={guest} accountId={session.user.id} today={data.todayDate} zone={data.timezone} busy={data.busy} onClose={()=>setGuestImportOpen(false)} onImport={data.importGuestTask} onCheck={data.checkGuestImport}/>
+      <GuestImportModal visible={!appLocked&&guestImportOpen&&!data.needsOnboarding&&!!data.profile?.onboarded_at&&!data.calendarChanging} guest={guest} accountId={session.user.id} today={data.todayDate} zone={data.timezone} busy={data.busy} onClose={()=>setGuestImportOpen(false)} onImport={data.importGuestTask} onCheck={data.checkGuestImport}/>
 
       {!appLocked && settingsOpen && data.profile && <ProfileSettingsModal
         profile={data.profile}
@@ -1040,9 +1043,12 @@ function AuthenticatedApp() {
         style={styles.screen}
       >
         <View style={styles.topRule} />
-        <View style={styles.content}>
+        <ScrollView style={styles.authScroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="auth-scroll">
           <View style={styles.panel}>
-            <Text style={styles.eyebrow}>LIFEQUEST</Text>
+            <View style={styles.authWelcome} testID="auth-welcome">
+              <XPortrait size={52} testID="auth-x-portrait"/>
+              <View style={styles.authWelcomeCopy}><Text style={styles.eyebrow}>LIFEQUEST</Text><Text style={styles.authGreeting}>A little better, every day.</Text><Text style={styles.authCaption}>Plan your day, at your pace.</Text></View>
+            </View>
             {!supabase ? <>
               <Text accessibilityRole="header" style={styles.title}>Sign-in is unavailable</Text>
               <Text accessibilityLiveRegion="polite" style={styles.body}>LifeQuest can’t connect to sign-in in this build. If you’re using a preview, go back to the latest shared LifeQuest link.</Text>
@@ -1096,7 +1102,7 @@ function AuthenticatedApp() {
                   pressed && styles.pressed,
                 ]}
               >
-                <Text style={styles.primaryButtonText}>
+                <Text style={[styles.primaryButtonText,(busy||!email.trim()||password.length<6)&&styles.disabledText]}>
                   {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
                 </Text>
               </Pressable>
@@ -1116,9 +1122,9 @@ function AuthenticatedApp() {
               </Pressable>
             </>}
             <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void guest.enterGuest()} style={styles.guestButton}><Text style={styles.guestButtonText}>Plan offline as guest</Text></Pressable>
-            <Text style={styles.guestNote}>No account, paid API, or internet required. Guest planning never fabricates rewards.</Text>
+            <Text style={styles.guestNote}>Your offline plan stays on this device until you choose to import it. Local checks don’t earn Coins.</Text>
           </View>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </PhoneFrame>
   );
@@ -1134,20 +1140,25 @@ const styles = StyleSheet.create({
   },
   screen: { flex: 1, backgroundColor:blue.night },
   topRule: { height: 5, backgroundColor: blue.gold },
+  authScroll:{flex:1},
   content: {
-    flex: 1,
+    flexGrow: 1,
     width: '100%',
     justifyContent: 'center',
-    paddingHorizontal: theme.spacing.xl,
-    paddingVertical: theme.spacing.xl,
+    paddingHorizontal: 14,
+    paddingVertical: 18,
   },
   panel: { width: '100%', backgroundColor:blue.paper, borderColor:blue.paperBorder, borderWidth:1, borderRadius:16, padding:16 },
+  authWelcome:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:12,padding:10,marginBottom:12,flexDirection:'row',alignItems:'center',gap:10},
+  authWelcomeCopy:{flex:1,minWidth:0},
+  authGreeting:{color:semantic.care.ink,fontSize:16,fontWeight:'800',lineHeight:20},
+  authCaption:{color:semantic.care.ink,fontSize:12,lineHeight:16},
   eyebrow: {
-    color: theme.colors.accent,
+    color: semantic.care.ink,
     fontSize: theme.typography.size.sm,
     fontWeight: theme.typography.weight.bold,
     letterSpacing: 1.2,
-    marginBottom: theme.spacing.sm,
+    marginBottom: 2,
   },
   title: {
     color: theme.colors.textPrimary,
@@ -1159,7 +1170,7 @@ const styles = StyleSheet.create({
     color: theme.colors.textSecondary,
     fontSize: theme.typography.size.base,
     lineHeight: theme.typography.lineHeight.relaxed,
-    marginBottom: theme.spacing.lg,
+    marginBottom: 4,
   },
   label: {
     color: theme.colors.textPrimary,
@@ -1195,13 +1206,14 @@ const styles = StyleSheet.create({
   primaryButtonText: { ...buttonArt.label,
     fontSize: theme.typography.size.base,
   },
-  disabled: { opacity: 0.45 },
+  disabled: { backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border },
+  disabledText:{color:semantic.muted.ink},
   pressed: { opacity: 0.8 },
-  modeButton: { ...buttonArt.tile, alignSelf: 'center', padding: theme.spacing.md, marginTop: theme.spacing.xs },
-  modeButtonText: { ...buttonArt.label,
+  modeButton: { ...buttonArt.tile, backgroundColor:blue.paper,borderColor:blue.paperBorder,borderBottomColor:blue.paperBorder, minHeight:44,alignSelf: 'center', padding:12,marginTop:6,justifyContent:'center' },
+  modeButtonText: { color:blue.ink,fontWeight:'800',
     fontSize: theme.typography.size.md,
   },
-  guestImportBanner:{backgroundColor:'#efe3bd',borderBottomColor:blue.gold,borderBottomWidth:1,paddingHorizontal:12,paddingVertical:7,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},guestImportText:{color:blue.ink,fontWeight:'800',flex:1},guestImportButton:{...buttonArt.tile,paddingHorizontal:10,paddingVertical:7},guestButton:{...buttonArt.tile,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:12},guestButtonText:{...buttonArt.label,fontSize:theme.typography.size.base},guestNote:{color:theme.colors.textSecondary,fontSize:12,lineHeight:17,textAlign:'center',marginTop:6},
+  guestImportBanner:{backgroundColor:'#efe3bd',borderBottomColor:blue.gold,borderBottomWidth:1,paddingHorizontal:12,paddingVertical:7,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},guestImportText:{color:blue.ink,fontWeight:'800',flex:1},guestImportButton:{...buttonArt.tile,paddingHorizontal:10,paddingVertical:7},guestButton:{...buttonArt.tile,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink,minHeight:48,alignItems:'center',justifyContent:'center',marginTop:10},guestButtonText:{color:semantic.plan.ink,fontWeight:'800',fontSize:theme.typography.size.base},guestNote:{color:theme.colors.textSecondary,fontSize:12,lineHeight:17,textAlign:'center',marginTop:6},
   loading: {
     flex: 1,
     alignItems: 'center',

@@ -215,7 +215,12 @@ def reviewed_agenda_schedule():
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch");ui.find("0 Coins")
     button("Agenda");button("Plan several tasks",scroll=True);ui.find("Plan several tasks")
     button("Next day",scroll=True);ui.scroll_find("Tomorrow",exact=False)
-    fill("Window start","09:00",clear=True);fill("Window end","13:00",clear=True);fill("Rest minutes at start","15",clear=True)
+    # b2be258's Agenda and 1f458b7's installed domain artifacts both
+    # recorded a pending IME showing transition and BACK closing the activity.
+    # These are single-line clock/minutes inputs: submit the field, not Back.
+    for label,value in (("Window start","09:00"),("Window end","13:00"),("Rest minutes at start","15")):
+        fill(label,value,clear=True,dismiss=False)
+        ui.adb("shell","input","keyevent","KEYCODE_ENTER")
     button("Review available task times",scroll=True)
     ui.scroll_find("Select suggested time for Birch read chapter · 09:15 – 09:45 · 30 min",exact=False)
     second=ui.study_find("Select suggested time for Birch write notes · 10:55 – 11:25 · 30 min",exact=False,actionable=True)

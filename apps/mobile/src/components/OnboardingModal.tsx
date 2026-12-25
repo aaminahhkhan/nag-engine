@@ -3,6 +3,7 @@ import XPortrait from './XPortrait';
 import {BlueHourReveal} from './BlueHourMotion';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -215,13 +216,14 @@ export default function OnboardingModal({
                     <Pressable
                       key={option.value}
                       accessibilityRole="radio"
-                      accessibilityState={{ selected,disabled:pending }}
+                      accessibilityLabel={option.label}
+                      accessibilityState={{ checked:selected,disabled:pending }} aria-checked={selected}
                       disabled={pending}
                       onPress={() => update({gender:option.value})}
                       style={[styles.choiceBtn, selected && styles.choiceBtnSelected]}
                     >
                       <Text style={[styles.choiceText, selected && styles.choiceTextSelected]}>
-                        {option.label}
+                        {selected?'✓ ':''}{option.label}
                       </Text>
                     </Pressable>
                   );
@@ -239,24 +241,26 @@ export default function OnboardingModal({
               <View style={styles.choiceList}>
                 <Pressable
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: prayerChoice === true, disabled: pending }}
+                  accessibilityLabel="Yes — Track daily prayers"
+                  accessibilityState={{ checked: prayerChoice === true, disabled: pending }} aria-checked={prayerChoice===true}
                   disabled={pending}
                   onPress={() => update({prayersEnabled:true})}
-                  style={[styles.choiceBtn, prayerChoice === true && styles.choiceBtnSelected]}
+                  style={[styles.choiceBtn, prayerChoice === true && styles.choicePrayerSelected]}
                 >
-                  <Text style={[styles.choiceText, prayerChoice === true && styles.choiceTextSelected]}>
-                    Yes — Track daily prayers
+                  <Text style={[styles.choiceText, prayerChoice === true && styles.choicePrayerText]}>
+                    {prayerChoice===true?'✓ ':''}Yes — Track daily prayers
                   </Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="radio"
-                  accessibilityState={{ selected: prayerChoice === false, disabled: pending }}
+                  accessibilityLabel="No — Tasks only for now"
+                  accessibilityState={{ checked: prayerChoice === false, disabled: pending }} aria-checked={prayerChoice===false}
                   disabled={pending}
                   onPress={() => update({prayersEnabled:false})}
                   style={[styles.choiceBtn, prayerChoice === false && styles.choiceBtnSelected]}
                 >
                   <Text style={[styles.choiceText, prayerChoice === false && styles.choiceTextSelected]}>
-                    No — Tasks only for now
+                    {prayerChoice===false?'✓ ':''}No — Tasks only for now
                   </Text>
                 </Pressable>
               </View>
@@ -274,8 +278,8 @@ export default function OnboardingModal({
             <Text style={styles.hint}>Only enable if you want task and study alerts. You can change this later.</Text>
             <View style={styles.choiceList}>
               {[true,false].map(enabled=><Pressable key={String(enabled)} accessibilityRole="radio" aria-checked={draft.nagsEnabled===enabled}
-                accessibilityState={{checked:draft.nagsEnabled===enabled}} disabled={pending} style={[styles.choiceBtn,draft.nagsEnabled===enabled&&styles.choiceBtnSelected]}
-                onPress={()=>update({nagsEnabled:enabled})}><Text style={[styles.choiceText,draft.nagsEnabled===enabled&&styles.choiceTextSelected]}>{enabled?'Enable X reminders':'Keep reminders off'}</Text></Pressable>)}
+                accessibilityLabel={enabled?'Enable X reminders':'Keep reminders off'} accessibilityState={{checked:draft.nagsEnabled===enabled}} disabled={pending} style={[styles.choiceBtn,draft.nagsEnabled===enabled&&styles.choiceBtnSelected]}
+                onPress={()=>update({nagsEnabled:enabled})}><Text style={[styles.choiceText,draft.nagsEnabled===enabled&&styles.choiceTextSelected]}>{draft.nagsEnabled===enabled?'✓ ':''}{enabled?'Enable X reminders':'Keep reminders off'}</Text></Pressable>)}
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Quiet hours (optional)" accessibilityState={{expanded:quietOpen,disabled:pending}} aria-expanded={quietOpen} disabled={pending} onPress={()=>setQuietOpen(v=>!v)} style={styles.disclosure}>
               <View style={styles.flex1}><Text style={styles.xLine}>Quiet hours (optional)</Text><Text style={styles.hint}>{draft.quietHoursStart||draft.quietHoursEnd?(draft.quietHoursStart||'…')+' to '+(draft.quietHoursEnd||'…'):'Not set · optional'}</Text></View>
@@ -294,11 +298,11 @@ export default function OnboardingModal({
         {loaded&&<View style={styles.footer} testID="onboarding-actions">
           {step===3&&(saveFailed||localError)&&!stale&&<View style={styles.errorBox}><Text accessibilityRole="alert" style={styles.errorText}>{localError||error||'Couldn’t save your choices. Try again when you’re ready.'}</Text></View>}
           <View style={styles.navRow}>
-            {step>0&&<Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={blocked} onPress={()=>void navigate((step-1) as OnboardingDraft['step'])} style={[styles.secondaryBtn,blocked&&styles.disabled]}><Text style={styles.secondaryBtnText}>Back</Text></Pressable>}
+            {step>0&&<Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={blocked} onPress={()=>void navigate((step-1) as OnboardingDraft['step'])} style={[styles.secondaryBtn,blocked&&styles.disabled]}><Text style={[styles.secondaryBtnText,blocked&&styles.disabledText]}>Back</Text></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel={step===3?'Start':'Next'} accessibilityState={{disabled:primaryDisabled,busy:pending}}
               disabled={primaryDisabled} onPress={()=>step===3?void handleFinish():void navigate((step+1) as OnboardingDraft['step'])}
               style={({pressed})=>[styles.primaryBtn,styles.flex1,primaryDisabled&&styles.disabled,pressed&&styles.pressed]}>
-              {pending?<ActivityIndicator color={theme.colors.textInverse} size="small"/>:<Text style={styles.primaryBtnText}>{step===3?'Start':'Next'}</Text>}
+              {pending?<ActivityIndicator color={semantic.muted.ink} size="small"/>:<Text style={[styles.primaryBtnText,primaryDisabled&&styles.disabledText]}>{step===3?'Start':'Next'}</Text>}
             </Pressable>
           </View>
         </View>}
@@ -328,14 +332,15 @@ const styles = StyleSheet.create({
   bodyScroll:{flexGrow:0,flexShrink:1},
   cardContent:{padding:theme.spacing.lg,gap:theme.spacing.md,width:'100%'},
   footer:{padding:theme.spacing.lg,paddingTop:10,borderTopWidth:1,borderColor:theme.colors.border,gap:8},
-  disabled:{opacity:.55},
+  disabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},
+  disabledText:{color:semantic.muted.ink},
   disclosure:{borderWidth:1,borderColor:theme.colors.border,borderRadius:theme.radii.md,minHeight:52,padding:10,flexDirection:'row',alignItems:'center',gap:8,backgroundColor:theme.colors.surfaceMuted},
   chevron:{color:blue.ink,fontWeight:'800',fontSize:22},quietPanel:{gap:6},
   hint:{color:theme.colors.textSecondary,fontSize:13,lineHeight:19},
   xHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',padding:theme.spacing.lg,paddingBottom:10,borderBottomWidth:1,borderColor:theme.colors.border,
+    justifyContent: 'space-between',padding:theme.spacing.lg,paddingBottom:10,borderBottomWidth:1,borderColor:semantic.care.border,backgroundColor:semantic.care.surface,borderTopLeftRadius:theme.radii.xl,borderTopRightRadius:theme.radii.xl,
   },
   xAvatar: {
     width: 52,
@@ -348,21 +353,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   guideIdentity:{flexDirection:'row',alignItems:'center',gap:8,flex:1,minWidth:0},
-  guideMotion:{flexShrink:0},guideName:{fontSize:17,fontWeight:'800',color:blue.ink},
-  guideCaption:{fontSize:11,color:blue.secondary},
+  guideMotion:{flexShrink:0},guideName:{fontSize:17,fontWeight:'800',color:semantic.care.ink},
+  guideCaption:{fontSize:11,color:semantic.care.ink},
   stepGroup:{alignItems:'center',gap:5},steps:{flexDirection:'row',gap:3},
   stepDot:{width:14,height:4,borderRadius:2,backgroundColor:blue.paperBorder},
-  stepDotDone:{backgroundColor:blue.violet},
+  stepDotDone:{backgroundColor:semantic.care.ink},
   stepPill: {
-    backgroundColor: theme.colors.surfaceMuted,
+    backgroundColor: semantic.care.surface,
     borderRadius: theme.radii.pill,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: theme.colors.borderSubtle,
+    borderColor: semantic.care.border,
   },
   stepPillText: {
-    color: theme.colors.textSecondary,
+    color: semantic.care.ink,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.semibold,
   },
@@ -400,15 +405,17 @@ const styles = StyleSheet.create({
   choiceList: {
     gap: theme.spacing.xs,
   },
-  choiceBtn: { ...buttonArt.tile,minHeight:44,justifyContent:'center',
+  choiceBtn: { ...buttonArt.tile,minHeight:44,justifyContent:'center',backgroundColor:blue.paper,borderColor:blue.paperBorder,borderBottomColor:blue.paperBorder,
     paddingVertical: 11,
     paddingHorizontal: theme.spacing.md,
   },
-  choiceBtnSelected: { ...buttonArt.selected },
-  choiceText: { ...buttonArt.label,
+  choiceBtnSelected: { backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink },
+  choicePrayerSelected:{backgroundColor:semantic.prayer.surface,borderColor:semantic.prayer.ink,borderBottomColor:semantic.prayer.ink},
+  choiceText: { color:blue.ink,fontWeight:'700',
     fontSize: theme.typography.size.md,
   },
-  choiceTextSelected: { ...buttonArt.selectedLabel },
+  choiceTextSelected: { color:semantic.plan.ink,fontWeight:'800' },
+  choicePrayerText:{color:semantic.prayer.ink,fontWeight:'800'},
   navRow: {
     flexDirection: 'row',
     gap: theme.spacing.sm,
@@ -425,14 +432,14 @@ const styles = StyleSheet.create({
   primaryBtnText: { ...buttonArt.label,
     fontSize: theme.typography.size.md,
   },
-  secondaryBtn: { ...buttonArt.tile,minHeight:48,
+  secondaryBtn: { ...buttonArt.tile,minHeight:48,backgroundColor:blue.paper,borderColor:blue.paperBorder,borderBottomColor:blue.paperBorder,
 
     paddingVertical: 12,
     paddingHorizontal: theme.spacing.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryBtnText: { ...buttonArt.label,
+  secondaryBtnText: { color:blue.ink,fontWeight:'700',
     fontSize: theme.typography.size.md,
   },
   pressed: {
