@@ -1204,6 +1204,15 @@ def private_reminder_chat():
     ui.launch_clean_qa();ui.find("Agenda Birch");button("Health log",scroll=True);button("Water & sleep log",scroll=True)
     ui.scroll_find("250 mL");button("Water",scroll=True);ui.scroll_find("Water · 250 mL")
     ui.capture("private-daily-care-restart")
+    button("7-day history",scroll=True);ui.scroll_find("Your 7-day history")
+    ui.scroll_find("250 mL");ui.scroll_find("1 of 7 dates");ui.scroll_find("Not logged")
+    assert not ui.matching_node(ui.ui_tree(),"Record water",exact=True,checkable=False),"Day actions must not crowd the private history"
+    ui.capture("private-daily-care-week-history")
+    button("Earlier 7 days",scroll=True);ui.scroll_find("0 of 7 dates")
+    assert not ui.matching_node(ui.ui_tree(),"250 mL",exact=True,checkable=False),"Earlier empty week must not display the current week's amount"
+    button("Latest 7 days",scroll=True);ui.scroll_find("250 mL")
+    button("Day",scroll=True);ui.scroll_find("Water · 250 mL")
+    ui.capture("private-daily-care-week-return")
     button("Health log");button("Home");button("Chat with X",scroll=True)
     fill("Message X","Log water: 125 mL now",clear=True);button("Send message")
     ui.scroll_find("Private review from Chat.",exact=False)

@@ -51,3 +51,27 @@ describe('daily care log',()=>{
    expect(careSummary(decodeDailyCare(raw),'2026-12-23').sleepMinutes).toBe(510);
  });
 });
+
+import {careDateOffset,careHistoryWindow} from '../src/planner/dailyCare';
+it('shows a bounded seven-date history with absent metrics unknown, retaining saved day and wake date',()=>{
+ const rows=[entry(voda,'a'),entry(sleep,'b'),entry({...voda,day:'2026-12-19',ml:'150'},'c')];
+ const history=careHistoryWindow(rows,'2026-12-23','2026-12-23')!;
+ expect(history.startDay).toBe('2026-12-17');
+ expect(history.days.map(d=>d.day)).toEqual(['2026-12-23','2026-12-22','2026-12-21','2026-12-20','2026-12-19','2026-12-18','2026-12-17']);
+ expect(history.days[0]).toMatchObject({waterMl:250,waterCount:1,sleepMinutes:510,sleepCount:1});
+ expect(history.days[1]).toMatchObject({waterMl:null,waterCount:0,sleepMinutes:null,sleepCount:0});
+ expect(history.days[4]).toMatchObject({waterMl:150,waterCount:1,sleepMinutes:null,sleepCount:0});
+ expect(history).toMatchObject({waterDays:2,sleepDays:1,waterMl:400,sleepMinutes:510});
+ const otherZone=entry({kind:'water',day:'2026-12-22',time:'23:50',ml:'100'},'different-zone',[],'America/New_York');
+ expect(otherZone).toMatchObject({kind:'water',at:'2026-12-23T04:50:00.000Z',day:'2026-12-22'});
+ expect(careHistoryWindow([...rows,otherZone],'2026-12-23','2026-12-23')?.days[1]).toMatchObject({day:'2026-12-22',waterMl:100,sleepMinutes:null});
+ expect(careHistoryWindow(rows,'2026-12-16','2026-12-23')).toMatchObject({waterDays:0,sleepDays:0,waterMl:null,sleepMinutes:null});
+ expect(careHistoryWindow(rows,'2026-12-24','2026-12-23')).toBeNull();
+ expect(careHistoryWindow([], 'bad','2026-12-23')).toBeNull();
+ expect(careHistoryWindow([],'0000-01-04','2026-12-23')).toBeNull();
+ expect(careDateOffset('2027-01-02',-6)).toBe('2026-12-27');
+ expect(careDateOffset('2026-12-27',7)).toBe('2027-01-03');
+ expect(careDateOffset('2026-02-30',1)).toBeNull();
+ expect(careDateOffset('9999-12-31',1)).toBeNull();
+ expect(careDateOffset('2026-12-23',8)).toBeNull();
+});

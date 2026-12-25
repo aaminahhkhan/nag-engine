@@ -48,6 +48,10 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    const field=name=>page.getByRole('textbox',{name,exact:true});
    const screen=page.getByTestId('daily-care-screen');
    const water=page.getByTestId('water-total'),sleep=page.getByTestId('sleep-total');
+   const history=page.getByTestId('care-history'),historyTab=page.getByRole('tab',{name:'7-day history',exact:true}),dayTab=page.getByRole('tab',{name:'Day',exact:true});
+   const historyDay=day=>page.getByTestId('care-history-day-'+day);
+   async function openHistory(){await historyTab.tap();await history.waitFor();}
+   async function openDay(date){await historyDay(date).tap();await water.waitFor();}
    async function open(){await btn('Health log').tap();await btn('Water & sleep log').tap();await screen.waitFor();}
    async function recordWater(ml,time){
      await btn('Record water').tap();await field('Water time').fill(time);await field('Amount (mL)').fill(ml);await btn('Save care record').tap();
@@ -60,6 +64,18 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    for(const label of ['Record water','Record sleep']){const box=await btn(label).boundingBox();assert(box&&box.height>=44&&box.width>=44);}
    assert.equal(await field('View date').count(),0,'Date details do not crowd the daily overview');
    await page.screenshot({path:out+'/care-overview-'+w+'.png'});
+   for(const tab of [historyTab,dayTab]){const box=await tab.boundingBox();assert(box&&box.width>=44&&box.height>=44);}
+   await openHistory();
+   assert.equal(await water.count(),0,'History is its own focused view, not another panel below day actions');
+   assert.equal(await btn('Record water').count(),0);assert.equal(await history.getByTestId('care-week-water-total').innerText(),'Not logged');
+   assert.equal(await history.getByTestId('care-week-sleep-total').innerText(),'Not logged');
+   assert.equal(await history.locator('[data-testid^="care-history-day-"]').count(),7);
+   assert.equal(await historyDay(today).getByText('Not logged',{exact:true}).count(),2);
+   assert.equal(await btn('Newer 7 days').isEnabled(),false);
+   for(const label of ['Earlier 7 days','Newer 7 days']){const box=await btn(label).boundingBox();assert(box&&box.height>=44&&box.width>=44);}
+   await btn('Earlier 7 days').tap();await historyDay('2026-12-16').waitFor();assert.equal(await historyDay(today).count(),0);
+   await btn('Latest 7 days').tap();await historyDay(today).waitFor();await openDay('2026-12-22');await sleep.getByText('Not logged',{exact:true}).waitFor();await btn('Today').tap();
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null,'Browsing weekly history never creates records');
    await btn('Choose record date').tap();await field('View date').fill('2099-12-31');await btn('Show date').tap();
    await page.getByText('Choose today or a date in the past.').waitFor();
    await field('View date').fill('2026-12-22');await btn('Show date').tap();await page.getByRole('button',{name:'Today',exact:true}).waitFor();
@@ -111,8 +127,29 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    await btn('Today').tap();await sleep.getByText('8h 30m',{exact:true}).waitFor();
    await page.reload();await water.getByText('300 mL',{exact:true}).waitFor();await sleep.getByText('8h 30m',{exact:true}).waitFor();
    await btn('Edit sleep record').tap();await field('Sleep start time').fill('22:30');await btn('Save care record').tap();await sleep.getByText('9h 0m',{exact:true}).waitFor();
-   const real=JSON.parse(await page.evaluate(k=>localStorage.getItem(k),key(A)));
-   assert.equal(real.entries.length,2);assert.equal(real.entries.find(e=>e.kind==='water').at,today+'T10:00:00.000Z');
+   // Add real historical records through the saved date picker and the normal reviewed form.
+   await btn('Previous day').tap();await recordWater('150','14:00');await water.getByText('150 mL',{exact:true}).waitFor();
+   await btn('Choose record date').tap();await field('View date').fill('2026-12-15');await btn('Show date').tap();
+   await recordWater('250','13:00');await water.getByText('250 mL',{exact:true}).waitFor();
+   const beforeHistory=await page.evaluate(k=>localStorage.getItem(k),key(A));
+   await openHistory();await historyDay('2026-12-15').waitFor();await historyDay('2026-12-15').getByText('250 mL',{exact:true}).waitFor();assert.equal(await historyDay(today).count(),0);
+   await btn('Latest 7 days').tap();await historyDay(today).getByText('300 mL',{exact:true}).waitFor();await historyDay(today).getByText('9h 0m',{exact:true}).waitFor();
+   await historyDay('2026-12-22').getByText('150 mL',{exact:true}).waitFor();assert.equal(await historyDay('2026-12-22').getByText('Not logged',{exact:true}).count(),1);
+   assert.equal(await history.getByTestId('care-week-water-total').innerText(),'450 mL');assert.equal(await history.getByTestId('care-week-sleep-total').innerText(),'9h 0m');
+   assert.equal(await history.getByText('2 of 7 dates',{exact:true}).count(),1);assert.equal(await history.getByText('1 of 7 dates',{exact:true}).count(),1);
+   const colors=await historyDay(today).evaluate(el=>Array.from(el.querySelectorAll('div')).map(e=>getComputedStyle(e).backgroundColor));
+   assert(colors.includes('rgb(224, 234, 241)')&&colors.includes('rgb(220, 238, 230)'));
+   const contrast=(f,b)=>{const lum=x=>x.match(/\d+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4).reduce((a,n,i)=>a+n*[0.2126,0.7152,0.0722][i],0);const l=[lum(f),lum(b)].sort((a,b)=>b-a);return (l[0]+0.05)/(l[1]+0.05);};
+   for(const metric of ['300 mL','9h 0m']){const paint=await historyDay(today).getByText(metric,{exact:true}).evaluate(el=>({ink:getComputedStyle(el).color,surface:getComputedStyle(el.parentElement).backgroundColor}));assert(contrast(paint.ink,paint.surface)>=4.5);}
+   const rowBounds=await historyDay(today).boundingBox();assert(rowBounds&&rowBounds.height>=44&&rowBounds.width>=44&&rowBounds.x>=0&&rowBounds.x+rowBounds.width<=w);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   await history.getByTestId('care-history-range').evaluate(el=>el.scrollIntoView({block:'center'}));
+   await page.screenshot({path:out+'/care-history-'+w+'.png'});
+   await btn('Earlier 7 days').tap();await historyDay('2026-12-15').getByText('250 mL',{exact:true}).waitFor();assert.equal(await history.getByTestId('care-week-water-total').innerText(),'250 mL');assert.equal(await history.getByTestId('care-week-sleep-total').innerText(),'Not logged');
+   await btn('Newer 7 days').tap();await historyDay(today).getByText('9h 0m',{exact:true}).waitFor();await openDay(today);
+   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),beforeHistory,'History browsing leaves all records byte-exact');
+   const real=JSON.parse(beforeHistory);
+   assert.equal(real.entries.length,4);assert.equal(real.entries.find(e=>e.kind==='water').at,today+'T10:00:00.000Z');
    assert(real.entries.every(e=>e.zone===zone));assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(B)),other);
    if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/care-'+w+'.png'});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -124,14 +161,15 @@ const other=JSON.stringify({version:1,entries:[{id:'b-water',kind:'water',day:to
    await btn('Settings').tap();await btn('Sign out').tap();await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();
    await field('Email').fill(session(B).user.email);await page.getByLabel('Password',{exact:true}).fill('test-only');await btn('Sign in').tap();
    await page.getByText('Lina',{exact:true}).waitFor();await open();await water.getByText('777 mL',{exact:true}).waitFor();await sleep.getByText('Not logged',{exact:true}).waitFor();
+   await openHistory();assert.equal(await history.getByTestId('care-week-water-total').innerText(),'777 mL');assert.equal(await history.getByTestId('care-week-sleep-total').innerText(),'Not logged');assert.equal(await history.getByText('450 mL',{exact:true}).count(),0);await openDay(today);
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),JSON.stringify(real));
    // A malformed owned store is left untouched and cannot be replaced by an empty log.
    await page.evaluate(k=>localStorage.setItem(k,'{unreadable-care'),key(B));await page.reload();
    await page.getByText(/Daily care records could not load/).waitFor();
-   assert.equal(await page.getByRole('button',{name:'Record water',exact:true}).count(),0);
+   assert.equal(await page.getByRole('button',{name:'Record water',exact:true}).count(),0);assert.equal(await historyTab.count(),0);
    assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(B)),'{unreadable-care');
    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-   console.log(w+'px Daily care: actual water rounds, overnight sleep, overlap, future, edit/remove, reload, private export, account switch and damaged data PASS');
+   console.log(w+'px Daily care: actual water rounds, overnight sleep, overlap, future, edit/remove, 7-day history exact totals/earlier range/unknown/byte-exact browsing, reload, private export, account switch and damaged data PASS');
   }finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

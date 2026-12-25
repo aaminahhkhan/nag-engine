@@ -70,3 +70,27 @@ export function careSummary(entries:readonly CareEntry[],day:string){
   sleepMinutes:sleep.reduce((sum,e)=>sum+(Date.parse(e.endsAt)-Date.parse(e.startsAt))/60000,0),sleepCount:sleep.length};
 }
 export function careDuration(minutes:number){const rounded=Math.round(minutes);return Math.floor(rounded/60)+'h '+rounded%60+'m';}
+
+/** Calendar offsets apply to the recorded profile-day label, not elapsed local
+ * clock hours. Reject out-of-range labels instead of producing a broken date. */
+export function careDateOffset(day:string,offset:number):string|null{
+ if(!validProjectDate(day)||!Number.isSafeInteger(offset)||Math.abs(offset)>7)return null;
+ const result=new Date(Date.parse(day+'T00:00:00Z')+offset*86400000).toISOString().slice(0,10);
+ return validProjectDate(result)?result:null;
+}
+export type CareHistoryDay={day:string;waterMl:number|null;waterCount:number;sleepMinutes:number|null;sleepCount:number};
+/** Readback only: water belongs to its saved day, sleep to its saved wake
+ * day, even after a zone change. An absent metric is unknown, not zero.
+ * The interval ends on a selected day, not later than today's profile day. */
+export function careHistoryWindow(entries:readonly CareEntry[],endDay:string,today:string){
+ if(!validProjectDate(today)||!validProjectDate(endDay)||endDay>today||!careDateOffset(endDay,-6))return null;
+ const days:CareHistoryDay[]=Array.from({length:7},(_,index)=>{
+  const day=careDateOffset(endDay,-index)!;
+  const total=careSummary(entries,day);
+  return {day,waterMl:total.waterCount?total.waterMl:null,waterCount:total.waterCount,sleepMinutes:total.sleepCount?total.sleepMinutes:null,sleepCount:total.sleepCount};
+ });
+ const waterDays=days.filter(d=>d.waterCount>0).length,sleepDays=days.filter(d=>d.sleepCount>0).length;
+ return {endDay,startDay:days[6].day,days,waterDays,sleepDays,
+  waterMl:waterDays?days.reduce((sum,d)=>sum+(d.waterMl??0),0):null,
+  sleepMinutes:sleepDays?days.reduce((sum,d)=>sum+(d.sleepMinutes??0),0):null};
+}
