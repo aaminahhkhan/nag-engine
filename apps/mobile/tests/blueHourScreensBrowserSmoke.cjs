@@ -334,7 +334,8 @@ fs.mkdirSync(out,{recursive:true});
    assert(composer&&composer.height>=44&&composer.y+composer.height<=h,'Chat composer stays on screen');
    await page.getByRole('button',{name:'X’s memory',exact:true}).tap();
    await verify('X’s memory','memory');
-   await hasChrome(page.getByRole('button',{name:'Add memory',exact:true}),tile);
+   await hasChrome(page.getByRole('button',{name:'Add memory',exact:true}),primary);
+   await hasChrome(page.getByRole('button',{name:'Check cloud memory',exact:true}),['rgb(224, 234, 241)','3px','rgb(49, 78, 102)','4px']);
    const memoryAction=name=>page.getByRole('button',{name,exact:true});
    const enterChat=async text=>{
      await composerInput.fill(text);

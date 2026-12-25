@@ -5,6 +5,7 @@ import { applyMemorySync, sameMemoryNote, type MemoryEntry,type MemorySyncView }
 import { readCloudMemory,writeCloudMemory } from '../lib/memoryCloud';
 import type {usePlannerMemory} from '../lib/usePlannerMemory';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {BlueHourReveal} from './BlueHourMotion';
 import BlueHourHeader from './BlueHourHeader';
@@ -143,7 +144,7 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
       {!mode&&!review&&action('Refresh cloud status',()=>request(()=>void refresh()))}
       {!!notice&&<Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
       {busy&&<Text accessibilityLiveRegion="polite" style={s.detail}>Checking…</Text>}
-      {cloud&&<Text style={s.status}>{cloud.enabled?'Sync enabled · '+cloud.notes.length+' cloud notes':'Sync off · no cloud notes'}</Text>}
+      {cloud&&<Text style={[s.status,cloud.enabled?s.enabled:s.off]}>{cloud.enabled?'Sync enabled · '+cloud.notes.length+' cloud notes':'Sync off · no cloud notes'}</Text>}
       {cloud&&!review&&!mode&&memory.ready&&<View style={s.actions}>
         {!cloud.enabled?action('Enable private sync',()=>setReview({kind:'enable',revision:cloud.revision}),busy,true):<>
           {action('Manage cloud copies',beginUpload,busy||memory.busy,true)}
@@ -160,19 +161,19 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
           const local=deviceById.get(id),remote=cloudById.get(id),same=!!local&&!!remote&&sameMemoryNote(local,remote);
           return <View key={id} style={s.note}>
             {remote&&<>
-              <Text style={s.tag}>CLOUD NOTE</Text>{noteText(remote)}
+              <Text style={[s.tag,s.cloudTag]}>CLOUD NOTE</Text>{noteText(remote)}
               {mode==='upload'?action(picked[id]==='cloud'?'Keep cloud copy ✓':'Keep cloud copy',()=>choose(id,'cloud'),busy,false,picked[id]==='cloud')
                 :action(picked[id]==='cloud'?'Copy selected ✓':local&&!same?'Replace device note':'Copy cloud note',()=>choose(id,'cloud'),busy,false,picked[id]==='cloud')}
             </>}
             {mode==='upload'&&local&&!same&&<>
-              <Text style={s.tag}>DEVICE NOTE</Text>{noteText(local)}
+              <Text style={[s.tag,s.deviceTag]}>DEVICE NOTE</Text>{noteText(local)}
               {action(picked[id]==='local'?'Share device note ✓':remote?'Use device version':'Share device note',()=>choose(id,'local'),busy||!!local.expiresOn&&local.expiresOn<today,false,picked[id]==='local')}
             </>}
           </View>;
         })}
         <Text style={s.detail}>{Object.keys(picked).length} selected</Text>
       </>}
-      {review&&<BlueHourReveal trigger={review.kind} enter style={s.review}>
+      {review&&<BlueHourReveal trigger={review.kind} enter style={[s.review,review.kind==='disable'?s.eraseReview:s.normalReview]}>
         <Text style={s.title}>{review.kind==='enable'?'Enable private cloud memory?':review.kind==='disable'?
           'Erase cloud memory?':review.kind==='replace'?'Review exact cloud selection':'Review device copies'}</Text>
         {review.kind==='enable'?<Text style={s.copy}>Enabling creates an empty private collection. You choose which notes to upload separately.</Text>
@@ -202,11 +203,11 @@ const s=StyleSheet.create({
   panel:{borderWidth:1,borderColor:blue.paperBorder,borderRadius:10,padding:12,gap:8,backgroundColor:blue.paper},
   title:{fontSize:17,color:blue.ink,fontWeight:'800'},copy:{fontSize:14,lineHeight:20,color:blue.ink},
   detail:{fontSize:12,color:blue.secondary,lineHeight:18},notice:{fontSize:13,lineHeight:19,color:blue.ember,fontWeight:'700'},
-  status:{fontSize:14,fontWeight:'800',color:blue.violet},row:{flexDirection:'row',gap:6,alignItems:'stretch'},footer:{padding:10,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},footerChoice:{flex:1,minWidth:0,justifyContent:'center'},
+  status:{fontSize:14,fontWeight:'800',padding:8,borderRadius:7},enabled:{color:semantic.done.ink,backgroundColor:semantic.done.surface},off:{color:semantic.muted.ink,backgroundColor:semantic.muted.surface},row:{flexDirection:'row',gap:6,alignItems:'stretch'},footer:{padding:10,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},footerChoice:{flex:1,minWidth:0,justifyContent:'center'},
   button:{...buttons.tile,paddingHorizontal:9,paddingVertical:6,minHeight:44,justifyContent:'center',alignSelf:'stretch',alignItems:'center'},
   buttonLabel:{textAlign:'center'},danger:{backgroundColor:blue.paper,borderColor:blue.ember},dangerLabel:{...buttons.label,color:blue.ember},disabled:{opacity:.55},note:{backgroundColor:'#fff8e7',borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,padding:9,gap:4},
-  noteTitle:{fontSize:14,fontWeight:'700',color:blue.ink},tag:{fontSize:10,fontWeight:'800',color:blue.ember,letterSpacing:1},
-  review:{borderWidth:2,borderColor:blue.violet,borderRadius:8,padding:10,gap:8},
+  noteTitle:{fontSize:14,fontWeight:'700',color:blue.ink},tag:{fontSize:11,fontWeight:'800',letterSpacing:.8,alignSelf:'flex-start',paddingHorizontal:5,paddingVertical:4,borderRadius:4},cloudTag:{color:semantic.plan.ink,backgroundColor:semantic.plan.surface},deviceTag:{color:semantic.care.ink,backgroundColor:semantic.care.surface},
+  review:{borderWidth:1,borderRadius:8,padding:10,gap:8},normalReview:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},eraseReview:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},
 });
 
 const paletteBase_buttons=buttons;

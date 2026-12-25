@@ -80,6 +80,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   });
   const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
   await page.goto(site+'#/promises');await t('Saved result today: Kept').waitFor();
+  assert.equal(await t('Saved result today: Kept').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(220, 235, 220)');
   for(const name of ['Active promises','New promise','Past promises']){const rect=await page.getByRole('tab',{name,exact:true}).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44&&rect.y+rect.height<=h);}
   if(w===430){await page.getByRole('tab',{name:'Active promises',exact:true}).focus();await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='New promise');assert.equal(await page.getByRole('tab',{name:'New promise',exact:true}).getAttribute('aria-selected'),'true');}else await openPromiseView(page,'new');await page.getByRole('heading',{name:'Make a Promise',exact:true}).waitFor();
   const form=page.getByRole('textbox',{name:'Promise text',exact:true});

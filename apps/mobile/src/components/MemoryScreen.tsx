@@ -1,5 +1,6 @@
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
 import FocusedSectionTabs from './FocusedSectionTabs';
@@ -11,6 +12,7 @@ import MemoryCloudSync from './MemoryCloudSync';
 import type {usePlannerMemory} from '../lib/usePlannerMemory';
 
 const scopes={study:'Study',routine:'Routine',rest:'Rest'} as const;
+const memoryTone=(scope:MemoryEntry['scope'])=>scope==='study'?semantic.plan:scope==='routine'?semantic.prayer:semantic.care;
 const kinds={preference:'Preference',commitment:'Commitment',temporary:'Temporary'} as const;
 type Filter='all'|MemoryEntry['scope'];
 const filters=[{id:'all',label:'All'},{id:'study',label:'Study'},{id:'routine',label:'Routine'},{id:'rest',label:'Rest'}] as const;
@@ -52,10 +54,10 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
  const unchanged=!!original&&!!planned&&sameMemoryNote(original,{...planned,updatedAt:original.updatedAt});
  const editing=!!edit||!!forget;
  const dirty=!!edit&&(original?!unchanged:!!edit.text.trim()||edit.scope!=='study'||edit.kind!=='preference'||edit.useInChat||!!restMinutes.trim());
- const action=(label:string,fn:()=>void,disabled=memory.busy,style:'tile'|'primary'|'danger'='tile',selected=false,fill=false,compact=false)=>
+ const action=(label:string,fn:()=>void,disabled=memory.busy,style:'tile'|'primary'|'danger'|'secondary'='tile',selected=false,fill=false,compact=false)=>
   <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled,selected}} disabled={disabled}
-   onPress={fn} style={({pressed})=>[s.action,style==='primary'&&art.primary,style==='danger'&&s.danger,selected&&art.selected,fill&&s.fill,(label==='Add memory'||label==='Check cloud memory')&&s.startAction,disabled&&s.disabled,pressed&&art.pressed]}>
-   <Text style={[style==='danger'?s.dangerLabel:art.label,compact&&s.compactLabel]}>{label}</Text>
+   onPress={fn} style={({pressed})=>[s.action,style==='primary'&&art.primary,style==='danger'&&s.danger,style==='secondary'&&s.secondary,selected&&s.selected,fill&&s.fill,(label==='Add memory'||label==='Check cloud memory')&&s.startAction,disabled&&s.disabled,pressed&&art.pressed]}>
+   <Text style={[style==='danger'?s.dangerLabel:style==='secondary'?s.secondaryLabel:art.label,selected&&s.selectedLabel,compact&&s.compactLabel]}>{selected?'✓ ':''}{label}</Text>
   </Pressable>;
  function clearEditor(){setEdit(null);setOriginal(null);setForget(null);setRestMinutes('');setValidation('');setLeave(null);restoreOffset.current=true;}
  function start(entry?:MemoryEntry){
@@ -128,9 +130,9 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
  const shared=current.filter(entry=>entry.useInChat).length;
  const visible=memory.entries.filter(entry=>(filter==='all'||entry.scope===filter)&&entry.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
  const noteMeta=(entry:MemoryEntry)=><>
-  <Text style={s.kind}>{scopes[entry.scope]} · {kinds[entry.kind]}</Text>
+  <Text style={[s.kind,{color:memoryTone(entry.scope).ink,backgroundColor:memoryTone(entry.scope).surface}]}>{scopes[entry.scope]} · {kinds[entry.kind]}</Text>
   <Text style={s.noteText}>{entry.text}</Text>
-  <Text style={s.detail}>{entry.expiresOn&&entry.expiresOn<today?'Expired · Not used in chat':(entry.useInChat?'Can be used in chat':'Not used in chat')+(entry.expiresOn?` · Until ${entry.expiresOn}`:'')}</Text>
+  <Text style={[s.consentBadge,entry.expiresOn&&entry.expiresOn<today?s.expired:entry.useInChat?s.chatAllowed:s.chatPrivate]}>{entry.expiresOn&&entry.expiresOn<today?'Expired · Not used in chat':(entry.useInChat?'Can be used in chat':'Not used in chat')+(entry.expiresOn?` · Until ${entry.expiresOn}`:'')}</Text>
   {!!entry.plannerRestMinutes&&<Text style={s.detail}>{entry.plannerRestMinutes} min rest setting</Text>}
   {memory.managedIds.includes(entry.id)&&<Text style={s.detail}>Imported cloud copy · removed if revoked; editing makes it device-only.</Text>}
  </>;
@@ -176,10 +178,10 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
      <Text style={s.copy}>This removes the device note and stops X recalling it. It does not erase an independently shared cloud copy.</Text>
      {(forgetStale||validation)&&<Text accessibilityRole="alert" style={s.error}>{validation||'This note changed. Choose its current version before removing it.'}</Text>}
     </View>:memory.ready?<>
-     <View style={s.intro}><Text style={s.kicker}>YOUR DEVICE</Text><Text accessibilityRole="header" style={s.title}>What X remembers</Text>
-      <Text style={s.light}>Only notes you choose. Nothing here is sent to AI.</Text>
-      <View style={s.summary}><View style={s.stat}><Text style={s.number}>{memory.entries.length}</Text><Text style={s.light}>Saved notes</Text></View><View style={s.stat}><Text style={s.number}>{shared}</Text><Text style={s.light}>Enabled in chat</Text></View></View>
-      <View style={s.row}><View style={s.startChoice}>{action('Add memory',()=>start(),memory.busy,'tile',false,true)}</View><View style={s.startChoice}>{action('Check cloud memory',()=>{setCloud(true);restoreOffset.current=true;},memory.busy,'tile',false,true)}</View></View>
+     <View style={s.intro} testID="memory-library-intro"><Text style={s.kicker}>YOUR DEVICE</Text><Text accessibilityRole="header" style={s.title}>What X remembers</Text>
+      <Text style={s.introCopy}>Only notes you choose. Nothing here is sent to AI.</Text>
+      <View style={s.summary}><View style={[s.stat,s.localStat]}><Text style={[s.number,s.localInk]}>{memory.entries.length}</Text><Text style={[s.statLabel,s.localInk]}>Saved notes</Text></View><View style={[s.stat,s.chatStat]}><Text style={[s.number,s.chatInk]}>{shared}</Text><Text style={[s.statLabel,s.chatInk]}>Enabled in chat</Text></View></View>
+      <View style={s.row}><View style={s.startChoice}>{action('Add memory',()=>start(),memory.busy,'primary',false,true)}</View><View style={s.startChoice}>{action('Check cloud memory',()=>{setCloud(true);restoreOffset.current=true;},memory.busy,'secondary',false,true)}</View></View>
      </View>
      {!!notice&&<Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
      <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Device notes</Text>
@@ -188,7 +190,7 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
       {!memory.entries.length?<Text style={s.copy}>No saved memories yet.</Text>:!visible.length?<Text style={s.copy}>No notes match this view.</Text>:visible.map(entry=>
        <View style={s.record} key={entry.id} testID="saved-memory-note">{noteMeta(entry)}
         <View style={s.row}><View style={s.choice}>{action('Edit memory',()=>start(entry),memory.busy,'tile',false,true)}</View>
-          <View style={s.choice}>{action('Forget memory',()=>{setForget(entry);setNotice('');setValidation('');restoreOffset.current=true;},memory.busy,'tile',false,true)}</View></View>
+          <View style={s.choice}>{action('Forget memory',()=>{setForget(entry);setNotice('');setValidation('');restoreOffset.current=true;},memory.busy,'danger',false,true)}</View></View>
        </View>)}
      </View>
      <Text style={s.light}>Notes stay on this device unless you explicitly share them. Copying to the cloud does not grant chat consent.</Text>
@@ -203,16 +205,16 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
 }
 const base=StyleSheet.create({
  root:{flex:1,minHeight:0,backgroundColor:blue.night},body:{padding:10,gap:10,paddingBottom:24},
- intro:{padding:12,gap:8,borderWidth:1,borderColor:blue.violet,borderRadius:10,backgroundColor:'#302b48'},
- kicker:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:23,fontWeight:'800'},
- light:{fontSize:13,lineHeight:19,color:blue.cream},summary:{flexDirection:'row',gap:8},stat:{flex:1,padding:8,backgroundColor:blue.tile,borderRadius:6},number:{color:blue.gold,fontSize:22,fontWeight:'800'},
+ intro:{padding:12,gap:8,borderWidth:1,borderColor:semantic.care.border,borderRadius:10,backgroundColor:semantic.care.surface},
+ kicker:{color:semantic.care.ink,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:semantic.care.ink,fontSize:23,fontWeight:'800'},
+ light:{fontSize:13,lineHeight:19,color:blue.cream},summary:{flexDirection:'row',gap:8},stat:{flex:1,padding:8,borderRadius:8,borderWidth:1},number:{fontSize:24,fontWeight:'800'},statLabel:{fontSize:13,lineHeight:19},introCopy:{color:semantic.care.ink,fontSize:13,lineHeight:19},localStat:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},localInk:{color:semantic.muted.ink},chatStat:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},chatInk:{color:semantic.done.ink},
  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:11,gap:9},
  heading:{fontSize:17,fontWeight:'800',color:blue.ink},label:{fontSize:13,fontWeight:'700',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.ink},detail:{fontSize:12,lineHeight:17,color:blue.secondary},
  row:{flexDirection:'row',gap:7,alignItems:'center'},choice:{flex:1,minWidth:0},startChoice:{flex:1,minWidth:0,height:52},compactLabel:{fontSize:12,textAlign:'center'},action:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},fill:{alignSelf:'stretch'},startAction:{flex:1},
- disabled:{opacity:.55},error:{color:blue.ember,fontWeight:'700',lineHeight:19},notice:{color:blue.gold,fontSize:13,fontWeight:'700',lineHeight:19},
- record:{borderTopWidth:1,borderColor:blue.paperBorder,paddingVertical:10,gap:6},kind:{fontSize:12,fontWeight:'800',color:blue.ember},noteText:{fontSize:15,lineHeight:21,color:blue.ink,fontWeight:'700'},
+ disabled:{opacity:.55},error:{color:blue.ember,fontWeight:'700',lineHeight:19},notice:{color:semantic.done.ink,backgroundColor:semantic.done.surface,padding:8,borderRadius:7,fontSize:13,fontWeight:'700',lineHeight:19},
+ record:{borderWidth:1,borderColor:blue.paperBorder,borderRadius:9,padding:10,gap:6},kind:{fontSize:12,fontWeight:'800',alignSelf:'flex-start',borderRadius:5,paddingHorizontal:6,paddingVertical:4},consentBadge:{fontSize:12,fontWeight:'700',lineHeight:17,borderRadius:5,padding:6},chatAllowed:{color:semantic.care.ink,backgroundColor:semantic.care.surface},chatPrivate:{color:semantic.muted.ink,backgroundColor:semantic.muted.surface},expired:{color:semantic.pending.ink,backgroundColor:semantic.pending.surface},noteText:{fontSize:15,lineHeight:21,color:blue.ink,fontWeight:'700'},
  input:{minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,paddingHorizontal:10,paddingVertical:8,fontSize:15,color:blue.ink,backgroundColor:'#fff8e7'},
- noteInput:{minHeight:100,textAlignVertical:'top'},consent:{flexDirection:'row',alignItems:'center',gap:8,borderTopWidth:1,borderColor:blue.paperBorder,paddingTop:10},consentText:{flex:1},
+ noteInput:{minHeight:100,textAlignVertical:'top'},consent:{flexDirection:'row',alignItems:'center',gap:8,borderWidth:1,borderColor:semantic.care.border,borderRadius:8,padding:10,backgroundColor:semantic.care.surface},consentText:{flex:1},
  footer:{padding:10,gap:8,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},leave:{margin:12,padding:12,gap:12,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},
- danger:{backgroundColor:blue.paper,borderColor:blue.ember},dangerLabel:{...buttons.label,color:blue.ember}
+ danger:{...buttons.danger},dangerLabel:{...buttons.label,color:blue.ember},secondary:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink},secondaryLabel:{...buttons.label,color:semantic.plan.ink,textAlign:'center'},selected:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},selectedLabel:{color:semantic.plan.ink,fontWeight:'800'},
 });

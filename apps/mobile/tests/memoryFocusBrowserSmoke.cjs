@@ -13,7 +13,7 @@ const privateNote={...first,id:'private',text:'Device-only preference'};
 const remoteEdit={...first,text:'Keep mornings free',updatedAt:'2026-12-23T03:00:00.000Z'};
 const remoteNew={...first,id:'shared-study',text:'Review arrays with X',scope:'study',useInChat:true,plannerRestMinutes:undefined};
 async function check(browser,width,height){
- const ctx=await browser.newContext({viewport:{width,height},timezoneId:'Asia/Karachi',isMobile:true,hasTouch:true});
+ const ctx=await browser.newContext({viewport:{width,height},timezoneId:'Asia/Karachi',isMobile:true,hasTouch:true,reducedMotion:width===430?'reduce':'no-preference'});
  const page=await ctx.newPage();
  let user=makeUser(A);const calls=[],errors=[];
  const states=new Map([[A,{revision:0,enabled:false,notes:[]}],[B,{revision:0,enabled:false,notes:[]}]]);
@@ -73,6 +73,11 @@ async function check(browser,width,height){
    }
    const initialActions=await Promise.all(['Add memory','Check cloud memory'].map(name=>button(name).boundingBox()));
    assert(initialActions.every(rect=>rect&&rect.height>=44));assert(Math.abs(initialActions[0].height-initialActions[1].height)<2,'Equal-height main actions');
+   const intro=page.getByTestId('memory-library-intro'),paint=loc=>loc.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.firstElementChild||el).color}));
+   assert.equal(await intro.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(220, 238, 230)');
+   const startColors=await Promise.all(['Add memory','Check cloud memory'].map(n=>paint(button(n))));assert.deepEqual(startColors.map(t=>t.bg),['rgb(129, 63, 72)','rgb(224, 234, 241)']);
+   const statColors=await Promise.all(['Saved notes','Enabled in chat'].map(n=>paint(intro.getByText(n,{exact:true}).locator('..'))));assert.deepEqual(statColors.map(t=>t.bg),['rgb(233, 225, 239)','rgb(220, 235, 220)']);
+   const privateBadge=noteCard(privateNote.text).getByText('Not used in chat',{exact:true});assert.equal(await privateBadge.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(233, 225, 239)');
    await shot('device-library');
    await tabs.getByRole('tab',{name:'Study',exact:true}).tap();await page.getByText('No notes match this view.').waitFor();
    if(width===430){

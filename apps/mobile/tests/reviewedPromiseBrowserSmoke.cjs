@@ -86,7 +86,18 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),form=page.getByRole('textbox',{name:'Promise text',exact:true}),review=page.getByTestId('promise-creation-review');
    await page.goto(site);await t('Nora').waitFor();await b('Promises').tap();await t('0 / 5 active promises').waitFor();
    await b('Home').tap();level=5;reached=5;await b('Refresh').tap();await t('Lv.5').waitFor();await b('Promises').tap();await t('0 / 6 active promises').waitFor();await t('Next slot: level 10. No need to fill every slot.').waitFor();assert.equal(await t('Next slot: level 10. No need to fill every slot.').evaluate(el=>getComputedStyle(el).color),'rgb(81, 68, 103)');
-   await openPromiseView(page,'new');await form.fill('Finish two saved tasks');await openPromiseView(page,'active');assert.equal(await form.count(),0);assert.equal(requests.length,0);await b('Return to promise draft').tap();assert.equal(await form.inputValue(),'Finish two saved tasks');await page.getByRole('radio',{name:'At least a number',exact:true}).tap();assert.equal(await page.getByRole('radio',{name:'At least a number',exact:true}).getAttribute('aria-checked'),'true');
+   await openPromiseView(page,'new');
+   const radio=n=>page.getByRole('radio',{name:n,exact:true});
+   const paint=loc=>loc.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.firstElementChild).color,border:getComputedStyle(el).borderColor}));
+   const contrast=({bg,fg})=>{const lum=s=>s.match(/\d+/g).slice(0,3).map(n=>{const c=+n/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);const a=lum(bg),b=lum(fg);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+   const types=['Tasks','Prayer','Vow','Photo proof','Streak goal'];const paints=await Promise.all(types.map(n=>paint(radio(n))));
+   assert.equal(new Set(paints.map(x=>x.bg)).size,5);assert(paints.every(x=>contrast(x)>=4.5));
+   assert.equal(await radio('Tasks').getAttribute('aria-checked'),'true');assert.equal(paints[0].border,'rgb(49, 78, 102)');
+   assert.match(await radio('Tasks').textContent(),/✓/);
+   for(const n of types){const rect=await radio(n).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44);}
+   assert.equal(await b('Log Promise').isEnabled(),false);assert.equal((await paint(b('Log Promise'))).bg,'rgb(233, 225, 239)');
+   await page.screenshot({path:out+'/promise-form-'+w+'.png'});
+   await form.fill('Finish two saved tasks');assert.equal(await b('Log Promise').isEnabled(),true);assert.equal((await paint(b('Log Promise'))).bg,'rgb(129, 63, 72)');await openPromiseView(page,'active');assert.equal(await form.count(),0);assert.equal(requests.length,0);await b('Return to promise draft').tap();assert.equal(await form.inputValue(),'Finish two saved tasks');await page.getByRole('radio',{name:'At least a number',exact:true}).tap();assert.equal(await page.getByRole('radio',{name:'At least a number',exact:true}).getAttribute('aria-checked'),'true');assert.equal((await paint(radio('At least a number'))).bg,'rgb(224, 234, 241)');assert.match(await radio('At least a number').textContent(),/✓/);
    const target=page.getByRole('textbox',{name:'Minimum tasks per day',exact:true});await target.fill('26');await b('Log Promise').tap();await t('Choose a whole task count from 1 to 25.').waitFor();assert.equal(requests.length,0);
    await target.fill('2');await b('Log Promise').tap();await review.getByText('At least 2 tasks marked done each day',{exact:true}).waitFor();assert.equal(requests.length,0);
    await review.scrollIntoViewIfNeeded();assert.equal(await b('Open app-use promise').count(),0,'Unrelated app-use controls stay out of the active review');const fixed=await b('Confirm promise').boundingBox();assert(fixed&&fixed.height>=44&&fixed.y+fixed.height<=h);await openPromiseView(page,'active');assert.equal(await review.isVisible(),false);assert.equal(requests.length,0);await b('Return to promise review').tap();await review.getByText('At least 2 tasks marked done each day',{exact:true}).waitFor();assert.equal(requests.length,0);await page.screenshot({path:out+'/promise-review-'+w+'.png'});
@@ -116,12 +127,12 @@ const ses=id=>({access_token:'offline-qa-test-only',refresh_token:'offline-qa-no
    await b('Log Promise').tap();await b('Confirm promise').tap();await t('Promise saved.').waitFor();
    assert.equal(records.length,2);assert.deepEqual(requests.at(-1).p_params,{task_goal:'selected',task_id:firstRoutine,task_title:'Read notes',task_kind:'routine'});
    await page.reload();await t('1 / 5 active promises').waitFor();await t('Selected routine: Read notes').waitFor();
-   await openPromiseView(page,'new');await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();
+   await openPromiseView(page,'new');await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();assert.equal((await paint(radio('Prayer'))).border,'rgb(109, 78, 34)');
    await page.getByRole('radio',{name:'One prayer',exact:true}).tap();await t('Prayer tracking is off. Enable it in Settings to use this check.').waitFor();
    await b('Log Promise').tap();await t('Enable prayer tracking in Settings before choosing this check.').waitFor();
    assert.equal(records.length,2);
    prayerOn=true;await page.reload();await t('1 / 5 active promises').waitFor();
-   await openPromiseView(page,'new');await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();await page.getByRole('radio',{name:'One prayer',exact:true}).tap();
+   await openPromiseView(page,'new');await form.fill('Record Isha in its window');await page.getByRole('radio',{name:'Prayer',exact:true}).tap();assert.equal((await paint(radio('Prayer'))).border,'rgb(109, 78, 34)');await page.getByRole('radio',{name:'One prayer',exact:true}).tap();
    await b('Log Promise').tap();await t('Choose the prayer you want to check.').waitFor();
    await page.getByRole('radio',{name:'Isha',exact:true}).tap();await page.getByRole('radio',{name:'Within window',exact:true}).tap();
    await page.getByRole('radio',{name:'Isha',exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:out+'/prayer-choice-'+w+'.png'});

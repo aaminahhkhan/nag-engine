@@ -82,7 +82,8 @@ const seed=[{id:'exam-one',kind:'exam',title:'January exam',dueDate:'2027-01-20'
    assert.equal(second.studyPlan,undefined);
    await btn('Open saved syllabus').tap();
    const card=page.getByRole('heading',{name:'January exam',exact:true});await card.waitFor();assert.equal(await card.count(),1,'exact card route resolves duplicate exam titles');
-   const syllabus=card.locator('..').getByTestId('exam-syllabus');
+   const detail=page.getByTestId('project-card-detail').filter({has:card});assert.equal(await detail.count(),1,'exact saved exam detail');
+   const syllabus=detail.getByTestId('exam-syllabus');
    assert.equal(await page.getByRole('tab',{name:'Card plan',exact:true}).getAttribute('aria-selected'),'true');await syllabus.getByRole('button',{name:'Open syllabus',exact:true}).tap();
    await syllabus.getByRole('heading',{name:'Regression',exact:true}).waitFor();await syllabus.getByRole('heading',{name:'Arrays',exact:true}).waitFor();
    await go('chat');await send('Add chapters to Other exam: Testing / Regression / 15 min; Maths / Sorting / 20 min');

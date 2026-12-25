@@ -47,7 +47,8 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await field('Card name').fill('January exam');await field('Deadline').fill('2027-01-29');await button('Save card').tap();
    await page.getByRole('heading',{name:'January exam',exact:true}).waitFor();
    // Scope actions to the actual new exam card, not the other seeded card.
-   const shell=page.getByRole('heading',{name:'January exam',exact:true}).locator('..');
+   const shell=page.getByTestId('project-card-detail').filter({has:page.getByRole('heading',{name:'January exam',exact:true})});
+   assert.equal(await shell.count(),1,'exact saved exam detail');
    const syllabus=shell.getByTestId('exam-syllabus');
    await cardSection(page,'Plan');await syllabus.getByRole('button',{name:'Open syllabus',exact:true}).tap();
    async function chapter(subject,title,minutes,difficulty){
@@ -97,7 +98,7 @@ const seeded=[{id:'other-exam',kind:'exam',title:'Other exam',dueDate:'2027-01-3
    await shell.getByText('2 due · 2 total',{exact:true}).waitFor();
    await go('chat');await field('Message X').fill('What should I revise today?');await button('Send message').tap();
    await page.getByText(/You have 2 recall cards due today. January exam: 2/).waitFor();
-   await button('Open due revision card').tap();await shell.getByRole('button',{name:'Open revision practice',exact:true}).waitFor();
+   await button('Open due revision card').tap();await page.getByRole('heading',{name:'Recall practice',exact:true}).waitFor();await page.getByRole('heading',{name:'January exam',exact:true}).waitFor();await page.getByText(/2 due today\. Your questions/).waitFor();await button('Open full card').tap();await shell.waitFor();
    assert.equal(await page.getByRole('heading',{name:'Other exam',exact:true}).count(),0);
    await cardSection(page,'Practice');await shell.getByRole('button',{name:'Open revision practice',exact:true}).tap();
    await button('Revision chapter Regression').tap();await shell.getByText('1 due · 1 total',{exact:true}).waitFor();

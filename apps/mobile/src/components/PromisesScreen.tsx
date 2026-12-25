@@ -4,6 +4,7 @@ import {supabase} from '../lib/supabase';
 import {prepareReviewedPromise,promiseRuleLabel,parsePromiseCapacity,taskPromiseRule,weeklyStartDay,weeklyEligibleDays,selectedPrayerPromiseRule,streakPromiseRule,STREAK_PROMISE_TARGETS,PRAYER_ORDER,PRAYER_LABELS,routineDaysLabel,formatProjectDate,type EditableTask,type HomeTaskItem,type SelectedPromiseTask,type PrayerName,type PrayerPromiseRule,type ReviewedPromiseRequest,type ReviewedPromiseReceipt,type ReviewedPromiseType} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import BlueHourHeader from './BlueHourHeader';
 import { useEffect,useRef,useState,type ComponentRef,type ReactNode } from 'react';
@@ -65,6 +66,7 @@ type PromisesScreenProps = {
 
 type PromiseView='active'|'new'|'past';
 const PROMISE_VIEWS:readonly {id:PromiseView;label:string}[]=[{id:'active',label:'Active promises'},{id:'new',label:'New promise'},{id:'past',label:'Past promises'}];
+const promiseTone=(kind:PromiseCheckType)=>kind==='task_linked'?semantic.plan:kind==='prayer_linked'?semantic.prayer:kind==='vow'?semantic.care:kind==='streak'?semantic.pending:kind==='time_based'?semantic.deadline:semantic.muted;
 const CHECK_TYPES: Array<{ value: ReviewedPromiseType; label: string }> = [
   { value: 'task_linked', label: 'Tasks' },
   { value: 'prayer_linked', label: 'Prayer' },
@@ -241,11 +243,11 @@ export default function PromisesScreen({
                 const isVow = p.check_type === 'vow';
                 const checkedToday=!!p.today_result||feedback?.checkedInToday===true;
                 return (
-                  <View key={p.id} style={styles.promiseCard}>
+                  <View key={p.id} style={[styles.promiseCard,styles.typedCard,{borderLeftColor:promiseTone(p.check_type).ink}]} testID={'active-promise-'+p.id}>
                     <View style={styles.promiseRowInner}>
                       <View style={styles.promiseInfo}>
                         <Text style={styles.promiseText}>{p.text}</Text>
-                        <Text style={styles.meta}>
+                        <Text style={[styles.typeBadge,{color:promiseTone(p.check_type).ink,backgroundColor:promiseTone(p.check_type).surface}]}>
                           {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · Weight {p.weight}
                         </Text>
                         {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
@@ -268,8 +270,8 @@ export default function PromisesScreen({
                       <Pressable accessibilityRole="button" accessibilityLabel="Confirm end promise" disabled={busy} onPress={()=>onEndPromise(p.id)} style={styles.endBtn}><Text style={styles.endBtnText}>Confirm end</Text></Pressable>
                       <Pressable accessibilityRole="button" accessibilityLabel="Keep promise active" disabled={busy} onPress={()=>{setEnding(null);}} style={styles.typeBtn}><Text style={styles.typeText}>Keep active</Text></Pressable>
                     </View>}
-                    {!!p.today_result&&<Text style={styles.meta}>{p.today_corrected?'Corrected':'Saved'} result today: {p.today_result==='kept'?'Kept':'Broken'}</Text>}
-                    {p.today_result===undefined&&<Text style={styles.meta}>Today's result couldn't be checked.</Text>}
+                    {!!p.today_result&&<Text style={[styles.resultBadge,p.today_result==='kept'?styles.keptResult:styles.brokenResult]}>{p.today_corrected?'Corrected':'Saved'} result today: {p.today_result==='kept'?'Kept':'Broken'}</Text>}
+                    {p.today_result===undefined&&<Text style={[styles.resultBadge,styles.pendingResult]}>Today's result couldn't be checked.</Text>}
                     {isVow && (
                       <View style={styles.vowActionsRow}>
                         <Pressable
@@ -341,10 +343,10 @@ export default function PromisesScreen({
               accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{checked:checkType===opt.value}} aria-checked={checkType===opt.value}
               disabled={formLocked}
               onPress={() => {setCheckType(opt.value);setInputError('');}}
-              style={[styles.typeBtn,styles.goalChoice, checkType === opt.value && styles.typeBtnActive,(busy||creating||!!correctionReview||!!historicalReview||!!ending)&&styles.disabled]}
+              style={[styles.typeBtn,styles.goalChoice,styles.typedChoice,{backgroundColor:promiseTone(opt.value).surface,borderColor:checkType===opt.value?promiseTone(opt.value).ink:promiseTone(opt.value).border,borderBottomColor:checkType===opt.value?promiseTone(opt.value).ink:promiseTone(opt.value).border},(busy||creating||!!correctionReview||!!historicalReview||!!ending)&&styles.disabled]}
             >
-              <Text style={[styles.typeText, checkType === opt.value && styles.typeTextActive]}>
-                {opt.label}
+              <Text style={[styles.typeText,{color:promiseTone(opt.value).ink,fontWeight:checkType===opt.value?'800':'700'}]}>
+                {checkType===opt.value?'✓ ':''}{opt.label}
               </Text>
             </Pressable>
           ))}
@@ -353,7 +355,7 @@ export default function PromisesScreen({
           <Text style={styles.meta}>What should X check each day?</Text>
           <View style={styles.goalChoices}>
             {([{id:'all',label:'All saved tasks'},{id:'count',label:'At least a number'},{id:'selected',label:'One saved task'},{id:'deadline',label:'Finish by a time'},{id:'weekly',label:'Times each week'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:taskGoal===rule.id}} aria-checked={taskGoal===rule.id} disabled={formLocked}
-              onPress={()=>{setTaskGoal(rule.id);setSelectedTask('');setTaskSearch('');setInputError('');}} style={[styles.typeBtn,styles.goalChoice,taskGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.typeText,taskGoal===rule.id&&styles.typeTextActive]}>{rule.label}</Text></Pressable>)}
+              onPress={()=>{setTaskGoal(rule.id);setSelectedTask('');setTaskSearch('');setInputError('');}} style={[styles.typeBtn,styles.goalChoice,styles.ruleOption,taskGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.ruleText,taskGoal===rule.id&&styles.typeTextActive]}>{taskGoal===rule.id?'✓ ':''}{rule.label}</Text></Pressable>)}
           </View>
           {(taskGoal==='selected'||taskGoal==='deadline'||taskGoal==='weekly')&&<View style={styles.reviewBox}>
             <Text style={styles.meta}>{taskGoal==='weekly'?'Choose an active routine with saved repeat days. X checks that routine, not another task with the same name.':'Pick the actual task or routine from Agenda. The promise follows that task if its date changes, not another task with the same name.'}</Text>
@@ -376,16 +378,16 @@ export default function PromisesScreen({
         </View>}
         {checkType==='prayer_linked'&&!draft.review&&<View style={styles.reviewBox}>
           <Text style={styles.meta}>Which saved prayer marks should X check?</Text>
-          <View style={styles.typeRow}>{([{id:'all',label:'All five'},{id:'selected',label:'One prayer'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:prayerGoal===rule.id}} aria-checked={prayerGoal===rule.id} disabled={formLocked} onPress={()=>{setPrayerGoal(rule.id);setInputError('');}} style={[styles.typeBtn,prayerGoal===rule.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerGoal===rule.id&&styles.typeTextActive]}>{rule.label}</Text></Pressable>)}</View>
+          <View style={styles.typeRow}>{([{id:'all',label:'All five'},{id:'selected',label:'One prayer'}] as const).map(rule=><Pressable key={rule.id} accessibilityRole="radio" accessibilityLabel={rule.label} accessibilityState={{checked:prayerGoal===rule.id}} aria-checked={prayerGoal===rule.id} disabled={formLocked} onPress={()=>{setPrayerGoal(rule.id);setInputError('');}} style={[styles.typeBtn,prayerGoal===rule.id&&styles.prayerSelected]}><Text style={[styles.typeText,prayerGoal===rule.id&&styles.prayerSelectedText]}>{rule.label}</Text></Pressable>)}</View>
           {prayerGoal==='selected'&&<>{!prayersEnabled&&<Text style={styles.meta}>Prayer tracking is off. Enable it in Settings to use this check.</Text>}
-          <View style={styles.prayerChoices}>{PRAYER_ORDER.map(prayer=><Pressable key={prayer} accessibilityRole="radio" accessibilityLabel={PRAYER_LABELS[prayer]} accessibilityState={{checked:chosenPrayer===prayer}} aria-checked={chosenPrayer===prayer} disabled={formLocked||!prayersEnabled} onPress={()=>{setChosenPrayer(prayer);setInputError('');}} style={[styles.prayerChoice,chosenPrayer===prayer&&styles.typeBtnActive]}><Text style={[styles.typeText,chosenPrayer===prayer&&styles.typeTextActive]}>{chosenPrayer===prayer?'✓ ':''}{PRAYER_LABELS[prayer]}</Text></Pressable>)}</View>
-          <View style={styles.typeRow}>{([{id:'marked',label:'Saved mark'},{id:'in_window',label:'Within window'}] as const).map(mode=><Pressable key={mode.id} accessibilityRole="radio" accessibilityLabel={mode.label} accessibilityState={{checked:prayerTiming===mode.id}} aria-checked={prayerTiming===mode.id} disabled={formLocked||!prayersEnabled} onPress={()=>setPrayerTiming(mode.id)} style={[styles.typeBtn,prayerTiming===mode.id&&styles.typeBtnActive]}><Text style={[styles.typeText,prayerTiming===mode.id&&styles.typeTextActive]}>{mode.label}</Text></Pressable>)}</View>
+          <View style={styles.prayerChoices}>{PRAYER_ORDER.map(prayer=><Pressable key={prayer} accessibilityRole="radio" accessibilityLabel={PRAYER_LABELS[prayer]} accessibilityState={{checked:chosenPrayer===prayer}} aria-checked={chosenPrayer===prayer} disabled={formLocked||!prayersEnabled} onPress={()=>{setChosenPrayer(prayer);setInputError('');}} style={[styles.prayerChoice,chosenPrayer===prayer&&styles.prayerSelected]}><Text style={[styles.typeText,chosenPrayer===prayer&&styles.prayerSelectedText]}>{chosenPrayer===prayer?'✓ ':''}{PRAYER_LABELS[prayer]}</Text></Pressable>)}</View>
+          <View style={styles.typeRow}>{([{id:'marked',label:'Saved mark'},{id:'in_window',label:'Within window'}] as const).map(mode=><Pressable key={mode.id} accessibilityRole="radio" accessibilityLabel={mode.label} accessibilityState={{checked:prayerTiming===mode.id}} aria-checked={prayerTiming===mode.id} disabled={formLocked||!prayersEnabled} onPress={()=>setPrayerTiming(mode.id)} style={[styles.typeBtn,prayerTiming===mode.id&&styles.prayerSelected]}><Text style={[styles.typeText,prayerTiming===mode.id&&styles.prayerSelectedText]}>{mode.label}</Text></Pressable>)}</View>
           <Text style={styles.meta}>This checks the record in LifeQuest, not whether or how you prayed. A missing schedule or an already-open window is not a failed promise.</Text></>}
         </View>}
         {checkType==='streak'&&!draft.review&&<View style={styles.reviewBox}>
           <Text style={styles.cardTitle}>Make a good-day streak</Text>
           <Text style={styles.meta}>Pick a goal starting tomorrow in your LifeQuest time zone. A good day meets the app’s saved task completion target.</Text>
-          <View style={styles.typeRow}>{STREAK_PROMISE_TARGETS.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={n+' good days'} accessibilityState={{checked:streakTarget===n}} aria-checked={streakTarget===n} disabled={formLocked} onPress={()=>{setStreakTarget(n);setInputError('');}} style={[styles.typeBtn,streakTarget===n&&styles.typeBtnActive]}><Text style={[styles.typeText,streakTarget===n&&styles.typeTextActive]}>{n} days</Text></Pressable>)}</View>
+          <View style={styles.typeRow}>{STREAK_PROMISE_TARGETS.map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={n+' good days'} accessibilityState={{checked:streakTarget===n}} aria-checked={streakTarget===n} disabled={formLocked} onPress={()=>{setStreakTarget(n);setInputError('');}} style={[styles.typeBtn,streakTarget===n&&styles.streakSelected]}><Text style={[styles.typeText,streakTarget===n&&styles.streakSelectedText]}>{n} days</Text></Pressable>)}</View>
           <Text style={styles.meta}>Only consecutive, settled good days count. A gap starts a new run without extra punishment. A grace pass does not count as a good day.</Text>
         </View>}
         {!draft.review&&<Text style={styles.meta}>{checkType==='task_linked'?'Based on saved task records at the end of the profile day. Only completions after this promise was made count; an undone tick does not earn Trust.':checkType==='prayer_linked'?(prayerGoal==='selected'?'Checks a saved prayer record after its profile day and window have ended.':'Checks all five saved prayer marks after the prayer windows end.'):checkType==='streak'?'X checks your saved record, not your worth. The promise finishes once the chosen streak is reached.':checkType==='proof'?'Choose one saved personal achievement photo and note after making the promise. This does not automatically verify the activity or grant Trust.':'You decide whether you kept this personal vow and record it yourself.'}</Text>}
@@ -415,10 +417,10 @@ export default function PromisesScreen({
                   Past ({pastPromises.length})
                 </Text>
                 {pastPromises.map((p) => (
-                  <View key={p.id} style={[styles.promiseRow, styles.pastRow]}>
+                  <View key={p.id} style={[styles.promiseRow,styles.typedCard,styles.pastRow,{borderLeftColor:p.status==='kept'?semantic.done.ink:p.status==='broken'?semantic.deadline.ink:semantic.muted.ink}]} testID={'past-promise-'+p.id}>
                     <View style={styles.promiseInfo}>
                       <Text style={styles.promiseText}>{p.text}</Text>
-                      <Text style={styles.meta}>
+                      <Text style={[styles.typeBadge,p.status==='kept'?styles.keptResult:p.status==='broken'?styles.brokenResult:styles.endedResult]}>
                         {PROMISE_CHECK_TYPE_LABELS[p.check_type]??p.check_type} · {p.status}
                       </Text>
                       {!!promiseRuleLabel(p.check_type,p.params)&&<Text style={styles.meta}>{promiseRuleLabel(p.check_type,p.params)}</Text>}
@@ -441,7 +443,7 @@ export default function PromisesScreen({
         {draft.review?<>
           <Pressable accessibilityRole="button" disabled={busy||creating||loading||!draft.ready} onPress={()=>void confirmPromise()} style={[styles.submitBtn,(busy||creating||loading||!draft.ready)&&styles.disabled]}><Text style={styles.submitText}>{creating?'Saving…':draft.frozen?'Retry exact promise':'Confirm promise'}</Text></Pressable>
           <Pressable accessibilityRole="button" disabled={busy||creating} onPress={()=>void draft.cancel()} style={styles.typeBtn}><Text style={styles.typeText}>{draft.discardReview?'Close recovery copy':draft.frozen?'Review closing recovery copy':'Cancel promise review'}</Text></Pressable>
-        </>:<Pressable accessibilityRole="button" disabled={formLocked||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||!draft.ready||!text.trim())&&styles.disabled,pressed&&buttonArt.pressed]}><Text style={styles.submitText}>Log Promise</Text></Pressable>}
+        </>:<Pressable accessibilityRole="button" disabled={formLocked||!draft.ready||!text.trim()} onPress={handleSubmit} style={({pressed})=>[styles.submitBtn,(formLocked||!draft.ready||!text.trim())&&styles.disabledSubmit,pressed&&buttonArt.pressed]}><Text style={[styles.submitText,(formLocked||!draft.ready||!text.trim())&&styles.disabledSubmitText]}>Log Promise</Text></Pressable>}
       </View>}
       <XCompanion placement="inline" bubbles={bubbles} onDismissBubbles={onDismissBubbles} onPoke={onPokeX} />
     </View>
@@ -450,7 +452,7 @@ export default function PromisesScreen({
 
 const styles = StyleSheet.create({
   tabs:{flexDirection:'row',gap:6,paddingHorizontal:12,paddingVertical:7,borderBottomWidth:1,borderColor:blue.tileBorder},tab:{...buttonArt.tile,flex:1,minWidth:0,minHeight:44,justifyContent:'center',alignItems:'center',padding:5},tabText:{...buttonArt.label,fontSize:12,textAlign:'center'},selectedTabText:{...buttonArt.selectedLabel,fontSize:12,textAlign:'center'},
-  capacityStrip:{backgroundColor:blue.paper,marginHorizontal:12,marginTop:7,paddingHorizontal:10,paddingVertical:6,borderRadius:7,gap:2},
+  capacityStrip:{backgroundColor:semantic.prayer.surface,marginHorizontal:12,marginTop:7,paddingHorizontal:10,paddingVertical:6,borderRadius:7,gap:2},
   stage:{flex:1,minHeight:0,position:'relative'},panel:{position:'absolute',top:0,right:0,bottom:0,left:0},// Native ScrollView's outer hit target can remain over its sibling even
   // when its contents are transparent. Remove hidden native panels from
   // layout/hit testing without unmounting their editor state. Web keeps
@@ -460,17 +462,17 @@ const styles = StyleSheet.create({
   globalNotice:{marginHorizontal:12,marginTop:4,color:blue.gold,fontSize:12,fontWeight:'700'},leavePanel:{backgroundColor:blue.paper,margin:12,padding:12,borderRadius:10,gap:10},formDock:{paddingHorizontal:12,paddingVertical:7,backgroundColor:blue.paper,borderTopWidth:1,borderColor:blue.paperBorder,gap:5},
   formError:{color:blue.ember,fontWeight:'700',fontSize:13,lineHeight:18},
   capacity:{minHeight:76,backgroundColor:blue.paper,borderRadius:8,padding:8,gap:4},capacityTitle:{fontWeight:'800',fontSize:14,color:blue.ink},capacityNote:{fontSize:12,lineHeight:18,color:blue.secondary},
-  reviewBox:{gap:8,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:8},
+  reviewBox:{gap:8,borderColor:blue.paperBorder,borderWidth:1,borderRadius:8,padding:8},typedChoice:{borderWidth:2,borderBottomWidth:3},ruleOption:{backgroundColor:'#fffbf0',borderColor:blue.paperBorder,borderBottomColor:blue.paperBorder},ruleText:{color:blue.ink,fontSize:12,fontWeight:'700',textAlign:'center'},typedCard:{borderLeftWidth:4},typeBadge:{alignSelf:'flex-start',borderRadius:5,paddingHorizontal:6,paddingVertical:4,fontWeight:'700',fontSize:12},resultBadge:{alignSelf:'stretch',borderRadius:6,padding:7,fontWeight:'700',fontSize:13,lineHeight:18},keptResult:{backgroundColor:semantic.done.surface,color:semantic.done.ink},brokenResult:{backgroundColor:semantic.deadline.surface,color:semantic.deadline.ink},pendingResult:{backgroundColor:semantic.pending.surface,color:semantic.pending.ink},endedResult:{backgroundColor:semantic.muted.surface,color:semantic.muted.ink},
   root: {
     flex: 1,
     backgroundColor: blue.night,
     paddingBottom: 6,
   },
   trustPill: {
-    color: blue.gold,
+    color: semantic.care.ink,
     fontSize: 12,
     fontWeight: '700',
-    backgroundColor: blue.tile,
+    backgroundColor: semantic.care.surface,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 12,
@@ -487,11 +489,11 @@ const styles = StyleSheet.create({
   },
   errorText: { color: '#ffc2c8', fontSize: 12, flex: 1 },
   errorDismiss: { color: '#ffc2c8', fontWeight: '700', paddingLeft: 8 },
-  summaryRow: { backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12,padding:12,gap:5 },
+  summaryRow: { backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:12,padding:12,gap:5 },
   eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1.2,fontWeight:'800'},
-  summaryTitle:{color:blue.paper,fontSize:21,fontWeight:'800'},
-  summaryText: { color: blue.cream, fontSize: 13,fontWeight:'700' },
-  summaryNote:{color:'#ded3e7',fontSize:13,lineHeight:18},
+  summaryTitle:{color:semantic.care.ink,fontSize:21,fontWeight:'800'},
+  summaryText: { color: semantic.care.ink, fontSize: 13,fontWeight:'700' },
+  summaryNote:{color:semantic.care.ink,fontSize:13,lineHeight:18},
   formCard: {
     backgroundColor: blue.paper,
     borderWidth: 1,
@@ -524,15 +526,15 @@ const styles = StyleSheet.create({
 
     alignItems: 'center',
   },
-  typeBtnActive: { ...buttonArt.selected },
-  typeText: { ...buttonArt.label, fontSize: 12 },
-  typeTextActive: { ...buttonArt.selectedLabel },
+  typeBtnActive: { backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink },
+  typeText: { ...buttonArt.label, fontSize: 12,textAlign:'center' },
+  typeTextActive: { color:semantic.plan.ink,fontWeight:'800' },prayerSelected:{backgroundColor:semantic.prayer.surface,borderColor:semantic.prayer.ink,borderBottomColor:semantic.prayer.ink},prayerSelectedText:{color:semantic.prayer.ink,fontWeight:'800'},streakSelected:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.ink,borderBottomColor:semantic.pending.ink},streakSelectedText:{color:semantic.pending.ink,fontWeight:'800'},
   submitBtn: { ...buttonArt.primary,minHeight:44,justifyContent:'center',
     paddingVertical: 10,
     alignItems: 'center',
   },
   submitText: { ...buttonArt.label, fontSize: 14 },
-  disabled: { opacity: 0.45 },
+  disabled: { opacity: 0.45 },disabledSubmit:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},disabledSubmitText:{color:semantic.muted.ink},
   historyScroll:{flex:1,minHeight:0},
   listContent: { gap: 10,paddingHorizontal:12,paddingTop:12,paddingBottom:16 },
   emptyText: { color: '#e1d6e7', fontSize: 13 },
@@ -554,7 +556,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
   },
-  vowKeptBtn: { ...buttonArt.tile,
+  vowKeptBtn: { ...buttonArt.tile,backgroundColor:semantic.done.surface,borderColor:semantic.done.border,borderBottomColor:semantic.done.ink,
     flex: 1,
     minHeight:44,
     justifyContent:'center',
@@ -563,7 +565,7 @@ const styles = StyleSheet.create({
 
     alignItems: 'center',
   },
-  vowKeptText: { ...buttonArt.label, fontSize: 12 },
+  vowKeptText: { color:semantic.done.ink,fontWeight:'700', fontSize: 12 },
   vowBrokeBtn: { ...buttonArt.danger,
     flex: 1,
     minHeight:44,
