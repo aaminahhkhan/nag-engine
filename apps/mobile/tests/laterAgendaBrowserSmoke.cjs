@@ -6,7 +6,7 @@ const initialDay='2026-12-24',zone='Asia/Karachi',dayOffset=(day,n)=>new Date(Da
 const session=owner=>({access_token:'fixture-'+owner,refresh_token:'fixture-refresh',expires_at:4102444800,expires_in:999999999,user:{id:owner,email:'fixture@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:initialDay+'T00:00:00Z'}});
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const row=(n,day,title,owner=A)=>({owner,id:uuid(n),task_id:uuid(n+100),day,title,effort:3,important:n===1,minutes:25,status:'pending',clock:n===1?'09:30':null,at:n===1?day+'T04:30:00Z':null});
-const saved=[...Array.from({length:23},(_,i)=>row(i+1,dayOffset(initialDay,7+Math.floor(i/8)),'Later task '+String(i+1).padStart(2,'0'))),row(50,dayOffset(initialDay,365),'Far task'),row(51,dayOffset(initialDay,8),'Birch secret later',B)];
+const saved=[...Array.from({length:23},(_,i)=>row(i+1,dayOffset(initialDay,7+Math.floor(i/8)),'Later task '+String(i+1).padStart(2,'0'))),row(50,dayOffset(initialDay,365),'Far task'),row(51,dayOffset(initialDay,8),'Birch secret later',B),row(52,dayOffset(initialDay,9),'Birch next-day task',B)];
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'UTC':zone,isMobile:true,hasTouch:true});
  const page=await ctx.newPage(),errs=[],reads=[],writes=[];
@@ -72,6 +72,24 @@ async function check(browser,width,height){
   await page.getByRole('button',{name:'Quick actions',exact:true}).tap();await page.getByRole('tab',{name:'Tasks',exact:true}).tap();await page.waitForFunction(()=>[...document.querySelectorAll('[role=button]')].some(el=>el.textContent.trim()==='Draft timed task'&&el.getAttribute('aria-disabled')!=='true'));await page.getByRole('button',{name:'Close quick actions',exact:true}).tap();
   await msg.fill('Show my later tasks');await b('Send message').tap();await screen.waitFor();
   await screen.getByText('Birch secret later',{exact:true}).waitFor();await b('Chat').tap();await msg.waitFor();
+  await msg.fill('Show my tasks on January 1, 2027');await b('Send message').tap();
+  await screen.getByRole('heading',{name:'Selected date',exact:true}).waitFor();
+  await screen.getByText('Birch secret later',{exact:true}).waitFor();
+  assert.equal(reads.at(-1).start_day,'2027-01-01');assert.equal(reads.at(-1).end_day,'2027-01-01');
+  assert.equal(await screen.getByText('Birch next-day task',{exact:true}).count(),0);
+  assert.equal(await screen.getByText('Later task 09',{exact:true}).count(),0);
+  await screen.getByText('Only tasks saved for this exact date. This is not your full schedule.',{exact:true}).waitFor();
+  if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-exact-date-'+width+'.png'});
+  await b('Next day').tap();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
+  assert.equal(reads.at(-1).start_day,'2027-01-02');assert.equal(reads.at(-1).end_day,'2027-01-02');
+  assert.equal(await screen.getByText('Birch secret later',{exact:true}).count(),0);
+  await b('Previous day').tap();await screen.getByText('Birch secret later',{exact:true}).waitFor();
+  await b('Show 30-day range').tap();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
+  assert.equal(reads.at(-1).start_day,'2027-01-01');assert.equal(reads.at(-1).end_day,'2027-01-30');
+  await b('Chat').tap();await msg.waitFor();
+  await msg.fill('Show my later tasks');await b('Send message').tap();await screen.getByRole('heading',{name:'Date range',exact:true}).waitFor();
+  await screen.getByText('Birch next-day task',{exact:true}).waitFor();await b('Chat').tap();await msg.waitFor();
+
   assert.deepEqual(writes,[]);assert.deepEqual(errs,[]);
   console.log('Later Agenda actual paginated read, 365-day jump, account/calendar switch, rejected response, X handoff, zero task writes PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-fail-'+width+'.png'}).catch(()=>{});throw e;}

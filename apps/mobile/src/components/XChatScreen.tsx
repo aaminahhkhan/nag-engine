@@ -93,7 +93,7 @@ type ChatProps = {
   onProgress?:()=>void;
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[])=>void;
-  onLaterAgenda?:()=>void;
+  onLaterAgenda?:(date?:string)=>void;
   onWeeklyTimeline?:()=>void;
   onPrivateReminder?:(intent:ChatPrivateReminderIntent,onSaved:()=>void)=>boolean;
   onCareReview?:(intent:ChatDailyCareIntent,onSaved:()=>void)=>boolean;
@@ -999,6 +999,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     if(datedRead){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(datedRead.kind==='clarify'){say('Which exact date do you mean? Try “What do I have on '+today+'?” Nothing moved.');return;}
+      if(datedRead.kind==='later-tasks'){
+        if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close the current review first. Nothing changed.');return;}
+        if(!onLaterAgenda||offlineAgenda||agendaLoading||busy||taskError){say('I can’t verify the saved later tasks right now. Open Agenda when your calendar is available.');return;}
+        setWeekContext(null);setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+        say('Here are the saved one-off tasks for '+formatProjectDate(datedRead.day)+'. This isn’t your full schedule, so I won’t assume the day is free.');onLaterAgenda(datedRead.day);return;
+      }
       if(datedRead.kind==='outside'){
         say(datedRead.day<today?'That date is in the past. Open saved day history to see what actually happened.':'That date is beyond the seven days I can verify here. I won’t guess whether it’s free.');return;
       }

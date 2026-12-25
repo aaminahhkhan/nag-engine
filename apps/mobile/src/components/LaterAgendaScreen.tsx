@@ -1,21 +1,29 @@
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {formatProjectDate,laterAgendaClock,laterAgendaOffset,laterAgendaWindow,parseLaterAgendaPage,type LaterAgendaCursor,type LaterAgendaRow} from '@foundation/core';
+import {formatProjectDate,laterAgendaClock,laterAgendaOffset,laterAgendaWindow,parseLaterAgendaPage,verifiedLaterAgendaSeed,type LaterAgendaSeed,type LaterAgendaCursor,type LaterAgendaRow} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import BlueHourHeader from './BlueHourHeader';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {theme} from '../theme/theme';
 import {blueHourHome as blue} from '../theme/blueHourHome';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void};
+type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;initialSeed?:LaterAgendaSeed;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void};
 export default function LaterAgendaScreen(props:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
- const [offset,setOffset]=useState(7),[jump,setJump]=useState(''),[jumpOpen,setJumpOpen]=useState(false),[reload,setReload]=useState(0);
+ const scope=JSON.stringify([props.owner,props.today,props.zone]);
+ const seedOffset=verifiedLaterAgendaSeed(props.initialSeed,props.owner,props.today,props.zone);
+ const initialSelection={scope,offset:seedOffset??7,singleDay:seedOffset!==null};
+ const [selection,setSelection]=useState(initialSelection);
+ // Never query with an old owner/calendar's selected offset during rollover.
+ const view=selection.scope===scope?selection:initialSelection;
+ const {offset,singleDay}=view;
+ const [jump,setJump]=useState(''),[jumpOpen,setJumpOpen]=useState(false),[reload,setReload]=useState(0);
  const [rows,setRows]=useState<LaterAgendaRow[]>([]),[more,setMore]=useState(false),[busy,setBusy]=useState(false);
  const [error,setError]=useState(''),[verified,setVerified]=useState(false);
- const generation=useRef(0),lock=useRef(false),range=laterAgendaWindow(props.today,offset);
- const identity=JSON.stringify([props.owner,props.today,props.zone,props.ready,offset,reload,props.revision??0]);
+ const generation=useRef(0),lock=useRef(false),range=laterAgendaWindow(props.today,offset,singleDay);
+ const identity=JSON.stringify([props.owner,props.today,props.zone,props.ready,offset,singleDay,reload,props.revision??0]);
  const currentIdentity=useRef(identity);currentIdentity.current=identity;
  const [displayIdentity,setDisplayIdentity]=useState<string|null>(null);
  const visible=displayIdentity===identity&&verified;
@@ -43,8 +51,8 @@ export default function LaterAgendaScreen(props:Props){
   if(props.ready&&range)void load();
   return()=>{++generation.current;lock.current=false;};
  },[identity]);
- useEffect(()=>{setOffset(7);setJump('');setJumpOpen(false);},[props.owner,props.today,props.zone]);
- const choose=(next:number)=>{if(next!==offset){setOffset(next);setJump('');}else setReload(n=>n+1);};
+ useEffect(()=>{setSelection(previous=>previous.scope===scope?previous:initialSelection);setJump('');setJumpOpen(false);},[scope]);
+ const choose=(next:number)=>{if(next!==offset){setSelection({...view,offset:next});setJump('');}else setReload(n=>n+1);};
  const refresh=()=>{if(!props.ready)props.onRefreshProfile();setReload(n=>n+1);};
  const go=()=>{
   const value=laterAgendaOffset(props.today,jump.trim());
@@ -56,21 +64,22 @@ export default function LaterAgendaScreen(props:Props){
  return <View style={styles.root} testID="later-agenda-screen">
   <BlueHourHeader title="Later tasks" back={{label:props.backLabel,onPress:props.onBack}} action={{label:'Refresh',onPress:refresh,disabled:busy}}/>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   <View style={styles.hero}><Text style={styles.heroText}>Your saved one-off tasks beyond this week. Review a task to edit or archive it.</Text></View>
+   <View style={styles.hero}><Text style={styles.heroKicker}>SAVED ONE-OFF TASKS</Text><Text style={styles.heroText}>{singleDay?"Only tasks saved for this exact date. This is not your full schedule.":"Your saved one-off tasks beyond this week. Review a task to edit or archive it."}</Text></View>
    <View style={styles.panel}>
-    <Text accessibilityRole="header" style={styles.heading}>Date range</Text>
-    {!!range&&<Text style={styles.copy} accessibilityLiveRegion="polite">{formatProjectDate(range.start)} to {formatProjectDate(range.end)} · {props.zone}</Text>}
-    <View style={styles.row}>{button('Previous range',()=>choose(Math.max(7,offset-30)),offset===7||busy)}{button('Next range',()=>choose(Math.min(365,offset+30)),offset+29>=365||busy)}</View>
+    <Text accessibilityRole="header" style={styles.heading}>{singleDay?"Selected date":"Date range"}</Text>
+    {!!range&&<Text style={styles.copy} accessibilityLiveRegion="polite">{formatProjectDate(range.start)}{singleDay?"":" to "+formatProjectDate(range.end)} · {props.zone}</Text>}
+    <View style={styles.row}>{button(singleDay?'Previous day':'Previous range',()=>choose(Math.max(7,offset-(singleDay?1:30))),offset===7||busy)}{button(singleDay?'Next day':'Next range',()=>choose(Math.min(365,offset+(singleDay?1:30))),offset+(singleDay?0:29)>=365||busy)}</View>
+    {button(singleDay?'Show 30-day range':'Show only this date',()=>setSelection({...view,singleDay:!singleDay}),busy)}
     <Pressable accessibilityRole="button" accessibilityState={{expanded:jumpOpen}} onPress={()=>setJumpOpen(v=>!v)} style={[styles.button,buttons.tile]}><Text style={buttons.label}>{jumpOpen?'Hide date jump':'Jump to date'}</Text></Pressable>
     {jumpOpen&&<><TextInput accessibilityLabel="Later task start date" placeholder="YYYY-MM-DD" placeholderTextColor={theme.colors.textMuted} value={jump} onChangeText={setJump} maxLength={10} style={styles.input}/>
-    {button('Show date range',go,busy,true)}</>}
+    {button(singleDay?'Show selected date':'Show date range',go,busy,true)}</>}
    </View>
    {!props.ready?<View style={styles.panel}><Text style={styles.copy}>Your account calendar is not available yet. Refresh when connected.</Text>{button('Refresh calendar',refresh,busy)}</View>:null}
    {!!error&&<View style={styles.panel}><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>{button('Refresh saved tasks',refresh,busy)}</View>}
    {busy&&<Text style={styles.status} accessibilityLiveRegion="polite">Checking saved tasks…</Text>}
    {visible&&<View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Saved tasks · {rows.length} loaded{more?' +':''}</Text>
-    {!rows.length?<Text style={styles.copy}>No saved one-off tasks in this range.</Text>:rows.map((task,i)=><View key={task.id} style={styles.task}>
+    {!rows.length?<Text style={styles.copy}>{singleDay?'No saved one-off tasks on this date.':'No saved one-off tasks in this range.'}</Text>:rows.map((task,i)=><View key={task.id} style={styles.task}>
      {(i===0||rows[i-1].day!==task.day)&&<Text accessibilityRole="header" style={styles.day}>{formatProjectDate(task.day)}</Text>}
      <Text style={styles.taskTitle}>{task.title}</Text>
      <Text style={styles.copy}>{laterAgendaClock(task,props.zone)} · {task.minutes===null?'No length set':task.minutes+' min'} · Effort {task.effort}/5</Text>
@@ -78,7 +87,7 @@ export default function LaterAgendaScreen(props:Props){
      {task.status==='pending'&&props.onReviewTask&&<Pressable accessibilityRole="button" accessibilityLabel={'Review task '+task.title} disabled={busy} onPress={()=>props.onReviewTask?.(task.id)} style={[styles.button,buttons.tile,busy&&styles.disabled]}><Text style={buttons.label}>Review task</Text></Pressable>}
     </View>)}
     {more&&last&&button('Load more saved tasks',()=>void load({day:last.day,id:last.id}),busy,true)}
-    {!!rows.length&&!more&&!error&&<Text style={styles.copy}>All saved one-off tasks in this date range are shown.</Text>}
+    {!!rows.length&&!more&&!error&&<Text style={styles.copy}>{singleDay?'All saved one-off tasks on this date are shown.':'All saved one-off tasks in this date range are shown.'}</Text>}
    </View>}
    <View style={styles.panel}><Text style={styles.copy}>Routine definitions and their start dates are shown under Agenda → Coming up. Nothing changes without your review.</Text>{props.onReviewRecovery&&button('Check unfinished edit',props.onReviewRecovery,busy)}{button('Back to '+props.backLabel,props.onBack)}</View>
   </ScrollView>
@@ -86,8 +95,8 @@ export default function LaterAgendaScreen(props:Props){
 }
 const base=StyleSheet.create({
  root:{flex:1,backgroundColor:blue.night},content:{padding:16,gap:12,paddingBottom:28},
- hero:{padding:10,borderRadius:10,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,gap:8},
- heroText:{fontSize:14,color:blue.cream,lineHeight:20},
+ hero:{padding:12,borderRadius:10,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border,gap:5},
+ heroKicker:{fontSize:12,fontWeight:"800",letterSpacing:1,color:semantic.plan.ink},heroText:{fontSize:14,color:semantic.plan.ink,lineHeight:20},
  panel:{padding:14,borderRadius:12,backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,gap:10},
  heading:{fontSize:16,fontWeight:'700',color:theme.colors.textPrimary},copy:{fontSize:13,lineHeight:18,color:theme.colors.textSecondary},
  input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,paddingHorizontal:12,color:theme.colors.textPrimary,backgroundColor:theme.colors.surfaceMuted},

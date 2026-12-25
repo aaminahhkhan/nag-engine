@@ -23,6 +23,18 @@ describe('whole-life weekly recap',()=>{
   for(const s of ['Add a task tomorrow','Move my schedule tomorrow','Do I have to plan tomorrow','What should I do today','Show my week'])expect(datedOverviewIntent(s,today)).toBeNull();
   expect(datedOverviewIntent('Show my schedule tomorrow','2026-12-31')).toEqual({kind:'day',day:'2027-01-01'});
  });
+ it('reads written dates and opens only the exact saved later-task date for an explicit task query',()=>{
+  expect(datedOverviewIntent('What do I have on December 25, 2026?',today)).toEqual({kind:'day',day:'2026-12-25'});
+  expect(datedOverviewIntent('Show my plan on 25th Dec 2026',today)).toEqual({kind:'day',day:'2026-12-25'});
+  expect(datedOverviewIntent('What tasks do I have on January 29, 2027?',today)).toEqual({kind:'later-tasks',day:'2027-01-29'});
+  expect(datedOverviewIntent('Show my later tasks on 29 January 2027',today)).toEqual({kind:'later-tasks',day:'2027-01-29'});
+  expect(datedOverviewIntent('What do I have on January 29, 2027?',today)).toEqual({kind:'outside',day:'2027-01-29'});
+  expect(datedOverviewIntent('What tasks do I have on January 29?',today)).toEqual({kind:'clarify'});
+  expect(datedOverviewIntent('What tasks do I have on February 30, 2027?',today)).toEqual({kind:'clarify'});
+  expect(datedOverviewIntent('Show my tasks on January 29, 2028',today)).toEqual({kind:'outside',day:'2028-01-29'});
+  expect(datedOverviewIntent('Show my tasks on January',today)).toEqual({kind:'clarify'});
+  expect(datedOverviewIntent('Show my schedule this week',today)).toBeNull();
+ });
  it('includes only exact seven profile days, unlinked study, recurring protected windows and deadlines without mutation',()=>{
   const tasks=[task('Read',today),task('Checked',today,'done'),task('Skipped',today,'skipped'),task('Yesterday','2026-12-22'),task('Next week','2026-12-30')];
   const before=JSON.stringify([tasks,plan,fixed]);

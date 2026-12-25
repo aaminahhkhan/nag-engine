@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {laterAgendaWindow,laterAgendaOffset,laterAgendaClock,parseLaterAgendaPage,type LaterAgendaRow} from '../src/planner/laterAgenda';
+import {laterAgendaWindow,laterAgendaOffset,laterAgendaClock,parseLaterAgendaPage,verifiedLaterAgendaSeed,type LaterAgendaRow} from '../src/planner/laterAgenda';
 const today='2026-12-24',zone='Asia/Karachi',owner='00000000-0000-4000-8000-000000000201';
 const range=laterAgendaWindow(today,7)!;
 const row=(n:number):LaterAgendaRow=>({id:'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),task_id:owner,day:range.start,title:'Task '+n,effort:2,important:false,minutes:30,status:'pending',clock:null,at:null});
@@ -24,5 +24,19 @@ describe('later Agenda',()=>{
   expect(laterAgendaClock({...row(1),clock:'09:30'},zone)).toBe('Time needs review · no alarm');
   expect(laterAgendaClock({...row(1),clock:'09:30',at:range.start+'T04:30:00Z'},zone)).toBe('09:30');
   expect(laterAgendaClock({...row(1),clock:'09:30',at:range.start+'T10:30:00Z'},zone)).toBe('Time needs review · no alarm');
+ });
+});
+
+describe('exact later day navigation',()=>{
+ it('keeps requested day mode inside the 365-day horizon and scopes navigation to owner and calendar',()=>{
+  const seed={owner,today,zone,date:'2027-01-29'};
+  expect(verifiedLaterAgendaSeed(seed,owner,today,zone)).toBe(36);
+  expect(laterAgendaWindow(today,36,true)).toEqual({start:'2027-01-29',end:'2027-01-29'});
+  expect(laterAgendaWindow(today,36)).toEqual({start:'2027-01-29',end:'2027-02-27'});
+  expect(verifiedLaterAgendaSeed(seed,'other',today,zone)).toBeNull();
+  expect(verifiedLaterAgendaSeed(seed,owner,'2026-12-25',zone)).toBeNull();
+  expect(verifiedLaterAgendaSeed(seed,owner,today,'UTC')).toBeNull();
+  expect(verifiedLaterAgendaSeed({...seed,date:'2028-01-29'},owner,today,zone)).toBeNull();
+  expect(verifiedLaterAgendaSeed({...seed,date:'2026-12-25'},owner,today,zone)).toBeNull();
  });
 });

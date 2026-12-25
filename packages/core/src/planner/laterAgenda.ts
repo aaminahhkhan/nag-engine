@@ -7,14 +7,21 @@ export type LaterAgendaRow={id:string;task_id:string;day:string;title:string;eff
 export type LaterAgendaPage={rows:LaterAgendaRow[];hasMore:boolean};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const shift=(date:string,n:number)=>new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
-export function laterAgendaWindow(today:string,offset:number):LaterAgendaWindow|null{
+export function laterAgendaWindow(today:string,offset:number,singleDay=false):LaterAgendaWindow|null{
  if(!validProjectDate(today)||!Number.isInteger(offset)||offset<7||offset>365)return null;
- return {start:shift(today,offset),end:shift(today,Math.min(365,offset+29))};
+ return {start:shift(today,offset),end:shift(today,singleDay?offset:Math.min(365,offset+29))};
 }
 export function laterAgendaOffset(today:string,start:string):number|null{
  if(!validProjectDate(today)||!validProjectDate(start))return null;
  const offset=(Date.parse(start+'T00:00Z')-Date.parse(today+'T00:00Z'))/86400000;
  return Number.isInteger(offset)&&offset>=7&&offset<=365?offset:null;
+}
+/** A Chat navigation request is a private, calendar-bound view seed only.
+ * It never carries task contents or makes a save. */
+export type LaterAgendaSeed={owner:string;today:string;zone:string;date:string};
+export function verifiedLaterAgendaSeed(seed:LaterAgendaSeed|undefined,owner:string,today:string,zone:string):number|null{
+ if(!seed||!owner||!zone||seed.owner!==owner||seed.today!==today||seed.zone!==zone)return null;
+ return laterAgendaOffset(today,seed.date);
 }
 function isRow(value:unknown,range:LaterAgendaWindow):value is LaterAgendaRow{
  if(!value||typeof value!=='object')return false;
