@@ -6,6 +6,7 @@ import {dailyReviewSnapshot,dailyReviewProtectedSummary,protectedLabels,careDura
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {useDailyCareLog} from '../lib/useDailyCareLog';
 
 type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;onTimeline?:()=>void;onCare?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
@@ -84,7 +85,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     }catch{if(id===generation.current)setError('Could not remove the saved review. Try again.');}
     finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
-  const button=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.selected:art.tile,(disabled||saving)&&styles.disabled]}><Text style={art.label}>{label}</Text></Pressable>;
+  const button=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.primary:art.tile,(disabled||saving)&&styles.disabled]}><Text style={art.label}>{label}</Text></Pressable>;
   const title=mode==='history'?'Your check-in history':mode==='morning'?'Morning check-in':'Evening wrap-up';
   const close=()=>{if(saving||lock.current)return;if(leave){setLeave(false);return;}if(dirty&&mode!=='history')setLeave(true);else onClose();};
   useEffect(()=>{if(Platform.OS==='web'||!active)return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{close();return true;});return()=>sub.remove();},[active,dirty,saving,leave,mode,onClose]);
@@ -115,14 +116,15 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     </>}
     {mode!=='history'&&opened&&history!==null&&<>
       {!current?<Text style={styles.note}>{(day!==today||profileDayKey(new Date(),timeZone)!==day)?'Your profile day changed. Close this review and open the new day.':'Your plan is still loading. Nothing can be saved until it is ready.'}</Text>:<>
-        <View style={styles.card}>
-          <Text style={styles.title}>{mode==='morning'?'What’s on your plate':'What you actually did'}</Text>
+        <View style={styles.workCard}>
+          <Text style={styles.workKicker}>YOUR DAY</Text>
+          <Text style={styles.workTitle}>{mode==='morning'?'What’s on your plate':'What you actually did'}</Text>
           <View style={styles.stats}>
-            {[['Done',snapshot.counts.done],['Left',snapshot.counts.pending],['Skipped',snapshot.counts.skipped]].map(([label,count])=><View key={String(label)} style={styles.stat}><Text style={styles.number}>{count}</Text><Text style={styles.note}>{label}</Text></View>)}
+            {([{label:'Done',count:snapshot.counts.done,tone:'done'},{label:'Left',count:snapshot.counts.pending,tone:'pending'},{label:'Skipped',count:snapshot.counts.skipped,tone:'muted'}] as const).map(({label,count,tone})=><View key={label} style={[styles.stat,{backgroundColor:meaning[tone].surface,borderColor:meaning[tone].border}]}><Text style={[styles.number,{color:meaning[tone].ink}]}>{count}</Text><Text style={[styles.statLabel,{color:meaning[tone].ink}]}>{label}</Text></View>)}
           </View>
-          <Text style={styles.note}>Study: {snapshot.counts.studyDoneMinutes} min logged today · {snapshot.counts.studyPendingMinutes} min left today</Text>
-          {snapshot.deadline&&<Text style={styles.note}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
-          <Text style={styles.note}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. You can review it in Agenda.'}</Text>
+          <Text style={styles.workNote}>Study: {snapshot.counts.studyDoneMinutes} min logged today · {snapshot.counts.studyPendingMinutes} min left today</Text>
+          {snapshot.deadline&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
+          <Text style={styles.workNote}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. You can review it in Agenda.'}</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={personalOpen?'Hide personal day':'Show personal day'}
           accessibilityState={{expanded:personalOpen}} aria-expanded={personalOpen} style={styles.disclosure}
@@ -176,33 +178,36 @@ function PersonalDayContext({ownerId,day,zone,prayerSummary,protectedTimes,prote
   const [notice,setNotice]=useState('');
   const detail=planned?personalKinds.flatMap(kind=>planned.counts[kind]?[planned.counts[kind]+' '+protectedLabels[kind].toLowerCase()]:[]).join(' · '):'';
   return <View style={styles.personal} testID="personal-day-context">
-    <Text style={styles.title}>Your day beyond tasks</Text>
-    <Text style={styles.note}>Optional live context. These details are not copied into your saved check-in or chat.</Text>
-    <View style={styles.personalRow}><Text style={styles.personalLabel}>Prayer</Text><Text style={styles.note}>{prayerSummary??'Prayer status not verified'}</Text></View>
-    <View style={styles.personalRow}><Text style={styles.personalLabel}>Protected time</Text>
-      <Text style={styles.note}>{planned?planned.total+' '+(planned.total===1?'window':'windows')+' planned today':'Protected windows not verified'}</Text>
-      {!!detail&&<Text style={styles.note}>{detail}</Text>}
-      <Text style={styles.note}>Plans, not completion marks.</Text>
-      {onTimeline&&<Pressable accessibilityRole="button" onPress={onTimeline} style={styles.disclosure}><Text style={styles.disclosureLabel}>Open today’s Timeline</Text></Pressable>}
+    <Text style={styles.workKicker}>LIFE BEYOND TASKS</Text>
+    <Text style={styles.workTitle}>Your day beyond tasks</Text>
+    <Text style={styles.workNote}>Optional live context. These details are not copied into your saved check-in or chat.</Text>
+    <View style={[styles.personalRow,styles.prayerRow]}><Text style={styles.prayerLabel}>Prayer</Text><Text style={styles.workNote}>{prayerSummary??'Prayer status not verified'}</Text></View>
+    <View style={[styles.personalRow,styles.planRow]}><Text style={styles.planLabel}>Protected time</Text>
+      <Text style={styles.workNote}>{planned?planned.total+' '+(planned.total===1?'window':'windows')+' planned today':'Protected windows not verified'}</Text>
+      {!!detail&&<Text style={styles.workNote}>{detail}</Text>}
+      <Text style={styles.workNote}>Plans, not completion marks.</Text>
+      {onTimeline&&<Pressable accessibilityRole="button" onPress={onTimeline} style={styles.disclosure}><Text style={styles.paperLink}>Open today’s Timeline</Text></Pressable>}
     </View>
-    <View style={styles.personalRow}><Text style={styles.personalLabel}>Water &amp; sleep</Text>
-      {log.error?<><Text style={styles.note}>{log.error}</Text><Pressable accessibilityRole="button" style={styles.disclosure} onPress={log.retry}><Text style={styles.disclosureLabel}>Reload private care details</Text></Pressable></>:
-      !log.ready?<Text style={styles.note}>Checking private care log…</Text>:<>
-        <Text style={styles.note}>{care.waterCount?care.waterMl+' mL logged':'No water logged'}</Text>
-        <Text style={styles.note}>{care.sleepCount?careDuration(care.sleepMinutes)+' sleep logged':'No sleep logged'}</Text>
+    <View style={[styles.personalRow,styles.careRow]}><Text style={styles.careLabel}>Water &amp; sleep</Text>
+      {log.error?<><Text style={styles.workNote}>{log.error}</Text><Pressable accessibilityRole="button" style={styles.disclosure} onPress={log.retry}><Text style={styles.paperLink}>Reload private care details</Text></Pressable></>:
+      !log.ready?<Text style={styles.workNote}>Checking private care log…</Text>:<>
+        <Text style={styles.workNote}>{care.waterCount?care.waterMl+' mL logged':'No water logged'}</Text>
+        <Text style={styles.workNote}>{care.sleepCount?careDuration(care.sleepMinutes)+' sleep logged':'No sleep logged'}</Text>
       </>}
-      {onCare&&<Pressable accessibilityRole="button" style={styles.disclosure} onPress={()=>{if(!onCare())setNotice('The care log could not open. Your check-in is unchanged.');}}><Text style={styles.disclosureLabel}>Open water &amp; sleep log</Text></Pressable>}
-      {!!notice&&<Text accessibilityRole="alert" style={styles.note}>{notice}</Text>}
+      {onCare&&<Pressable accessibilityRole="button" style={styles.disclosure} onPress={()=>{if(!onCare())setNotice('The care log could not open. Your check-in is unchanged.');}}><Text style={styles.paperLink}>Open water &amp; sleep log</Text></Pressable>}
+      {!!notice&&<Text accessibilityRole="alert" style={styles.workNote}>{notice}</Text>}
     </View>
   </View>;
 }
 const styles=StyleSheet.create({
  panel:{flex:1,minHeight:0,backgroundColor:blue.night},scroll:{flex:1,minHeight:0},content:{padding:12,gap:10,paddingBottom:18},footer:{padding:12,gap:6,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},leave:{margin:12,padding:12,gap:9,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,backgroundColor:blue.tile},disabled:{opacity:.5},
- disclosure:{minHeight:44,justifyContent:'center',alignItems:'flex-start',paddingHorizontal:8},disclosureLabel:{color:blue.gold,fontSize:14,fontWeight:'700'},personal:{padding:12,gap:8,borderRadius:8,borderWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.tile},personalRow:{paddingTop:8,gap:4,borderTopWidth:1,borderColor:blue.tileBorder},personalLabel:{color:blue.cream,fontSize:14,fontWeight:'700'},
+ disclosure:{minHeight:44,justifyContent:'center',alignItems:'flex-start',paddingHorizontal:8},disclosureLabel:{color:meaning.secondaryLink,fontSize:14,fontWeight:'700'},paperLink:{color:meaning.paperLink,fontSize:14,fontWeight:'800'},personal:{padding:12,gap:8,borderRadius:12,borderWidth:1,borderBottomWidth:3,borderColor:blue.paperBorder,backgroundColor:blue.paper},
+ personalRow:{padding:10,gap:4,borderRadius:8,borderWidth:1},prayerRow:{backgroundColor:meaning.prayer.surface,borderColor:meaning.prayer.border},planRow:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},careRow:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},prayerLabel:{color:meaning.prayer.ink,fontSize:15,fontWeight:'800'},planLabel:{color:meaning.plan.ink,fontSize:15,fontWeight:'800'},careLabel:{color:meaning.care.ink,fontSize:15,fontWeight:'800'},
+ workCard:{padding:12,gap:8,borderRadius:12,borderWidth:1,borderBottomWidth:3,borderColor:blue.paperBorder,backgroundColor:blue.paper},workKicker:{color:blue.secondary,fontSize:10,fontWeight:'800',letterSpacing:1.2},workTitle:{color:blue.ink,fontSize:18,fontWeight:'800'},workNote:{color:blue.ink,fontSize:13,lineHeight:19},statLabel:{fontSize:12,fontWeight:'700'},
  heading:{color:blue.cream,fontWeight:'800',fontSize:18},title:{color:blue.gold,fontSize:15,fontWeight:'700'},note:{color:blue.cream,fontSize:13,lineHeight:19},
  card:{padding:12,gap:8,borderRadius:8,borderWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.tile},
  actions:{flexDirection:'row',flexWrap:'wrap',gap:6},stats:{flexDirection:'row',gap:4},
- stat:{flex:1,alignItems:'center',paddingVertical:8,borderWidth:1,borderColor:blue.tileBorder,borderRadius:4},
+ stat:{flex:1,alignItems:'center',paddingVertical:8,borderWidth:1,borderRadius:8},
  number:{color:blue.gold,fontWeight:'800',fontSize:23},
  button:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},
  focusChoices:{gap:10},focusChoice:{alignItems:'flex-start'},input:{minHeight:80,textAlignVertical:'top',color:blue.cream,borderWidth:1,borderColor:blue.tileBorder,padding:8,borderRadius:5,backgroundColor:blue.night},
