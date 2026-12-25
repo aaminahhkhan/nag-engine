@@ -285,11 +285,12 @@ def reviewed_agenda_schedule():
     fill("Message X","Protect time for rest tomorrow at 8 pm for 30 minutes",clear=True);button("Send message")
     ui.scroll_find("Review personal time")
     assert ui.editable_input("Window start").get("text")=="20:00"
-    button("Save window",scroll=True);button("Chat",scroll=True);ui.find("Message X")
+    ui.capture("protected-time-fixed-action");button("Save window");button("Chat",scroll=True);ui.find("Message X")
     fill("Message X","Change protected time: Rest to 8:30 pm",clear=True);button("Send message")
     ui.scroll_find("Edit window");assert ui.editable_input("Window start").get("text")=="20:30"
     assert ui.editable_input("Window minutes").get("text")=="30"
-    ui.capture("chat-protected-window-review");button("Cancel",scroll=True);ui.find("Message X")
+    ui.capture("chat-protected-window-review");button("Chat");ui.find("Leave this window without saving?");button("Keep editing");assert ui.editable_input("Window start").get("text")=="20:30"
+    button("Cancel");ui.find("Message X")
     fill("Message X","Edit protected time: Rest",clear=True);button("Send message")
     ui.scroll_find("Edit window");assert ui.editable_input("Window start").get("text")=="20:00"
     button("Cancel",scroll=True);ui.find("Message X")
