@@ -9,6 +9,8 @@ async function test(browser,width,height){
  const page=await ctx.newPage();const errors=[],purchases=[];let level=4,coins=120,owned=['lamp'],failed=false,equipped='lamp';
  let wrongReceipt=width===320,failVest=width===390;
  let outfitOwned=['starter_coat','blue_hour_cardigan'],equippedOutfit='starter_coat';
+ let releaseCalendar=()=>{};
+ const calendarReady=width===430?new Promise(resolve=>{releaseCalendar=resolve;}):Promise.resolve();
  page.on('pageerror',e=>errors.push(e.message));
  try {
    await page.addInitScript(session=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(session)),session);
@@ -22,6 +24,7 @@ async function test(browser,width,height){
      if(u.pathname.endsWith('/rest/v1/user_state'))data={level,xp_total:10,coins,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
      if(u.pathname.includes('/rpc/')){
        data={};
+       if(u.pathname.endsWith('/ensure_occurrences'))await calendarReady;
        if(u.pathname.endsWith('/x_rewards_action')){
          const args=route.request().postDataJSON();assert.equal(args.expected_owner,user.id);let outcome='view';
          if(args.p_action==='buy'){
@@ -55,7 +58,33 @@ async function test(browser,width,height){
      assert.equal(await btn('Preview Desk plant').count(),0,'Wrong-account receipt must not paint shop data');
      await btn('Try again').tap();
    }
-   await btn('Preview Desk plant').tap();
+   const plantPreview=btn('Preview Desk plant');
+   if(width===430){
+     // A real touch straddles completion of the initial calendar load.
+     // The independent grace-pass panel must not shift the catalog under it.
+     const pass=btn('View grace pass');
+     await pass.waitFor({state:'attached'});
+     assert.equal(await pass.isDisabled(),true,'Fixture must start with the grace pass waiting for the calendar');
+     await plantPreview.tap({trial:true});
+     const before=await plantPreview.boundingBox();
+     assert(before,'Desk plant is touchable before the calendar finishes');
+     const device=await ctx.newCDPSession(page);
+     await device.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{
+       x:before.x+before.width/2,y:before.y+before.height/2,
+     }]});
+     try {
+       releaseCalendar();
+       await page.waitForFunction(()=>{
+         const pass=document.querySelector('[data-testid="streak-grace-shop"] :is(button,[role="button"])');
+         return pass&&!pass.hasAttribute('disabled')&&pass.getAttribute('aria-disabled')!=='true';
+       });
+       const after=await plantPreview.boundingBox();
+       assert(after&&Math.abs(after.y-before.y)<1,'Calendar readiness must not shift the plant touch target');
+     } finally {
+       await device.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+       await device.detach();
+     }
+   }else await plantPreview.tap();
    await panel.waitFor();await panel.getByTestId('shop-room-placement-preview').waitFor();
    assert.equal(await btn('Confirm purchase').isDisabled(),true);
    assert.equal(purchases.length,0);
@@ -201,7 +230,7 @@ async function test(browser,width,height){
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);
    console.log('Shop placement/consent browser PASS',width,height);
- }finally{await ctx.close();}
+ }finally{releaseCalendar();await ctx.close();}
 }
 (async()=>{const browser=await chromium.launch({headless:true});try{for(const [w,h] of [[320,700],[390,844],[430,932]])await test(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
 

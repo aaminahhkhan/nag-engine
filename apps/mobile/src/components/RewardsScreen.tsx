@@ -179,7 +179,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
       {page === 'gift' && <DailyGift gift={gift} busy={busy} unavailable={!!error}
         notice={error ? null : pageNotice} confirmed={celebrate} recipient={roomNoteRecipient} onOpenGrace={onOpenProgress} onViewChange={()=>giftScroll.current?.scrollTo({y:0,animated:false})} onOpen={() => void apply('gift')}/>}
       {page==='gift'&&!!onFocusEarn&&button('Focus & earn',onFocusEarn,false,undefined,'night')}
-      {page==='shop'&&<StreakGracePanel owner={owner} day={roomNoteKey.split('/')[1]} zone={profileZone} mode="shop" ready={profileReady&&!!state} refreshKey={String(state?.coins??'')} onWalletChanged={()=>{void apply('view');onWalletChanged();}}/>}
+
       {state && <>
         {page !== 'gift' && pageNotice && !error && (celebrate ? <RewardGlint label={pageNotice}/>
           : <Text accessibilityLiveRegion="polite" style={styles.notice}>{pageNotice}</Text>)}
@@ -227,6 +227,7 @@ export default function RewardsScreen({ playerState, page, onHome, backLabel='Ho
           <PlayerLookShop key={owner+'-looks'} owner={owner} playerState={playerState} coins={state.coins} level={state.level} onWallet={coins=>{setState(current=>current?{...current,coins}:current);onWalletChanged();void apply('view');}} onCharacters={()=>{setReturnEntry({section:'styles',style:'character'});onPage('achievements');}}/>
         </>}
       </>}
+      {page==='shop'&&<StreakGracePanel owner={owner} day={roomNoteKey.split('/')[1]} zone={profileZone} mode="shop" ready={profileReady&&!!state} refreshKey={String(state?.coins??'')} onWalletChanged={()=>{void apply('view');onWalletChanged();}}/>}
     </ScrollView>
     {page==='shop'&&state&&pending&&<Modal visible transparent animationType="fade" onRequestClose={()=>{if(!busy)setPending(null);}}>
       <View style={styles.previewBackdrop}>
