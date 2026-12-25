@@ -30,6 +30,17 @@ describe('natural local X chat',()=>{
   const replies:string[]=[];for(let i=0;i<8;i++)replies.push(conversationalReply('bored',replies,{trust:50,intensity:3}));
   expect(new Set(replies).size).toBe(8);
  });
+ it('responds naturally to short hesitation, pauses, clarification and frustration without inferring a command',()=>{
+  expect(['hm','hmmm','idk','I don’t know','not sure 😔','maybe','hold on','one sec','brb','what do u mean?','im confused','I don’t understand','ugh','ahhhhh','wth','I’m overwhelmed'].map(conversationIntent)).toEqual(['hesitant','hesitant','hesitant','hesitant','hesitant','hesitant','pause','pause','pause','confused','confused','confused','frustrated','frustrated','frustrated','frustrated']);
+  for(const text of ['wait until 3 pm','maybe add a task','idk add a reminder','i don’t understand but move my task','ugh cancel my exam','i am overwhelmed and i want to hurt myself','yes','no'])expect(conversationIntent(text),text).toBeNull();
+  for(const intent of ['hesitant','pause','confused','frustrated'] as const){
+    const history:string[]=[];
+    for(let i=0;i<8;i++)history.push(conversationalReply(intent,history,{trust:80,intensity:3}));
+    expect(new Set(history).size).toBe(8);
+    expect(conversationalReply(intent,[],{trust:80,intensity:3})).toBe(conversationalReply(intent,[],{trust:80,intensity:1}));
+    expect(history.join(' ')).not.toMatch(/coins|reward|task list|agenda|save|start working/i);
+  }
+ });
  it('uses explicit typed choice only; yes/negative ambiguous answers do not start work',()=>{
   expect(['Rest','suggest a task','give me one small task','one small thing please','leave it open'].map(freeWindowAnswer)).toEqual(['rest','work','work','work','leave']);
   for(const input of ['I need to sleep','I need to take a break','I want a nap','I’m going to bed now'])expect(freeWindowAnswer(input),input).toBe('rest');

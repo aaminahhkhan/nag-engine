@@ -3,7 +3,7 @@
  * intensity changes practical coaching, not whether X is nice to someone.
  * These are written responses to explicit utterances, not invented memories.
  */
-export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease'|'stuck'|'low_mood';
+export type CasualIntent='greeting'|'thanks'|'tired'|'encouragement'|'help'|'small_talk'|'bored'|'presence'|'ask_x'|'joke'|'good_news'|'setback'|'apology'|'farewell'|'annoyed'|'quiet'|'tease'|'stuck'|'low_mood'|'hesitant'|'pause'|'confused'|'frustrated';
 type VoiceSet={base:readonly string[];wary?:readonly string[];grudging?:readonly string[];reluctant?:readonly string[];mild?:readonly string[];strict?:readonly string[]};
 export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
  greeting:{
@@ -126,4 +126,31 @@ export const chatVoiceBank:Record<CasualIntent,VoiceSet>={
   grudging:['Bold words for someone talking to a tiny pixel character.','Wow. Absolutely devastating.','Oh, so we’re doing this now?'],
   reluctant:['Oi! Uncalled for.','Alright, alright. I’ll let that one slide.','Pfft. Good one.'],
  },
+ // These everyday conversational fragments must never turn into a task,
+ // a reminder change or a yes/no decision. The person sets the pace.
+ hesitant:{
+  base:['Not sure yet? That’s okay.','Mm. No rush.','You can think about it.','Hm. We can leave it for now.','You don’t have to decide on the spot.','Want to think it through, or leave it alone?','What’s the bit you’re unsure about?','It’s fine not to have an answer yet.'],
+  wary:['Take your time. No need to pick right away.','Hm, still thinking? That’s fine.','Leave it undecided for a moment if you want.'],
+  grudging:['Mm? Not convinced yet?','Well, we don’t have to settle it this second.','Fair enough. Let it sit a bit.'],
+  reluctant:['Hey. No pressure, pal.','Okay, we can figure it out later.','Indecision is allowed, you know.'],
+ },
+ pause:{
+  base:['Sure. Take your time.','Okay, no rush.','Mm-hm.','Alright.','Go ahead when you’re ready.','We can pause here.','Of course.'],
+  wary:['Sure, no need to hurry.','Okay. Take a moment.'],
+  grudging:['Mm. Go ahead when you’re ready.','Alright, alright. Take your time.'],
+  reluctant:['Yeah, take your time, pal.','Okay, okay. No hurry.','Go on when you’re ready.'],
+ },
+ confused:{
+  base:['Which part didn’t make sense?','I might have gone too fast. What bit should I explain?','Let’s take it one piece at a time.','Tell me where I lost you.','Hmm. Tell me which part and I’ll try again.','Which part is unclear?','Okay, let’s back up a little.','No problem. Point me to the bit you mean.'],
+  wary:['Tell me what’s confusing, and we can start there.','We don’t have to go through everything again. Which bit?'],
+  grudging:['Wait, did I make that more confusing than it needed to be?','Alright, let’s rewind. Where did I lose you?'],
+  reluctant:['Oh, my bad if that was unclear. Which bit?','Hey, it’s fine. Tell me what made no sense.','Okay. Let’s start from the part you actually got stuck on.'],
+ },
+ frustrated:{
+  base:['Ugh. What happened?','That doesn’t sound fun.','Rough moment?','Yeah, some days are like that.','What’s getting on your nerves?','You can complain if you want.','Sounds frustrating. Want to tell me what happened?','No need to make it sound nice.'],
+  wary:['What’s been bothering you?','Okay, let it out if you need to.','Want to talk about it?'],
+  grudging:['Uh-oh. What happened?','Okay. Tell me the annoying part.','That sounds like an "I need a minute" moment.'],
+  reluctant:['Oof. Alright, tell me what happened.','Hey, pal. Want to vent for a bit?','No sugarcoating required. What happened?'],
+ },
+
 };

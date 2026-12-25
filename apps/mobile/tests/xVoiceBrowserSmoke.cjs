@@ -12,7 +12,7 @@ const wait=async check=>{for(let i=0;i<120;i++){if(check())return;await new Prom
  try{for(const [w,h,trust,intensity,greeting] of [[320,700,20,1,'Hey.'],[390,844,60,2,'Oi, hello!'],[430,900,80,3,'There you are!']]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:'Asia/Karachi'});
   try{
-   const page=await ctx.newPage(),errors=[],shown=[],rows=Array.from({length:4},(_,i)=>({id:'t'+i,occ:'o'+i,title:i===3?'Last QA chapter':'Already logged '+i,status:i===3?'pending':'done'}));
+   const page=await ctx.newPage(),errors=[],shown=[],unexpectedWrites=[],rows=Array.from({length:4},(_,i)=>({id:'t'+i,occ:'o'+i,title:i===3?'Last QA chapter':'Already logged '+i,status:i===3?'pending':'done'}));
    const events=rows.slice(0,3).map((r,i)=>({id:id(i+10),client_event_id:id(i+10),type:'task_completed',screen:'home',payload:{task_id:r.id,occurrence_id:r.occ},occurred_at:new Date(start.getTime()-3000+i*1000).toISOString(),received_at:new Date(start.getTime()-3000+i*1000).toISOString()}));
    page.on('pageerror',e=>errors.push(e.message));
    await page.clock.install({time:start});
@@ -30,6 +30,7 @@ const wait=async check=>{for(let i=0;i<120;i++){if(check())return;await new Prom
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),req=route.request().postDataJSON();data={};
      if(action==='complete_occurrence'){assert.equal(req.p_occurrence_id,'o3');rows[3].status='done';data={occurrence_id:'o3',xp_total:40,coins:8,level:5};}
+     if(/^(create_task|create_reviewed_task|save_reviewed_task_creation|create_chat_task_batch|complete_occurrence|move_reviewed_one_off_task|delete_task|x_rewards_action|purchase_shop_item|award_achievement)$/.test(action))unexpectedWrites.push(action);
      if(action==='log_owned_event'){
       if(!events.some(e=>e.client_event_id===req.p_client_event_id)){
        const event={id:req.p_client_event_id,client_event_id:req.p_client_event_id,received_at:req.p_occurred_at,occurred_at:req.p_occurred_at,type:req.p_type,payload:req.p_payload,screen:req.p_screen};
@@ -72,6 +73,25 @@ const wait=async check=>{for(let i=0;i<120;i++){if(check())return;await new Prom
    const third=w===320?'Hello, hello.':w===390?'Hey. What’s the latest?':'Oh, hey, pal.';
    await page.getByText(third,{exact:true}).waitFor();
    assert.equal(await page.getByText(greeting,{exact:true}).count(),0,'Reload does not reset authored greeting rotation');
+   const countBefore=events.filter(e=>e.type==='task_completed'||e.type==='task_created').length,mutationsBefore=unexpectedWrites.length;
+   const hes=w===320?'Not sure yet? That’s okay.':w===390?'Mm? Not convinced yet?':'Hey. No pressure, pal.';
+   const pause=w===320?'Sure. Take your time.':w===390?'Mm. Go ahead when you’re ready.':'Yeah, take your time, pal.';
+   const confused=w===320?'Which part didn’t make sense?':w===390?'Wait, did I make that more confusing than it needed to be?':'Oh, my bad if that was unclear. Which bit?';
+   const frustrated=w===320?'Ugh. What happened?':w===390?'Uh-oh. What happened?':'Oof. Alright, tell me what happened.';
+   for(const [input,reply] of [['idk',hes],['hold on',pause],['im confused',confused],['ugh',frustrated]]){
+     await send(input);await page.getByText(reply,{exact:true}).waitFor();
+   }
+   await page.waitForFunction(({key,reply})=>JSON.parse(localStorage.getItem(key)||'{}').lines?.includes(reply),{key:historyKey,reply:frustrated});
+   const storedNew=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)).lines,historyKey);
+   assert(storedNew.includes(hes)&&storedNew.includes(pause)&&storedNew.includes(confused));assert(!storedNew.includes('idk'));
+   assert.equal(events.filter(e=>e.type==='task_completed'||e.type==='task_created').length,countBefore);assert.equal(unexpectedWrites.length,mutationsBefore);assert.equal(await page.getByRole('textbox',{name:'Draft task title',exact:true}).count(),0);
+   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:out+'/x-casual-fragments-'+w+'.png'});
+   await Promise.all([page.waitForResponse(r=>r.url().includes('/rest/v1/user_state')),page.reload()]);await message.waitFor();await page.clock.fastForward(250);
+   await send('idk');
+   const nextHes=w===320?'Mm. No rush.':w===390?'Well, we don’t have to settle it this second.':'Okay, we can figure it out later.';
+   await page.getByText(nextHes,{exact:true}).waitFor();
+   assert.equal(await page.getByText(hes,{exact:true}).count(),0);
+
    assert.deepEqual(errors,[]);
    console.log('X voice '+w+'px: real bulk-mark dialogue, delivered/canceled beat receipt, trust + intensity chat and no repeated greeting PASS');
   }finally{await ctx.close();}

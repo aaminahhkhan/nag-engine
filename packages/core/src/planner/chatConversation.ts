@@ -22,6 +22,10 @@ export function conversationIntent(message:string):ConversationIntent|null {
  if(/^(i'm stuck|im stuck|i am stuck|i can't focus|i cant focus|i cannot focus|i keep procrastinating|i don't know where to start|i dont know where to start|too much to do|i have too much to do)( right now| today)?$/.test(s))return 'stuck';
  if(/^(i'm|im|i am|i feel|feeling) (really |so |very |a bit )?(sad|lonely|upset|down)( today| right now)?$/.test(s))return 'low_mood';
  if(/^(help|what can you do|how do i use (this|you)|what can you help me with)$/.test(s))return 'help';
+ if(/^(h+m+|u+m+|u+h+|idk|i don'?t know|i do not know|i have no idea|not sure|i'?m not sure|i am not sure|maybe|i guess|let me think)$/.test(s))return 'hesitant';
+ if(/^(wait|wait a (?:sec|second|minute)|hold on|hang on|one (?:sec|second|minute)|just a (?:sec|second|minute)|give me a (?:sec|second|minute)|gimme a minute|brb|be right back)$/.test(s))return 'pause';
+ if(/^(what do you mean|what does that mean|i don'?t understand|i do not understand|i don'?t get it|i do not get it|i'?m confused|i am confused|im confused|this is confusing|i'?m so confused|i am so confused|im so confused|i don'?t get what you mean)$/.test(s))return 'confused';
+ if(/^(ugh+|urgh+|a+h{2,}|wth|wtf|what the heck|this is (?:frustrating|annoying)|i'?m (?:so |really )?frustrated|i am (?:so |really )?frustrated|im (?:so |really )?frustrated|i'?m overwhelmed|i am overwhelmed|im overwhelmed)$/.test(s))return 'frustrated';
  if(/^(i'm|im|i am|feeling) (so |really |very )?bored( right now)?$/.test(s)||/^(bored|boredd+|nothing to do)$/.test(s))return 'bored';
  if(/^(are you there|you there|hello\?? anyone|anyone there|x+|hey x are you there|still there)$/.test(s))return 'presence';
  if(/^(how are you|how'?s it going|what are you doing|what are you up to|what'?s up)( x)?$/.test(s))return 'ask_x';
