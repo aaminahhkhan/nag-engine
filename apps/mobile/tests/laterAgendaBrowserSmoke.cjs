@@ -111,7 +111,7 @@ async function check(browser,width,height){
   const selected=screen.getByRole('radio',{name:'Tasks + cards',exact:true});
   assert.equal(await selected.getAttribute('aria-checked'),'true');
   for(const target of [selected,b('Previous day'),b('Next day'),b('Jump to date'),b('Show 30-day range')]){
-   const box=await target.boundingBox();assert(box&&box.width>=44&&box.height>=44,'Saved plan touch target must be at least 44px');
+   const box=await target.boundingBox();assert(box&&box.width>=44&&box.height>=44,'Saved plan touch target must be at least 44px: '+JSON.stringify({box,label:await target.getAttribute('aria-label')}));
   }
   const bg=locator=>locator.evaluate(el=>{for(let i=0;i<8&&el;i++,el=el.parentElement){const c=getComputedStyle(el).backgroundColor;if(c!=='rgba(0, 0, 0, 0)'&&c!=='transparent')return c;}return null;});
   assert.equal(await bg(cards.getByText('Subnet practice',{exact:true})),'rgb(224, 234, 241)');

@@ -192,6 +192,9 @@ function SignedInShell({
   const [roomSulkEndsAt, setRoomSulkEndsAt] = useState(0);
   const [roomExitMemory, setRoomExitMemory] = useState<RoomExitMemory | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [agendaDateTaskSeed,setAgendaDateTaskSeed]=useState<{owner:string;day:string;zone:string;date:string}>();
+  const [agendaDateTaskNotice,setAgendaDateTaskNotice]=useState<{owner:string;day:string;zone:string;date:string;message:string}>();
+  useEffect(()=>{if(route!=='agenda')setAgendaDateTaskNotice(undefined);},[route]);
   const [editedTask, setEditedTask] = useState<EditableTask | null>(null);
   const [oneOffEditor,setOneOffEditor]=useState<{id:string|null;archive?:boolean;chatSeed?:ChatMoveSeed;offlineMoveId?:string;reply?:(notice:string)=>void}|null>(null);
   const [laterRevision,setLaterRevision]=useState(0);
@@ -633,7 +636,10 @@ function SignedInShell({
           blueHourReview
           initialSection={returnToTimeline ? 'Timeline' : returnToStudy ? 'Study' : returnToUpcoming?'Coming up':'Today'}
           timelineFocus={returnToTimeline&&timelineChatFocus?.date?{date:timelineChatFocus.date,valid:timelineChatFocus.owner===session.user.id&&timelineChatFocus.today===data.todayDate&&timelineChatFocus.zone===data.timezone&&!data.calendarChanging&&profileDayKey(new Date(),data.timezone)===data.todayDate&&weeklyOverviewContainsDate(data.todayDate,timelineChatFocus.date)}:undefined}
-          onClearTimelineFocus={()=>setTimelineChatFocus(current=>current?{...current,date:undefined}:undefined)} initialStudySlots={studySlotsDraft} onStudySlotsActive={onStudySlotsActive} initialDayWindow={dayWindowDraft} onDayWindowActive={onDayWindowActive}
+          onClearTimelineFocus={()=>{setTimelineChatFocus(current=>current?{...current,date:undefined}:undefined);setAgendaDateTaskNotice(undefined);}}
+          dateCreationNotice={agendaDateTaskNotice&&agendaDateTaskNotice.owner===session.user.id&&agendaDateTaskNotice.day===data.todayDate&&agendaDateTaskNotice.zone===data.timezone?{message:agendaDateTaskNotice.message,date:agendaDateTaskNotice.date,canOpen:weeklyOverviewContainsDate(data.todayDate,agendaDateTaskNotice.date)}:undefined}
+          onOpenCreatedDay={date=>{if(agendaDateTaskNotice?.owner===session.user.id&&agendaDateTaskNotice.day===data.todayDate&&agendaDateTaskNotice.zone===data.timezone&&agendaDateTaskNotice.date===date&&weeklyOverviewContainsDate(data.todayDate,date)&&profileDayKey(new Date(),data.timezone)===data.todayDate&&!data.calendarChanging)setTimelineChatFocus({owner:session.user.id,today:data.todayDate,zone:data.timezone,date});}}
+          onDismissDateCreation={()=>setAgendaDateTaskNotice(undefined)} initialStudySlots={studySlotsDraft} onStudySlotsActive={onStudySlotsActive} initialDayWindow={dayWindowDraft} onDayWindowActive={onDayWindowActive}
           timeZone={data.timezone}
           restPreference={restPreference}
           protectedTimes={protectedPlan.rows} protectedBlocks={protectedBlocks} protectedReady={protectedReady}
@@ -668,7 +674,12 @@ function SignedInShell({
           onDeleteTask={(taskId) => {const task=data.occurrences.find(t=>t.task_id===taskId&&t.kind==='one_off'&&t.status==='pending');if(task)setOneOffEditor({id:task.id,archive:true});else void data.deleteTask(taskId);}}
           onEditTask={(task) => {data.clearError();const occurrence=task as HomeTaskItem;if(occurrence.kind==='one_off'&&occurrence.id)setOneOffEditor({id:occurrence.id});else setEditedTask(task);}}
           onReviewEditRecovery={()=>setOneOffEditor({id:null})}
-          onOpenAddTask={() => setAddModalOpen(true)}
+          onOpenAddTask={date=>{
+            if(date){if(!timelineChatFocus||timelineChatFocus.owner!==session.user.id||timelineChatFocus.today!==data.todayDate||timelineChatFocus.zone!==data.timezone||timelineChatFocus.date!==date||!weeklyOverviewContainsDate(data.todayDate,date)||data.calendarChanging||data.agendaUnavailable||profileDayKey(new Date(),data.timezone)!==data.todayDate)return;
+              setAgendaDateTaskSeed({owner:session.user.id,day:data.todayDate,zone:data.timezone,date});
+            }else setAgendaDateTaskSeed(undefined);
+            setAgendaDateTaskNotice(undefined);setAddModalOpen(true);
+          }}
           onPokeX={cooldownActive?undefined:()=>void data.pokeX()}
           onDismissBubbles={data.dismissBubbles} onOpenMorningCheckIn={openMorningCheckIn}
         />
@@ -735,7 +746,7 @@ function SignedInShell({
           onOpenRoom={() => setRoute('room')}
           onOpenAchievements={() => setRoute('achievements')}
           onOpenPromises={() => setRoute('promises')}
-          onOpenAddTask={() => setAddModalOpen(true)}
+          onOpenAddTask={() => {setAgendaDateTaskSeed(undefined);setAddModalOpen(true);}}
           onOpenSettings={() => { data.clearError(); setSettingsOpen(true); }}
           onOpenDev={() => setRoute('dev')}
           onOpenPrayerLocation={()=>{if(!data.profile||data.loading||data.calendarChanging||data.needsOnboarding||data.agendaUnavailable)return;data.clearError();setPrayerLocationOpen(true);}}
@@ -818,16 +829,24 @@ function SignedInShell({
           return samePlanSnapshot(origin)?problem:{kind:'unavailable',message:'Your private plan changed. Review the time again.'};
         }}
         initialDraft={chatTaskCreation?.draft}
+        initialAgendaDate={agendaDateTaskSeed?.owner===session.user.id?agendaDateTaskSeed.date:undefined}
         initialRoutineProposal={chatRoutineEdit?.seed.proposal}
-        initialCalendarReview={chatRoutineEdit?{day:chatRoutineEdit.seed.today,timeZone:chatRoutineEdit.seed.zone}:chatTaskCreation?{day:chatTaskCreation.day,timeZone:chatTaskCreation.zone}:undefined}
+        initialCalendarReview={chatRoutineEdit?{day:chatRoutineEdit.seed.today,timeZone:chatRoutineEdit.seed.zone}:chatTaskCreation?{day:chatTaskCreation.day,timeZone:chatTaskCreation.zone}:agendaDateTaskSeed?{day:agendaDateTaskSeed.day,timeZone:agendaDateTaskSeed.zone}:undefined}
         onReviewedSeriesSaved={request=>{if(chatRoutineEdit&&request.owner===chatRoutineEdit.seed.owner&&request.task.series?.id===chatRoutineEdit.seed.source.id)chatRoutineEdit.reply(request);}}
-        onReviewedSaved={chatTaskCreation?.reply}
+        onReviewedSaved={request=>{
+          chatTaskCreation?.reply(request);
+          const seed=agendaDateTaskSeed;
+          if(seed&&seed.owner===request.owner&&seed.day===request.day&&seed.zone===request.zone&&seed.owner===session.user.id){
+            const date=request.task.target_day??request.day;
+            setAgendaDateTaskNotice({...seed,date,message:'Saved “'+request.task.title+'” '+(request.task.kind==='routine'?'starting ':'for ')+formatProjectDate(date)+'.'+(weeklyOverviewContainsDate(request.day,date)?'':' Open Coming up → Later tasks to view it.')});
+          }
+        }}
         timeZone={data.timezone}
         today={data.todayDate}
         visible
         busy={data.busy}
         error={data.error}
-        onClose={() => { setAddModalOpen(false); setEditedTask(null); setChatTaskCreation(null); setChatRoutineEdit(null); }}
+        onClose={() => { setAddModalOpen(false); setEditedTask(null); setChatTaskCreation(null); setChatRoutineEdit(null); setAgendaDateTaskSeed(undefined); }}
         onSubmit={editedTask ? (input) => data.editTask(editedTask, input) : data.createTask}
       />}
 

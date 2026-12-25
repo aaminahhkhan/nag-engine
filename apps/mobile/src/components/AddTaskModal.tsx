@@ -22,6 +22,7 @@ type AddTaskModalProps = {
   visible: boolean;
   owner?:string;
   initialDraft?:ChatTaskCreationDraft;
+  initialAgendaDate?:string;
   initialRoutineProposal?:ChatRoutineProposal;
   onReviewedSeriesSaved?:(request:ReviewedTaskCreation)=>void;
   initialCalendarReview?:{day:string;timeZone:string};
@@ -49,7 +50,7 @@ type RoutineTemplate = (typeof routineTemplates)[number];
 
 export default function AddTaskModal({
   visible,
-  owner,onPrepareSeries,onReviewedSubmit,onReviewedStatus,onReviewedCancel,onVerifyCreation,onConflictMessage,initialDraft,initialCalendarReview,onReviewedSaved,initialRoutineProposal,onReviewedSeriesSaved,
+  owner,onPrepareSeries,onReviewedSubmit,onReviewedStatus,onReviewedCancel,onVerifyCreation,onConflictMessage,initialDraft,initialAgendaDate,initialCalendarReview,onReviewedSaved,initialRoutineProposal,onReviewedSeriesSaved,
   task,
   timeZone,
   today,
@@ -69,7 +70,7 @@ export default function AddTaskModal({
   const originalClock=task?.routineScheduleTime!==undefined?task.routineScheduleTime:task?.schedule_time;
   const [scheduleTime, setScheduleTime] = useState(initialRoutineProposal?.clock!==undefined?(initialRoutineProposal.clock??''):originalClock?.slice(0, 5) ?? initialDraft?.clock ?? '');
   const [clockReview] = useState(()=>initialCalendarReview??({day:today??profileDayKey(new Date(),timeZone),timeZone}));
-  const [targetDay,setTargetDay]=useState(initialDraft?.targetDay??clockReview.day??'');
+  const [targetDay,setTargetDay]=useState(initialDraft?.targetDay??initialAgendaDate??clockReview.day??'');
   const [quickSelection, setQuickSelection] = useState<{ at: number; timeZone: string } | null>(null);
   const [duration, setDuration] = useState(task?.duration_min ? String(task.duration_min) : initialDraft?.durationMinutes!=null?String(initialDraft.durationMinutes):'');
   const [important, setImportant] = useState(task?.important ?? false);
@@ -78,7 +79,7 @@ export default function AddTaskModal({
   const [localError, setLocalError] = useState<string | null>(null);
   const [preparing,setPreparing]=useState(false),prepLock=useRef(false),alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;}},[]);
-  const formIdentity=JSON.stringify({title,kind,routineDays,effort,scheduleTime,duration,important,today,timeZone,owner});
+  const formIdentity=JSON.stringify({title,kind,routineDays,effort,scheduleTime,targetDay,duration,important,today,timeZone,owner});
   const latestForm=useRef(formIdentity);latestForm.current=formIdentity;
   const recovery=useReviewedTaskCreation(task&&!routineEdit?undefined:owner,onReviewedSubmit,{status:onReviewedStatus,cancel:onReviewedCancel,verify:onVerifyCreation,conflictMessage:onConflictMessage,today,zone:timeZone});
 
@@ -90,7 +91,7 @@ export default function AddTaskModal({
     setScheduleTime('');
     setQuickSelection(null);
     setDuration('');
-    setTargetDay(clockReview.day??'');
+    setTargetDay(initialAgendaDate??clockReview.day??'');
     setImportant(false);
     setTemplatesOpen(false);
     setTemplate(null);
@@ -301,13 +302,18 @@ export default function AddTaskModal({
           </View>
 
           <ScrollView pointerEvents={preparing?'none':'auto'} style={styles.formBody} contentContainerStyle={styles.formContent} keyboardShouldPersistTaps="handled">
+          {initialAgendaDate&&!task&&!initialDraft&&<View style={styles.xDraftIntro} testID="selected-date-task-intro">
+            <Text style={styles.xDraftKicker}>AGENDA · SELECTED DATE</Text>
+            <Text accessibilityRole="header" style={styles.xDraftHeading}>{validReviewedTaskDate(targetDay,clockReview.day??'')?'New task for '+formatProjectDate(targetDay):'Check the task date'}</Text>
+            <Text style={styles.xDraftCopy}>Opened from {formatProjectDate(initialAgendaDate)}. Check or change the date before saving; nothing has been added yet.</Text>
+          </View>}
           {initialDraft&&!task&&<View style={styles.xDraftIntro}>
             <Text style={styles.xDraftKicker}>X · YOUR PLAN</Text>
             <Text accessibilityRole="header" style={styles.xDraftHeading}>Check the details</Text>
             <Text style={styles.xDraftCopy}>Nothing is saved yet. Make it yours before adding it.</Text>
           </View>}
           {initialRoutineProposal&&task&&<Text style={styles.hint}>Routine review from X. Check future days and time before saving. Today’s saved entry stays.</Text>}
-          {!task&&!initialDraft&&templateContent}
+          {!task&&!initialDraft&&!initialAgendaDate&&templateContent}
 
           <Text style={styles.label}>Title</Text>
           <TextInput
@@ -443,7 +449,7 @@ export default function AddTaskModal({
             <Text style={styles.checkLabel}>Mark as important (urgent)</Text>
           </Pressable>
 
-          {!task&&initialDraft&&templateContent}
+          {!task&&(initialDraft||initialAgendaDate)&&templateContent}
 
           </ScrollView>
           <View style={styles.stickyFooter}>

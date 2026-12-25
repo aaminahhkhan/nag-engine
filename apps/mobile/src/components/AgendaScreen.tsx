@@ -33,7 +33,7 @@ import type { useProjectCards } from '../lib/useProjectCards';
 type AgendaScreenProps = {
   blueHourReview?: boolean;
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
-  initialSection?: AgendaSection;timelineFocus?:{date:string;valid:boolean};onClearTimelineFocus?:()=>void;
+  initialSection?: AgendaSection;timelineFocus?:{date:string;valid:boolean};onClearTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
   initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string};onStudySlotsActive?:(active:boolean)=>void;
   todayDate: string;
@@ -68,7 +68,7 @@ type AgendaScreenProps = {
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
   onEditTask: (task: EditableTask) => void;
-  onOpenAddTask: () => void;
+  onOpenAddTask: (date?:string) => void;
   onPokeX?: () => void;
   onDismissBubbles: () => void;
   onOpenMorningCheckIn?:()=>void;
@@ -84,7 +84,7 @@ function formatScheduleLabel(scheduleTime?: string | null): string | null {
 
 export default function AgendaScreen({
   blueHourReview = false,
-  initialSection = 'Today', timelineFocus,onClearTimelineFocus,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
+  initialSection = 'Today', timelineFocus,onClearTimelineFocus,dateCreationNotice,onOpenCreatedDay,onDismissDateCreation,initialStudySlots,onStudySlotsActive,initialDayWindow,onDayWindowActive,
   recoveryOwner,initialRecovery=false,initialRecoveryDay,onRecoveryActive,onRecoveredTask,
   todayDate, timeZone, restPreference, onOpenBatchPlanner,onOpenLaterAgenda,onReviewEditRecovery,onPreviewMove, onReviewSuggestion, upcomingOccurrences, routines = [], prayers = [],
   projects,
@@ -139,6 +139,8 @@ export default function AgendaScreen({
   const showUpcoming = !blueHourReview || section === 'Coming up';
   const showStudy = !blueHourReview || section === 'Study';
   const studyOnly=blueHourReview&&section==='Study';
+  const focusedTimeline=blueHourReview&&section==='Timeline'?timelineFocus:undefined;
+  const dateAddDisabled=!!focusedTimeline&&(!focusedTimeline.valid||loading||!!error);
   const studyOverview=studyOnly&&projects.ready&&!projects.error?studyAgendaPresentation(projects.cards,todayDate,timeZone):null;
   const [studyPlannerOpen,setStudyPlannerOpen]=useState(!!initialStudySlots);
   const [studySaveNotice,setStudySaveNotice]=useState(false);
@@ -201,7 +203,7 @@ export default function AgendaScreen({
         </Pressable>
         <View style={styles.headerCenter}>
           <Text accessibilityRole="header" style={[styles.title, blueHourReview && review.title]}>Agenda</Text>
-          <Text style={[styles.subtitle, blueHourReview && review.date]}>{displayDate}</Text>
+          <Text style={[styles.subtitle, blueHourReview && review.date]}>{focusedTimeline?(focusedTimeline.valid?formatProjectDate(focusedTimeline.date)+' · Timeline':'Calendar changed'):displayDate}</Text>
         </View>
         <Pressable accessibilityRole="button" onPress={onRefresh} style={[styles.refreshBtn, blueHourReview && review.navButton]}>
           <Text style={[styles.refreshText, blueHourReview && review.navText]}>Refresh</Text>
@@ -345,6 +347,13 @@ export default function AgendaScreen({
             <Text accessibilityRole="header" style={review.heading}>No routines yet</Text>
             <Text style={review.body}>Create a repeating task from Add task. Your saved routine definitions will appear here.</Text>
           </View>}
+          {blueHourReview&&section==='Timeline'&&focusedTimeline?.valid&&dateCreationNotice&&<View style={[review.panel,styles.dateSaveNotice]} testID="selected-date-task-saved">
+            <Text accessibilityLiveRegion="polite" style={styles.dateSaveText}>{dateCreationNotice.message}</Text>
+            <View style={styles.dateNoticeActions}>
+              {dateCreationNotice.canOpen&&dateCreationNotice.date!==focusedTimeline.date&&onOpenCreatedDay&&<Pressable accessibilityRole="button" onPress={()=>onOpenCreatedDay(dateCreationNotice.date)} style={[review.lightButton,styles.dateNoticeButton]}><Text style={review.actionText}>Open saved date</Text></Pressable>}
+              <Pressable accessibilityRole="button" onPress={onDismissDateCreation} accessibilityLabel="Dismiss saved task notice" style={[review.lightButton,styles.dateNoticeButton]}><Text style={review.actionText}>Dismiss</Text></Pressable>
+            </View>
+          </View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers} focus={timelineFocus} onClearFocus={onClearTimelineFocus}
             today={todayDate} timeZone={timeZone} ready={!loading && !error && projects.ready && !projects.error && protectedReady} protectedTimes={protectedTimes} privateReminders={privateReminders} onPrivateReminders={onPrivateReminders?()=>onPrivateReminders(true):undefined} onProtectedTime={onProtectedTime?()=>onProtectedTime(undefined,true):undefined}
@@ -398,7 +407,7 @@ export default function AgendaScreen({
               <View style={styles.summaryHeader}><View style={[styles.summaryIcon,styles.restIcon]}><HomeQuestGlyph id="rest"/></View><View style={styles.summaryFlexible}><Text style={review.eyebrow}>A LITTLE BREATHING ROOM</Text>
               <Text accessibilityRole="header" style={review.heading}>No tasks today</Text></View></View>
               <Text style={review.body}>There’s room in your day. Add something if you want, or leave the time free.</Text>
-              <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenAddTask} style={[review.lightButton,{alignSelf:'flex-start'},busy&&{opacity:.5}]}><Text style={review.actionText}>Add your first task</Text></Pressable>
+              <Pressable accessibilityRole="button" disabled={busy} onPress={()=>onOpenAddTask()} style={[review.lightButton,{alignSelf:'flex-start'},busy&&{opacity:.5}]}><Text style={review.actionText}>Add your first task</Text></Pressable>
             </View>:<View style={styles.stateBox}>
               <Text style={styles.emptyTitle}>No tasks today</Text>
               <Text style={styles.stateText}>Add a task to start your list.</Text>
@@ -520,22 +529,22 @@ export default function AgendaScreen({
           onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn}
         />
         <Text style={[styles.countText, blueHourReview && review.dockText]}>
-          {studyOnly?(studyOverview?(studyOverview.pending.length?studyOverview.pendingMinutes+' min left today':studyOverview.completed.length?'Today’s study done':'No blocks today'):'Study plans'):(sortedTasks.length+' '+(sortedTasks.length===1?'task':'tasks')+' today')}
+          {studyOnly?(studyOverview?(studyOverview.pending.length?studyOverview.pendingMinutes+' min left today':studyOverview.completed.length?'Today’s study done':'No blocks today'):'Study plans'):focusedTimeline?(focusedTimeline.valid?formatProjectDate(focusedTimeline.date):'Select a date again'):(sortedTasks.length+' '+(sortedTasks.length===1?'task':'tasks')+' today')}
         </Text>
         <Pressable
-          accessibilityLabel={studyOnly?"Open project cards":"Add task"}
+          accessibilityLabel={studyOnly?"Open project cards":focusedTimeline?"Add task on selected date":"Add task"}
           accessibilityRole="button"
-          disabled={studyOnly?projects.saving:busy}
-          onPress={studyOnly?()=>onOpenCards():onOpenAddTask}
+          disabled={studyOnly?projects.saving:busy||dateAddDisabled}
+          onPress={studyOnly?()=>onOpenCards():()=>onOpenAddTask(focusedTimeline?.date)}
           style={({ pressed }) => [
             styles.addButton,
             blueHourReview && review.add,
             studyOnly&&buttonArt.tile,
-            (studyOnly?projects.saving:busy) && styles.disabled,
+            (studyOnly?projects.saving:busy||dateAddDisabled) && styles.disabled,
             pressed && buttonArt.pressed,
           ]}
         >
-          <Text style={[styles.addButtonText, blueHourReview && review.addText]}>{studyOnly?"Project cards":"+ Add task"}</Text>
+          <Text style={[styles.addButtonText, blueHourReview && review.addText]}>{studyOnly?"Project cards":focusedTimeline?"+ Add for date":"+ Add task"}</Text>
         </Pressable>
       </View>
     </View>
@@ -543,6 +552,7 @@ export default function AgendaScreen({
 }
 
 const styles = StyleSheet.create({
+  dateSaveNotice:{backgroundColor:meaning.done.surface,borderColor:meaning.done.border,gap:6},dateSaveText:{fontSize:14,lineHeight:20,fontWeight:'700',color:meaning.done.ink},dateNoticeActions:{flexDirection:'row',flexWrap:'wrap',gap:8},dateNoticeButton:{minHeight:44,justifyContent:'center'},
   flowMessages:{paddingHorizontal:theme.spacing.md,paddingVertical:4},
   flowMessageScroll:{maxHeight:132,flexGrow:0},
   flowMessageContent:{gap:5},

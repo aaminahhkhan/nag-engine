@@ -103,6 +103,20 @@ fs.mkdirSync(out,{recursive:true});
   assert.equal(await timeline.getByRole('checkbox',{name:/Asr prayer break/}).count(),0);
   await b('← Home').tap();await b('Chat with X').tap();await review.waitFor();await personal.getByText('1 window planned today',{exact:true}).waitFor();await personal.getByText('1 prayer break',{exact:true}).waitFor();await personal.getByText('0/5 prayers',{exact:true}).waitFor();
   assert(!rpc.some(r=>/^(mark_prayer|unmark_prayer|record_promise_result)$/.test(r.name)),'Review must not mark a prayer or promise');await checkpoint('13-account-isolation');
+  // Actual unseeded signed-in fixture: date-specific creation belongs to
+  // the active prayer account and saved future day, never today's task list.
+  await b('Close check-in').tap();await send('What do I have tomorrow?');await page.getByTestId('dated-life-overview').waitFor();
+  await b('Open Agenda timeline').tap();const nextLabel=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(next+'T00:00:00Z'));
+  await timeline.getByRole('heading',{name:'Agenda for '+nextLabel,exact:true}).waitFor();
+  await b('Add task on selected date').tap();await f('Task date').waitFor();assert.equal(await f('Task date').inputValue(),next);
+  await f('Task title').fill('Future date practice');await f('Work time in minutes').fill('15');
+  const beforeDateAdds=count('save_reviewed_task_creation');await b('Add task').tap();
+  await page.getByTestId('selected-date-task-saved').getByText('Saved “Future date practice” for '+nextLabel+'.',{exact:true}).waitFor();
+  await timeline.getByRole('button',{name:/Open Future date practice/}).waitFor();
+  const dateCalls=rpc.filter(r=>r.name==='save_reviewed_task_creation');assert.equal(dateCalls.length,beforeDateAdds+1);
+  const prayerSession=await auth();assert.equal(dateCalls.at(-1).body.expected_owner,prayerSession.user.id);assert.equal(dateCalls.at(-1).body.p_review.target_day,next);
+  await b('Show all dates').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();assert.equal(await page.getByRole('checkbox',{name:/Future date practice/}).count(),0);
+  await checkpoint('14-selected-date-task');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert(!bad.length,JSON.stringify(bad));console.log('OWNER DAY JOURNEY PASS',width,JSON.stringify({calls:rpc.map(r=>r.name),outcomes:records.map(r=>({stage:r.stage,counts:r.counts}))}));
  }catch(e){console.error('FAIL stage',step,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,external,errors}));await page.screenshot({path:out+'/failure-'+width+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1;});

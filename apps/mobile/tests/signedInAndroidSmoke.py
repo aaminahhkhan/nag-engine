@@ -303,6 +303,11 @@ def reviewed_agenda_schedule():
     fill("Message X","What do I have tomorrow?",clear=True);button("Send message")
     ui.scroll_find("Your plan for "+tomorrow_label);button("Open Agenda timeline",scroll=True)
     ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("chat-exact-agenda-date")
+    button("Add task on selected date");ui.scroll_find("New task for "+tomorrow_label)
+    tomorrow_iso=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
+    assert ui.editable_input("Task date").get("text")==tomorrow_iso
+    ui.capture("selected-date-task-prefill");button("Close")
+
     button("Show all dates",scroll=True);ui.scroll_find("Today and ahead")
     button("← Chat");ui.scroll_find("Your plan for "+tomorrow_label);button("Close day overview",scroll=True);ui.find("Message X")
     print("PASS: installed exact selected date -> Agenda filter -> all dates -> return to recap.",flush=True)

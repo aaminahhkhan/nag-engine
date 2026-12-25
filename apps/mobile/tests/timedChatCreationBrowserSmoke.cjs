@@ -122,13 +122,34 @@ async function check(browser,width,height){
   await page.getByRole('tab',{name:'Routines',exact:true}).tap();await b('Edit routine Drink water').waitFor();await page.getByText('Starts 25 Dec 2026',{exact:true}).waitFor();
   assert.equal(occurrences[0].occurrence_date,tomorrow);assert.equal(generated().some(o=>o.occurrence_date===today),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  // The timeline date is an actual creation context, not today's default.
+  await goChat();await send('What do I have tomorrow?');await page.getByTestId('dated-life-overview').waitFor();
+  await b('Open Agenda timeline').tap();const focused=page.getByTestId('agenda-timeline');
+  await focused.getByRole('heading',{name:'Agenda for 25 Dec 2026',exact:true}).waitFor();
+  const addSelected=b('Add task on selected date');const box=await addSelected.boundingBox();assert(box&&box.height>=44&&box.width>=44);
+  await addSelected.tap();await field('Task title').waitFor();assert.equal(await field('Task title').inputValue(),'');
+  assert.equal(await field('Task date').inputValue(),tomorrow);
+  await dialog().getByRole('heading',{name:'New task for 25 Dec 2026',exact:true}).waitFor();
+  assert.equal(await dialog().getByRole('button',{name:'+2 min',exact:true}).isDisabled(),true);
+  assert.equal(calls.length,2);await dialog().getByRole('button',{name:'Close',exact:true}).tap();assert.equal(calls.length,2);
+  await addSelected.tap();await field('Task title').fill('Prepare selected date handout');await field('Task date').fill('2026-12-26');await dialog().getByRole('heading',{name:'New task for 26 Dec 2026',exact:true}).waitFor();await field('Work time in minutes').fill('25');
+  assert.equal(calls.length,2);if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/selected-date-task-form-'+width+'.png'});
+  await save();await dialog().waitFor({state:'hidden'});assert.equal(calls.length,3);
+  assert.deepEqual(calls[2].p_review,{title:'Prepare selected date handout',kind:'one_off',effort:2,important:false,duration:25,clock:null,days:null,target_day:'2026-12-26'});
+  await page.getByTestId('selected-date-task-saved').getByText('Saved “Prepare selected date handout” for 26 Dec 2026.',{exact:true}).waitFor();
+  assert.equal(await focused.getByRole('button',{name:/Open Prepare selected date handout/}).count(),0,'Original selected day stays until owner chooses the saved date');
+  await b('Open saved date').tap();await focused.getByRole('heading',{name:'Agenda for 26 Dec 2026',exact:true}).waitFor();
+  await focused.getByRole('button',{name:/Open Prepare selected date handout/}).waitFor();assert.equal(occurrences.filter(o=>o.occurrence_date===today).length,0);
+  if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/selected-date-task-saved-'+width+'.png'});
+  await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Add task').tap();await field('Task date').waitFor();assert.equal(await field('Task date').inputValue(),today);
+  await dialog().getByRole('button',{name:'Close',exact:true}).tap();assert.equal(calls.length,3);
   await goChat();await send('Add task: Review tomorrow at 6 pm');await field('Task title').waitFor();
   profileDay=tomorrow;await page.clock.fastForward(15*60*60*1000);
   await page.waitForTimeout(1200);
   await save();await dialog().getByText(/Your calendar changed. Close this editor and review the task again/).waitFor();
-  assert.equal(calls.length,2);
+  assert.equal(calls.length,3);
   await dialog().getByRole('button',{name:'Close'}).tap();
-  assert.deepEqual(errors,[]);console.log('Actual X AM/PM, noon/midnight, named dates, exact duration, repeating review, lost response, no premature write, stale calendar PASS',width,height);
+  assert.deepEqual(errors,[]);console.log('Actual X timing, duration, repeat, lost response, selected Agenda date creation/cancel/explicit saved-date return, no premature write, stale calendar PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/x-timed-fail-'+width+'.png'}).catch(()=>{});throw e;}
  finally{await ctx.close();}
 }
