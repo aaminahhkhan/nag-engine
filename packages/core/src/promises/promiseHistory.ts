@@ -5,9 +5,10 @@ export type PromiseHistoryRow={id:string;day:string;result:'kept'|'broken';trust
 export type PromiseHistory={rows:PromiseHistoryRow[];more:boolean};
 /** The stored result is a historical receipt, not a recomputation from today's
  * checklist. The saved trust delta may be zero because of ceilings/caps. */
-export function parsePromiseHistory(rows:unknown,owner:string,promiseId:string):PromiseHistory|null{
- if(!owner||!promiseId||!Array.isArray(rows)||rows.length>31)return null;
- const out:PromiseHistoryRow[]=[],ids=new Set<string>();let prior:string|null=null;
+export function parsePromiseHistory(rows:unknown,owner:string,promiseId:string,options:{before?:string;pageSize?:number}={}):PromiseHistory|null{
+ const size=options.pageSize??30,before=options.before;
+ if(!owner||!promiseId||!Number.isInteger(size)||size<1||size>30||before!==undefined&&!validProjectDate(before)||!Array.isArray(rows)||rows.length>size+1)return null;
+ const out:PromiseHistoryRow[]=[],ids=new Set<string>();let prior:string|null=before??null;
  for(const entry of rows){
   if(!entry||typeof entry!=='object')return null;
   const r=entry as Record<string,unknown>;
@@ -25,7 +26,7 @@ export function parsePromiseHistory(rows:unknown,owner:string,promiseId:string):
   }
   ids.add(r.id);prior=r.result_date;out.push({id:r.id,day:r.result_date,result:r.result,trustDelta:r.trust_delta,...(recovery?{recovery}:{})});
  }
- return {rows:out.slice(0,30),more:out.length>30};
+ return {rows:out.slice(0,size),more:out.length>size};
 }
 
 /** A correction preserves the original saved receipt and can never award Trust. */

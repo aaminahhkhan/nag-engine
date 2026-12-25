@@ -12,12 +12,14 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
  const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
  try{
   const page=await ctx.newPage(),errors=[],reads=[],writes=[],unexpected=[];
-  let ended=false,wrong=w===390,correction=null,prayerCorrection=null,wrongPrayer=w===390,wrongRecent=w===390;const recentReads=[];const personalCorrections=[],personalCalls=[];const correctionCalls=[],prayerReviewCalls=[],prayerCorrectionCalls=[];
+  let ended=false,wrong=w===390,correction=null,prayerCorrection=null,wrongPrayer=w===390,wrongRecent=w===390;const recentReads=[];const personalCorrections=[],personalCalls=[];let badCursor=true;const pageReads=[];const correctionCalls=[],prayerReviewCalls=[],prayerCorrectionCalls=[];
   const vow={id:'vow',text:'Read quietly',check_type:'vow',weight:1,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
-  const pastVow={...vow,id:'past-vow',text:'Old quiet promise',status:'ended',ends_at:'2026-12-22T00:00:00Z'};
+  const pastVow={...vow,id:'past-vow',text:'Old quiet promise',status:'ended',starts_at:'2026-11-01T00:00:00Z',created_at:'2026-11-01T00:00:00Z',ends_at:'2026-12-22T00:00:00Z'};
   const task={id:'task',text:'Finish my tasks',check_type:'task_linked',weight:2,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const prayer={id:'prayer',text:'Keep Isha record',check_type:'prayer_linked',params:{prayer_goal:'selected',prayer:'isha',timing:'in_window'},weight:3,status:'active',starts_at:'2026-12-20T00:00:00Z',created_at:'2026-12-20T00:00:00Z',ends_at:null};
   const result=(id,promise_id,result_date,result,trust_delta,user_id=owner)=>({id,user_id,promise_id,result_date,result,trust_delta});
+  const pastRows=[result('r6','past-vow','2026-12-21','broken',0),...Array.from({length:35},(_,i)=>{const date=new Date(Date.UTC(2026,11,20-i)).toISOString().slice(0,10);return result('old-'+i,'past-vow',date,i%2?'kept':'broken',0);})];
+  const savedOlder=pastRows[15];personalCorrections.push({id:'older-saved-correction',user_id:owner,promise_id:'past-vow',result_id:savedOlder.id,result_date:savedOlder.result_date,original_result:savedOlder.result,original_trust_delta:0,result:savedOlder.result==='kept'?'broken':'kept',trust_delta:0,personal_review_day:today,review_zone:zone});
   page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(today+'T16:00:00+05:00')});
   await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},session);
   await ctx.route('https://lifequest-demo.invalid/**',async route=>{
@@ -31,16 +33,24 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    if(u.pathname.endsWith('/rest/v1/promises'))data=[vow,{...task,status:ended?'ended':'active',ends_at:ended?today+'T11:00:00Z':null},prayer,pastVow];
    if(u.pathname.endsWith('/rest/v1/promise_results')){
     const id=u.searchParams.get('promise_id');
-    if(id){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);assert.equal(u.searchParams.get('order'),'result_date.desc');assert.equal(u.searchParams.get('limit'),'31');reads.push(id);
+    if(id){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);assert.equal(u.searchParams.get('order'),'result_date.desc');assert.equal(u.searchParams.get('limit'),'11');reads.push(id);
      if(wrong){wrong=false;data=[result('wrong','vow',today,'kept',0,'other')];}
-     else data=id==='eq.vow'?[result('r1','vow',today,'kept',0),result('r2','vow','2026-12-21','broken',-2),result('r5','vow','2026-12-20','kept',1)]:id==='eq.past-vow'?[result('r6','past-vow','2026-12-21','broken',0)]:id==='eq.prayer'?[result('r4','prayer','2026-12-22','kept',2)]:[result('r3','task','2026-12-22','kept',2)];
+     else data=id==='eq.vow'?[result('r1','vow',today,'kept',0),result('r2','vow','2026-12-21','broken',-2),result('r5','vow','2026-12-20','kept',1)]:id==='eq.past-vow'?pastRows:id==='eq.prayer'?[result('r4','prayer','2026-12-22','kept',2)]:[result('r3','task','2026-12-22','kept',2)];
+     if(id==='eq.past-vow'){
+      const cursor=u.searchParams.get('result_date');pageReads.push(cursor);
+      if(cursor){assert.match(cursor,/^lt\.\d{4}-\d{2}-\d{2}$/);
+       if(badCursor){badCursor=false;data=pastRows.slice(0,11);} // server returned the wrong page; must refuse.
+       else data=pastRows.filter(r=>r.result_date<cursor.slice(3)).slice(0,11);
+      }else data=pastRows.slice(0,11);
+     }
     }else data=[{promise_id:'vow',result:'kept'}];
    }
-   if(u.pathname.endsWith('/rest/v1/vow_result_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=[correction,...personalCorrections].filter(Boolean).filter(c=>(!u.searchParams.get('promise_id')||u.searchParams.get('promise_id')==='eq.'+c.promise_id)&&(!u.searchParams.get('result_date')||u.searchParams.get('result_date')==='eq.'+c.result_date));}
+   if(u.pathname.endsWith('/rest/v1/vow_result_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=[correction,...personalCorrections].filter(Boolean).filter(c=>(!u.searchParams.get('promise_id')||u.searchParams.get('promise_id')==='eq.'+c.promise_id)&&(!u.searchParams.get('result_date')||u.searchParams.get('result_date')==='eq.'+c.result_date)&&(!u.searchParams.get('result_id')||u.searchParams.get('result_id').slice(4,-1).split(',').includes(c.result_id)));}
    if(u.pathname.endsWith('/rest/v1/prayer_promise_corrections')){assert.equal(u.searchParams.get('user_id'),'eq.'+owner);data=prayerCorrection?[prayerCorrection]:[];}
    if(u.pathname.includes('/rpc/')){
     const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
-    if(action==='correct_vow_result'){
+    if(action==='get_lifequest_promise_capacity'){assert.equal(args.expected_owner,owner);data={owner_id:owner,max_active:5,active_count:ended?2:3,next_level:5};}
+    else if(action==='correct_vow_result'){
      assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.expected_day,today);
      assert.equal(args.expected_promise,'vow');assert.equal(args.expected_result_id,'r1');assert.equal(args.expected_result,'kept');assert.equal(args.expected_delta,0);
      correctionCalls.push(args);
@@ -79,7 +89,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
    return reply(data);
   });
   const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
-  await page.goto(site+'#/promises');await t('Saved result today: Kept').waitFor();
+  await page.goto(site+'#/promises');await t('Saved result today: Kept').waitFor();await t('3 / 5 active promises').waitFor();
   assert.equal(await t('Saved result today: Kept').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(220, 235, 220)');
   for(const name of ['Active promises','New promise','Past promises']){const rect=await page.getByRole('tab',{name,exact:true}).boundingBox();assert(rect&&rect.height>=44&&rect.width>=44&&rect.y+rect.height<=h);}
   if(w===430){await page.getByRole('tab',{name:'Active promises',exact:true}).focus();await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='New promise');assert.equal(await page.getByRole('tab',{name:'New promise',exact:true}).getAttribute('aria-selected'),'true');}else await openPromiseView(page,'new');await page.getByRole('heading',{name:'Make a Promise',exact:true}).waitFor();
@@ -120,6 +130,31 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await pastVowHistory.getByRole('button',{name:'Correct older personal check-in for 2026-12-21'}).tap();
   await pastVowHistory.getByRole('button',{name:'Confirm correction'}).tap();
   await pastVowHistory.getByText('Personal correction: Kept',{exact:true}).waitFor();await pastVowHistory.getByText('21 Dec 2026 · Broken',{exact:true}).waitFor();
+  const rowIds=()=>pastVowHistory.locator('[data-testid^="promise-history-row-"]').evaluateAll(els=>els.map(el=>el.getAttribute('data-testid').replace('promise-history-row-','')));
+  const next=pastVowHistory.getByRole('button',{name:'Older saved results'}),previous=pastVowHistory.getByRole('button',{name:'Newer saved results'});
+  await pastVowHistory.getByText('Page 1 · Latest results',{exact:true}).waitFor();assert.equal(await previous.isEnabled(),false);
+  assert.deepEqual(await rowIds(),pastRows.slice(0,10).map(r=>r.id));await pastVowHistory.getByTestId('promise-history-page').evaluate(el=>el.scrollIntoView({block:'start'}));
+  for(const button of [next,previous]){const bounds=await button.boundingBox();assert(bounds&&bounds.height>=44&&bounds.width>=44&&bounds.x>=0&&bounds.x+bounds.width<=w);}
+  const colors=await pastVowHistory.getByTestId('promise-history-row-r6').evaluate(el=>({row:getComputedStyle(el).backgroundColor,title:getComputedStyle(el.firstElementChild).color}));
+  const keptColors=await pastVowHistory.getByTestId('promise-history-row-old-1').evaluate(el=>({row:getComputedStyle(el).backgroundColor,title:getComputedStyle(el.firstElementChild).color}));
+  function contrast(f,b){const lum=x=>x.match(/\d+/g).slice(0,3).map(Number).map(n=>n/255).map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4).reduce((a,n,i)=>a+n*[0.2126,0.7152,0.0722][i],0);const l=[lum(f),lum(b)].sort((a,b)=>b-a);return (l[0]+0.05)/(l[1]+0.05);}
+  assert.notEqual(colors.row,keptColors.row);assert(contrast(colors.title,colors.row)>=4.5&&contrast(keptColors.title,keptColors.row)>=4.5);
+  const primaryColors=await next.evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.firstElementChild).color}));assert(contrast(primaryColors.fg,primaryColors.bg)>=4.5);
+  await page.screenshot({path:out+'/promise-page1-'+w+'.png'});
+  await next.tap();await pastVowHistory.getByText('Couldn’t verify saved results. Try again.',{exact:true}).waitFor();assert.deepEqual(await rowIds(),[]);
+  await pastVowHistory.getByRole('button',{name:'Retry saved results'}).tap();
+  await pastVowHistory.getByText('Page 2 · Earlier results',{exact:true}).waitFor();await pastVowHistory.getByTestId('promise-history-row-'+savedOlder.id).getByText('Personal correction: '+(savedOlder.result==='kept'?'Broken':'Kept'),{exact:true}).waitFor();
+  assert.deepEqual(await rowIds(),pastRows.slice(10,20).map(r=>r.id));assert.equal(await previous.isEnabled(),true);
+  await pastVowHistory.getByTestId('promise-history-page').evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:out+'/promise-page2-'+w+'.png'});
+  await next.tap();await pastVowHistory.getByText('Page 3 · Earlier results',{exact:true}).waitFor();await pastVowHistory.getByTestId('promise-history-row-'+pastRows[20].id).waitFor();
+  assert.deepEqual(await rowIds(),pastRows.slice(20,30).map(r=>r.id));assert.equal(await next.isEnabled(),true);
+  await next.tap();await pastVowHistory.getByText('Page 4 · Earlier results',{exact:true}).waitFor();await pastVowHistory.getByTestId('promise-history-row-'+pastRows[30].id).waitFor();
+  assert.deepEqual(await rowIds(),pastRows.slice(30).map(r=>r.id));assert.equal(await next.isEnabled(),false); // These are beyond the old 30-result cutoff.
+  await pastVowHistory.getByTestId('promise-history-page').evaluate(el=>el.scrollIntoView({block:'start'}));await page.screenshot({path:out+'/promise-page4-'+w+'.png'});
+  await previous.tap();await pastVowHistory.getByTestId('promise-history-row-'+pastRows[20].id).waitFor();assert.deepEqual(await rowIds(),pastRows.slice(20,30).map(r=>r.id));
+  await previous.tap();await pastVowHistory.getByTestId('promise-history-row-'+pastRows[10].id).waitFor();assert.deepEqual(await rowIds(),pastRows.slice(10,20).map(r=>r.id));
+  await pastVowHistory.getByRole('button',{name:'Return to latest results'}).tap();await pastVowHistory.getByTestId('promise-history-row-r6').waitFor();assert.deepEqual(await rowIds(),pastRows.slice(0,10).map(r=>r.id));
+  assert(pageReads.includes('lt.'+pastRows[9].result_date));assert(pageReads.includes('lt.'+pastRows[19].result_date));assert(pageReads.includes('lt.'+pastRows[29].result_date));assert.equal(personalCalls.length,w===390?3:2);
   await openPromiseView(page,'active');await b('Review end promise: Finish my tasks').tap();await t('End this promise? Future checks stop; past results and trust changes stay recorded.').waitFor();
   await b('Keep promise active').tap();assert.equal(writes.length,0);await b('Review end promise: Finish my tasks').tap();await b('Confirm end promise').tap();
   await openPromiseView(page,'past');await t('Past (2)').waitFor();assert.equal(writes.length,1);
@@ -153,7 +188,7 @@ const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-
   await openPromiseView(page,'past');await page.getByTestId('promise-history-past-vow').getByText('Personal correction: Kept',{exact:true}).waitFor();
   await openPromiseView(page,'active');await page.getByTestId('promise-history-prayer').getByRole('button',{name:'View saved results for Keep Isha record'}).tap();await page.getByText('Prayer evidence corrected to Broken',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
-  console.log('Promise history '+w+'px: exact saved result/trust, reload lock, wrong-owner refusal, correction review/cancel/lost receipt retry, active and ended older personal corrections, original preserved, end review and past history PASS');
+  console.log('Promise history '+w+'px: exact saved result/trust, reload lock, wrong-owner refusal, correction review/cancel/lost receipt retry, active and ended older personal corrections, bounded exact 4-page history beyond former 30-result limit/cursor refusal/retry/back, original preserved, end review and past history PASS');
  }finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

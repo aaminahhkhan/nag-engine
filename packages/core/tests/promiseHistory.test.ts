@@ -80,3 +80,14 @@ it('keeps older self-reported vow corrections personal and bound to the original
  expect(eligibleOlderVowDay('2026-11-24',day)).toBe(true);
  for(const source of ['2026-11-23','2026-12-24','2026-12-25','2026-02-30'])expect(eligibleOlderVowDay(source,day)).toBe(false);
 });
+
+it('bounds history pages and refuses repeated or out-of-range exclusive cursors',()=>{
+ const row=(day:string,id=day)=>({id,user_id:'owner',promise_id:'promise',result_date:day,result:'kept',trust_delta:0});
+ const rows=[row('2026-12-19'),row('2026-12-18'),row('2026-12-17')];
+ expect(parsePromiseHistory(rows,'owner','promise',{pageSize:2,before:'2026-12-20'})).toMatchObject({more:true,rows:[{day:'2026-12-19'},{day:'2026-12-18'}]});
+ expect(parsePromiseHistory([rows[2]],'owner','promise',{pageSize:2,before:'2026-12-18'})).toMatchObject({more:false,rows:[{day:'2026-12-17'}]});
+ expect(parsePromiseHistory(rows,'owner','promise',{pageSize:2,before:'2026-12-19'})).toBeNull();
+ expect(parsePromiseHistory(rows,'owner','promise',{pageSize:1})).toBeNull();
+ for(const before of ['2026-02-30','bad',''])expect(parsePromiseHistory(rows,'owner','promise',{pageSize:2,before})).toBeNull();
+ for(const pageSize of [0,31,1.5])expect(parsePromiseHistory(rows,'owner','promise',{pageSize})).toBeNull();
+});
