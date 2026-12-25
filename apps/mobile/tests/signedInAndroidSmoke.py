@@ -761,6 +761,20 @@ def project_chat_capture():
     print("PASS: installed X project name, authored deadline and next step, reviewed deadline and next-step change, reviewed dated progress note, no reward.",flush=True)
 
 
+def document_overflow_open(tree):
+    """The actual API 36 failure hierarchy was an isolated overflow menu.
+    Only dismiss this known DocumentsUI menu, never the picker or app itself.
+    """
+    nodes=list(tree.iter("node"))
+    return (any(n.get("package","").lower().endswith("documentsui")
+                and n.get("class")=="android.widget.ListView" for n in nodes)
+            and any(n.get("package","").lower().endswith("documentsui")
+                    and n.get("resource-id","").endswith(":id/title")
+                    and n.get("text","").casefold() in {"show hidden files","hide hidden files"}
+                    for n in nodes)
+            and not any(n.get("resource-id","").endswith(":id/dir_list") for n in nodes))
+
+
 def native_folder_evidence():
     # Only synthetic emulator files. The actual DocumentsUI activity is used,
     # not injected metadata, app state, broad storage permission or a fake picker.
@@ -777,6 +791,11 @@ def native_folder_evidence():
         keys={label.casefold() for label in labels};moves=0
         while time.monotonic()<end:
             tree=ui.ui_tree()
+            if document_overflow_open(tree):
+                ui.capture("native-folder-overflow-visible")
+                ui.adb("shell","input","keyevent","KEYCODE_BACK")
+                time.sleep(.3)
+                continue
             parents={child:parent for parent in tree.iter("node") for child in parent}
             # API 36's dir_list reports the entire screen, even for rows
             # physically under the pinned Use this folder button. The
@@ -832,11 +851,10 @@ def native_folder_evidence():
         qa_folder=document_node(["LifeQuestFolderQA"],timeout=5,scroll=True)
     except AssertionError:
         # API 36 can reopen at the internal-storage root with no navigation
-        # drawer button at all. The actual root grid has a Download directory;
-        # list view plus scrolling exposes it through the accessibility tree.
+        # drawer button at all. The actual root grid already has Download.
+        # Do not toggle layouts: the ae52fc0 artifact showed the overflow
+        # menu, not the list, after the optional toggle intercepted navigation.
         try:
-            try:ui.touch(document_node(["List view"],timeout=3))
-            except AssertionError:pass
             downloads=document_node(["Download","Downloads"],timeout=15,scroll=True)
         except AssertionError:
             ui.touch(document_node(["Show roots","Open navigation drawer","Navigate up"],timeout=8))

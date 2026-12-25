@@ -1,5 +1,6 @@
 """Pure native QA partition check; no emulator or production service access."""
 import ast
+from xml.etree import ElementTree as ET
 import os
 from pathlib import Path
 import unittest
@@ -7,6 +8,19 @@ from unittest.mock import Mock,patch
 import signedInAndroidSmoke as smoke
 
 class NativePhaseFixture(unittest.TestCase):
+    def test_documentsui_overflow_is_not_the_folder_grid(self):
+        # Minimized from real API 36 failure hierarchy ae52fc0.
+        menu=ET.fromstring('<hierarchy><node class="android.widget.ListView" package="com.google.android.documentsui"><node resource-id="com.google.android.documentsui:id/title" package="com.google.android.documentsui" text="Show hidden files"/></node></hierarchy>')
+        self.assertTrue(smoke.document_overflow_open(menu))
+        menu.find('.//node/node').set('text','Hide hidden files')
+        self.assertTrue(smoke.document_overflow_open(menu))
+        menu.find('.//node/node').set('package','com.example.other')
+        self.assertFalse(smoke.document_overflow_open(menu))
+        menu.find('.//node/node').set('package','com.google.android.documentsui')
+        ET.SubElement(menu,'node',{'resource-id':'com.google.android.documentsui:id/dir_list'})
+        self.assertFalse(smoke.document_overflow_open(menu))
+        self.assertFalse(smoke.document_overflow_open(ET.fromstring('<hierarchy><node text="Allow" package="com.google.android.documentsui"/></hierarchy>')))
+
     def test_all_original_phase_routes(self):
         for phase,expected in [
             ("all",["setup_native","account_phase","domain_phase"]),
