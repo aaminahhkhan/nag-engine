@@ -63,7 +63,7 @@ type ChatProps = {
   onCreateBatch: (batch:ChatTaskBatch)=>Promise<'saved'|'stale'|'unconfirmed'>;
   onToggleTask: (task:HomeTaskItem)=>Promise<void>;
   tasks: HomeTaskItem[];
-  restPreference:number;protectedBlocks?:NamedStudyBlock[];privateReminders?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];
+  restPreference:number;protectedBlocks?:NamedStudyBlock[];privateReminders?:NamedStudyBlock[];protectedReady?:boolean;protectedTimes?:ProtectedTime[];prayerSummary?:string;
   upcomingTasks: HomeTaskItem[];
   routines?:EditableTask[];
   onPreviewRoutineEdit?:(seed:ChatRoutineSeed,onSaved:(saved:ReviewedTaskCreation)=>void)=>boolean;
@@ -107,7 +107,7 @@ type ChatProps = {
   onSaveCatchUp: (availability: CatchUpAvailability[], moves: CatchUpMove[], horizon: StudyHorizon) => Promise<'saved'|'changed'|'protected'|'error'>;
 };
 
-export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[], upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
+export default function XChatScreen({ active=true,restCheckInAllowed=false,restQuietHours,onRefreshRestPlan,morningRequest,onMorningRequestHandled, localAI=defaultAIConfig, ownerId,voice, onTaskCreationDraft,onCreateBatch, onToggleTask, tasks, restPreference,protectedBlocks=[],privateReminders=[],protectedReady=true,protectedTimes=[],prayerSummary, upcomingTasks, routines=[],onPreviewRoutineEdit,onPreviewReviewedMove, memories, onMemory, onDraftMemory, memoryReady, projects, onVerifyCards, projectsReady, agendaLoading,offlineAgenda=false,onOfflineDrafts,onParkDraft,onPromises, today, timeZone, now, busy, taskError, onHome, onAgenda, onRecovery, onStudySlots, onDayWindow, onFolderReview, onProgress, onFocusEarn, onAgendaBatch,onLaterAgenda, onWeeklyTimeline,onProtectedDraft,onProtectedEdit,onEarlyDeparture,onPrivateReminder,onCareReview, onCaptureCards, onCaptureSyllabus, onCards, onCardDeadline, onLearningRoadmap, onRevisionBatch, onDueRecall, onSaveCatchUp }: ChatProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -2110,6 +2110,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {dailyReview&&<View style={styles.focusedReviewSurface}>
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
+          prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline}
+          onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined}
           onClose={()=>{setDailyReview(null);startFollowing();say('Closed the check-in. Your Agenda stays as it is.');if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}} onAgenda={onAgenda} onCards={onCards}
           onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />
       </View>}

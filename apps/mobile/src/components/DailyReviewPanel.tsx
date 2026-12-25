@@ -2,13 +2,14 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import AsyncStorage from '../lib/accountStorage';
 import {useEffect,useRef,useState} from 'react';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {dailyReviewSnapshot,readDailyReviews,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewStage,type HomeTaskItem,type ProjectCard} from '@foundation/core';
+import {dailyReviewSnapshot,dailyReviewProtectedSummary,protectedLabels,careDuration,careSummary,readDailyReviews,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewStage,type HomeTaskItem,type ProjectCard,type ProtectedTime,type ProtectedKind} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
+import {useDailyCareLog} from '../lib/useDailyCareLog';
 
-type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
-export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,onClose,onAgenda,onCards,onSaved}:Props){
+type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;onTimeline?:()=>void;onCare?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
+export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,onTimeline,onCare,onClose,onAgenda,onCards,onSaved}:Props){
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -21,6 +22,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const [error,setError]=useState('');
   const [saving,setSaving]=useState(false);
   const [saved,setSaved]=useState(false);
+  const [personalOpen,setPersonalOpen]=useState(false);
   const [dirty,setDirty]=useState(false),[leave,setLeave]=useState(false);
   const [visibleCount,setVisibleCount]=useState(mode==='history'?8:5);
   const lock=useRef(false),savedBytes=useRef<string|null>(null),generation=useRef(0),loadedScope=useRef<string|null>(null);
@@ -32,7 +34,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     const id=++generation.current;let active=true;loadedScope.current=null;
     setHistory(null);setError('');setStale(false);setSaving(false);lock.current=false;
     setFocus(null);setSavedFocus(null);setDeleteKey(null);setSaved(false);setDirty(false);setLeave(false);
-    setVisibleCount(mode==='history'?8:5);
+    setVisibleCount(mode==='history'?8:5);setPersonalOpen(false);
 
     void AsyncStorage.getItem(key).then(raw=>{
       if(!active||id!==generation.current)return;
@@ -122,6 +124,13 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
           {snapshot.deadline&&<Text style={styles.note}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
           <Text style={styles.note}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. You can review it in Agenda.'}</Text>
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={personalOpen?'Hide personal day':'Show personal day'}
+          accessibilityState={{expanded:personalOpen}} aria-expanded={personalOpen} style={styles.disclosure}
+          onPress={()=>setPersonalOpen(value=>!value)}>
+          <Text style={styles.disclosureLabel}>{personalOpen?'Hide personal day ↑':'Show personal day ↓'}</Text>
+        </Pressable>
+        {personalOpen&&active&&<PersonalDayContext key={ownerId+'/'+day+'/'+timeZone} ownerId={ownerId} day={day} zone={timeZone}
+          prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onTimeline} onCare={onCare}/>}
         <Text style={styles.title}>Energy right now</Text>
         <View style={styles.actions} accessibilityRole="radiogroup" accessibilityLabel="Energy right now">{(['low','steady','high','unspecified'] as const).map(value=><Pressable key={value} accessibilityRole="radio" accessibilityLabel={'Energy '+value}
           accessibilityState={{checked:energy===value,disabled:saving}} aria-checked={energy===value} disabled={saving} style={[styles.button,energy===value?art.selected:art.tile]}
@@ -154,8 +163,42 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     </>}
   </View>;
 }
+// Mount the private log only after deliberate disclosure. Returning from the
+// log remounts this reader; the unsaved review itself stays open in Chat.
+const personalKinds:ProtectedKind[]=['prayer','meal','hydration','class','work','travel','rest','sleep','appointment'];
+function PersonalDayContext({ownerId,day,zone,prayerSummary,protectedTimes,protectedReady,onTimeline,onCare}:{
+  ownerId:string;day:string;zone:string;prayerSummary?:string;protectedTimes:ProtectedTime[];protectedReady:boolean;onTimeline?:()=>void;onCare?:()=>boolean;
+}){
+  const styles=usePaletteStyles(paletteBase_styles);
+  const log=useDailyCareLog(ownerId);
+  const care=careSummary(log.entries,day);
+  const planned=protectedReady?dailyReviewProtectedSummary(protectedTimes,day,zone):null;
+  const [notice,setNotice]=useState('');
+  const detail=planned?personalKinds.flatMap(kind=>planned.counts[kind]?[planned.counts[kind]+' '+protectedLabels[kind].toLowerCase()]:[]).join(' · '):'';
+  return <View style={styles.personal} testID="personal-day-context">
+    <Text style={styles.title}>Your day beyond tasks</Text>
+    <Text style={styles.note}>Optional live context. These details are not copied into your saved check-in or chat.</Text>
+    <View style={styles.personalRow}><Text style={styles.personalLabel}>Prayer</Text><Text style={styles.note}>{prayerSummary??'Prayer status not verified'}</Text></View>
+    <View style={styles.personalRow}><Text style={styles.personalLabel}>Protected time</Text>
+      <Text style={styles.note}>{planned?planned.total+' '+(planned.total===1?'window':'windows')+' planned today':'Protected windows not verified'}</Text>
+      {!!detail&&<Text style={styles.note}>{detail}</Text>}
+      <Text style={styles.note}>Plans, not completion marks.</Text>
+      {onTimeline&&<Pressable accessibilityRole="button" onPress={onTimeline} style={styles.disclosure}><Text style={styles.disclosureLabel}>Open today’s Timeline</Text></Pressable>}
+    </View>
+    <View style={styles.personalRow}><Text style={styles.personalLabel}>Water &amp; sleep</Text>
+      {log.error?<><Text style={styles.note}>{log.error}</Text><Pressable accessibilityRole="button" style={styles.disclosure} onPress={log.retry}><Text style={styles.disclosureLabel}>Reload private care details</Text></Pressable></>:
+      !log.ready?<Text style={styles.note}>Checking private care log…</Text>:<>
+        <Text style={styles.note}>{care.waterCount?care.waterMl+' mL logged':'No water logged'}</Text>
+        <Text style={styles.note}>{care.sleepCount?careDuration(care.sleepMinutes)+' sleep logged':'No sleep logged'}</Text>
+      </>}
+      {onCare&&<Pressable accessibilityRole="button" style={styles.disclosure} onPress={()=>{if(!onCare())setNotice('The care log could not open. Your check-in is unchanged.');}}><Text style={styles.disclosureLabel}>Open water &amp; sleep log</Text></Pressable>}
+      {!!notice&&<Text accessibilityRole="alert" style={styles.note}>{notice}</Text>}
+    </View>
+  </View>;
+}
 const styles=StyleSheet.create({
  panel:{flex:1,minHeight:0,backgroundColor:blue.night},scroll:{flex:1,minHeight:0},content:{padding:12,gap:10,paddingBottom:18},footer:{padding:12,gap:6,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},leave:{margin:12,padding:12,gap:9,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,backgroundColor:blue.tile},disabled:{opacity:.5},
+ disclosure:{minHeight:44,justifyContent:'center',alignItems:'flex-start',paddingHorizontal:8},disclosureLabel:{color:blue.gold,fontSize:14,fontWeight:'700'},personal:{padding:12,gap:8,borderRadius:8,borderWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.tile},personalRow:{paddingTop:8,gap:4,borderTopWidth:1,borderColor:blue.tileBorder},personalLabel:{color:blue.cream,fontSize:14,fontWeight:'700'},
  heading:{color:blue.cream,fontWeight:'800',fontSize:18},title:{color:blue.gold,fontSize:15,fontWeight:'700'},note:{color:blue.cream,fontSize:13,lineHeight:19},
  card:{padding:12,gap:8,borderRadius:8,borderWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.tile},
  actions:{flexDirection:'row',flexWrap:'wrap',gap:6},stats:{flexDirection:'row',gap:4},

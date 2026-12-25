@@ -1,4 +1,6 @@
 import {sortTasksUrgentFirst,type HomeTaskItem} from '../home/taskOrdering';
+import {profileDayKey} from '../clock/profileDay';
+import {protectedTimelineOccurrences,type ProtectedKind,type ProtectedTime} from './protectedTime';
 import {validProjectDate,nextDatedProject,type ProjectCard} from './projects';
 
 export type DailyReviewStage='morning'|'evening';
@@ -31,6 +33,22 @@ export function dailyReviewSnapshot(tasks:readonly HomeTaskItem[],projects:reado
   }
   const deadline=nextDatedProject([...projects],day);
   return {counts:{done:today.filter(t=>t.status==='done').length,pending:pending.length,skipped:today.filter(t=>t.status==='skipped').length,studyDoneMinutes,studyPendingMinutes},focus,deadline:deadline?{title:deadline.title,day:deadline.dueDate}:null};
+}
+
+/** Read-only planning context, never another completion or saved check-in field.
+ * Count the actual intervals intersecting this profile day, including a carryover. */
+export function dailyReviewProtectedSummary(entries:readonly ProtectedTime[],day:string,zone:string){
+  const counts:Partial<Record<ProtectedKind,number>>={};
+  if(!validProjectDate(day))return {total:0,counts};
+  let total=0;
+  for(const row of protectedTimelineOccurrences(entries,day,zone)){
+    const first=profileDayKey(new Date(row.startsAt),zone);
+    const last=profileDayKey(new Date(Date.parse(row.endsAt)-1),zone);
+    if(!first||!last||first>day||last<day)continue;
+    counts[row.entry.kind]=(counts[row.entry.kind]??0)+1;
+    total++;
+  }
+  return {total,counts};
 }
 
 const energyChoices:DailyReviewEnergy[]=['low','steady','high','unspecified'];

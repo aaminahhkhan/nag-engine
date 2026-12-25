@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {dailyReviewIntent,dailyReviewSnapshot,readDailyReviews,saveDailyReview,type HomeTaskItem,type ProjectCard,type DailyReviewEntry} from '../src';
+import {dailyReviewIntent,dailyReviewSnapshot,dailyReviewProtectedSummary,readDailyReviews,saveDailyReview,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
 const day='2026-12-23';
 const task=(id:string,status:HomeTaskItem['status'],date=day):HomeTaskItem=>({id,task_id:id,title:id,occurrence_date:date,status,effort:2,important:false,xp_awarded:0,coins_awarded:0,duration_min:20});
 const card:ProjectCard={id:'exam',title:'Exam',kind:'exam',dueDate:'2026-12-24',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
@@ -14,6 +14,23 @@ describe('daily X review',()=>{
    expect(result.counts).toEqual({done:1,pending:1,skipped:1,studyDoneMinutes:20,studyPendingMinutes:30});
    expect(result.focus.map(x=>x.title)).toEqual(['Tests','Exam · Graphs']);
    expect(result.deadline).toEqual({title:'Exam',day:'2026-12-24'});expect(JSON.stringify([tasks,card])).toBe(before);
+ });
+ it('counts intersecting protected windows, not completed tasks or future dates',()=>{
+   const rows:ProtectedTime[]=[
+     {id:'carry',kind:'sleep',title:'Private bedtime',day:'2026-12-22',time:'23:30',minutes:90},
+     {id:'work',kind:'work',title:'Private work',day:'2026-12-20',time:'17:00',minutes:60,days:[3]},
+     {id:'rest',kind:'rest',title:'Rest',day,time:'16:00',minutes:15},
+     {id:'midnight',kind:'rest',title:'Ends exactly midnight',day:'2026-12-22',time:'23:30',minutes:30},
+     {id:'later',kind:'meal',title:'Tomorrow',day:'2026-12-24',time:'12:00',minutes:30}
+   ];
+   const before=JSON.stringify(rows);
+   expect(dailyReviewProtectedSummary(rows,day,'Asia/Karachi')).toEqual({total:3,counts:{sleep:1,work:1,rest:1}});
+   expect(dailyReviewProtectedSummary(rows,'2026-12-24','Asia/Karachi')).toEqual({total:1,counts:{meal:1}});
+   expect(JSON.stringify(rows)).toBe(before);
+   const pinned:ProtectedTime={id:'isha',kind:'prayer',title:'Isha prayer break',day:'2026-12-23',time:'23:50',minutes:20,prayerWindow:{id:'prayer-isha',prayer:'isha',date:'2026-12-23',zone:'Asia/Karachi',startsAt:'2026-12-23T13:45:00Z',endsAt:'2026-12-24T00:10:00Z'}};
+   expect(dailyReviewProtectedSummary([pinned],day,'Asia/Karachi')).toEqual({total:1,counts:{prayer:1}});
+   expect(dailyReviewProtectedSummary([pinned],'2026-12-24','Asia/Karachi')).toEqual({total:1,counts:{prayer:1}});
+   expect(dailyReviewProtectedSummary([pinned],'2026-12-24','UTC')).toEqual({total:0,counts:{}});
  });
  it('opens explicitly requested stages but does not confuse a greeting with a review',()=>{
    expect(dailyReviewIntent('Morning check-in!')).toBe('morning');expect(dailyReviewIntent('Wrap up my day')).toBe('evening');

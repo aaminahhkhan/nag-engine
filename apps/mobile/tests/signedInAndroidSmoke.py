@@ -403,6 +403,11 @@ def prayer_break():
     ui.capture("saved-prayer-reservation")
     button("← Home")
     ui.find("0 Coins")
+    button("Chat with X",scroll=True);fill("Message X","Evening review",clear=True);button("Send message")
+    ui.find("Evening wrap-up");button("Show personal day",scroll=True);ui.scroll_find("0/5 prayers")
+    if start.date()==now.date():ui.scroll_find("1 window planned today")
+    ui.scroll_find("No water logged");ui.capture("private-prayer-day-review")
+    button("Hide personal day",scroll=True);button("Close check-in");button("Home");ui.find("0 Coins")
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")
@@ -565,10 +570,20 @@ def multi_day_study():
         button("Show in Agenda",scroll=True)
     button("Add study session",scroll=True);ui.scroll_find("Cedar direct focus")
     button("Open Agenda",scroll=True);button("Study");button("Focus study: Cedar direct focus",scroll=True)
-    ui.scroll_find("Study focus");button("Start planned study focus",scroll=True);button("Pause focus",scroll=True)
-    ui.capture("agenda-exact-focus-paused")
-    ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Focus study: Cedar direct focus",scroll=True)
-    button("Resume focus",scroll=True);time.sleep(61)
+    ui.scroll_find("Study focus")
+    # A running countdown refreshes a visual TextView, so the platform's
+    # idle-only dump can never return. Use the already-installed isolated
+    # instrumentation's real foreground accessibility tree only here.
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+30
+    try:
+        button("Start planned study focus",scroll=True);button("Pause focus",scroll=True)
+        ui.capture("agenda-exact-focus-paused")
+        ui.launch_clean_qa();ui.find("Fresh Cedar");button("Agenda");button("Study");button("Focus study: Cedar direct focus",scroll=True)
+        if focus_live_enabled=="1":ui._live_snapshot_until=time.monotonic()+30
+        button("Resume focus",scroll=True);time.sleep(61)
+    finally:
+        os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
     button("Log focus session",scroll=True);ui.scroll_find("Credit planned: Cedar direct focus · 1 min · No start time")
     checked("Credit planned: Cedar direct focus",True)
     # The default exact choice and confirmation are visible without a long
@@ -1030,6 +1045,10 @@ def private_reminder_chat():
     fill("Message X","Morning check-in",clear=True);button("Send message");ui.find("Morning check-in")
     ui.find("Save private check-in");assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
     button("Energy low",scroll=True);fill("Private check-in note","Need quiet time",clear=True)
+    button("Show personal day",scroll=True);ui.scroll_find("375 mL logged");ui.scroll_find("Prayer location needed")
+    button("Open water & sleep log",scroll=True);ui.scroll_find("375 mL")
+    button("Chat");ui.scroll_find("375 mL logged");assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
+    ui.capture("personal-day-review");button("Hide personal day",scroll=True)
     button("Close check-in");ui.find("Leave this unfinished check-in?");button("Keep editing")
     assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
     ui.capture("focused-morning-review");button("Save private check-in");ui.find("Check-in saved on this device.")
