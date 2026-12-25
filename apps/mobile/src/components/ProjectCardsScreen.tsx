@@ -41,8 +41,8 @@ function Action({ label, onPress, primary, disabled, danger=false, secondary=fal
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
+export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -264,7 +264,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
   const openLibrary=()=>{setDetailSection('overview');setFocusCard(undefined);setProgressNotice('');setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
   const beginNew=()=>{setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank}});setProgress(null);setValidation('');};
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>
-    <BlueHourHeader title={dueQueueOpen?"Recall practice":"Project cards"} back={{label:initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>askLeave(initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
+    <BlueHourHeader title={dueQueueOpen?"Recall practice":"Project cards"} back={{label:returnToLater?'Saved plan':initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>askLeave(returnToLater?'return to saved plan':initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
       action={(!dueQueueOpen&&!folderOpen&&!editorOpen)?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
     {leave&&<View style={styles.leavePanel} accessibilityRole="alert" testID="project-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished draft?</Text><Text style={styles.copy}>Your saved card will stay unchanged. The current unsaved choices will be lost if you {leave.label}.</Text><Action label="Keep editing" onPress={()=>setLeave(null)}/><Action label="Discard draft and continue" danger onPress={discardAndLeave}/></View>}
     {detailOpen&&!leave&&<FocusedSectionTabs label="Card sections" selected={detailSection} disabled={saving}
@@ -274,9 +274,9 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
       <FolderEvidenceReview key={'folder-'+draftReset} projects={projects} today={today} onClose={()=>askLeave('close the folder review',openLibrary)}/>
     </View>:<ScrollView ref={scroll} scrollEventThrottle={16} onScroll={({nativeEvent})=>{if(libraryOpen&&restoringOffset.current===null)libraryOffset.current=nativeEvent.contentOffset.y;}} onContentSizeChange={()=>{if(restoringOffset.current!==null)scroll.current?.scrollTo({y:restoringOffset.current,animated:false});}} style={leave?styles.hidden:undefined} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {libraryOpen&&<View style={styles.row}>
-      <Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave('open Agenda',onAgenda)} disabled={saving}/>
+      <Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/>
       {ready&&cards.length>0&&<Action label="Check project files" secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
-      {!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label="Show all cards" secondary onPress={()=>askLeave('show all cards',openLibrary)} disabled={saving}/><Action label={returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave('open Agenda',onAgenda)} disabled={saving}/></View>}
+      {!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label="Show all cards" secondary onPress={()=>askLeave('show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
       {ready && !dueQueueOpen && !editorOpen && !!focusCard && !shownCards.length && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && <Text accessibilityLiveRegion="polite" style={styles.error}>{projects.reminderStatus}</Text>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}

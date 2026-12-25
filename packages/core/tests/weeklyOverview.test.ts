@@ -28,6 +28,10 @@ describe('whole-life weekly recap',()=>{
   expect(datedOverviewIntent('Show my plan on 25th Dec 2026',today)).toEqual({kind:'day',day:'2026-12-25'});
   expect(datedOverviewIntent('What tasks do I have on January 29, 2027?',today)).toEqual({kind:'later-tasks',day:'2027-01-29'});
   expect(datedOverviewIntent('Show my later tasks on 29 January 2027',today)).toEqual({kind:'later-tasks',day:'2027-01-29'});
+  expect(datedOverviewIntent('Show my saved plan on 29 January 2027',today)).toEqual({kind:'later-plan',day:'2027-01-29'});
+  expect(datedOverviewIntent('Show my saved plan on December 25, 2026',today)).toEqual({kind:'day',day:'2026-12-25'});
+  expect(datedOverviewIntent('Show my saved plan on January 29',today)).toEqual({kind:'clarify'});
+  expect(datedOverviewIntent('Show my saved plan on January 29, 2028',today)).toEqual({kind:'outside',day:'2028-01-29'});
   expect(datedOverviewIntent('What do I have on January 29, 2027?',today)).toEqual({kind:'outside',day:'2027-01-29'});
   expect(datedOverviewIntent('What tasks do I have on January 29?',today)).toEqual({kind:'clarify'});
   expect(datedOverviewIntent('What tasks do I have on February 30, 2027?',today)).toEqual({kind:'clarify'});

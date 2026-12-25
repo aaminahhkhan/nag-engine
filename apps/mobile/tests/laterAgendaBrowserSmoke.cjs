@@ -6,6 +6,12 @@ const initialDay='2026-12-24',zone='Asia/Karachi',dayOffset=(day,n)=>new Date(Da
 const session=owner=>({access_token:'fixture-'+owner,refresh_token:'fixture-refresh',expires_at:4102444800,expires_in:999999999,user:{id:owner,email:'fixture@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:initialDay+'T00:00:00Z'}});
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const row=(n,day,title,owner=A)=>({owner,id:uuid(n),task_id:uuid(n+100),day,title,effort:3,important:n===1,minutes:25,status:'pending',clock:n===1?'09:30':null,at:n===1?day+'T04:30:00Z':null});
+const cardKey=id=>'@lifequest/project-cards/v1/'+id;
+const bCards=[
+ {id:'birch-study',kind:'exam',title:'Networks',dueDate:'2027-01-20',nextStep:'Practise examples',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'one',day:'2027-01-01',topic:'Subnet practice',minutes:25,plannedTime:'14:00',complete:false},{id:'two',day:'2027-01-02',topic:'Other date study',minutes:20,complete:false}]}},
+ {id:'birch-deadline',kind:'project',title:'Submit prototype',dueDate:'2027-01-01',nextStep:'Check export',progress:[]},
+ {id:'old',kind:'project',title:'Old finished card',dueDate:'2027-01-01',completed:true,nextStep:'',progress:[]}
+];
 const saved=[...Array.from({length:23},(_,i)=>row(i+1,dayOffset(initialDay,7+Math.floor(i/8)),'Later task '+String(i+1).padStart(2,'0'))),row(50,dayOffset(initialDay,365),'Far task'),row(51,dayOffset(initialDay,8),'Birch secret later',B),row(52,dayOffset(initialDay,9),'Birch next-day task',B)];
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'UTC':zone,isMobile:true,hasTouch:true});
@@ -63,7 +69,7 @@ async function check(browser,width,height){
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await b('Agenda').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).waitFor();
   assert.equal(await page.getByRole('tab',{name:'Coming up',exact:true}).getAttribute('aria-selected'),'true');
-  await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));
+  await page.evaluate(({s,key,cards,other})=>{localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));localStorage.setItem(key,JSON.stringify(cards));localStorage.setItem(other,JSON.stringify([{id:'privateA',kind:'project',title:'A secret card',dueDate:'2027-01-01',progress:[],nextStep:''}]));},{s:session(B),key:cardKey(B),cards:bCards,other:cardKey(A)});
   await page.goto(site+'#/agenda-later');await page.reload();await screen.getByText('Birch secret later',{exact:true}).waitFor();
   assert.equal(await screen.getByText('Later task 09',{exact:true}).count(),0);
   // Explicit X query opens the same actual later view, not a pretend answer.
@@ -90,6 +96,51 @@ async function check(browser,width,height){
   await msg.fill('Show my later tasks');await b('Send message').tap();await screen.getByRole('heading',{name:'Date range',exact:true}).waitFor();
   await screen.getByText('Birch next-day task',{exact:true}).waitFor();await b('Chat').tap();await msg.waitFor();
 
+  // Same exact date, combined with separately verified local card dates.
+  await msg.fill('Show my saved plan on January 1, 2027');await b('Send message').tap();
+  const cards=screen.getByTestId('later-plan-cards');
+  await cards.getByText('Subnet practice',{exact:true}).waitFor();await cards.getByText('Submit prototype',{exact:true}).waitFor();
+  await screen.getByText('Birch secret later',{exact:true}).waitFor();
+  assert.equal(await screen.getByText('A secret card',{exact:true}).count(),0);
+  assert.equal(await screen.getByText('Old finished card',{exact:true}).count(),0);
+  assert.equal(await screen.getByText('Other date study',{exact:true}).count(),0);
+  assert.equal(await screen.getByText('Birch next-day task',{exact:true}).count(),0);
+  assert.equal(reads.at(-1).start_day,'2027-01-01');assert.equal(reads.at(-1).end_day,'2027-01-01');
+  await cards.getByText('25 min · at 14:00',{exact:true}).waitFor();
+  await screen.getByText(/Not your full schedule/).waitFor();
+  const selected=screen.getByRole('radio',{name:'Tasks + cards',exact:true});
+  assert.equal(await selected.getAttribute('aria-checked'),'true');
+  for(const target of [selected,b('Previous day'),b('Next day'),b('Jump to date'),b('Show 30-day range')]){
+   const box=await target.boundingBox();assert(box&&box.width>=44&&box.height>=44,'Saved plan touch target must be at least 44px');
+  }
+  const bg=locator=>locator.evaluate(el=>{for(let i=0;i<8&&el;i++,el=el.parentElement){const c=getComputedStyle(el).backgroundColor;if(c!=='rgba(0, 0, 0, 0)'&&c!=='transparent')return c;}return null;});
+  assert.equal(await bg(cards.getByText('Subnet practice',{exact:true})),'rgb(224, 234, 241)');
+  assert.equal(await bg(cards.getByText('Submit prototype',{exact:true})),'rgb(247, 228, 186)');
+  const firstCard=await cards.boundingBox();assert(firstCard&&firstCard.y<height-120,'Combined content must begin in the first viewport');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  if(process.env.LIFEQUEST_QA_SHOTS){await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-saved-plan-'+width+'.png'});await screen.getByText('Birch secret later',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-saved-plan-tasks-'+width+'.png'});}
+  await b('Open card Networks').tap();await page.getByRole('heading',{name:'Networks',exact:true}).waitFor();
+  await b('Saved plan').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();await screen.getByText('Birch secret later',{exact:true}).waitFor();
+  await screen.getByRole('radio',{name:'Tasks only',exact:true}).tap();assert.equal(await cards.count(),0);
+  await screen.getByRole('radio',{name:'Tasks + cards',exact:true}).tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
+  await b('Next day').tap();await cards.getByText('Other date study',{exact:true}).waitFor();await screen.getByText('Birch next-day task',{exact:true}).waitFor();
+  assert.equal(await cards.getByText('Subnet practice',{exact:true}).count(),0);
+  await b('Previous day').tap();await cards.getByText('Subnet practice',{exact:true}).waitFor();
+  // Peer edit must fail the next exact open; do not display stale data as empty.
+  const changed=bCards.map(c=>c.id==='birch-deadline'?{...c,title:'Updated prototype'}:c);
+  await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:cardKey(B),v:changed});
+  await b('Open card Networks').tap();await cards.getByText(/Saved cards could not be verified/).waitFor();
+  assert.equal(await cards.getByText('Subnet practice',{exact:true}).count(),0);
+  await b('Reload saved cards').tap();await cards.getByText('Updated prototype',{exact:true}).waitFor();
+  assert.equal(await cards.getByText('Submit prototype',{exact:true}).count(),0);
+  assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),cardKey(B)),changed);
+  // The verified card dates do not make an unavailable task source look empty.
+  foreign=true;await b('Refresh').tap();await screen.getByText(/Could not verify these saved tasks/).waitFor();
+  await cards.getByText('Updated prototype',{exact:true}).waitFor();
+  assert.equal(await screen.getByText('Birch secret later',{exact:true}).count(),0);
+  assert.equal(await screen.getByText('No saved one-off tasks on this date.',{exact:true}).count(),0);
+  foreign=false;await b('Refresh saved tasks').tap();await screen.getByText('Birch secret later',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(writes,[]);assert.deepEqual(errs,[]);
   console.log('Later Agenda actual paginated read, 365-day jump, account/calendar switch, rejected response, X handoff, zero task writes PASS',width,height);
  }catch(e){if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-fail-'+width+'.png'}).catch(()=>{});throw e;}

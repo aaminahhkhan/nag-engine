@@ -18,7 +18,7 @@ export function laterAgendaOffset(today:string,start:string):number|null{
 }
 /** A Chat navigation request is a private, calendar-bound view seed only.
  * It never carries task contents or makes a save. */
-export type LaterAgendaSeed={owner:string;today:string;zone:string;date:string};
+export type LaterAgendaSeed={owner:string;today:string;zone:string;date:string;includeCards?:boolean};
 export function verifiedLaterAgendaSeed(seed:LaterAgendaSeed|undefined,owner:string,today:string,zone:string):number|null{
  if(!seed||!owner||!zone||seed.owner!==owner||seed.today!==today||seed.zone!==zone)return null;
  return laterAgendaOffset(today,seed.date);
