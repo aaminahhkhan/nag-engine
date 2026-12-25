@@ -55,6 +55,9 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
        return {day,closed:day!==today,done:selected?(owner===A?3:1):0,pending:selected&&owner===A?1:0,skipped:selected&&owner===A?1:0,task_xp:selected?(owner===A?30:9):0,task_coins:selected?(owner===A?5:1):0};
       });
       data={owner_id:wrong?B:owner,profile_day:today,profile_timezone:zone,window_days:args.window_days,days};wrong=false;
+     } else if(action==='recovery_day_snapshot'){
+      assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);assert.equal(args.requested_day,'2026-12-10');
+      data={owner_id:owner,profile_day:today,profile_timezone:zone,day:args.requested_day,closed:true,rows:[{id:'journal-exact-day',task_id:'past-task',status:'done',title:'Saved exact journal task',kind:'one_off',unavailable:false,can_carry:false,can_correct:false}]};
      } else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
      else if(/(create_task|complete_occurrence|award|purchase|close_day|carry_forward|adjust_trust)/.test(action))mutations.push(action);
     }else if(method==='PATCH')mutations.push(u.pathname);
@@ -109,6 +112,10 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);
    await r('14 days').tap();await page.getByTestId('progress-day-2026-12-10').waitFor();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),14);
    await r('30 days').tap();await page.getByTestId('progress-day-2026-11-24').waitFor();assert.equal(await page.locator('[data-testid^="progress-day-"]').count(),30);
+   await page.getByRole('button',{name:'View saved tasks for 10 Dec 2026',exact:true}).tap();
+   await page.getByRole('heading',{name:'Day history',exact:true}).waitFor();await t('Saved exact journal task').waitFor();await t('Older saved records').waitFor();
+   await b('← Journal').tap();await tab('Day by day').waitFor();assert.equal(await tab('Day by day').getAttribute('aria-selected'),'true');
+   await page.getByTestId('progress-day-2026-12-10').waitFor();assert.ok(await r('30 days').getAttribute('aria-checked')==='true','return keeps the selected date available');
    await b('Home').tap();await page.evaluate(()=>location.hash='#/chat');await page.getByRole('textbox',{name:'Message X',exact:true}).fill('Open my progress journal');await b('Send message').tap();await tab('Overview').waitFor();await choose('Day by day');await row.waitFor();
    owner=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();await tab('Overview').waitFor();assert.equal(await tab('Overview').getAttribute('aria-selected'),'true');assert.equal(await r('7 days').getAttribute('aria-checked'),'true');assert.equal(walletReads.includes(B),false,'New account does not inherit the old explicit Coin history opening');await choose('Day by day');await row.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();
    await row.getByText('80 min studied · 25 min finished timer (local)',{exact:true}).waitFor();assert.equal(await row.getByText(/Energy:/).count(),0);
@@ -116,6 +123,6 @@ const reviews=[{day:'2026-12-22',stage:'evening',energy:'steady',note:'Private t
    assert.equal(await wallet.getByTestId('wallet-receipt-a-0').count(),0);
    assert.deepEqual(mutations,[]);assert.deepEqual(errors,[]);assert.ok(requests.some(v=>v.expected_owner===B));assert.ok(walletReads.includes(B));
    console.log('Progress '+w+'px PASS: exact owner/calendar 7/14/30, wrong-owner refusal, local study separate from focus, energy only from saved check-in, real Home and X routes, explicit bounded Coin receipts, no writes.');
-  }finally{await ctx.close()}
+  }catch(error){const failed=ctx.pages()[0];if(failed){await failed.screenshot({path:out+'/progress-failure-'+w+'.png'}).catch(()=>{});console.error('Progress failure visible text:',(await failed.locator('body').innerText().catch(()=>'' )).slice(0,2000));}throw error;}finally{await ctx.close()}
  }}finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -28,6 +28,7 @@ import AgendaTaskFilter from './AgendaTaskFilter';
 import FocusedSectionTabs from './FocusedSectionTabs';
 import {filterAgendaTasks,type AgendaTaskView} from '@foundation/core';
 import PreviousDayRecovery from './PreviousDayRecovery';
+import BlueHourHeader from './BlueHourHeader';
 import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
@@ -194,6 +195,21 @@ export default function AgendaScreen({
   const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
   const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />;
 
+  const recoveryPanel=recoveryOwner?<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} onActiveChange={onRecoveryActive}
+            onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
+            onViewToday={()=>{setPlannerOpen(false);setIncomingWindow(undefined);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
+            onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>:null;
+  // A direct historical read from X, Journal or a saved promise is not a
+  // task-editing screen. Render one actual record surface, without today's
+  // metrics, Add task, unrelated tabs or the companion dock.
+  if(initialRecovery&&showingPlan&&recoveryOwner){
+    return <View testID="agenda-blue-hour-review" style={[styles.root,review.root]}>
+      <BlueHourHeader title="Day history" back={{label:backLabel,onPress:onBackHome}}/>
+      <ScrollView ref={list} contentContainerStyle={[styles.listContent,review.stream]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        {recoveryPanel}
+      </ScrollView>
+    </View>;
+  }
   return (
     <View testID={blueHourReview ? "agenda-blue-hour-review" : undefined} style={[styles.root, blueHourReview && review.root]}>
       {/* Header */}
@@ -266,7 +282,7 @@ export default function AgendaScreen({
             <View style={[review.taskHeader,styles.summaryHeader]}>
               <View style={styles.summaryIcon}><HomeQuestGlyph id={showingPlan?'plan':'agenda'}/></View>
               <View style={styles.taskOverview}>
-                <Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading]}>{showingPlan ? 'Plan your day' : 'Today’s tasks'}</Text>
+                <Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading]}>{showingPlan ? (initialRecovery?'Saved day history':'Plan your day') : 'Today’s tasks'}</Text>
                 {!showingPlan && <Text accessibilityLiveRegion="polite" style={[review.streamMeta,styles.summaryMeta]}>{completedCount} of {trackCount} done</Text>}
               </View>
               {showingPlan&&<Pressable testID="agenda-planner-toggle" accessibilityRole="button" accessibilityState={{expanded:true}}
@@ -288,11 +304,8 @@ export default function AgendaScreen({
             </View>}
           </View>}
           {!loading && showingPlan && <>{!initialRecovery&&freeTimeCard}
-          {recoveryOwner&&<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} onActiveChange={onRecoveryActive}
-            onTodayPlan={()=>list.current?.scrollTo({y:0,animated:false})}
-            onViewToday={()=>{setPlannerOpen(false);setIncomingWindow(undefined);list.current?.scrollTo({y:0,animated:false});}} onRecovered={onRecoveredTask}
-            onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}
-          {initialRecovery&&freeTimeCard}</>}
+          {recoveryPanel}
+          </>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
           {blueHourReview&&showScheduled&&!loading&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={[review.todayBanner,styles.planSummary]}>
             <View style={styles.summaryHeader}><View style={styles.summaryIcon}><HomeQuestGlyph id="plan"/></View><Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading,styles.summaryFlexible]}>Plan ahead</Text></View>

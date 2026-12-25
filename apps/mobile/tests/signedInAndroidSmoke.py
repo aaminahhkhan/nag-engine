@@ -86,13 +86,23 @@ def credentials(email, password):
     # flag can cause an injected Back to leave the app (022d native artifact).
     # No Back, relaunch, or auth injection in this path.
     fill("Email", email, clear=True, dismiss=False, verify_focus=True)
+    # Read the actual native input before using its IME action. A masked
+    # password can only reveal length; never print its value. The fixture
+    # still independently requires exact credentials.
+    time.sleep(.25)
+    assert ui.editable_input("Email").get("text")==email,"Synthetic email input did not settle to the expected value"
     # Exercise the real Email keyboard Next action, not a coordinate underneath
     # the keyboard. The 6e394da screenshot showed Gboard's Clipboard panel
     # covering Password even though its old accessibility bounds remained.
     ui.adb("shell","input","keyevent","KEYCODE_ENTER")
     fill("Password", password, clear=True, dismiss=False, verify_focus=True)
-    if ui.focused_editable_input(ui.ui_tree(),"Password") is None:
+    time.sleep(.35)
+    node=ui.focused_editable_input(ui.ui_tree(),"Password")
+    if node is None:
         raise AssertionError("Password lost focus before native sign-in submit")
+    masked=node.get("text") or ""
+    if masked and len(masked)!=len(password):
+        raise AssertionError("Synthetic masked password length did not match before IME submit")
     ui.adb("shell","input","keyevent","KEYCODE_ENTER")
 
 
@@ -1280,6 +1290,13 @@ def focused_achievements():
 def focused_first_plan():
     # Real installed optional first plan through Help; all inputs are fictional.
     credentials(AGENDA_USER,"fixturepass123");ui.find("Agenda Birch")
+    button("Chat with X",scroll=True);fill("Message X","What did I do 12 days ago?",clear=True);button("Send message")
+    ui.find("Day history");ui.scroll_find("Birch archived history");ui.scroll_find("Older saved records")
+    ui.capture("native-exact-older-history")
+    button("Jump to date",scroll=True)
+    assert ui.editable_input("History date").get("text")== (datetime.now(timezone.utc).date()-timedelta(days=12)).isoformat()
+    button("Cancel date jump",scroll=True);button("← Chat");ui.find("Message X")
+    button("Home");ui.find("Agenda Birch")
     def open_plan(check_guide=False):
         button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")
         if check_guide:

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {parseCarryReceipt,parseHistoryCorrectionReceipt,parseRecoverySnapshot,previousDayRecoveryIntent,recoveryDays,recoveryStudy,recoveryTaskCounts} from '../src/planner/previousDayRecovery';
+import {parseCarryReceipt,parseHistoryCorrectionReceipt,parseRecoverySnapshot,previousDayRecoveryIntent,pastHistoryIntent,historyDays,recoveryDays,recoveryStudy,recoveryTaskCounts} from '../src/planner/previousDayRecovery';
 import type {ProjectCard} from '../src/planner/projects';
 const today='2026-12-23',day='2026-12-22',owner='a',zone='Asia/Karachi';
 const row={id:'one',task_id:'task',status:'pending',title:'Unfinished',kind:'one_off',unavailable:false};
@@ -48,6 +48,24 @@ describe('read-only previous day recovery',()=>{
   ]}}];
   expect(recoveryStudy(cards,day)).toEqual({credited:40,missed:[{cardId:'c',sessionId:'missed',title:'Exam',topic:'Arrays',minutes:30,linked:true}]});
   expect(recoveryStudy(cards,today).missed).toHaveLength(1);
+ });
+ it('opens thirty exact past dates but never expands the seven-day mutation window',()=>{
+  expect(historyDays(today)).toHaveLength(30);expect(historyDays(today).at(-1)).toBe('2026-11-23');expect(recoveryDays(today)).toHaveLength(7);
+  const older='2026-12-11',value={...base,day:older,rows:[{...row,can_correct:false,can_carry:false,correction_revision:1,corrected_status:'done',corrected_on:'2026-12-12'}]};
+  const parsed=parseRecoverySnapshot(value,owner,today,zone,older)!;
+  expect(parsed.rows[0].correction).toEqual({revision:1,status:'done',reportedOn:'2026-12-12'});
+  expect(parsed.rows[0].canCorrect).toBe(false);expect(parsed.rows[0].carryReview).toBeNull();
+  expect(parseRecoverySnapshot({...value,rows:[{...value.rows[0],can_correct:true}]},owner,today,zone,older)).toBeNull();
+  expect(parseRecoverySnapshot({...value,rows:[{...row,can_carry:true,effort:2,important:false,duration_min:25}]},owner,today,zone,older)).toBeNull();
+  expect(parseRecoverySnapshot({...value,day:'2026-11-22'},owner,today,zone,'2026-11-22')).toBeNull();
+ });
+ it('resolves only explicit past history queries without guessing actions or partial dates',()=>{
+  for(const [message,date] of [['What did I do yesterday?','2026-12-22'],['Which tasks did I finish 12 days ago?','2026-12-11'],['Show my Agenda history for December 11, 2026','2026-12-11'],['Open task history on 11 Dec 2026','2026-12-11'],['What did I complete the day before yesterday','2026-12-21'],['What did I miss 30 days ago','2026-11-23']])expect(pastHistoryIntent(message,today)).toEqual({kind:'day',day:date});
+  for(const message of ['Show my history for 31 Feb 2026','What did I do last Monday?','Show my history for December 11','What did I do 0 days ago?'])expect(pastHistoryIntent(message,today)).toEqual({kind:'clarify'});
+  expect(pastHistoryIntent('What did I do 31 days ago?',today)).toEqual({kind:'outside',day:'2026-11-22'});
+  expect(pastHistoryIntent('Show my history for 2026-12-24',today)).toEqual({kind:'outside',day:'2026-12-24'});
+  for(const message of ['Mark yesterday done','Review yesterday','I missed yesterday','Move my tasks to yesterday','What can I do tomorrow?','What did I do?'])expect(pastHistoryIntent(message,today)).toBeNull();
+  expect(pastHistoryIntent('What did I do yesterday?','2024-03-01')).toEqual({kind:'day',day:'2024-02-29'});
  });
  it('only recognizes an explicit recovery request',()=>{
   expect(previousDayRecoveryIntent('Review yesterday!')).toBe(true);

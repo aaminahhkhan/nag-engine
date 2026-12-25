@@ -33,7 +33,7 @@ import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTi
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
-import {dailyReviewIntent,previousDayRecoveryIntent,type DailyReviewStage} from '@foundation/core';
+import {dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
@@ -86,7 +86,7 @@ type ChatProps = {
   taskError: string | null;
   onHome: () => void;
   onAgenda: () => void;
-  onRecovery?:()=>void;
+  onRecovery?:(day?:string)=>void;
   onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[])=>void;
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
@@ -997,6 +997,15 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       else say('Open the Progress journal from Home.');
       return;
     }
+    const pastRead=pastHistoryIntent(trimmed,today);
+    if(pastRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(pastRead.kind==='clarify'){say('Which day? You can say yesterday, 12 days ago, or give me the full date. I won’t guess.');return;}
+      if(pastRead.kind==='outside'){say(pastRead.day>=today?'That day is today or still ahead. Check Agenda for its current plan.':'I can open the last 30 past dates. That one is older, so I won’t guess what you did.');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!onRecovery||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify your saved history right now. Try again when the calendar is available.');return;}
+      say('Let’s look at '+formatProjectDate(pastRead.day)+'. I can show what you recorded, not guess what happened.');onRecovery(pastRead.day);return;
+    }
     const datedRead=datedOverviewIntent(trimmed,today);
     if(datedRead){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -1009,7 +1018,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('Here '+(includeCards?'is the saved task, study and deadline view':'are the saved one-off tasks')+' for '+formatProjectDate(datedRead.day)+'. This isn’t your full schedule, so I won’t assume the day is free.');onLaterAgenda(datedRead.day,includeCards);return;
       }
       if(datedRead.kind==='outside'){
-        say(datedRead.day<today?'That date is in the past. Open saved day history to see what actually happened.':'That date is beyond the seven days I can verify here. I won’t guess whether it’s free.');return;
+        if(datedRead.day<today&&historyDays(today).includes(datedRead.day)){
+          if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+          if(!onRecovery||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify your saved history right now. Try again when the calendar is available.');return;}
+          say('That date has passed. Here are the saved records for '+formatProjectDate(datedRead.day)+'.');onRecovery(datedRead.day);return;
+        }
+        say(datedRead.day<today?'That date is older than the 30 past days I can open. I won’t guess what happened.':'That date is beyond the seven days I can verify here. I won’t guess whether it’s free.');return;
       }
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
         say('Finish or close the current review first. Nothing changed.');return;
@@ -1261,7 +1275,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         say('Close your open review first. Your saved plan is unchanged.');return;
       }
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
-      onRecovery();return;
+      onRecovery(historyDays(today)[0]);return;
     }
     const daily=dailyReviewIntent(trimmed);
     if(daily){

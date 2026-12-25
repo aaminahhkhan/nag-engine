@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-recovery-shots';
 fs.mkdirSync(out,{recursive:true});
-const owner='00000000-0000-4000-8000-000000000461',other='00000000-0000-4000-8000-000000000462',today='2026-12-23',yesterday='2026-12-22',earlier='2026-12-21',zone='Asia/Karachi';
+const owner='00000000-0000-4000-8000-000000000461',other='00000000-0000-4000-8000-000000000462',today='2026-12-23',yesterday='2026-12-22',earlier='2026-12-21',old='2026-12-11',edge='2026-11-23',zone='Asia/Karachi';
 const user={id:owner,aud:'authenticated',role:'authenticated',email:'recovery-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'};
 const session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
 const card={id:'exam',kind:'exam',title:'January exam',dueDate:'2027-01-29',nextStep:'',progress:[],studyPlan:{targetMinutes:90,sessions:[
@@ -10,6 +10,7 @@ const card={id:'exam',kind:'exam',title:'January exam',dueDate:'2027-01-29',next
  {id:'done',day:earlier,minutes:40,topic:'Already done study',complete:true,completedOn:yesterday,onAgenda:true},
  {id:'today',day:today,minutes:20,topic:'Today study',complete:false,onAgenda:true}
 ]}};
+const olderRow={id:'older-pending',task_id:'old-t1',status:'pending',title:'Older exact task',kind:'one_off',unavailable:false,can_correct:false,can_carry:false,correction_revision:1,corrected_status:'done',corrected_on:'2026-12-12'};
 const rows=[
  {id:'past-pending',task_id:'past-t1',status:'pending',title:'A pending historical task',kind:'one_off',unavailable:false},
  {id:'past-done',task_id:'past-t2',status:'done',title:'A completed historical task',kind:'routine',unavailable:false},
@@ -41,9 +42,9 @@ async function until(test){for(let i=0;i<100;i++){if(test())return;await new Pro
  if(action==='recovery_day_snapshot'){
   reads.push(args.requested_day);assert.equal(args.expected_owner,owner);assert.equal(args.expected_zone,zone);
   if(delayOlder&&args.requested_day===earlier){await new Promise(r=>{releaseOlder=r});delayOlder=false;}
-  data={owner_id:wrongOwner?other:owner,profile_day:today,profile_timezone:zone,day:args.requested_day,closed:args.requested_day===yesterday,rows:args.requested_day===yesterday?rows:[]};
+  data={owner_id:wrongOwner?other:owner,profile_day:today,profile_timezone:zone,day:args.requested_day,closed:args.requested_day===yesterday||args.requested_day===old,rows:args.requested_day===yesterday?rows:args.requested_day===old?[olderRow]:[]};
  }else if(action==='log_owned_event')data={client_event_id:args.p_client_event_id,logged:true};
- else if(/(complete_occurrence|uncomplete_occurrence|create_task|move_reviewed|adjust_trust|award|purchase)/.test(action))mutations.push(action);
+ else if(/(complete_occurrence|uncomplete_occurrence|create_task|move_reviewed|adjust_trust|award|purchase|correct_closed_task_history|carry_forward)/.test(action))mutations.push(action);
  }
  return reply(data);
  });
@@ -52,6 +53,13 @@ async function until(test){for(let i=0;i<100;i++){if(test())return;await new Pro
  if(w===320){await b('Quick actions').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Review yesterday').tap();}else{await page.getByRole('textbox',{name:'Message X'}).fill('Review yesterday');await b('Send message').tap();}
  const panel=page.getByTestId('previous-day-recovery');await panel.waitFor();await panel.getByText('A pending historical task',{exact:true}).waitFor();
  assert.deepEqual(reads,[yesterday]);
+ await page.getByRole('heading',{name:'Day history',exact:true}).waitFor();assert.equal(await page.getByRole('tablist',{name:'Agenda sections'}).count(),0,'direct read keeps current-task navigation out of the history screen');
+ assert.equal(await b('Add task').count(),0);
+ const contrast=(fg,bg)=>{const lum=s=>{const c=s.match(/\d+/g).slice(0,3).map(n=>{const x=+n/255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4});return .2126*c[0]+.7152*c[1]+.0722*c[2]};const a=lum(fg),b=lum(bg);return(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+ const tones=await Promise.all(['Done','Left open','Skipped'].map(name=>page.getByTestId('history-stat-'+name).evaluate(el=>({bg:getComputedStyle(el).backgroundColor,fg:getComputedStyle(el.firstElementChild).color}))));
+ assert.equal(new Set(tones.map(x=>x.bg)).size,3);assert.ok(tones.every(t=>contrast(t.fg,t.bg)>=4.5));
+ for(const name of ['Earlier day','Later day','Jump to date','Refresh previous day','Close previous day review']){const rect=await b(name).boundingBox();assert.ok(rect&&rect.height>=44&&rect.width>=44,name+' is touchable')}
+
  const top=await panel.boundingBox();assert(top&&top.y<350,'direct X route should open the prior-day section above the day planner');
  await page.screenshot({path:out+'/recovery-opening-'+w+'.png'});
  await t('This day is closed. Game results stay as recorded; personal corrections are separate.').waitFor();
@@ -73,6 +81,19 @@ async function until(test){for(let i=0;i<100;i++){if(test())return;await new Pro
  wrongOwner=true;await b('Refresh previous day').tap();await panel.getByRole('alert').getByText(/Couldn’t confirm/).waitFor();
  assert.equal(await t('No saved task entries for this date. That does not mean you had nothing to do.').count(),0);
  wrongOwner=false;await b('Later day').tap();await t('A pending historical task').waitFor();
+ // The exact selected historical date comes from the profile, never the device timezone.
+ await b('← Chat').tap();await page.getByRole('textbox',{name:'Message X'}).waitFor();
+ const send=async msg=>{await page.getByRole('textbox',{name:'Message X'}).fill(msg);await b('Send message').tap()};
+ const beforeInvalid=reads.length;await send('What did I do 31 days ago?');await page.getByText(/older, so I won’t guess/).waitFor();assert.equal(reads.length,beforeInvalid);
+ await send(w===320?'What did I do 12 days ago?':w===390?'Show my Agenda history for December 11, 2026':'What did I do on 2026-12-11?');
+ await t('Older exact task').waitFor();assert.equal(reads.at(-1),old);await t('Older saved records').waitFor();await t('Your correction: Done').waitFor();
+ assert.equal(await b('Correct history: Older exact task').count(),0);assert.equal(await b('Bring forward: Older exact task').count(),0);
+ await page.screenshot({path:out+'/recovery-older-'+w+'.png'});
+ await b('Jump to date').tap();const dateInput=page.getByRole('textbox',{name:'History date',exact:true});
+ await dateInput.fill('2026-11-22');const readCount=reads.length;await b('Open date').tap();await page.getByText(/Choose a valid date in the last 30/).waitFor();assert.equal(reads.length,readCount);
+ await dateInput.fill(edge);await b('Open date').tap();await t('No saved task entries for this date. That does not mean you had nothing to do.').waitFor();assert.equal(reads.at(-1),edge);assert.equal(await b('Earlier day').isDisabled(),true);
+ await b('Jump to date').tap();await dateInput.fill(yesterday);await b('Open date').tap();await t('A pending historical task').waitFor();
+
  await b('Review study: Regression catchup').tap();await t('Regression catchup').waitFor();
  assert.equal(await t('Today study').count(),0,'opens exact missed study only');await b('Edit study: Regression catchup').tap();
  await page.getByRole('textbox',{name:'Study day',exact:true}).waitFor();

@@ -14,11 +14,17 @@ try{
  await db.query("insert into auth.users(id,email) values($1,'a@example.invalid'),($2,'b@example.invalid')",[A,B]);
  await db.exec("update config set value='false'::jsonb where key='dev_tools_enabled'");
  await db.query("update profiles set timezone='Asia/Karachi' where user_id=$1",[A]);
- const today=await val("select (now() at time zone 'Asia/Karachi')::date::text"),day=await val("select ((now() at time zone 'Asia/Karachi')::date-1)::text"),older=await val("select ((now() at time zone 'Asia/Karachi')::date-8)::text");
+ const today=await val("select (now() at time zone 'Asia/Karachi')::date::text"),day=await val("select ((now() at time zone 'Asia/Karachi')::date-1)::text"),older=await val("select ((now() at time zone 'Asia/Karachi')::date-8)::text"),edge=await val("select ((now() at time zone 'Asia/Karachi')::date-30)::text"),outside=await val("select ((now() at time zone 'Asia/Karachi')::date-31)::text");
  const task=async(owner,title,kind,archive=false)=>val("insert into tasks(user_id,title,kind,archived_at) values($1,$2,$3,case when $4::boolean then now() else null end) returning id",[owner,title,kind,archive]);
- const t1=await task(A,'A pending','one_off'),t2=await task(A,'A done','routine'),t3=await task(A,'A archived','one_off',true),t4=await task(B,'B private','one_off');
+ const t1=await task(A,'A pending','one_off'),t2=await task(A,'A done','routine'),t3=await task(A,'A archived','one_off',true),t4=await task(B,'B private','one_off'),t5=await task(A,'Older A pending','one_off'),t6=await task(B,'Older B private','one_off'),t7=await task(A,'Older A uncorrected','one_off');
  for(const [owner,id,status] of [[A,t1,'pending'],[A,t2,'done'],[A,t3,'skipped'],[B,t4,'pending']])await db.query("insert into task_occurrences(user_id,task_id,occurrence_date,status) values($1,$2,$3,$4)",[owner,id,day,status]);
  await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,$2,3,1,false)",[A,day]);
+ const olderId=await val("insert into task_occurrences(user_id,task_id,occurrence_date,status) values($1,$2,$3,'pending') returning id",[A,t5,older]);
+ await db.query("insert into task_occurrences(user_id,task_id,occurrence_date,status) values($1,$2,$3,'done')",[B,t6,older]);
+ const uncorrected=await val("insert into task_occurrences(user_id,task_id,occurrence_date,status) values($1,$2,$3,'pending') returning id",[A,t7,older]);
+ await db.query("insert into day_closures(user_id,date,tasks_total,tasks_done,good_day) values($1,$2,2,0,false)",[A,older]);
+ await db.query("insert into task_history_corrections(id,user_id,occurrence_id,task_id,source_day,review_day,review_zone,reviewed_title,original_status,reported_status,revision,created_at) values($1,$2,$3,$4,$5,$5::date+1,'Asia/Karachi','Older A pending','pending','done',1,now())",[crypto.randomUUID(),A,olderId,t5,older]);
+
  const snapshotBefore=await val("select jsonb_build_object('occurrences',(select jsonb_agg(to_jsonb(o) order by id) from task_occurrences o),'closures',(select jsonb_agg(to_jsonb(c) order by user_id) from day_closures c),'wallet',(select jsonb_agg(to_jsonb(u) order by user_id) from user_state u),'events',(select count(*) from events))");
  await actor(A);
  const result=await read(A,'Asia/Karachi',day);
@@ -28,7 +34,13 @@ try{
  await assert.rejects(read(A,'UTC',day),/calendar_changed/);
  await assert.rejects(read(B,'Asia/Karachi',day),/account_changed/);
  await assert.rejects(read(A,'Asia/Karachi',today),/day_outside_recovery/);
- await assert.rejects(read(A,'Asia/Karachi',older),/day_outside_recovery/);
+ const historical=await read(A,'Asia/Karachi',older);assert.equal(historical.closed,true);assert.equal(historical.rows.length,2);
+ const row=historical.rows.find(r=>r.id===olderId);assert.equal(row.title,'Older A pending');assert.equal(row.status,'pending');assert.equal(row.corrected_status,'done');assert.equal(row.correction_revision,1);
+ assert.ok(historical.rows.every(r=>!r.can_correct&&!r.can_carry));
+ assert.equal((await val("select correct_closed_task_history($1,$2,$3,$4,$5,$6,'pending',1,'skipped',$7)",[A,'Asia/Karachi',today,older,olderId,'Older A pending',crypto.randomUUID()])).outcome,'calendar_changed');
+ assert.equal((await val("select carry_forward_one_off_task($1,$2,$3,$4,$5,$6,1::smallint,false,null)",[A,'Asia/Karachi',today,uncorrected,older,'Older A uncorrected'])).outcome,'calendar_changed');
+ assert.deepEqual((await read(A,'Asia/Karachi',edge)).rows,[]);
+ await assert.rejects(read(A,'Asia/Karachi',outside),/day_outside_recovery/);
  const previous=await val("select ($1::date-1)::text",[day]);assert.deepEqual((await read(A,'Asia/Karachi',previous)).rows,[]);
  await actor(B);
  const bDay=await val("select ((now() at time zone 'UTC')::date-1)::text");

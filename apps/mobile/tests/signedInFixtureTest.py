@@ -43,6 +43,26 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_exact_past_history_owner_calendar_and_bounds(self):
+        from datetime import timedelta
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date()
+        day=(today-timedelta(days=12)).isoformat()
+        payload={"expected_owner":owner,"expected_zone":"UTC","requested_day":day}
+        path="/rest/v1/rpc/recovery_day_snapshot"
+        status,value=self.call(path,token,payload)
+        self.assertEqual(status,200)
+        self.assertEqual(value["day"],day);self.assertTrue(value["closed"])
+        self.assertEqual([r["title"] for r in value["rows"]],["Birch archived history"])
+        self.assertFalse(value["rows"][0]["can_correct"]);self.assertFalse(value["rows"][0]["can_carry"])
+        self.assertEqual(self.call(path,other,payload)[0],403)
+        self.assertEqual(self.call(path,token,{**payload,"expected_zone":"Asia/Karachi"})[0],409)
+        for days in (0,31,-1):
+            self.assertEqual(self.call(path,token,{**payload,"requested_day":(today-timedelta(days=days)).isoformat()})[0],409)
+        self.assertEqual(self.call(path,token,{**payload,"requested_day":(today-timedelta(days=30)).isoformat()})[0],200)
+
     def test_calendar_recovery_uses_profile_day_not_utc(self):
         from datetime import datetime, timezone, timedelta
         from unittest.mock import patch

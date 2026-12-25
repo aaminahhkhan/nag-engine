@@ -1,4 +1,5 @@
 import {validProjectDate,type ProjectCard} from './projects';
+import {normalizeChatNamedDate} from './chatTimeWords';
 
 export type CarryReview={id:string;title:string;effort:number;important:boolean;durationMinutes:number|null};
 export type RecoveryStatus='pending'|'done'|'skipped';
@@ -16,10 +17,39 @@ export function recoveryDays(today:string):string[]{
  const at=Date.parse(today+'T00:00:00Z');
  return Array.from({length:7},(_,i)=>new Date(at-(i+1)*86400000).toISOString().slice(0,10));
 }
+/** Detail reads may reach further than the correction/carry-forward window.
+ * Preserve recoveryDays() as the seven-day mutation eligibility boundary. */
+export function historyDays(today:string):string[]{
+ if(!validProjectDate(today))return [];
+ const at=Date.parse(today+'T00:00:00Z');
+ return Array.from({length:30},(_,i)=>new Date(at-(i+1)*86400000).toISOString().slice(0,10));
+}
+export type PastHistoryIntent={kind:'day'|'outside';day:string}|{kind:'clarify'};
+/** Explicit historical read only; no action commands, uncertain dates, or
+ * guesses about the user's past. All offsets are from the profile calendar. */
+export function pastHistoryIntent(message:string,today:string):PastHistoryIntent|null{
+ if(!validProjectDate(today))return null;
+ const normalized=message.trim().toLowerCase().replace(/’/g,"'").replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ const match=/^(?:what did i (?:do|finish|complete|miss)|(?:what|which) tasks did i (?:do|finish|complete|miss)|(?:show|open|review) (?:me )?(?:my |the )?(?:saved )?(?:task history|agenda history|day history|history|past day)) (?:on |for )?(.+)$/.exec(normalized);
+ if(!match)return null;
+ const phrase=match[1],days=historyDays(today);
+ let day:string|null=null;
+ if(phrase==='yesterday')day=days[0];
+ else if(phrase==='the day before yesterday'||phrase==='day before yesterday')day=days[1];
+ else if(/^\d{1,3} days? ago$/.test(phrase)){
+  const distance=Number(phrase.split(' ')[0]);
+  if(distance<1)return {kind:'clarify'};
+  day=new Date(Date.parse(today+'T00:00:00Z')-distance*86400000).toISOString().slice(0,10);
+ }else if(validProjectDate(phrase))day=phrase;
+ else day=normalizeChatNamedDate(phrase);
+ if(!day)return {kind:'clarify'};
+ return {kind:days.includes(day)?'day':'outside',day};
+}
 export function parseRecoverySnapshot(value:unknown,owner:string,today:string,zone:string,day:string):RecoverySnapshot|null{
- if(!owner||!recoveryDays(today).includes(day)||!zone||!value||typeof value!=='object')return null;
+ if(!owner||!historyDays(today).includes(day)||!zone||!value||typeof value!=='object')return null;
  const v=value as Record<string,unknown>;
  if(v.owner_id!==owner||v.profile_day!==today||v.profile_timezone!==zone||v.day!==day||typeof v.closed!=='boolean'||!Array.isArray(v.rows)||v.rows.length>1000)return null;
+ const recent=recoveryDays(today).includes(day);
  const ids=new Set<string>(),rows:RecoveryRow[]=[];
  for(const raw of v.rows){
   if(!raw||typeof raw!=='object')return null;
@@ -33,7 +63,7 @@ export function parseRecoverySnapshot(value:unknown,owner:string,today:string,zo
   if(r.can_carry!==undefined&&typeof r.can_carry!=='boolean')return null;
   let correction:HistoryCorrection|null=null;
   if(r.can_correct!==undefined&&typeof r.can_correct!=='boolean')return null;
-  if(r.can_correct===true&&(!v.closed||r.carried_on!=null||typeof r.title!=='string'))return null;
+  if(r.can_correct===true&&(!recent||!v.closed||r.carried_on!=null||typeof r.title!=='string'))return null;
   if(r.correction_revision!=null||r.corrected_status!=null||r.corrected_on!=null){
    if(!v.closed||typeof r.correction_revision!=='number'||!Number.isSafeInteger(r.correction_revision)||r.correction_revision<1||
     !isRecoveryStatus(r.corrected_status)||typeof r.corrected_on!=='string'||!validProjectDate(r.corrected_on)||r.corrected_on<=day)return null;
@@ -41,7 +71,7 @@ export function parseRecoverySnapshot(value:unknown,owner:string,today:string,zo
   }
   let carryReview:CarryReview|null=null;
   if(r.can_carry===true){
-   if(!v.closed||r.carried_on!=null||(correction&&correction.status!=='pending')||r.status!=='pending'||r.kind!=='one_off'||r.unavailable||typeof r.title!=='string'||
+   if(!recent||!v.closed||r.carried_on!=null||(correction&&correction.status!=='pending')||r.status!=='pending'||r.kind!=='one_off'||r.unavailable||typeof r.title!=='string'||
     typeof r.effort!=='number'||!Number.isInteger(r.effort)||r.effort<1||r.effort>5||typeof r.important!=='boolean'||
     (r.duration_min!==null&&(typeof r.duration_min!=='number'||!Number.isSafeInteger(r.duration_min)||r.duration_min<1)))return null;
    carryReview={id:r.id,title:r.title,effort:r.effort,important:r.important,durationMinutes:r.duration_min as number|null};

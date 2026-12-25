@@ -128,6 +128,15 @@ def agenda_account():
     item["planned_clock"]="10:00"
     item["scheduled_at"]=day+"T10:00:00+00:00"
     add_task(a,"Birch chat check",now().date().isoformat(),duration=5)
+    # Exact older closed record for read-only X→history native QA. Never a
+    # current/future commitment or a reward-producing action.
+    old_day=(now().date()-timedelta(days=12)).isoformat()
+    old_task=add_task(a,"Birch archived history",old_day,duration=25)
+    a["tasks"][old_task]["archived_at"]=now().isoformat()
+    old_row=next(row for row in a["occurrences"].values() if row["task_id"]==old_task)
+    old_row.update(status="done",completed_at=old_day+"T09:00:00+00:00")
+    a["closures"].add(old_day)
+
     add_task(a,"Birch prepare lesson",(now().date()+timedelta(days=2)).isoformat(),important=True,duration=30)
     add_task(a,"Birch review homework",(now().date()+timedelta(days=4)).isoformat(),duration=25)
     # Future-start routine and a later fixed appointment for native series review.
@@ -350,7 +359,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a["passive_attempts"],"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                if email not in (EXISTING, FRESH, PRAYER_USER, AGENDA_USER, PASSIVE_USER, REPEAT_USER) or b.get("password") != PASSWORD:
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER)
+                supplied=b.get("password")
+                if not known_email or supplied != PASSWORD:
+                    # This service only accepts fictional test identities.
+                    # Diagnostics never echo the submitted email or password.
+                    print("Synthetic auth mismatch: action="+("signup" if u.path.endswith("/signup") else "password")+
+                          " known_email="+str(known_email)+" password_length="+str(len(supplied) if isinstance(supplied,str) else -1)+
+                          " expected_password_match="+str(supplied==PASSWORD),flush=True)
                     return self.reject("Invalid login credentials", 400)
                 if u.path.endswith("/signup"):
                     if email != FRESH or email in ACCOUNTS:
@@ -454,6 +470,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
+        if action=="recovery_day_snapshot":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"]
+            if b.get("expected_owner")!=owner:return self.reject("Exact history owner required",403)
+            if set(b)!={"expected_owner","expected_zone","requested_day"} or b.get("expected_zone")!=zone:return self.reject("Exact history calendar required",409)
+            today=now().astimezone(ZoneInfo(zone)).date()
+            try:day=calendar_date.fromisoformat(b["requested_day"])
+            except (ValueError,TypeError):return self.reject("Exact history date required",409)
+            if day.isoformat()!=b["requested_day"] or not 1<=(today-day).days<=30:return self.reject("History date outside window",409)
+            rows=[]
+            for row in a["occurrences"].values():
+                if row["occurrence_date"]!=day.isoformat():continue
+                task=a["tasks"].get(row["task_id"])
+                rows.append({"id":row["id"],"task_id":row["task_id"],"status":row["status"],"title":task["title"] if task else None,
+                    "kind":task["kind"] if task else None,"unavailable":not task or bool(task.get("archived_at")),
+                    "can_correct":False,"can_carry":False})
+            return self.respond({"owner_id":owner,"profile_day":today.isoformat(),"profile_timezone":zone,"day":day.isoformat(),"closed":day.isoformat() in a["closures"],"rows":rows})
         if action=="get_lifequest_promise_capacity":
             if b!={"expected_owner":a["user"]["id"]}:return self.reject("Exact promise owner required",403)
             return self.respond({"owner_id":a["user"]["id"],"max_active":5,"active_count":len(a["promises"]),"next_level":5})
