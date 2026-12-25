@@ -28,7 +28,7 @@ import {dueRecallQueue,makeDueRecallSeed,makeRecallWeekSeed,isRecallWeekSeed,ver
 import {parseChatRevisionBatch,chatRevisionBatchMatches,verifyChatRevisionBatchSeed,type ChatRevisionBatchRequest,type ChatRevisionBatchSeed} from '@foundation/core';
 import {parseChatLearningRoadmap,chatLearningRoadmapMatches,verifyChatLearningRoadmapSeed,type ChatLearningRoadmapRequest,type ChatLearningRoadmapSeed} from '@foundation/core';
 import {parseChatCardDeadline,chatCardDeadlineMatches,verifyChatCardReviewSeed,parseChatCardNextStep,parseChatCardProgress,verifyChatCardProgressSeed,hasSameProgressNote,type ChatCardProgressRequest,type ChatCardNextStepRequest,type ChatCardDeadlineRequest,type ChatCardReviewSeed} from '@foundation/core';
-import {projectBrief,projectBriefIntent,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
+import {projectBrief,projectBriefIntent,datedProjectBriefIntent,validProjectDate,type ProjectBriefRequest} from '@foundation/core';
 import {weeklyOverview,weeklyOverviewIntent,datedOverviewIntent,type ProtectedTime} from '@foundation/core';
 import ChatTaskStatusReview from './ChatTaskStatusReview';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
@@ -235,10 +235,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
     [weekContext,weekStale,tasks,upcomingTasks,projects,protectedTimes,today,timeZone,privateReminders]);
-  const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest}|null>(null);
+  const [briefContext,setBriefContext]=useState<{owner:string;day:string;zone:string;request:ProjectBriefRequest;verifiedSnapshot?:string}|null>(null);
   const briefSerial=useRef(0),briefScope=JSON.stringify([ownerId,today,timeZone,active]);
   const latestBriefScope=useRef(briefScope);latestBriefScope.current=briefScope;
-  const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy);
+  const briefSnapshot=useMemo(()=>JSON.stringify(projects),[projects]);
+  const latestBriefSnapshot=useRef(briefSnapshot);latestBriefSnapshot.current=briefSnapshot;
+  const briefStale=!!briefContext&&(briefContext.owner!==ownerId||briefContext.day!==today||briefContext.zone!==timeZone||!validProjectDate(today)||!projectsReady||busy||briefContext.verifiedSnapshot!==undefined&&(briefContext.verifiedSnapshot!==briefSnapshot||profileDayKey(now,timeZone)!==today));
   const briefRows=useMemo(()=>briefContext&&!briefStale?projectBrief(projects,briefContext.request,today,timeZone):[],[briefContext,briefStale,projects,today,timeZone]);
   type CardReviewIntent={kind:'progress';request:ChatCardProgressRequest}|{kind:'next-step';request:ChatCardNextStepRequest}|{kind:'deadline';request:ChatCardDeadlineRequest}|{kind:'project';request:ChatLearningRoadmapRequest}|{kind:'revision';request:ChatRevisionBatchRequest};
   const [deadlineChoices,setDeadlineChoices]=useState<{owner:string;day:string;zone:string;intent:CardReviewIntent;cards:ProjectCard[];selected:string|null}|null>(null);
@@ -1025,19 +1027,27 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       setWeekContext({owner:ownerId,day:today,zone:timeZone});say('Here’s what you’ve actually saved for the next seven days. Tap a day to see the details. Nothing moved.');return;
     }
-    const brief=projectBriefIntent(trimmed);
+    const datedBrief=datedProjectBriefIntent(trimmed,today);
+    if(datedBrief&&profileDayKey(new Date(Date.now()),timeZone)!==today){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);say('Your profile day changed. Refresh the calendar before asking for a date.');return;
+    }
+    if(datedBrief&&datedBrief.kind!=='review'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      say(datedBrief.kind==='clarify'?'Tell me the exact date for your saved study or deadlines. Nothing changed.':datedBrief.day<today?'That date has passed. Open Cards for saved history.':'That date is beyond the next 365 days I can show here. Open Cards for your saved plans.');return;
+    }
+    const brief=datedBrief?.kind==='review'?datedBrief.request:projectBriefIntent(trimmed);
     if(brief){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
         say('Finish or close the current review first. Nothing changed.');return;
       }
       if(!projectsReady||busy||!validProjectDate(today)||!onVerifyCards){say('I can’t verify your saved cards right now. Open Cards or try again when they load.');return;}
-      const serial=briefSerial.current,scope=briefScope;
+      const serial=briefSerial.current,scope=briefScope,verifiedSnapshot=brief.date?briefSnapshot:undefined;
       void onVerifyCards(projects).then(ok=>{
         if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;
-        if(!ok){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
-        setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief});
-        say('Here’s what you have saved. You can open the exact card when you want to work on it.');
+        if(!ok||verifiedSnapshot!==undefined&&(latestBriefSnapshot.current!==verifiedSnapshot||profileDayKey(new Date(Date.now()),timeZone)!==today)){say('Your saved cards changed. Open Cards and reload before asking again.');setShowCardsLink(true);return;}
+        setBriefContext({owner:ownerId,day:today,zone:timeZone,request:brief,verifiedSnapshot});
+        say(brief.date?'Here are the saved card dates I can verify for '+formatProjectDate(brief.date.day)+'. I won’t assume the rest of the day is free.':'Here’s what you have saved. You can open the exact card when you want to work on it.');
       }).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t check the saved cards. Try again.');});
       return;
     }
@@ -2034,9 +2044,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           onConfirm={()=>void confirmTaskStatus()} onClose={()=>{setStatusReview(null);say('Kept your task unchanged.');}}/>}
         {promiseRecap&&active&&<PromiseRecapPanel owner={ownerId} day={today} zone={timeZone} active={!offlineAgenda&&!agendaLoading} onOpen={()=>{setPromiseRecap(false);onPromises?.();}} onClose={()=>setPromiseRecap(false)}/>}
         {nameMoment&&active&&<XNameEncounterPanel key={ownerId} owner={ownerId} onClose={()=>setNameMoment(false)}/>}
-        {briefContext&&<ProjectBriefPanel request={briefContext.request} rows={briefRows} stale={briefStale}
+        {briefContext&&<ProjectBriefPanel key={JSON.stringify(briefContext.request)} request={briefContext.request} rows={briefRows} stale={briefStale}
           onOpen={id=>{if(briefStale||!onVerifyCards||!briefRows.some(row=>row.id===id))return;const serial=++briefSerial.current,scope=briefScope;
-            void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;if(ok){setBriefContext(null);onCards(id);}else say('The saved cards changed. Reload Cards before choosing a card.');}).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});}}
+            void onVerifyCards(projects).then(ok=>{if(serial!==briefSerial.current||scope!==latestBriefScope.current)return;if(ok&&(briefContext.verifiedSnapshot===undefined||latestBriefSnapshot.current===briefContext.verifiedSnapshot&&profileDayKey(new Date(Date.now()),timeZone)===today)){setBriefContext(null);onCards(id);}else say('The saved cards changed. Reload Cards before choosing a card.');}).catch(()=>{if(serial===briefSerial.current&&scope===latestBriefScope.current)say('I couldn’t verify that card.');});}}
           onClose={()=>{++briefSerial.current;setBriefContext(null);}}/>}
         {weekContext&&<WeeklyOverviewPanel key={weekContext.selectedDay??'week'} days={weekRows} selectedDay={weekContext.selectedDay}
           zone={weekContext.zone} stale={weekStale}

@@ -773,6 +773,11 @@ def project_chat_capture():
     ui.capture("native-project-date-review");button("Save project date",scroll=True)
     ui.scroll_find("Deadline: "+str(revised.day)+" "+revised.strftime("%b %Y"),exact=False)
     ui.capture("native-project-date-saved");button("Chat")
+    fill("Message X","Show my project deadlines on "+revised.strftime("%b %d, %Y"),clear=True);button("Send message")
+    ui.scroll_find("Saved deadlines · "+str(revised.day)+" "+revised.strftime("%b %Y"))
+    ui.scroll_find("Only your saved card dates. This is not your full schedule.",exact=False)
+    ui.scroll_find("Project deadline");ui.scroll_find("Cedar QA")
+    ui.capture("native-exact-card-date-read");button("Close card overview",scroll=True)
     fill("Message X","Set project Cedar QA next step to Review the evidence",clear=True);button("Send message")
     ui.scroll_find("Review next step from Chat");ui.scroll_find("Current next step: Review")
     assert ui.editable_input("Next step").get("text")=="Review the evidence"

@@ -6,7 +6,7 @@ const user=id=>({id,aud:'authenticated',role:'authenticated',email:'card-overvie
 const session=id=>({access_token:'card-qa-only',refresh_token:'card-qa-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
 const key=id=>'@lifequest/project-cards/v1/'+id;
 const data=[
- {id:'exam',title:'Software quality',kind:'exam',dueDate:'2026-12-27',nextStep:'Review test design',progress:[{id:'p1',date:'2026-12-22',note:'Finished black-box notes'}],chapters:[{id:'ch',subject:'SE',title:'Boundary values',estimatedMinutes:25,difficulty:'easy',status:'reviewed'}],studyPlan:{targetMinutes:60,sessions:[{id:'s1',day:'2026-12-23',topic:'Boundary values',minutes:20,complete:true,completedOn:'2026-12-23'},{id:'s2',day:'2026-12-25',topic:'Equivalence partitions',minutes:25,plannedTime:'09:00',complete:false}]}},
+ {id:'exam',title:'Software quality',kind:'exam',dueDate:'2026-12-27',nextStep:'Review test design',progress:[{id:'p1',date:'2026-12-22',note:'Finished black-box notes'}],chapters:[{id:'ch',subject:'SE',title:'Boundary values',estimatedMinutes:25,difficulty:'easy',status:'reviewed'}],studyPlan:{targetMinutes:60,sessions:[{id:'s1',day:'2026-12-23',topic:'Boundary values',minutes:20,complete:true,completedOn:'2026-12-23'},{id:'s2',day:'2026-12-25',topic:'Equivalence partitions',minutes:25,plannedTime:'09:00',complete:false},{id:'s3',day:'2027-01-03',topic:'Far saved revision',minutes:35,plannedTime:'14:00',complete:false},{id:'s4',day:'2027-01-04',topic:'Do not show other date',minutes:20,complete:false}]}},
  {id:'project-one',title:'FYP',kind:'project',dueDate:'2027-01-03',nextStep:'Check camera synchronization',progress:[{id:'p2',date:'2026-12-21',note:'Saved first baseline'}],learningPath:[{id:'step',kind:'practice',title:'Test handoff',minutes:30,prerequisites:[]}]},
  {id:'project-two',title:'FYP',kind:'project',dueDate:'2027-01-12',nextStep:'Write the reproducibility report',progress:[]},
  {id:'done',title:'Finished work',kind:'project',dueDate:'2026-12-21',nextStep:'Old fictional step',completed:true,progress:[]},
@@ -52,6 +52,27 @@ const data=[
    await page.getByText(/Write the reproducibility report/).waitFor();assert.equal(await page.getByText(/Check camera synchronization/).count(),0);assert.equal(await page.getByRole('heading',{name:'Software quality',exact:true}).count(),0);
    assert.deepEqual(await local(),data);assert.deepEqual(writes,[]);
    await page.goto(site+'#/chat');
+   await ask('Show my study and deadlines on January 3, 2027');
+   await panel.getByRole('heading',{name:'Saved study and deadlines · 3 Jan 2027',exact:true}).waitFor();
+   await ptext('Far saved revision').waitFor();await ptext('35 min · at 14:00 · Scheduled').waitFor();await ptext('Project deadline').waitFor();
+   await ptext('Only your saved card dates. This is not your full schedule. Nothing is added, moved or marked.').waitFor();
+   assert.equal(await panel.getByText('Do not show other date',{exact:true}).count(),0);
+   assert.equal(await panel.getByText('Equivalence partitions',{exact:true}).count(),0);
+   assert.equal(await panel.getByText('Next step: Write the reproducibility report',{exact:true}).count(),0);
+   assert.deepEqual(await local(),data);assert.deepEqual(writes,[]);
+   await panel.getByRole('heading',{name:'Saved study and deadlines · 3 Jan 2027',exact:true}).scrollIntoViewIfNeeded();
+   await page.screenshot({path:out+'/project-brief-exact-date-'+w+'.png'});
+   await b('Open Software quality · card 1').tap();await page.getByRole('heading',{name:'Software quality',exact:true}).waitFor();
+   assert.equal(await page.getByRole('heading',{name:'FYP',exact:true}).count(),0);
+   assert.deepEqual(await local(),data);assert.deepEqual(writes,[]);
+   await page.goto(site+'#/chat');
+   await ask('What deadlines do I have on 3 January 2027?');await panel.getByRole('heading',{name:'Saved deadlines · 3 Jan 2027',exact:true}).waitFor();
+   await ptext('Project deadline').waitFor();assert.equal(await panel.getByText('Far saved revision',{exact:true}).count(),0);
+   await ask('Show my study on January 3, 2027');await panel.getByRole('heading',{name:'Saved study · 3 Jan 2027',exact:true}).waitFor();
+   await ptext('Far saved revision').waitFor();assert.equal(await panel.getByText('FYP',{exact:true}).count(),0);
+   await ask('Show my study on January 29');await page.getByText('Tell me the exact date for your saved study or deadlines. Nothing changed.',{exact:true}).waitFor();assert.equal(await panel.count(),0);
+   await ask('Show my study on January 29, 2028');await page.getByText('That date is beyond the next 365 days I can show here. Open Cards for your saved plans.',{exact:true}).waitFor();assert.equal(await panel.count(),0);
+   await ask('Show my study on January 5, 2027');await ptext('No saved study sessions on this date.').waitFor();
    await ask('Show project: FYP');await ptext('2 cards · Same name; choose the right card.').waitFor();
    // Device bytes changed without a React update; exact recheck at opening
    // prevents showing a stale card or opening another one by mistake.
@@ -61,9 +82,17 @@ const data=[
    await ptext('Your saved cards or profile changed. Ask again when they are ready.').waitFor();
    assert.equal(await b('Open FYP · card 2').count(),0);assert.deepEqual(await local(),newer);
    await page.reload();await ask('Show project: FYP');await ptext('Next step: Changed in another window').waitFor();
+   await ask('Show my study on January 3, 2027');await ptext('Far saved revision').waitFor();
+   const latest=newer.map(c=>c.id==='exam'?{...c,studyPlan:{...c.studyPlan,sessions:c.studyPlan.sessions.map(s=>s.id==='s3'?{...s,topic:'Changed saved revision'}:s)}}:c);
+   await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:key(A),v:latest});
+   await b('Open Software quality · card 1').tap();
+   await page.getByText('The saved cards changed. Reload Cards before choosing a card.',{exact:true}).waitFor();
+   await ptext('Your saved cards or profile changed. Ask again when they are ready.').waitFor();
+   assert.equal(await b('Open Software quality · card 1').count(),0);assert.deepEqual(await local(),latest);
+   await page.reload();await ask('Show my study on January 3, 2027');await ptext('Changed saved revision').waitFor();assert.equal(await panel.getByText('Far saved revision',{exact:true}).count(),0);
    if(w===430){
     actor=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();
-    await ask('Show my projects');await ptext('No cards match this view yet.').waitFor();assert.equal(await panel.getByText('FYP',{exact:true}).count(),0);assert.deepEqual(await local(),newer);
+    await ask('Show my projects');await ptext('No cards match this view yet.').waitFor();assert.equal(await panel.getByText('FYP',{exact:true}).count(),0);await ask('Show my study and deadlines on January 3, 2027');await ptext('No matching saved study sessions or deadlines on this date.').waitFor();assert.equal(await panel.getByText('Far saved revision',{exact:true}).count(),0);assert.deepEqual(await local(),latest);
    }
    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    console.log(w+'px: actual named exam/project read, factual progress, paged list, duplicate selection, exact card, stale peer refusal and account isolation PASS');
