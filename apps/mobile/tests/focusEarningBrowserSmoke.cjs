@@ -85,7 +85,12 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
     await b('Close damaged retry copy and check').tap();await b('Start focus session').waitFor();assert.equal(await page.evaluate(k=>localStorage.getItem(k),key(A)),null);
    }
    await b('Start focus session').waitFor();assert.equal(await b('Start focus session').isEnabled(),false);assert.equal(mutations().length,0);
-   await page.screenshot({path:out+'/focus-choose-'+w+'.png'});await b('15 min').tap();await b('Start focus session').tap();
+   const tones=['rgb(220, 238, 230)','rgb(224, 234, 241)','rgb(247, 228, 186)'];
+   for(const [i,n] of [15,25,45].entries()){
+    const option=b(n+' min'),bounds=await option.boundingBox();assert(bounds&&bounds.height>=44&&bounds.width>=44&&bounds.x>=0&&bounds.x+bounds.width<=w);
+    assert.equal(await option.getAttribute('aria-pressed'),'false');assert.equal(await option.evaluate(e=>getComputedStyle(e).backgroundColor),tones[i]);
+   }
+   await page.screenshot({path:out+'/focus-choose-'+w+'.png'});await b('15 min').tap();assert.equal(await b('15 min').getAttribute('aria-pressed'),'true');assert.equal(await b('25 min').getAttribute('aria-pressed'),'false');assert.equal(await b('Start focus session').isEnabled(),true);assert.equal(mutations().length,0);await page.screenshot({path:out+'/focus-selected-'+w+'.png'});await b('Start focus session').tap();
    await t('Couldn’t confirm the session. Your exact saved request is kept. Check the server before trying again.').waitFor();
    const pending=await read(A);assert.equal(pending.stage,'start_pending');assert.equal(sessions.size,w===390?0:1);assert.equal(mutations()[0].p_session_id,pending.id);
    await page.reload();await panel.waitFor();
@@ -136,7 +141,7 @@ const key=id=>'@lifequest/focus-reward-retry/v1/'+id;
    await page.reload();await t('Reward received').waitFor();await t('+15 XP · +1 Coin').waitFor();assert.equal(balances[A].xp,815);
    assert.equal(mutations().filter(r=>r.p_action==='claim').length,1);assert.equal((await read(A)).id,pending.id);
    await page.screenshot({path:out+'/focus-claimed-'+w+'.png'});
-   const previous=mutations().length;await b('Show focus history').tap();await t('15 minutes · Claimed').waitFor();await t('15 minutes · Claimed').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/focus-history-'+w+'.png'});assert.equal(mutations().length,previous);await b('Close focus history').tap();
+   const previous=mutations().length;await b('Show focus history').tap();await t('15 minutes · Claimed').waitFor();assert.equal(await page.getByTestId('focus-session-panel').count(),0,'History has its own view, not a competing timer');await page.getByTestId('focus-history-panel').waitFor();const close=await b('Close focus history').boundingBox();assert(close&&close.height>=44&&close.x>=0&&close.x+close.width<=w);await t('15 minutes · Claimed').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/focus-history-'+w+'.png'});assert.equal(mutations().length,previous);await b('Close focus history').tap();await t('Reward received').waitFor();assert.equal(await page.getByTestId('focus-history-panel').count(),0);assert.equal(mutations().length,previous);
    await b('Home').tap();await b('Chat with X').tap();await page.getByRole('textbox',{name:'Message X'}).fill('Open focus & earn');await b('Send message').tap();await t('Reward received').waitFor();
    const prior=mutations().length;
    if(w===320){

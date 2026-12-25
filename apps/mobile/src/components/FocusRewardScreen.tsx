@@ -30,6 +30,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  const [cancelReview,setCancelReview]=useState(false);
  const [damaged,setDamaged]=useState(false),[recovery,setRecovery]=useState<FocusRecoverySnapshot|null>(null);
  const recoveryRef=useRef<FocusRecoverySnapshot|null>(null);
+ const [historyOpen,setHistoryOpen]=useState(false);
  const [history,setHistory]=useState<FocusRewardHistory|null>(null),[historyBusy,setHistoryBusy]=useState(false),[historyError,setHistoryError]=useState('');
  const historyLock=useRef(false);
  const current=useRef({journal:null as FocusRewardJournal|null,bytes:null as string|null,loaded:false,damaged:false,receipt:null as FocusRewardReceipt|null});
@@ -39,7 +40,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
 
  const invalidate=useCallback(()=>{
   ++life.current;current.current.loaded=false;current.current.receipt=null;
-  locked.current=false;historyLock.current=false;setHistoryBusy(false);setHistory(null);setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setDamaged(false);setRecovery(null);recoveryRef.current=null;setError('The saved session changed in another window. Check it again before acting.');
+  locked.current=false;historyLock.current=false;setHistoryBusy(false);setHistory(null);setHistoryOpen(false);setBusy(false);setReady(false);setReceipt(null);setJournal(null);setCancelReview(false);setDamaged(false);setRecovery(null);recoveryRef.current=null;setError('The saved session changed in another window. Check it again before acting.');
  },[]);
 
  const perform=useCallback(async(action:Action,minutes?:FocusRewardMinutes)=>{
@@ -142,7 +143,7 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
 
  useEffect(()=>{
   mounted.current=true;++life.current;current.current={journal:null,bytes:null,loaded:false,damaged:false,receipt:null};locked.current=false;
-  setReady(false);setReceipt(null);setJournal(null);setDamaged(false);setRecovery(null);recoveryRef.current=null;void perform('view');
+  setReady(false);setReceipt(null);setJournal(null);setDamaged(false);setRecovery(null);setHistoryOpen(false);recoveryRef.current=null;void perform('view');
   return()=>{mounted.current=false;++life.current;locked.current=false;};
  },[perform]);
  useEffect(()=>{
@@ -180,25 +181,25 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
  // This is elapsed time estimated from the verified receipt's monotonic clock,
  // never evidence of work or permission to claim. The RPC still gates every action.
  const elapsedPercent=active?Math.round(100*Math.max(0,Math.min(1,1-remaining/(active.minutes*60000)))):0;
+ const closeHistory=()=>{setHistoryOpen(false);setHistory(null);setHistoryError('');};
  const button=(label:string,press:()=>void,disabled=false,primary=false,selected=false)=><Pressable accessibilityRole="button" accessibilityState={{disabled:busy||historyBusy||disabled,selected}}
   disabled={busy||historyBusy||disabled} onPress={press} style={({pressed})=>[styles.button,primary?buttons.primary:buttons.tile,selected&&buttons.selected,(busy||historyBusy||disabled)&&styles.disabled,pressed&&buttons.pressed]}>
-  <Text style={selected?buttons.selectedLabel:buttons.label}>{label}</Text></Pressable>;
+  <Text style={[selected?buttons.selectedLabel:buttons.label,(busy||historyBusy||disabled)&&styles.disabledLabel]}>{label}</Text></Pressable>;
  return <View style={styles.root} testID="focus-reward-screen">
-  <BlueHourHeader title="Focus & earn" back={{label:backLabel,onPress:onBack,disabled:busy}} action={{label:'Check',onPress:()=>void perform('view'),disabled:busy||historyBusy}}/>
-  <ScrollView contentContainerStyle={styles.content}>
-   <View style={[styles.hero,running&&styles.compactHero]}>
+  <BlueHourHeader title={historyOpen?'Focus history':'Focus & earn'} back={{label:historyOpen?'Focus':backLabel,onPress:historyOpen?closeHistory:onBack,disabled:busy||historyBusy}} action={historyOpen?undefined:{label:'Check',onPress:()=>void perform('view'),disabled:busy||historyBusy}}/>
+  <ScrollView key={historyOpen?'history':'session'} contentContainerStyle={styles.content}>
+   <View style={styles.hero}>
     <View style={styles.heroRow}><QuestArtBadge id="focus" tone={semantic.pending}/><View style={styles.heroText}>
-     <Text style={styles.eyebrow}>A MOMENT WITH X</Text>
-     <Text accessibilityRole="header" style={styles.title}>{running?'One thing at a time.':'Make time for what matters.'}</Text>
+     <Text style={styles.eyebrow}>{historyOpen?'YOUR FOCUS RECORD':'A MOMENT WITH X'}</Text>
+     <Text accessibilityRole="header" style={styles.title}>{historyOpen?'Focus history':running?'One thing at a time.':'Make time for yourself.'}</Text>
     </View></View>
-    {!running&&<Text style={styles.light}>A task check records what you did. Earn game XP and Coins through a separate, optional timed session.</Text>}
     <Text numberOfLines={1} style={styles.wallet}>{coins!==undefined&&level!==undefined?'Lv. '+level+' · '+coins+' Coins':'Wallet not loaded'}</Text>
    </View>
-   <View style={styles.panel}>
-    <Text accessibilityRole="header" style={styles.heading}>{damaged?'Your saved session':running?'Your focus session':'Your pace, your choice'}</Text>
-    {!!active&&isTerminal(active)&&<View style={styles.result}><Text accessibilityRole="header" style={styles.heading}>{active.outcome==='claimed'?'Reward received':active.outcome==='cancelled'?'Session cancelled':'Session expired'}</Text>
+   {!historyOpen&&<View style={styles.panel} testID="focus-session-panel">
+    <Text accessibilityRole="header" style={styles.heading}>{damaged?'Your saved session':running?'Your focus session':'Choose your time'}</Text>
+    {!!active&&isTerminal(active)&&<View style={[styles.result,active.outcome==='claimed'?styles.earned:styles.neutral]}><Text accessibilityRole="header" style={styles.heading}>{active.outcome==='claimed'?'Reward received':active.outcome==='cancelled'?'Session cancelled':'Session expired'}</Text>
      {active.outcome==='claimed'?<Text style={styles.reward}>+{active.xp} XP · +{coinText(active.coins)}</Text>:<Text style={styles.copy}>No reward was earned. Your task list and prior balance stay intact.</Text>}</View>}
-    {!running&&!damaged&&<Text style={styles.copy}>Choose 15, 25 or 45 minutes. Check in during the second half, then claim when the server time has elapsed. X does not watch your apps or verify your work. Cancelling never costs anything.</Text>}
+    {!running&&!damaged&&<Text style={styles.copy}>Set aside a little time. Check in in the second half, then claim when time is up.</Text>}
     {!ready&&!error&&!damaged&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Checking the saved session…</Text>}
     {receipt?.outcome==='disabled'&&<Text style={styles.copy}>This earning model is not available on this build yet. Your existing task and wallet history stays intact.</Text>}
     {!!error&&<Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
@@ -214,9 +215,15 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
       </>}
     </View>}
     {pending&&<><Text style={styles.copy}>The earlier {journal?.minutes}-minute start was not found. Retry its exact ID to avoid duplicate sessions.</Text>{button('Retry saved start',()=>void perform('start'),false,true)}</>}
-    {safeStart&&<><View style={styles.choices}>{FOCUS_REWARD_MINUTES.map(n=><View key={n} style={styles.choice}>{button(n+' min',()=>setChoice(n),false,false,choice===n)}<Text style={styles.copy}>{n} XP · {coinText(Math.floor(n/15))}</Text></View>)}</View>
+    {safeStart&&<><View style={styles.choices}>{FOCUS_REWARD_MINUTES.map((n,i)=><Pressable key={n} accessibilityRole="button" accessibilityLabel={n+' min'} accessibilityHint={n+' XP and '+coinText(Math.floor(n/15))+' after a verified session'} aria-pressed={choice===n} accessibilityState={{selected:choice===n,disabled:busy||historyBusy}} disabled={busy||historyBusy}
+       onPress={()=>setChoice(n)} style={({pressed})=>[styles.duration,i===0?styles.short:i===1?styles.medium:styles.long,choice===n&&styles.durationSelected,pressed&&buttons.pressed]}>
+      <Text style={styles.durationMinutes}>{n}</Text><Text style={styles.durationUnit}>MIN</Text>
+      <Text style={styles.durationLabel}>{i===0?'A little':i===1?'Settle in':'Deep focus'}</Text>
+      <View style={styles.durationReward}><Text style={styles.durationXP}>{n} XP</Text><Text style={styles.durationCoin}>{coinText(Math.floor(n/15))}</Text></View>
+      <Text style={[styles.durationStatus,choice===n&&styles.durationStatusSelected]}>{choice===n?'Selected':'Choose'}</Text>
+     </Pressable>)}</View>
      {button('Start focus session',()=>void perform('start',choice??undefined),choice===null,true)}
-     <Text style={styles.copy}>No reward is granted just for starting. You can keep using ordinary study timers without earning anything.</Text></>}
+     <View style={styles.policy}><Text style={styles.policyTitle}>Your time, your rules</Text><Text style={styles.copy}>No reward just for starting. X does not monitor your apps. Cancel without cost. Task checks and ordinary timers are separate.</Text></View></>}
     {!!active&&!isTerminal(active)&&<>
      <View style={styles.timer} testID="focus-clock"><Text style={styles.timerKicker}>SERVER-TIMED SESSION · {active.minutes} MIN</Text><Text style={styles.digits}>{timeText(remaining)}</Text>
       <View accessibilityRole="progressbar" accessibilityLabel="Estimated session time elapsed" accessibilityValue={{min:0,max:100,now:elapsedPercent}} aria-valuemin={0} aria-valuemax={100} aria-valuenow={elapsedPercent} style={styles.track} testID="focus-elapsed-progress"><View style={[styles.fill,{width:`${elapsedPercent}%`}]}/><View style={styles.halfMarker}/></View>
@@ -229,23 +236,27 @@ export default function FocusRewardScreen({owner,coins,level,onBack,backLabel='H
      <Text style={styles.copy}>X isn’t monitoring your work. You can leave and return; the server never claims automatically.</Text>
     </>}
     {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{notice}</Text>}
-   </View>
-   <View style={styles.panel}>
-    <Text accessibilityRole="header" style={styles.heading}>Focus history</Text>
+   </View>}
+   {!historyOpen?<Pressable accessibilityRole="button" accessibilityLabel="Show focus history" disabled={busy||historyBusy} accessibilityState={{disabled:busy||historyBusy}}
+    onPress={()=>{setHistoryOpen(true);void loadHistory();}} style={({pressed})=>[styles.historyEntry,pressed&&buttons.pressed]}>
+    <QuestArtBadge id="focus" tone={semantic.plan} compact/><View style={styles.historyEntryCopy}><Text style={styles.historyTitle}>Focus history</Text><Text style={styles.historyHint}>Read your saved check-ins and rewards</Text></View><View style={styles.chevron}/></Pressable>:
+   <View style={styles.panel} testID="focus-history-panel">
     <Text style={styles.copy}>Your last 20 saved sessions, shown in UTC. These are timed check-in records, not proof of work. Reading them does not change anything.</Text>
-    {button(historyBusy?'Checking history…':history?'Refresh focus history':'Show focus history',()=>void loadHistory(),historyBusy)}
+    {historyBusy&&<Text accessibilityLiveRegion="polite" style={styles.copy}>Checking history…</Text>}
+    {!history&&!historyBusy&&!historyError&&<Text style={styles.copy}>Refresh to see the latest saved records.</Text>}
     {!!historyError&&<Text accessibilityLiveRegion="polite" style={styles.error}>{historyError}</Text>}
     {history&&<>
       {!history.rows.length&&<Text style={styles.copy}>No saved focus sessions yet.</Text>}
-      {history.rows.map(row=><View key={row.id} style={styles.result}><Text style={styles.heading}>{row.minutes} minutes · {row.status==='active'?'Last saved: active':row.status==='claimed'?'Claimed':row.status==='cancelled'?'Cancelled':'Expired'}</Text>
+      {history.rows.map(row=><View key={row.id} style={[styles.result,row.status==='claimed'?styles.earned:row.status==='active'?styles.medium:styles.neutral]}><Text style={styles.heading}>{row.minutes} minutes · {row.status==='active'?'Last saved: active':row.status==='claimed'?'Claimed':row.status==='cancelled'?'Cancelled':'Expired'}</Text>
        <Text style={styles.copy}>{new Intl.DateTimeFormat('en-GB',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(row.start)} UTC</Text>
        <Text style={styles.copy}>{row.confirmed===null?'No halfway check-in':'Halfway check-in saved'}{row.status==='claimed'?' · +'+row.xp+' XP · +'+coinText(row.coins):' · No credited reward'}</Text>
       </View>)}
       {history.hasMore&&<Text style={styles.copy}>Only the latest 20 sessions are shown.</Text>}
-      {button('Close focus history',()=>setHistory(null))}
     </>}
-   </View>
+    {button('Refresh focus history',()=>void loadHistory(),historyBusy)}
+    {button('Close focus history',closeHistory,false,true)}
+   </View>}
   </ScrollView>
  </View>;
 }
-const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,borderRadius:12,padding:12},compactHero:{gap:5,padding:10},heroRow:{flexDirection:'row',alignItems:'center',gap:9},heroText:{flex:1,minWidth:0,gap:2},eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},title:{fontSize:23,lineHeight:29,color:blue.cream,fontWeight:'800'},light:{fontSize:14,lineHeight:20,color:blue.cream},wallet:{fontSize:14,lineHeight:20,minHeight:20,color:blue.gold,fontWeight:'700'},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:12,borderWidth:1,padding:12,gap:12},heading:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},error:{fontSize:14,lineHeight:20,color:'#943f45'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:8,justifyContent:'center',alignItems:'center'},disabled:{opacity:.5},choices:{flexDirection:'row',gap:6},choice:{flex:1,minWidth:0,gap:4,alignItems:'stretch'},timer:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:12,gap:6,alignItems:'center'},timerKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.8},timerCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:18,textAlign:'center'},digits:{fontSize:46,color:semantic.plan.ink,fontWeight:'800',fontVariant:['tabular-nums']},track:{height:12,width:'100%',borderRadius:4,backgroundColor:'#bdcfdd',overflow:'hidden',borderWidth:1,borderColor:semantic.plan.ink},fill:{height:'100%',backgroundColor:semantic.plan.ink},halfMarker:{position:'absolute',left:'50%',top:0,bottom:0,width:2,backgroundColor:'#fff0cf'},milestones:{flexDirection:'row',justifyContent:'space-between',width:'100%'},milestone:{color:semantic.plan.ink,fontSize:11,fontWeight:'700'},result:{padding:10,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,gap:5},reward:{fontSize:22,fontWeight:'800',color:blue.ink}});
+const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:10,paddingBottom:24},hero:{gap:8,backgroundColor:blue.tile,borderWidth:1,borderColor:blue.tileBorder,borderRadius:12,padding:12},heroRow:{flexDirection:'row',alignItems:'center',gap:9},heroText:{flex:1,minWidth:0,gap:2},eyebrow:{color:blue.gold,fontSize:11,letterSpacing:1,fontWeight:'800'},title:{fontSize:23,lineHeight:29,color:blue.cream,fontWeight:'800'},wallet:{fontSize:14,lineHeight:20,minHeight:20,color:blue.gold,fontWeight:'700'},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderRadius:12,borderWidth:1,padding:12,gap:12},heading:{fontSize:17,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},error:{fontSize:14,lineHeight:20,color:'#943f45'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:8,justifyContent:'center',alignItems:'center'},disabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},disabledLabel:{color:semantic.muted.ink},choices:{flexDirection:'row',gap:6},duration:{flex:1,minWidth:0,minHeight:132,borderWidth:1,borderBottomWidth:3,borderRadius:8,paddingHorizontal:5,paddingVertical:8,alignItems:'center',gap:3},short:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border},medium:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},long:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},durationSelected:{borderColor:blue.ember,borderWidth:2,borderBottomWidth:3},durationMinutes:{color:blue.ink,fontSize:30,lineHeight:34,fontWeight:'800',fontVariant:['tabular-nums']},durationUnit:{fontSize:10,fontWeight:'800',letterSpacing:1,color:blue.secondary},durationLabel:{color:blue.ink,fontSize:11,fontWeight:'700',textAlign:'center'},durationReward:{alignItems:'center',paddingVertical:4},durationXP:{fontSize:12,color:blue.ink,fontWeight:'700'},durationCoin:{fontSize:12,color:semantic.pending.ink,fontWeight:'800'},durationStatus:{fontSize:11,color:blue.secondary,fontWeight:'600'},durationStatusSelected:{color:blue.ember,fontWeight:'800'},policy:{borderLeftWidth:3,borderLeftColor:semantic.care.ink,backgroundColor:semantic.care.surface,borderRadius:6,padding:9,gap:3},policyTitle:{color:semantic.care.ink,fontSize:13,fontWeight:'800'},earned:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},neutral:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},historyEntry:{minHeight:62,borderRadius:9,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderBottomWidth:3,flexDirection:'row',alignItems:'center',gap:9,padding:10},historyEntryCopy:{flex:1,minWidth:0,gap:3},historyTitle:{color:semantic.plan.ink,fontSize:15,fontWeight:'800'},historyHint:{color:semantic.plan.ink,fontSize:12,lineHeight:16},chevron:{width:9,height:9,borderTopWidth:2,borderRightWidth:2,borderColor:semantic.plan.ink,transform:[{rotate:'45deg'}],marginRight:4},timer:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:10,padding:12,gap:6,alignItems:'center'},timerKicker:{color:semantic.plan.ink,fontSize:11,fontWeight:'800',letterSpacing:.8},timerCopy:{color:semantic.plan.ink,fontSize:13,lineHeight:18,textAlign:'center'},digits:{fontSize:46,color:semantic.plan.ink,fontWeight:'800',fontVariant:['tabular-nums']},track:{height:12,width:'100%',borderRadius:4,backgroundColor:'#bdcfdd',overflow:'hidden',borderWidth:1,borderColor:semantic.plan.ink},fill:{height:'100%',backgroundColor:semantic.plan.ink},halfMarker:{position:'absolute',left:'50%',top:0,bottom:0,width:2,backgroundColor:'#fff0cf'},milestones:{flexDirection:'row',justifyContent:'space-between',width:'100%'},milestone:{color:semantic.plan.ink,fontSize:11,fontWeight:'700'},result:{padding:10,borderRadius:8,borderWidth:1,borderColor:blue.paperBorder,gap:5},reward:{fontSize:22,fontWeight:'800',color:blue.ink}});

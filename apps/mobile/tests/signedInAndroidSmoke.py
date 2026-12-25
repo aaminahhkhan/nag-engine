@@ -493,6 +493,9 @@ def focus_earning():
     ui.capture("focus-reward-claimed")
     ui.launch_clean_qa();ui.find("Returning River");ui.find("1 Coins");button("Focus & earn",scroll=True)
     ui.scroll_find("Reward received");ui.scroll_find("+15 XP · +1 Coin")
+    button("Show focus history",scroll=True);ui.scroll_find("15 minutes · Claimed")
+    ui.scroll_find("Halfway check-in saved · +15 XP · +1 Coin");ui.capture("focus-reward-history")
+    button("Close focus history",scroll=True);ui.scroll_find("Reward received")
     button("Home");ui.find("1 Coins");os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0;sign_out();ui.find("Sign in")
 
 

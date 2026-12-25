@@ -25,8 +25,10 @@ class FixtureContract(unittest.TestCase):
         self.server.server_close()
         self.thread.join()
 
-    def call(self, path, token=None, data=None, method=None, key=fixture.KEY):
+    def call(self, path, token=None, data=None, method=None, key=fixture.KEY, control=None):
         headers = {"apikey": key, "Content-Type": "application/json"}
+        if control is not None:
+            headers["X-LifeQuest-QA-Control"] = control
         if token:
             headers["Authorization"] = "Bearer " + token
         body = json.dumps(data).encode() if data is not None else None
@@ -168,6 +170,16 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(action("claim")[1]["outcome"],"claimed")
         self.assertEqual(action("claim")[1]["coins_awarded"],1)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
+        history="/rest/v1/rpc/reviewed_focus_reward_history"
+        other_token,other=self.login(fixture.GIFT_USER)
+        self.assertEqual(self.call(history,other_token,{"expected_owner":owner,"p_limit":20})[0],403)
+        self.assertEqual(self.call(history,token,{"expected_owner":owner,"p_limit":21})[0],400)
+        status,receipt=self.call(history,token,{"expected_owner":owner,"p_limit":20})
+        self.assertEqual(status,200);self.assertEqual(receipt["owner_id"],owner)
+        self.assertEqual([(r["id"],r["status"],r["coins_awarded"]) for r in receipt["rows"]],[(sid,"claimed",1)])
+        self.assertIsNotNone(receipt["rows"][0]["closed_at"])
+        self.assertEqual(self.call(history,other_token,{"expected_owner":other,"p_limit":20})[1]["rows"],[])
+        self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
 
     def test_plan_claim_owner_clock_and_once(self):
         token,owner=self.login(fixture.PLAN_USER)
@@ -187,6 +199,17 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(path,other,{"p_request":claim})[0],403)
         self.assertEqual(a["state"]["coins"],0)
         self.assertEqual(len(a["occurrences"]),0)
+        # Native smoke uses the dedicated read-only test control, never a
+        # production endpoint or the ordinary app token.
+        diag="/qa/passive-result"
+        payload={"email":fixture.PLAN_USER}
+        self.assertEqual(self.call(diag,data=payload)[0],403)
+        self.assertEqual(self.call(diag,data=payload,control="wrong")[0],403)
+        status,read=self.call(diag,data=payload,control="local-fixture-clock")
+        self.assertEqual((status,read["claims"],read["shown"]),(200,1,[]))
+        self.assertEqual(self.call(diag,data={"email":fixture.EXISTING},control="local-fixture-clock")[0],403)
+        self.assertEqual(self.call(diag,data={**payload,"other":True},control="local-fixture-clock")[0],403)
+        self.assertEqual(len(a["passive_claims"]),1)
 
     def test_rhythm_claim_and_snapshot_exact_owner(self):
         token,owner=self.login(fixture.RHYTHM_USER)

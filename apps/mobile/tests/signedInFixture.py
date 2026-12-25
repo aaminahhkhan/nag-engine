@@ -411,7 +411,7 @@ class Handler(BaseHTTPRequestHandler):
                 ACCOUNTS[email]["focus_offset"] += seconds
                 return self.respond({"advanced":seconds})
             if self.command=="POST" and u.path=="/qa/passive-result":
-                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER):
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER,PLAN_USER):
                     return self.reject("QA control required",403)
                 a=ACCOUNTS.get(b["email"])
                 if not a:return self.reject("Fixture account unavailable",404)
@@ -1138,6 +1138,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reject("Task differs from UTC unscheduled fixture review")
             return self.respond({"task_id": add_task(a, b["p_title"], date, b["p_effort"],
                                                        b["p_important"], b["p_duration_min"])})
+        if action == "reviewed_focus_reward_history":
+            if set(b)!={"expected_owner","p_limit"} or b["expected_owner"]!=a["user"]["id"]:
+                return self.reject("Exact focus history owner required",403)
+            if type(b["p_limit"]) is not int or not 1<=b["p_limit"]<=20:
+                return self.reject("Invalid focus history limit")
+            sessions=sorted(a["focus_sessions"].values(),key=lambda row:row["starts"],reverse=True)
+            rows=[{"id":r["id"],"duration_minutes":r["minutes"],"starts_at":r["starts"].isoformat(),
+                   "confirmed_at":r["confirmed"].isoformat() if r["confirmed"] else None,"closed_at":r["closed"].isoformat() if r.get("closed") else None,
+                   "status":r["status"],"xp_awarded":r["xp"],"coins_awarded":r["coins"]} for r in sessions[:b["p_limit"]]]
+            return self.respond({"owner_id":a["user"]["id"],"has_more":len(sessions)>b["p_limit"],"rows":rows})
         if action == "reviewed_focus_reward_action":
             if set(b)!={"expected_owner","p_action","p_session_id","p_minutes"} or b.get("expected_owner")!=a["user"]["id"]:
                 return self.reject("Exact focus owner and request required",403)
@@ -1153,7 +1163,7 @@ class Handler(BaseHTTPRequestHandler):
             sessions=a["focus_sessions"]
             for row in sessions.values():
                 if row["status"]=="active" and (n>=row["ends"]+timedelta(minutes=30) or (row["confirmed"] is None and n>=row["ends"])):
-                    row["status"]="expired"
+                    row["status"]="expired";row["closed"]=n
             active=next((row for row in sessions.values() if row["status"]=="active"),None)
             row=sessions.get(sid) if sid else active
             outcome=row["status"] if row else "none"
@@ -1161,7 +1171,7 @@ class Handler(BaseHTTPRequestHandler):
                 if row and row["minutes"]!=minutes:return self.reject("Focus identity has another duration",409)
                 if not row and active: row=active;outcome="active_exists"
                 if not row:
-                    row={"id":sid,"minutes":minutes,"status":"active","half":n+timedelta(minutes=minutes/2),"ends":n+timedelta(minutes=minutes),"confirmed":None,"xp":0,"coins":0}
+                    row={"id":sid,"minutes":minutes,"status":"active","starts":n,"closed":None,"half":n+timedelta(minutes=minutes/2),"ends":n+timedelta(minutes=minutes),"confirmed":None,"xp":0,"coins":0}
                     sessions[sid]=row;outcome="active"
             elif row and row["status"]=="active":
                 if act=="confirm":
@@ -1171,9 +1181,9 @@ class Handler(BaseHTTPRequestHandler):
                     if row["confirmed"] is None:outcome="needs_confirmation"
                     elif n<row["ends"]:outcome="too_early"
                     else:
-                        row["status"]="claimed";outcome="claimed";row["xp"]=row["minutes"];row["coins"]=row["minutes"]//15
+                        row["status"]="claimed";row["closed"]=n;outcome="claimed";row["xp"]=row["minutes"];row["coins"]=row["minutes"]//15
                         a["state"]["xp_total"]+=row["xp"];a["state"]["coins"]+=row["coins"]
-                elif act=="cancel":row["status"]="cancelled";outcome="cancelled"
+                elif act=="cancel":row["status"]="cancelled";row["closed"]=n;outcome="cancelled"
             result={"owner_id":a["user"]["id"],"outcome":outcome,"id":row["id"] if row else None}
             if row:result.update(duration_minutes=row["minutes"],server_now=n.isoformat(),confirm_at=row["half"].isoformat(),ends_at=row["ends"].isoformat(),
                confirmed_at=row["confirmed"].isoformat() if row["confirmed"] else None,xp_awarded=row["xp"],coins_awarded=row["coins"])
