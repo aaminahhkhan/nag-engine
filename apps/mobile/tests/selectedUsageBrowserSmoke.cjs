@@ -7,7 +7,7 @@ fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true,channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL||undefined});
  try{
- for(const [width,height] of [[360,780],[390,844],[430,900]]){
+ for(const [width,height] of [[320,780],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,locale:'en-GB'});
   try {
    const page=await ctx.newPage();const errors=[],external=[];
@@ -19,15 +19,18 @@ fs.mkdirSync(out,{recursive:true});
    });
    await page.clock.install({time:new Date('2026-12-23T12:00:00Z')});
    const btn=name=>page.getByRole('button',{name,exact:true});
+   const screen=page.getByTestId('selected-usage-screen');
    const reads=n=>page.getByText(new RegExp('Fictional usage fixture.*reads '+n+'$'));
    await page.goto(url.href);
    await page.getByRole('heading',{name:'App-use promise',exact:true}).waitFor();
    await reads(0).waitFor();
    assert.equal(await btn('Open Android Usage Access').isEnabled(),false);
    await btn('Other app package').tap();
+   assert.equal(await btn('Other app package').getAttribute('aria-pressed'),'true');
    await page.getByRole('textbox',{name:'App package ID'}).fill('bad');
    assert.equal(await btn('Open Android Usage Access').isEnabled(),false);
    await page.getByRole('textbox',{name:'App package ID'}).fill('com.example.selected');
+   await screen.screenshot({path:out+'/'+width+'-selected-app-choose.png'});
    await btn('Open Android Usage Access').tap();
    await page.getByText('Fictional permission settings opened').waitFor();
    await btn('Grant fictional permission').tap();
@@ -49,6 +52,7 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByRole('heading',{name:'Your private session'}).waitFor();
    await btn('Start live break reminders').tap();
    await page.getByText('Live status: active',{exact:true}).waitFor();
+   await screen.screenshot({path:out+'/'+width+'-selected-app-active.png'});
    await btn('Stop live break reminders').tap();
    await page.getByText('Live status: off',{exact:true}).waitFor();
    await reads(0).waitFor();
@@ -61,7 +65,11 @@ fs.mkdirSync(out,{recursive:true});
    await page.getByLabel('Observed duration 2 min 0 sec',{exact:true}).waitFor();
    await reads(2).waitFor();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-   await page.screenshot({path:out+'/'+width+'-selected-app-review.png'});
+   const targets=await Promise.all([btn('Check selected app activity').boundingBox(),btn('Start live break reminders').boundingBox(),btn('Stop and remove selection').boundingBox()]);
+   assert(targets.every(r=>r&&r.width>=44&&r.height>=44),'Every real session action keeps 44px touch targets');
+   const surface=async locator=>locator.evaluate(el=>getComputedStyle(el).backgroundColor);
+   assert.notEqual(await surface(btn('Check selected app activity')),await surface(btn('Start live break reminders')),'Manual check is visually primary, live warnings secondary');
+   await screen.screenshot({path:out+'/'+width+'-selected-app-review.png'});
    await btn('Start live break reminders').tap();
    await page.getByText('Live status: active',{exact:true}).waitFor();
    await btn('Revoke fictional permission').tap();

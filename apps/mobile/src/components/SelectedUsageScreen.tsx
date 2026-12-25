@@ -7,6 +7,8 @@ import BlueHourHeader from './BlueHourHeader';
 import {requestNotificationPermissions} from '../lib/notifications';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
+import QuestArtBadge from './QuestArtBadge';
 
 const choices=[
   {label:'Instagram',packageId:'com.instagram.android'},
@@ -20,16 +22,17 @@ const duration=(ms:number)=>{
   const seconds=Math.floor(ms/1000);
   return seconds<60?seconds+' sec':Math.floor(seconds/60)+' min '+seconds%60+' sec';
 };
-const Action=({label,onPress,disabled=false,primary=false,danger=false}:{label:string;onPress:()=>void;disabled?:boolean;primary?:boolean;danger?:boolean})=>
-  <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
-    style={({pressed})=>[styles.action,primary&&buttons.primary,danger&&buttons.danger,disabled&&styles.disabled,pressed&&buttons.pressed]}>
-    <Text style={danger?buttons.dangerLabel:buttons.label}>{label}</Text>
+const Action=({label,onPress,disabled=false,primary=false,danger=false}:{label:string;onPress:()=>void;disabled?:boolean;primary?:boolean;danger?:boolean})=>{
+  const art=usePaletteStyles(paletteBase_buttons),s=usePaletteStyles(paletteBase_styles);
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress}
+    style={({pressed})=>[s.action,primary&&art.primary,danger&&art.danger,disabled&&s.disabled,pressed&&art.pressed]}>
+    <Text style={[primary?art.label:danger?art.dangerLabel:s.actionLabel,disabled&&s.disabledLabel]}>{label}</Text>
   </Pressable>;
+};
 
 export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNative,isAndroid=Platform.OS==='android',requestNoticeAccess=requestNotificationPermissions}:{
   owner:string;onBack:()=>void;bridge?:SelectedUsageNative|null;isAndroid?:boolean;requestNoticeAccess?:()=>Promise<boolean>;
 }){
-  const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
 
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
@@ -199,14 +202,16 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
   const configured=!!status?.configured;
   const supported=!!bridge&&isAndroid&&status?.supported&&configured;
 
-  return <View style={styles.root}>
+  return <View style={styles.root} testID="selected-usage-screen">
     <BlueHourHeader title="App-use promise" back={{label:'Promises',onPress:onBack}}/>
     <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.hero}>
-        <Text style={styles.kicker}>OPTIONAL · PRIVATE DEVICE REVIEW</Text>
-        <Text accessibilityRole="header" style={styles.title}>A little space from scrolling</Text>
+        <View style={styles.heroRow}><QuestArtBadge id="rest" tone={semantic.care}/><View style={styles.heroCopy}>
+          <Text style={styles.kicker}>OPTIONAL · PRIVATE DEVICE REVIEW</Text>
+          <Text accessibilityRole="header" style={styles.title}>A little space from scrolling</Text>
+        </View></View>
         <Text style={styles.body}>Choose one app you want to step away from. Review its observed activity when you return to LifeQuest.</Text>
-        <View style={styles.pillRow}><Text style={styles.pill}>No Coins or Trust changes</Text><Text style={styles.pill}>{live.state==='active'?'Live warnings active':live.state==='starting'?'Live warnings starting':'Live warnings off'}</Text></View>
+        <View style={styles.pillRow}><Text style={styles.pill}>No Coins or Trust changes</Text><Text style={[styles.pill,live.state==='active'?styles.activePill:live.state==='starting'?styles.startingPill:styles.offPill]}>{live.state==='active'?'Live warnings active':live.state==='starting'?'Live warnings starting':'Live warnings off'}</Text></View>
       </View>
       {unsupported?<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>Android 15 or newer required</Text>
@@ -218,22 +223,22 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
       {supported&&<View style={styles.card}>
         <Text accessibilityRole="header" style={styles.heading}>{consent?'Your private session':'Choose one app'}</Text>
         {consent?<>
-          <Text style={styles.appName}>{labelFor(consent.packageId)}</Text>
+          <View style={styles.session}> <Text style={styles.sessionKicker}>SELECTED APP</Text><Text style={styles.appName}>{labelFor(consent.packageId)}</Text></View>
           <Text style={styles.body}>Started {new Date(consent.enabledAtMs).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}. Session expires after 24 hours. A lock, app restart, missing or conflicting events can make the review unavailable.</Text>
           <Action label="Check selected app activity" primary onPress={check} disabled={busy}/>
           {review?.kind==='observed'&&<View style={styles.result} accessibilityLiveRegion="polite">
-            <Text style={styles.kicker}>OBSERVED ACTIVITY</Text>
+            <Text style={styles.resultKicker}>OBSERVED ACTIVITY</Text>
             <Text accessibilityLabel={'Observed duration '+duration(review.totalMs)} style={styles.measure}>{duration(review.totalMs)}</Text>
             <Text style={styles.body}>Longest related session: {duration(review.longestEpisodeMs)} · {review.episodes} {review.episodes===1?'session':'sessions'}</Text>
             <Text style={styles.small}>Only closed activity intervals returned by Android. This is not proof of exclusive attention or a kept/broken promise.</Text>
           </View>}
-          {review?.kind==='no-events'&&<View style={styles.result}><Text accessibilityLiveRegion="polite" style={styles.body}>Android returned no closed activity events for this session. That does not prove there was no use.</Text></View>}
-          {review?.kind==='unavailable'&&<View style={styles.result}><Text accessibilityLiveRegion="polite" style={styles.body}>Activity could not be verified. No estimate or penalty was created. Stop and start a new session if you want to try again.</Text></View>}
+          {review?.kind==='no-events'&&<View style={[styles.result,styles.resultNeutral]}><Text accessibilityLiveRegion="polite" style={styles.body}>Android returned no closed activity events for this session. That does not prove there was no use.</Text></View>}
+          {review?.kind==='unavailable'&&<View style={[styles.result,styles.resultNeutral]}><Text accessibilityLiveRegion="polite" style={styles.body}>Activity could not be verified. No estimate or penalty was created. Stop and start a new session if you want to try again.</Text></View>}
           {status?.liveConfigured&&<View style={styles.liveCard}>
             <Text accessibilityRole="header" style={styles.heading}>Optional live break reminders</Text>
             <Text style={styles.body}>Turn on a visible Android service for this one app. X can post a break reminder after 20 and 30 observed minutes, then stay quiet for an hour. Stop from the ongoing notification anytime. A lock, restart or uncertain observation stops the service.</Text>
-            <Text accessibilityLiveRegion="polite" style={styles.small}>Live status: {live.state}{live.reason?' · '+live.reason:''}</Text>
-            {live.state==='off'?<Action label="Start live break reminders" primary onPress={startLive} disabled={busy}/>:
+            <Text accessibilityLiveRegion="polite" style={[styles.liveStatus,live.state==='active'&&styles.activePill]}>Live status: {live.state}{live.reason?' · '+live.reason:''}</Text>
+            {live.state==='off'?<Action label="Start live break reminders" onPress={startLive} disabled={busy}/>:
               <Action label="Stop live break reminders" danger onPress={stopLive} disabled={busy}/>}
             <Action label="Check live service status" onPress={refreshLive} disabled={busy}/>
           </View>}
@@ -241,16 +246,16 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
         </>:<>
           <Text style={styles.body}>Select a package directly. LifeQuest does not scan your installed apps.</Text>
           <View style={styles.options}>
-            {choices.map(c=><Pressable key={c.packageId} accessibilityRole="button" accessibilityLabel={c.label} accessibilityState={{selected:selected===c.packageId,disabled:busy}}
-              disabled={busy} onPress={()=>{setSelected(c.packageId);setReview(null);}} style={[styles.option,selected===c.packageId&&buttons.selected]}>
-              <Text style={buttons.label}>{c.label}</Text>
+            {choices.map(c=><Pressable key={c.packageId} accessibilityRole="button" accessibilityLabel={c.label} aria-pressed={selected===c.packageId} accessibilityState={{selected:selected===c.packageId,disabled:busy}}
+              disabled={busy} onPress={()=>{setSelected(c.packageId);setReview(null);}} style={[styles.option,selected===c.packageId&&styles.optionSelected,busy&&styles.disabled]}>
+              <Text style={[styles.optionLabel,selected===c.packageId&&styles.optionSelectedLabel,busy&&styles.disabledLabel]}>{selected===c.packageId?'✓ ':''}{c.label}</Text>
             </Pressable>)}
-            <Pressable accessibilityRole="button" accessibilityLabel="Other app package" accessibilityState={{selected:selected==='custom',disabled:busy}}
-              disabled={busy} onPress={()=>setSelected('custom')} style={[styles.option,selected==='custom'&&buttons.selected]}>
-              <Text style={buttons.label}>Other package</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Other app package" aria-pressed={selected==='custom'} accessibilityState={{selected:selected==='custom',disabled:busy}}
+              disabled={busy} onPress={()=>setSelected('custom')} style={[styles.option,selected==='custom'&&styles.optionSelected,busy&&styles.disabled]}>
+              <Text style={[styles.optionLabel,selected==='custom'&&styles.optionSelectedLabel,busy&&styles.disabledLabel]}>{selected==='custom'?'✓ ':''}Other package</Text>
             </Pressable>
           </View>
-          {selected==='custom'&&<TextInput accessibilityLabel="App package ID" placeholder="com.example.app" placeholderTextColor="#d3c8dd" autoCapitalize="none" autoCorrect={false} value={custom} editable={!busy}
+          {selected==='custom'&&<TextInput accessibilityLabel="App package ID" placeholder="com.example.app" placeholderTextColor={blue.secondary} autoCapitalize="none" autoCorrect={false} value={custom} editable={!busy}
             onChangeText={setCustom} style={styles.input}/>}
           <Text style={styles.small}>Android Usage Access grants access at the system level. LifeQuest only asks Android for the one selected package's activity records, plus device lock/restart states needed to detect missing evidence. No screen content or other-app history is read.</Text>
           {!status?.permissionGranted?<Action label="Open Android Usage Access" primary onPress={openSettings} disabled={busy||!isValid}/>:<Action label="Start private session" primary onPress={start} disabled={busy||!isValid}/>}
@@ -258,7 +263,7 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
         </>}
       </View>}
       {!!notice&&<Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
-      <View style={styles.card}>
+      <View style={styles.privacyCard}>
         <Text accessibilityRole="header" style={styles.heading}>You stay in control</Text>
         <Text style={styles.body}>No automatic activity reads unless you explicitly start live break reminders. No full-device survey, app blocking or cloud upload. Sign-out, account changes or removing the selection stop this local session. You can revoke Usage Access in Android Settings anytime.</Text>
         {supported&&status?.permissionGranted&&<Action label="Manage Android Usage Access" onPress={openSettings} disabled={busy}/>}
@@ -269,25 +274,32 @@ export default function SelectedUsageScreen({owner,onBack,bridge=selectedUsageNa
 const styles=StyleSheet.create({
   root:{flex:1,minHeight:0,backgroundColor:blue.night},
   content:{padding:12,gap:10,paddingBottom:28},
-  hero:{backgroundColor:blue.violet,borderColor:blue.gold,borderWidth:1,borderRadius:10,padding:14,gap:8},
-  card:{backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:10,padding:13,gap:9},
-  kicker:{fontSize:11,fontWeight:'800',color:blue.gold,letterSpacing:.6},
-  title:{color:blue.paper,fontSize:22,lineHeight:28,fontWeight:'900'},
-  heading:{color:blue.paper,fontSize:18,fontWeight:'800'},
-  appName:{color:blue.gold,fontSize:18,fontWeight:'800'},
-  body:{color:blue.cream,fontSize:14,lineHeight:20},
-  small:{color:'#d3c8dd',fontSize:12,lineHeight:18},
+  hero:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:12,padding:12,gap:8},
+  heroRow:{flexDirection:'row',alignItems:'center',gap:9},heroCopy:{flex:1,minWidth:0,gap:2},
+  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:13,gap:10},
+  privacyCard:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderWidth:1,borderRadius:12,padding:13,gap:8},
+  kicker:{fontSize:10,fontWeight:'800',color:semantic.care.ink,letterSpacing:.6},
+  title:{color:semantic.care.ink,fontSize:19,lineHeight:25,fontWeight:'900'},
+  heading:{color:blue.ink,fontSize:17,lineHeight:23,fontWeight:'800'},
+  session:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:8,padding:10,gap:3},
+  sessionKicker:{fontSize:10,fontWeight:'800',letterSpacing:.7,color:semantic.plan.ink},appName:{color:semantic.plan.ink,fontSize:20,fontWeight:'800'},
+  body:{color:blue.ink,fontSize:14,lineHeight:20},
+  small:{color:blue.secondary,fontSize:12,lineHeight:18},
   pillRow:{flexDirection:'row',flexWrap:'wrap',gap:6},
-  pill:{backgroundColor:blue.shadow,color:blue.paper,borderRadius:8,padding:7,fontSize:12,fontWeight:'700'},
-  options:{flexDirection:'row',flexWrap:'wrap',gap:6},
-  option:{...buttons.tile,minHeight:44,justifyContent:'center',alignItems:'center',paddingHorizontal:10},
-  action:{...buttons.tile,minHeight:44,alignItems:'center',justifyContent:'center',paddingHorizontal:10,paddingVertical:7},
-  disabled:{opacity:.5},
-  input:{backgroundColor:blue.shadow,color:blue.paper,minHeight:44,borderRadius:7,borderColor:blue.tileBorder,borderWidth:1,paddingHorizontal:10},
-  liveCard:{gap:8,borderTopWidth:1,borderTopColor:blue.tileBorder,paddingTop:10},
-  result:{backgroundColor:blue.shadow,borderColor:blue.gold,borderWidth:1,borderRadius:8,padding:10,gap:5},
-  measure:{fontSize:24,fontWeight:'900',color:blue.paper},
-  notice:{fontSize:13,lineHeight:18,color:'#efd7a7',backgroundColor:blue.shadow,padding:10,borderRadius:8},
+  pill:{backgroundColor:semantic.plan.surface,color:semantic.plan.ink,borderRadius:7,padding:7,fontSize:12,fontWeight:'700'},
+  activePill:{backgroundColor:semantic.done.surface,color:semantic.done.ink},startingPill:{backgroundColor:semantic.pending.surface,color:semantic.pending.ink},offPill:{backgroundColor:semantic.muted.surface,color:semantic.muted.ink},
+  options:{flexDirection:'row',flexWrap:'wrap',gap:7},
+  option:{...buttons.tile,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink,minHeight:48,justifyContent:'center',alignItems:'center',paddingHorizontal:10,flexGrow:1},
+  optionLabel:{color:semantic.plan.ink,fontWeight:'700'},optionSelected:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:semantic.care.ink},optionSelectedLabel:{color:semantic.care.ink,fontWeight:'800'},
+  action:{...buttons.tile,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderBottomColor:semantic.plan.ink,minHeight:48,alignItems:'center',justifyContent:'center',paddingHorizontal:10,paddingVertical:7},
+  actionLabel:{color:semantic.plan.ink,fontWeight:'700'},disabled:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.border},disabledLabel:{color:semantic.muted.ink},
+  input:{backgroundColor:blue.paper,color:blue.ink,minHeight:48,borderRadius:7,borderColor:blue.paperBorder,borderWidth:1,paddingHorizontal:10},
+  liveCard:{backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border,borderRadius:9,padding:10,gap:8},
+  liveStatus:{fontSize:12,lineHeight:18,color:semantic.muted.ink,backgroundColor:semantic.muted.surface,borderRadius:6,padding:7,fontWeight:'700'},
+  result:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderWidth:1,borderRadius:9,padding:12,gap:5},
+  resultNeutral:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},resultKicker:{fontSize:10,fontWeight:'800',letterSpacing:.7,color:semantic.pending.ink},
+  measure:{fontSize:27,fontWeight:'900',color:semantic.pending.ink},
+  notice:{fontSize:13,lineHeight:18,color:semantic.plan.ink,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border,padding:10,borderRadius:8},
 });
 
 const paletteBase_buttons=buttons;
