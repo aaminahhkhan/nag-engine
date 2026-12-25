@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, KEY, PORT
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -1252,6 +1252,39 @@ def focused_plan_checkin():
     print("PASS: installed C5 on an empty actual Home, exact one-shot claim and cold restart without rewards.",flush=True)
 
 
+def focused_late_completion_checkin():
+    # Actual mark in Agenda, not a pre-seeded cue or injected app state.
+    credentials(LATE_USER,"fixturepass123");ui.find("Night Cedar");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":LATE_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    before=result();assert before=={"attempts":0,"claims":0,"shown":[]}
+    button("Agenda")
+    ui.touch(checked("Night notes",False));checked("Night notes",True)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError("Installed D6 did not produce an exact late mark receipt")
+    assert state["claims"]==1 and state["shown"][0]["rule_id"]=="D6_late_pattern"
+    assert "?" in state["shown"][0]["line_text"]
+    ui.find("A late-night check-in");ui.capture("native-late-completion-checkin")
+    ui.launch_clean_qa();ui.find("Night Cedar");ui.find("0 Coins")
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not exercise fresh late claim refusal")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    ui.capture("native-late-completion-restart");button("Agenda");ui.touch(checked("Night notes",True));checked("Night notes",False)
+    assert result()["shown"]==state["shown"]
+    ui.capture("native-late-completion-undo");button("← Home");ui.find("0 Coins");sign_out()
+    print("PASS: actual installed late task tap, exact pattern cue, cold restart cross-rule duplicate refusal, undo and no extra rewards.",flush=True)
+
+
 def evidence_phase(existing=False):
     # Separate slow real picker and reviewed card journeys from the long
     # account/Agenda chain. The aggregate hosted check still requires all
@@ -1269,6 +1302,7 @@ def evidence_phase(existing=False):
     ui.capture("evidence-signed-out-after-restart")
     focused_gift_keepsakes()
     focused_plan_checkin()
+    focused_late_completion_checkin()
     print("PASS: evidence phase, installed exam/project reviews, real folder picker and selected metadata persistence, logout",flush=True)
 
 

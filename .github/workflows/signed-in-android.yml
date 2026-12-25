@@ -175,6 +175,7 @@ jobs:
             LIFEQUEST_AUTH_WIDTH="$width" NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInAuthBrowserSmoke.cjs
             if [ "$width" = 390 ]; then
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/gift NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInGiftBrowserSmoke.cjs
+              LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/late NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInLateCompletionBrowserSmoke.cjs
             fi
             kill "$fixture"
             wait "$fixture" || true
