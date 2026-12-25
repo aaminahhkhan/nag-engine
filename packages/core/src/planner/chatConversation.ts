@@ -1,3 +1,4 @@
+import {isExplicitRestNow} from './chatRestIntent';
 import {sortTasksUrgentFirst,taskClockNeedsReview,type HomeTaskItem} from '../home/taskOrdering';
 import {getTrustTier} from '../rules/types';
 export type ChatVoice={trust:number;intensity:number};
@@ -39,7 +40,7 @@ export function conversationIntent(message:string):ConversationIntent|null {
 /** Only resolve clear answers to a displayed, still-live choice. No execution on generic yes. */
 export function freeWindowAnswer(message:string):'rest'|'work'|'leave'|null{
  const s=clean(message);
- if(/^(rest|take a break|i (want|need) to rest|i want a break|let me rest)$/.test(s))return 'rest';
+ if(isExplicitRestNow(s))return 'rest';
  if(/^(work|suggest (a task|something|one small task)|(?:show|give) me (a task|something|one small task|one task)|one small (?:task|thing)(?: please)?|let'?s work|i want to work)$/.test(s))return 'work';
  if(/^(leave (it )?(open|free)|nothing|not now|neither|skip)$/.test(s))return 'leave';
  return null;

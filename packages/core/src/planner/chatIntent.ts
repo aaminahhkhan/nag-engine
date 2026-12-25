@@ -1,3 +1,4 @@
+import {isExplicitRestNow} from './chatRestIntent';
 import {parseChatStudyWindows,parseChatAgendaWindows,type ChatStudyWindowDraft} from './chatStudyWindows';
 import {CHAT_CLOCK_SOURCE,CHAT_DURATION_SOURCE,normalizeChatDuration,normalizeChatClockRange,splitChatDuration,containsUnresolvedChatSchedule} from './chatTimeWords';
 import type {StudySlotWindow} from './studySlots';
@@ -48,7 +49,7 @@ function parseFreeWindow(text:string):AvailabilityIntent|null{
  if(minutes===null||minutes>240)return clarifyFree();
  const aside=free[3].trim().replace(/^[,.;!?]\s*/,'').replace(/[.!?]+$/,'').replace(/^(?:right )?now(?:\s*[,.;!?]\s*|\s+|$)/i,'');
  if(!aside)return {kind:'free_time',minutes,preference:'ask'};
- if(/^(?:(?:but|and) )?i (?:need|want) (?:a break|to rest)$/i.test(aside))return {kind:'free_time',minutes,preference:'rest'};
+ if(isExplicitRestNow(aside.replace(/^(?:but|and) /i,'')))return {kind:'free_time',minutes,preference:'rest'};
  if(/^(?:(?:but|and) )?(?:i want to work|what (?:can|should) i do|suggest a task)$/i.test(aside))return {kind:'free_time',minutes,preference:'work'};
  if(/^(?:(?:but|and) )?(?:i am|i'm|im|i feel) (?:really |so |very |a bit |a little |too )?(?:tired|exhausted|sleepy|drained|burnt out|lazy|unsure)(?: today| right now)?$/i.test(aside)||
     /^(?:(?:but|and) )?i (?:don't know what to do|do not know what to do)$/i.test(aside))return {kind:'free_time',minutes,preference:'ask'};
@@ -128,7 +129,7 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   }
   const dateQuery = /^(?:when is|what(?: is|'s|’s)) my next (exam|deadline)[.?!]?$/i.exec(message);
   if (dateQuery) return { kind: 'next_deadline', examOnly: dateQuery[1].toLowerCase() === 'exam' };
-  if (/^(?:i (?:need|want) (?:a break|to rest)|rest|take a break)[.!?]?$/i.test(message)) {
+  if (isExplicitRestNow(message)) {
     return { kind: 'rest' };
   }
   const availability=parseFreeWindow(message);

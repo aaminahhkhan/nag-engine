@@ -1945,15 +1945,19 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setRestFollowUpReady(null);say('Okay. Keep the rest of the time for yourself.')}}><Text style={styles.linkText}>Keep resting</Text></Pressable>
         </View>}
-        {freeUntil !== null && <View style={styles.examples}>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('rest')}>
-            <Text style={styles.linkText}>Rest</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('work')}>
-            <Text style={styles.linkText}>Suggest a task</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={({pressed})=>[styles.link,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('leave')}>
-            <Text style={styles.linkText}>Leave it open</Text>
+        {freeUntil !== null && <View testID="chat-free-time-choice" style={styles.freeChoicePanel}>
+          <Text accessibilityRole="header" style={styles.freeChoiceHeading}>Your free time</Text>
+          <Text style={styles.freeChoiceHint}>A suggestion won’t change your plan.</Text>
+          <View style={styles.freeChoiceRow}>
+            <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceRest,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('rest')}>
+              <Text style={styles.freeChoiceRestLabel}>Rest</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceWork,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('work')}>
+              <Text style={styles.freeChoiceWorkLabel}>Suggest a task</Text>
+            </Pressable>
+          </View>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={() => resolveWindow('leave')}>
+            <Text style={styles.freeChoiceLeaveLabel}>Leave it open</Text>
           </Pressable>
         </View>}
         {checkIn && <DayCheckIn key={checkIn.instance} stage={checkIn.stage} checkedInAt={checkIn.at} restPreference={restPreference} values={checkIn.values} previewNonce={checkIn.previewNonce}
@@ -2177,6 +2181,13 @@ const styles = StyleSheet.create({
   feedContent: { padding: 14, gap: 10 },
   intro: { color: blue.secondary, fontSize: 14, lineHeight: 21 },
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  freeChoicePanel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:10,gap:7},
+  freeChoiceHeading:{color:blue.ink,fontSize:15,fontWeight:'800'},freeChoiceHint:{color:blue.secondary,fontSize:12,lineHeight:17},
+  freeChoiceRow:{flexDirection:'row',gap:7},
+  freeChoiceButton:{...buttonArt.tile,minHeight:44,minWidth:0,paddingHorizontal:8,paddingVertical:6,justifyContent:'center',alignItems:'center'},
+  freeChoiceRest:{flex:1,backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},freeChoiceRestLabel:{color:semantic.care.ink,fontWeight:'800',textAlign:'center'},
+  freeChoiceWork:{flex:1,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},freeChoiceWorkLabel:{color:semantic.plan.ink,fontWeight:'800',textAlign:'center'},
+  freeChoiceLeave:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.ink},freeChoiceLeaveLabel:{color:semantic.muted.ink,fontWeight:'700',textAlign:'center'},
   link: { ...buttonArt.tile, paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
   linkText: { ...buttonArt.label },
   messageByRow:{flexDirection:'row',alignItems:'center',gap:6},

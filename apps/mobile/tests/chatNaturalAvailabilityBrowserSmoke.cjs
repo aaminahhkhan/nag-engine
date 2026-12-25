@@ -45,8 +45,14 @@ const message='Tell me how much time is actually free right now (up to 4 hours),
    const leaving=page.getByRole('heading',{name:'Leaving check-in',exact:true});
    // Baseline visual check is available before the new parser paths.
    await send('I’m leaving uni right now');await leaving.waitFor();await page.screenshot({path:out+'/leaving-initial-'+w+'.png'});await b('Cancel check-in').tap();await leaving.waitFor({state:'hidden'});
+   await send('I need to sleep');await page.getByText(/Your plan stays as it is\./).waitFor();assert.equal(await f('Draft task title').count(),0);assert.equal(await b('Ask local AI').count(),0);await page.screenshot({path:out+'/sleep-is-not-task-'+w+'.png'});
    await send('I’ve got half an hour free, but I’m tired.');await b('Rest').waitFor();await b('Suggest a task').waitFor();await b('Leave it open').waitFor();
-   await page.screenshot({path:out+'/free-choice-'+w+'.png'});await b('Leave it open').tap();await b('Suggest a task').waitFor({state:'hidden'});
+   const choicePanel=page.getByTestId('chat-free-time-choice');await choicePanel.waitFor();await choicePanel.getByRole('heading',{name:'Your free time',exact:true}).waitFor();
+   const choiceColors=['rgb(220, 238, 230)','rgb(224, 234, 241)','rgb(233, 225, 239)'];
+   for(const [index,label] of ['Rest','Suggest a task','Leave it open'].entries()){const control=choicePanel.getByRole('button',{name:label,exact:true});const box=await control.boundingBox();assert(box&&box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=w);assert.equal(await control.evaluate(e=>getComputedStyle(e).backgroundColor),choiceColors[index]);}
+   await page.screenshot({path:out+'/free-choice-'+w+'.png'});
+   await send('I need to take a break');await choicePanel.waitFor({state:'hidden'});assert.equal(await f('Draft task title').count(),0);assert.equal(await b('Ask local AI').count(),0);
+   await send('I’ve got half an hour free, but I’m tired.');await choicePanel.waitFor();await b('Leave it open').tap();await b('Suggest a task').waitFor({state:'hidden'});
    for(const [index,phrase] of ['I have 25 minutes free tomorrow','I have 25 minutes free but my class starts in 5 minutes','I am free for 1 hour and 60 minutes'].entries()){
      const before=await t(message).count();await send(phrase);await t(message).nth(before).waitFor();assert.equal(await b('Suggest a task').count(),0);assert.equal(await b('Ask local AI').count(),0);
      if(index===0)await page.screenshot({path:out+'/future-clarify-'+w+'.png'});

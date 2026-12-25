@@ -123,6 +123,7 @@ describe('typed check-in follow-up',()=>{
    for(const text of ['20','20 min','half an hour','1 hour and 30 minutes','travel half an hour and maybe some free time','rest 241','rest 20 and rest 30','travel 15 and maybe an hour free','travel 1 hour 60 minutes','rest 4 hours 1 minute','rest 15 and free 30 minutes tomorrow','travel 20']) {
      expect(parseCheckInFollowUp(text,text==='travel 20'?'home':'leaving')).toEqual({kind:'clarify'});
    }
+   for(const text of ['I need to sleep','I need to take a break','I’m going to bed now'])expect(parseCheckInFollowUp(text,'home'),text).toEqual({kind:'rest'});
    expect(parseCheckInFollowUp('travel 20','tentative')).toBeNull();
    expect(parseCheckInFollowUp('I need to make a test','leaving')).toBeNull();
    expect(parseCheckInFollowUp('see what fits','leaving')).toEqual({kind:'preview'});

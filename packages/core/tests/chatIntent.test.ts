@@ -45,6 +45,13 @@ describe('X chat input', () => {
     ]) expect(interpretPlannerMessage(message),message).toEqual({kind:'clarify',reason:'free_window'});
   });
 
+  it('does not turn an explicit need for sleep or a break into a task draft', () => {
+    for(const text of ['I need to sleep','I need to take a break','I’m going to bed now','I have to sleep rn','I want a nap','Let me lie down','I just want to rest.'])expect(interpretPlannerMessage(text),text).toEqual({kind:'rest'});
+    expect(interpretPlannerMessage('I have half an hour free, but I need to take a nap')).toEqual({kind:'free_time',minutes:30,preference:'rest'});
+    for(const text of ['I need to sleep tomorrow','I need to rest after tuition','I want to take a break at 3 pm','I need to sleep but I have homework'])expect(interpretPlannerMessage(text).kind,text).not.toBe('rest');
+    expect(interpretPlannerMessage('Add: Sleep research').kind).toBe('draft');
+  });
+
   it('does not turn unsupported commitments into tasks', () => {
     for (const message of ['My exam is on 29 January 2027', 'I need to study tomorrow',
       'I have to study every week', 'I need to study and I need to draft a test',

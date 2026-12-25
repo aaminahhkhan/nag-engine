@@ -32,6 +32,7 @@ describe('natural local X chat',()=>{
  });
  it('uses explicit typed choice only; yes/negative ambiguous answers do not start work',()=>{
   expect(['Rest','suggest a task','give me one small task','one small thing please','leave it open'].map(freeWindowAnswer)).toEqual(['rest','work','work','work','leave']);
+  for(const input of ['I need to sleep','I need to take a break','I want a nap','I’m going to bed now'])expect(freeWindowAnswer(input),input).toBe('rest');
   for(const input of ['yes','not work','I have no idea','maybe a task','I want to rest but have a deadline'])expect(freeWindowAnswer(input)).toBeNull();
  });
  it('reports saved tasks without inventing, exposing only pending titles in urgent order',()=>{

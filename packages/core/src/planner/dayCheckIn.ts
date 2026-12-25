@@ -1,3 +1,4 @@
+import {isExplicitRestNow} from './chatRestIntent';
 import {profileDayKey} from '../clock/profileDay';
 import type { HomeTaskItem } from '../home/taskOrdering';
 import { chooseFreeTimeTask } from './freeTime';
@@ -79,7 +80,7 @@ export function parseCheckInFollowUp(text:string,stage:CheckInStage):CheckInFoll
    // into labeled travel/rest/free clauses. Never collapse an invalid value.
    .replace(/\b(\d{1,4}\s*hours?)\s+and\s+(\d{1,3}\s*(?:minutes?|mins?))\b/g,'$1 $2');
  if(/^(see what fits|what fits|show (me )?(a|the) plan|suggest a task|what can i do)$/.test(s))return {kind:'preview'};
- if(/^(just rest|i (want|need) to rest|i just want to rest|take a break|rest)$/.test(s))return {kind:'rest'};
+ if(isExplicitRestNow(s))return {kind:'rest'};
  if(/^(cancel( check-in)?|keep my plan|not now|leave it open)$/.test(s))return {kind:'cancel'};
  const duration='(?:'+CHAT_DURATION_SOURCE+'|\\d{1,3})';
  if(new RegExp('^'+duration+'$').test(s))return {kind:'clarify'};
