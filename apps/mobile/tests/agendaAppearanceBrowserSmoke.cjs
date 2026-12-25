@@ -51,7 +51,7 @@ async function check(browser,width,height) {
     const task = page.getByRole('checkbox',{name:/Draft the Grade 10 test/});
     const first = await task.boundingBox();
     assert(first && first.y>=0 && first.y+first.height<dock.y,'first task stays above the dock');
-    assert.match(await page.getByTestId('agenda-next-commitment').innerText(),/Next · .*Tuition class/);
+    assert.match(await page.getByTestId('agenda-next-commitment').innerText(),/Next scheduled · .*Tuition class/);
     const actions = control('Actions for Draft the Grade 10 test');
     assert.equal(await control('Edit Draft the Grade 10 test').count(),0);
     await actions.tap();

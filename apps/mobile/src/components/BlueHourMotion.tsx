@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
@@ -108,8 +109,8 @@ export function RewardGlint({ label }: { label: string }) {
 }
 
 const styles = StyleSheet.create({
-  track:{height:8,borderRadius:4,overflow:'hidden',backgroundColor:'#746485'},
-  fill:{height:8,backgroundColor:blue.gold,borderBottomWidth:2,borderBottomColor:'#c79660'},
+  track:{height:8,borderRadius:4,overflow:'hidden',backgroundColor:meaning.done.border},
+  fill:{height:8,backgroundColor:meaning.done.ink,borderBottomWidth:2,borderBottomColor:'#3c7052'},
   reward:{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:9,paddingHorizontal:12,
     borderColor:blue.tileBorder,borderWidth:1,borderRadius:6,backgroundColor:blue.tile},
   pixels:{width:20,height:20},

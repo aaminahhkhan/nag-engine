@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
 const {chromium}=require('playwright');
+const baseline=process.env.LIFEQUEST_EXPECT_AGENDA_GAP==='1';
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-agenda-filter-shots';
 fs.mkdirSync(out,{recursive:true});
 const A='00000000-0000-4000-8000-000000000861',day='2026-12-24',zone='Asia/Karachi';
@@ -7,11 +8,11 @@ const user={id:A,aud:'authenticated',role:'authenticated',email:'agenda-filter@e
 const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.LIFEQUEST_CHROMIUM_PATH||undefined});
- try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
+ try{for(const[w,h]of(baseline?[[390,844]]:[[320,700],[390,844],[430,900]])){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
   const page=await ctx.newPage(),mutations=[],errors=[];
   let currentDay=day,empty=false;
-  const tasks=[{id:'a',title:'Grade 10 Physics test',effort:3,important:true},{id:'b',title:'Read software notes',effort:1,important:false},{id:'c',title:'Grade 10 answer key',effort:2,important:false},{id:'d',title:'Old skipped task',effort:1,important:false},{id:'e',title:'Prepare tuition notes',effort:2,important:false}].map(r=>({...r,kind:'one_off',schedule_time:null,duration_min:20}));
+  const tasks=[{id:'a',title:'Grade 10 Physics test',effort:3,important:true},{id:'b',title:'Read software notes',effort:1,important:false},{id:'c',title:'Grade 10 answer key',effort:2,important:true},{id:'d',title:'Old skipped task',effort:1,important:true},{id:'e',title:'Prepare tuition notes',effort:2,important:false}].map(r=>({...r,kind:'one_off',schedule_time:null,duration_min:20}));
   const status={a:'pending',b:'pending',c:'done',d:'skipped',e:'pending'};
   try{
    page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(day+'T10:00:00+05:00')});
@@ -40,6 +41,13 @@ const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-ref
    const dock=await b('Add task').boundingBox();assert(dock&&dock.height>=44&&dock.y+dock.height<=h);
    assert.equal(await filter.getByRole('radio').count(),0,'Task filters stay collapsed until requested');
    await page.screenshot({path:out+'/agenda-focused-'+w+'.png'});
+   const completed=task('Grade 10 answer key'),skipped=task('Old skipped task');
+   if(baseline){assert.match(await completed.getAttribute('aria-label'),/Urgent/);assert.match(await skipped.getAttribute('aria-label'),/Urgent/);await skipped.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/agenda-settled-before-'+w+'.png'});console.log('Actual Agenda baseline: settled important rows falsely presented as urgent');continue;}
+   assert(!/Urgent/.test(await completed.getAttribute('aria-label')));assert(!/Urgent/.test(await skipped.getAttribute('aria-label')));
+   const tone=async locator=>locator.evaluate(el=>getComputedStyle(el.closest('[data-testid^="agenda-task-row-"]')).backgroundColor);
+   assert.notEqual(await tone(completed),await tone(skipped),'Done and skipped need distinct semantic surfaces');
+   await skipped.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/agenda-settled-after-'+w+'.png'});
+   await filter.scrollIntoViewIfNeeded();
    if(w===430){await b('Filter & find').focus();await page.keyboard.press('Enter');}else await b('Filter & find').tap();
    assert.equal(await filter.getByRole('radio').count(),4);
    const controls=await Promise.all(['Show all tasks','Show open tasks','Show done tasks','Show skipped tasks'].map(name=>r(name).boundingBox()));controls.push(await b('Find tasks').boundingBox());
@@ -53,7 +61,7 @@ const auth={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-ref
    await b('Filter & find').tap();assert.equal(await query.inputValue(),'GRADE  10');
    assert.deepEqual(mutations,[]);
    await task('Grade 10 Physics test').tap();await t('2 of 4 done').waitFor();await t('No matching tasks').waitFor();assert.equal(await task('Grade 10 Physics test').count(),0);
-   await r('Show done tasks').tap();await t('Showing 2 of 5 tasks').waitFor();assert.equal(await task('Grade 10 Physics test').getAttribute('aria-checked'),'true');
+   await r('Show done tasks').tap();await t('Showing 2 of 5 tasks').waitFor();assert.equal(await task('Grade 10 Physics test').getAttribute('aria-checked'),'true');assert(!/Urgent/.test(await task('Grade 10 Physics test').getAttribute('aria-label')));
    await task('Grade 10 Physics test').tap();await t('1 of 4 done').waitFor();assert.equal(await task('Grade 10 Physics test').count(),0);
    await b('Clear task filters').tap();await task('Grade 10 Physics test').waitFor();assert.equal(await query.count(),0);assert.equal(await task('Old skipped task').count(),1);
    await r('Show skipped tasks').tap();await t('Showing 1 of 5 tasks').waitFor();assert.equal(await task('Old skipped task').count(),1);assert.equal(await task('Grade 10 answer key').count(),0);

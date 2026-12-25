@@ -1,3 +1,4 @@
+import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {useState} from 'react';
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -25,9 +26,10 @@ export default function AgendaTaskFilter({view,query,searchOpen,total,pending,do
   <View accessibilityRole="radiogroup" accessibilityLabel="Today's task status filter" style={styles.row}>
    {options.map(option=>{
     const checked=view===option.id;
+    const tone=option.id==='pending'?meaning.pending:option.id==='done'?meaning.done:option.id==='skipped'?meaning.muted:null;
     return <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={'Show '+option.label.toLowerCase()+' tasks'} accessibilityState={{checked}} aria-checked={checked}
-     onPress={()=>onView(option.id)} style={({pressed})=>[styles.status,checked&&art.selected,pressed&&art.pressed]}>
-      <Text style={[styles.label,checked&&art.selectedLabel]}>{option.label} {option.count}</Text>
+     onPress={()=>onView(option.id)} style={({pressed})=>[styles.status,checked&&art.selected,checked&&tone&&{backgroundColor:tone.surface,borderColor:tone.border},pressed&&art.pressed]}>
+      <Text style={[styles.label,checked&&art.selectedLabel,checked&&tone&&{color:tone.ink}]}>{option.label} {option.count}</Text>
     </Pressable>;
    })}
    <Pressable accessibilityRole="button" accessibilityLabel={searchOpen?'Close task search':'Find tasks'} accessibilityState={{expanded:searchOpen}} onPress={onSearch}

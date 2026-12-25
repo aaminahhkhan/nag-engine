@@ -1,3 +1,5 @@
+import {visualSemantics as meaning} from '../theme/visualSemantics';
+import {blueHourHome as blue} from '../theme/blueHourHome';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import type {ProtectedTime,NamedStudyBlock,StudySlotWindow,StudySlotDayWindow,StudyFocusSeed} from '@foundation/core';
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
@@ -257,11 +259,11 @@ export default function AgendaScreen({
             }}><Text style={review.actionText}>Review study clock</Text></Pressable>
           </View>}
           {!loading && !blueHourReview && freeTimeCard}
-          {!loading && blueHourReview && showToday && <View style={review.todayBanner}>
+          {!loading && blueHourReview && showToday && <View style={[review.todayBanner,styles.focusSummary]}>
             <View style={review.taskHeader}>
               <View style={styles.taskOverview}>
-                <Text accessibilityRole="header" style={review.streamHeading}>{showingPlan ? 'Plan your day' : 'Today’s tasks'}</Text>
-                {!showingPlan && <Text accessibilityLiveRegion="polite" style={review.streamMeta}>{completedCount} of {trackCount} done</Text>}
+                <Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading]}>{showingPlan ? 'Plan your day' : 'Today’s tasks'}</Text>
+                {!showingPlan && <Text accessibilityLiveRegion="polite" style={[review.streamMeta,styles.summaryMeta]}>{completedCount} of {trackCount} done</Text>}
               </View>
               {showingPlan&&<Pressable testID="agenda-planner-toggle" accessibilityRole="button" accessibilityState={{expanded:true}}
                 onPress={()=>{setIncomingWindow(undefined);setPlannerOpen(false);resetTaskFilters();}} style={({pressed})=>[review.plannerToggle,pressed&&buttonArt.pressed]}>
@@ -269,12 +271,12 @@ export default function AgendaScreen({
               </Pressable>}
             </View>
             {!showingPlan && trackCount > 0 && <BlueHourProgress count={completedCount} total={trackCount}/>}
-            {!showingPlan && nextCommitment && nextTime && <Text testID="agenda-next-commitment" style={review.streamMeta}>
-              Next · {nextTime} {nextCommitment.title}
+            {!showingPlan && nextCommitment && nextTime && <Text testID="agenda-next-commitment" style={[review.streamMeta,styles.nextScheduled]}>
+              Next scheduled · {nextTime} {nextCommitment.title}
             </Text>}
             {!showingPlan&&<View style={styles.planningActions}>
               <Pressable testID="agenda-planner-toggle" accessibilityRole="button" accessibilityState={{expanded:false}}
-                onPress={()=>{setPlannerOpen(true);resetTaskFilters();}} style={({pressed})=>[review.plannerToggle,styles.planningAction,pressed&&buttonArt.pressed]}>
+                onPress={()=>{setPlannerOpen(true);resetTaskFilters();}} style={({pressed})=>[review.plannerToggle,buttonArt.primary,styles.planningAction,pressed&&buttonArt.pressed]}>
                 <Text style={review.navText}>Plan or rest</Text>
               </Pressable>
               {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(0)}
@@ -288,10 +290,10 @@ export default function AgendaScreen({
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}
           {initialRecovery&&freeTimeCard}</>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
-          {blueHourReview&&showScheduled&&!loading&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={review.todayBanner}>
-            <Text accessibilityRole="header" style={review.streamHeading}>Plan ahead</Text>
+          {blueHourReview&&showScheduled&&!loading&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={[review.todayBanner,styles.planSummary]}>
+            <Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading]}>Plan ahead</Text>
             <View style={styles.planningActions}>
-              {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(1)} style={[review.lightButton,styles.planningAction]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
+              {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(1)} style={[review.lightButton,buttonArt.primary,styles.planningAction]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
               {!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda} style={[review.lightButton,styles.planningAction]}><Text style={review.actionText}>See later dates</Text></Pressable>}
             </View>
             {!!onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
@@ -405,7 +407,7 @@ export default function AgendaScreen({
             </View>}
             {displayedTasks.map((task) => {
               const locked = isTaskLocked(task.task_id);
-              const isDone = task.status === 'done';
+              const isDone = task.status === 'done',isSkipped=task.status==='skipped',isPending=task.status==='pending';
               const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time);
               const isOverdue =
                 task.status === 'pending' &&
@@ -432,21 +434,22 @@ export default function AgendaScreen({
                 </>;
               return (
                 <View
-                  key={task.id}
+                  key={task.id} testID={'agenda-task-row-'+task.id}
                   style={[
                     styles.taskCard,
                     blueHourReview && review.taskCard,
                     isDone && styles.taskCardDone,
                     locked && styles.taskCardLocked,
-                    blueHourReview && isDone && review.completed,
-                    blueHourReview && locked && review.locked,
+                    blueHourReview && isDone && styles.semanticDone,
+                    blueHourReview && isSkipped && styles.semanticSkipped,
+                    blueHourReview && locked && isPending && review.locked,
                   ]}
                 >
                   <View style={[styles.taskPrimaryRow,!blueHourReview&&styles.legacyPrimaryRow]}>
                   <Pressable
                     accessibilityRole="checkbox" aria-checked={isDone}
                     accessibilityLabel={[task.title, timeLabel, isOverdue && 'Overdue',
-                      task.status === 'skipped' && 'Skipped', task.important && 'Urgent',
+                      isSkipped && 'Skipped', isPending && task.important && 'Urgent',
                       `Effort ${task.effort}`, task.duration_min && `${task.duration_min} min`,
                       locked && 'Locked',
                     ].filter(Boolean).join(' ')}
@@ -455,17 +458,18 @@ export default function AgendaScreen({
                     onPress={() => onToggleTask(task)}
                     style={[styles.taskMainPress, blueHourReview && review.taskHit]}
                   >
-                    <View style={[styles.checkCircle, isDone && styles.checkCircleDone, blueHourReview && review.check, blueHourReview && isDone && review.checked]}>
-                      {isDone && <Text style={[styles.checkMark, blueHourReview && review.checkMark]}>✓</Text>}
+                    <View style={[styles.checkCircle,isDone&&styles.checkCircleDone,blueHourReview&&review.check,blueHourReview&&isDone&&styles.semanticChecked,blueHourReview&&isSkipped&&styles.semanticSkippedCheck]}>
+                      {isDone&&<Text style={[styles.checkMark,blueHourReview&&review.checkMark]}>✓</Text>}
+                      {blueHourReview&&isSkipped&&<Text accessible={false} style={styles.semanticSkipMark}>—</Text>}
                     </View>
                     <View style={styles.taskInfo}>
-                      <Text style={[styles.taskTitle, isDone && styles.taskTitleDone, blueHourReview && review.ink, blueHourReview && isDone && review.completeTitle]}>
+                      <Text style={[styles.taskTitle, isDone && styles.taskTitleDone, blueHourReview && review.ink, blueHourReview && isDone && styles.semanticDoneText]}>
                         {task.title}
                       </Text>
                       <View style={styles.metaRow}>
                         {isOverdue && <Text style={[styles.urgentTag, blueHourReview && review.urgent]}>Overdue</Text>}
-                        {blueHourReview && task.status==='skipped' && <Text style={review.body}>Skipped</Text>}
-                        {task.important && <Text style={[styles.urgentTag, blueHourReview && review.urgent]}>Urgent</Text>}
+                        {blueHourReview&&isSkipped&&<Text style={styles.semanticSkippedText}>Skipped</Text>}
+                        {isPending&&task.important && <Text style={[styles.urgentTag, blueHourReview && review.urgent]}>Urgent</Text>}
                         {!!timeLabel && <Text style={[styles.metaText, blueHourReview && review.body]}>{timeLabel}</Text>}
                         <Text style={[styles.metaText, blueHourReview && review.body]}>Effort {task.effort}</Text>
                         {!!task.duration_min && <Text style={[styles.metaText, blueHourReview && review.body]}>{task.duration_min} min</Text>}
@@ -476,7 +480,7 @@ export default function AgendaScreen({
                           </Text>
                         )}
                         {isDone && (
-                          <Text style={[styles.rewardText, blueHourReview && review.reward]}>
+                          <Text style={[styles.rewardText, blueHourReview && styles.semanticReward]}>
                             {task.xp_awarded===0&&task.coins_awarded===0?'Done · Progress recorded':`+${task.xp_awarded} XP · +${task.coins_awarded}c`}
                           </Text>
                         )}
@@ -543,6 +547,19 @@ const styles = StyleSheet.create({
   planningLabel:{textAlign:"center",fontSize:13},
   planningActions:{flexDirection:"row",flexWrap:"wrap",gap:6},
   planningAction:{flex:1,minWidth:112,alignSelf:"stretch",alignItems:"center"},
+  focusSummary:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderBottomWidth:3,padding:10,gap:6},
+  planSummary:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border,borderBottomWidth:3,padding:10,gap:6},
+  summaryHeading:{color:blue.ink,fontSize:18,fontWeight:'800'},
+  summaryMeta:{color:blue.secondary,fontSize:13},
+  nextScheduled:{color:meaning.plan.ink,backgroundColor:meaning.plan.surface,borderRadius:6,padding:6,fontSize:13},
+  semanticDone:{backgroundColor:meaning.done.surface,borderColor:meaning.done.border},
+  semanticDoneText:{color:meaning.done.ink},
+  semanticReward:{color:meaning.done.ink,fontSize:13,fontWeight:'700'},
+  semanticChecked:{backgroundColor:meaning.done.ink,borderColor:meaning.done.ink},
+  semanticSkipped:{backgroundColor:meaning.muted.surface,borderColor:meaning.muted.border},
+  semanticSkippedText:{color:meaning.muted.ink,fontSize:13,fontWeight:'700'},
+  semanticSkippedCheck:{backgroundColor:meaning.muted.surface,borderColor:meaning.muted.ink},
+  semanticSkipMark:{color:meaning.muted.ink,fontSize:13,fontWeight:'800'},
   root: {
     flex: 1,
     minHeight: 0,
