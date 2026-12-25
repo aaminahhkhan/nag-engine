@@ -2006,7 +2006,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             });
             setCheckIn(null); say(text);
           }} />}
-        {catchUpOpen && <StudyCatchUpReview today={today} cards={projects}
+        {catchUpOpen && <StudyCatchUpReview owner={ownerId} today={today} zone={timeZone} cards={projects}
           onClose={() => {setCatchUpOpen(false);say('Kept your original study plan.');}}
           onSave={async (availability,moves,horizon) => {
             const result=await onSaveCatchUp(availability,moves,horizon);

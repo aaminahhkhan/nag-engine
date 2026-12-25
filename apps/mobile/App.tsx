@@ -86,7 +86,7 @@ import {useOfflineTaskStatus} from './src/lib/useOfflineTaskStatus';
 import {useOfflineMoveIntent} from './src/lib/useOfflineMoveIntent';
 import {profileDayKey,weeklyOverviewContainsDate,laterAgendaOffset,appendOfflineAgendaDraft,type ChatTaskBatch} from '@foundation/core';
 import {useProtectedTime} from './src/lib/useProtectedTime';
-import {protectedTimeBlocks,unresolvedProtectedTimes,studyReminderDate,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft,type ChatProtectedEditSeed,type EarlyDepartureSeed,applyReviewedEarlyDeparture,type ChatPrivateReminderSeed,type ChatDailyCareSeed,blankChatCareInput} from '@foundation/core';
+import {protectedTimeBlocks,unresolvedProtectedTimes,privateReminderPlanning,upcomingPrivateReminderBlocks,overlapsPrivateReminder,type ChatProtectedTimeDraft,type ChatProtectedEditSeed,type EarlyDepartureSeed,applyReviewedEarlyDeparture,type ChatPrivateReminderSeed,type ChatDailyCareSeed,blankChatCareInput} from '@foundation/core';
 import {accountIsDeleted,accountStorageUnavailable,confirmLocalAccountDeletion,restoreDeletedAccountCleanup} from './src/lib/accountStorage';
 import {requestAccountDeletion} from './src/lib/deleteAccount';
 import CooldownLockoutOverlay, {CooldownNotice} from './src/components/CooldownLockoutOverlay';
@@ -512,18 +512,15 @@ function SignedInShell({
           }} onProtectedEdit={(seed,reply)=>{protectedEditReply.current=reply;setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(undefined);setChatProtectedEdit(seed);setReturnToTimeline(false);setRoute('protected');}} onProtectedDraft={draft=>{setChatProtectedEdit(undefined);setProtectedTarget(undefined);setProtectedId(undefined);setChatProtectedDraft(draft);setReturnToTimeline(false);setRoute('protected');}} ownerId={session.user.id} onTaskCreationDraft={(draft,reply)=>{setChatTaskCreation({draft,day:data.todayDate,zone:data.timezone,reply});setAddModalOpen(true);}} onCreateBatch={data.submitReviewedTaskBatch} onToggleTask={data.toggleOccurrence}
           onCards={(cardId) => {setDueRecallSeed(undefined);setRevisionBatchSeed(undefined);setLearningRoadmapSeed(undefined);setCardDeadlineSeed(undefined);setTimelineCardId(cardId);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}}
           onCardDeadline={seed=>{setDueRecallSeed(undefined);setRevisionBatchSeed(undefined);setLearningRoadmapSeed(undefined);setCardDeadlineSeed(seed);setTimelineCardId(seed.original.id);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onLearningRoadmap={seed=>{setDueRecallSeed(undefined);setRevisionBatchSeed(undefined);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(seed);setTimelineCardId(seed.original.id);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onRevisionBatch={seed=>{setDueRecallSeed(undefined);setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(seed);setTimelineCardId(seed.original.id);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onDueRecall={seed=>{setCardDeadlineSeed(undefined);setLearningRoadmapSeed(undefined);setRevisionBatchSeed(undefined);setDueRecallSeed(seed);setTimelineCardId(isRecallWeekSeed(seed)?undefined:seed.original.id);setReturnToTimeline(false);setReturnToStudy(false);setRoute('cards');}} onSaveCatchUp={async (availability,moves,horizon) => {
-            if(!protectedReady||!await verifyPlanSnapshot())return 'protected';
-            const blocks=[...protectedTimeBlocks(protectedPlan.rows,data.now,data.timezone),...upcomingPrivateReminderBlocks(privateReminders,data.now)];
-            // Timed study proposals may not silently overwrite personal windows.
-            if(moves.some(move=>{
-              const time=move.plannedTime??move.reminderTime;
-              if(!time)return false;
-              const at=studyReminderDate(move.to,time,data.timezone);
-              if(!at)return true;
-              return blocks.some(block=>Date.parse(block.starts_at)<at.getTime()+move.minutes*60000&&Date.parse(block.ends_at)>at.getTime());
-            }))return 'protected';
-            let applied = false;
+            if(!protectedReady)return 'protected';
             const origin=currentPlan.current;
+            if(!await verifyPlanSnapshot()||!samePlanSnapshot(origin))return 'changed';
+            // A catch-up move is date-only: applyStudyCatchUp explicitly clears
+            // its old clock and reminder. Checking the old clock against the
+            // destination date invents a reservation that will not be saved.
+            // Preserve exact private-plan verification; the owner supplied
+            // spare minutes after existing commitments.
+            let applied = false;
             const ok = await projects.write(before => {
               if(!samePlanSnapshot(origin))return before;
               const next = applyStudyCatchUp(before,data.todayDate,availability,moves,horizon);
