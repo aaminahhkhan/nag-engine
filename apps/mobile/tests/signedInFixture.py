@@ -23,6 +23,7 @@ FRESH = "fresh@example.invalid"
 PRAYER_USER = "prayer@example.invalid"
 AGENDA_USER = "agenda@example.invalid"
 PASSIVE_USER = "passive@example.invalid"
+RHYTHM_USER = "rhythm@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
 LOCK = threading.RLock()
 
@@ -200,6 +201,28 @@ def passive_account():
     return a
 
 
+
+def rhythm_account():
+    a=account(RHYTHM_USER,"Rhythm Willow")
+    at=now();offset=12-at.hour
+    zone="UTC" if offset==0 else "Etc/GMT"+("-" if offset>0 else "+")+str(abs(offset))
+    local=at.astimezone(ZoneInfo(zone));day=local.date().isoformat()
+    a["profile"].update(timezone=zone,nags_enabled=True)
+    a["state"].update(streak_current=5,streak_best=5)
+    a["closures"].update((local.date()-timedelta(days=i)).isoformat() for i in range(1,8))
+    add_task(a,"Willow flexible task",day,duration=20)
+    start=local.replace(second=0,microsecond=0)
+    a["rhythm_target"]={"kind":"rhythm","clock":start.strftime("%H:%M"),"at_ms":int(start.timestamp()*1000)}
+    return a
+
+def rhythm_fixture_target(a):
+    target=a.get("rhythm_target");zone=a["profile"]["timezone"];at=now();local=at.astimezone(ZoneInfo(zone));day=local.date().isoformat()
+    if not target or not a["profile"]["nags_enabled"] or a["profile"].get("morning_review_time") or a["state"]["streak_current"]<5:return None
+    if not any(row["occurrence_date"]==day and row["status"]=="pending" for row in a["occurrences"].values()) or any(row["occurrence_date"]==day and row["status"]=="done" for row in a["occurrences"].values()):return None
+    if at.timestamp()*1000>=target["at_ms"]+3600000:return None
+    return target
+
+
 def routine_source(task):
     if not task or task["kind"]!="routine":return None
     return {"id":task["id"],"revision":task["offline_revision"],"start":task["routine_start_date"],"title":task["title"],
@@ -352,14 +375,14 @@ class Handler(BaseHTTPRequestHandler):
                 ACCOUNTS[email]["focus_offset"] += seconds
                 return self.respond({"advanced":seconds})
             if self.command=="POST" and u.path=="/qa/passive-result":
-                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or b!={"email":PASSIVE_USER}:
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER):
                     return self.reject("QA control required",403)
-                a=ACCOUNTS.get(PASSIVE_USER)
+                a=ACCOUNTS.get(b["email"])
                 if not a:return self.reject("Fixture account unavailable",404)
                 return self.respond({"attempts":a["passive_attempts"],"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -378,6 +401,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=repeating_promise_account()
                 if email==PASSIVE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=passive_account()
+                if email==RHYTHM_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=rhythm_account()
                 if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
                     return self.reject("Invalid login credentials")
                 return self.respond(session(email))
@@ -470,6 +495,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject("Unimplemented fixture operation: " + endpoint, 404)
 
     def rpc(self, action, a, b):
+        if action=="rhythm_checkin_snapshot":
+            zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
+            owner=a["user"]["id"]
+            if b.get("expected_owner")!=owner:return self.reject("Exact rhythm owner required",403)
+            if b!={"expected_owner":owner,"expected_zone":zone,"expected_today":today}:return self.reject("Exact rhythm calendar required",409)
+            return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":rhythm_fixture_target(a)})
         if action=="recovery_day_snapshot":
             owner=a["user"]["id"];zone=a["profile"]["timezone"]
             if b.get("expected_owner")!=owner:return self.reject("Exact history owner required",403)
@@ -633,6 +664,17 @@ class Handler(BaseHTTPRequestHandler):
             if set(r)!={"owner_id","claim_id","day","zone","rule_id","reminder_key","target"}:
                 return self.reject("Exact claim required")
             t=r.get("target")
+            if r["rule_id"]=="H1_rhythm_checkin":
+                at=now();zone=a["profile"]["timezone"];today=at.astimezone(ZoneInfo(zone)).date().isoformat()
+                try:uuid.UUID(r["claim_id"])
+                except (ValueError,TypeError,KeyError):return self.reject("Invalid rhythm claim")
+                key="rhythm-checkin/"+today
+                a["passive_attempts"]+=1
+                if r["day"]!=today or r["zone"]!=zone or r["reminder_key"]!=key or not t or t!=rhythm_fixture_target(a) or at.timestamp()*1000<t["at_ms"]:
+                    return self.respond({**r,"outcome":"ineligible"})
+                if key in a["passive_claims"] or any(c["claim_id"]==r["claim_id"] for c in a["passive_claims"].values()):return self.respond({**r,"outcome":"already_claimed"})
+                a["passive_claims"][key]=r
+                return self.respond({**r,"outcome":"claimed"})
             if not isinstance(t,dict) or set(t)!={"kind","task_id","occurrence_id","start_ms","deferred"} or t.get("kind")!="task":
                 return self.reject("Fixture supports only the actual task phase")
             try:
@@ -659,7 +701,7 @@ class Handler(BaseHTTPRequestHandler):
         if action == "log_owned_event":
             if not b.get("p_client_event_id"):
                 return self.reject("Missing event receipt")
-            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id")=="B1_task_due_at_time":
+            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin"):
                 payload=b.get("p_payload") or {};claimed=a["passive_claims"].get(payload.get("reminder_key"))
                 if not claimed or payload.get("passive_claim_id")!=claimed["claim_id"] or payload.get("sequence_id")!=claimed["claim_id"] or payload.get("beat_index")!=0:
                     return self.respond({"client_event_id":b["p_client_event_id"],"logged":False,"outcome":"invalid_passive_claim"})

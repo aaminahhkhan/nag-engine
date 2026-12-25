@@ -12,6 +12,7 @@ import { computeTeaseScore, freshShutdownEvidence, idleTeasingDetector } from '.
 import { FIRST_THREE_RULES } from '../rules/rules';
 import {eveningReviewDetector} from '../rules/detectors/eveningReviewDetector';
 import {morningReviewDetector} from '../rules/detectors/morningReviewDetector';
+import {rhythmCheckInDetector} from '../rules/detectors/rhythmCheckInDetector';
 import {taskMoveDetector} from '../rules/detectors/taskMoveDetector';
 import { Event, Nag, PrayerContext, RulesConfig, TaskContext, UserState } from '../rules/types';
 import linesData from '../content/lines.sus.json';
@@ -682,6 +683,8 @@ export class XSessionController {
     tasks: TaskContext[];
     prayers?: PrayerContext[];
     authoritativeTasks?:boolean;
+    rhythmTarget?:import('../rules/types').ReviewSlotTarget;
+    rhythmProtectedReady?:boolean;
     moveTasks?:TaskContext[];
     deferredTaskReminders?:readonly import('../rules/types').DeferredTaskReminder[];
     excludedPassiveClaims?:import('../rules/types').EngineContext['excluded_passive_claims'];
@@ -692,11 +695,12 @@ export class XSessionController {
       events: this.events,
       state,
       now,
-      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector],
+      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector,rhythmCheckInDetector],
       context: {
         current_screen: screen,
         tasks,
         task_snapshot_authoritative:params.authoritativeTasks===true,
+        rhythm_target:params.rhythmTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
         move_tasks:params.moveTasks,
         deferred_task_reminders:params.deferredTaskReminders,
         excluded_passive_claims:params.excludedPassiveClaims,

@@ -235,6 +235,12 @@
       "A few things slipped. Start with one.",
       "Take a look at what’s left. Is the plan still doable?"
     ],
+    "H1_rhythm": ["Hm. You’ve been showing up lately. If today’s slower, rest.", "You’ve kept at it for days. It’s okay to take today gently.", "hey. things can wait a bit if you need a break."],
+    "H1_rhythm_wary": ["Five steady days. A slower one doesn’t erase them.", "You’ve been consistent. You can take a breath today."],
+    "H1_rhythm_grudging": ["you’ve been showing up. don’t run yourself down, alright?", "A slower day? That’s fine. Take your time."],
+    "H1_rhythm_reluctant": ["hey. you’ve done well showing up. rest if you need to.", "You don't have to keep every day at the same pace."],
+    "H1_rhythm_mild": ["you’ve been steady lately. a little rest is fine."],
+    "H1_rhythm_strict": ["you’ve been consistent. don’t force it if you’re tired."],
     "B6": [
       "Hey. Want to check today’s plan before we start?",
       "It’s your check-in time. How’s your energy today?",

@@ -4,6 +4,8 @@ import { Image, type ImageSourcePropType, Pressable, ScrollView, StyleSheet, Tex
 import type { BubbleMessage } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { blueHourHome as blue } from '../theme/blueHourHome';
+import {visualSemantics as meaning} from '../theme/visualSemantics';
+import {RHYTHM_RULE} from '@foundation/core';
 
 type XCompanionProps = {
   bubbles: BubbleMessage[];
@@ -83,11 +85,13 @@ export function XMessageStack({bubbles,onDismissBubbles,onOpenMorningCheckIn,ful
               key={bubble.id}
               style={[
                 styles.bubble,
+                bubble.ruleId===RHYTHM_RULE&&styles.careBubble,
                 fullWidth&&styles.homeBubble,
                 idx === bubbles.length - 1 && styles.bubbleLast,
               ]}
             >
-              <Text accessibilityLiveRegion="polite" style={styles.bubbleText}>
+              {bubble.ruleId===RHYTHM_RULE&&<Text style={styles.careCaption}>A little check-in</Text>}
+              <Text accessibilityLiveRegion="polite" style={[styles.bubbleText,bubble.ruleId===RHYTHM_RULE&&styles.careText]}>
                 {bubble.text}
               </Text>
             </View>
@@ -147,6 +151,9 @@ const styles = StyleSheet.create({
     paddingVertical: theme.spacing.xs,
     maxWidth: 260,
   },
+  careBubble:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},
+  careCaption:{color:meaning.care.ink,fontSize:11,fontWeight:'800',marginBottom:2},
+  careText:{color:meaning.care.ink},
   bubbleLast: {
     borderBottomLeftRadius: theme.radii.sm / 2,
   },

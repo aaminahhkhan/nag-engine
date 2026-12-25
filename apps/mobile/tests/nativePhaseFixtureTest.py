@@ -98,7 +98,7 @@ class NativePhaseFixture(unittest.TestCase):
         def top_level_calls(name):
             return [node.value.func.id for node in functions[name].body if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Name)]
         self.assertEqual(top_level_calls("domain_phase")[:-1],[
-            "reviewed_agenda_schedule","historical_repeating_promise","prayer_break","focus_earning","passive_nag_claim","private_reminder_chat","focused_memory","focused_achievements","focused_first_plan"])
+            "reviewed_agenda_schedule","historical_repeating_promise","prayer_break","focus_earning","passive_nag_claim","rhythm_checkin","private_reminder_chat","focused_memory","focused_achievements","focused_first_plan"])
         calls=top_level_calls("account_phase")
         for required in ["profile_settings_peer","offline_agenda","quick_chat_tools","multi_day_study"]:
             self.assertEqual(calls.count(required),1,required)

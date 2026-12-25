@@ -73,6 +73,8 @@ export interface EngineContext {
   room_poke_boundary?: number;
   tasks?: TaskContext[];
   task_snapshot_authoritative?: boolean;
+  rhythm_target?:ReviewSlotTarget;
+  rhythm_protected_ready?:boolean;
   move_tasks?: TaskContext[];
   deferred_task_reminders?:readonly DeferredTaskReminder[];
   /** Canonical phases reserved elsewhere or capped; never dialogue history. */
@@ -177,6 +179,7 @@ export interface Nag {
   move_target?:MoveNagTarget;
   evening_target?:EveningReviewTarget;
   morning_target?:ReviewSlotTarget;
+  rhythm_target?:ReviewSlotTarget;
   prayer?: string;
   prayer_date?: string;
 }

@@ -11,6 +11,7 @@ import { taskDueDetector } from './detectors/taskDueDetector';
 import { taskMoveDetector } from './detectors/taskMoveDetector';
 import {eveningReviewDetector} from './detectors/eveningReviewDetector';
 import {morningReviewDetector} from './detectors/morningReviewDetector';
+import {rhythmCheckInDetector} from './detectors/rhythmCheckInDetector';
 import { taskOverdueDetector } from './detectors/taskOverdueDetector';
 import {
   addDeleteLoopDetector,
@@ -68,7 +69,7 @@ export function getMissingLinePoolsReport(): {
       'D6 (merged into D5)',
       'E4 (delegates to I2)',
       'F2 / F3 / F4 (grouped as F1_cooldown_screen, F1_back_too_soon, F1_back_and_calm)',
-      'H1_beat_2 / H1_beat_3 (3-beat note in heading; pool H has single line)',
+      'H1_beat_2 / H1_beat_3 (safe single claimed care beat instead of repeat nags)',
       'I1 (tone modifier — no standalone pool)',
       'I3 (heavy day at high trust — needs wary/grudging/reluctant C3)',
       'I4 (trust crash — no standalone pool)',
@@ -173,6 +174,7 @@ export class RulesEngine {
       taskMoveDetector,
       eveningReviewDetector,
       morningReviewDetector,
+      rhythmCheckInDetector,
       idleDetector,
       promiseDetector,
       streakAndPraiseDetector,
@@ -271,7 +273,7 @@ export class RulesEngine {
           // shared by all the user's tasks. Legacy records still count toward the cap.
           return !ruleHistory.some((h) => h.fired_at<=now && h.reminder_key === signal.data.reminder_key);
         }
-        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review') && signal.data?.reminder_key &&
+        if((rule.detector==='prayer_window_passed'||rule.detector==='task_move'||rule.detector==='evening_review'||rule.detector==='morning_review'||rule.detector==='rhythm_checkin') && signal.data?.reminder_key &&
           ruleHistory.some(h=>h.fired_at<=now&&h.reminder_key===signal.data.reminder_key))return false;
         return rule.cooldown_s <= 0 || !ruleHistory.some(
           (h) => h.fired_at<=now && (now.getTime() - h.fired_at.getTime()) / 1000 < rule.cooldown_s,
@@ -311,6 +313,9 @@ export class RulesEngine {
           prayer_date: matchingSignal.data.prayer_date,
           reminder_key: matchingSignal.data.reminder_key,
         } : {}),
+        ...(rule.detector==='rhythm_checkin'&&matchingSignal.data?.rhythm_target?{
+          reminder_key:matchingSignal.data.reminder_key,rhythm_target:matchingSignal.data.rhythm_target,
+        }:{}),
         ...(rule.detector==='morning_review'&&matchingSignal.data?.morning_target?{
           reminder_key:matchingSignal.data.reminder_key,morning_target:matchingSignal.data.morning_target,
         }:{}),

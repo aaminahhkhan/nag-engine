@@ -4,6 +4,7 @@ import type {Nag,PrayerContext,TaskContext,UserState} from '../rules/types';
 import {taskReminderKey,deferredReminderRelevant} from '../rules/detectors/taskDueDetector';
 import {eveningReviewStillRelevant} from '../rules/detectors/eveningReviewDetector';
 import {morningReviewStillRelevant} from '../rules/detectors/morningReviewDetector';
+import {rhythmTargetStillRelevant,RHYTHM_RULE} from '../rules/detectors/rhythmCheckInDetector';
 import {moveNagTargetRelevant} from '../rules/detectors/taskMoveDetector';
 import {getTaskReminderTimes} from '../notifications/taskTiming';
 import {profileDayKey} from '../clock/profileDay';
@@ -21,6 +22,7 @@ export function canShowInAppNag(input:{state:UserState;screen:string;now:Date;fo
 /** Check the exact canonical occurrence/schedule before displaying an
  * additional beat or keeping a reminder on-screen after a data refresh. */
 export function nagTargetStillRelevant(nag:Nag,tasks:TaskContext[],prayers:PrayerContext[],now:Date,timezone='UTC',eveningTime?:string|null,morningTime?:string|null):boolean{
+ if(nag.rule_id===RHYTHM_RULE)return !!nag.rhythm_target&&rhythmTargetStillRelevant(nag.rhythm_target,tasks,now,timezone,morningTime);
  if(nag.rule_id==='B6_morning_review')return !!nag.morning_target&&morningReviewStillRelevant(nag.morning_target,now,timezone,morningTime);
  if(nag.rule_id==='B3_evening_review')return !!nag.evening_target&&eveningReviewStillRelevant(nag.evening_target,tasks,now,timezone,eveningTime);
  if(nag.rule_id==='B5_repeated_move')return !!nag.move_target&&tasks.some(t=>moveNagTargetRelevant(nag.move_target!,t,now));

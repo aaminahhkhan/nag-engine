@@ -236,6 +236,10 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.phase === 'warn'
   },
 
+  // H1 is a low-priority care cue after a verified consistent rhythm.
+  {id:'H1_rhythm_checkin',enabled:true,family:'streak',detector:'rhythm_checkin',priority:44,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'H1_rhythm',delivery:'bubble'},
+
   // B6 is a gentle opt-in daytime invitation, only on Home/Agenda.
   {id:'B6_morning_review',enabled:true,family:'task',detector:'morning_review',priority:64,
     screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B6',delivery:'bubble'},

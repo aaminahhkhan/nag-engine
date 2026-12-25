@@ -255,7 +255,8 @@ function SignedInShell({
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
   const suspendNags=route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet;
-  const data = useLifeQuestData(session, route,suspendNags);
+  const protectedPlan=useProtectedTime(session.user.id);
+  const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent});
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
   const draftZone=data.agendaUnavailable||!data.profile?(data.lastConfirmedAgenda?.zone??data.profile?.timezone??null):(data.profile?.timezone??null);
   const draftDay=draftZone?profileDayKey(data.now,draftZone):null;
@@ -288,7 +289,6 @@ function SignedInShell({
   const memory = usePlannerMemory(session.user.id,data.todayDate);
   const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile, data.profile?.legacy_medication_zone??data.profile?.timezone??data.timezone);
   const starter=useStarterPlan(session.user.id);
-  const protectedPlan=useProtectedTime(session.user.id);
   const protectedAlertStatus=useProtectedReminders(session.user.id,protectedPlan,data.calendarChanging?null:data.profile);
   const medicationPlan=useMemo(()=>privateReminderPlanning(medications.store,data.todayDate,data.timezone),[medications.store,data.todayDate,data.timezone]);
   const medicationPlanReady=medications.ready&&!medications.error&&!medications.saving&&!medicationPlan.needsReview;

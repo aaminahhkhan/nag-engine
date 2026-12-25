@@ -148,6 +148,24 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(action("claim")[1]["coins_awarded"],1)
         self.assertEqual(self.call("/rest/v1/user_state",token)[1]["coins"],1)
 
+    def test_rhythm_claim_and_snapshot_exact_owner(self):
+        token,owner=self.login(fixture.RHYTHM_USER)
+        other,_=self.login(fixture.EXISTING)
+        a=fixture.ACCOUNTS[fixture.RHYTHM_USER];zone=a["profile"]["timezone"]
+        day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
+        payload={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
+        path="/rest/v1/rpc/rhythm_checkin_snapshot"
+        status,value=self.call(path,token,payload)
+        self.assertEqual(status,200);self.assertEqual(value["target"],a["rhythm_target"])
+        self.assertEqual(self.call(path,other,payload)[0],403)
+        r={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"H1_rhythm_checkin","reminder_key":"rhythm-checkin/"+day,"target":value["target"]}
+        claim="/rest/v1/rpc/claim_passive_nag"
+        self.assertEqual(self.call(claim,token,{"p_request":{**r,"zone":"bad/zone"}})[1]["outcome"],"ineligible")
+        self.assertEqual(self.call(claim,token,{"p_request":r})[1]["outcome"],"claimed")
+        self.assertEqual(self.call(claim,token,{"p_request":{**r,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+        self.assertEqual(self.call(claim,other,{"p_request":r})[0],403)
+        self.assertEqual(a["state"]["coins"],0)
+
     def test_passive_claim_is_one_shot_and_owner_bound(self):
         token,owner=self.login(fixture.PASSIVE_USER)
         foreign,_=self.login(fixture.EXISTING)

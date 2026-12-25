@@ -1,7 +1,8 @@
 import {profileDayKey} from '../clock/profileDay';
 import type {Nag} from '../rules/types';
+import {RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot} from '../rules/detectors/rhythmCheckInDetector';
 
-export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move'] as const;
+export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move','H1_rhythm_checkin'] as const;
 export type ClaimedPassiveRule=typeof CLAIMED_PASSIVE_RULES[number];
 export function requiresPassiveNagClaim(rule:string):rule is ClaimedPassiveRule {
  return (CLAIMED_PASSIVE_RULES as readonly string[]).includes(rule);
@@ -9,6 +10,7 @@ export function requiresPassiveNagClaim(rule:string):rule is ClaimedPassiveRule 
 type ClaimTarget=
  |{kind:'task';task_id:string;occurrence_id:string;start_ms:number;deferred:boolean}
  |{kind:'move';task_id:string;occurrence_id:string;event_id:string;target_day:string;target_ms:number;event_ms:number}
+ |{kind:'rhythm';clock:string;at_ms:number}
  |{kind:'morning';clock:string;at_ms:number}
  |{kind:'evening';clock:string;at_ms:number;total:number;pending:number};
 export type PassiveNagClaim={owner_id:string;claim_id:string;day:string;zone:string;rule_id:ClaimedPassiveRule;reminder_key:string;target:ClaimTarget};
@@ -40,6 +42,11 @@ export function makePassiveNagClaim(nag:Nag,owner:string,id:string,now:Date,zone
       !validMillis(move.scheduledAt)||!validMillis(move.at)||profileDayKey(new Date(move.scheduledAt),zone)!==move.day||
       now.getTime()<move.at||now.getTime()>=move.at+90_000)return null;
    target={kind:'move',task_id:move.taskId,occurrence_id:move.occurrenceId,event_id:event,target_day:move.day,target_ms:move.scheduledAt,event_ms:move.at};
+ }else if(nag.rule_id==='H1_rhythm_checkin'){
+   const r=nag.rhythm_target;
+   if(!r||r.day!==day||r.zone!==zone||key!=='rhythm-checkin/'+day||now.getTime()<r.at||now.getTime()>=r.at+RHYTHM_WINDOW_MS)return null;
+   target={kind:'rhythm',clock:r.clock,at_ms:r.at};
+   if(!parseRhythmCheckInSnapshot({owner_id:owner,profile_day:day,profile_timezone:zone,target},owner,day,zone))return null;
  }else{
    const evening=nag.rule_id==='B3_evening_review';
    const review=evening?nag.evening_target:nag.morning_target;
