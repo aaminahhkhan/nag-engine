@@ -142,7 +142,8 @@ const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
    await page.getByRole('checkbox',{name:/Read a chapter/}).waitFor();
    await page.getByRole('checkbox',{name:/Review notes/}).waitFor();
    await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
-   await page.getByText('Review notes',{exact:true}).first().waitFor();
+   await page.getByRole('tab',{name:'Routines',exact:true}).tap();
+   await page.getByTestId('agenda-upcoming-routines').getByText('Review notes',{exact:true}).waitFor();
    await page.goto(site+'#/cards');await button('Open card: January exam').waitFor();
    await page.goto(site);await page.reload();assert.equal(await invitation.count(),0);
    if(w===430){

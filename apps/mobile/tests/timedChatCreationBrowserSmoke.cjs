@@ -109,7 +109,7 @@ async function check(browser,width,height){
   await dialog().getByRole('button',{name:'Close'}).tap();assert.equal(calls.length,2);
   await b('Agenda').tap();await page.getByRole('tab',{name:'Coming up',exact:true}).tap();
   await page.getByText('Read notes',{exact:true}).waitFor();
-  await b('Edit routine Drink water').waitFor();await page.getByText('Starts 25 Dec 2026',{exact:true}).waitFor();
+  await page.getByRole('tab',{name:'Routines',exact:true}).tap();await b('Edit routine Drink water').waitFor();await page.getByText('Starts 25 Dec 2026',{exact:true}).waitFor();
   assert.equal(occurrences[0].occurrence_date,tomorrow);assert.equal(generated().some(o=>o.occurrence_date===today),false);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await goChat();await send('Add task: Review tomorrow at 6 pm');await field('Task title').waitFor();

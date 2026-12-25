@@ -21,6 +21,7 @@ import AgendaStudySection from './AgendaStudySection';
 import StudySlotPlanner from './StudySlotPlanner';
 import AgendaTimeline from './AgendaTimeline';
 import AgendaTaskFilter from './AgendaTaskFilter';
+import FocusedSectionTabs from './FocusedSectionTabs';
 import {filterAgendaTasks,type AgendaTaskView} from '@foundation/core';
 import PreviousDayRecovery from './PreviousDayRecovery';
 import type { useProjectCards } from '../lib/useProjectCards';
@@ -115,6 +116,7 @@ export default function AgendaScreen({
   const [moveNotice,setMoveNotice] = useState('');
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const [deleteRoutine,setDeleteRoutine] = useState<string|null>(null);
+  const [upcomingView,setUpcomingView]=useState<'scheduled'|'routines'>('scheduled');
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
   const [taskView,setTaskView]=useState<AgendaTaskView>('all'),[taskQuery,setTaskQuery]=useState(''),[taskSearchOpen,setTaskSearchOpen]=useState(false);
@@ -131,6 +133,19 @@ export default function AgendaScreen({
   const showToday = !blueHourReview || section === 'Today';
   const showUpcoming = !blueHourReview || section === 'Coming up';
   const showStudy = !blueHourReview || section === 'Study';
+  const showScheduled=showUpcoming&&(!blueHourReview||upcomingView==='scheduled');
+  const showRoutines=showUpcoming&&(!blueHourReview||upcomingView==='routines');
+  // Use saved occurrence dates (profile calendar), not device-local dates.
+  const upcomingGroups = new Map<string,HomeTaskItem[]>();
+  for(const task of [...upcomingOccurrences].sort((a,b)=>a.occurrence_date.localeCompare(b.occurrence_date)
+    ||(a.scheduled_at??'Z').localeCompare(b.scheduled_at??'Z')||a.id.localeCompare(b.id))){
+    const group=upcomingGroups.get(task.occurrence_date)??[];
+    group.push(task);upcomingGroups.set(task.occurrence_date,group);
+  }
+  const switchUpcoming=(view:'scheduled'|'routines')=>{
+    setUpcomingView(view);setDeleteRoutine(null);setMoveNotice('');
+    list.current?.scrollTo({y:0,animated:false});
+  };
   const showingPlan = blueHourReview && showToday && plannerOpen;
   useEffect(()=>{list.current?.scrollTo({y:0,animated:false});},[showingPlan]);
   useEffect(()=>{onDayWindowActive?.(showingPlan);return()=>onDayWindowActive?.(false);},[showingPlan,onDayWindowActive]);
@@ -182,11 +197,16 @@ export default function AgendaScreen({
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);resetTaskFilters();}}
+          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
       </View>}
+
+      {blueHourReview&&showUpcoming&&<FocusedSectionTabs label="Coming up views" selected={upcomingView} onSelect={switchUpcoming} sections={[
+            {id:'scheduled',label:'Scheduled ('+upcomingOccurrences.length+')',accessibleLabel:'Scheduled tasks'},
+            {id:'routines',label:'Routines ('+routines.length+')',accessibleLabel:'Routines'},
+          ]}/>}
 
       {/* Visible Error Banner */}
       {!!error && (
@@ -249,15 +269,22 @@ export default function AgendaScreen({
             onStudy={s=>{if(s.linked){setSelectedStudy({cardId:s.cardId,sessionId:s.sessionId});setSection('Study');}else onOpenCards(s.cardId);}}/>}
           {initialRecovery&&freeTimeCard}</>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
-          {showUpcoming && !loading && upcomingOccurrences.length>0 && <View style={[styles.taskCard, styles.seriesPanel, blueHourReview && review.panel]} accessible={false}>
-            <View style={styles.taskInfo}>
-              <Text accessibilityRole="header" style={[styles.taskTitle, blueHourReview && review.heading]}>Coming up</Text>
-              {[...upcomingOccurrences].sort((a,b)=>a.occurrence_date.localeCompare(b.occurrence_date)
-                || (a.scheduled_at ?? 'Z').localeCompare(b.scheduled_at ?? 'Z')).map(task=>(
-                <View key={task.id} style={styles.metaRow}>
+          {blueHourReview&&showScheduled&&!loading&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={review.todayBanner}>
+            <Text accessibilityRole="header" style={review.streamHeading}>Plan ahead</Text>
+            <View style={styles.planningActions}>
+              {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(1)} style={[review.lightButton,styles.planningAction]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
+              {!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda} style={[review.lightButton,styles.planningAction]}><Text style={review.actionText}>See later dates</Text></Pressable>}
+            </View>
+            {!!onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
+          </View>}
+          {showScheduled && !loading && upcomingOccurrences.length>0 && <View style={styles.upcomingGroups} testID="agenda-upcoming-scheduled">
+            {[...upcomingGroups].map(([day,tasks])=><View key={day} testID={'agenda-upcoming-date-'+day} style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
+              <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>{formatProjectDate(day)}</Text>
+              {tasks.map((task,index)=>(
+                <View key={task.id} style={[styles.upcomingRow,index>0&&styles.upcomingDivider]}>
                   <View style={styles.taskInfo}>
                     <Text style={[styles.taskTitle, blueHourReview && review.ink]}>{task.title}</Text>
-                    <Text style={[styles.metaText, blueHourReview && review.body]}>{formatProjectDate(task.occurrence_date)} · {taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
+                    <Text style={[styles.metaText, blueHourReview && review.body]}>{taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time) ?? 'No time set'}</Text>
                   </View>
                   {task.kind==='one_off'&&task.status==='pending'&&<Pressable accessibilityRole="button" accessibilityLabel={`Edit upcoming ${task.title}`} disabled={busy||isTaskLocked(task.task_id)} onPress={()=>onEditTask(task)} style={[styles.editBtn,blueHourReview&&review.lightButton]}><Text style={[styles.editText,blueHourReview&&review.actionText]}>Edit</Text></Pressable>}
                   {(task.kind==='one_off'||task.kind==='routine'&&taskClockNeedsReview(task)) && task.status==='pending' && <Pressable accessibilityLabel={task.kind==='routine'?`Review upcoming time for ${task.title}`:`Move upcoming ${task.title}`} accessibilityRole="button"
@@ -267,9 +294,9 @@ export default function AgendaScreen({
                   </Pressable>}
                 </View>
               ))}
-            </View>
+            </View>)}
           </View>}
-          {showUpcoming && !loading && routines.length>0 && <View style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
+          {showRoutines && !loading && routines.length>0 && <View testID="agenda-upcoming-routines" style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
             <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>Your routines</Text>
             <Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days and future reminder times, even on a day off.</Text>
             {routines.map(routine=><View key={routine.task_id} style={styles.seriesRow}>
@@ -288,16 +315,12 @@ export default function AgendaScreen({
               </View>}
             </View>)}
           </View>}
-          {blueHourReview && section === 'Coming up' && !loading && upcomingOccurrences.length===0 &&
+          {blueHourReview && showScheduled && !loading && upcomingOccurrences.length===0 &&
             <View style={review.panel}><Text accessibilityRole="header" style={review.heading}>Nothing coming up</Text>
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
-          {blueHourReview&&showUpcoming&&!loading&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={review.todayBanner}>
-            <Text accessibilityRole="header" style={review.streamHeading}>Plan ahead</Text>
-            <View style={styles.planningActions}>
-              {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(1)} style={[review.lightButton,styles.planningAction]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
-              {!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda} style={[review.lightButton,styles.planningAction]}><Text style={review.actionText}>See later dates</Text></Pressable>}
-            </View>
-            {!!onReviewEditRecovery&&<Pressable accessibilityRole="button" onPress={onReviewEditRecovery} style={review.lightButton}><Text style={review.actionText}>Check unfinished edit</Text></Pressable>}
+          {blueHourReview&&showRoutines&&!loading&&routines.length===0&&<View style={review.panel}>
+            <Text accessibilityRole="header" style={review.heading}>No routines yet</Text>
+            <Text style={review.body}>Create a repeating task from Add task. Your saved routine definitions will appear here.</Text>
           </View>}
           {blueHourReview && section==='Timeline' && <AgendaTimeline
             tasks={[...sortedTasks,...upcomingOccurrences]} cards={projects.cards} prayers={prayers}
@@ -331,7 +354,7 @@ export default function AgendaScreen({
                 else if(item?.kind==='routine'&&!busy)onEditTask(item);
                 else if(item?.kind==='one_off'&&item.status==='pending'&&!busy&&!isTaskLocked(item.task_id))
                   onPreviewMove(item,notice=>{if(notice)setMoveNotice(notice);});
-                else setSection('Coming up');
+                else {setUpcomingView('scheduled');setDeleteRoutine(null);setSection('Coming up');}
               }
             }} />}
           {showStudy && recoveryOwner && <StudySlotPlanner key={recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudySlotsActive}/>}
@@ -628,6 +651,9 @@ const styles = StyleSheet.create({
     padding: theme.spacing.sm,
     gap: theme.spacing.sm,
   },
+  upcomingGroups:{gap:8},
+  upcomingRow:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:6,minHeight:48,paddingVertical:4},
+  upcomingDivider:{borderTopWidth:1,borderTopColor:'#d4c4b9'},
   seriesPanel: {flexDirection:'column', alignItems:'stretch'},
   seriesRow: {gap:5,paddingTop:8,borderTopWidth:1,borderTopColor:theme.colors.border},
   taskCardDone: {
