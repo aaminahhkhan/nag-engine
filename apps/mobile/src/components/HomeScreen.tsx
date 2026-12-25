@@ -187,7 +187,7 @@ export default function HomeScreen({
   const playerTitle = equippedPlayerTitle(userState?.equipped_title,userState?.title_level_reached);
 
   return (
-    <View style={[styles.root,{backgroundColor:blue.night}]} testID="home-blue-hour">
+    <View style={styles.root} testID="home-blue-hour">
       <BlueHourSkyline style={styles.skyline}/>
       {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
       <View style={styles.topBar}>
