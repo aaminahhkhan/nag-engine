@@ -3,6 +3,7 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import type {ProtectedTime,NamedStudyBlock,StudySlotWindow,StudySlotDayWindow,StudyFocusSeed} from '@foundation/core';
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
+import HomeQuestGlyph from './HomeQuestGlyph';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import {
@@ -260,7 +261,8 @@ export default function AgendaScreen({
           </View>}
           {!loading && !blueHourReview && freeTimeCard}
           {!loading && blueHourReview && showToday && <View style={[review.todayBanner,styles.focusSummary]}>
-            <View style={review.taskHeader}>
+            <View style={[review.taskHeader,styles.summaryHeader]}>
+              <View style={styles.summaryIcon}><HomeQuestGlyph id={showingPlan?'plan':'agenda'}/></View>
               <View style={styles.taskOverview}>
                 <Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading]}>{showingPlan ? 'Plan your day' : 'Today’s tasks'}</Text>
                 {!showingPlan && <Text accessibilityLiveRegion="polite" style={[review.streamMeta,styles.summaryMeta]}>{completedCount} of {trackCount} done</Text>}
@@ -291,7 +293,7 @@ export default function AgendaScreen({
           {initialRecovery&&freeTimeCard}</>}
           {!!moveNotice && <Text accessibilityLiveRegion="polite" style={[styles.metaText,blueHourReview&&review.streamMeta]}>{moveNotice}</Text>}
           {blueHourReview&&showScheduled&&!loading&&(onOpenBatchPlanner||onOpenLaterAgenda||onReviewEditRecovery)&&<View style={[review.todayBanner,styles.planSummary]}>
-            <Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading]}>Plan ahead</Text>
+            <View style={styles.summaryHeader}><View style={styles.summaryIcon}><HomeQuestGlyph id="plan"/></View><Text accessibilityRole="header" style={[review.streamHeading,styles.summaryHeading,styles.summaryFlexible]}>Plan ahead</Text></View>
             <View style={styles.planningActions}>
               {!!onOpenBatchPlanner&&<Pressable accessibilityRole="button" accessibilityLabel="Plan several tasks" onPress={()=>onOpenBatchPlanner(1)} style={[review.lightButton,buttonArt.primary,styles.planningAction]}><Text style={[review.actionText,styles.planningLabel]}>Plan several</Text></Pressable>}
               {!!onOpenLaterAgenda&&<Pressable accessibilityRole="button" accessibilityLabel="See later dates" onPress={onOpenLaterAgenda} style={[review.lightButton,styles.planningAction]}><Text style={review.actionText}>See later dates</Text></Pressable>}
@@ -393,8 +395,8 @@ export default function AgendaScreen({
               onSearch={()=>{setTaskSearchOpen(value=>!value);if(taskSearchOpen)setTaskQuery('');setTaskActionsId(null);}}
               onReset={resetTaskFilters}/>}
             {sortedTasks.length===0&&!filtering&&(blueHourReview?<View style={review.panel}>
-              <Text style={review.eyebrow}>A LITTLE BREATHING ROOM</Text>
-              <Text accessibilityRole="header" style={review.heading}>No tasks today</Text>
+              <View style={styles.summaryHeader}><View style={[styles.summaryIcon,styles.restIcon]}><HomeQuestGlyph id="rest"/></View><View style={styles.summaryFlexible}><Text style={review.eyebrow}>A LITTLE BREATHING ROOM</Text>
+              <Text accessibilityRole="header" style={review.heading}>No tasks today</Text></View></View>
               <Text style={review.body}>There’s room in your day. Add something if you want, or leave the time free.</Text>
               <Pressable accessibilityRole="button" disabled={busy} onPress={onOpenAddTask} style={[review.lightButton,{alignSelf:'flex-start'},busy&&{opacity:.5}]}><Text style={review.actionText}>Add your first task</Text></Pressable>
             </View>:<View style={styles.stateBox}>
@@ -549,7 +551,11 @@ const styles = StyleSheet.create({
   planningAction:{flex:1,minWidth:112,alignSelf:"stretch",alignItems:"center"},
   focusSummary:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderBottomWidth:3,padding:10,gap:6},
   planSummary:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border,borderBottomWidth:3,padding:10,gap:6},
-  summaryHeading:{color:blue.ink,fontSize:18,fontWeight:'800'},
+  summaryHeader:{flexDirection:'row',alignItems:'center',gap:8},
+  summaryIcon:{width:38,height:38,borderRadius:8,backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border,borderWidth:1,alignItems:'center',justifyContent:'center',flexShrink:0},
+  restIcon:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},
+  summaryFlexible:{flex:1,minWidth:0},
+  summaryHeading:{color:blue.ink,fontSize:19,fontWeight:'800'},
   summaryMeta:{color:blue.secondary,fontSize:13},
   nextScheduled:{color:meaning.plan.ink,backgroundColor:meaning.plan.surface,borderRadius:6,padding:6,fontSize:13},
   semanticDone:{backgroundColor:meaning.done.surface,borderColor:meaning.done.border},

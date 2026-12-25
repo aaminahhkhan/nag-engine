@@ -41,6 +41,7 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    assert.equal(await b('Draft timed task').count(),0);
    const paint=async loc=>loc.evaluate(el=>{const bg=getComputedStyle(el).backgroundColor;const text=el.querySelector('[dir="auto"]')||el.firstElementChild||el;return {bg,ink:getComputedStyle(text).color};});
    const ratio=({bg,ink})=>{const light=s=>s.match(/[\d.]+/g).slice(0,3).map(v=>{const c=+v/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;}).reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);const a=light(bg),b=light(ink);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+   for(const [label,id] of [['I have 25 minutes free','rest'],['What’s left today?','agenda'],['Play a game','chat']]){const glyph=b(label).getByTestId('quest-glyph-'+id);await glyph.waitFor({state:'attached'});const g=await glyph.boundingBox();assert(g&&g.width===28&&g.height===28,'Clear original art for '+label);}
    const starterPaint=await Promise.all(['I have 25 minutes free','What’s left today?','Play a game'].map(n=>paint(b(n))));
    assert.equal(new Set(starterPaint.map(v=>v.bg)).size,3,'Care, planning and play must be visually distinct');assert(starterPaint.every(v=>ratio(v)>=4.5));
    const sendDisabledPaint=await paint(b('Send message'));assert.equal(await b('Send message').isEnabled(),false);assert(ratio(sendDisabledPaint)>=4.5);
@@ -71,7 +72,7 @@ const session={access_token:'tools-fixture-only',refresh_token:'tools-fixture-re
    assert.equal(await input.inputValue(),'Add: ');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Message X');assert.deepEqual(writes,[]);
    await send('Hey X');await page.getByText(/Hey\.|Oh, hi\.|Hi\./).first().waitFor();
    const human=page.getByTestId('chat-message-you').last(),x=page.getByTestId('chat-message-x').last();
-   await human.waitFor();await x.waitFor();const hp=await paint(human),xp=await paint(x);assert.notEqual(hp.bg,xp.bg);assert(ratio(hp)>=4.5&&ratio(xp)>=4.5);
+   await human.waitFor();await x.waitFor();await x.getByTestId('chat-reply-portrait').waitFor();assert.equal(await human.getByTestId('chat-reply-portrait').count(),0,'No duplicate X portrait on user message');const hp=await paint(human),xp=await paint(x);assert.notEqual(hp.bg,xp.bg);assert(ratio(hp)>=4.5&&ratio(xp)>=4.5);
    const hb=await human.boundingBox(),xb=await x.boundingBox();assert(xb.x<hb.x,'X remains visually left, user right');
    await page.screenshot({path:out+'/chat-bubbles-'+w+'.png'});
    // Opening a utility must preserve a real, unsubmitted task review, and

@@ -1,15 +1,18 @@
 import StarlightIcon from './StarlightIcon';
+import HomeQuestGlyph from './HomeQuestGlyph';
+import BlueHourSkyline from './BlueHourSkyline';
+import {BlueHourProgress} from './BlueHourMotion';
 import {equippedPlayerIconSkin} from '@foundation/core';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {
@@ -79,24 +82,24 @@ type HomeScreenProps = {
 };
 
 const PRIMARY_DESTINATIONS = [
-  {id:'agenda',label:'Agenda',short:'Agenda',icon:'☰'},
-  {id:'chat',label:'Chat with X',short:'Chat',icon:'✎'},
-  {id:'x_room',label:"X's room",short:'Room',icon:'▣'},
+  {id:'agenda',label:'Agenda',short:'Agenda'},
+  {id:'chat',label:'Chat with X',short:'Chat'},
+  {id:'x_room',label:"X's room",short:'Room'},
 ] as const;
 
 const SECONDARY_GROUPS = [
   {title:'Plan & care',items:[
-    {id:'cards',label:'Cards',icon:'▤'},
-    {id:'focus',label:'Focus & earn',icon:'◷'},
-    {id:'promises',label:'Promises',icon:'◈'},
-    {id:'medications',label:'Health log',icon:'+'},
-    {id:'progress',label:'Progress journal',icon:'▥'},
+    {id:'cards',label:'Cards'},
+    {id:'focus',label:'Focus & earn'},
+    {id:'promises',label:'Promises'},
+    {id:'medications',label:'Health log'},
+    {id:'progress',label:'Progress journal'},
   ]},
   {title:'Collections & extras',items:[
-    {id:'daily_gift',label:'Daily gift',icon:'✦'},
-    {id:'shop',label:'Shop',icon:'◇'},
-    {id:'achievements',label:'Achievements',icon:'★'},
-    {id:'help',label:'Help',icon:'?'},
+    {id:'daily_gift',label:'Daily gift'},
+    {id:'shop',label:'Shop'},
+    {id:'achievements',label:'Achievements'},
+    {id:'help',label:'Help'},
   ]},
 ] as const;
 
@@ -116,7 +119,6 @@ function formatLockRemaining(ms: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
-const skyline = require('../../assets/home/blue-hour-skyline.png');
 const SHOW_DEV_TOOLS = process.env.EXPO_PUBLIC_DEV_TOOLS === 'true';
 
 export default function HomeScreen({
@@ -160,6 +162,7 @@ export default function HomeScreen({
 }: HomeScreenProps) {
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
+  const compact=useWindowDimensions().width<360;
 
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const activeProtected=protectedBlocks.some(block=>Date.parse(block.starts_at)<=now.getTime()&&Date.parse(block.ends_at)>now.getTime());
@@ -185,9 +188,7 @@ export default function HomeScreen({
 
   return (
     <View style={[styles.root,{backgroundColor:blue.night}]} testID="home-blue-hour">
-      <View pointerEvents="none" aria-hidden style={styles.skyline}>
-        <Image source={skyline} accessible={false} resizeMode="stretch" style={styles.skylineImage} />
-      </View>
+      <BlueHourSkyline style={styles.skyline}/>
       {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
       <View style={styles.topBar}>
         <View style={styles.identityBlock}>
@@ -210,9 +211,11 @@ export default function HomeScreen({
             </View>}
             <View style={styles.statsRow}>
               <View style={styles.xpPill}>
+                <HomeQuestGlyph id="xp" size={14}/>
                 <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
               </View>
               <View style={styles.coinPill}>
+                <HomeQuestGlyph id="coin" size={14}/>
                 <Text style={styles.coinPillText}>{userState?.coins ?? 0} Coins</Text>
               </View>
             </View>
@@ -262,6 +265,7 @@ export default function HomeScreen({
         {!!selectedPrayerId&&prayerStrip}
           <View style={styles.taskCard} testID="home-task-paper">
             <View style={styles.cardHeader}>
+              <View style={styles.todayEmblem}><HomeQuestGlyph id="agenda"/></View>
               <View style={styles.cardTitleBlock}>
                 <Text accessibilityRole="header" style={styles.cardTitle}>Today</Text>
                 {!loading&&actionableCount>0&&<Text style={styles.cardMeta} accessibilityLiveRegion="polite">{completedCount} of {actionableCount} done</Text>}
@@ -271,15 +275,17 @@ export default function HomeScreen({
               </Pressable>
             </View>
 
+            {!loading&&actionableCount>0&&<BlueHourProgress count={completedCount} total={actionableCount} fillTestID="home-progress-fill"/>}
             {loading ? (
               <View style={styles.stateBox}>
                 <ActivityIndicator color={theme.colors.primary} />
                 <Text style={styles.stateText}>Loading tasks…</Text>
               </View>
             ) : homeTasks.length === 0 ? (
-              <View style={[styles.stateBox,styles.quietState]}>
-                <Text style={styles.emptyTitle}>No tasks today</Text>
-                <Text style={styles.quietCopy}>{activeProtected?'Time set aside. Keep this window free.':'A little breathing room. Add a task only if you need to.'}</Text>
+              <View style={[styles.stateBox,styles.quietState,styles.restPanel]}>
+                <View style={styles.restEmblem}><HomeQuestGlyph id="rest"/></View>
+                <View style={styles.restCopy}><Text style={styles.emptyTitle}>No tasks today</Text>
+                <Text style={styles.quietCopy}>{activeProtected?'Time set aside. Keep this window free.':'A little breathing room. Add a task only if you need to.'}</Text></View>
               </View>
             ) : (
               <View style={styles.taskList}>
@@ -361,14 +367,14 @@ export default function HomeScreen({
           </View>
         {!selectedPrayerId&&prayerStrip}
         {SECONDARY_GROUPS.map(group=><View key={group.title} style={styles.destinationGroup}>
-          <Text accessibilityRole="header" style={styles.groupHeading}>{group.title}</Text>
+          <View style={styles.groupHeadingRow}><Text accessibilityRole="header" style={styles.groupHeading}>{group.title}</Text><View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.groupRule}/></View>
           <View style={styles.destinationGrid}>
             {group.items.filter(item=>!!destinations[item.id]).map(item=><Pressable key={item.id}
               accessibilityRole="button" accessibilityLabel={item.label}
               onPress={destinations[item.id]}
-              style={({pressed})=>[styles.destinationTile,{backgroundColor:meaning[destinationTones[item.id]].surface,borderColor:meaning[destinationTones[item.id]].border},pressed&&buttonArt.pressed]}>
-              {starIcons?<StarlightIcon id={item.id} color={meaning[destinationTones[item.id]].ink}/>:<Text style={[styles.railIcon,{color:meaning[destinationTones[item.id]].ink}]}>{item.icon}</Text>}
-              <Text style={[styles.destinationLabel,{color:meaning[destinationTones[item.id]].ink}]}>{item.label}</Text>
+              style={({pressed})=>[styles.destinationTile,compact&&styles.destinationTileCompact,{backgroundColor:meaning[destinationTones[item.id]].surface,borderColor:meaning[destinationTones[item.id]].border},pressed&&buttonArt.pressed]}>
+              <View style={[styles.destinationEmblem,compact&&styles.destinationEmblemCompact,{borderColor:meaning[destinationTones[item.id]].border}]}>{starIcons?<StarlightIcon id={item.id} scale={3} color={meaning[destinationTones[item.id]].ink}/>:<HomeQuestGlyph id={item.id}/>}</View>
+              <Text style={[styles.destinationLabel,compact&&styles.destinationLabelCompact,{color:meaning[destinationTones[item.id]].ink}]}>{item.label}</Text>
             </Pressable>)}
           </View>
         </View>)}
@@ -383,7 +389,7 @@ export default function HomeScreen({
           {PRIMARY_DESTINATIONS.map(item=><Pressable key={item.id} accessibilityRole="button"
             accessibilityLabel={item.label} onPress={destinations[item.id]}
             style={({pressed})=>[styles.dockItem,pressed&&buttonArt.pressed]}>
-            {starIcons?<StarlightIcon id={item.id} dock/>:<Text style={styles.railIcon}>{item.icon}</Text>}
+            {starIcons?<StarlightIcon id={item.id} dock scale={3}/>:<HomeQuestGlyph id={item.id}/>}
             <Text numberOfLines={1} style={styles.railLabel}>{item.short}</Text>
           </Pressable>)}
         </View>
@@ -420,14 +426,17 @@ const styles = StyleSheet.create({
     height: '39%',
     maxHeight: 235,
   },
-  skylineImage: { width: '100%', height: '100%' },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: theme.spacing.md,
-    paddingTop: theme.spacing.md,
-    paddingBottom: theme.spacing.xs,
+    marginHorizontal: theme.spacing.md,
+    marginTop: theme.spacing.sm,
+    marginBottom: theme.spacing.xs,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    backgroundColor:blue.tile,
+    borderColor:blue.tileBorder,borderWidth:1,borderBottomWidth:2,borderRadius:10,
     gap: theme.spacing.sm,
   },
   identityBlock: {
@@ -437,8 +446,8 @@ const styles = StyleSheet.create({
     gap: theme.spacing.sm,
   },
   levelBadge: {
-    backgroundColor: blue.violet,
-    borderRadius: theme.radii.md,
+    backgroundColor: blue.shadow,
+    borderColor:blue.tileBorder,borderWidth:1,borderRadius: theme.radii.md,
     paddingHorizontal: theme.spacing.sm,
     paddingVertical: theme.spacing.xs,
     minWidth: 52,
@@ -463,28 +472,30 @@ const styles = StyleSheet.create({
   },
   statsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: theme.spacing.xs,
+    alignItems: 'center',flexWrap:'wrap',
+    gap: theme.spacing.xxs,
   },
   xpPill: {
-    backgroundColor: '#e6d9bc',
+    backgroundColor: meaning.muted.surface,
+    flexDirection:'row',alignItems:'center',gap:3,
     borderRadius: theme.radii.pill,
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: 2,
   },
   xpPillText: {
-    color: blue.secondary,
+    color: meaning.muted.ink,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.bold,
   },
   coinPill: {
-    backgroundColor: blue.paper,
+    backgroundColor: meaning.prayer.surface,
+    flexDirection:'row',alignItems:'center',gap:3,
     borderRadius: theme.radii.pill,
     paddingHorizontal: theme.spacing.xs,
     paddingVertical: 2,
   },
   coinPillText: {
-    color: theme.colors.coinText,
+    color: meaning.prayer.ink,
     fontSize: theme.typography.size.xs,
     fontWeight: theme.typography.weight.bold,
   },
@@ -534,19 +545,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderBottomWidth: 3,
     borderColor: blue.paperBorder,
-    padding: theme.spacing.md,
-    gap: theme.spacing.sm,
+    padding: 10,
+    gap: 6,
   },
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'space-between',gap:9,
   },
+  todayEmblem:{width:40,height:40,borderRadius:8,backgroundColor:meaning.plan.surface,borderWidth:1,borderColor:meaning.plan.border,alignItems:'center',justifyContent:'center'},
   cardTitleBlock:{flex:1,gap:2,minWidth:0},
   cardMeta:{fontSize:12,color:blue.secondary},
   cardTitle: {
     color: blue.ink,
-    fontSize: 21,
+    fontSize: 23,
     fontWeight: theme.typography.weight.bold,
   },
   refreshBtn: {
@@ -567,6 +579,9 @@ const styles = StyleSheet.create({
   },
   quietState:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border,borderWidth:1,borderRadius:8,alignItems:'flex-start',padding:10},
   quietCopy:{color:meaning.care.ink,fontSize:13,lineHeight:19},
+  restPanel:{flexDirection:'row',alignItems:'center',gap:9},
+  restEmblem:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:meaning.care.border,backgroundColor:'#f2f8ee'},
+  restCopy:{flex:1,minWidth:0,gap:3},
   contextBanner:{gap:4,padding:10,borderRadius:8,borderWidth:1},
   attentionState:{backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border},
   attentionTitle:{color:meaning.pending.ink,fontSize:14,fontWeight:'800'},
@@ -676,14 +691,19 @@ const styles = StyleSheet.create({
     fontWeight: theme.typography.weight.bold,
   },
   destinationGroup:{gap:6,marginTop:theme.spacing.sm},
+  groupHeadingRow:{flexDirection:'row',alignItems:'center',gap:10},
   groupHeading:{color:blue.cream,fontWeight:'700',fontSize:13,letterSpacing:.3},
+  groupRule:{flex:1,height:1,backgroundColor:blue.tileBorder,opacity:.65},
   destinationGrid:{flexDirection:'row',flexWrap:'wrap',gap:6},
-  destinationTile:{...buttonArt.tile,flexBasis:'48%',flexGrow:1,minHeight:48,paddingHorizontal:10,
+  destinationTile:{...buttonArt.tile,flexBasis:'48%',flexGrow:1,minHeight:50,borderRadius:8,borderBottomWidth:2,paddingHorizontal:8,paddingVertical:5,
     flexDirection:'row',alignItems:'center',gap:8},
-  destinationLabel:{fontSize:13,fontWeight:'700',flex:1},
-  railIcon:{color:blue.gold,fontSize:16,fontWeight:'700'},
+  destinationTileCompact:{paddingHorizontal:6,gap:5},
+  destinationEmblem:{width:36,height:36,flexShrink:0,borderRadius:7,borderWidth:1,backgroundColor:'rgba(255,255,255,.48)',alignItems:'center',justifyContent:'center'},
+  destinationEmblemCompact:{width:32,height:32},
+  destinationLabel:{fontSize:13,lineHeight:17,fontWeight:'700',flex:1,minWidth:0},
+  destinationLabelCompact:{fontSize:12,lineHeight:16},
   railLabel:{color:blue.cream,fontSize:11,fontWeight:'600',textAlign:'center'},
-  dockItem:{...buttonArt.tile,flex:1,minWidth:44,minHeight:46,alignItems:'center',justifyContent:'center',gap:2},
+  dockItem:{...buttonArt.tile,flex:1,minWidth:44,minHeight:46,alignItems:'center',justifyContent:'center',gap:0},
   bottomBar: {
     height: theme.layout.bottomBarHeight,
     flexDirection: 'row',

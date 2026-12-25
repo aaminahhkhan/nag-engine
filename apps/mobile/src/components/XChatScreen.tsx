@@ -9,6 +9,8 @@ import XNameEncounterPanel from './XNameEncounterPanel';
 import {xNameIntent,breakGameIntent,startBreakGame,breakRound,breakGameAnswer,answerBreakGame,nextBreakGame,hasNextBreakRound,type BreakGame,type BreakGameKind} from '@foundation/core';
 import BlueHourHeader from './BlueHourHeader';
 import XPortrait from './XPortrait';
+import HomeQuestGlyph from './HomeQuestGlyph';
+import BlueHourSkyline from './BlueHourSkyline';
 import ChatQuickTools,{type ChatToolGroup} from './ChatQuickTools';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import AsyncStorage from '../lib/accountStorage';
@@ -1808,6 +1810,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         </View>
       </View>
       <View style={styles.feedStage}>
+      <BlueHourSkyline style={styles.chatSkyline}/>
       <ScrollView ref={scroll} testID="chat-conversation-feed" style={[styles.feed,auxiliaryOpen&&styles.threadHidden]} contentContainerStyle={styles.feedContent}
         pointerEvents={auxiliaryOpen?'none':'auto'} accessibilityElementsHidden={auxiliaryOpen} importantForAccessibility={auxiliaryOpen?'no-hide-descendants':'auto'} aria-hidden={auxiliaryOpen}
         keyboardShouldPersistTaps="handled" scrollEventThrottle={80} onLayout={event=>{if(Platform.OS!=='web')nativeGeometry.current.view=event.nativeEvent.layout.height;}}
@@ -1836,7 +1839,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           {historyCount<history.past.length&&<Pressable accessibilityRole="button" style={styles.link} onPress={()=>{stickToLatest.current=false;setHistoryCount(n=>n+20);}}><Text style={styles.linkText}>Show older messages</Text></Pressable>}
         </View>}
         {priorHistory.map(message=><View key={message.id} testID={'chat-message-'+message.from} style={[styles.message,message.from==='you'?styles.you:styles.x]}>
-          <Text style={[styles.by,message.from==='x'&&styles.xText]}>{message.from==='you'?'You':'X'} · {new Date(message.at).toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone})}</Text>
+          <View style={styles.messageByRow}>{message.from==='x'&&<XPortrait size={22} testID="chat-reply-portrait"/>}<Text style={[styles.by,message.from==='x'&&styles.xText]}>{message.from==='you'?'You':'X'} · {new Date(message.at).toLocaleDateString(undefined,{month:'short',day:'numeric',timeZone})}</Text></View>
           <Text selectable style={[styles.copy,message.from==='x'&&styles.xText]}>{message.text}</Text>
         </View>)}
         {history.past.length>0&&messages.length>0&&<Text style={styles.chatKicker}>This conversation</Text>}
@@ -1851,22 +1854,22 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           <Text style={styles.starterTitle}>A few ways to start</Text>
           <View style={styles.starterList}>
           <Pressable accessibilityRole="button" accessibilityLabel="I have 25 minutes free" accessibilityHint="Plan something small, or rest." style={({pressed})=>[styles.starter,styles.starterCare,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('I have 25 minutes free')}>
-            <View style={styles.starterCopy}><Text style={styles.starterLabel}>I have 25 minutes free</Text><Text style={styles.starterHint}>Plan something small, or rest.</Text></View>
+            <View style={styles.starterEmblem}><HomeQuestGlyph id="rest"/></View><View style={styles.starterCopy}><Text style={styles.starterLabel}>I have 25 minutes free</Text><Text style={styles.starterHint}>Plan something small, or rest.</Text></View>
             <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="What’s left today?" accessibilityHint="See your actual Agenda." style={({pressed})=>[styles.starter,styles.starterPlan,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('What’s left today?')}>
-            <View style={styles.starterCopy}><Text style={styles.starterLabel}>What’s left today?</Text><Text style={styles.starterHint}>See your actual Agenda.</Text></View>
+            <View style={styles.starterEmblem}><HomeQuestGlyph id="agenda"/></View><View style={styles.starterCopy}><Text style={styles.starterLabel}>What’s left today?</Text><Text style={styles.starterHint}>See your actual Agenda.</Text></View>
             <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Play a game" accessibilityHint="A little break with X." style={({pressed})=>[styles.starter,styles.starterPlay,pressed&&styles.starterPressed]} onPress={()=>quickSubmit('Play a game')}>
-            <View style={styles.starterCopy}><Text style={styles.starterLabel}>Play a game</Text><Text style={styles.starterHint}>A little break with X.</Text></View>
+            <View style={styles.starterEmblem}><HomeQuestGlyph id="chat"/></View><View style={styles.starterCopy}><Text style={styles.starterLabel}>Play a game</Text><Text style={styles.starterHint}>A little break with X.</Text></View>
             <View accessible={false} importantForAccessibility="no" aria-hidden style={styles.rowChevron}/>
           </Pressable>
           </View>
         </View>}
         {messages.map((message, index) => (
           <View key={index} testID={'chat-message-'+message.from} style={[styles.message, message.from === 'you' ? styles.you : styles.x]}>
-            <Text style={[styles.by, message.from === 'x' && styles.xText]}>{message.from === 'you' ? 'You' : 'X'}</Text>
+            <View style={styles.messageByRow}>{message.from==='x'&&<XPortrait size={22} testID="chat-reply-portrait"/>}<Text style={[styles.by, message.from === 'x' && styles.xText]}>{message.from === 'you' ? 'You' : 'X'}</Text></View>
             <Text selectable style={[styles.copy, message.from === 'x' && styles.xText]}>{message.recall?.some(saved=>!memories.some(now=>now.id===saved.id && now.useInChat &&
               now.text===saved.text && now.updatedAt===saved.updatedAt &&
               (now.kind!=='temporary' || (!!now.expiresOn && now.expiresOn>=today))))
@@ -2138,6 +2141,7 @@ const styles = StyleSheet.create({
   threadContent:{gap:10},
   threadHidden:{opacity:0,...(Platform.OS==='web'?{visibility:'hidden' as const}:{})},
   feedStage:{flex:1,minHeight:0,position:'relative'},
+  chatSkyline:{position:'absolute',bottom:0,width:'100%',height:'38%',maxHeight:190,opacity:.48},
   utilityFeed:{position:'absolute',top:0,right:0,bottom:0,left:0,backgroundColor:blue.night},
   reviewNotice:{borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,padding:9,gap:4,backgroundColor:blue.tile},
   reviewNoticeText:{color:blue.cream,fontSize:13,lineHeight:18},
@@ -2159,6 +2163,7 @@ const styles = StyleSheet.create({
   starterPlan:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderLeftColor:semantic.plan.ink},
   starterPlay:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border,borderLeftColor:semantic.pending.ink},
   starterPressed:{opacity:.84},
+  starterEmblem:{width:36,height:36,borderRadius:7,backgroundColor:'rgba(255,255,255,.5)',borderWidth:1,borderColor:blue.paperBorder,alignItems:'center',justifyContent:'center',flexShrink:0},
   starterCopy:{flex:1,minWidth:0,gap:2},rowChevron:{width:7,height:7,borderRightWidth:2,borderTopWidth:2,borderColor:blue.secondary,transform:[{rotate:'45deg'}],flexShrink:0,marginRight:3},
   starterLabel:{color:blue.ink,fontSize:14,fontWeight:'700'},
   starterHint:{color:blue.secondary,fontSize:12,lineHeight:17},
@@ -2172,7 +2177,8 @@ const styles = StyleSheet.create({
   examples: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   link: { ...buttonArt.tile, paddingHorizontal: 8, minHeight: 44, justifyContent: 'center' },
   linkText: { ...buttonArt.label },
-  by: { color: blue.secondary, fontSize: 12, fontWeight: '700' },
+  messageByRow:{flexDirection:'row',alignItems:'center',gap:6},
+  by: { color: blue.secondary, fontSize: 12, fontWeight: '700',flexShrink:1 },
   copy: { color: blue.ink, fontSize: 15, lineHeight: 22 },
   message: { maxWidth: '89%', padding: 12, borderRadius: 10, gap: 3 },
   you: { alignSelf: 'flex-end', backgroundColor: blue.paper, borderWidth: 1, borderColor: blue.paperBorder, borderBottomRightRadius: 3 },

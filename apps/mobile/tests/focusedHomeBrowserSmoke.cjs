@@ -17,12 +17,13 @@ const tasks=[
 ];
 (async()=>{
  const browser=await chromium.launch({headless:true});
- try{for(const [w,h] of [[320,700],[390,844],[430,900]]){
+ try{for(const [w,h] of [[320,700],[390,844],[430,900]].filter(([w])=>!process.env.LIFEQUEST_AUTH_WIDTH||w===Number(process.env.LIFEQUEST_AUTH_WIDTH))){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference',timezoneId:'UTC'});
-  const page=await ctx.newPage(),errors=[],writes=[],external=[],shown=[];
+  const page=await ctx.newPage(),errors=[],writes=[],external=[],shown=[],artResponses=[];
   let many=false,done=false;
   try{
    page.on('pageerror',e=>errors.push(e.message));
+   page.on('response',r=>{if(/quest-glyphs(?:\.[a-f0-9]+)?\.png/.test(r.url()))artResponses.push(r.status());});
    await page.clock.install({time:new Date(day+'T16:00:00+05:00')});
    await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s));},session);
    await ctx.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===new URL(site).origin)return route.continue();external.push(u.origin);return route.abort();});
@@ -56,10 +57,20 @@ const tasks=[
     assert(box&&box.width>=44&&box.height>=44&&box.y+box.height<=h,'Visible reachable dock target '+name);
    }
    assert.equal(await content.getByRole('button',{name:'Chat with X',exact:true}).count(),0,'Do not duplicate dock destinations in content');
+   const progress=paper.getByRole('progressbar',{name:'Today’s task progress'});
+   assert.equal(await progress.getAttribute('aria-valuenow'),'0');assert.equal(await progress.getAttribute('aria-valuemax'),'1');
+   for(const [scope,id] of [[dock,'agenda'],[dock,'chat'],[dock,'x_room'],[content,'cards'],[content,'focus'],[content,'promises'],[content,'medications'],[content,'progress'],[content,'daily_gift'],[content,'shop'],[content,'achievements'],[content,'help']]){
+    const glyph=scope.getByTestId('quest-glyph-'+id);await glyph.waitFor({state:'attached'});const box=await glyph.boundingBox();assert(box&&box.width===28&&box.height===28,'Original glyph fits '+id);
+    assert.equal(await glyph.evaluate(el=>getComputedStyle(el).overflow),'hidden');
+   }
+   assert(artResponses.includes(200),'Real bundled glyph atlas must load');
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await page.screenshot({path:out+'/'+w+'-home.png'});
-   await read.tap();await paper.getByText('1 of 1 done',{exact:true}).waitFor();
-   await read.tap();await paper.getByText('0 of 1 done',{exact:true}).waitFor();
+   await read.tap();await paper.getByText('1 of 1 done',{exact:true}).waitFor();await page.clock.runFor(400);
+   assert.equal(await progress.getAttribute('aria-valuenow'),'1');
+   const full=await paper.getByTestId('home-progress-fill').boundingBox(),track=await progress.boundingBox();assert(full&&track&&Math.abs(full.width-track.width)<=1,'Confirmed completion fills day progress');await page.screenshot({path:out+'/'+w+'-home-completed.png'});
+   await read.tap();await paper.getByText('0 of 1 done',{exact:true}).waitFor();await page.clock.runFor(400);assert.equal(await progress.getAttribute('aria-valuenow'),'0');
+   const emptyFill=await paper.getByTestId('home-progress-fill').evaluate(el=>el.getBoundingClientRect().width);assert(emptyFill<=1,'Undo restores day progress');
    assert.deepEqual(writes,['complete_occurrence','uncomplete_occurrence']);
    // X is in the reading flow, not absolutely covering the task or dock.
    const x=b('Poke X');const poke=await x.boundingBox();assert(poke&&poke.y>=card.y+card.height-1&&poke.height>=44);
@@ -69,7 +80,7 @@ const tasks=[
    await page.screenshot({path:out+'/'+w+'-home-speech.png'});await dismiss.tap();
    assert.deepEqual(await dock.boundingBox(),dock0,'Dock stays put during X reaction and task updates');assert.deepEqual(await x.boundingBox(),poke,'The X portrait stays anchored through its reaction');
    many=true;await b('Refresh').tap();await paper.getByText('0 of 6 done',{exact:true}).waitFor();
-   assert.equal(await paper.getByRole('checkbox').count(),5,'Home keeps its concise five-task preview');
+   assert.equal(await paper.getByRole('checkbox').count(),5,'Home keeps its concise five-task preview');assert.equal(await progress.getAttribute('aria-valuemax'),'6','Progress counts all tasks, not just five preview rows');
    assert.deepEqual(await x.boundingBox(),poke,'The portrait stays reachable even with five tasks');
    await page.screenshot({path:out+'/'+w+'-busy-home.png'});
    const groups=['Plan & care','Collections & extras'];
@@ -77,6 +88,10 @@ const tasks=[
    await b('Help').scrollIntoViewIfNeeded();await page.clock.runFor(200);
    assert.deepEqual(await dock.boundingBox(),dock0,'The dock remains accessible while the content scrolls');
    const help=await b('Help').boundingBox();assert(help&&help.height>=44&&help.y+help.height<=xLayout.y+1,'The last destination scrolls above the companion');
+   // The first art candidate broke Achievements mid-word at 320px. Measure
+   // the actual label height, not just overflow of its wrapping parent.
+   const achievementLabel=b('Achievements').getByText('Achievements',{exact:true});
+   assert(await achievementLabel.evaluate(el=>{const css=getComputedStyle(el);return el.getBoundingClientRect().height<=parseFloat(css.lineHeight)+1&&el.scrollWidth<=el.clientWidth;}),'Achievements stays on one readable line');
    await page.screenshot({path:out+'/'+w+'-destinations.png'});
    const routes=[['Agenda','agenda'],['Chat with X','chat'],["X's room",'room'],['Cards','cards'],['Focus & earn','focus-earn'],['Promises','promises'],['Health log','medications'],['Progress journal','progress'],['Daily gift','gift'],['Shop','shop'],['Achievements','achievements'],['Help','help']];
    const goHome=async()=>{await page.evaluate(()=>{location.hash='#/home';});await home.waitFor();await page.clock.runFor(220);};
@@ -96,7 +111,7 @@ const tasks=[
      const listBox=await list.boundingBox(),speechBox=await speech.boundingBox();assert(listBox&&speechBox&&listBox.y+listBox.height<=speechBox.y+1,'X speech occupies its own row, not Agenda task space');
      assert.deepEqual(await agenda.getByRole('button',{name:'Add task',exact:true}).boundingBox(),bar,'Speech keeps creation dock stable');
      assert(shown.some(e=>e.p_screen==='agenda'&&e.p_payload.rule_id.startsWith('A1_poke_')),'Actual Agenda poke yields authored speech');
-     await page.screenshot({path:out+'/'+w+'-agenda-speech.png'});await dismiss.tap();await b('← Home').tap();await home.waitFor();
+     await agenda.getByTestId('quest-glyph-agenda').waitFor({state:'attached'});await page.screenshot({path:out+'/'+w+'-agenda-speech.png'});await dismiss.tap();await b('← Home').tap();await home.waitFor();
     }
     console.log(w+'px navigated to '+name);
    }

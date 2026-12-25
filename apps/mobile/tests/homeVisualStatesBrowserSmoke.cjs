@@ -54,12 +54,12 @@ fs.mkdirSync(out,{recursive:true});
   await shot('busy');
   if(!baseline){await priority().getByText('Submit assignment',{exact:true}).waitFor();assert.equal(await priority().count(),1);assert.equal(await paper.getByRole('checkbox').count(),5);assert.equal(await priority().getByText('First on your list',{exact:true}).count(),1);}
   await set('empty','No tasks today');await shot('empty');
-  if(!baseline){assert.equal(await priority().count(),0);const box=await paper.boundingBox();assert(box&&box.height<=215,'Empty Today should not dominate');}
+  if(!baseline){assert.equal(await priority().count(),0);assert.equal(await paper.getByRole('progressbar').count(),0,'No phantom progress on empty day');await paper.getByTestId('quest-glyph-rest').waitFor();const box=await paper.boundingBox();assert(box&&box.height<=215,'Empty Today should not dominate');}
   await set('done','Finished revision');await shot('done');
-  if(!baseline){await paper.getByText('No pending tasks',{exact:true}).waitFor();assert.equal(await priority().count(),0);assert.equal(await paper.getByRole('checkbox',{name:/Finished revision/}).getAttribute('aria-checked'),'true');}
+  if(!baseline){await paper.getByText('No pending tasks',{exact:true}).waitFor();assert.equal(await priority().count(),0);assert.equal(await paper.getByRole('checkbox',{name:/Finished revision/}).getAttribute('aria-checked'),'true');assert.equal(await paper.getByRole('progressbar').getAttribute('aria-valuenow'),'1');}
   await set('skipped','Skipped older task');const skipped=paper.getByRole('checkbox',{name:/Skipped older task/});await shot('skipped');
   if(baseline){assert.equal(await skipped.getByText('Due',{exact:true}).count(),1,'Old skipped row falsely says due');assert.equal(await skipped.getByText('Urgent',{exact:true}).count(),1);}
-  else{await skipped.getByText('Skipped',{exact:true}).waitFor();await paper.getByText('Skipped items stay in history. Review them in Agenda if needed.',{exact:true}).waitFor();assert.equal(await skipped.getByText('Due',{exact:true}).count(),0);assert.equal(await skipped.getByText('Urgent',{exact:true}).count(),0);assert.equal(await priority().count(),0);}
+  else{await skipped.getByText('Skipped',{exact:true}).waitFor();await paper.getByText('Skipped items stay in history. Review them in Agenda if needed.',{exact:true}).waitFor();assert.equal(await skipped.getByText('Due',{exact:true}).count(),0);assert.equal(await skipped.getByText('Urgent',{exact:true}).count(),0);assert.equal(await priority().count(),0);assert.equal(await paper.getByRole('progressbar').count(),0,'Skipped history does not create progress denominator');}
   await set('locked','Locked task');await paper.getByText(/Locked ·/).waitFor();await shot('locked');
   if(!baseline){assert.equal(await priority().count(),0);await paper.getByText('First task is temporarily locked',{exact:true}).waitFor();}
   await set('clock','Clock needs review');await paper.getByText('Time needs review · no alarm',{exact:true}).waitFor();await shot('clock');
