@@ -6,6 +6,13 @@ import type { HomeTaskItem, PrayerOccurrenceItem, ProjectCard,ProtectedTime,Name
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import { blueHourHome as blue } from '../theme/blueHourHome';
 import { blueHourButtons as buttons } from '../theme/blueHourButtons';
+import { visualSemantics as semantic } from '../theme/visualSemantics';
+
+// Status wins over event type; a settled item never looks like today's
+// urgent action. A private reminder remains generic schedule metadata.
+const entryTone=(entry:TimelineEntry)=>entry.status==='done'?semantic.done:entry.status==='skipped'?semantic.muted:
+  entry.clockNeedsReview?semantic.pending:entry.source==='study'?semantic.plan:entry.source==='prayer'?semantic.prayer:
+  entry.source==='personal'?semantic.care:entry.source==='private-reminder'?semantic.muted:entry.source==='deadline'?semantic.deadline:null;
 
 export type TimelineToggle={disabled:boolean;onPress:()=>void};
 export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready,onOpen,getToggle,projectError,onRetryProjects,protectedTimes=[],privateReminders=[],onProtectedTime,onPrivateReminders,onPlanPrayer,canPlanPrayer}:{
@@ -20,9 +27,13 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
 
   const entries=agendaTimeline(tasks,cards,prayers,today,timeZone,protectedTimes,privateReminders);
   return <View testID="agenda-timeline" style={styles.root}>
+    <View style={styles.intro}>
+      <Text accessibilityRole="header" style={styles.introHeading}>Today and ahead</Text>
+      <Text style={styles.introCopy}>Open a row for details. Only today’s tasks and study can be checked here.</Text>
+    </View>
     <View style={styles.actions}>
-    {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.retry]}><Text style={review.actionText}>Manage protected time</Text></Pressable>}
-    {!!onPrivateReminders&&<Pressable accessibilityRole="button" onPress={onPrivateReminders} style={[review.lightButton,styles.retry]}><Text style={review.actionText}>Private reminders</Text></Pressable>}
+    {!!onProtectedTime&&<Pressable accessibilityRole="button" onPress={onProtectedTime} style={[review.lightButton,styles.managementAction,styles.careAction]}><Text style={[review.actionText,styles.managementText,styles.careActionText]}>Manage protected time</Text></Pressable>}
+    {!!onPrivateReminders&&<Pressable accessibilityRole="button" onPress={onPrivateReminders} style={[review.lightButton,styles.managementAction,styles.privateAction]}><Text style={[review.actionText,styles.managementText,styles.privateActionText]}>Private reminders</Text></Pressable>}
     </View>
     {!!projectError&&<View style={review.panel}>
       <Text accessibilityLiveRegion="polite" style={review.body}>{projectError}</Text>
@@ -34,26 +45,27 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
       <Text accessibilityRole="header" style={review.heading}>No scheduled items</Text>
       <Text style={review.body}>Add a task or link a study session from Cards.</Text>
     </View>}
-    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
+    {entries.map((entry,index)=>{const toggle=getToggle?.(entry);const done=entry.status==='done';const tone=entryTone(entry);const ink=tone?{color:tone.ink}:undefined;const status=entry.status==='pending'?'':done?'Done':'Skipped';const prayerId=entry.prayerId;const planPrayer=entry.source==='prayer'&&prayerId&&canPlanPrayer?.(prayerId)&&onPlanPrayer;return <View key={entry.key}>
       {(index===0 || entries[index-1].day!==entry.day) &&
         <Text accessibilityRole="header" style={styles.date}>{entry.day===today?'Today':formatProjectDate(entry.day)}</Text>}
-      <View style={[review.panel,styles.entry,done&&review.completed]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={'Open '+entry.title+' · '+entry.detail}
+      <View style={[review.panel,styles.entry,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderLeftColor:tone.ink},!tone&&styles.taskEntry]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={'Open '+entry.title+' · '+entry.detail+(status?' · '+status:'')}
+        accessibilityHint={formatProjectDate(entry.day)+' · '+(entry.clockNeedsReview?'Time needs review':entry.time??(entry.source==='deadline'?'Due on this date':'Any time'))+(entry.endTime?' to '+entry.endTime:'')}
         onPress={()=>onOpen(entry)} style={({pressed})=>[styles.open,pressed&&buttons.pressed]}>
         <View style={styles.clock}>
-          <Text style={styles.time}>{entry.clockNeedsReview?'Review':entry.time??'Any time'}</Text>
-          {!!entry.endTime && <Text style={review.body}>– {entry.endTime}</Text>}
+          <Text style={[styles.time,ink]}>{entry.clockNeedsReview?'Review':entry.time??(entry.source==='deadline'?'Due':'Any time')}</Text>
+          {!!entry.endTime && <Text style={[review.body,ink]}>– {entry.endTime}</Text>}
         </View>
         <View style={styles.detail}>
-          <Text style={[review.heading,entry.status==='done'&&review.completeTitle]}>{entry.title}</Text>
-          <Text style={review.body}>{entry.detail}{entry.duration ? ' · '+entry.duration+' min':''}{entry.status!=='pending'?' · '+(entry.status==='done'?'Done':'Skipped'):''}</Text>
+          <Text style={[review.heading,styles.entryTitle,ink]}>{entry.title}</Text>
+          <Text style={[review.body,ink]}>{entry.detail}{entry.duration ? ' · '+entry.duration+' min':''}</Text>{!!status&&<Text style={[styles.status,ink]}>{status==='Done'?'✓ Done':'– Skipped'}</Text>}
         </View>
-        <Text style={styles.arrow}>›</Text>
+        <Text style={[styles.arrow,ink]}>›</Text>
       </Pressable>
       {toggle&&<Pressable accessibilityRole="checkbox" aria-checked={done} accessibilityLabel={(done?'Undo ':'Complete ')+(entry.source==='study'?'study: ':'task: ')+entry.title}
         accessibilityState={{checked:done,disabled:toggle.disabled}} disabled={toggle.disabled} onPress={toggle.onPress}
         style={({pressed})=>[styles.toggleTarget,toggle.disabled&&styles.disabled,pressed&&buttons.pressed]}>
-        <View style={[styles.check,review.check,done&&review.checked]}>{done&&<Text style={review.checkMark}>✓</Text>}</View>
+        <View style={[styles.check,review.check,done&&styles.checkedDone]}>{done&&<Text style={review.checkMark}>✓</Text>}</View>
       </Pressable>}
       </View>
       {planPrayer&&<Pressable accessibilityRole="button" accessibilityLabel={'Plan time for '+entry.title} onPress={()=>onPlanPrayer!(prayerId!)} style={[review.lightButton,styles.prayerAction]}><Text style={review.actionText}>Plan a prayer break</Text></Pressable>}
@@ -62,18 +74,24 @@ export default function AgendaTimeline({tasks,cards,prayers,today,timeZone,ready
 }
 const styles=StyleSheet.create({
   root:{gap:8},
-  actions:{flexDirection:'row',flexWrap:'wrap',gap:8},
+  intro:{paddingHorizontal:4,gap:3},introHeading:{color:blue.cream,fontSize:18,fontWeight:'800'},introCopy:{color:blue.cream,fontSize:13,lineHeight:18},
+  actions:{flexDirection:'row',gap:8},
+  managementAction:{flex:1,minWidth:0,minHeight:44,justifyContent:'center',paddingHorizontal:6,paddingVertical:4},managementText:{fontSize:13,textAlign:'center'},
   date:{color:blue.gold,fontSize:14,fontWeight:'800',paddingVertical:6},
-  entry:{flexDirection:'row',alignItems:'center',minHeight:58,gap:5,padding:8},
+  entry:{flexDirection:'row',alignItems:'center',minHeight:58,gap:5,padding:8,borderLeftWidth:4},
+  taskEntry:{borderLeftColor:blue.violet},entryTitle:{fontSize:16,lineHeight:21},status:{fontSize:12,fontWeight:'800'},
   open:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:7,minHeight:44},
-  clock:{width:55},
-  time:{fontSize:15,fontWeight:'800',color:blue.ink},
+  clock:{width:55,alignSelf:'center'},
+  time:{fontSize:14,fontWeight:'800',color:blue.ink,fontVariant:['tabular-nums']},
   detail:{flex:1,minWidth:0,gap:2},
   arrow:{color:blue.secondary,fontSize:23},
   toggleTarget:{width:44,height:44,alignItems:'center',justifyContent:'center'},
   check:{width:25,height:25,borderRadius:13,borderWidth:2,alignItems:'center',justifyContent:'center'},
+  checkedDone:{backgroundColor:semantic.done.ink,borderColor:semantic.done.ink},
   disabled:{opacity:.5},
   retry:{minHeight:44,alignSelf:'flex-start',justifyContent:'center'},
+  careAction:{backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderBottomColor:semantic.care.ink},careActionText:{color:semantic.care.ink},
+  privateAction:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.ink},privateActionText:{color:semantic.muted.ink},
   prayerAction:{minHeight:44,alignSelf:'flex-end',marginTop:5,justifyContent:'center'},
 });
 

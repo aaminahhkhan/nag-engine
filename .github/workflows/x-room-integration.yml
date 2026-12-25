@@ -264,6 +264,7 @@ jobs:
             previousDayRecoveryBrowserSmoke.cjs \
             carryForwardBrowserSmoke.cjs \
             studySlotsBrowserSmoke.cjs \
+            timelineStudyVisualBrowserSmoke.cjs \
             multiDayStudySlotsBrowserSmoke.cjs \
             perDayStudySlotsBrowserSmoke.cjs \
             chatMultiDayStudySlotsBrowserSmoke.cjs \

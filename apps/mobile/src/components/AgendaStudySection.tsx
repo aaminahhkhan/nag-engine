@@ -7,6 +7,7 @@ import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import StudySessionForm, { StudyAction } from './StudySessionForm';
 
 export default function AgendaStudySection({ blueHourReview = false, projects, today, onOpenCards, onFocusStudy, selectedStudy, onShowAll }: {
@@ -32,13 +33,16 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
       const disabled = saving || (!session.complete && group === 'upcoming');
       const card=cards.find(c=>c.id===row.cardId);
       const focusSeed=card&&makeStudyFocusSeed(projects.ownerId,today,projects.timeZone,card,session);
+      const clockIssue=studyClockNeedsReview(session,projects.timeZone);
+      const tone=blueHourReview?(session.complete?semantic.done:group==='overdue'||clockIssue?semantic.pending:group==='upcoming'?semantic.muted:primary?semantic.plan:null):null;
+      const ink=tone?{color:tone.ink}:undefined;
       const focusLabel=card?.focusSession?.studyTarget?.id===session.id?'Continue focus':'Focus '+session.minutes+' min';
-      return <View style={[styles.row, blueHourReview && review.divider,primary&&styles.priority]} key={JSON.stringify([row.cardId,row.sessionId])} testID={primary?'study-priority-block':undefined}>
-        {primary&&<Text style={review.eyebrow}>{card?.focusSession?.studyTarget?.id===session.id?'RESUME YOUR FOCUS':'TODAY’S NEXT BLOCK'}</Text>}
-        <Text style={[styles.title, blueHourReview && review.ink,primary&&styles.priorityTitle]}>{label}</Text>
-        <Text style={[styles.muted, blueHourReview && review.body]}>{session.topic ? title+' · ' : ''}{session.day === today ? 'Today' : formatProjectDate(session.day)} · {session.minutes} min{group === 'overdue' ? ' · Missed' : ''}</Text>
-        {studyClockNeedsReview(session,projects.timeZone)&&<Text accessibilityLiveRegion="polite" style={styles.error}>This study time needs review. Edit the time or leave it untimed; no alarm is scheduled.</Text>}
-        {!session.complete && !studyClockNeedsReview(session,projects.timeZone) && !!studySessionClock(session) && <Text style={[styles.muted, blueHourReview && review.body]}>{session.reminderTime?'Reminder time: '+session.reminderTime:'Study time: '+studySessionClock(session)+' · No alert'}</Text>}
+      return <View style={[styles.row, blueHourReview && review.divider,primary&&styles.priority,blueHourReview&&tone&&styles.tintedRow,tone&&{backgroundColor:tone.surface,borderColor:tone.border,borderTopColor:tone.border,borderLeftColor:tone.ink}]} key={JSON.stringify([row.cardId,row.sessionId])} testID={primary?'study-priority-block':undefined}>
+        {primary&&<Text style={[review.eyebrow,ink]}>{card?.focusSession?.studyTarget?.id===session.id?'RESUME YOUR FOCUS':'TODAY’S NEXT BLOCK'}</Text>}
+        <Text style={[styles.title, blueHourReview && review.ink,primary&&styles.priorityTitle,ink]}>{label}</Text>
+        <Text style={[styles.muted, blueHourReview && review.body,ink]}>{session.topic ? title+' · ' : ''}{session.day === today ? 'Today' : formatProjectDate(session.day)} · {session.minutes} min{group === 'overdue' ? ' · Missed' : session.complete?' · Studied':group==='upcoming'?' · Upcoming':''}</Text>
+        {clockIssue&&<Text accessibilityLiveRegion="polite" style={[styles.error,ink]}>This study time needs review. Edit the time or leave it untimed; no alarm is scheduled.</Text>}
+        {!session.complete && !clockIssue && !!studySessionClock(session) && <Text style={[styles.muted, blueHourReview && review.body,ink]}>{session.reminderTime?'Reminder time: '+session.reminderTime:'Study time: '+studySessionClock(session)+' · No alert'}</Text>}
         {editOpen ? <StudySessionForm session={session} today={today} deadline={deadline} timeZone={projects.timeZone} saving={saving}
           onCancel={() => setEditing(null)}
           onSave={async fields => {
@@ -46,12 +50,12 @@ export default function AgendaStudySection({ blueHourReview = false, projects, t
             if (ok) setEditing(null);
             return ok;
           }} /> : <>
-          {primary&&focusSeed&&onFocusStudy&&<Pressable accessibilityRole="button" accessibilityLabel={'Focus study: '+label} disabled={saving} onPress={()=>onFocusStudy(focusSeed)} style={[buttons.selected,styles.primaryAction,saving&&styles.disabled]}><Text style={buttons.selectedLabel}>{focusLabel}</Text></Pressable>}
+          {primary&&focusSeed&&onFocusStudy&&<Pressable accessibilityRole="button" accessibilityLabel={'Focus study: '+label} disabled={saving} onPress={()=>onFocusStudy(focusSeed)} style={[buttons.primary,styles.primaryAction,saving&&styles.disabled]}><Text style={buttons.label}>{focusLabel}</Text></Pressable>}
           <View style={styles.actions}>
             <Pressable accessibilityRole="checkbox" aria-checked={session.complete} accessibilityLabel={'Studied: '+label} accessibilityState={{checked:session.complete,disabled}}
               disabled={disabled} onPress={() => { void changeStudy(ref,{kind:'complete',complete:!session.complete},today); }}
-              style={[styles.check,disabled && styles.disabled]}>
-              <Text style={[styles.muted, blueHourReview && review.body]}>{session.complete ? '✓ Studied · Undo' : group === 'upcoming' ? 'Upcoming' : '□ Mark studied'}</Text>
+              style={[styles.check,blueHourReview&&session.complete&&styles.doneAction,disabled && styles.disabled]}>
+              <Text style={[styles.muted, blueHourReview && review.body,ink]}>{session.complete ? '✓ Studied · Undo' : group === 'upcoming' ? 'Upcoming' : '□ Mark studied'}</Text>
             </Pressable>
             {!session.complete && <StudyAction blueHourReview={blueHourReview} label='Edit' accessibilityLabel={'Edit study: '+label} onPress={() => setEditing(ref)} disabled={saving} />}
             {!primary&&focusSeed&&onFocusStudy&&<StudyAction blueHourReview={blueHourReview} label={focusLabel} accessibilityLabel={'Focus study: '+label} onPress={()=>onFocusStudy(focusSeed)} disabled={saving}/>}
@@ -99,9 +103,10 @@ const styles = StyleSheet.create({
   muted:{color:theme.colors.textSecondary,fontSize:13,lineHeight:19},
   row:{padding:8,borderTopWidth:1,borderTopColor:theme.colors.border,gap:4},
   actions:{flexDirection:'row',gap:6,flexWrap:'wrap',alignItems:'center'},
-  summary:{gap:5,paddingBottom:6},summaryNumber:{fontSize:26,lineHeight:32,fontWeight:'800',color:blue.ink,fontVariant:['tabular-nums']},
-  progressTrack:{height:7,backgroundColor:blue.paperBorder,borderRadius:4,overflow:'hidden'},progressFill:{height:'100%',backgroundColor:blue.violet,borderRadius:4},
+  summary:{gap:5,padding:10,borderRadius:8,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border},summaryNumber:{fontSize:26,lineHeight:32,fontWeight:'800',color:blue.ink,fontVariant:['tabular-nums']},
+  progressTrack:{height:7,backgroundColor:semantic.plan.border,borderRadius:4,overflow:'hidden'},progressFill:{height:'100%',backgroundColor:semantic.done.ink,borderRadius:4},
   priority:{borderWidth:1,borderColor:blue.tileBorder,borderTopColor:blue.tileBorder,borderRadius:10,backgroundColor:'#fff8e9',padding:12,gap:5},
+  tintedRow:{borderWidth:1,borderLeftWidth:4,borderRadius:8,marginTop:4},doneAction:{borderWidth:1,borderColor:semantic.done.border,borderRadius:6},
   priorityTitle:{fontSize:20,lineHeight:25},primaryAction:{minHeight:48,justifyContent:'center',alignItems:'center',marginTop:6,paddingHorizontal:8},
   groupTitle:{fontSize:14,lineHeight:19,marginTop:7},
   check:{minHeight:44,justifyContent:'center',paddingHorizontal:6},
