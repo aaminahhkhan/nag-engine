@@ -7,6 +7,7 @@ const session=owner=>({access_token:'fixture-'+owner,refresh_token:'fixture-refr
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),key=owner=>'@lifequest/one-off-edit-review/v1/'+owner;
 const row=(n,day,title,owner=A,clock=null)=>({owner,id:uuid(n),task_id:uuid(n+100),day,title,effort:2,important:false,minutes:25,status:'pending',clock,task_clock:clock,at:clock?new Date(day+'T'+clock+'+05:00').toISOString():null,override:false});
 async function check(browser,width,height){
+ const details=process.env.LIFEQUEST_OFFLINE_EDIT_DETAILS==='1'||(process.env.LIFEQUEST_OFFLINE_EDIT_DETAILS!=='0'&&width===390);
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:width===430?'UTC':zone,isMobile:true,hasTouch:true});
  const page=await ctx.newPage(),errors=[],calls=[],written=[],receipts=new Map();
  let rows=[row(1,today,'Read notes',A,'09:30:00'),row(2,today,'Peer changed'),row(3,today,'Birch secret',B)];
@@ -80,33 +81,50 @@ async function check(browser,width,height){
   });
   const panel=page.getByTestId('offline-move-intentions'),editor=page.getByTestId('reviewed-one-off-editor'),b=name=>page.getByRole('button',{name,exact:true}),eb=name=>editor.getByRole('button',{name,exact:true}),f=name=>editor.getByRole('textbox',{name,exact:true});
   const openMoveReview=async()=>{
-   const live=b('Review live move for Read notes').and(page.locator(':not([disabled])'));
-   await live.or(b('Review offline moves')).first().waitFor({timeout:60000});
-   if(await b('Review offline moves').isVisible())await b('Review offline moves').tap();
+   const live=b('Review live edit for Read notes').and(page.locator(':not([disabled])'));
+   await live.or(b('Review offline edits')).first().waitFor({timeout:60000});
+   if(await b('Review offline edits').isVisible())await b('Review offline edits').tap();
    await live.waitFor({timeout:60000});
   };
   const t=name=>page.getByText(name,{exact:true}),cache=owner=>'@lifequest/agenda-readback/v1/'+owner,queue=owner=>'@lifequest/offline-move-intent/v1/'+owner;
   const read=k=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),k),raw=k=>page.evaluate(k=>localStorage.getItem(k),k);
   await page.goto(site+'#/agenda');await page.getByRole('checkbox',{name:/Read notes/}).waitFor();
   await page.waitForFunction(k=>{const v=JSON.parse(localStorage.getItem(k));return v?.rows?.length===2&&v.rows.every(r=>r.kind==='one_off'&&!!r.offlineSource);},cache(A));
-  offline=true;await page.reload();await b('Record move note for Read notes').waitFor({timeout:60000});
-  const next=dayOffset(today,1);await b('Record move note for Read notes').tap();await page.getByRole('textbox',{name:'Proposed task date'}).fill(next);
-  await page.getByRole('textbox',{name:'Proposed task time'}).fill('15:30');await b('Record move note').tap();
-  await t('Move note saved on this device. The task and its reminders are unchanged.').waitFor();
-  await b('Record move note for Peer changed').tap();await page.getByRole('textbox',{name:'Proposed task date'}).fill(next);await b('Record move note').tap();
+  offline=true;await page.reload();await b('Record edit note for Read notes').waitFor({timeout:60000});
+  for(const [name,color] of [['Record completion intention for Read notes','rgb(220, 238, 230)'],['Record edit note for Read notes','rgb(224, 234, 241)']]){const control=b(name),box=await control.boundingBox();assert(box&&box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=width);assert.equal(await control.evaluate(e=>getComputedStyle(e).backgroundColor),color);}
+  const next=dayOffset(today,1);await b('Record edit note for Read notes').tap();await page.getByRole('textbox',{name:'Proposed task date'}).fill(next);
+  if(details){
+   await b('Change task details').tap();await page.getByRole('textbox',{name:'Proposed task title'}).fill('Read lecture notes');await page.getByRole('textbox',{name:'Proposed work minutes'}).fill('35');
+   await page.getByRole('radio',{name:'Propose effort 4',exact:true}).tap();await page.getByRole('radio',{name:'Propose important',exact:true}).tap();assert.equal(await page.getByRole('radio',{name:'Propose effort 4',exact:true}).getAttribute('aria-checked'),'true');assert.equal(await page.getByRole('radio',{name:'Propose important',exact:true}).getAttribute('aria-checked'),'true');
+   for(let effort=1;effort<=5;effort++){const box=await page.getByRole('radio',{name:'Propose effort '+effort,exact:true}).boundingBox();assert(box&&box.width>=44&&box.height>=44&&box.x>=0&&box.x+box.width<=width);}
+   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/offline-priority-'+width+'.png'});}
+   await page.getByRole('checkbox',{name:'Remove fixed time'}).tap();
+   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/offline-details-'+width+'.png'});}
+  }else await page.getByRole('textbox',{name:'Proposed task time'}).fill('15:30');
+  await b('Record edit note').tap();
+  await t('Edit note saved on this device. The task and its reminders are unchanged.').waitFor();
+  await b('Record edit note for Peer changed').tap();await page.getByRole('textbox',{name:'Proposed task date'}).fill(next);await b('Record edit note').tap();
   await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.items.length===2,queue(A));assert.equal(written.length,0);assert.equal(calls.length,0);
-  await page.reload();await b('Review live move for Read notes').waitFor({timeout:60000});assert.equal(await b('Review live move for Read notes').isEnabled(),false);
+  if(details)assert.deepEqual((await read(queue(A))).items.find(i=>i.source.id===uuid(1)).destination,{day:next,clock:null,clearClock:true,title:'Read lecture notes',minutes:35,effort:4,important:true});
+  await page.reload();await b('Review live edit for Read notes').waitFor({timeout:60000});assert.equal(await b('Review live edit for Read notes').isEnabled(),false);
   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/move-note-'+width+'.png'});}
-  const original=await raw(queue(A));if(width===430){offline=false;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();const foreign=page.getByRole('checkbox',{name:/Birch secret/});await foreign.or(b('Home')).or(b('Agenda')).first().waitFor({timeout:60000});if(!await foreign.isVisible()){if(!await b('Agenda').isVisible())await b('Home').tap();await b('Agenda').tap();}await foreign.waitFor();assert.equal(await b('Review offline moves').count(),0);assert.equal(await raw(queue(A)),original);assert.equal(await raw(queue(B)),null);await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(A));offline=true;await page.reload();await b('Review live move for Read notes').waitFor({timeout:60000});}
+  const original=await raw(queue(A));if(width===430){offline=false;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(B));await page.reload();const foreign=page.getByRole('checkbox',{name:/Birch secret/});await foreign.or(b('Home')).or(b('Agenda')).first().waitFor({timeout:60000});if(!await foreign.isVisible()){if(!await b('Agenda').isVisible())await b('Home').tap();await b('Agenda').tap();}await foreign.waitFor();assert.equal(await b('Review offline edits').count(),0);assert.equal(await raw(queue(A)),original);assert.equal(await raw(queue(B)),null);await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(A));offline=true;await page.reload();await b('Review live edit for Read notes').waitFor({timeout:60000});}
   rev.set(uuid(2),uuid(999));offline=false;await b('Refresh').tap();
-  await openMoveReview();await b('Review live move for Read notes').waitFor();assert.equal(written.length,0);
-  await b('Review live move for Peer changed').tap();await t('The saved task changed or is no longer a pending one-off. Nothing moved.').waitFor();assert.equal(await editor.count(),0);
-  await b('Discard move note for Peer changed').tap();await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.items.length===1,queue(A));
-  await b('Review live move for Read notes').tap();await f('Task title').waitFor();assert.equal(await f('Task date').inputValue(),next);assert.equal(await f('Schedule time').inputValue(),'15:30');assert.equal(written.length,0);
-  await eb('Close').tap();await b('Review live move for Read notes').waitFor();assert.equal((await read(queue(A))).items.length,1);
-  await b('Review live move for Read notes').tap();await f('Task title').waitFor();await eb('Save reviewed changes').tap();await editor.getByText(/edit was not confirmed/).waitFor();assert.equal(written.length,1);assert.equal((await read(queue(A))).items.length,1);
-  await eb('Close').tap();await page.reload();await openMoveReview();await b('Review live move for Read notes').tap();await editor.getByText('Exact saved review',{exact:true}).waitFor();await eb('Check or retry exact edit').tap();await editor.waitFor({state:'hidden'});await page.waitForFunction(k=>localStorage.getItem(k)===null,queue(A));assert.equal(written.length,1);assert.equal(rows.find(r=>r.id===uuid(1)).day,next);assert.equal(rows.find(r=>r.id===uuid(1)).clock,'15:30:00');
-  assert.deepEqual(errors,[]);console.log('Offline move note '+width+'px: actual saved cache and offline note, cold restore, reconnect no write, stale revision, ordinary review/cancel, exact lost receipt retry and isolated account PASS');
+  await openMoveReview();await b('Review live edit for Read notes').waitFor();assert.equal(written.length,0);
+  await b('Review live edit for Peer changed').tap();await t('The saved task changed or is no longer a pending one-off. Nothing changed.').waitFor();assert.equal(await editor.count(),0);
+  await b('Discard edit note for Peer changed').tap();await page.waitForFunction(k=>JSON.parse(localStorage.getItem(k))?.items.length===1,queue(A));
+  if(details){
+   // Adversarial same-source durable recovery with a different proposal. No
+   // production requests: this is an isolated fixture's private local copy.
+   const {owner,...source}=rows.find(r=>r.id===uuid(1));const unrelated={owner:A,id:uuid(555),day:today,zone,source,change:{action:'edit',title:'Unrelated review',effort:source.effort,important:source.important,minutes:source.minutes,day:source.day,clock:source.clock}};
+   const previous=await raw(queue(A));await page.evaluate(({k,r})=>localStorage.setItem(k,JSON.stringify(r)),{k:key(A),r:unrelated});await b('Review live edit for Read notes').tap();await t('Another exact task edit is waiting. Check unfinished edits in Agenda before reviewing this note.').waitFor();assert.equal(await editor.count(),0);assert.equal(await raw(queue(A)),previous);assert.deepEqual(await read(key(A)),unrelated);assert.equal(written.length,0);await page.evaluate(k=>localStorage.removeItem(k),key(A));
+  }
+
+  await b('Review live edit for Read notes').tap();await f('Task title').waitFor();assert.equal(await f('Task date').inputValue(),next);assert.equal(await f('Schedule time').inputValue(),details?'':'15:30');if(details){assert.equal(await f('Task title').inputValue(),'Read lecture notes');assert.equal(await f('Work time in minutes').inputValue(),'35');assert.equal(await editor.getByRole('radio',{name:'Effort 4',exact:true}).getAttribute('aria-checked'),'true');assert.equal(await editor.getByRole('checkbox',{name:'Important task'}).getAttribute('aria-checked'),'true');}assert.equal(written.length,0);
+  await eb('Close').tap();await b('Review live edit for Read notes').waitFor();assert.equal((await read(queue(A))).items.length,1);
+  await b('Review live edit for Read notes').tap();await f('Task title').waitFor();await eb('Save reviewed changes').tap();await editor.getByText(/edit was not confirmed/).waitFor();assert.equal(written.length,1);assert.equal((await read(queue(A))).items.length,1);
+  await eb('Close').tap();await page.reload();await openMoveReview();await b('Review live edit for Read notes').tap();await editor.getByText('Exact saved review',{exact:true}).waitFor();await eb('Check or retry exact edit').tap();await editor.waitFor({state:'hidden'});await page.waitForFunction(k=>localStorage.getItem(k)===null,queue(A));assert.equal(written.length,1);assert.equal(rows.find(r=>r.id===uuid(1)).day,next);assert.equal(rows.find(r=>r.id===uuid(1)).clock,details?null:'15:30:00');if(details){const saved=rows.find(r=>r.id===uuid(1));assert.equal(saved.title,'Read lecture notes');assert.equal(saved.minutes,35);assert.equal(saved.effort,4);assert.equal(saved.important,true);}
+  assert.deepEqual(errors,[]);console.log('Offline '+(details?'detail edit':'move note')+' '+width+'px: actual saved cache and offline note, cold restore, reconnect no write, stale revision, ordinary review/cancel, exact lost receipt retry and isolated account PASS');
  }catch(e){console.error(await page.locator('body').innerText().catch(()=>''));if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/failure-'+width+'.png'}).catch(()=>{});}throw e;}finally{await ctx.close();}
 }
 (async()=>{const browser=await chromium.launch({headless:true});try{for(const[w,h]of[[320,700],[390,844],[430,900]].filter(([w])=>!process.env.LIFEQUEST_QA_WIDTH||w===Number(process.env.LIFEQUEST_QA_WIDTH)))await check(browser,w,h);}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

@@ -198,6 +198,23 @@ jobs:
             kill "$fixture"
             wait "$fixture" || true
           done
+      - name: Verify actual offline task-detail review and exact recovery
+        env:
+          LIFEQUEST_QA_FIXED_NOW: '2026-12-23T11:00:00Z'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lifequest-signed-in-auth/offline-detail
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-web &
+          web=$!
+          python3 apps/mobile/tests/signedInFixture.py >/tmp/lifequest-signed-in-auth/offline-detail/fixture.log 2>&1 &
+          fixture=$!
+          trap 'kill "$web" "$fixture" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            if curl -fsS http://127.0.0.1:18765/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18765/health
+          LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/offline-detail NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/offlineDetailOwnerJourneyBrowserSmoke.cjs
       - name: Complete fictional exam study journey at three phone widths
         env:
           LIFEQUEST_QA_FIXED_NOW: '2026-12-23T11:00:00Z'

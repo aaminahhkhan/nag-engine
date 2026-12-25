@@ -7,8 +7,9 @@ import {supabase} from '../lib/supabase';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {theme} from '../theme/theme';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-type Props={owner:string;today:string;zone:string;occurrenceId:string|null;initialArchive?:boolean;chatSeed?:ChatMoveSeed;verify:(request:ReviewedOneOffEdit)=>Promise<string|null>;onClose:()=>void;onSaved:(outcome:'saved'|'archived',request:ReviewedOneOffEdit)=>void};
+type Props={owner:string;today:string;zone:string;occurrenceId:string|null;initialArchive?:boolean;chatSeed?:ChatMoveSeed;fromOfflineNote?:boolean;verify:(request:ReviewedOneOffEdit)=>Promise<string|null>;onClose:()=>void;onSaved:(outcome:'saved'|'archived',request:ReviewedOneOffEdit)=>void};
 export default function ReviewedOneOffEditor(props:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
  const [source,setSource]=useState<OneOffEditSource|null>(null),[sourceIdentity,setSourceIdentity]=useState('');
@@ -32,7 +33,9 @@ export default function ReviewedOneOffEditor(props:Props){
     if(!row){if(data?.owner_id===props.owner&&data?.today===props.today&&data?.zone===props.zone&&data?.occurrence_id===props.occurrenceId&&data?.outcome==='unavailable')throw Error('settled');throw Error('Task unavailable');}
     const seed=props.chatSeed;
     if(seed&&(seed.owner!==props.owner||seed.today!==props.today||seed.zone!==props.zone||!sameChatMoveSource(seed.source,row)))throw Error('chat_source_changed');
-    setSource(row);setSourceIdentity(identity);setTitle(row.title);setDay(seed?.destination.day??row.day);setClock(seed?.destination.time??row.clock?.slice(0,5)??'');setMinutes(row.minutes===null?'':String(row.minutes));setEffort(row.effort);setImportant(row.important);
+    const proposed=seed?.proposedDetails,proposedMinutes=proposed?.minutes===undefined?row.minutes:proposed.minutes;
+    setSource(row);setSourceIdentity(identity);setTitle(proposed?.title??row.title);setDay(seed?.destination.day??row.day);
+    setClock(proposed?.clearClock?'':seed?.destination.time??row.clock?.slice(0,5)??'');setMinutes(proposedMinutes===null?'':String(proposedMinutes));setEffort(proposed?.effort??row.effort);setImportant(proposed?.important??row.important);
    })().catch(error=>{if(guard())setReadError(error instanceof Error&&error.message==='settled'?'This task is no longer pending. Completed history stays unchanged; undo today’s completion before editing.':error instanceof Error&&error.message==='chat_source_changed'?'That saved task changed since X found it. Close this review and ask again. Nothing moved.':'This pending task could not be verified. Refresh the saved task before editing.');}).finally(()=>{if(guard())setReadBusy(false);});
   }
   return()=>{++generation.current;};
@@ -56,7 +59,7 @@ export default function ReviewedOneOffEditor(props:Props){
  const locked=hook.busy,canEdit=hook.ready&&!hook.pending&&!hook.damaged&&!!currentSource&&!readBusy;
  const frozen=hook.pending;
  useEffect(()=>setCancelPending(false),[frozen?.id]);
- const changeLine=(r:ReviewedOneOffEdit)=>r.change.action==='archive'?'Archive '+r.source.title:r.change.title+' · '+formatProjectDate(r.change.day)+' · '+(r.change.clock?.slice(0,5)??'Any time')+' · '+(r.change.minutes===null?'No length':r.change.minutes+' min');
+ const changeLine=(r:ReviewedOneOffEdit)=>r.change.action==='archive'?'Archive '+r.source.title:r.change.title+' · '+formatProjectDate(r.change.day)+' · '+(r.change.clock?.slice(0,5)??'Any time')+' · '+(r.change.minutes===null?'No length':r.change.minutes+' min')+' · Effort '+r.change.effort+' · '+(r.change.important?'Important':'Not important');
  const field=(label:string,value:string,onChange:(text:string)=>void,placeholder:string,maxLength:number,keyboardType:'default'|'number-pad'='default')=><View style={styles.field}><Text style={styles.copy}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={theme.colors.textMuted} maxLength={maxLength} keyboardType={keyboardType} editable={!locked} style={styles.input}/></View>;
  return <Modal visible transparent animationType="none" onRequestClose={()=>{if(!locked)props.onClose();}}>
   <View style={styles.backdrop}><View style={styles.frame} testID="reviewed-one-off-editor">
@@ -73,14 +76,14 @@ export default function ReviewedOneOffEditor(props:Props){
      </>}
     </View>}
     {canEdit&&currentSource&&<>
-     <View style={styles.panel}><Text style={styles.copy}>Currently saved · {formatProjectDate(currentSource.day)} · {currentSource.clock?.slice(0,5)??(currentSource.at?'Clock needs review':'Any time')}</Text><Text style={styles.copy}>{props.zone} · {currentSource.title}</Text></View>
+     <View style={styles.panel}><Text style={styles.copy}>Currently saved · {formatProjectDate(currentSource.day)} · {currentSource.clock?.slice(0,5)??(currentSource.at?'Clock needs review':'Any time')}</Text><Text style={styles.copy}>{props.zone} · {currentSource.title}</Text>{props.fromOfflineNote&&<Text style={styles.copy}>The exact saved proposal closes this offline note. Other changes leave the note for you to discard or review.</Text>}</View>
      {archive?<View style={styles.panel}><Text style={styles.heading}>Archive this task?</Text><Text style={styles.copy}>This removes the pending one-off from your Agenda. No task is completed or rewarded. The saved task will be archived.</Text>{button('Keep task',()=>setArchive(false),locked)}</View>:<>
       {field('Task title',title,setTitle,'Enter a task',120)}
       {field('Task date',day,setDay,'YYYY-MM-DD',10)}
       {field('Schedule time',clock,setClock,'HH:MM or leave blank',5)}
       {field('Work time in minutes',minutes,setMinutes,'Optional',4,'number-pad')}
-      <Text style={styles.copy}>Effort</Text><View style={styles.row}>{[1,2,3,4,5].map(n=><Pressable key={n} accessibilityRole="button" accessibilityLabel={'Effort '+n} accessibilityState={{selected:effort===n}} onPress={()=>setEffort(n)} style={[styles.choice,effort===n?buttons.selected:buttons.tile]}><Text style={buttons.label}>{n}</Text></Pressable>)}</View>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel="Important task" accessibilityState={{checked:important}} onPress={()=>setImportant(v=>!v)} style={styles.row}><Text style={styles.copy}>{important?'✓':'□'} Important</Text></Pressable>
+      <Text style={styles.copy}>Effort</Text><View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel="Task effort">{[1,2,3,4,5].map(n=><Pressable key={n} accessibilityRole="radio" accessibilityLabel={'Effort '+n} accessibilityState={{checked:effort===n,disabled:locked}} aria-checked={effort===n} disabled={locked} onPress={()=>setEffort(n)} style={[styles.choice,buttons.tile,effort===n&&styles.effortSelected]}><Text style={effort===n?styles.effortSelectedLabel:buttons.label}>{effort===n?'✓ ':''}{n}</Text></Pressable>)}</View>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel="Important task" accessibilityState={{checked:important,disabled:locked}} aria-checked={important} disabled={locked} onPress={()=>setImportant(v=>!v)} style={[styles.row,{minHeight:44,alignItems:'center'}]}><Text style={styles.copy}>{important?'✓':'□'} Important</Text></Pressable>
       <Text style={styles.copy}>Dates and clocks use your LifeQuest time zone. Alerts follow your existing settings. Other tasks and private commitments are left unchanged.</Text>
       {button('Review archive',()=>setArchive(true),locked,'danger')}
      </>}
@@ -100,6 +103,7 @@ export default function ReviewedOneOffEditor(props:Props){
  </Modal>;
 }
 const base=StyleSheet.create({
+ effortSelected:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},effortSelectedLabel:{color:semantic.care.ink,fontWeight:'800'},
  backdrop:{flex:1,backgroundColor:'rgba(0,0,0,0.65)',justifyContent:'center',alignItems:'center',padding:14},
  frame:{width:'100%',maxWidth:460,maxHeight:'100%',backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,borderRadius:12,overflow:'hidden'},
  header:{padding:12,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,borderBottomWidth:1,borderColor:theme.colors.border},

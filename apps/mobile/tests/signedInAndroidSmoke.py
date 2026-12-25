@@ -171,10 +171,14 @@ def offline_agenda():
         assert not ui.matching_node(ui.ui_tree(), "Cedar private task", exact=False, checkable=True), "Cached task is read-only"
         ui.capture("offline-confirmed-agenda")
         move_day=(datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()
-        button("Record move note for Cedar private task",scroll=True)
+        button("Record edit note for Cedar private task",scroll=True)
         fill("Proposed task date",move_day,clear=True)
-        button("Record move note",scroll=True)
-        ui.scroll_find("Move note saved on this device.",exact=False)
+        button("Change task details",scroll=True)
+        fill("Proposed task title","Cedar revised notes",clear=True,verify_focus=True)
+        fill("Proposed work minutes","35",clear=True,verify_focus=True)
+        ui.capture("offline-edit-details")
+        button("Record edit note",scroll=True)
+        ui.scroll_find("Edit note saved on this device.",exact=False)
         ui.capture("offline-move-note")
         button("Record completion intention for Cedar private task",scroll=True)
         ui.scroll_find("Intention recorded on this device.",exact=False)
@@ -199,16 +203,18 @@ def offline_agenda():
     ui.find("Fresh Cedar", timeout=90)
     button("Review offline checks", scroll=True)
     ui.find("Saved offline work")
-    button("Review live move for Cedar private task",scroll=True)
+    button("Review live edit for Cedar private task",scroll=True)
     ui.find("Review saved task")
     # The label and editable field share the words Task date. Target the
     # actual input, not its preceding TextView (see exact d74425f artifact).
     proposed=ui.editable_input("Task date")
     ui.capture("offline-move-live-review")
-    assert proposed.get("text")==move_day,f"Offline move note date: {proposed.get('text')!r}, expected {move_day!r}"
+    assert proposed.get("text")==move_day,f"Offline edit note date: {proposed.get('text')!r}, expected {move_day!r}"
+    assert ui.editable_input("Task title").get("text")=="Cedar revised notes", "Offline title is proposed on real editor"
+    assert ui.editable_input("Work time in minutes").get("text")=="35", "Offline duration is proposed on real editor"
     button("Close")
-    button("Discard move note for Cedar private task",scroll=True)
-    ui.scroll_find("The local move note is closed.",exact=False)
+    button("Discard edit note for Cedar private task",scroll=True)
+    ui.scroll_find("The local edit note is closed.",exact=False)
     button("Check live task Cedar private task",scroll=True)
     ui.scroll_find("The live task still matches. You decide whether to apply this check.")
     button("Apply completion for Cedar private task",scroll=True)

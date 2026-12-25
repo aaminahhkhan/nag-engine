@@ -5,6 +5,7 @@ import {type AgendaReadbackRow,type AgendaReadback,type ChatTaskBatch,type Offli
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {agendaReview as reviewBase} from '../theme/blueHourAgendaReview';
 import {blueHourButtons as buttonBase} from '../theme/blueHourButtons';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 import BlueHourHeader from './BlueHourHeader';
 import ChatTaskBatchReview,{type ChatTaskReviewRow} from './ChatTaskBatchReview';
 import type {useOfflineAgendaDraft} from '../lib/useOfflineAgendaDraft';
@@ -36,10 +37,10 @@ export default function OfflineAgendaScreen(props:Props){
  },[props.drafts.ready,record]);
  const action=(label:string,onPress:()=>void,disabled=false)=> <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{disabled}}
   onPress={onPress} style={[buttons.tile,styles.button,disabled&&styles.disabled]}><Text style={buttons.label}>{label}</Text></Pressable>;
- const statusButton=(label:string,visible:string,onPress:()=>void,disabled=false,kind:'tile'|'primary'|'danger'='tile')=>
+ const statusButton=(label:string,visible:string,onPress:()=>void,disabled=false,kind:'tile'|'primary'|'danger'|'care'|'plan'='tile')=>
   <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled}} disabled={disabled}
-    onPress={onPress} style={({pressed})=>[buttons[kind],styles.button,disabled&&styles.disabled,pressed&&buttons.pressed]}>
-    <Text style={kind==='danger'?buttons.dangerLabel:buttons.label}>{visible}</Text>
+    onPress={onPress} style={({pressed})=>[kind==='care'||kind==='plan'?buttons.tile:buttons[kind],styles.button,kind==='care'?styles.careButton:kind==='plan'?styles.planButton:null,disabled&&styles.disabled,pressed&&buttons.pressed]}>
+    <Text style={kind==='care'?styles.careLabel:kind==='plan'?styles.planLabel:kind==='danger'?buttons.dangerLabel:buttons.label}>{visible}</Text>
   </Pressable>;
  const addRow=()=>{props.onOpen();setNotice('');setEditing(true);setRows(v=>[...v,{key:String(++serial.current),title:'',day:props.today??'',effort:2,important:false,selected:true,duration:''}].slice(0,8));};
 
@@ -98,11 +99,11 @@ export default function OfflineAgendaScreen(props:Props){
        {(index===0||props.snapshot!.rows[index-1].day!==row.day)&&<Text style={review.heading}>{formatProjectDate(row.day)}</Text>}
        <Text style={review.heading}>{row.title}</Text>
        <Text style={review.body}>{row.clockNeedsReview?'Clock needed review':row.time??'Any time'}{row.minutes?' · '+row.minutes+' min':''} · Last saved: {row.status==='done'?'checked':row.status==='skipped'?'skipped':'open'}</Text>
-       {row.offlineSource&&row.day===props.today&&props.snapshot?.zone===props.zone&&(
+       <View style={styles.actions}>{row.offlineSource&&row.day===props.today&&props.snapshot?.zone===props.zone&&(
         intent.items.some(i=>i.request.source.id===row.id)?<Text style={review.body}>Intention saved separately. Last saved status is unchanged.</Text>:
-        statusButton((row.status==='done'?'Record undo intention for ':'Record completion intention for ')+row.title,row.status==='done'?'Note undo':'Note completion',()=>{props.onOpen();void intent.capture(row.offlineSource!);},!intent.ready||intent.busy||busy||props.refreshing||intent.items.length>=OFFLINE_STATUS_LIMIT)
+        statusButton((row.status==='done'?'Record undo intention for ':'Record completion intention for ')+row.title,row.status==='done'?'Note undo':'Note completion',()=>{props.onOpen();void intent.capture(row.offlineSource!);},!intent.ready||intent.busy||busy||props.refreshing||intent.items.length>=OFFLINE_STATUS_LIMIT,'care')
        )}
-       {row.kind==='one_off'&&row.status==='pending'&&row.offlineSource&&row.day===props.today&&props.snapshot?.zone===props.zone&&!props.moveIntent.items.some(note=>note.source.id===row.id)&&statusButton('Record move note for '+row.title,'Note a move',()=>{props.onOpen();setMoveSource(row);},!props.moveIntent.ready||props.moveIntent.busy||busy||props.refreshing)}
+       {row.kind==='one_off'&&row.status==='pending'&&row.offlineSource&&row.day===props.today&&props.snapshot?.zone===props.zone&&!props.moveIntent.items.some(note=>note.source.id===row.id)&&statusButton('Record edit note for '+row.title,'Note an edit',()=>{props.onOpen();setMoveSource(row);},!props.moveIntent.ready||props.moveIntent.busy||busy||props.refreshing,'plan')}</View>
        {moveSource?.id===row.id&&<OfflineMovePanel moves={props.moveIntent} online={props.online} today={props.today} source={moveSource} onClose={closeMove}/>}
       </View>)}
     </>:<Text style={review.body}>There is no readable confirmed plan for this account on this device yet.</Text>}
@@ -153,4 +154,4 @@ export default function OfflineAgendaScreen(props:Props){
   </ScrollView>
  </View>;
 }
-const styles=StyleSheet.create({content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},disabled:{opacity:.55},intentRow:{borderTopWidth:1,paddingTop:8,gap:5},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});
+const styles=StyleSheet.create({content:{padding:12,gap:12,paddingBottom:30},button:{minHeight:44,paddingHorizontal:10,justifyContent:'center',alignSelf:'flex-start'},careButton:{backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},planButton:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},careLabel:{color:semantic.care.ink,fontWeight:'800'},planLabel:{color:semantic.plan.ink,fontWeight:'800'},disabled:{opacity:.55},intentRow:{borderTopWidth:1,paddingTop:8,gap:5},actions:{flexDirection:'row',flexWrap:'wrap',gap:8}});

@@ -4,7 +4,7 @@ import {validOneOffEditSource,type OneOffEditSource} from './reviewedOneOffEdit'
 import type {ChatTaskMoveRequest} from './taskMove';
 export type ChatMoveLookup={outcome:'review'|'too_many';sources:OneOffEditSource[]};
 export type ChatMoveDestination={day?:string;time?:string};
-export type ChatMoveSeed={owner:string;today:string;zone:string;source:OneOffEditSource;destination:ChatMoveDestination};
+export type ChatMoveSeed={owner:string;today:string;zone:string;source:OneOffEditSource;destination:ChatMoveDestination;proposedDetails?:{clearClock?:true;title?:string;minutes?:number|null;effort?:number;important?:boolean}};
 export const exactMoveTitle=(title:string)=>title.trim().replace(/\s+/g,' ').toLowerCase();
 
 export function resolveChatMoveDestination(request:ChatTaskMoveRequest,today:string):ChatMoveDestination|null{

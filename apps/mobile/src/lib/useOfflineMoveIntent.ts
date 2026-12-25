@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Platform} from 'react-native';
 import * as Crypto from 'expo-crypto';
-import {readAgendaReadback,parseOfflineStatusSnapshot,parseOneOffEditReview,decodeReviewedOneOffEdit,makeOfflineMoveIntent,offlineMoveReviewSeed,readOfflineMoveQueue,validOfflineMoveQueue,OFFLINE_MOVE_LIMIT,type AgendaReadback,type OfflineMoveQueue,type OfflineMoveIntent,type ChatMoveSeed} from '@foundation/core';
+import {readAgendaReadback,parseOfflineStatusSnapshot,parseOneOffEditReview,decodeReviewedOneOffEdit,makeOfflineMoveIntent,offlineMoveReviewSeed,offlineMoveRecoveryMatches,readOfflineMoveQueue,validOfflineMoveQueue,OFFLINE_MOVE_LIMIT,type AgendaReadback,type OfflineMoveQueue,type OfflineMoveIntent,type ChatMoveSeed} from '@foundation/core';
 import storage from './accountStorage';
 import {supabase} from './supabase';
 
@@ -17,15 +17,15 @@ export function useOfflineMoveIntent(props:Props){
  const [damaged,setDamaged]=useState(false),[confirmDamaged,setConfirmDamaged]=useState(false);
  const scope=JSON.stringify([props.owner,props.today,props.zone,props.online]),scopeRef=useRef(scope);scopeRef.current=scope;
  const generation=useRef(0),opened=useRef(false),locked=useRef(false),raw=useRef<string|null>(null);
- const invalidate=()=>{generation.current++;opened.current=false;locked.current=false;setQueue(null);setReady(false);setBusy(false);setDamaged(false);setConfirmDamaged(false);setNotice('Offline move notes changed in another window. Reload before editing.');};
+ const invalidate=()=>{generation.current++;opened.current=false;locked.current=false;setQueue(null);setReady(false);setBusy(false);setDamaged(false);setConfirmDamaged(false);setNotice('Offline edit notes changed in another window. Reload before editing.');};
  useEffect(()=>{
   const token=++generation.current;opened.current=false;locked.current=false;raw.current=null;
   setQueue(null);setReady(false);setBusy(false);setDamaged(false);setConfirmDamaged(false);setNotice('');
   void storage.getItem(key).then(bytes=>{
    if(token!==generation.current)return;raw.current=bytes;opened.current=true;const value=readOfflineMoveQueue(bytes,props.owner);
-   if(!value){setDamaged(true);setNotice('Saved move notes could not be read. Nothing was overwritten.');return;}
+   if(!value){setDamaged(true);setNotice('Saved edit notes could not be read. Nothing was overwritten.');return;}
    setQueue(value);setReady(true);
-  }).catch(()=>{if(token===generation.current)setNotice('Could not read move notes. Nothing was sent.');});
+  }).catch(()=>{if(token===generation.current)setNotice('Could not read edit notes. Nothing was sent.');});
   return()=>{generation.current++;opened.current=false;};
  },[key,reload]);
  useEffect(()=>{
@@ -52,25 +52,25 @@ export function useOfflineMoveIntent(props:Props){
   if(locked.current||!opened.current||(!ready&&!allowDamaged))return;
   const token=generation.current;locked.current=true;setBusy(true);setNotice('');
   try{await webLock(key,()=>active(token)?operation(token):Promise.resolve());}
-  catch{if(active(token))setNotice('Could not confirm the move note. Any saved copy remains on this device.');}
+  catch{if(active(token))setNotice('Could not confirm the edit note. Any saved copy remains on this device.');}
   finally{if(active(token)){locked.current=false;setBusy(false);}}
  };
  const capture=(occurrenceId:string,destination:OfflineMoveIntent['destination'])=>act(async token=>{
   const origin=current.current,guard=()=>active(token)&&scopeRef.current===scope;
-  if(origin.online||!origin.today||!origin.zone){setNotice('A move note needs the current offline profile calendar.');return;}
+  if(origin.online||!origin.today||!origin.zone){setNotice('An edit note needs the current offline profile calendar.');return;}
   const saved=readAgendaReadback(await storage.getItem('@lifequest/agenda-readback/v1/'+props.owner),props.owner);
   if(!guard()||!exact(saved,origin.snapshot)){if(active(token))setNotice('The confirmed Agenda copy changed. Refresh it first.');return;}
   const note=makeOfflineMoveIntent(saved,props.owner,origin.today,origin.zone,Crypto.randomUUID(),occurrenceId,destination),q=await readExact(token);
   if(!q||!guard())return;
-  if(!note){setNotice('Choose a different valid date or exact clock for a saved pending one-off.');return;}
-  if(q.items.some(item=>item.source.id===occurrenceId)){setNotice('A move note for this task already exists. Review or discard it first.');return;}
-  if(q.items.length>=OFFLINE_MOVE_LIMIT){setNotice('Review a saved move note first. Nothing was replaced.');return;}
-  if(await persist(token,{...q,items:[...q.items,note]},guard))setNotice('Move note saved on this device. The task and its reminders are unchanged.');
+  if(!note){setNotice('Choose a valid change for a saved pending one-off.');return;}
+  if(q.items.some(item=>item.source.id===occurrenceId)){setNotice('An edit note for this task already exists. Review or discard it first.');return;}
+  if(q.items.length>=OFFLINE_MOVE_LIMIT){setNotice('Review a saved edit note first. Nothing was replaced.');return;}
+  if(await persist(token,{...q,items:[...q.items,note]},guard))setNotice('Edit note saved on this device. The task and its reminders are unchanged.');
  });
  const remove=(id:string,confirmed=false)=>act(async token=>{
   const q=await readExact(token);
   if(!q)return;
-  if(await persist(token,{...q,items:q.items.filter(i=>i.id!==id)}))setNotice(confirmed?'The live move was confirmed and its local note was cleared.':'The local move note is closed. Removing a note does not change a task.');
+  if(await persist(token,{...q,items:q.items.filter(i=>i.id!==id)}))setNotice(confirmed?'The live edit was confirmed and its local note was cleared.':'The local edit note is closed. Removing a note does not change a task.');
  });
  const review=(id:string)=>act(async token=>{
   const origin=current.current,guard=()=>active(token)&&scopeRef.current===scope;
@@ -82,8 +82,8 @@ export function useOfflineMoveIntent(props:Props){
   const pendingBytes=await storage.getItem('@lifequest/one-off-edit-review/v1/'+props.owner);
   if(!guard())return;
   if(pendingBytes!==null){
-   const pending=decodeReviewedOneOffEdit(pendingBytes,props.owner),src=pending?.source;
-   if(!src||pending?.change.action!=='edit'||src.id!==note.source.id||src.task_id!==note.source.task_id||src.day!==note.source.day||src.title!==note.source.title||src.status!==note.source.status||src.clock!==note.source.clock||src.minutes!==note.source.minutes||(src.at===null||note.source.at===null?src.at!==note.source.at:Date.parse(src.at)!==Date.parse(note.source.at))){
+   const pending=decodeReviewedOneOffEdit(pendingBytes,props.owner);
+   if(!pending||!offlineMoveRecoveryMatches(note,pending)){
     setNotice('Another exact task edit is waiting. Check unfinished edits in Agenda before reviewing this note.');return;
    }
    const latest=await readExact(token);
@@ -107,14 +107,14 @@ export function useOfflineMoveIntent(props:Props){
    const seed=rows?offlineMoveReviewSeed(note,props.owner,origin.today,origin.zone,rows,live):null;
    const latest=await readExact(token);
    if(!guard()||!latest?.items.some(item=>exact(item,note)))return;
-   if(!seed){setNotice('The saved task changed or is no longer a pending one-off. Nothing moved.');return;}
-   setNotice('The live task still matches. Check the proposed date in the normal task editor before saving.');
+   if(!seed){setNotice('The saved task changed or is no longer a pending one-off. Nothing changed.');return;}
+   setNotice('The live task still matches. Check the proposed changes in the normal task editor before saving.');
    current.current.onReview(seed,note);
   }finally{clearTimeout(timer);}
  });
  const discardDamaged=()=>{
   if(!damaged)return;
-  if(!confirmDamaged){setConfirmDamaged(true);setNotice('This unreadable local move note cannot be recovered. Discarding it does not undo a task change.');return;}
+  if(!confirmDamaged){setConfirmDamaged(true);setNotice('This unreadable local edit note cannot be recovered. Discarding it does not undo a task change.');return;}
   void act(async token=>{const before=raw.current;if(before===null||!await storage.compareAndRemoveItem(key,before,()=>active(token))){invalidate();return;}raw.current=null;setQueue({version:1,owner:props.owner,items:[]});setDamaged(false);setConfirmDamaged(false);setReady(true);setNotice('Unreadable local note removed. No task was changed.');},true);
  };
  return {items:ready?queue?.items??[]:[],ready,busy,notice,damaged,confirmDamaged,discardDamaged,retry:()=>setReload(v=>v+1),capture,remove,review};

@@ -1,3 +1,4 @@
+import {offlineMoveRecoveryMatches} from '@foundation/core';
 import {editableRoutineSource,type ChatRoutineSeed,type ChatMoveSeed} from '@foundation/core';
 import {equippedPlayerCompanion} from '@foundation/core';
 import {PlayerPaletteProvider} from './src/theme/PlayerPalette';
@@ -467,8 +468,8 @@ function SignedInShell({
         <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review offline checks</Text></Pressable>
       </View>}
       {draftOnline&&route!=='offline-plan'&&(route==='home'||route==='agenda')&&(offlineMoves.items.length>0||offlineMoves.damaged||!offlineMoves.ready&&!!offlineMoves.notice)&&<View style={styles.guestImportBanner}>
-        <Text style={styles.guestImportText}>{offlineMoves.damaged||!offlineMoves.ready?'Offline move notes need review':offlineMoves.items.length+' offline move note'+(offlineMoves.items.length===1?'':'s')}</Text>
-        <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review offline moves</Text></Pressable>
+        <Text style={styles.guestImportText}>{offlineMoves.damaged||!offlineMoves.ready?'Offline edit notes need review':offlineMoves.items.length+' offline edit note'+(offlineMoves.items.length===1?'':'s')}</Text>
+        <Pressable accessibilityRole="button" onPress={()=>setRoute('offline-plan')} style={styles.guestImportButton}><Text style={buttonArt.label}>Review offline edits</Text></Pressable>
       </View>}
       {!data.agendaUnavailable&&route==='home'&&!!data.profile?.onboarded_at&&starter.ready&&starter.state&&['draft','review','pending'].includes(starter.state.stage)&&
         <StarterInvite pending={starter.state.stage==='pending'} onFirstPromise={!data.loading&&!data.error&&data.promises.length===0?()=>setRoute('promises'):undefined} onOpen={()=>setRoute('starter')} onSkip={()=>{if(starter.state&&starter.state.stage!=='pending')
@@ -766,7 +767,7 @@ function SignedInShell({
         }}/>}
       {!appLocked&&!!data.profile&&oneOffEditor&&<ReviewedOneOffEditor
         key={session.user.id+':'+(oneOffEditor.id??'recovery')}
-        owner={session.user.id} today={data.todayDate} zone={data.timezone} occurrenceId={oneOffEditor.id} initialArchive={oneOffEditor.archive} chatSeed={oneOffEditor.chatSeed}
+        owner={session.user.id} today={data.todayDate} zone={data.timezone} occurrenceId={oneOffEditor.id} initialArchive={oneOffEditor.archive} chatSeed={oneOffEditor.chatSeed} fromOfflineNote={!!oneOffEditor.offlineMoveId}
         verify={async(request:ReviewedOneOffEdit)=>{
           const origin=currentPlan.current;
           if(origin.owner!==request.owner||origin.day!==request.day||origin.zone!==request.zone||data.calendarChanging)return 'Your account calendar changed. Open a fresh review.';
@@ -776,7 +777,7 @@ function SignedInShell({
           return samePlanSnapshot(origin)?problem:'Your private plan changed. Review the time again.';
         }}
         onClose={()=>{oneOffEditor.reply?.('Review closed. You can check any unfinished edit in Agenda.');setOneOffEditor(null);}}
-        onSaved={(outcome,request)=>{const change=request.change;if(outcome==='saved'&&oneOffEditor.offlineMoveId&&offlineMoves.items.some(note=>note.id===oneOffEditor.offlineMoveId&&note.owner===request.owner&&note.source.id===request.source.id&&note.source.task_id===request.source.task_id))void offlineMoves.remove(oneOffEditor.offlineMoveId,true);oneOffEditor.reply?.(outcome==='archived'||change.action==='archive'?`“${request.source.title}” was archived.`:`“${change.title}” is saved for ${formatProjectDate(change.day)}${change.clock?' at '+change.clock.slice(0,5):' (no fixed time)'}.`);setOneOffEditor(null);setLaterRevision(n=>n+1);void data.refreshData({silent:true});}}/>}
+        onSaved={(outcome,request)=>{const change=request.change;if(outcome==='saved'&&oneOffEditor.offlineMoveId&&offlineMoves.items.some(note=>note.id===oneOffEditor.offlineMoveId&&offlineMoveRecoveryMatches(note,request)))void offlineMoves.remove(oneOffEditor.offlineMoveId,true);oneOffEditor.reply?.(outcome==='archived'||change.action==='archive'?`“${request.source.title}” was archived.`:`“${change.title}” is saved for ${formatProjectDate(change.day)}${change.clock?' at '+change.clock.slice(0,5):' (no fixed time)'}.`);setOneOffEditor(null);setLaterRevision(n=>n+1);void data.refreshData({silent:true});}}/>}
 
       {!appLocked && !!data.profile && (addModalOpen || !!editedTask) && <AddTaskModal
         key={editedTask?.task_id ?? 'new'}
