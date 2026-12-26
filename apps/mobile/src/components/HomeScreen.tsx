@@ -170,24 +170,27 @@ export default function HomeScreen({
   const styles=usePaletteStyles(paletteBase_styles);
   const compact=useWindowDimensions().width<360;
   const resolvePlanClock=useMemo(()=>scopedUniqueWallTimeResolver(),[occurrences,prayerTimeZone]);
-  // Today and prayer data can finish loading during a genuine touch on a
-  // destination below them. Reserve the measured preceding layout until
-  // that gesture ends, so the pressed tile never slides under another
-  // control. Do not defer the data itself or retain actionable stale tasks.
+  // A late title, Trust badge, task list or prayer row can move a destination
+  // during a real touch. Reserve each preceding section's measured height
+  // until the gesture resolves while keeping the live data in those sections.
+  const headerHeight=useRef(0);
   const precedingHeight=useRef(0);
   const releaseTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const [heldHeight,setHeldHeight]=useState<number|null>(null);
+  const [heldLayout,setHeldLayout]=useState<{header:number;today:number}|null>(null);
+  const measureHeader=useCallback((event:LayoutChangeEvent)=>{
+    headerHeight.current=event.nativeEvent.layout.height;
+  },[]);
   const measurePreceding=useCallback((event:LayoutChangeEvent)=>{
     precedingHeight.current=event.nativeEvent.layout.height;
   },[]);
   const holdDestinations=useCallback(()=>{
     if(releaseTimer.current!==null){clearTimeout(releaseTimer.current);releaseTimer.current=null;}
-    const height=precedingHeight.current;
-    if(height>0)setHeldHeight(current=>current??height);
+    const header=headerHeight.current,today=precedingHeight.current;
+    if(header>0&&today>0)setHeldLayout(current=>current??{header,today});
   },[]);
   const finishDestinations=useCallback(()=>{
     if(releaseTimer.current!==null){clearTimeout(releaseTimer.current);releaseTimer.current=null;}
-    setHeldHeight(null);
+    setHeldLayout(null);
   },[]);
   const releaseDestinations=useCallback(()=>{
     if(releaseTimer.current!==null)clearTimeout(releaseTimer.current);
@@ -225,81 +228,83 @@ export default function HomeScreen({
   return (
     <View style={styles.root} testID="home-blue-hour">
       <BlueHourSkyline style={styles.skyline}/>
-      {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
-      <View style={styles.topBar}>
-        <View style={styles.identityBlock}>
-          <Pressable
-            accessibilityHint={SHOW_DEV_TOOLS ? 'Long press to open developer screen' : undefined}
-            accessibilityRole="button"
-            onLongPress={SHOW_DEV_TOOLS ? onOpenDev : undefined}
-            style={styles.levelBadge}
-          >
-            {character&&<View testID="home-player-character"><PlayerCharacterArt character={character} scale={2}/></View>}
-            <Text style={styles.levelBadgeText}>Lv.{userState?.level ?? 1}</Text>
-          </Pressable>
-          <View style={styles.nameColumn}>
-            <Text numberOfLines={1} style={styles.userName}>
-              {displayName}
-            </Text>
-            {(playerTitle||companion)&&<View style={styles.identityExtras}>
-              {playerTitle&&<Text style={styles.playerTitle} numberOfLines={1}>{playerTitle.name}</Text>}
-              {companion&&<View testID="home-study-companion" accessible accessibilityLabel={"Study companion: "+companion.name} style={styles.companionRow}><PlayerCompanionArt id={companion.id} scale={1}/><Text style={styles.companionLabel} numberOfLines={1}>{companion.name}</Text></View>}
-            </View>}
-            <View style={styles.statsRow}>
-              <View style={styles.xpPill}>
-                <HomeQuestGlyph id="xp" size={14}/>
-                <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
-              </View>
-              <View style={styles.coinPill}>
-                <HomeQuestGlyph id="coin" size={14}/>
-                <Text style={styles.coinPillText}>{userState?.coins ?? 0} Coins</Text>
+      <View onLayout={measureHeader} style={heldLayout&&{height:heldLayout.header,overflow:'hidden'}}>
+        {/* Top Bar: User name + Level badge (top left), XP & Coins + Sign out */}
+        <View style={styles.topBar}>
+          <View style={styles.identityBlock}>
+            <Pressable
+              accessibilityHint={SHOW_DEV_TOOLS ? 'Long press to open developer screen' : undefined}
+              accessibilityRole="button"
+              onLongPress={SHOW_DEV_TOOLS ? onOpenDev : undefined}
+              style={styles.levelBadge}
+            >
+              {character&&<View testID="home-player-character"><PlayerCharacterArt character={character} scale={2}/></View>}
+              <Text style={styles.levelBadgeText}>Lv.{userState?.level ?? 1}</Text>
+            </Pressable>
+            <View style={styles.nameColumn}>
+              <Text numberOfLines={1} style={styles.userName}>
+                {displayName}
+              </Text>
+              {(playerTitle||companion)&&<View style={styles.identityExtras}>
+                {playerTitle&&<Text style={styles.playerTitle} numberOfLines={1}>{playerTitle.name}</Text>}
+                {companion&&<View testID="home-study-companion" accessible accessibilityLabel={"Study companion: "+companion.name} style={styles.companionRow}><PlayerCompanionArt id={companion.id} scale={1}/><Text style={styles.companionLabel} numberOfLines={1}>{companion.name}</Text></View>}
+              </View>}
+              <View style={styles.statsRow}>
+                <View style={styles.xpPill}>
+                  <HomeQuestGlyph id="xp" size={14}/>
+                  <Text style={styles.xpPillText}>{userState?.xp_total ?? 0} XP</Text>
+                </View>
+                <View style={styles.coinPill}>
+                  <HomeQuestGlyph id="coin" size={14}/>
+                  <Text style={styles.coinPillText}>{userState?.coins ?? 0} Coins</Text>
+                </View>
               </View>
             </View>
           </View>
-        </View>
 
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          {SHOW_DEV_TOOLS && (
-            <Pressable
-              accessibilityRole="button"
-              onPress={onOpenDev}
-              style={[styles.signOutBtn, { borderColor: '#b04e34', backgroundColor: 'rgba(176, 78, 52, 0.16)' }]}
-            >
-              <Text style={[styles.signOutText, { color: '#ffad96' }]}>Dev</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {SHOW_DEV_TOOLS && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onOpenDev}
+                style={[styles.signOutBtn, { borderColor: '#b04e34', backgroundColor: 'rgba(176, 78, 52, 0.16)' }]}
+              >
+                <Text style={[styles.signOutText, { color: '#ffad96' }]}>Dev</Text>
+              </Pressable>
+            )}
+            <Pressable accessibilityRole="button" onPress={onOpenSettings} style={styles.signOutBtn}>
+              <Text style={styles.signOutText}>Settings</Text>
             </Pressable>
-          )}
-          <Pressable accessibilityRole="button" onPress={onOpenSettings} style={styles.signOutBtn}>
-            <Text style={styles.signOutText}>Settings</Text>
-          </Pressable>
+          </View>
         </View>
+
+        {/* Visible Error Banner */}
+        {!!error && (
+          <View style={styles.errorBanner}>
+            <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+              {error}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={onClearError} style={styles.errorDismiss}>
+              <Text style={styles.errorDismissText}>✕</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* M8a Plain Streak & Trust Bar (number + tier name, no animation) */}
+        <TrustMeter
+          level={userState?.level ?? null}
+          history={trustHistory}
+          streakBest={userState?.streak_best ?? 0}
+          streakCurrent={userState?.streak_current ?? 0}
+          trust={userState?.trust ?? null}
+        />
       </View>
-
-      {/* Visible Error Banner */}
-      {!!error && (
-        <View style={styles.errorBanner}>
-          <Text accessibilityLiveRegion="polite" style={styles.errorText}>
-            {error}
-          </Text>
-          <Pressable accessibilityRole="button" onPress={onClearError} style={styles.errorDismiss}>
-            <Text style={styles.errorDismissText}>✕</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {/* M8a Plain Streak & Trust Bar (number + tier name, no animation) */}
-      <TrustMeter
-        level={userState?.level ?? null}
-        history={trustHistory}
-        streakBest={userState?.streak_best ?? 0}
-        streakCurrent={userState?.streak_current ?? 0}
-        trust={userState?.trust ?? null}
-      />
 
       {/* One reading order: today's work, prayer care, then secondary destinations. */}
       <ScrollView testID="home-content" style={styles.mainBody} contentContainerStyle={styles.content}
         showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
         <View testID="home-today-flow" onLayout={measurePreceding}
-          style={[styles.todayFlow,heldHeight!==null&&{height:heldHeight,overflow:'hidden'}]}>
+          style={[styles.todayFlow,heldLayout&&{height:heldLayout.today,overflow:'hidden'}]}>
         {!!selectedPrayerId&&prayerStrip}
           <View style={styles.taskCard} testID="home-task-paper">
             <View style={styles.cardHeader}>

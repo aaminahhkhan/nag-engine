@@ -1,14 +1,42 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');const {chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-companion-shots';fs.mkdirSync(out,{recursive:true});
 const owner='00000000-0000-4000-8000-000000000601',user={id:owner,aud:'authenticated',role:'authenticated',email:'companion-qa@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-12-01T00:00:00Z'},session={access_token:'offline-qa-test-only',refresh_token:'offline-qa-no-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user};
+async function openDuringIdentityLoad(page, context, releaseState, stateRequested) {
+ const achievement = page.getByRole('button',{name:'Achievements',exact:true});
+ await stateRequested;
+ await achievement.scrollIntoViewIfNeeded();
+ const box = await achievement.boundingBox();
+ assert(box&&box.width>=44&&box.height>=44,'Achievements must have a full touch target');
+ const point = {x:box.x+box.width/2,y:box.y+10};
+ const hit = () => page.evaluate(({x,y}) =>
+   document.elementFromPoint(x,y)?.closest('[role="button"]')?.getAttribute('aria-label'),point);
+ assert.equal(await hit(),'Achievements');
+ const touch = await context.newCDPSession(page);
+ await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+ releaseState();
+ await page.getByTestId('home-player-character').waitFor();
+ await page.getByText('Steady Steps',{exact:true}).waitFor();
+ await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+ const after = await achievement.boundingBox();
+ assert(after&&Math.abs(after.y-box.y)<=1,'The loaded identity must not move the held destination');
+ assert.equal(await hit(),'Achievements','The same finger must still hit Achievements');
+ await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ await touch.detach();
+ await page.waitForURL(/#\/achievements$/);
+}
+
 (async()=>{const browser=await chromium.launch({headless:true});try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
- const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});try{
+ const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,reducedMotion:w===430?'reduce':'no-preference'});
+ let releaseState,markStateRequested;
+ const stateGate=new Promise(resolve=>releaseState=resolve);
+ const stateRequested=new Promise(resolve=>markStateRequested=resolve);
+ try{
  const page=await ctx.newPage(),errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));let state={user_id:owner,level:9,xp_total:500,coins:4,trust:3,streak_current:0,streak_best:0,shutdowns_today:0,title_level_reached:9,equipped_title:'steady_steps',equipped_character:'violet_traveler',equipped_companion:null},fail=false,wrongOwner=false,compete=false;
  await page.addInitScript(s=>{if(!localStorage.getItem('sb-lifequest-demo-auth-token'))localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s))},session);
  await ctx.route('https://lifequest-demo.invalid/**',async r=>{const u=new URL(r.request().url()),method=r.request().method(),headers={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PATCH,OPTIONS'};const reply=(data,status=200)=>r.fulfill({status,headers,json:data});if(method==='OPTIONS')return r.fulfill({status:200,headers});let data=[];
  if(u.pathname==='/auth/v1/user')data=user;
  if(u.pathname.endsWith('/rest/v1/profiles'))data={user_id:owner,display_name:'Nora',gender:'unset',timezone:'UTC',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:1,nags_enabled:false,quiet_hours_start:null,quiet_hours_end:null};
- if(u.pathname.endsWith('/rest/v1/user_state'))data=state;
+ if(u.pathname.endsWith('/rest/v1/user_state')){markStateRequested();await stateGate;data=state;}
  if(u.pathname.includes('/rpc/')){const action=u.pathname.split('/').at(-1),args=r.request().postDataJSON();data={};
  if(action==='x_rewards_action')data={owner_id:owner,coins:4,level:state.level,tasks:0,best_streak:0,gift_day:1,claimed_today:false,room_open:true,owned:[],claimed:[],equipped:null,outcome:'view'};
  else if(action==='equip_lifequest_companion'){
@@ -20,12 +48,12 @@ const owner='00000000-0000-4000-8000-000000000601',user={id:owner,aud:'authentic
  return reply(data);});
  const b=name=>page.getByRole('button',{name,exact:true}),t=text=>page.getByText(text,{exact:true}),shelf=page.getByTestId('player-companion-shelf');
  const styleTab=async name=>{await page.getByRole('tab',{name:'My styles',exact:true}).tap();await page.getByRole('tab',{name,exact:true}).tap();};
- await page.goto(site);await t('Nora').waitFor();await b('Achievements').tap();await styleTab('Companions');await shelf.waitFor();assert.equal(await b('Choose companion Mochi').count(),0);assert.equal(writes.length,0);await shelf.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/companions-locked-'+w+'.png'});
+ await page.goto(site);await t('Nora').waitFor();await openDuringIdentityLoad(page,ctx,releaseState,stateRequested);await styleTab('Companions');await shelf.waitFor();assert.equal(await b('Choose companion Mochi').count(),0);assert.equal(writes.length,0);await shelf.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/companions-locked-'+w+'.png'});
  await b('Home').tap();state={...state,level:10,title_level_reached:10};await b('Refresh').tap();await t('Lv.10').waitFor();await b('Achievements').tap();await styleTab('Companions');await b('Choose companion Mochi').waitFor();await shelf.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/companions-unlocked-'+w+'.png'});
  fail=true;await b('Choose companion Mochi').tap();await t('Couldn’t confirm your companion. Refresh and try again.').waitFor();assert.equal(state.equipped_companion,null);
  wrongOwner=true;await b('Choose companion Mochi').tap();await t('Couldn’t confirm your companion. Refresh and try again.').waitFor();assert.equal(state.equipped_companion,null);
  await b('Choose companion Mochi').tap();await t('Study companion selected. X is still here.').waitFor();assert.equal(state.equipped_companion,'mochi');await b('Home').tap();await page.getByTestId('home-study-companion').waitFor();await page.getByTestId('home-player-character').waitFor();await t('Steady Steps').waitFor();await page.screenshot({path:out+'/companion-home-'+w+'.png'});await b('Progress journal').scrollIntoViewIfNeeded();await b('Progress journal').tap();await page.getByTestId('progress-journal').waitFor();await b('Home').tap();await page.getByTestId('home-study-companion').waitFor();
  await page.reload();await page.getByTestId('home-study-companion').waitFor();state={...state,level:2};await b('Refresh').tap();await t('Lv.2').waitFor();await b('Achievements').tap();await styleTab('Companions');await b('Turn off companion').waitFor();compete=true;await b('Turn off companion').tap();await t('Your companion changed elsewhere. Choose again.').waitFor();assert.equal(state.equipped_companion,'moss');
  await b('Turn off companion').tap();await t('Study companion turned off.').waitFor();assert.equal(state.equipped_companion,null);await b('Home').tap();await page.getByTestId('home-study-companion').waitFor({state:'hidden'});assert.equal(state.coins,4);assert.equal(state.trust,3);assert.equal(state.equipped_title,'steady_steps');assert.equal(state.equipped_character,'violet_traveler');assert.equal(writes.length,5);assert.deepEqual(errors,[]);console.log('Study companions '+w+'px: locked, failure, wrong owner, confirmed selection, Home, reload, stale conflict and disable PASS');
- }finally{await ctx.close()}
+ }finally{releaseState();await ctx.close()}
  }}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});
