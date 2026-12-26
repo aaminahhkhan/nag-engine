@@ -26,6 +26,9 @@ PASSIVE_USER = "passive@example.invalid"
 RHYTHM_USER = "rhythm@example.invalid"
 PLAN_USER = "plan@example.invalid"
 LATE_USER = "late@example.invalid"
+EARLY_USER = "early@example.invalid"
+ON_TIME_USER = "on-time@example.invalid"
+TIMED_USERS = (EARLY_USER, ON_TIME_USER)
 GIFT_USER = "gift@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
 LOCK = threading.RLock()
@@ -284,6 +287,78 @@ def late_fixture_target(a):
             "at_ms":int(marked.timestamp()*1000),"clock":marked.astimezone(z).strftime("%H:%M"),"pattern":pattern}
 
 
+
+def timed_account(email):
+    assert email in TIMED_USERS
+    early=email==EARLY_USER
+    a=account(email,"Early Alder" if early else "On-time Ash")
+    at=now()
+    # Real UTC/device clock remains unchanged. Fixed IANA offset places the
+    # fictional profile at 10:xx, safely away from midnight and D6.
+    offset=(10-at.hour+12)%24-12
+    zone="UTC" if offset==0 else "Etc/GMT"+("-" if offset>0 else "+")+str(abs(offset))
+    local=at.astimezone(ZoneInfo(zone));day=local.date().isoformat()
+    a["profile"].update(timezone=zone,nags_enabled=True)
+    a["state"]["trust"]=0 if early else 75
+    start=(local+timedelta(hours=2) if early else local-timedelta(minutes=30)).replace(second=0,microsecond=0)
+    duration=25 if early else 180
+    tid=add_task(a,"Early notes" if early else "Scheduled notes",day,duration=duration)
+    oid=next(o["id"] for o in a["occurrences"].values() if o["task_id"]==tid)
+    item=a["occurrences"].pop(oid)
+    # Make the on-time fixture's stable occurrence ID satisfy the real rare
+    # gate. It is a fictional seeded row, not an injected app decision.
+    if not early:oid="0"+oid[1:]
+    item.update(id=oid,planned_clock=start.strftime("%H:%M"),scheduled_at=start.astimezone(timezone.utc).isoformat())
+    a["occurrences"][oid]=item
+    a["tasks"][tid]["schedule_time"]=start.strftime("%H:%M")
+    add_task(a,"Another open task",day,duration=10)
+    a["timed_receipts"]={};a["timed_requests"]={};a["timed_attempts"]=0
+    return a
+
+
+def timed_receipt_snapshot(a,o):
+    t=a["tasks"].get(o["task_id"])
+    return {"start":o.get("scheduled_at"),"clock":o.get("planned_clock"),"duration":t.get("duration_min"),
+            "zone":a["profile"]["timezone"],"task_revision":t.get("offline_revision"),
+            "occurrence_revision":o.get("offline_revision")} if t else None
+
+
+def timed_fixture_target(a):
+    if a["user"]["email"] not in TIMED_USERS or not a["profile"]["nags_enabled"]:return None
+    zone=a["profile"]["timezone"];z=ZoneInfo(zone);at=now();local=at.astimezone(z);day=local.date().isoformat()
+    if not 4<=local.hour<23 or day in a["closures"]:return None
+    cooldown=a["state"].get("cooldown_until")
+    if cooldown and datetime.fromisoformat(cooldown)>at:return None
+    start=a["profile"].get("quiet_hours_start");end=a["profile"].get("quiet_hours_end")
+    if start and end:
+        clock=local.strftime("%H:%M")
+        if (start[:5]<=clock<end[:5] if start[:5]<=end[:5] else clock>=start[:5] or clock<end[:5]):return None
+    candidates=[]
+    for oid,receipt in a["timed_receipts"].items():
+        o=a["occurrences"].get(oid)
+        if not o or o["status"]!="done" or o["occurrence_date"]!=day or o.get("completed_at")!=receipt["at"]:continue
+        snap=timed_receipt_snapshot(a,o)
+        if not snap or snap!=receipt["timing"] or not snap["start"] or not snap["clock"] or type(snap["duration"]) is not int or not 1<=snap["duration"]<=1440:continue
+        marked=datetime.fromisoformat(receipt["at"]);wall=marked.astimezone(z)
+        scheduled=datetime.fromisoformat(snap["start"]);planned=scheduled.astimezone(z)
+        if not marked<=at<marked+timedelta(seconds=120) or wall.date()!=local.date() or not 4<=wall.hour<23:continue
+        if planned.date()!=local.date() or planned.strftime("%H:%M")!=snap["clock"][:5]:continue
+        candidates.append((marked,o,receipt,scheduled,snap["duration"]))
+    if not candidates:return None
+    marked,o,receipt,scheduled,duration=max(candidates,key=lambda x:(x[0],x[1]["id"]))
+    if marked<=scheduled-timedelta(minutes=30):mode="early"
+    elif a["state"]["trust"]>=75 and o["id"][0] in "01" and scheduled<=marked<scheduled+timedelta(minutes=duration):mode="on_time"
+    else:return None
+    for pending in a["occurrences"].values():
+        if pending["status"]!="pending" or pending["occurrence_date"]!=day:continue
+        if pending.get("planned_clock") and not pending.get("scheduled_at"):return None
+        if pending.get("scheduled_at"):
+            starts=datetime.fromisoformat(pending["scheduled_at"]);mins=a["tasks"][pending["task_id"]].get("duration_min")
+            if starts<=at and (type(mins) is not int or mins<1 or at<starts+timedelta(minutes=mins)):return None
+    return {"kind":"timed_completion","task_id":o["task_id"],"occurrence_id":o["id"],"event_id":receipt["event_id"],
+            "at_ms":int(marked.timestamp()*1000),"start_ms":int(scheduled.timestamp()*1000),"duration":duration,"mode":mode}
+
+
 def plan_fixture_target(a):
     target=a.get("plan_target");zone=a["profile"]["timezone"];at=now();local=at.astimezone(ZoneInfo(zone));day=local.date().isoformat()
     if not target or not a["profile"]["nags_enabled"] or a["profile"].get("morning_review_time") or a["state"]["streak_current"]<3:return None
@@ -452,14 +527,14 @@ class Handler(BaseHTTPRequestHandler):
                 ACCOUNTS[email]["focus_offset"] += seconds
                 return self.respond({"advanced":seconds})
             if self.command=="POST" and u.path=="/qa/passive-result":
-                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER,PLAN_USER,LATE_USER):
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER,PLAN_USER,LATE_USER,*TIMED_USERS):
                     return self.reject("QA control required",403)
                 a=ACCOUNTS.get(b["email"])
                 if not a:return self.reject("Fixture account unavailable",404)
-                return self.respond({"attempts":a["passive_attempts"],"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
+                return self.respond({"attempts":a.get("timed_attempts",a["passive_attempts"]),"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,LATE_USER)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,LATE_USER,*TIMED_USERS)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -485,6 +560,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=plan_account()
                 if email==LATE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=late_account()
+                if email in TIMED_USERS and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=timed_account(email)
                 if email==RHYTHM_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=rhythm_account()
                 if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
@@ -606,6 +683,31 @@ class Handler(BaseHTTPRequestHandler):
                 "outcome":outcome,"gift_photo_pieces":reward["photo_pieces"] if reward else 0,
                 "gift_note_pages":reward["note_pages"] if reward else 0})
 
+        if action=="timed_completion_snapshot":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
+            if b.get("expected_owner")!=owner:return self.reject("Exact timed owner required",403)
+            if b!={"expected_owner":owner,"expected_zone":zone,"expected_today":today}:return self.reject("Exact timed calendar required",409)
+            target=timed_fixture_target(a)
+            if a["user"]["email"] in TIMED_USERS:print(f"Timed fictional snapshot: target_ready={target is not None}",flush=True)
+            return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":target})
+        if action=="claim_timed_completion_nag":
+            if set(b)!={"p_request"} or not isinstance(b["p_request"],dict):return self.reject("Exact timed claim required")
+            r=b["p_request"];owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
+            if r.get("owner_id")!=owner:return self.reject("Different fixture owner",403)
+            if set(r)!={"owner_id","claim_id","day","zone","rule_id","reminder_key","target"}:return self.reject("Exact timed claim required")
+            try:uuid.UUID(r["claim_id"])
+            except (ValueError,TypeError,AttributeError):return self.reject("Invalid timed claim")
+            t=r.get("target");key="timed-completion/"+today
+            rules={"early":"B4_task_marked_early","on_time":"B6_task_marked_on_time"}
+            if not isinstance(t,dict) or t.get("mode") not in ("early","on_time") or r["rule_id"]!=rules[t["mode"]]:return self.reject("Invalid timed claim rule")
+            a["passive_attempts"]+=1
+            if a["user"]["email"] in TIMED_USERS:a["timed_attempts"]+=1
+            if a["user"]["email"] not in TIMED_USERS or r["day"]!=today or r["zone"]!=zone or r["reminder_key"]!=key:return self.respond({**r,"outcome":"ineligible"})
+            if key in a["passive_claims"] or any(c["claim_id"]==r["claim_id"] for c in a["passive_claims"].values()):return self.respond({**r,"outcome":"already_claimed"})
+            actual=timed_fixture_target(a)
+            if actual is None or t!=actual:return self.respond({**r,"outcome":"ineligible"})
+            a["passive_claims"][key]=r
+            return self.respond({**r,"outcome":"claimed"})
         if action=="late_completion_snapshot":
             owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
             if b.get("expected_owner")!=owner:return self.reject("Exact late owner required",403)
@@ -852,7 +954,7 @@ class Handler(BaseHTTPRequestHandler):
         if action == "log_owned_event":
             if not b.get("p_client_event_id"):
                 return self.reject("Missing event receipt")
-            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin","C5_plan_checkin","D6_late_completion","D6_late_pattern"):
+            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin","C5_plan_checkin","D6_late_completion","D6_late_pattern","B4_task_marked_early","B6_task_marked_on_time"):
                 payload=b.get("p_payload") or {};claimed=a["passive_claims"].get(payload.get("reminder_key"))
                 if not claimed or payload.get("rule_id")!=claimed["rule_id"] or payload.get("passive_claim_id")!=claimed["claim_id"] or payload.get("sequence_id")!=claimed["claim_id"] or payload.get("beat_index")!=0:
                     return self.respond({"client_event_id":b["p_client_event_id"],"logged":False,"outcome":"invalid_passive_claim"})
@@ -1271,11 +1373,27 @@ class Handler(BaseHTTPRequestHandler):
                 except (ValueError,TypeError,AttributeError):return self.reject("Invalid late action receipt")
                 if item["occurrence_date"]!=now().astimezone(ZoneInfo(a["profile"]["timezone"])).date().isoformat():
                     return self.reject("Late fixture calendar changed",409)
+            if a["user"]["email"] in TIMED_USERS:
+                if set(b)!={"p_occurrence_id","p_client_event_id"}:return self.reject("Exact timed occurrence action required")
+                try:uuid.UUID(event)
+                except (ValueError,TypeError,AttributeError):return self.reject("Invalid timed action receipt")
+                if item["occurrence_date"]!=now().astimezone(ZoneInfo(a["profile"]["timezone"])).date().isoformat():return self.reject("Timed fixture calendar changed",409)
+                action_key=(action,item["id"])
+                if event in a["timed_requests"] and a["timed_requests"][event]!=action_key:return self.reject("Timed action receipt reused",409)
+                a["timed_requests"][event]=action_key
             if event not in a["complete"]:
                 a["complete"].add(event)
                 new = "done" if action == "complete_occurrence" else "pending"
                 if new != item["status"]:
                     item.update(status=new, xp_awarded=0, coins_awarded=0, offline_revision=str(uuid.uuid4()))
+                    if a["user"]["email"] in TIMED_USERS:
+                        if new=="done":
+                            marked=now().isoformat();item["completed_at"]=marked
+                            a["timed_receipts"][item["id"]]={"event_id":event,"at":marked,"timing":timed_receipt_snapshot(a,item)}
+                            print("Timed fictional occurrence: completed with exact receipt",flush=True)
+                        else:
+                            item["completed_at"]=None
+                            a["timed_receipts"].pop(item["id"],None)
                     if a["user"]["email"]==LATE_USER:
                         if new=="done":
                             marked=now().isoformat();item["completed_at"]=marked

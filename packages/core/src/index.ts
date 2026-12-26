@@ -207,3 +207,4 @@ export * from './planner/chatPrivateReminder';
 export * from './planner/chatDailyCare';
 
 export * from './rules/detectors/timedCompletionDetector';
+export * from './home/completionCueRead';

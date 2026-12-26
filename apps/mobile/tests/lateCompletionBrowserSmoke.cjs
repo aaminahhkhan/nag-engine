@@ -9,12 +9,12 @@ const at_ms=Date.parse(day+'T23:15:00+05:00'),clock='23:15',key='late-completion
 async function until(f,label){for(let i=0;i<180;i++){if(await f())return;await new Promise(r=>setTimeout(r,50))}throw Error(label)}
 (async()=>{
  const browser=await chromium.launch({headless:true});
- try{for(const[w,h,mode]of[[320,780,'normal'],[390,844,'pattern'],[430,900,'normal'],[430,900,'quiet'],[390,844,'rest'],[390,844,'foreign'],[390,844,'undo']]){
+ try{for(const[w,h,mode]of[[320,780,'normal'],[390,844,'pattern'],[430,900,'normal'],[430,900,'quiet'],[390,844,'rest'],[390,844,'foreign'],[390,844,'undo'],[390,844,'skew']]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
   const page=await ctx.newPage(),events=[],claims=[],shown=[],business=[],errors=[];
-  let snapshots=0,markEvent=null,completed=false,hideEvents=false,reserved=false,release;
+  let snapshots=0,markEvent=null,completed=false,hideEvents=false,reserved=false,release,firstSavedReadAt=null,markedAt=at_ms,markedClock=clock;
   const pattern=mode==='pattern',rule=pattern?'D6_late_pattern':'D6_late_completion';
-  const target=()=>({kind:'late_completion',task_id:task,occurrence_id:occ,event_id:markEvent,at_ms,clock,pattern:pattern&&!reserved});
+  const target=()=>({kind:'late_completion',task_id:task,occurrence_id:occ,event_id:markEvent,at_ms:markedAt,clock:markedClock,pattern:pattern&&!reserved});
   const profile={user_id:owner,display_name:'Nora',gender:'unset',timezone:zone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:2,nags_enabled:true,quiet_hours_start:mode==='quiet'?'23:00:00':null,quiet_hours_end:mode==='quiet'?'07:00:00':null,morning_review_time:null,evening_review_time:null};
   const protectedRows=mode==='rest'?[{id:'late-rest',kind:'sleep',title:'Rest',day,time:'23:00',minutes:60}]:[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -33,16 +33,23 @@ async function until(f,label){for(let i=0;i<180;i++){if(await f())return;await n
     if(u.pathname.endsWith('/rest/v1/user_state'))data={user_id:owner,level:3,xp_total:135,coins:22,trust:30,streak_current:pattern?2:0,streak_best:pattern?2:0,shutdowns_today:0};
     if(u.pathname.endsWith('/rest/v1/day_closures'))data=Array.from({length:7},(_,i)=>({date:new Date(Date.parse(day+'T00:00:00Z')-(i+1)*86400000).toISOString().slice(0,10)}));
     if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine')data=[[task,'Prepare notes'],[second,'Review later']].map(([id,title])=>({id,user_id:owner,title,kind:'one_off',effort:2,important:false,schedule_time:null,duration_min:25}));
-    if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+day)data=[{id:occ,task_id:task,user_id:owner,occurrence_date:day,status:completed?'done':'pending',completed_at:completed?new Date(at_ms).toISOString():null,xp_awarded:0,coins_awarded:0,planned_clock:null,scheduled_at:null},{id:secondOcc,task_id:second,user_id:owner,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0,planned_clock:null,scheduled_at:null}];
+    if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+day){
+      if(mode==='skew'&&completed&&firstSavedReadAt===null)firstSavedReadAt=await page.evaluate(()=>Date.now());
+      data=[{id:occ,task_id:task,user_id:owner,occurrence_date:day,status:completed?'done':'pending',completed_at:completed?new Date(markedAt).toISOString():null,xp_awarded:0,coins_awarded:0,planned_clock:null,scheduled_at:null},{id:secondOcc,task_id:second,user_id:owner,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0,planned_clock:null,scheduled_at:null}];
+    }
     if(u.pathname.endsWith('/rest/v1/events'))data=hideEvents?[]:[...events].reverse();
     if(u.pathname.includes('/rpc/')){
      const action=u.pathname.split('/').at(-1),args=route.request().postDataJSON();data={};
      if(action==='complete_occurrence'||action==='uncomplete_occurrence'){
       assert.equal(args.p_occurrence_id,occ);business.push(action);completed=action==='complete_occurrence';
-      if(completed)markEvent=args.p_client_event_id;
-      const e={id:args.p_client_event_id,client_event_id:args.p_client_event_id,user_id:owner,type:completed?'task_completed':'task_uncompleted',occurred_at:new Date(at_ms).toISOString(),received_at:new Date(at_ms).toISOString(),payload:{occurrence_id:occ}};
+      if(completed){markEvent=args.p_client_event_id;if(mode==='skew'){
+        markedAt=await page.evaluate(()=>Date.now())+4500;
+        markedClock=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(markedAt));
+      }}
+      const e={id:args.p_client_event_id,client_event_id:args.p_client_event_id,user_id:owner,type:completed?'task_completed':'task_uncompleted',occurred_at:new Date(markedAt).toISOString(),received_at:new Date(markedAt).toISOString(),payload:{occurrence_id:occ}};
       events.push(e);
      }else if(action==='late_completion_snapshot'){
+      if(mode==='skew')assert(await page.evaluate(()=>Date.now())>=markedAt,'No snapshot before device reaches saved server mark');
       snapshots++;assert.deepEqual(args,{expected_owner:owner,expected_zone:zone,expected_today:day});
       data={owner_id:mode==='foreign'?other:owner,profile_day:day,profile_timezone:zone,target:completed?target():null};
      }else if(action==='claim_late_completion_nag'){
@@ -68,6 +75,7 @@ async function until(f,label){for(let i=0;i<180;i++){if(await f())return;await n
    await page.getByRole('button',{name:'Agenda',exact:true}).tap();
    const checkbox=page.getByRole('checkbox',{name:/Prepare notes/});await checkbox.waitFor();await checkbox.tap();
    await until(()=>completed&&snapshots>0,'no exact snapshot after task mark');
+   if(mode==='skew')assert(firstSavedReadAt!==null&&firstSavedReadAt<markedAt,'Regression must exercise a genuinely ahead server receipt');
    if(['quiet','rest','foreign'].includes(mode)){
     await page.clock.fastForward(10_000);await page.waitForTimeout(200);
     assert.equal(claims.length,0);assert.equal(shown.length,0);assert.equal(await caption.count(),0);
@@ -82,7 +90,7 @@ async function until(f,label){for(let i=0;i<180;i++){if(await f())return;await n
    }
    await until(()=>shown.length===1,'exact D6 shown receipt missing');await caption.waitFor();
    assert.equal(claims.length,1);assert.equal(shown[0].payload.reminder_key,key);assert.equal(shown[0].payload.passive_claim_id,claims[0].claim_id);
-   assert.match(shown[0].payload.line_text,/23:15/);
+   assert(shown[0].payload.line_text.includes(markedClock));
    if(pattern)assert.match(shown[0].payload.line_text,/\?/);
    const appearance=await caption.evaluate(e=>({fg:getComputedStyle(e).color,bg:getComputedStyle(e.parentElement).backgroundColor}));
    assert.equal(appearance.bg,'rgb(220, 238, 230)');assert.equal(appearance.fg,'rgb(36, 87, 71)');

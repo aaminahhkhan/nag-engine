@@ -9,6 +9,7 @@ import {
   canShowInAppNag,
   nagTargetStillRelevant,
   requiresPassiveNagClaim,makePassiveNagClaim,parsePassiveNagClaimReceipt,profileDayKey,
+  planCompletionCueRead,type CompletionCueReadKind,
   EARLY_MARK_RULE,ON_TIME_MARK_RULE,isTimedCompletionRule,daytimeMark,TIMED_COMPLETION_WINDOW_MS,parseTimedCompletionSnapshot,type TimedCompletionTarget,
   RHYTHM_RULE,RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot,rhythmProtectionAllows,PLAN_CHECKIN_RULE,isCareCheckInRule,parsePlanCheckInSnapshot,LATE_COMPLETION_RULE,LATE_PATTERN_RULE,LATE_COMPLETION_WINDOW_MS,isLateCompletionRule,lateCompletionClock,parseLateCompletionSnapshot,type LateCompletionTarget,type ReviewSlotTarget,type ProtectedTime,
   type PassiveNagClaim,type PassiveClaimOutcome,
@@ -249,6 +250,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   const planSnapshot=useRef<ReviewSlotTarget|null>(null);
   const lateCompletionSnapshot=useRef<LateCompletionTarget|null>(null);
   const timedCompletionSnapshot=useRef<TimedCompletionTarget|null>(null);
+  const completionCueReadTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const rhythmProtectionRef=useRef(rhythmProtection);rhythmProtectionRef.current=rhythmProtection;
   const rhythmLocallyAllowed=useCallback((state:EngineUserState,at:Date,rule:string=RHYTHM_RULE)=>{
     const protection=rhythmProtectionRef.current;
@@ -296,7 +298,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
   lastClaimSurface.current={screen:currentScreen,nagsSuspended,busy};
   useEffect(() => {
     refreshOwnerMounted.current = true;
-    return () => { refreshOwnerMounted.current = false; };
+    return () => { refreshOwnerMounted.current = false;if(completionCueReadTimer.current!==null){clearTimeout(completionCueReadTimer.current);completionCueReadTimer.current=null;} };
   }, []);
   const closedDaysCheckedDateRef = useRef<string | null>(null);
   const loadedAgendaDateRef = useRef<string | null>(null);
@@ -610,6 +612,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     async (options?: { silent?: boolean }) => {
       if(calendarChangeRef.current)return;
       const version = ++refreshVersion.current;
+      if(completionCueReadTimer.current!==null){clearTimeout(completionCueReadTimer.current);completionCueReadTimer.current=null;}
       taskSnapshotReadyRef.current=false;moveSnapshotReadyRef.current=false;rhythmSnapshot.current=null;planSnapshot.current=null;lateCompletionSnapshot.current=null;timedCompletionSnapshot.current=null;
       // Resume, manual refresh and task mutations can fetch at the same time.
       const isCurrent = () => refreshOwnerMounted.current && version === refreshVersion.current;
@@ -1100,43 +1103,41 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
             }catch{/* Optional care cue fails quiet; Agenda is not affected. */}finally{clearTimeout(timer);}
           })();
         }
-        // D6 is a response to a recent, real completed occurrence, never a
-        // background clock nag. Only the exact currently visible late mark
-        // can justify a bounded read; no private local record leaves the app.
-        const lateNow=getNow();
-        if(isCurrent()&&completeAgenda&&nextProfile?.onboarded_at&&nextProfile.nags_enabled&&lateCompletionClock(lateNow,activeTimezone)&&
-           mergedOccurrences.some(row=>row.status==='done'&&!!row.completed_at&&Number.isFinite(Date.parse(row.completed_at))&&
-             lateNow.getTime()>=Date.parse(row.completed_at)&&lateNow.getTime()<Date.parse(row.completed_at)+LATE_COMPLETION_WINDOW_MS)&&
-           isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden')){
+        // Optional acknowledgments use an exact recent saved row. A native
+        // device can be a few seconds behind the server: wait until its own
+        // clock reaches that mark, then recheck the same owner/day/row before
+        // a single read. Never widen claim or display eligibility.
+        const cueForeground=()=>isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden');
+        if(isCurrent()&&completeAgenda&&nextProfile?.onboarded_at&&nextProfile.nags_enabled&&cueForeground()){
           const client=supabase;
-          void (async()=>{
-            const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),5000);
-            try{
-              const {data,error}=await client.rpc('late_completion_snapshot',{expected_owner:session.user.id,expected_zone:activeTimezone,expected_today:occurrenceDate}).abortSignal(abort.signal);
-              if(isCurrent()&&!error&&!abort.signal.aborted){
-                lateCompletionSnapshot.current=parseLateCompletionSnapshot(data,session.user.id,occurrenceDate,activeTimezone);
-                if(lateCompletionSnapshot.current)runDueTaskCheck();
+          const cueKind:CompletionCueReadKind=lateCompletionClock(getNow(),activeTimezone)?'late':'timed';
+          const plan=planCompletionCueRead(mergedOccurrences,getNow(),occurrenceDate,activeTimezone,cueKind);
+          if(plan){
+            const readCue=async(deferred:boolean)=>{
+              if(!isCurrent()||calendarChangeRef.current||!cueForeground())return;
+              if(deferred){
+                const data=latestRef.current;
+                if(data.loading||data.busy||!taskSnapshotReadyRef.current||!data.profile?.nags_enabled||data.profile.timezone!==activeTimezone)return;
+                const confirmed=planCompletionCueRead(data.occurrences,getNow(),occurrenceDate,activeTimezone,cueKind);
+                if(!confirmed||confirmed.delayMs!==0||confirmed.markAt!==plan.markAt||confirmed.occurrenceId!==plan.occurrenceId)return;
               }
-            }catch{/* Optional cue fails quiet; no effect on task completion. */}finally{clearTimeout(timer);}
-          })();
-        }
-        // Only a recent still-done timed row warrants a canonical daytime
-        // snapshot. No inferred schedule or actual work; no extra reward.
-        if(isCurrent()&&completeAgenda&&nextProfile?.onboarded_at&&nextProfile.nags_enabled&&daytimeMark(lateNow,activeTimezone)&&
-           mergedOccurrences.some(row=>row.status==='done'&&!!row.scheduled_at&&!!row.completed_at&&Number.isFinite(Date.parse(row.completed_at))&&
-             lateNow.getTime()>=Date.parse(row.completed_at)&&lateNow.getTime()<Date.parse(row.completed_at)+TIMED_COMPLETION_WINDOW_MS)&&
-           isAppForeground()&&(Platform.OS!=='web'||typeof document==='undefined'||document.visibilityState!=='hidden')){
-          const client=supabase;
-          void (async()=>{
-            const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),5000);
-            try{
-              const {data,error}=await client.rpc('timed_completion_snapshot',{expected_owner:session.user.id,expected_zone:activeTimezone,expected_today:occurrenceDate}).abortSignal(abort.signal);
-              if(isCurrent()&&!error&&!abort.signal.aborted){
-                timedCompletionSnapshot.current=parseTimedCompletionSnapshot(data,session.user.id,occurrenceDate,activeTimezone);
-                if(timedCompletionSnapshot.current)runDueTaskCheck();
-              }
-            }catch{/* Optional cue fails quiet. */}finally{clearTimeout(timer);}
-          })();
+              const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),5000);
+              try{
+                const rpc=cueKind==='late'?'late_completion_snapshot':'timed_completion_snapshot';
+                const {data,error}=await client.rpc(rpc,{expected_owner:session.user.id,expected_zone:activeTimezone,expected_today:occurrenceDate}).abortSignal(abort.signal);
+                if(isCurrent()&&!error&&!abort.signal.aborted){
+                  if(cueKind==='late')lateCompletionSnapshot.current=parseLateCompletionSnapshot(data,session.user.id,occurrenceDate,activeTimezone);
+                  else timedCompletionSnapshot.current=parseTimedCompletionSnapshot(data,session.user.id,occurrenceDate,activeTimezone);
+                  if(lateCompletionSnapshot.current||timedCompletionSnapshot.current)runDueTaskCheck();
+                }
+              }catch{/* Optional cue fails quiet; Agenda and its reward are unaffected. */}finally{clearTimeout(timer);}
+            };
+            if(plan.delayMs>0){
+              completionCueReadTimer.current=setTimeout(()=>{
+                completionCueReadTimer.current=null;void readCue(true);
+              },plan.delayMs);
+            }else void readCue(false);
+          }
         }
         // Run task_due check after load/task change
         if (isCurrent()&&completeAgenda){taskSnapshotReadyRef.current=true;moveSnapshotReadyRef.current=true;runDueTaskCheck(mergedOccurrences,nextProfile,nextState,currentPrayerRows,mergedRows,(nextProfile?.evening_review_time??null)===(verifiedProfile?.evening_review_time??null),morningVerified);}

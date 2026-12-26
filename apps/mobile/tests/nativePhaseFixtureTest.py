@@ -84,14 +84,15 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_all_original_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","evidence_phase","domain_phase"]),
+            ("all",["setup_native","account_phase","evidence_phase","domain_phase","care_phase"]),
             ("account",["setup_native","account_phase"]),
             ("domain",["setup_native","domain_phase"]),
             ("evidence",["setup_native","evidence_phase"]),
+            ("care",["setup_native","care_phase"]),
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"care_phase",calls.care_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
                     if phase in ("all","evidence"):
@@ -106,7 +107,9 @@ class NativePhaseFixture(unittest.TestCase):
         def top_level_calls(name):
             return [node.value.func.id for node in functions[name].body if isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Name)]
         self.assertEqual(top_level_calls("domain_phase")[:-1],[
-            "reviewed_agenda_schedule","historical_repeating_promise","prayer_break","focus_earning","passive_nag_claim","rhythm_checkin","private_reminder_chat","focused_memory","focused_achievements","focused_first_plan"])
+            "reviewed_agenda_schedule","historical_repeating_promise","prayer_break","focus_earning","passive_nag_claim","rhythm_checkin"])
+        self.assertEqual(top_level_calls("care_phase")[:-1],[
+            "private_reminder_chat","focused_memory","focused_achievements","focused_first_plan","focused_timed_completion_checkin"])
         calls=top_level_calls("account_phase")
         for required in ["profile_settings_peer","offline_agenda","quick_chat_tools","multi_day_study"]:
             self.assertEqual(calls.count(required),1,required)

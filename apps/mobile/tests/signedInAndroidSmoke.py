@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, KEY, PORT
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -1288,6 +1288,52 @@ def focused_late_completion_checkin():
     print("PASS: actual installed late task tap, exact pattern cue, cold restart cross-rule duplicate refusal, undo and no extra rewards.",flush=True)
 
 
+
+def focused_timed_completion_checkin():
+    # Same actual installed login/mark/restart flows for both independent
+    # fictional owners. Each receives only its own exact acknowledged mark.
+    for email,name,label,rule in [
+        (EARLY_USER,"Early Alder","Early notes","B4_task_marked_early"),
+        (ON_TIME_USER,"On-time Ash","Scheduled notes","B6_task_marked_on_time"),
+    ]:
+        credentials(email,"fixturepass123");ui.find(name);ui.find("0 Coins")
+        def result():
+            req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":email}).encode(),
+                        {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+            with urlopen(req,timeout=5) as resp:return json.load(resp)
+        assert result()=={"attempts":0,"claims":0,"shown":[]}
+        button("Agenda")
+        other="Scheduled notes" if email==EARLY_USER else "Early notes"
+        absent(other)
+        ui.touch(checked(label,False));checked(label,True)
+        before_clock=time.time();device_epoch=int(ui.adb("shell","date","+%s").decode().strip());after_clock=time.time()
+        print(f"Timed fictional device-host delta range: {device_epoch-after_clock:.1f} to {device_epoch-before_clock+1:.1f} seconds",flush=True)
+        deadline=time.monotonic()+35
+        while time.monotonic()<deadline:
+            state=result()
+            if len(state["shown"])==1:break
+            time.sleep(.25)
+        else:raise AssertionError(f"Installed {rule} missing exact mark receipt: attempts={state['attempts']}, claims={state['claims']}, shown_count={len(state['shown'])}")
+        assert state["claims"]==1 and state["shown"][0]["rule_id"]==rule
+        shown=state["shown"][0];assert shown["sequence_id"]==shown["passive_claim_id"] and shown["beat_index"]==0
+        assert re.search("early|ahead" if email==EARLY_USER else "time|schedule",shown["line_text"],re.I)
+        ui.find("A little acknowledgment");ui.find("0 Coins");ui.capture("native-timed-"+rule)
+        ui.launch_clean_qa();ui.find(name);ui.find("0 Coins")
+        deadline=time.monotonic()+35
+        while time.monotonic()<deadline:
+            restarted=result()
+            if restarted["attempts"]>state["attempts"]:break
+            time.sleep(.25)
+        else:raise AssertionError(f"Cold restart did not re-check {rule} reservation")
+        assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+        absent("A little acknowledgment")
+        ui.capture("native-timed-restart-"+rule)
+        button("Agenda");ui.touch(checked(label,True));checked(label,False)
+        assert result()["shown"]==state["shown"];ui.find("0 Coins")
+        ui.capture("native-timed-undo-"+rule);button("← Home");ui.find("0 Coins");sign_out()
+        print(f"PASS: installed {rule}, real mark, separate owner, exact claim and cold duplicate refusal, undo without reward.",flush=True)
+
+
 def evidence_phase(existing=False):
     # Separate slow real picker and reviewed card journeys from the long
     # account/Agenda chain. The aggregate hosted check still requires all
@@ -1457,16 +1503,24 @@ def domain_phase():
     focus_earning()
     passive_nag_claim()
     rhythm_checkin()
+    print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
+
+
+def care_phase():
+    # Independent fresh emulator/loopback owner set. All original private
+    # care, memory, achievements and first-plan checks still run in order;
+    # the prior combined domain reached the 35-minute limit.
     private_reminder_chat()
     focused_memory()
     focused_achievements()
     focused_first_plan()
-    print("PASS: domain phase, exact Agenda schedule/restart, historical promise reviews, private prayer break, focus claim/restart and passive reminders", flush=True)
+    focused_timed_completion_checkin()
+    print("PASS: care phase, private care, memory, achievements, first plan and timing acknowledgments",flush=True)
 
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","domain","evidence"):
+    if phase not in ("all","account","domain","evidence","care"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
@@ -1475,6 +1529,8 @@ def run():
         evidence_phase(existing=phase=="all")
     if phase in ("all","domain"):
         domain_phase()
+    if phase in ("all","care"):
+        care_phase()
     print("PASS: signed-in native QA phase "+phase,flush=True)
 
 
