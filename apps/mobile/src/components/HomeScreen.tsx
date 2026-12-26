@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import StarlightIcon from './StarlightIcon';
 import HomeQuestGlyph from './HomeQuestGlyph';
 import BlueHourSkyline from './BlueHourSkyline';
@@ -25,6 +25,7 @@ import {
   equippedPlayerCharacter,
   equippedPlayerCompanion,
   taskClockNeedsReview,
+  taskPlannedPhase,scopedUniqueWallTimeResolver,
   type HomeTaskItem,
   type PrayerOccurrenceItem,
 } from '@foundation/core';
@@ -36,6 +37,7 @@ import TrustMeter from './TrustMeter';
 import XCompanion from './XCompanion';
 import PlayerCharacterArt from './PlayerCharacterArt';
 import PlayerCompanionArt from './PlayerCompanionArt';
+import TaskPlannedBadge from './TaskPlannedBadge';
 
 type HomeScreenProps = {
   displayName: string;
@@ -167,6 +169,7 @@ export default function HomeScreen({
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
   const compact=useWindowDimensions().width<360;
+  const resolvePlanClock=useMemo(()=>scopedUniqueWallTimeResolver(),[occurrences,prayerTimeZone]);
   // Today and prayer data can finish loading during a genuine touch on a
   // destination below them. Reserve the measured preceding layout until
   // that gesture ends, so the pressed tile never slides under another
@@ -199,7 +202,8 @@ export default function HomeScreen({
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const activeProtected=protectedBlocks.some(block=>Date.parse(block.starts_at)<=now.getTime()&&Date.parse(block.ends_at)>now.getTime());
   const priority=homePriorityState(homeTasks,now,{planning:activeProtected?'protected':protectedReady?'ready':'unverified',
-    lockedTaskIds:homeTasks.filter(task=>isTaskLocked(task.task_id)).map(task=>task.task_id)});
+    lockedTaskIds:homeTasks.filter(task=>isTaskLocked(task.task_id)).map(task=>task.task_id),
+    clockNeedsReview:task=>taskPlannedPhase(task,now,prayerTimeZone,resolvePlanClock)==='review'});
   const totalCount = occurrences.length;
   const completedCount=occurrences.filter(task=>task.status==='done').length;
   const actionableCount=occurrences.filter(task=>task.status==='pending'||task.status==='done').length;
@@ -333,11 +337,8 @@ export default function HomeScreen({
                   const lockRemainingMs = locked ? getTaskLockRemainingMs(task.task_id) : 0;
                   const isDone = task.status === 'done',isPending=task.status==='pending',isSkipped=task.status==='skipped';
                   const isPrimary=priority.kind==='priority'&&priority.id===task.id;
-                  const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time);
-                  const isOverdue =
-                    isPending &&
-                    Boolean(task.scheduled_at) &&
-                    new Date(task.scheduled_at!).getTime() <= now.getTime();
+                  const phase=loading||error?null:taskPlannedPhase(task,now,prayerTimeZone,resolvePlanClock);
+                  const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':phase==='review'?'Check saved time':formatScheduleLabel(task.schedule_time);
 
                   return (
                     <Pressable
@@ -367,7 +368,7 @@ export default function HomeScreen({
                           {task.title}
                         </Text>
                         <View style={styles.metaRow}>
-                          {isOverdue && <Text style={styles.urgentTag}>Due</Text>}
+                          <TaskPlannedBadge phase={phase}/>
                           {isPending&&task.important && <Text style={styles.urgentTag}>Urgent</Text>}
                           {isSkipped&&<Text style={styles.skippedTag}>Skipped</Text>}
                           {!!timeLabel && <Text style={styles.metaText}>{timeLabel}</Text>}

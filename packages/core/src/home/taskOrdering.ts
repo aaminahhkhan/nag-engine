@@ -102,13 +102,13 @@ export type HomePriorityState=
   |{kind:'empty'|'settled'|'protected'|'unverified'}
   |{kind:'priority'|'clock'|'locked';id:string};
 export function homePriorityState(tasks:readonly HomeTaskItem[],now:Date,context:{
-  planning:'ready'|'protected'|'unverified';lockedTaskIds:readonly string[];
+  planning:'ready'|'protected'|'unverified';lockedTaskIds:readonly string[];clockNeedsReview?:(task:HomeTaskItem)=>boolean;
 }):HomePriorityState{
   const first=sortTasksUrgentFirst(tasks,now).find(task=>task.status==='pending');
   if(!first)return {kind:tasks.length?'settled':'empty'};
   if(context.planning==='protected')return {kind:'protected'};
   if(context.planning==='unverified')return {kind:'unverified'};
-  if(taskClockNeedsReview(first))return {kind:'clock',id:first.id};
+  if(taskClockNeedsReview(first)||context.clockNeedsReview?.(first))return {kind:'clock',id:first.id};
   if(context.lockedTaskIds.includes(first.task_id))return {kind:'locked',id:first.id};
   return {kind:'priority',id:first.id};
 }

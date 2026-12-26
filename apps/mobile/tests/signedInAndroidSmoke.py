@@ -1193,7 +1193,9 @@ def account_phase():
     button("Send message")
     ui.find("Selected date")
     ui.find("Only tasks saved for this exact date. This is not your full schedule.")
-    ui.scroll_find(str(exact_later_date.day)+" "+exact_later_date.strftime("%b %Y")+" · UTC",exact=False)
+    # Date and profile zone are now separate, visible nodes inside the calendar navigator.
+    ui.find(str(exact_later_date.day)+" "+exact_later_date.strftime("%b %Y"))
+    ui.find("UTC")
     ui.scroll_find("Cedar later revised");ui.scroll_find("11:45",exact=False)
     ui.capture("native-later-exact-chat-date")
     button("Tasks + cards",scroll=True)

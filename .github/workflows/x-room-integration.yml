@@ -200,6 +200,7 @@ jobs:
             focusedHomeBrowserSmoke.cjs \
             homeDelayedNavigationBrowserSmoke.cjs \
             homeVisualStatesBrowserSmoke.cjs \
+            taskPlannedWindowBrowserSmoke.cjs \
             achievementProofBrowserSmoke.cjs \
             achievementBackupBrowserSmoke.cjs \
             achievementBackupStaleBrowserSmoke.cjs \

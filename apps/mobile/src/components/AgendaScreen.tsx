@@ -5,7 +5,7 @@ import type {ProtectedTime,NamedStudyBlock,StudySlotWindow,StudySlotDayWindow,St
 import { BlueHourProgress, BlueHourReveal } from './BlueHourMotion';
 import HomeQuestGlyph from './HomeQuestGlyph';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -15,7 +15,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { formatProjectDate, sortTasksUrgentFirst, unresolvedStudySessions, studyAgendaPresentation, taskClockNeedsReview, type AgendaSuggestion, type AgendaPlanningWindow, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
+import { formatProjectDate, sortTasksUrgentFirst, unresolvedStudySessions, studyAgendaPresentation, taskClockNeedsReview, taskPlannedPhase, taskPlannedPhaseLabel, verifiedTaskPlannedStart, scopedUniqueWallTimeResolver, type AgendaSuggestion, type AgendaPlanningWindow, type HomeTaskItem, type EditableTask, routineDaysLabel, type PrayerOccurrenceItem, type StudySessionRef } from '@foundation/core';
 import type { BubbleMessage, UserStateData } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import { agendaReview as review } from '../theme/blueHourAgendaReview';
@@ -29,6 +29,7 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import {filterAgendaTasks,type AgendaTaskView} from '@foundation/core';
 import PreviousDayRecovery from './PreviousDayRecovery';
 import BlueHourHeader from './BlueHourHeader';
+import TaskPlannedBadge from './TaskPlannedBadge';
 import type { useProjectCards } from '../lib/useProjectCards';
 
 type AgendaScreenProps = {
@@ -125,6 +126,7 @@ export default function AgendaScreen({
   const [upcomingView,setUpcomingView]=useState<'scheduled'|'routines'>('scheduled');
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
+  const resolvePlanClock=useMemo(()=>scopedUniqueWallTimeResolver(),[occurrences,upcomingOccurrences,timeZone]);
   const [taskView,setTaskView]=useState<AgendaTaskView>('all'),[taskQuery,setTaskQuery]=useState(''),[taskSearchOpen,setTaskSearchOpen]=useState(false);
   const resetTaskFilters=()=>{setTaskView('all');setTaskQuery('');setTaskSearchOpen(false);setTaskActionsId(null);};
   useEffect(()=>{resetTaskFilters();},[todayDate,timeZone]);
@@ -172,7 +174,7 @@ export default function AgendaScreen({
   useEffect(()=>{list.current?.scrollTo({y:0,animated:false});},[showingPlan]);
   useEffect(()=>{onDayWindowActive?.(showingPlan);return()=>onDayWindowActive?.(false);},[showingPlan,onDayWindowActive]);
   const nextCommitment = [...sortedTasks, ...upcomingOccurrences]
-    .filter(task=>task.status==='pending' && task.scheduled_at && Date.parse(task.scheduled_at)>now.getTime())
+    .filter(task=>task.status==='pending' && (verifiedTaskPlannedStart(task,timeZone,resolvePlanClock)??-Infinity)>now.getTime())
     .sort((a,b)=>Date.parse(a.scheduled_at!)-Date.parse(b.scheduled_at!))[0];
   const nextTime = nextCommitment?.scheduled_at && new Intl.DateTimeFormat(undefined, {
     ...(nextCommitment.occurrence_date!==todayDate ? { weekday:'short' as const } : {}),
@@ -432,11 +434,8 @@ export default function AgendaScreen({
             {displayedTasks.map((task) => {
               const locked = isTaskLocked(task.task_id);
               const isDone = task.status === 'done',isSkipped=task.status==='skipped',isPending=task.status==='pending';
-              const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':formatScheduleLabel(task.schedule_time);
-              const isOverdue =
-                task.status === 'pending' &&
-                Boolean(task.scheduled_at) &&
-                new Date(task.scheduled_at!).getTime() <= now.getTime();
+              const phase=loading||error?null:taskPlannedPhase(task,now,timeZone,resolvePlanClock);
+              const timeLabel = taskClockNeedsReview(task)?'Time needs review · no alarm':phase==='review'?'Check saved time':formatScheduleLabel(task.schedule_time);
 
               const actions = <>
                   {task.kind==='one_off'&&task.status!=='pending'?<Text style={[styles.metaText,blueHourReview&&review.body]}>Settled records stay unchanged. Undo today’s completion to edit.</Text>:
@@ -472,7 +471,7 @@ export default function AgendaScreen({
                   <View style={[styles.taskPrimaryRow,!blueHourReview&&styles.legacyPrimaryRow]}>
                   <Pressable
                     accessibilityRole="checkbox" aria-checked={isDone}
-                    accessibilityLabel={[task.title, timeLabel, isOverdue && 'Overdue',
+                    accessibilityLabel={[task.title, timeLabel, phase&&phase!=='review'&&taskPlannedPhaseLabel[phase],
                       isSkipped && 'Skipped', isPending && task.important && 'Urgent',
                       `Effort ${task.effort}`, task.duration_min && `${task.duration_min} min`,
                       locked && 'Locked',
@@ -491,7 +490,7 @@ export default function AgendaScreen({
                         {task.title}
                       </Text>
                       <View style={styles.metaRow}>
-                        {isOverdue && <Text style={[styles.urgentTag, blueHourReview && review.urgent]}>Overdue</Text>}
+                        <TaskPlannedBadge phase={phase}/>
                         {blueHourReview&&isSkipped&&<Text style={styles.semanticSkippedText}>Skipped</Text>}
                         {isPending&&task.important && <Text style={[styles.urgentTag, blueHourReview && review.urgent]}>Urgent</Text>}
                         {!!timeLabel && <Text style={[styles.metaText, blueHourReview && review.body]}>{timeLabel}</Text>}
