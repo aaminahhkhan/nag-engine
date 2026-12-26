@@ -40,7 +40,7 @@ type AgendaScreenProps = {
   recoveryOwner?:string;initialRecovery?:boolean;initialRecoveryDay?:string;onRecoveredTask?:()=>Promise<void>|void;onRecoveryActive?:(active:boolean)=>void;
   initialSection?: AgendaSection;timelineFocus?:{date:string;valid:boolean};onClearTimelineFocus?:()=>void;dateCreationNotice?:{message:string;date:string;canOpen:boolean};onOpenCreatedDay?:(date:string)=>void;onDismissDateCreation?:()=>void;
   initialDayWindow?:AgendaPlanningWindow;onDayWindowActive?:(active:boolean)=>void;
-  initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string};onStudySlotsActive?:(active:boolean)=>void;
+  initialStudySlots?:{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string;delay?:boolean;owner?:string};onStudySlotsActive?:(active:boolean)=>void;
   todayDate: string;
   timeZone: string;
   restPreference:number;
@@ -227,7 +227,7 @@ export default function AgendaScreen({
               });
             }} />;
 
-  const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
+  const studyPlanner=recoveryOwner?<StudySlotPlanner key={'study-planner-'+recoveryOwner+todayDate+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} now={now} ready={protectedReady&&projects.ready&&!loading&&!busy&&!error&&!projects.error} projects={projects} protectedBlocks={protectedBlocks} verifyPrivatePlan={verifyPrivatePlan} initialOpen={!!initialStudySlots} initialDelay={initialStudySlots?.delay} initialOwner={initialStudySlots?.owner} initialWindow={initialStudySlots?.window} initialWindows={initialStudySlots?.windows} initialDay={initialStudySlots?.day} initialZone={initialStudySlots?.zone} onActiveChange={onStudyPlannerOpen} onSaved={studyOnly?onStudyTimesSaved:undefined}/>:null;
   const studySection=<AgendaStudySection key="study-sessions" blueHourReview={blueHourReview} projects={projects} today={todayDate} onOpenCards={()=>onOpenCards()} onFocusStudy={onFocusStudy} selectedStudy={selectedStudy} onShowAll={()=>setSelectedStudy(null)} />;
 
   const recoveryPanel=recoveryOwner?<PreviousDayRecovery key={recoveryOwner+'/'+todayDate+'/'+timeZone} owner={recoveryOwner} today={todayDate} zone={timeZone} cards={projects.cards} studyReady={projects.ready&&!projects.error} initialOpen={initialRecovery} initialDay={initialRecoveryDay} onActiveChange={onRecoveryActive}

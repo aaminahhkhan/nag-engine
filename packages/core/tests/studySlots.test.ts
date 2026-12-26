@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,parseStudySlotBatchSnapshot,proposeStudySlotBatch,applyStudySlotBatch,studySlotDay,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
+import {delayedStudyChoices,proposeDelayedStudySlot,applyDelayedStudySlot,proposeStudySlots,applyStudySlots,parseStudySlotSnapshot,parseStudySlotBatchSnapshot,proposeStudySlotBatch,applyStudySlotBatch,studySlotDay,computeStudyReminderPlan,interpretPlannerMessage,nextStudyForChat,chatActionReply,type ProjectCard,type StudySlotSnapshot,type StudySession} from '../src';
 const day='2026-12-23',zone='Asia/Karachi',now=new Date(day+'T10:00Z');
 const snapshot:StudySlotSnapshot={day,zone,at:now.toISOString(),tasks:[{id:'tuition',day,clock:'16:00',at:day+'T11:00Z',minutes:30}]};
 const window={start:'15:30',end:'18:10'};
@@ -131,4 +131,32 @@ describe('multi-day quiet study plan',()=>{
   expect(proposeStudySlotBatch(futureCards,snapshots,[windows[0],{day:d2,window:{start:'',end:'11:00'}}],rest,now)).toMatchObject({day:d2,error:expect.any(String)});
  });
 
+});
+
+describe('explicit delayed study review',()=>{
+ it('recognizes the reported delay without inventing availability, including an ambiguous end clock',()=>{
+  expect(interpretPlannerMessage("I'm late leaving class")).toEqual({kind:'study_delay'});
+  expect(interpretPlannerMessage("Class is running late. I'll leave at 5 pm")).toEqual({kind:'study_delay'});
+  expect(interpretPlannerMessage("Class is running late. I'm free from 5:30 pm to 7 pm")).toEqual({kind:'study_delay',window:{start:'17:30',end:'19:00'}});
+  expect(interpretPlannerMessage("Class is running late. I'm free from 5 to 7")).toEqual({kind:'study_delay'});
+  for(const input of ["I'm not late leaving class","I'm still in class","I'm leaving class now","Class is running late tomorrow","Do not move my delayed study"])expect(interpretPlannerMessage(input).kind).not.toBe('study_delay');
+ });
+ it('moves only the selected exact pending timed study, around tasks, other study and private reminders',()=>{
+  const daily=[card('exam','2027-01-01',[item('affected',25,{plannedTime:'15:10',reminderTime:'15:10',chapterId:'c',studyMethod:'recall'}),item('untimed',15),item('other',15,{plannedTime:'16:40'}),item('done',15,{plannedTime:'15:05',complete:true}),item('not-linked',20,{plannedTime:'16:30',onAgenda:false})])];
+  const choices=delayedStudyChoices(daily,day,zone);expect(choices.map(s=>s.sessionId)).toEqual(['affected','other']);
+  const source=choices[0],win={start:'15:45',end:'19:00'},protectedRows=[{id:'med',title:'Private reminder',starts_at:day+'T11:55Z',ends_at:day+'T12:05Z'}];
+  const proposal=proposeDelayedStudySlot(daily,snapshot,win,protectedRows,now,source);expect(proposal).toMatchObject({slots:[{sessionId:'affected',time:'17:05',previous:{time:'15:10',reminderTime:'15:10'}}]});
+  if('error'in proposal)throw Error(proposal.error);
+  const saved=applyDelayedStudySlot(daily,snapshot,win,protectedRows,now,source,proposal.slots)!;
+  expect(saved[0].studyPlan!.sessions[0]).toEqual({...daily[0].studyPlan!.sessions[0],plannedTime:'17:05',reminderTime:null});
+  expect(saved[0].studyPlan!.sessions.slice(1)).toEqual(daily[0].studyPlan!.sessions.slice(1));
+  expect(applyDelayedStudySlot(daily,snapshot,win,[...protectedRows,{id:'new',title:'Protected',starts_at:day+'T12:05Z',ends_at:day+'T12:30Z'}],now,source,proposal.slots)).toBeNull();
+  const edited=structuredClone(daily);edited[0].studyPlan!.sessions[0].minutes=30;
+  expect(applyDelayedStudySlot(edited,snapshot,win,protectedRows,now,source,proposal.slots)).toBeNull();
+  expect(proposeDelayedStudySlot(daily,snapshot,{start:'15:00',end:'19:00'},protectedRows,now,source)).toHaveProperty('error');
+  expect(proposeDelayedStudySlot(daily,snapshot,{start:'16:00',end:'16:10'},protectedRows,now,source)).toMatchObject({slots:[],left:1});
+  expect(applyDelayedStudySlot(daily,snapshot,win,protectedRows,now,source,[])).toBeNull();
+  expect(applyDelayedStudySlot(daily,snapshot,win,protectedRows,new Date(day+'T12:10Z'),source,proposal.slots)).toBeNull();
+  expect(delayedStudyChoices([daily[0],daily[0]],day,zone)).toEqual([]);
+ });
 });

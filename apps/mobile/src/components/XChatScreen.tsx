@@ -91,7 +91,7 @@ type ChatProps = {
   onHome: () => void;
   onAgenda: () => void;
   onRecovery?:(day?:string)=>void;
-  onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[])=>void;
+  onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[],delay?:boolean)=>void;
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
   onProgress?:(window?:ProgressWindow)=>void;
@@ -1371,6 +1371,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
       sayAction({kind:'day_window_review'});onDayWindow(studySlots.start,studySlots.end);return;
     }
+    if(studySlots.kind==='study_delay'){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(draft||workload||batchRows||frozenBatch||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving||routineReview||deadlineChoices||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!onStudySlots||offlineAgenda||agendaLoading||taskError||!projectsReady||!protectedReady||busy||profileDayKey(now,timeZone)!==today){say('I can’t verify your saved plans right now. Nothing changed.');return;}
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      say('No rush. Choose the study block affected by the delay and the hours you actually have free after class, travel and rest. I’ll check for conflicts before you save anything.');
+      onStudySlots(studySlots.window,undefined,true);return;
+    }
     if(studySlots.kind==='study_slots'||studySlots.kind==='study_slots_batch'){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(draft||workload||batchRows||catchUpOpen||checkIn||dailyReview||statusReview||statusCheck||syllabus.review||syllabus.saving){
@@ -1915,7 +1923,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
     {id:'study',label:'Study',description:'Study, catch up, and make progress at your own pace.',tools:[
       {label:'Catch up on study',action:()=>quickSubmit('Help me catch up on study')},
       ...(onFocusEarn?[{label:'Focus & earn',action:()=>quickSubmit('Open focus & earn')}]:[]),
-      ...(onStudySlots?[{label:'Plan quiet study time',action:()=>quickSubmit('Plan quiet study time')}]:[]),
+      ...(onStudySlots?[{label:'Plan quiet study time',action:()=>quickSubmit('Plan quiet study time')},{label:'Study delayed',disabled:!projectsReady||busy||agendaLoading||offlineAgenda||!protectedReady||!!taskError,action:()=>quickSubmit('Reschedule my delayed study session')}]:[]),
       ...(onCaptureSyllabus?[{label:'Draft exam chapters',action:()=>fillComposer('Add chapters: ')}]:[]),
       {label:'Show my exams',action:()=>quickSubmit('What exams do I have?')},
       ...(onCardDeadline?[{label:'Change exam date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move my ','Try “Move my Software testing exam to 2027-01-20”. I’ll open the saved exam for review.')},{label:'Log card progress',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Log progress for project ','Try “Log progress for project Portfolio: Finished the outline”. Review your note before saving.')},{label:'Change next step',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Set project ','Try “Set project Portfolio next step to Draft a case study”. Review the exact card before saving.')},{label:'Change project date',disabled:!projectsReady||busy||agendaLoading||offlineAgenda,action:()=>fillComposer('Move project ','Try “Move project Portfolio update to tomorrow”. Review the date before saving.')}]:[]),

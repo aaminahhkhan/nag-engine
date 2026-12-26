@@ -314,6 +314,10 @@
       "timeout_seconds": 180
     },
     {
+      "name": "delayedStudyBrowserSmoke.cjs",
+      "timeout_seconds": 180
+    },
+    {
       "name": "timelineStudyVisualBrowserSmoke.cjs",
       "timeout_seconds": 180
     },

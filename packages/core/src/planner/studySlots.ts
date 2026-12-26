@@ -1,13 +1,13 @@
 import {uniqueWallTimeDate,validReminderTime} from '../notifications/studyReminders';
 import {profileDayKey} from '../clock/profileDay';
 import {validProjectDate,type ProjectCard} from './projects';
-import {studySessionClock,updateStudySession,type StudySessionRef} from './studyWeek';
+import {studyClockNeedsReview,studySessionClock,updateStudySession,type StudySessionRef} from './studyWeek';
 import type {NamedStudyBlock} from './taskMove';
 
 export type SlotCommitment={id:string;day:string;clock:string|null;at:string|null;minutes:number|null};
 export type StudySlotSnapshot={day:string;zone:string;at:string;tasks:SlotCommitment[];today?:string};
 export type StudySlotWindow={start:string;end:string;dayOffset?:1};
-export type StudySlot=StudySessionRef & {title:string;exam:string;day:string;time:string;minutes:number;deadline:string};
+export type StudySlot=StudySessionRef & {title:string;exam:string;day:string;time:string;minutes:number;deadline:string;previous?:{time:string;reminderTime:string|null;source:string}};
 export type StudySlotProposal={slots:StudySlot[];left:number}|{error:string};
 
 export function studySlotDay(today:string,offset:number):string|null{
@@ -118,6 +118,43 @@ export function applyStudySlots(cards:ProjectCard[],snapshot:StudySlotSnapshot,w
   next=changed;
  }
  return next;
+}
+
+/** A delay does not make a new free window. Only one explicitly selected,
+ * linked, pending timed study session may be moved, later on this same day. */
+export function delayedStudyChoices(cards:readonly ProjectCard[],day:string,zone:string):StudySlot[]{
+ return cards.flatMap(card=>{
+  if(card.kind!=='exam'||card.completed||!card.studyPlan||card.dueDate&&card.dueDate<day||cards.filter(c=>c.id===card.id).length!==1)return [];
+  return card.studyPlan.sessions.flatMap(s=>{
+   const time=studySessionClock(s);
+   if(s.day!==day||s.complete||card.focusSession?.studyTarget?.id===s.id||!s.onAgenda||!time||studyClockNeedsReview(s,zone)||!uniqueWallTimeDate(day,time,zone)||!Number.isInteger(s.minutes)||s.minutes<1||s.minutes>240||card.studyPlan!.sessions.filter(x=>x.id===s.id).length!==1)return [];
+   return [{cardId:card.id,sessionId:s.id,title:s.topic||card.title,exam:card.title,day,time,minutes:s.minutes,deadline:card.dueDate,previous:{time,reminderTime:s.reminderTime??null,source:JSON.stringify(s)}}];
+  });
+ }).sort((a,b)=>a.time.localeCompare(b.time)||key(a).localeCompare(key(b)));
+}
+
+export function proposeDelayedStudySlot(cards:readonly ProjectCard[],snapshot:StudySlotSnapshot,window:StudySlotWindow,blocks:readonly NamedStudyBlock[],now:Date,source:StudySlot):StudySlotProposal{
+ if(snapshot.day!==(snapshot.today??snapshot.day)||profileDayKey(now,snapshot.zone)!==snapshot.day)return {error:'Choose a new time on today’s profile date.'};
+ const fresh=delayedStudyChoices(cards,snapshot.day,snapshot.zone).find(s=>key(s)===key(source));
+ if(!fresh||JSON.stringify(fresh)!==JSON.stringify(source)||!source.previous)return {error:'That study session changed. Choose it again before reviewing.'};
+ if(window.start<=source.time)return {error:'Choose a free window after the original study start.'};
+ // Reuse the quiet planner: release only the selected original reservation and
+ // suppress other untimed candidates. All other timed work remains protected.
+ const projection=cards.map(c=>!c.studyPlan?c:{...c,studyPlan:{...c.studyPlan,sessions:c.studyPlan.sessions.map(s=>{
+  if(c.id===source.cardId&&s.id===source.sessionId)return {...s,plannedTime:null,reminderTime:null};
+  return studySessionClock(s)?s:{...s,onAgenda:false};
+ })}});
+ const proposed=proposeStudySlots(projection,snapshot,window,blocks,now);
+ if('error'in proposed)return proposed;
+ return {...proposed,slots:proposed.slots.map(slot=>({...slot,previous:source.previous}))};
+}
+export function applyDelayedStudySlot(cards:ProjectCard[],snapshot:StudySlotSnapshot,window:StudySlotWindow,blocks:readonly NamedStudyBlock[],now:Date,source:StudySlot,selected:readonly StudySlot[]):ProjectCard[]|null{
+ const proposed=proposeDelayedStudySlot(cards,snapshot,window,blocks,now,source);
+ if('error'in proposed||selected.length!==1||proposed.slots.length!==1||JSON.stringify(proposed.slots[0])!==JSON.stringify(selected[0]))return null;
+ const item=cards.find(c=>c.id===source.cardId)?.studyPlan?.sessions.find(s=>s.id===source.sessionId);
+ if(!item)return null;
+ const next=updateStudySession(cards,source,{kind:'edit',fields:{day:item.day,minutes:item.minutes,topic:item.topic,onAgenda:true,plannedTime:selected[0].time,reminderTime:null}},snapshot.day,snapshot.zone);
+ return next===cards?null:next;
 }
 
 /** A batch is a single read-only remote snapshot of explicit profile dates.

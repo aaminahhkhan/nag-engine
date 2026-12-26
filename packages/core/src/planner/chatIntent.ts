@@ -20,6 +20,7 @@ export type PlannerChatIntent =
   | { kind: 'study_catch_up' }
   | { kind:'day_window'; start:string;end:string }
   | { kind:'study_slots'; window?:StudySlotWindow }
+  | { kind:'study_delay'; window?:StudySlotWindow }
   | { kind:'study_slots_batch'; drafts:ChatStudyWindowDraft[] }
   | { kind:'agenda_batch_windows'; drafts:ChatStudyWindowDraft[]|null }
   | { kind: 'move_task'; request: ChatTaskMoveRequest }
@@ -62,6 +63,15 @@ export function interpretPlannerMessage(text: string): PlannerChatIntent {
   if (draft) return {kind:'draft_memory',draft};
   if (/^what do you remember about me[.?!]?$/i.test(message)) return {kind:'recall_memory',scope:'all'};
   const update = message.replace(/[.!?]+$/, '');
+  // Explicit delay only. A class running late is not evidence of spare time.
+  const location="(?:class|uni(?:versity)?|work)";
+  const delayClause="(?:(?:i am|i'm|i’m|im|i will be|i'll be|i’ll be) (?:leaving "+location+" late|(?:running )?late (?:leaving|getting out of) "+location+")|(?:my )?(?:class|lecture|work) (?:is running late|ran late|is going to finish late)|i (?:will leave|may leave) "+location+" late|(?:please )?(?:reschedule|move) (?:my )?delayed study(?: session)?)";
+  const delay=new RegExp("^"+delayClause+"(?: today)?(?:[.,;] ?(?:i(?: am|'m|’m) free|i will be free|i'll be free|i’ll be free) from ("+CHAT_CLOCK_SOURCE+") to ("+CHAT_CLOCK_SOURCE+"))?[.!?]?$","i").exec(message);
+  if(delay){const window=delay[1]?normalizeChatClockRange(delay[1],delay[2]):null;return window?{kind:'study_delay',window}:{kind:'study_delay'};}
+  // Reported finish/delay estimates are not travel or rest estimates. Ask for
+  // an actual free window even when the user provides a class end clock.
+  if(new RegExp("^"+delayClause+"(?: today)?(?:[,.;] ?| )(?:(?:i(?: am|'m|’m) free|i will be free|i'll be free|i’ll be free) from .+|(?:i will leave|i'll leave|i’ll leave|class ends|class will end) at .+|by .+)$","i").test(update))return {kind:'study_delay'};
+
   if (/^(?:i might|i may|maybe i'll|maybe i’ll) leave (?:(?:uni(?:versity)?|class|work) )?early(?: today)?$/i.test(update)) {
     return {kind:'day_check_in',stage:'tentative'};
   }

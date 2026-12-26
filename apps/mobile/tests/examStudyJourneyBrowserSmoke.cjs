@@ -81,6 +81,25 @@ fs.mkdirSync(out,{recursive:true});
   await direct.getByText('Exam deadline',{exact:true}).waitFor();await b('Calendar filters').tap();await checkpoint('12-direct-card-calendar');
   await direct.getByRole('button',{name:/Open Software exam · deadline/}).tap();await heading('Software exam').waitFor();await b('Back to card calendar').tap();await direct.getByText('Exam deadline',{exact:true}).waitFor();await b('Calendar filters').tap();assert.equal(await b('Card type: Exams').getAttribute('aria-pressed'),'true');assert.deepEqual(await card(),after);
 
+  // A real signed-in owner reports a late class; review only the remaining study block.
+  await b('Cards').tap();await b('Home').tap();await chat();
+  await send('Set aside time for class today at 18:00 for 30 min');await f('Window start').waitFor();await b('Save window').tap();await t('Class').waitFor();await b('Chat').tap();
+  await send('Private reminder: Fictional private label today at 6:40 pm');await f('Medication name').waitFor();
+  await f('Dose as written').fill('sample dose');await f('Dose unit').fill('sample unit');await f('Medication instruction source').fill('Fictional label');await b('Save reminder').tap();await t('Your private reminder is saved on this device. I won’t include its details in chat.').waitFor();
+  const privateKeys=['@lifequest/protected-time/v1/'+owner,'@lifequest/medications/v1/'+owner];
+  const privateBytes=()=>page.evaluate(keys=>keys.map(k=>localStorage.getItem(k)),privateKeys);const privateBefore=await privateBytes(),beforeDelay=await card();
+  const affected=beforeDelay.studyPlan.sessions.find(s=>s.id===boundary.id),snapshotCount=rpc.filter(r=>r.name==='study_slot_snapshot').length;
+  await send("Class is running late. I'm free from 6:10 pm to 8 pm");await heading('Review delayed study').waitFor();assert.equal(rpc.filter(r=>r.name==='study_slot_snapshot').length,snapshotCount);
+  const choice=page.getByRole('radio',{name:'Move '+affected.topic+' from '+affected.plannedTime,exact:true});await choice.tap();
+  assert.equal(await page.getByTestId('delayed-study-choices').getByRole('radio').count(),1);
+  await b('Review study times').tap();const delayed=page.getByTestId('study-slot-review');await delayed.getByRole('checkbox',{name:'Choose '+affected.topic+' at 18:41',exact:true}).waitFor();
+  assert.deepEqual(await card(),beforeDelay);assert.deepEqual(await privateBytes(),privateBefore);
+  await checkpoint('13-delayed-study-review');await b('Cancel suggested move').tap();assert.deepEqual(await card(),beforeDelay);await b('Review study times').tap();await delayed.getByRole('checkbox',{name:'Choose '+affected.topic+' at 18:41',exact:true}).waitFor();
+  await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();
+  const expectedDelay=structuredClone(beforeDelay);Object.assign(expectedDelay.studyPlan.sessions.find(s=>s.id===affected.id),{plannedTime:'18:41',reminderTime:null});
+  assert.deepEqual(await card(),expectedDelay);assert.deepEqual(await privateBytes(),privateBefore);
+  assert(rpc.filter(r=>r.name==='study_slot_snapshot').slice(snapshotCount).every(r=>r.body.expected_owner===owner&&r.body.expected_day===today&&r.body.expected_zone===zone));
+  assert(!JSON.stringify(rpc).includes('Fictional private label'));await page.reload();await page.getByRole('tab',{name:'Study',exact:true}).tap();await t('Study time: 18:41 · No alert').waitFor();assert.deepEqual(await card(),expectedDelay);await checkpoint('14-delayed-study-saved');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(bad,[]);assert(!rpc.some(r=>/reviewed_focus_reward_action|complete_occurrence|uncomplete_occurrence/.test(r.name)),'local focus and recall are not reward or task writes');console.log('EXAM JOURNEY PASS '+width);
  }catch(e){console.error('FAIL stage',stage,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,external,errors}));await page.screenshot({path:out+'/failure-'+width+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1;});

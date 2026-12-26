@@ -1369,6 +1369,17 @@ def account_phase():
     print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and logout", flush=True)
 
 
+def delayed_study_entry():
+    button("Chat with X",scroll=True)
+    fill("Message X","I am late leaving class",clear=True);button("Send message")
+    ui.scroll_find("Review delayed study");ui.scroll_find("Which block needs to move?")
+    assert ui.editable_input("Free window start").get("text","") in ("","17:00")
+    assert ui.editable_input("Free window end").get("text","") in ("","19:00")
+    ui.capture("delay-review-no-guessed-time");button("Keep my plan as it is",scroll=True)
+    ui.scroll_find("Nothing changed.");button("← Home");ui.find("Fresh Cedar")
+    print("PASS: installed late-class handoff asks for explicit time and cancels without scheduling.",flush=True)
+
+
 def learning_phase(existing=False):
     # The account matrix exceeded 35 minutes after its recall-card duplicate
     # stage (run 51912663506). These study and project journeys still use
@@ -1379,6 +1390,7 @@ def learning_phase(existing=False):
         credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
     else:
         fresh_cedar()
+    delayed_study_entry()
     multi_day_study()
     sign_out()
     ui.launch_clean_qa()
