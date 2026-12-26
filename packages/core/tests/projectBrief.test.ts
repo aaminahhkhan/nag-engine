@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {projectBriefIntent,datedProjectBriefIntent,projectBrief,type ProjectCard} from '../src';
+import {projectBriefIntent,datedProjectBriefIntent,projectBrief,projectHorizonIntent,projectHorizon,type ProjectCard} from '../src';
 const today='2026-12-24';
 const base:ProjectCard={id:'a',title:'FYP',kind:'project',dueDate:'2027-01-02',nextStep:'Test the demo',progress:[{id:'p',date:'2026-12-22',note:'Saved baseline'}]};
 const exam:ProjectCard={id:'b',title:'FYP',kind:'exam',dueDate:'2026-12-23',nextStep:'Revise chapters',progress:[],chapters:[{id:'c',subject:'SE',title:'Testing',estimatedMinutes:20,difficulty:'easy',status:'reviewed'}],studyPlan:{targetMinutes:60,sessions:[{id:'s',day:'2026-12-23',topic:'Testing',minutes:20,complete:true},{id:'up',day:'2026-12-25',topic:'Next',minutes:25,complete:false,plannedTime:'09:00'}]}};
@@ -62,5 +62,40 @@ describe('exact future saved card dates',()=>{
  it('keeps invalid or repeated wall clocks unverified in exact saved-date recap',()=>{
   const ambiguous={...exam,dueDate:'2027-11-07',studyPlan:{targetMinutes:30,sessions:[{id:'fold',day:'2027-11-07',topic:'Uncertain clock',minutes:30,complete:false,plannedTime:'01:30'}]}};
   expect(projectBrief([ambiguous],{kind:'all',date:{day:'2027-11-07',scope:'both'}},'2027-11-06','America/New_York')[0].dateItems?.study).toEqual([{id:'fold',topic:'Uncertain clock',minutes:30,clock:null,clockNeedsReview:true,complete:false}]);
+ });
+});
+
+
+describe('bounded saved card horizon',()=>{
+ const date='2026-12-24';
+ it('reads explicit calendar periods with exact inclusive profile dates, rejecting commands and ambiguity',()=>{
+  expect(projectHorizonIntent('Show my study and deadlines over the next 30 days',date)).toEqual({kind:'all',range:{start:date,end:'2027-01-22',period:'next30',scope:'both'}});
+  expect(projectHorizonIntent('What exam deadlines do I have next month?',date)).toEqual({kind:'exam',range:{start:'2027-01-01',end:'2027-01-31',period:'nextMonth',scope:'deadlines'}});
+  expect(projectHorizonIntent('Show my study this month',date)).toEqual({kind:'all',range:{start:date,end:'2026-12-31',period:'thisMonth',scope:'study'}});
+  expect(projectHorizonIntent('Show my project deadlines next month','2028-01-31')?.range.end).toBe('2028-02-29');
+  for(const s of ['Plan my study next month','Add my deadlines next month','Show my study sometime later','Show my study in 30 days','What should I study next month'])expect(projectHorizonIntent(s,date)).toBeNull();
+ });
+ it('orders dates, keeps exact ids and counts only matching saved active-card entries, no free-time inference',()=>{
+  const request=projectHorizonIntent('Show my study and deadlines in the next 30 days',date)!;
+  const cards:ProjectCard[]=[{...exam,dueDate:'2027-01-22',studyPlan:{targetMinutes:60,sessions:[
+   {id:'before',day:'2026-12-23',topic:'Before',minutes:20,complete:false},
+   {id:'done',day:date,topic:'Checked',minutes:10,complete:true},
+   {id:'timed',day:'2027-01-22',topic:'Last day',minutes:30,complete:false,plannedTime:'09:00'},
+   {id:'after',day:'2027-01-23',topic:'After',minutes:50,complete:false}
+  ]}},{...base,id:'same-title',dueDate:'2027-01-22'},{...base,id:'undated',dueDate:''},{...base,id:'done-card',dueDate:date,completed:true},{...base,id:'after-card',dueDate:'2027-01-23'}];
+  const bytes=JSON.stringify(cards),result=projectHorizon(cards,request,date,'Asia/Karachi')!;
+  expect(result).toMatchObject({deadlines:2,studySessions:2,checkedSessions:1,uncheckedMinutes:30,undatedCards:1});
+  expect(result.days.map(x=>x.day)).toEqual([date,'2027-01-22']);
+  expect(result.days[1].entries.map(e=>[e.cardId,e.type])).toEqual([['b','deadline'],['same-title','deadline'],['b','study']]);
+  const examOnly=projectHorizon(cards,projectHorizonIntent('Show my exam deadlines next 30 days',date)!,date,'Asia/Karachi')!;
+  expect(examOnly.deadlines).toBe(1);expect(examOnly.studySessions).toBe(0);expect(examOnly.undatedCards).toBe(0);
+  expect(projectHorizon(cards,{...request,range:{...request.range,end:'2027-02-01'}},date,'Asia/Karachi')).toBeNull();
+  expect(projectHorizon(cards,request,date,'bogus')).toBeNull();expect(JSON.stringify(cards)).toBe(bytes);
+ });
+ it('does not invent a clock for repeated DST wall time',()=>{
+  const card={...exam,studyPlan:{targetMinutes:30,sessions:[{id:'fold',day:'2027-11-07',topic:'Uncertain',minutes:30,complete:false,plannedTime:'01:30'}]}};
+  const request=projectHorizonIntent('Show my study this month','2027-11-06')!;
+  const result=projectHorizon([card],request,'2027-11-06','America/New_York')!;
+  expect(result.days[0].entries[0]).toMatchObject({type:'study',session:{id:'fold',clock:null,clockNeedsReview:true}});
  });
 });

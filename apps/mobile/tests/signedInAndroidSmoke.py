@@ -944,6 +944,9 @@ def project_chat_capture():
     ui.scroll_find("Only your saved card dates. This is not your full schedule.",exact=False)
     ui.scroll_find("Project deadline");ui.scroll_find("Cedar QA")
     ui.capture("native-exact-card-date-read");button("Close card overview",scroll=True)
+    fill("Message X","Show my project deadlines over the next 30 days",clear=True);button("Send message")
+    ui.scroll_find("Saved deadlines · Next 30 days");ui.scroll_find("Project deadline");ui.scroll_find("Cedar QA")
+    ui.capture("native-card-calendar");button("Close card calendar",scroll=True)
     fill("Message X","Set project Cedar QA next step to Review the evidence",clear=True);button("Send message")
     ui.scroll_find("Review next step from Chat");ui.scroll_find("Current next step: Review")
     assert ui.editable_input("Next step").get("text")=="Review the evidence"
