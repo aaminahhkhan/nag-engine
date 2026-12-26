@@ -185,6 +185,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
   const carryoverScope=useRef({dailyReview,ownerId,today,timeZone,active,tasks,ready:false});
   carryoverScope.current={dailyReview,ownerId,today,timeZone,active,tasks,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
+  const openCheckinDay=(mode:DailyReviewStage):boolean=>{
+    const live=carryoverScope.current;
+    if(!live.active||!live.ready||!projectsReady||live.dailyReview!==dailyReview||live.dailyReview?.mode!==mode||live.dailyReview.day!==live.today||live.ownerId!==ownerId||live.today!==today||live.timeZone!==timeZone||profileDayKey(new Date(),live.timeZone)!==live.today)return false;
+    if(mode==='morning'){
+      const previous=historyDays(live.today)[0];if(!previous||!onRecovery)return false;
+      onRecovery(previous);return true;
+    }
+    const next=datedOverviewIntent('Show my schedule tomorrow',live.today);
+    if(next?.kind!=='day'||!onWeeklyTimeline||!weeklyOverviewContainsDate(live.today,next.day))return false;
+    onWeeklyTimeline(next.day);return true;
+  };
   const reviewCarryover=async(task:HomeTaskItem):Promise<boolean>=>{
     const start=carryoverScope.current,client=supabase,serial=++moveSerial.current;
     const current=()=>{const live=carryoverScope.current;return serial===moveSerial.current&&live.active&&live.ready&&live.dailyReview===start.dailyReview&&live.dailyReview?.mode==='evening'&&live.dailyReview.day===start.today&&live.ownerId===start.ownerId&&live.today===start.today&&live.timeZone===start.timeZone&&profileDayKey(new Date(),live.timeZone)===live.today&&dailyCarryoverTasks(live.tasks,live.today,new Date()).some(row=>sameDailyCarryoverTask(task,row));};
@@ -2257,12 +2268,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
           onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined} onCarryOver={reviewCarryover}
-          onYesterday={onRecovery?()=>{
-            const live=carryoverScope.current;
-            if(!live.active||!live.ready||live.dailyReview!==dailyReview||live.dailyReview?.mode!=='morning'||live.dailyReview.day!==live.today||live.ownerId!==ownerId||live.today!==today||live.timeZone!==timeZone||profileDayKey(new Date(),live.timeZone)!==live.today)return false;
-            const previous=historyDays(live.today)[0];if(!previous)return false;
-            onRecovery(previous);return true;
-          }:undefined}
+          onYesterday={onRecovery?()=>openCheckinDay('morning'):undefined} onTomorrow={onWeeklyTimeline?()=>openCheckinDay('evening'):undefined}
           onClose={()=>{setDailyReview(null);startFollowing();say('Closed the check-in. Your Agenda stays as it is.');if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}} onAgenda={onAgenda} onCards={onCards}
           onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />
       </View>}

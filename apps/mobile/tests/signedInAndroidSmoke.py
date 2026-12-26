@@ -1227,7 +1227,11 @@ def account_phase():
     ui.find("River private task", exact=False)
     ui.capture("returning-first-sign-in")
     button("Chat with X",scroll=True);fill("Message X","Wrap up my day",clear=True);button("Send message")
-    ui.find("Evening wrap-up");button("Review unfinished tasks",scroll=True)
+    ui.find("Evening wrap-up")
+    button("Open tomorrow’s saved Agenda",scroll=True)
+    tomorrow_label=(datetime.now(timezone.utc).date()+timedelta(days=1)).strftime("%-d %b %Y")
+    ui.scroll_find("Agenda for "+tomorrow_label);ui.capture("native-evening-tomorrow-timeline")
+    button("← Chat");ui.find("Evening wrap-up");button("Review unfinished tasks",scroll=True)
     button("Review tomorrow: River private task · Any time · item 1",scroll=True)
     assert ui.editable_input("Task title").get("text")=="River private task"
     assert ui.editable_input("Task date").get("text")== (datetime.now(timezone.utc).date()+timedelta(days=1)).isoformat()

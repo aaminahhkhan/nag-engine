@@ -13,8 +13,8 @@ import {useDailyCareLog} from '../lib/useDailyCareLog';
 const energyTone={low:meaning.care,steady:meaning.plan,high:meaning.pending,unspecified:meaning.muted} as const;
 const historySections=[{id:'all',label:'All'},{id:'morning',label:'Morning'},{id:'evening',label:'Evening'}] as const;
 
-type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
-export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,onTimeline,onCare,onCarryOver,onYesterday,onClose,onAgenda,onCards,onSaved}:Props){
+type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
+export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,onTimeline,onCare,onCarryOver,onYesterday,onTomorrow,onClose,onAgenda,onCards,onSaved}:Props){
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -31,7 +31,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const [carryOpen,setCarryOpen]=useState(false),[carryCount,setCarryCount]=useState(4),[carryBusy,setCarryBusy]=useState(false),[carryNotice,setCarryNotice]=useState('');
   const carrySerial=useRef(0),carryLock=useRef(false);
   useEffect(()=>()=>{++carrySerial.current;carryLock.current=false;},[ownerId,day,mode,timeZone]);
-  const [yesterdayNotice,setYesterdayNotice]=useState('');
+  const [dayLinkNotice,setDayLinkNotice]=useState('');
   const [dirty,setDirty]=useState(false),[leave,setLeave]=useState(false);
   const [visibleCount,setVisibleCount]=useState(mode==='history'?8:5);
   const lock=useRef(false),savedBytes=useRef<string|null>(null),generation=useRef(0),loadedScope=useRef<string|null>(null);
@@ -45,7 +45,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     const id=++generation.current;let active=true;loadedScope.current=null;
     setHistory(null);setError('');setStale(false);setSaving(false);lock.current=false;
     setFocus(null);setSavedFocus(null);setDeleteKey(null);setSaved(false);setDirty(false);setLeave(false);
-    setVisibleCount(mode==='history'?8:5);setPersonalOpen(false);setHistoryFilter('all');setHistoryDate('');setReplaceCalendar(false);setCarryOpen(false);setCarryCount(4);setCarryBusy(false);setCarryNotice('');setYesterdayNotice('');
+    setVisibleCount(mode==='history'?8:5);setPersonalOpen(false);setHistoryFilter('all');setHistoryDate('');setReplaceCalendar(false);setCarryOpen(false);setCarryCount(4);setCarryBusy(false);setCarryNotice('');setDayLinkNotice('');
 
     void AsyncStorage.getItem(key).then(raw=>{
       if(!active||id!==generation.current)return;
@@ -171,10 +171,17 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
         {mode==='morning'&&onYesterday&&<View style={styles.historyFilter} testID="morning-yesterday">
           <Text style={styles.workTitle}>Yesterday, if it helps</Text>
           <Text style={styles.workNote}>Look back at saved tasks and study. You can leave unfinished work where it is. Your check-in draft stays here.</Text>
-          {button('Review yesterday in Day history',()=>{if(!active||!current||!onYesterday())setYesterdayNotice('Your saved calendar is unavailable or changed. Reopen the check-in before looking back.');else setYesterdayNotice('');},false,!active,'Review yesterday',true)}
-          {!!yesterdayNotice&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{yesterdayNotice}</Text>}
+          {button('Review yesterday in Day history',()=>{if(!active||!current||!onYesterday())setDayLinkNotice('Your saved calendar is unavailable or changed. Reopen the check-in before looking back.');else setDayLinkNotice('');},false,!active,'Review yesterday',true)}
+          {!!dayLinkNotice&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{dayLinkNotice}</Text>}
         </View>}
-        {mode==='evening'&&current&&onCarryOver&&<View style={styles.historyFilter} testID="evening-carryover">
+        {mode==='evening'&&current&&(onCarryOver||onTomorrow)&&<View style={styles.historyFilter} testID="evening-carryover">
+          {onTomorrow&&<>
+            <Text style={styles.workTitle}>Tomorrow, at your pace</Text>
+            <Text style={styles.workNote}>See what is already saved for tomorrow before choosing any extra work. Empty space is not assumed to be free time.</Text>
+            {button('Open tomorrow’s saved Agenda',()=>{if(carryLock.current||!active||!current||!onTomorrow())setDayLinkNotice('Your calendar changed or is unavailable. Reopen the check-in before planning ahead.');else setDayLinkNotice('');},false,carryBusy||!active,'Review tomorrow’s plan',true)}
+            {!!dayLinkNotice&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{dayLinkNotice}</Text>}
+          </>}
+          {onCarryOver&&<>
           <Pressable accessibilityRole="button" accessibilityLabel={carryOpen?'Hide unfinished tasks':'Review unfinished tasks'} accessibilityState={{expanded:carryOpen}} aria-expanded={carryOpen} onPress={()=>setCarryOpen(value=>!value)} style={styles.disclosure}>
             <Text style={styles.paperLink}>{carryOpen?'Unfinished tasks ↑':'Unfinished tasks · '+carryRows.length+' to review ↓'}</Text>
           </Pressable>
@@ -186,6 +193,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
               {button('Review tomorrow: '+row.title+' · '+(row.schedule_time?.slice(0,5)??'Any time')+' · item '+(index+1),()=>void openCarry(row),false,carryBusy,'Review for tomorrow',true)}
             </View>)}
             {carryRows.length>carryCount&&button('Show more unfinished tasks',()=>setCarryCount(n=>n+4),false,carryBusy)}
+          </>}
           </>}
         </View>}
         {!!carryNotice&&<Text accessibilityLiveRegion="polite" style={styles.note}>{carryNotice}</Text>}
