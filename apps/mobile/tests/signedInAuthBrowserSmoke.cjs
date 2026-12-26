@@ -39,6 +39,13 @@ fs.mkdirSync(out,{recursive:true});
   await page.reload();await t('Returning River').waitFor();await t('River private task').waitFor();
   // Actual credential-authenticated Settings route, not a seeded session.
   await b('Settings').tap();await b('Reminder settings').tap();
+  const phone=page.getByTestId('phone-alert-status');await phone.waitFor();
+  assert.equal(await phone.getByTestId('phone-alert-heading').innerText(),'Phone alerts · browser');
+  assert.equal(await phone.getByTestId('phone-alert-saved').innerText(),'Saved X reminders: Off');
+  await page.getByRole('switch',{name:'X reminders'}).tap();assert.equal(await phone.getByTestId('phone-alert-draft').innerText(),'Draft: On · Save changes to apply.');
+  await page.screenshot({path:out+'/device-vs-draft-'+width+'.png'});
+  assert.deepEqual(settingsWrites,[]);
+  await page.getByRole('switch',{name:'X reminders'}).tap();assert.equal(await phone.getByTestId('phone-alert-draft').count(),0);
   const startQuiet=page.getByRole('textbox',{name:'Quiet hours start',exact:true}),endQuiet=page.getByRole('textbox',{name:'Quiet hours end',exact:true}),quiet=page.getByTestId('quiet-hours-summary');
   await startQuiet.fill('22:00');await endQuiet.fill('22:00');await quiet.getByText('No quiet time · identical clocks').waitFor();
   await b('Save changes').tap();await page.getByText(/Quiet hours need different start and end times/).waitFor();assert.deepEqual(settingsWrites,[]);

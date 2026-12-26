@@ -171,6 +171,30 @@ def profile_settings_peer():
     ui.find("These settings changed on another device.",exact=False)
     assert current()["intensity"]==2
     ui.capture("settings-stale-field-refused");button("Close settings");button("Discard changes and continue")
+    # Isolated installed QA app: exercise the real Android runtime grant,
+    # independently of the account's saved reminders-off choice.
+    permission="android.permission.POST_NOTIFICATIONS"
+    package_dump=ui.adb("shell","dumpsys","package",ui.PACKAGE).decode(errors="replace")
+    originally_granted=bool(re.search(r"android\.permission\.POST_NOTIFICATIONS: granted=true",package_dump))
+    snapshot=current()
+    try:
+        ui.adb("shell","pm","revoke",ui.PACKAGE,permission)
+        ui.launch_clean_qa();ui.find("Returning River");button("Settings");button("Reminder settings",scroll=True)
+        ui.wait_either(["Phone permission needed","Phone alerts blocked"])
+        ui.scroll_find("Saved X reminders: Off")
+        assert current()==snapshot,"Reading denied device status must not change profile"
+        ui.capture("settings-alerts-denied")
+        ui.adb("shell","pm","grant",ui.PACKAGE,permission)
+        button("Check phone alerts",scroll=True)
+        ui.scroll_find("Phone permission allowed")
+        ui.scroll_find("Saved X reminders: Off")
+        ui.scroll_find("Task, study & care windows: Allowed by channel")
+        ui.scroll_find("Medication: Allowed by channel")
+        assert current()==snapshot,"Grant readback must not enable X or alter the account"
+        ui.capture("settings-alerts-granted")
+        button("Close settings")
+    finally:
+        if not originally_granted:ui.adb("shell","pm","revoke",ui.PACKAGE,permission)
     peer_edit({"intensity":1,"quiet_hours_start":None,"quiet_hours_end":None})
     call("/auth/v1/logout",{},token)
     ui.launch_clean_qa();ui.find("Returning River")

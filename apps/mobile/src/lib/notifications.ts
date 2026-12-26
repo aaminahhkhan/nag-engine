@@ -76,7 +76,7 @@ export async function requestNotificationPermissions(): Promise<boolean> {
   await initNotifications();
   const existing = await Notifications.getPermissionsAsync();
   if (hasNotificationPermission(existing)) return true;
-  if (!existing.canAskAgain) return false;
+  if (!existing.canAskAgain||(Platform.OS==='android'&&existing.granted&&existing.status==='denied')) return false;
 
   const result = await Notifications.requestPermissionsAsync({
     ios: {
@@ -95,7 +95,47 @@ export function prepareTaskNotificationAccess() {
 }
 
 function hasNotificationPermission(status: Notifications.NotificationPermissionsStatus) {
+  // Runtime permission can remain granted while the Android notification
+  // manager reports DENIED (app-level notifications disabled).
+  if(Platform.OS==='android'&&status.status==='denied')return false;
   return status.granted || status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
+}
+
+export type PhoneAlertChannel='available'|'blocked'|'unknown';
+export type PhoneAlertAvailability=
+  | {kind:'browser'|'unknown'}
+  | {kind:'permission-needed'|'permission-blocked'}
+  | {kind:'limited-ios'}
+  | {kind:'allowed';task:PhoneAlertChannel|null;medication:PhoneAlertChannel|null};
+
+/** Read the OS, not the saved X switch. Never initialize channels, prompt,
+ * inspect private queued payloads, schedule, cancel, or write account data.
+ * A channel enabled at this instant does not prove delivery or a future alarm. */
+export async function readPhoneAlertAvailability():Promise<PhoneAlertAvailability>{
+  if(Platform.OS==='web')return {kind:'browser'};
+  try{
+    const permission=await Notifications.getPermissionsAsync();
+    // Android reports a denied manager status if system notifications are
+    // disabled even when the runtime permission itself is still granted.
+    if(Platform.OS==='android'&&permission.granted&&permission.status==='denied')return {kind:'permission-blocked'};
+    if(!hasNotificationPermission(permission)){
+      return {kind:permission.canAskAgain?'permission-needed':'permission-blocked'};
+    }
+    if(Platform.OS==='ios'&&(permission.ios?.status===Notifications.IosAuthorizationStatus.PROVISIONAL||permission.ios?.allowsAlert===false)){
+      return {kind:'limited-ios'};
+    }
+    if(Platform.OS!=='android')return {kind:'allowed',task:null,medication:null};
+    const readChannel=async(id:string):Promise<PhoneAlertChannel>=>{
+      try{
+        const channel=await Notifications.getNotificationChannelAsync(id);
+        if(!channel)return 'unknown';
+        if(channel.importance===Notifications.AndroidImportance.NONE)return 'blocked';
+        return channel.importance>=Notifications.AndroidImportance.MIN?'available':'unknown';
+      }catch{return 'unknown';}
+    };
+    const [task,medication]=await Promise.all([readChannel(CHANNEL_ID),readChannel(MEDICATION_CHANNEL_ID)]);
+    return {kind:'allowed',task,medication};
+  }catch{return {kind:'unknown'};}
 }
 
 let studySync = Promise.resolve();

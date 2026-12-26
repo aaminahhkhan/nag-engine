@@ -19,7 +19,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import {requestNotificationPermissions} from '../lib/notifications';
+import PhoneAlertStatus from './PhoneAlertStatus';
 import type { GenderOption, ProfileData, ProfileSettingsBaseline } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 import LocalAISettings from './LocalAISettings';
@@ -96,8 +96,6 @@ export default function ProfileSettingsModal({
     quiet_hours_start:profile.quiet_hours_start??null,quiet_hours_end:profile.quiet_hours_end??null,
     morning_review_time:profile.morning_review_time??null,evening_review_time:profile.evening_review_time??null,
   });
-  const [alertNotice,setAlertNotice]=useState('');
-  const [alertBusy,setAlertBusy]=useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [openSection,setOpenSection]=useState<SettingsSection|null>('profile');
   const [leaveReview,setLeaveReview]=useState<LeaveSettings|null>(null);
@@ -341,15 +339,7 @@ export default function ProfileSettingsModal({
               />
             </View>
 
-            {Platform.OS!=='web' && nagsEnabled && profile.nags_enabled && <View style={styles.field}>
-              <Pressable accessibilityRole="button" disabled={busy||alertBusy} style={styles.pillBtn} onPress={async()=>{
-                setAlertBusy(true);setAlertNotice('');
-                try{const ok=await requestNotificationPermissions();setAlertNotice(ok?'Phone alerts are allowed. Save to apply your reminder settings.':'Phone alerts are blocked. Enable LifeQuest in your phone settings.');}
-                catch{setAlertNotice('Could not check device permission. Try again.');}finally{setAlertBusy(false);}
-              }}><Text style={styles.pillText}>{alertBusy?'Checking permission…':'Allow phone alerts'}</Text></Pressable>
-              {!!alertNotice&&<Text accessibilityLiveRegion="polite" style={styles.hint}>{alertNotice}</Text>}
-            </View>}
-            {Platform.OS==='web'&&<View style={[styles.reminderStatus,{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border}]}><Text style={[styles.statusTitle,{color:semantic.plan.ink}]}>Phone alerts</Text><Text style={[styles.statusCopy,{color:semantic.plan.ink}]}>Phone alerts need the installed app and device permission.</Text></View>}
+            {openSection==='reminders'&&visible&&<PhoneAlertStatus saved={profile.nags_enabled??true} draft={nagsEnabled} busy={busy}/>}
             {/* Intensity */}
             <View style={styles.field}>
               <Text style={styles.label}>X intensity</Text>

@@ -1,24 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {computeProtectedReminderPlan,type ProjectCard,type UserState} from '@foundation/core';
 import { clearDeletedAccountAlerts, cancelMedicationSnooze, cancelTaskReminders, clearMedicationReminders, clearTaskReminders,
-  initNotifications,requestNotificationPermissions,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData } from '../src/lib/notifications';
+  initNotifications,requestNotificationPermissions,readPhoneAlertAvailability,medicationNotificationResponseData, medicationNotificationTarget, scheduleMedicationSnooze, syncAllTaskReminders, syncMedicationReminders, syncStudyReminders, syncProtectedReminders, protectedNotificationResponseData } from '../src/lib/notifications';
 
 import {reconcileCheckedStudyAlerts,browserStudyAlertStatus} from '../src/lib/studyReminderReconciliation';
 
 const phone = vi.hoisted(() => ({
   records: new Map<string, {identifier:string; content:{title:string;body:string;data:Record<string, unknown>}}>(),
-  schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),request:vi.fn(),handler:vi.fn(),channel:vi.fn(),dismiss:vi.fn(),
+  schedule: vi.fn(), cancel: vi.fn(), read: vi.fn(), permissions: vi.fn(),request:vi.fn(),handler:vi.fn(),channel:vi.fn(),readChannel:vi.fn(),dismiss:vi.fn(),platform:{OS:'android'},
 }));
 // Use the core source from this checkout, including under linked local dependencies.
 vi.mock('@foundation/core', () => import('../../../packages/core/src/index'));
-vi.mock('react-native', () => ({ Platform: {OS: 'android'} }));
+vi.mock('react-native', () => ({ Platform: phone.platform }));
 vi.mock('@react-native-async-storage/async-storage',()=>({default:{
   getItem:vi.fn().mockResolvedValue(null),removeItem:vi.fn().mockResolvedValue(undefined),
 }}));
 vi.mock('expo-notifications', () => ({
   getAllScheduledNotificationsAsync: phone.read, cancelScheduledNotificationAsync: phone.cancel,
   scheduleNotificationAsync: phone.schedule, getPermissionsAsync: phone.permissions,
-  dismissAllNotificationsAsync:phone.dismiss,setNotificationHandler:phone.handler,setNotificationChannelAsync:phone.channel,requestPermissionsAsync:phone.request,AndroidImportance:{HIGH:4},
+  dismissAllNotificationsAsync:phone.dismiss,setNotificationHandler:phone.handler,setNotificationChannelAsync:phone.channel,requestPermissionsAsync:phone.request,getNotificationChannelAsync:phone.readChannel,AndroidImportance:{HIGH:6,MIN:3,NONE:2},
   SchedulableTriggerInputTypes: {DATE:'date'}, IosAuthorizationStatus: {PROVISIONAL:3},
 }));
 const task = {id:'fictional', title:'Review algebra', status:'pending' as const, scheduled_at:'2026-12-08T12:30:00Z'};
@@ -28,7 +28,7 @@ const id = 'task_fictional_beat1';
 
 beforeEach(() => {
   vi.setSystemTime(now);
-  phone.records.clear();
+  phone.records.clear();phone.platform.OS='android';phone.readChannel.mockReset().mockResolvedValue({importance:6});
   phone.dismiss.mockReset().mockResolvedValue(undefined);
   phone.read.mockReset().mockImplementation(async () => [...phone.records.values()]);
   phone.permissions.mockReset().mockResolvedValue({granted:true});
@@ -52,6 +52,34 @@ describe('offline test of the mobile OS scheduling adapter', () => {
     phone.permissions.mockResolvedValue({granted:false,canAskAgain:false});
     expect(await requestNotificationPermissions()).toBe(false);
     expect(phone.request).toHaveBeenCalledTimes(1);
+  });
+  it('reads real app permission and separate channel status without scheduling or asking',async()=>{
+    phone.permissions.mockResolvedValue({granted:true});
+    phone.readChannel.mockImplementation(async id=>({importance:id==='task-reminders'?2:6}));
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:'blocked',medication:'available'});
+    expect(phone.readChannel.mock.calls).toEqual([['task-reminders'],['medication-reminders']]);
+    expect(phone.request).not.toHaveBeenCalled();expect(phone.channel).not.toHaveBeenCalled();
+    expect(phone.schedule).not.toHaveBeenCalled();expect(phone.cancel).not.toHaveBeenCalled();expect(phone.read).not.toHaveBeenCalled();
+    phone.readChannel.mockReset().mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('OS error'));
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:'unknown',medication:'unknown'});
+    phone.readChannel.mockClear();phone.permissions.mockResolvedValue({granted:false,canAskAgain:true});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'permission-needed'});
+    phone.permissions.mockResolvedValue({granted:false,canAskAgain:false});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'permission-blocked'});
+    phone.permissions.mockResolvedValue({granted:true,status:'denied',canAskAgain:true});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'permission-blocked'});
+    expect(phone.request).not.toHaveBeenCalled();expect(phone.readChannel).not.toHaveBeenCalled();
+    expect(await requestNotificationPermissions()).toBe(false);expect(phone.request).not.toHaveBeenCalled();
+    phone.permissions.mockRejectedValue(new Error('OS unavailable'));
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'unknown'});
+    phone.permissions.mockClear();phone.platform.OS='web';
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'browser'});expect(phone.permissions).not.toHaveBeenCalled();
+    phone.platform.OS='ios';phone.permissions.mockResolvedValue({granted:false,ios:{status:3}});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'limited-ios'});
+    phone.permissions.mockResolvedValue({granted:true,ios:{status:2,allowsAlert:false}});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'limited-ios'});
+    phone.permissions.mockResolvedValue({granted:true,ios:{status:2,allowsAlert:true}});
+    expect(await readPhoneAlertAvailability()).toEqual({kind:'allowed',task:null,medication:null});
   });
   it('leaves an unchanged reminder in place; changes time and wording without keeping the old alert', async () => {
     await syncAllTaskReminders([task], state);
@@ -105,6 +133,21 @@ describe('offline test of the mobile OS scheduling adapter', () => {
     await syncAllTaskReminders([{...task,occurrence_id:'today'}],state);
     await syncAllTaskReminders([{...task,occurrence_id:'today'}],{...state,nags_enabled:false});
     expect(phone.records.size).toBe(0);
+  });
+
+  it('does not retain task or study alerts when Android manager is denied despite a runtime grant',async()=>{
+    await syncAllTaskReminders([task],state);
+    const study={id:'lq-study:fictional',at:new Date(now.getTime()+60000)};
+    await syncStudyReminders([study]);
+    expect(phone.records.size).toBe(2);
+    phone.permissions.mockResolvedValue({granted:true,status:'denied',canAskAgain:true});
+    expect(await syncAllTaskReminders([task],state)).toBe('permission');
+    expect(await syncStudyReminders([study])).toBe('permission');
+    expect(phone.records.size).toBe(0);expect(phone.request).not.toHaveBeenCalled();
+    phone.permissions.mockResolvedValue({granted:true,status:'granted'});
+    expect(await syncAllTaskReminders([task],state)).toBe('ok');
+    expect(await syncStudyReminders([study])).toBe('ok');
+    expect(phone.records.size).toBe(2);
   });
 
   it('does not schedule after OS permission is revoked, and a failed write does not break future sync', async () => {
