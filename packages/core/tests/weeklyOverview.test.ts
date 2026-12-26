@@ -16,7 +16,7 @@ describe('whole-life weekly recap',()=>{
   for(const text of ["What do I have tomorrow?", "Show my schedule for tomorrow.", "What's on my plate tomorrow", "What should I do tomorrow"])expect(datedOverviewIntent(text,today)).toEqual({kind:'day',day:'2026-12-24'});
   expect(datedOverviewIntent('What do I have on Friday?',today)).toEqual({kind:'day',day:'2026-12-25'});
   expect(datedOverviewIntent('What is my schedule on 2026-12-29?',today)).toEqual({kind:'day',day:'2026-12-29'});
-  expect(datedOverviewIntent('Show my plan on 2026-12-30',today)).toEqual({kind:'outside',day:'2026-12-30'});
+  expect(datedOverviewIntent('Show my plan on 2026-12-30',today)).toEqual({kind:'later-plan',day:'2026-12-30'});
   expect(datedOverviewIntent('Show my agenda on 2026-12-22',today)).toEqual({kind:'outside',day:'2026-12-22'});
   expect(datedOverviewIntent('What do I have next Friday',today)).toEqual({kind:'clarify'});
   expect(datedOverviewIntent('Show my schedule on 2026-02-30',today)).toEqual({kind:'clarify'});
@@ -32,12 +32,23 @@ describe('whole-life weekly recap',()=>{
   expect(datedOverviewIntent('Show my saved plan on December 25, 2026',today)).toEqual({kind:'day',day:'2026-12-25'});
   expect(datedOverviewIntent('Show my saved plan on January 29',today)).toEqual({kind:'clarify'});
   expect(datedOverviewIntent('Show my saved plan on January 29, 2028',today)).toEqual({kind:'outside',day:'2028-01-29'});
-  expect(datedOverviewIntent('What do I have on January 29, 2027?',today)).toEqual({kind:'outside',day:'2027-01-29'});
+  expect(datedOverviewIntent('What do I have on January 29, 2027?',today)).toEqual({kind:'later-plan',day:'2027-01-29'});
   expect(datedOverviewIntent('What tasks do I have on January 29?',today)).toEqual({kind:'clarify'});
   expect(datedOverviewIntent('What tasks do I have on February 30, 2027?',today)).toEqual({kind:'clarify'});
   expect(datedOverviewIntent('Show my tasks on January 29, 2028',today)).toEqual({kind:'outside',day:'2028-01-29'});
   expect(datedOverviewIntent('Show my tasks on January',today)).toEqual({kind:'clarify'});
   expect(datedOverviewIntent('Show my schedule this week',today)).toBeNull();
+ });
+ it('opens exact future saved plans from natural date questions, not planning advice',()=>{
+  for(const s of ['What do I have in 2 weeks?','What am I doing in two weeks?','Show my schedule in 14 days','What is my plan on January 6, 2027'])expect(datedOverviewIntent(s,today)).toEqual({kind:'later-plan',day:'2027-01-06'});
+  expect(datedOverviewIntent('Show my tasks in a week',today)).toEqual({kind:'later-tasks',day:'2026-12-30'});
+  expect(datedOverviewIntent('What do I have the day after tomorrow?',today)).toEqual({kind:'day',day:'2026-12-25'});
+  expect(datedOverviewIntent('What should I do in 2 weeks?',today)).toEqual({kind:'outside',day:'2027-01-06'});
+  for(const s of ['What do I have in a month?', 'What do I have in 2-3 days?', 'What do I have in 0 days?', 'What do I have in 1 weeks?'])expect(datedOverviewIntent(s,today)).toEqual({kind:'clarify'});
+  expect(datedOverviewIntent('What do I have in 365 days?',today)).toEqual({kind:'later-plan',day:'2027-12-23'});
+  expect(datedOverviewIntent('What do I have in 366 days?',today)).toEqual({kind:'outside',day:'2027-12-24'});
+  expect(datedOverviewIntent('What do I have in two days','2028-02-28')).toEqual({kind:'day',day:'2028-03-01'});
+  for(const s of ['Add task in 2 weeks','Move my plan in two weeks','What do I have for lunch','Show my week'])expect(datedOverviewIntent(s,today)).toBeNull();
  });
  it('bounds an explicitly focused timeline day to the verified week',()=>{
   expect(weeklyOverviewContainsDate(today,today)).toBe(true);

@@ -90,7 +90,7 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    await btn('Open Agenda timeline').tap();await focused.getByRole('heading',{name:'Agenda for 26 Dec 2026',exact:true}).waitFor();
    await focused.getByRole('heading',{name:'No saved Agenda entries on this date',exact:true}).waitFor();
    assert.equal(await focused.getByRole('button',{name:/Open University/}).count(),0);await btn('← Chat').tap();await overview.getByRole('heading',{name:'Your plan for 26 Dec 2026',exact:true}).waitFor();
-   await send('Show my schedule on 2026-12-30');await page.getByText(/That date is beyond the seven days I can verify/).waitFor();assert.equal(await overview.count(),0);
+   await send('What should I do on 2026-12-30?');await page.getByText(/beyond my seven-day planning suggestions/).waitFor();assert.equal(await overview.count(),0);
    await send('What do I have next Friday?');await page.getByText(/Which exact date do you mean/).waitFor();assert.equal(await overview.count(),0);
    await send('Show my schedule on 2026-12-24');await overview.getByRole('heading',{name:'Your plan for 24 Dec 2026',exact:true}).waitFor();
    await btn('Open Agenda timeline').tap();await page.getByTestId('agenda-timeline').getByRole('heading',{name:'Agenda for 24 Dec 2026',exact:true}).waitFor();

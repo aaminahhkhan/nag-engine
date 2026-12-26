@@ -166,7 +166,15 @@ async function check(browser,width,height){
   await screen.getByText('Birch next-day task',{exact:true}).waitFor();await b('Chat').tap();await msg.waitFor();
 
   // Same exact date, combined with separately verified local card dates.
-  await msg.fill('Show my saved plan on January 1, 2027');await b('Send message').tap();
+  await msg.fill('What do I have in 2-3 weeks?');await b('Send message').tap();
+  await page.getByText(/Which exact date do you mean/).waitFor();assert.equal(await screen.count(),0);
+  await msg.fill('What do I have in 366 days?');await b('Send message').tap();
+  await page.getByText(/beyond the next 365 days/).waitFor();assert.equal(await screen.count(),0);
+  await msg.fill('What do I have on January 1, 2027?');await b('Send message').tap();
+  await screen.getByTestId('later-plan-cards').getByText('Subnet practice',{exact:true}).waitFor();
+  assert.equal(reads.at(-1).start_day,'2027-01-01');assert.equal(reads.at(-1).end_day,'2027-01-01');
+  await b('Chat').tap();await msg.waitFor();
+  await msg.fill('What do I have in seven days?');await b('Send message').tap();
   const cards=screen.getByTestId('later-plan-cards'),protectedTime=screen.getByTestId('later-protected-time');
   await protectedTime.getByText('Friday class',{exact:true}).waitFor();await protectedTime.getByText('New year sleep',{exact:true}).waitFor();
   await protectedTime.getByText(/Continues from 31 Dec 2026 · 00:00–07:00/).waitFor();

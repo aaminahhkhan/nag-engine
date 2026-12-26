@@ -1034,11 +1034,11 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
       if(datedRead.kind==='clarify'){say('Which exact date do you mean? Try “What do I have on '+today+'?” Nothing moved.');return;}
       if(datedRead.kind==='later-tasks'||datedRead.kind==='later-plan'){
-        if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close the current review first. Nothing changed.');return;}
-        if(!onLaterAgenda||offlineAgenda||agendaLoading||busy||taskError){say('I can’t verify the saved later tasks right now. Open Agenda when your calendar is available.');return;}
+        if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close the current review first. Nothing changed.');return;}
+        if(!ownerId||!onLaterAgenda||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify the saved plan right now. Open Agenda when your calendar is available.');return;}
         setWeekContext(null);setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
         const includeCards=datedRead.kind==='later-plan';
-        say('Here '+(includeCards?'is the saved task, study, deadline and protected-time view':'are the saved one-off tasks')+' for '+formatProjectDate(datedRead.day)+'. This isn’t your full schedule, so I won’t assume the day is free.');onLaterAgenda(datedRead.day,includeCards);return;
+        say('Here '+(includeCards?'is the saved plan, including tasks, routines, study, deadlines and protected time':'are the saved one-off tasks')+' for '+formatProjectDate(datedRead.day)+'. This isn’t your full schedule, so I won’t assume the day is free.');onLaterAgenda(datedRead.day,includeCards);return;
       }
       if(datedRead.kind==='outside'){
         if(datedRead.day<today&&historyDays(today).includes(datedRead.day)){
@@ -1046,7 +1046,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           if(!onRecovery||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify your saved history right now. Try again when the calendar is available.');return;}
           say('That date has passed. Here are the saved records for '+formatProjectDate(datedRead.day)+'.');onRecovery(datedRead.day);return;
         }
-        say(datedRead.day<today?'That date is older than the 30 past days I can open. I won’t guess what happened.':'That date is beyond the seven days I can verify here. I won’t guess whether it’s free.');return;
+        say(datedRead.day<today?'That date is older than the 30 past days I can open. I won’t guess what happened.':laterAgendaOffset(today,datedRead.day)!==null?'That date is beyond my seven-day planning suggestions. Ask me what you have on that date to see your saved plan.':'That date is beyond the next 365 days I can open here. I won’t guess whether it’s free.');return;
       }
       if(draft||workload||batchRows||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||!batchReady||!syllabus.loaded){
         say('Finish or close the current review first. Nothing changed.');return;

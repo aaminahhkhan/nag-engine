@@ -129,7 +129,7 @@ fs.mkdirSync(out,{recursive:true});
   await b('Save reminder').tap();await t('Your private reminder is saved on this device. I won’t include its details in chat.').waitFor();
   const privateOwner=prayerSession.user.id,privateKey='@lifequest/medications/v1/'+privateOwner;
   const privateBefore=await get(privateKey);assert.equal(privateBefore.reminders.length,1);assert.equal(privateBefore.reminders[0].name,'Fictional private label');assert.equal(privateBefore.reminders[0].startDate,'2027-01-15');assert.equal(privateBefore.reminders[0].endDate,'2027-01-15');assert.deepEqual(privateBefore.records,[]);
-  await send('Show my saved plan on January 15, 2027');
+  await send('What do I have in 23 days?');
   const later=page.getByTestId('later-agenda-screen');await later.getByRole('heading',{name:'Saved plan',exact:true}).waitFor();
   await later.getByText('No saved one-off tasks start on this date.',{exact:true}).waitFor();
   const protectedLater=later.getByTestId('later-protected-time');await protectedLater.getByText('Tuition',{exact:true}).waitFor();await protectedLater.getByText('17:00–18:00',{exact:true}).waitFor();

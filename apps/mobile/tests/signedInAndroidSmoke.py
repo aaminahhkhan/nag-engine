@@ -444,7 +444,7 @@ def reviewed_agenda_schedule():
     ui.scroll_find("Checked off · One-off · Archived")
     ui.capture("native-chat-saved-task-history");button("Close task lookup",scroll=True)
     routine_date=(datetime.now(timezone.utc).date()+timedelta(days=31)).strftime("%b %d, %Y")
-    fill("Message X","Show my saved plan on "+routine_date,clear=True);button("Send message")
+    fill("Message X","What do I have on "+routine_date,clear=True);button("Send message")
     ui.scroll_find("Routine plans");ui.scroll_find("Birch future routine");ui.scroll_find("19:15",exact=False);ui.capture("native-later-routine-plan")
     button("Chat");button("Home");ui.find("0 Coins");button("Agenda");button("Coming up");button("Routines")
     button("Stop routine Birch future routine",scroll=True);ui.scroll_find("Stop this routine?")

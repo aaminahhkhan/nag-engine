@@ -13,6 +13,8 @@ export function weeklyOverviewIntent(message:string):boolean{
 }
 export type DatedOverviewIntent={kind:'day';day:string}|{kind:'outside';day:string}|{kind:'later-tasks'|'later-plan';day:string}|{kind:'clarify'};
 const weekdays=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+const relativeNumbers:Record<string,number>={a:1,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12};
+const relativeDate=/^in (\d{1,3}|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (day|days|week|weeks)$/;
 /** A dated read reuses the exact Agenda horizon. No loose date extraction
  * from task commands and no interpretation of ambiguous "next Friday". */
 export function datedOverviewIntent(message:string,today:string):DatedOverviewIntent|null{
@@ -20,20 +22,26 @@ export function datedOverviewIntent(message:string,today:string):DatedOverviewIn
  const n=message.trim().toLowerCase().replace(/’/g,"'").replace(/[.?!]+$/,'').replace(/\s+/g,' ');
  const m=/^(what (?:do i have|am i doing|should i do|can i do|tasks do i have)|what(?:'s| is) (?:on my plate|my schedule|my plan|on my agenda)|(?:show|open|review) (?:me )?(?:my |the )?(?:schedule|agenda|saved plan|plan|later tasks|tasks)(?: for)?) (?:on |for )?(.+)$/.exec(n);
  if(!m)return null;
- const requested=m[2],taskOnly=/\btasks\b/.test(m[1]),savedPlan=/\bsaved plan\b/.test(m[1]);
+ const requested=m[2],taskOnly=/\btasks\b/.test(m[1]),advice=/^what (?:should|can) i do$/.test(m[1]);
+ const relative=relativeDate.exec(requested);
  const dateSyntax=new RegExp('^(?:tomorrow|today|(?:next |this )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\\d{4}-\\d{2}-\\d{2}|'+CHAT_NAMED_DATE_SOURCE+')$','i');
- if(!dateSyntax.test(requested))return hasChatCalendarDateHint('on '+requested)?{kind:'clarify'}:null;
+ if(!dateSyntax.test(requested)&&!relative&&requested!=='the day after tomorrow')return hasChatCalendarDateHint('on '+requested)||/^in .+\b(?:days?|weeks?|months?|years?)\b/.test(requested)?{kind:'clarify'}:null;
  if(requested==='today'&&/^(what (?:should|can) i do|show (?:me )?(?:my |the )?(?:agenda|plan)) today$/.test(n))return null;
  if(requested.startsWith('next ')||requested.startsWith('this '))return {kind:'clarify'};
  const date=new Date(today+'T00:00:00Z');
  let day:string;
- if(requested==='today'||requested==='tomorrow'){
-  date.setUTCDate(date.getUTCDate()+(requested==='tomorrow'?1:0));day=date.toISOString().slice(0,10);
+ if(relative){
+  const count=relativeNumbers[relative[1]]??Number(relative[1]);
+  if(!Number.isInteger(count)||count<1||(count===1?relative[2].endsWith('s'):!relative[2].endsWith('s')))return {kind:'clarify'};
+  date.setUTCDate(date.getUTCDate()+count*(relative[2].startsWith('week')?7:1));
+  day=date.toISOString().slice(0,10);
+ }else if(requested==='today'||requested==='tomorrow'||requested==='the day after tomorrow'){
+  date.setUTCDate(date.getUTCDate()+(requested==='tomorrow'?1:requested==='the day after tomorrow'?2:0));day=date.toISOString().slice(0,10);
  }else if(weekdays.includes(requested)){
   date.setUTCDate(date.getUTCDate()+(weekdays.indexOf(requested)-date.getUTCDay()+7)%7);day=date.toISOString().slice(0,10);
  }else if(validProjectDate(requested)){day=requested;}else {const exact=normalizeChatNamedDate(requested);if(!exact)return {kind:'clarify'};day=exact;}
  const distance=(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
- return distance>=0&&distance<7?{kind:'day',day}:(taskOnly||savedPlan)&&laterAgendaOffset(today,day)!==null?{kind:savedPlan?'later-plan':'later-tasks',day}:{kind:'outside',day};
+ return distance>=0&&distance<7?{kind:'day',day}:!advice&&laterAgendaOffset(today,day)!==null?{kind:taskOnly?'later-tasks':'later-plan',day}:{kind:'outside',day};
 }
 export function weeklyOverviewContainsDate(today:string,day:string):boolean{
  if(!validProjectDate(today)||!validProjectDate(day))return false;
