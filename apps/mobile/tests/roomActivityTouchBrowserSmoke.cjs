@@ -2,6 +2,102 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
 
+async function checkLetterSaves(browser,width,height) {
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
+  const key='@lifequest/future-letters/v1/offline-room-preview';
+  try {
+    const page=await context.newPage(), peer=await context.newPage();
+    const button=(tab,name)=>tab.getByRole('button',{name,exact:true});
+    const read=tab=>tab.evaluate(key=>localStorage.getItem(key),key);
+    async function open(tab) {
+      await tab.goto(url);
+      await button(tab,'More room actions').click();
+      await button(tab,'Letters').click();
+      await button(tab,'Write a future letter').waitFor();
+    }
+    async function compose(tab,message,date) {
+      await button(tab,'Write a future letter').click();
+      await tab.getByLabel('Letter message',{exact:true}).fill(message);
+      await tab.getByLabel('Opening date',{exact:true}).fill(date);
+    }
+    await open(page);
+    assert.equal(await read(page),null,'Opening the letter drawer does not create a save');
+    const date=await page.evaluate(()=>{
+      const day=new Date();
+      day.setDate(day.getDate()+2);
+      return [day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');
+    });
+    await compose(page,'First private test letter',date);
+    await button(page,'Seal my letter').click();
+    await page.getByText('✉ Sealed letter',{exact:true}).waitFor();
+    const first=await read(page);
+    assert.equal(JSON.parse(first).length,1);
+    assert.equal(await page.getByText('First private test letter',{exact:true}).count(),0);
+    await open(peer);
+    assert.equal(await read(peer),first,'Reading a saved drawer leaves its exact bytes alone');
+    await button(peer,'Delete letter').click();
+    await page.bringToFront();
+    await compose(page,'Second private test letter',date);
+    await button(page,'Seal my letter').click();
+    await button(page,'Write a future letter').waitFor();
+    const second=await read(page);
+    assert.equal(JSON.parse(second).length,2);
+    await peer.bringToFront();
+    await button(peer,'Confirm delete').click();
+    await button(peer,'Reload saved letters').waitFor();
+    assert.equal(await read(peer),second,'A stale confirmation cannot erase either letter');
+    await button(peer,'Reload saved letters').click();
+    await button(peer,'Write a future letter').waitFor();
+    assert.equal(await read(peer),second);
+    await open(page);
+    await compose(page,'Draft retained after conflict',date);
+    await compose(peer,'Third private test letter',date);
+    await button(peer,'Seal my letter').click();
+    await button(peer,'Write a future letter').waitFor();
+    await page.bringToFront();
+    await button(page,'Seal my letter').click();
+    await button(page,'Reload saved letters').waitFor();
+    assert.equal(await page.getByLabel('Letter message',{exact:true}).inputValue(),'Draft retained after conflict');
+    assert.equal(await page.getByLabel('Opening date',{exact:true}).inputValue(),date);
+    await button(page,'Reload saved letters').click();
+    await button(page,'Seal my letter').click();
+    await button(page,'Write a future letter').waitFor();
+    await open(page);
+    const saved=JSON.parse(await read(page));
+    assert.deepEqual(saved.map(letter=>letter.message),[
+      'Draft retained after conflict','Third private test letter','Second private test letter','First private test letter',
+    ]);
+    assert.equal(await page.getByRole('button',{name:'Open your letter',exact:true}).count(),0);
+    await page.evaluate(({key,saved})=>localStorage.setItem(key,JSON.stringify([
+      {id:'qa-due-letter',writtenAt:'2000-01-01',openOn:'2000-01-02',message:'An eligible letter still needs opening'},
+      ...saved,
+    ])),{key,saved});
+    await open(page);
+    const dueText=page.getByText('An eligible letter still needs opening',{exact:true});
+    assert.equal(await dueText.count(),0);
+    await button(page,'Open your letter').click();
+    await dueText.waitFor();
+    assert.ok(JSON.parse(await read(page))[0].openedAt);
+    await open(page);
+    await dueText.waitFor();
+    await button(page,'Delete letter').first().click();
+    await button(page,'Confirm delete').click();
+    await dueText.waitFor({state:'detached'});
+    assert.deepEqual(JSON.parse(await read(page)),saved,'A fresh deletion only removes the selected letter');
+    const damaged='[{"id":"damaged"}]';
+    await page.evaluate(({key,damaged})=>localStorage.setItem(key,damaged),{key,damaged});
+    await page.reload();
+    await button(page,'More room actions').click();
+    await button(page,'Letters').click();
+    await button(page,'Reload saved letters').waitFor();
+    assert.equal(await button(page,'Write a future letter').count(),0);
+    assert.equal(await read(page),damaged,'An unreadable saved drawer stays untouched');
+    console.log(`PASS: ${width}px future letters preserve saved records and unsent drafts across two tabs`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkPlaneResize(browser, from, to) {
   const page = await browser.newPage({
     viewport: { width: from[0], height: from[1] }, isMobile: true, hasTouch: true,
@@ -217,6 +313,7 @@ async function checkRainZoomLayout(browser,width,height) {
         await drawer.click();
         await drawerTitle.waitFor();
         console.log('PASS: ' + width + '×' + height + ' rain trace, plane flight/retrieval, and caught star stay in their scene');
+        await checkLetterSaves(browser,width,height);
       } finally {
         await page.close();
       }

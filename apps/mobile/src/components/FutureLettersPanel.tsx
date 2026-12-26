@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import {
   canOpenFutureLetter, createFutureLetter, openFutureLetter,
@@ -19,23 +19,33 @@ function isValidDate(day: string): boolean {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day;
 }
 function readLetters(raw: string | null): FutureLetter[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((entry): entry is FutureLetter =>
+  if (raw === null) return [];
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || !parsed.every(entry =>
       typeof entry === 'object' && entry !== null &&
-      typeof entry.id === 'string' && typeof entry.message === 'string' &&
+      typeof entry.id === 'string' && entry.id.trim() && typeof entry.message === 'string' &&
       typeof entry.writtenAt === 'string' && typeof entry.openOn === 'string' &&
       isValidDate(entry.writtenAt) && isValidDate(entry.openOn) && entry.openOn > entry.writtenAt &&
-      entry.message.length <= 10000 && entry.id.length <= 100);
-  } catch { return []; }
+      entry.message.length <= 10000 && entry.id.length <= 100 &&
+      (entry.openedAt === undefined || (typeof entry.openedAt === 'string' &&
+        isValidDate(entry.openedAt) && entry.openedAt >= entry.openOn))) ||
+    new Set(parsed.map(entry => entry.id)).size !== parsed.length) {
+    throw new Error('Invalid saved letters');
+  }
+  return parsed;
 }
-export default function FutureLettersPanel({ ownerKey, onClose }: {
+export default function FutureLettersPanel(props: {
   ownerKey: string; onClose: () => void;
 }) {
-  const [letters, setLetters] = useState<FutureLetter[]>([]);
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  return <OwnerFutureLetters key={props.ownerKey} {...props}/>;
+}
+
+function OwnerFutureLetters({ownerKey,onClose}:{ownerKey:string;onClose:()=>void}) {
+  const [snapshot, setSnapshot] = useState<{letters:FutureLetter[];raw:string|null}|null>(null);
+  const [reload, setReload] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
+  const mounted = useRef(false);
   const [message, setMessage] = useState('');
   const [openOn, setOpenOn] = useState('');
   const [error, setError] = useState('');
@@ -43,24 +53,49 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [currentDate, setCurrentDate] = useState(todayLocal);
   const key = '@lifequest/future-letters/v1/' + ownerKey;
-  const loaded = loadedKey === key;
+  const letters = snapshot?.letters ?? [];
 
   useEffect(() => {
     let active = true;
-    setLoadedKey(null);
+    mounted.current = true;
+    setSnapshot(null);
+    setError('');
     AsyncStorage.getItem(key).then(raw => {
       if (!active) return;
-      setLetters(readLetters(raw));
-      setLoadedKey(key);
-    }).catch(() => { if (active) setError('Could not load local letters.'); });
-    return () => { active = false; };
-  }, [key]);
-  useEffect(() => {
-    if (!loaded) return;
-    AsyncStorage.setItem(key, JSON.stringify(letters)).catch(() =>
-      setError('Letter changes could not be saved on this device.'));
-  }, [key, letters, loaded]);
-  function save() {
+      setSnapshot({letters:readLetters(raw),raw});
+    }).catch(() => { if (active) setError('Could not read saved letters. The saved file was left untouched.'); });
+    return () => { active = false; mounted.current = false; };
+  }, [key,reload]);
+
+  async function saveChange(next:FutureLetter[]) {
+    if (!snapshot || inFlight.current) return false;
+    inFlight.current = true;
+    setSaving(true);
+    setError('');
+    try {
+      const raw = JSON.stringify(next);
+      const commit = () => AsyncStorage.compareAndSetItem(key,snapshot.raw,raw);
+      const stored = Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.locks
+        ? await navigator.locks.request('lifequest:'+key,commit) : await commit();
+      if (!mounted.current) return false;
+      if (!stored) {
+        setSnapshot(null);
+        setConfirmDelete(null);
+        setError('The drawer changed in another window. Reload saved letters to continue.');
+        return false;
+      }
+      setSnapshot({letters:next,raw});
+      return true;
+    } catch {
+      if (mounted.current) setError('Could not save this change. Your saved letters are still here.');
+      return false;
+    } finally {
+      inFlight.current = false;
+      if (mounted.current) setSaving(false);
+    }
+  }
+
+  async function save() {
     const day = todayLocal();
     setCurrentDate(day);
     try {
@@ -68,7 +103,7 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
         id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7),
         writtenAt: day, openOn: openOn.trim(), message: message.trim(),
       });
-      setLetters(previous => [letter, ...previous]);
+      if (!await saveChange([letter, ...letters])) return;
       setMessage('');
       setOpenOn('');
       setShowComposer(false);
@@ -77,20 +112,19 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
       setError(cause instanceof Error ? cause.message : 'Invalid letter.');
     }
   }
-  function open(id: string) {
-    setCurrentDate(todayLocal());
+  function open(letter: FutureLetter) {
+    const day = todayLocal();
+    setCurrentDate(day);
     try {
-      setLetters(previous => previous.map(letter =>
-        letter.id === id ? openFutureLetter(letter, todayLocal()) : letter));
-      setError('');
+      const opened = openFutureLetter(letter,day);
+      void saveChange(letters.map(item => item.id === letter.id ? opened : item));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Still sealed.');
     }
   }
-  function remove(id: string) {
+  async function remove(id: string) {
     if (confirmDelete !== id) { setConfirmDelete(id); return; }
-    setLetters(previous => previous.filter(letter => letter.id !== id));
-    setConfirmDelete(null);
+    if (await saveChange(letters.filter(letter => letter.id !== id))) setConfirmDelete(null);
   }
   function action(label: string, onPress: () => void, disabled = false) {
     return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled}
@@ -101,27 +135,28 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
   return <View style={styles.overlay} accessibilityViewIsModal accessibilityLabel="Letters to future you">
     <View style={styles.header}>
       <Text accessibilityRole="header" style={styles.title}>Letters to future you</Text>
-      {action('Close', onClose)}
+      {action('Close', onClose, saving)}
     </View>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.help}>Write something today. X will keep it sealed until the day you choose.</Text>
       <Text style={styles.note}>Letters stay on this device. Back them up yourself before reinstalling.</Text>
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
-      {!loaded && <Text style={styles.help}>Opening the letter drawer…</Text>}
-      {loaded && <>
-        {!showComposer && action('Write a future letter', () => setShowComposer(true))}
-        {showComposer && <View style={styles.card}>
+      {!snapshot && (error ? action('Reload saved letters',()=>setReload(count=>count+1))
+        : <Text style={styles.help}>Opening the letter drawer…</Text>)}
+      {snapshot && !showComposer && action('Write a future letter', () => setShowComposer(true))}
+      {showComposer && <View style={styles.card}>
           <Text style={styles.heading}>Dear future me…</Text>
           <TextInput style={[styles.field, styles.message]} value={message} onChangeText={setMessage}
             placeholder="What would you like to remember?" placeholderTextColor="#bcb0a1"
-            multiline maxLength={10000} accessibilityLabel="Letter message" textAlignVertical="top"/>
+            multiline maxLength={10000} editable={!saving} accessibilityLabel="Letter message" textAlignVertical="top"/>
           <Text style={styles.help}>Open on (YYYY-MM-DD)</Text>
           <TextInput style={styles.field} value={openOn} onChangeText={setOpenOn}
             placeholder="2027-01-01" placeholderTextColor="#bcb0a1"
-            autoCapitalize="none" accessibilityLabel="Opening date"/>
-          {action('Seal my letter', save, !message.trim() || !openOn.trim())}
-          {action('Cancel', () => { setShowComposer(false); setError(''); })}
+            autoCapitalize="none" editable={!saving} accessibilityLabel="Opening date"/>
+          {action('Seal my letter', save, !snapshot || saving || !message.trim() || !openOn.trim())}
+          {action('Cancel', () => { setShowComposer(false); },saving)}
         </View>}
+      {snapshot && <>
         {letters.length === 0 && <Text style={styles.help}>No letters yet. X is keeping the drawer empty for you.</Text>}
         {letters.map(letter => {
           const available = canOpenFutureLetter(letter, currentDate);
@@ -131,10 +166,10 @@ export default function FutureLettersPanel({ ownerKey, onClose }: {
             <Text style={styles.note}>Written {letter.writtenAt} · Opens {letter.openOn}</Text>
             {opened && <Text style={styles.letterText}>{letter.message}</Text>}
             {!available && <Text style={styles.help}>X: “Not yet. You picked the date.”</Text>}
-            {available && !opened && action('Open your letter', () => open(letter.id))}
+            {available && !opened && action('Open your letter', () => open(letter),saving)}
             {confirmDelete === letter.id && <Text style={styles.error}>Delete this letter permanently?</Text>}
-            {action(confirmDelete === letter.id ? 'Confirm delete' : 'Delete letter', () => remove(letter.id))}
-            {confirmDelete === letter.id && action('Keep letter', () => setConfirmDelete(null))}
+            {action(confirmDelete === letter.id ? 'Confirm delete' : 'Delete letter', () => remove(letter.id),saving)}
+            {confirmDelete === letter.id && action('Keep letter', () => setConfirmDelete(null),saving)}
           </View>;
         })}
       </>}
