@@ -4,6 +4,7 @@ import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, 
 import AsyncStorage from '../lib/accountStorage';
 import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
+import RoomIdleWalk from './RoomIdleWalk';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
 import ConnectedRoomPreview from './ConnectedRoomPreview';
@@ -95,7 +96,13 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [sideEye, setSideEye] = useState(false);
   // Stable callback prevents restarting the airplane's phase effects on every render.
   const [spot, setSpot] = useState<RestingSpot>('chair');
+  const [idleRoomSize, setIdleRoomSize] = useState({width: 0, height: 0});
   const { visibility, latestVisibility } = useRoomForeground();
+  const [idleWalk, setIdleWalk] = useState<{from: RestingSpot; visibility: typeof visibility} | null>(null);
+  const finishIdleWalk = useCallback((destination: RestingSpot) => {
+    if (latestVisibility.current === visibility) setSpot(destination);
+    setIdleWalk(null);
+  }, [latestVisibility, visibility]);
   const foreground = visibility.foreground;
   const [interaction, setInteraction] = useState(0);
   const [crossFrom,setCrossFrom] = useState<RestingSpot|null>(null);
@@ -392,19 +399,24 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     mist.start();
     return () => mist.stop();
   }, [open, rain, reduceMotion]);
-  const canIdle = foreground && open && !cornerOwnsX && !crossFrom && !detail &&
+  const canIdle = (reduceMotion || idleRoomSize.width > 0 && idleRoomSize.height > 0) && foreground && open && !cornerOwnsX && !crossFrom && !detail &&
     !shown && !hasNote && !aside && !activeMoment && !focusPresent && !planeActive &&
     !teaOpen && !duel && !activitiesOpen && !hideSeekOpen && !livingOpen && !lettersOpen && !roomToolsOpen;
+  const idleActing = canIdle && !reduceMotion && idleWalk?.from === spot && idleWalk.visibility === visibility;
+  useLayoutEffect(() => {
+    if (idleWalk && !idleActing) setIdleWalk(null);
+  }, [idleActing, idleWalk]);
   useEffect(() => {
-    if (!canIdle) return;
+    if (!canIdle || idleWalk) return;
     // Start a fresh quiet interval after every interaction, overlay or return
     // to the app; never catch up on poses while the user wasn't watching.
     const timer = setTimeout(() => {
       if (latestVisibility.current !== visibility || !readRoomForeground()) return;
-      setSpot(before => before === 'chair' ? 'rug' : 'chair');
+      if (reduceMotion) setSpot(spot === 'chair' ? 'rug' : 'chair');
+      else setIdleWalk({from: spot, visibility});
     }, spot === 'chair' ? 38_000 : 29_000);
     return () => clearTimeout(timer);
-  }, [canIdle, spot, interaction, visibility, latestVisibility]);
+  }, [canIdle, idleWalk, spot, interaction, visibility, latestVisibility, reduceMotion]);
   useEffect(() => {
     if (!sideEye) return;
     const timer = setTimeout(() => setSideEye(false), 1650);
@@ -627,7 +639,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         : null;
     if (next) chair.querySelector<HTMLElement>(next)?.focus({preventScroll:true});
   }, [crossing, hideWorldControls, closeUp, drawerPage, drawerRead, photoAlbumOpen, selectedPhoto, keepsakeId]);
-  return <View style={styles.root}>
+  return <View style={styles.root} onLayout={({nativeEvent: {layout: {width, height}}}) =>
+    setIdleRoomSize(previous => previous.width === width && previous.height === height ? previous : {width, height})}>
     <View ref={chairSceneRef} style={StyleSheet.absoluteFill} pointerEvents={crossing?'none':'auto'}
       accessibilityElementsHidden={crossing} importantForAccessibility={crossing?'no-hide-descendants':'auto'}
       aria-hidden={crossing} {...(canCross&&!crossing ? swipeAcross.panHandlers : {})}>
@@ -704,7 +717,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       </View> : focusPresent ? <View accessible accessibilityRole="image"
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
         <OutfittedX source={xChair} outfit={outfit} pose="seated" style={styles.xSprite}/>
-      </View> : planeActive || teaOpen || playingHideSeek ? null : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
+      </View> : planeActive || teaOpen || playingHideSeek ? null : idleActing ?
+        <RoomIdleWalk from={spot} size={idleRoomSize} outfit={outfit} onArrive={finishIdleWalk}/> : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>

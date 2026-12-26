@@ -69,6 +69,85 @@ async function check(browser, width, height) {
   }
 }
 
+async function checkChairWalk(browser, width, height) {
+  const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true,
+    reducedMotion: 'no-preference' });
+  page.setDefaultTimeout(8000);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const chair = page.getByTestId('x-chair');
+  const rug = page.getByTestId('x-rug');
+  const actor = page.getByTestId('room-idle-actor');
+  async function reachBeat(label) {
+    for (let frames = 0; frames < 24; frames++) {
+      if (await actor.getAttribute('aria-label') === label) return;
+      await page.clock.runFor(25);
+    }
+    assert.equal(await actor.getAttribute('aria-label'), label);
+  }
+  try {
+    const now = Date.now();
+    await page.clock.install({ time: now });
+    await page.clock.pauseAt(now + 1000);
+    await page.goto(url);
+    await chair.waitFor();
+    await page.clock.runFor(250);
+    await page.clock.fastForward(38_100);
+    await page.clock.runFor(55);
+    await actor.waitFor({ timeout: 2500 });
+    assert.equal(await chair.count() + await rug.count(), 0, 'Only the moving X can own the scene');
+    assert.equal(await actor.getAttribute('aria-label'), 'X is getting up from the chair');
+    await reachBeat('X walks toward the rug');
+    const first = await actor.boundingBox();
+    await page.clock.runFor(430);
+    const next = await actor.boundingBox();
+    assert(first && next && first.x - next.x > 12 && next.y - first.y > 6,
+      'X must move along the floor toward the rug');
+
+    await page.clock.runFor(590);
+    await rug.waitFor();
+    assert.equal(await actor.count(), 0);
+    await page.clock.fastForward(29_100);
+    await page.clock.runFor(55);
+    await actor.waitFor();
+    assert.equal(await actor.getAttribute('aria-label'), 'X walks toward the chair');
+    const backFirst = await actor.boundingBox();
+    await page.clock.runFor(400);
+    const backNext = await actor.boundingBox();
+    assert(backFirst && backNext && backNext.x - backFirst.x > 12 && backFirst.y - backNext.y > 6,
+      'X must walk back toward the chair');
+    await page.clock.runFor(370);
+    await reachBeat('X sits down in the chair');
+    await page.clock.runFor(380);
+    await chair.waitFor();
+    assert.equal(await actor.count() + await rug.count(), 0);
+
+    await page.clock.fastForward(38_100);
+    await page.clock.runFor(55);
+    await actor.waitFor();
+    await button('Drawer').tap();
+    await page.getByRole('heading', { name: 'The drawer' }).waitFor();
+    await page.clock.runFor(1600);
+    await button('Back to room').tap();
+    await chair.waitFor();
+    assert.equal(await rug.count() + await actor.count(), 0, 'Opening the drawer cancels movement and leaves one resting actor');
+    await page.clock.fastForward(38_100);
+    await page.clock.runFor(55);
+    await actor.waitFor();
+    await page.evaluate(() => {
+      for (const state of ['hidden', 'visible']) {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    });
+    await page.clock.runFor(1500);
+    await chair.waitFor();
+    assert.equal(await rug.count() + await actor.count(), 0, 'A quick hide/show must cancel the old walk callback');
+    console.log(width + ' px: chair rise, anchored walk both ways, sit, drawer interruption and cancel on hide/show');
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkCupboard(browser,width,height,reducedMotion='reduce') {
   const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion});
   page.setDefaultTimeout(8000);
@@ -258,6 +337,7 @@ async function checkDaylight(browser,width,height,reducedMotion) {
   try {
     for (const [width,height] of [[360,780],[390,844],[430,900]]) {
       await check(browser,width,height);
+      await checkChairWalk(browser,width,height);
       await checkCupboard(browser,width,height);
       await checkSharedFurniture(browser,width,height);
       await checkDaylight(browser,width,height,width===390?'no-preference':'reduce');
