@@ -104,10 +104,12 @@ class ScrollContract(unittest.TestCase):
     def test_study_input_verifies_text_and_never_sends_back(self):
         foreground=f"mCurrentFocus=Window{{abc u0 {smoke.PACKAGE}/.MainActivity}}".encode()
         for label,value,multiline in (("Chapter title","Regression",False),("Revision question","QA question",True)):
-            with self.subTest(label=label),patch.object(smoke,"focus_editable_input") as focus,patch.object(smoke,"verify_study_text") as verify,patch.object(smoke,"adb",return_value=foreground) as adb,patch.object(smoke.time,"sleep"):
+            with self.subTest(label=label),patch.object(smoke,"focus_editable_input") as focus,patch.object(smoke,"verify_study_text") as verify,patch.object(smoke,"study_tap") as tap,patch.object(smoke,"ui_tree",return_value=tree(44,"Project cards")),patch.object(smoke,"adb",return_value=foreground) as adb,patch.object(smoke.time,"sleep"):
                 smoke.study_input(label,value)
                 focus.assert_called_once_with(label)
                 verify.assert_called_once_with(label,value)
+                if multiline:tap.assert_called_once_with("Hide keyboard")
+                else:tap.assert_not_called()
                 expected=[("shell","input","text",value.replace(" ","%s"))]
                 if not multiline:expected.append(("shell","input","keyevent","KEYCODE_ENTER"))
                 expected.append(("shell","dumpsys","window"))

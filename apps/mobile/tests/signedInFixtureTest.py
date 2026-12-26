@@ -481,34 +481,47 @@ class FixtureContract(unittest.TestCase):
             self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
 
     def test_plan_claim_owner_clock_and_once(self):
-        token,owner=self.login(fixture.PLAN_USER)
-        other,_=self.login(fixture.EXISTING)
-        a=fixture.ACCOUNTS[fixture.PLAN_USER];zone=a["profile"]["timezone"]
-        day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
-        request={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
-        route="/rest/v1/rpc/rhythm_checkin_snapshot"
-        status,result=self.call(route,token,request)
-        self.assertEqual(status,200);self.assertEqual(result["plan_target"],a["plan_target"]);self.assertIsNone(result["target"])
-        self.assertEqual(self.call(route,other,request)[0],403)
-        claim={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"C5_plan_checkin","reminder_key":"plan-checkin/"+day,"target":result["plan_target"]}
-        path="/rest/v1/rpc/claim_passive_nag"
-        self.assertEqual(self.call(path,token,{"p_request":{**claim,"target":{**claim["target"],"clock":"15:00"}}})[1]["outcome"],"ineligible")
-        self.assertEqual(self.call(path,token,{"p_request":claim})[1]["outcome"],"claimed")
-        self.assertEqual(self.call(path,token,{"p_request":{**claim,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
-        self.assertEqual(self.call(path,other,{"p_request":claim})[0],403)
-        self.assertEqual(a["state"]["coins"],0)
-        self.assertEqual(len(a["occurrences"]),0)
-        # Native smoke uses the dedicated read-only test control, never a
-        # production endpoint or the ordinary app token.
-        diag="/qa/passive-result"
-        payload={"email":fixture.PLAN_USER}
-        self.assertEqual(self.call(diag,data=payload)[0],403)
-        self.assertEqual(self.call(diag,data=payload,control="wrong")[0],403)
-        status,read=self.call(diag,data=payload,control="local-fixture-clock")
-        self.assertEqual((status,read["claims"],read["shown"]),(200,1,[]))
-        self.assertEqual(self.call(diag,data={"email":fixture.EXISTING},control="local-fixture-clock")[0],403)
-        self.assertEqual(self.call(diag,data={**payload,"other":True},control="local-fixture-clock")[0],403)
-        self.assertEqual(len(a["passive_claims"]),1)
+        # The hosted 0d43424 build crossed from 21:59:59 to 22:00
+        # during this real HTTP test, changing the eligible one-hour window.
+        # Freeze only this unit contract; the installed fixture uses real time.
+        at=fixture.datetime(2026,12,26,10,30,tzinfo=fixture.timezone.utc)
+        with patch.object(fixture,"now",side_effect=lambda:at):
+            token,owner=self.login(fixture.PLAN_USER)
+            other,_=self.login(fixture.EXISTING)
+            a=fixture.ACCOUNTS[fixture.PLAN_USER];zone=a["profile"]["timezone"]
+            day=fixture.now().astimezone(fixture.ZoneInfo(zone)).date().isoformat()
+            request={"expected_owner":owner,"expected_zone":zone,"expected_today":day}
+            route="/rest/v1/rpc/rhythm_checkin_snapshot"
+            status,result=self.call(route,token,request)
+            self.assertEqual(status,200);self.assertEqual(result["plan_target"],a["plan_target"]);self.assertIsNone(result["target"])
+            self.assertEqual(self.call(route,other,request)[0],403)
+            claim={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"C5_plan_checkin","reminder_key":"plan-checkin/"+day,"target":result["plan_target"]}
+            path="/rest/v1/rpc/claim_passive_nag"
+            self.assertEqual(self.call(path,token,{"p_request":{**claim,"target":{**claim["target"],"clock":"15:00"}}})[1]["outcome"],"ineligible")
+            self.assertEqual(self.call(path,token,{"p_request":claim})[1]["outcome"],"claimed")
+            self.assertEqual(self.call(path,token,{"p_request":{**claim,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed")
+            self.assertEqual(self.call(path,other,{"p_request":claim})[0],403)
+            self.assertEqual(a["state"]["coins"],0)
+            self.assertEqual(len(a["occurrences"]),0)
+            # Native smoke uses the dedicated read-only test control, never a
+            # production endpoint or the ordinary app token.
+            diag="/qa/passive-result"
+            payload={"email":fixture.PLAN_USER}
+            self.assertEqual(self.call(diag,data=payload)[0],403)
+            self.assertEqual(self.call(diag,data=payload,control="wrong")[0],403)
+            status,read=self.call(diag,data=payload,control="local-fixture-clock")
+            self.assertEqual((status,read["claims"],read["shown"]),(200,1,[]))
+            self.assertEqual(self.call(diag,data={"email":fixture.EXISTING},control="local-fixture-clock")[0],403)
+            self.assertEqual(self.call(diag,data={**payload,"other":True},control="local-fixture-clock")[0],403)
+            self.assertEqual(len(a["passive_claims"]),1)
+
+            # Explicitly exercise both exclusive end and the preceding instant.
+            # Never broaden the actual production-like claim eligibility.
+            at=fixture.datetime.fromtimestamp((claim["target"]["at_ms"]+3599999)/1000,fixture.timezone.utc)
+            self.assertEqual(self.call(route,token,request)[1]["plan_target"],claim["target"])
+            at=fixture.datetime.fromtimestamp((claim["target"]["at_ms"]+3600000)/1000,fixture.timezone.utc)
+            self.assertIsNone(self.call(route,token,request)[1]["plan_target"])
+            self.assertEqual(self.call(path,token,{"p_request":{**claim,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"ineligible")
 
     def test_rhythm_claim_and_snapshot_exact_owner(self):
         token,owner=self.login(fixture.RHYTHM_USER)

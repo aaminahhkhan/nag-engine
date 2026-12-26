@@ -127,7 +127,7 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  await review.getByRole('checkbox',{name:'Choose Networks at 09:00'}).waitFor();
  assert.equal((await saved()).find(s=>s.id==='future-a').plannedTime,undefined);
  await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/future-review-'+w+'.png'});
- await b('Previous study day').tap();await review.waitFor({state:'hidden'});
+ await b('Edit availability').tap();await review.waitFor({state:'hidden'});await b('Previous study day').tap();
  await b('Next study day').tap();await b('Review study times').tap();await review.waitFor();
  futureConflict=true;await b('Save selected study times').tap();
  await t('The schedule changed. Review the available times again; nothing was saved.').waitFor();futureConflict=false;

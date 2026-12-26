@@ -83,7 +83,7 @@ const cards=[{id:'exam',title:'Software testing',kind:'exam',dueDate:'2027-01-29
  if(w===390){conflict=true;await b('Save selected study times').tap();await t('The schedule changed. Review the available times again; nothing was saved.').waitFor();assert.deepEqual(await bytes(),before);conflict=false;await b('Review study times').tap();await review.getByRole('checkbox',{name:'Choose Arrays at 17:30',exact:true}).waitFor();}
  if(w===430){
   const stale=await page.evaluate(k=>{const current=JSON.parse(localStorage.getItem(k));current[0].studyPlan.sessions[0].topic='Edited in another tab';const next=JSON.stringify(current);localStorage.setItem(k,next);return next;},cardKey);
-  await b('Save selected study times').tap();await t('Saved study or protected-time records changed. Reload them before planning.').waitFor();assert.equal((await bytes())[0],stale);
+  await b('Save selected study times').tap();await t('Saved study or protected-time records changed. Reload them before planning.').waitFor();await review.waitFor({state:'hidden'});assert.equal((await bytes())[0],stale);
   await page.evaluate(({k,value})=>localStorage.setItem(k,value),{k:cardKey,value:before[0]});await b('Retry study plans').tap();await choose.tap();await b('Review study times').tap();await review.getByRole('checkbox',{name:'Choose Arrays at 17:30',exact:true}).waitFor();
  }
  await b('Save selected study times').tap();await t('Study times saved. No reminders were enabled.').waitFor();

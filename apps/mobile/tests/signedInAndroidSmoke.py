@@ -1374,7 +1374,11 @@ def delayed_study_entry():
     fill("Message X","I missed three days",clear=True);button("Send message")
     ui.scroll_find("A small fresh start");ui.scroll_find("Review one missed study session")
     ui.capture("gentle-return-choice");button("Not now",scroll=True)
-    ui.scroll_find("Nothing changed.")
+    # Actual installed artifact confirms the complete user-facing response,
+    # not a standalone sentence. Require the exact text and closed choice.
+    ui.scroll_find("Alright. You can take your time. Nothing changed.")
+    assert not ui.matching_node(ui.ui_tree(),"Review one missed study session",exact=True,checkable=False)
+    ui.capture("gentle-return-dismissed")
     fill("Message X","I am late leaving class",clear=True);button("Send message")
     ui.scroll_find("Review delayed study");ui.scroll_find("Which block needs to move?")
     assert ui.editable_input("Free window start").get("text","") in ("","17:00")

@@ -875,11 +875,18 @@ def finish_study_input(label,value):
     verify_study_text(label,value)
     if label not in _STUDY_MULTILINE:
         # Single-line RN input accepts Done/Enter, which blurs the field but
-        # never navigates out of the activity. For multiline, leave the
-        # keyboard and use the next actual scroll-aware control; Enter would
-        # alter the authored text.
+        # never navigates out of the activity.
         adb("shell","input","keyevent","KEYCODE_ENTER")
         time.sleep(.25)
+    else:
+        # 59a44f5's actual 320x640 artifact shows the keyboard covering the
+        # revision form, leaving less than 80px of scroll viewport. Use the
+        # app's fixed header action, not Back or a newline in authored text.
+        study_tap("Hide keyboard")
+        for _ in range(8):
+            if matching_node(ui_tree(),"Hide keyboard",exact=True,checkable=False) is None:break
+            time.sleep(.25)
+        else:raise AssertionError("Native QA keyboard dismissal did not finish")
     foreground=foreground_package(adb("shell","dumpsys","window").decode(errors="replace"))
     if foreground!=PACKAGE:
         raise AssertionError(f"Native QA left the active app after editing {label!r}: {foreground!r}")
