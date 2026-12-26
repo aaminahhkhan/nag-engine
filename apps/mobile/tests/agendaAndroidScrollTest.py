@@ -101,6 +101,26 @@ class ScrollContract(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,'different app'):smoke.focus_editable_input('Password')
             touch.assert_not_called()
 
+    def test_study_input_verifies_text_and_never_sends_back(self):
+        foreground=f"mCurrentFocus=Window{{abc u0 {smoke.PACKAGE}/.MainActivity}}".encode()
+        for label,value,multiline in (("Chapter title","Regression",False),("Revision question","QA question",True)):
+            with self.subTest(label=label),patch.object(smoke,"focus_editable_input") as focus,patch.object(smoke,"verify_study_text") as verify,patch.object(smoke,"adb",return_value=foreground) as adb,patch.object(smoke.time,"sleep"):
+                smoke.study_input(label,value)
+                focus.assert_called_once_with(label)
+                verify.assert_called_once_with(label,value)
+                expected=[("shell","input","text",value.replace(" ","%s"))]
+                if not multiline:expected.append(("shell","input","keyevent","KEYCODE_ENTER"))
+                expected.append(("shell","dumpsys","window"))
+                self.assertEqual([c.args for c in adb.call_args_list],expected)
+
+    def test_study_input_refuses_wrong_text_and_wrong_foreground(self):
+        wrong=ET.fromstring(f'<hierarchy><node class="android.widget.EditText" content-desc="Chapter title" package="{smoke.PACKAGE}" focused="true" enabled="true" text="Wrong" bounds="[0,20][200,70]"/></hierarchy>')
+        with patch.object(smoke,"ui_tree",return_value=wrong),patch.object(smoke.time,"sleep"),patch.object(smoke,"adb") as adb:
+            with self.assertRaisesRegex(AssertionError,"could not verify typed value"):smoke.finish_study_input("Chapter title","Regression")
+            adb.assert_not_called()
+        with patch.object(smoke,"verify_study_text"),patch.object(smoke,"adb",return_value=b"mCurrentFocus=Window{abc u0 com.android.launcher/.Main}"),patch.object(smoke.time,"sleep"):
+            with self.assertRaisesRegex(AssertionError,"left the active app"):smoke.finish_study_input("Chapter title","Regression")
+
     def test_missing_action_never_fakes_a_tap(self):
         with patch.object(smoke,"ui_tree",return_value=tree(2)),patch.object(smoke,"swipe_agenda_list",return_value=False),patch.object(smoke,"touch") as touch:
             with self.assertRaises(AssertionError):

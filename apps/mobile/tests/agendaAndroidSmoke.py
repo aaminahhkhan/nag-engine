@@ -858,30 +858,48 @@ def study_tap(label, exact=True):
     touch(study_find(label, exact=exact, actionable=True))
 
 
+# The native 48a3654 learning artifact is a launcher screenshot with no
+# crash; the IME log shows KEYCODE_BACK closed MainActivity immediately after
+# editing Chapter title. The older input-method dump flags are not proof that
+# BACK will be consumed by the keyboard. Use the actual focused input instead.
+_STUDY_MULTILINE={"Revision question","Revision answer","Revision explanation","Option A","Option B","Option C","Option D"}
+
+def verify_study_text(label,value):
+    for _ in range(3):
+        node=focused_editable_input(ui_tree(),label)
+        if node is not None and node.get("text")==value:return
+        time.sleep(.25)
+    raise AssertionError(f"Native QA could not verify typed value for {label!r}")
+
+def finish_study_input(label,value):
+    verify_study_text(label,value)
+    if label not in _STUDY_MULTILINE:
+        # Single-line RN input accepts Done/Enter, which blurs the field but
+        # never navigates out of the activity. For multiline, leave the
+        # keyboard and use the next actual scroll-aware control; Enter would
+        # alter the authored text.
+        adb("shell","input","keyevent","KEYCODE_ENTER")
+        time.sleep(.25)
+    foreground=foreground_package(adb("shell","dumpsys","window").decode(errors="replace"))
+    if foreground!=PACKAGE:
+        raise AssertionError(f"Native QA left the active app after editing {label!r}: {foreground!r}")
+
 def study_input(label, value):
-    study_tap(label)
-    adb("shell", "input", "text", value.replace(" ", "%s"))
-    # On some system keyboards, the next field is offscreen while IME is
-    # active. Do not send a Back key to the activity if input never opened.
-    ime = adb("shell", "dumpsys", "input_method").decode(errors="replace")
-    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    focus_editable_input(label)
+    adb("shell","input","text",value.replace(" ","%s"))
+    finish_study_input(label,value)
 
 
 def study_replace_input(label, value, old_length):
-    study_tap(label)
-    adb("shell", "input", "keyevent", "KEYCODE_MOVE_END")
-    adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * old_length))
-    # Let React Native apply the controlled empty value before typing the
-    # replacement. The real artifact showed the first character missing when
-    # the emulator injected the whole string immediately after deletes.
-    time.sleep(0.25)
+    focus_editable_input(label)
+    adb("shell","input","keyevent","KEYCODE_MOVE_END")
+    adb("shell","input","keyevent",*(["KEYCODE_DEL"]*old_length))
+    # React Native controlled empty value must settle before new typing.
+    time.sleep(.25)
     for character in value:
-        adb("shell", "input", "text", "%s" if character == " " else character)
-        time.sleep(0.06)
-    ime = adb("shell", "dumpsys", "input_method").decode(errors="replace")
-    if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        adb("shell","input","text","%s" if character==" " else character)
+        time.sleep(.06)
+    finish_study_input(label,value)
 
 
 def open_native_study():
