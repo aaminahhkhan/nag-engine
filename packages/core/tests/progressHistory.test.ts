@@ -1,9 +1,14 @@
 import {describe,expect,it} from 'vitest';
-import {parseProgressHistory,progressHistoryDays,summarizeProgress,localProgressHistory,type ProjectCard,type DailyReviewEntry} from '../src';
+import {parseProgressHistory,progressPeriodIntent,progressHistoryDays,summarizeProgress,localProgressHistory,type ProjectCard,type DailyReviewEntry} from '../src';
 const today='2027-01-02',zone='Asia/Karachi',owner='A';
 const days=progressHistoryDays(today,7);
 const payload={owner_id:owner,profile_day:today,profile_timezone:zone,window_days:7,days:days.map((day,i)=>({day,closed:i<6,done:i===1?2:0,pending:i===1?1:0,skipped:i===2?1:0,task_xp:i===1?20:0,task_coins:i===1?4:0}))};
 describe('read-only progress history',()=>{
+ it('recognizes only explicit supported calendar periods, never calendar weeks or mutation requests',()=>{
+  for(const [message,window] of [['What did I accomplish in the last 14 days?',14],['Show me my progress for the past seven days',7],['Open progress journal for the last thirty days.',30],['What did I do over the past 30 days?',30]] as const)expect(progressPeriodIntent(message)).toEqual({kind:'journal',window});
+  for(const message of ['What did I do last week?','What did I do over the previous 30 days?','Show my progress in the past 8 days','Show progress for the last month','Review my progress in the last 14 days excluding today'])expect(progressPeriodIntent(message)).toEqual({kind:'clarify'});
+  for(const message of ['Mark tasks done in the last 7 days','What did I do yesterday?','Show my progress journal','Show my Coin history for the last 7 days','What did I do 14 days ago?'])expect(progressPeriodIntent(message)).toBeNull();
+ });
  it('verifies exact account, calendar and ordered day range across years',()=>{
   expect(days).toEqual(['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02']);
   const snap=parseProgressHistory(payload,owner,today,zone,7)!;expect(snap.days).toHaveLength(7);

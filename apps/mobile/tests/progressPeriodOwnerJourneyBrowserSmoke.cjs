@@ -1,0 +1,33 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-progress-owner',fixture='http://127.0.0.1:18765';
+const width=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),height=width===320?700:width===430?900:844;
+const fixed=process.env.LIFEQUEST_QA_FIXED_NOW;if(!fixed)throw Error('Set explicit fixture clock');
+const base=new Date(fixed),today=base.toISOString().slice(0,10),older=new Date(base.getTime()-12*86400000).toISOString().slice(0,10);
+fs.mkdirSync(out,{recursive:true});
+(async()=>{const browser=await chromium.launch({headless:true});try{
+ const ctx=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,timezoneId:'UTC',reducedMotion:width===430?'reduce':'no-preference'}),page=await ctx.newPage();
+ const reads=[],wallet=[],writes=[],errors=[],external=[];
+ const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),r=name=>page.getByRole('radio',{name,exact:true}),tab=name=>page.getByRole('tab',{name,exact:true});
+ const auth=()=>page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))?.[1]||'null'));
+ const rows=async()=>{const s=await auth(),res=await fetch(fixture+'/rest/v1/task_occurrences',{headers:{apikey:'local-signed-in-fixture-only',Authorization:'Bearer '+s.access_token}});assert(res.ok);return res.json();};
+ const ask=async text=>{await f('Message X').fill(text);await b('Send message').tap();};
+ try{
+  page.on('pageerror',e=>errors.push(e.message));
+  await ctx.route('**/*',route=>{const u=new URL(route.request().url());if(u.origin===new URL(site).origin)return route.continue();if(u.origin!==fixture){external.push(u.origin);return route.abort();}const action=u.pathname.split('/').at(-1);if(action==='progress_history_snapshot')reads.push(route.request().postDataJSON());if(action==='coin_ledger')wallet.push(action);if(/^(save_reviewed_one_off_edit|complete_occurrence|uncomplete_occurrence|create_task|create_chat_task_batch|save_reviewed_task_creation|x_rewards_action)$/.test(action))writes.push(action);return route.continue();});
+  await page.clock.install({time:base});await page.goto(site);await f('Email').fill('agenda@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Agenda Birch').waitFor();
+  const owner=(await auth()).user.id,before=await rows();
+  await b('Chat with X').tap();await ask('What did I do last week?');await t('I can look at 7, 14 or 30 calendar dates, including today. Which one do you want?').waitFor();assert.equal(reads.length,0);
+  await ask('What did I accomplish in the last 14 days?');const journal=page.getByTestId('progress-journal');await journal.waitFor();
+  await page.getByTestId('progress-agenda-summary').getByText('1',{exact:true}).first().waitFor();
+  assert.equal(await r('14 days').getAttribute('aria-checked'),'true');
+  assert.deepEqual(reads.at(-1),{expected_owner:owner,expected_zone:'UTC',expected_today:today,window_days:14});
+  assert.equal(wallet.length,0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  await page.screenshot({path:out+'/progress-'+width+'.png'});
+  await tab('Day by day').tap();const old=page.getByTestId('progress-day-'+older);await old.getByText('1 checked · 0 left open · 0 skipped',{exact:true}).waitFor();await old.tap();
+  await t('Birch archived history').waitFor();await b('← Journal').tap();await r('14 days').waitFor();assert.equal(await r('14 days').getAttribute('aria-checked'),'true');await old.waitFor();
+  await b('Chat').tap();await t('Here are your saved records for 14 calendar days, including today. No guesses about days you didn’t log.').waitFor();
+  await ask('Show my progress for the last 7 days');await r('7 days').waitFor();await page.getByTestId('progress-agenda-summary').getByText('0',{exact:true}).first().waitFor();assert.equal(await old.count(),0);
+  assert.equal(reads.at(-1).window_days,7);assert.deepEqual(await rows(),before);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.equal(wallet.length,0);
+  console.log('PROGRESS OWNER JOURNEY PASS '+width+': exact inclusive 14 and 7 dates, archived done record, retained range and chat, no writes or wallet read.');
+ }catch(e){console.error(await page.locator('body').innerText().catch(()=>''),JSON.stringify({reads,writes,errors}));await page.screenshot({path:out+'/failure-'+width+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
+}finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1});

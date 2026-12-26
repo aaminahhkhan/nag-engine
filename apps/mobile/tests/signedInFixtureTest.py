@@ -62,6 +62,26 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(path,token,{**args,"p_title":"Birch future routine","end_day":(today+fixture.timedelta(days=365)).isoformat()})[1]["rows"],[])
         self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
 
+    def test_progress_period_is_exact_scoped_and_read_only(self):
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,other_owner=self.login(fixture.EXISTING)
+        today=fixture.now().date()
+        args={"expected_owner":owner,"expected_today":today.isoformat(),"expected_zone":"UTC","window_days":14}
+        path="/rest/v1/rpc/progress_history_snapshot"
+        before=self.call("/rest/v1/task_occurrences",token)[1]
+        status,result=self.call(path,token,args)
+        self.assertEqual(status,200)
+        self.assertEqual(len(result["days"]),14)
+        self.assertEqual(result["days"][0]["day"],(today-fixture.timedelta(days=13)).isoformat())
+        self.assertEqual(result["days"][1]["done"],1)
+        self.assertTrue(result["days"][1]["closed"])
+        self.assertEqual(result["days"][-1]["day"],today.isoformat())
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"expected_zone":"Asia/Karachi"})[0],409)
+        self.assertEqual(self.call(path,token,{**args,"window_days":8})[0],400)
+        self.assertEqual(self.call(path,other,{**args,"expected_owner":other_owner})[1]["days"][1]["done"],0)
+        self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
+
     def test_later_routine_read_is_exact_and_nonmutating(self):
         token,owner=self.login(fixture.AGENDA_USER)
         other,_=self.login(fixture.EXISTING)

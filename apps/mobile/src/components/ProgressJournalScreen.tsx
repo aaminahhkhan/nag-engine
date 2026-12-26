@@ -17,9 +17,9 @@ import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 const rangeLabels:Record<ProgressWindow,string>={7:'7 days',14:'14 days',30:'30 days'};
 type JournalView='overview'|'days'|'coins';
 const sections:readonly {id:JournalView;label:string}[]=[{id:'overview',label:'Overview'},{id:'days',label:'Day by day'},{id:'coins',label:'Coin history'}];
-export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,initialDay}:{
+export default function ProgressJournalScreen({owner,today,zone,profileReady,userState,cards,studyReady,onHome,onCards,onRecovery,initialDay,initialWindow,backLabel='Home'}:{
  owner:string;today:string;zone:string;profileReady:boolean;userState:UserStateData|null;cards:readonly ProjectCard[];studyReady:boolean;
- onHome:()=>void;onCards:()=>void;onRecovery:(day?:string)=>void;initialDay?:string;
+ onHome:()=>void;onCards:()=>void;onRecovery:(day?:string,window?:ProgressWindow)=>void;initialDay?:string;initialWindow?:ProgressWindow;backLabel?:string;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const styles=usePaletteStyles(paletteBase_styles);
@@ -33,7 +33,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const tabs=useRef<Partial<Record<JournalView,ComponentRef<typeof Pressable>|null>>>({});
  type TabKeyEvent=Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
  const tabKeys=(event:TabKeyEvent)=>{if(!('key' in event))return;const at=sections.findIndex(v=>v.id===section),key=event.key;const next=key==='ArrowRight'?(at+1)%sections.length:key==='ArrowLeft'?(at+sections.length-1)%sections.length:key==='Home'?0:key==='End'?sections.length-1:-1;if(next<0)return;event.preventDefault();event.stopPropagation();const id=sections[next].id;selectSection(id);requestAnimationFrame(()=>{(tabs.current[id] as unknown as {focus?:(options?:{preventScroll?:boolean})=>void}|null)?.focus?.({preventScroll:true});});};
- const [range,setRange]=useState<{owner:string;days:ProgressWindow}>({owner,days:initialDay&&!progressHistoryDays(today,7).includes(initialDay)?30:7});
+ const [range,setRange]=useState<{owner:string;days:ProgressWindow}>({owner,days:initialWindow??(initialDay&&!progressHistoryDays(today,7).includes(initialDay)?30:7)});
  const windowDays=range.owner===owner?range.days:7;
  const setWindowDays=(days:ProgressWindow)=>setRange({owner,days});
  const [reload,setReload]=useState(0),
@@ -89,8 +89,11 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
  const panel=(id:Exclude<JournalView,'coins'>,children:ReactNode)=><ScrollView key={id} style={[styles.panel,section!==id&&styles.hiddenPanel]} pointerEvents={section===id?'auto':'none'}
    accessibilityElementsHidden={section!==id} importantForAccessibility={section!==id?'no-hide-descendants':'auto'} aria-hidden={section!==id}
    testID={'progress-panel-'+id} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
+ const lifetimeProgress=<View style={styles.card}>{cardHeading('Your progress','progress',semantic.muted)}<Text style={styles.copy}>Empty days don’t erase what you've earned.</Text>
+   {userState?<><View style={styles.metrics}>{metric('Level',userState.level,semantic.muted,2,'progress')}{metric('Total XP',userState.xp_total,semantic.plan,2,'xp')}{metric('Wallet Coins',userState.coins,semantic.prayer,2,'coin')}{metric('Trust',userState.trust,semantic.care,2,'promises')}</View>
+    <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This wallet balance is distinct from task credits below.</Text></>:<Text style={styles.copy}>Waiting for your saved progression.</Text>}</View>;
  return <View style={styles.root} testID="progress-journal">
-  <BlueHourHeader title="Progress journal" back={{label:'Home',onPress:onHome}} action={section==='coins'?undefined:{label:'Refresh',onPress:()=>setReload(v=>v+1),disabled:busy||!profileReady}}/>
+  <BlueHourHeader title="Progress journal" back={{label:backLabel,onPress:onHome}} action={section==='coins'?undefined:{label:'Refresh',onPress:()=>setReload(v=>v+1),disabled:busy||!profileReady}}/>
   <View style={styles.sectionTabs} accessibilityRole="tablist" accessibilityLabel="Progress views" {...(Platform.OS==='web'?{onKeyDown:tabKeys}:{})}>
    {sections.map(item=><Pressable key={item.id} ref={node=>{tabs.current[item.id]=node;}} accessibilityRole="tab" accessibilityLabel={item.label} accessibilityState={{selected:section===item.id}} aria-selected={section===item.id} {...(Platform.OS==='web'?{tabIndex:section===item.id?0:-1}:{})}
      onPress={()=>selectSection(item.id)} style={({pressed})=>[styles.sectionTab,section===item.id&&buttons.selected,section===item.id&&item.id==='coins'&&styles.coinTab,pressed&&buttons.pressed]}>
@@ -105,9 +108,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
   </View>}
   <View style={styles.stage}>
    {panel('overview',<>
-    <View style={styles.card}>{cardHeading('Your progress','progress',semantic.muted)}<Text style={styles.copy}>Empty days don’t erase what you've earned.</Text>
-   {userState?<><View style={styles.metrics}>{metric('Level',userState.level,semantic.muted,2,'progress')}{metric('Total XP',userState.xp_total,semantic.plan,2,'xp')}{metric('Wallet Coins',userState.coins,semantic.prayer,2,'coin')}{metric('Trust',userState.trust,semantic.care,2,'promises')}</View>
-    <Text style={styles.copy}>Current streak {userState.streak_current} · Best {userState.streak_best}. This wallet balance is distinct from task credits below.</Text></>:<Text style={styles.copy}>Waiting for your saved progression.</Text>}</View>
+    {!initialWindow&&lifetimeProgress}
    <View style={styles.card} testID="progress-agenda-summary">
     {cardHeading('Agenda records','agenda',semantic.plan)}
     <Text style={styles.copy}>Saved task statuses on their scheduled calendar days. Includes archived entries; no judgment about days without saved records.</Text>
@@ -125,6 +126,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
     {action('Open study and learning cards',onCards)}
    </View>
 
+   {!!initialWindow&&lifetimeProgress}
    <StreakGracePanel key={owner} owner={owner} day={today} zone={zone} mode="progress" ready={profileReady&&!!userState} refreshKey={String(reload)}/>
 
    </>)}
@@ -136,7 +138,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
      const localDay=localByDay.get(d.day),canOpen=historyDays(today).includes(d.day);
      const Row=canOpen?Pressable:View;
      return <Row style={styles.day} key={d.day} testID={'progress-day-'+d.day} {...(canOpen?{accessibilityRole:'button' as const,
-      accessibilityLabel:'View saved tasks for '+formatProjectDate(d.day),accessibilityHint:d.done+' checked, '+d.pending+' left open, '+d.skipped+' skipped',onPress:()=>onRecovery(d.day)}:{})}>
+      accessibilityLabel:'View saved tasks for '+formatProjectDate(d.day),accessibilityHint:d.done+' checked, '+d.pending+' left open, '+d.skipped+' skipped',onPress:()=>onRecovery(d.day,windowDays)}:{})}>
       <View style={styles.dayTop}><Text style={styles.date}>{formatProjectDate(d.day)}{d.day===today?' · Today':''}</Text>{d.closed&&<Text style={styles.closed}>Closed</Text>}</View>
       <View style={styles.bar} accessibilityLabel={d.done+' checked, '+d.pending+' left open, '+d.skipped+' skipped'}>
        {!!d.done&&<View style={[styles.doneBar,{width:`${d.done/max*100}%`}]}/>}
@@ -150,7 +152,7 @@ export default function ProgressJournalScreen({owner,today,zone,profileReady,use
       {canOpen&&<Text style={styles.dayLink}>View saved records ›</Text>}
      </Row>;
     })}
-    {action('Review a previous day in Agenda',()=>onRecovery(historyDays(today)[0]))}
+    {action('Review a previous day in Agenda',()=>onRecovery(historyDays(today)[0],windowDays))}
    </View>}
    {!visible&&(studyReady||!!localReviews)&&local.some(d=>d.studyMinutes||d.focusTimerMinutes||d.energy)&&<View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Device-local entries</Text>
     {local.filter(d=>d.studyMinutes||d.focusTimerMinutes||d.energy).slice().reverse().map(d=><View style={styles.day} key={d.day}>

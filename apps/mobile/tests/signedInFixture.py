@@ -898,6 +898,19 @@ class Handler(BaseHTTPRequestHandler):
             if b.get("expected_owner")!=owner:return self.reject("Exact rhythm owner required",403)
             if b!={"expected_owner":owner,"expected_zone":zone,"expected_today":today}:return self.reject("Exact rhythm calendar required",409)
             return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":rhythm_fixture_target(a),"plan_target":plan_fixture_target(a)})
+        if action=="progress_history_snapshot":
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date()
+            if b.get("expected_owner")!=owner:return self.reject("Exact progress owner required",403)
+            if set(b)!={"expected_owner","expected_zone","expected_today","window_days"} or b.get("expected_zone")!=zone or b.get("expected_today")!=today.isoformat():return self.reject("Exact progress calendar required",409)
+            window=b["window_days"]
+            if type(window) is not int or window not in (7,14,30):return self.reject("Invalid progress window")
+            days=[]
+            for distance in range(window-1,-1,-1):
+                day=(today-timedelta(days=distance)).isoformat()
+                rows=[r for r in a["occurrences"].values() if r["occurrence_date"]==day]
+                done=[r for r in rows if r["status"]=="done"]
+                days.append({"day":day,"closed":day in a["closures"],"done":len(done),"pending":sum(r["status"]=="pending" for r in rows),"skipped":sum(r["status"]=="skipped" for r in rows),"task_xp":sum(r["xp_awarded"] for r in done),"task_coins":sum(r["coins_awarded"] for r in done)})
+            return self.respond({"owner_id":owner,"profile_day":today.isoformat(),"profile_timezone":zone,"window_days":window,"days":days})
         if action=="recovery_day_snapshot":
             owner=a["user"]["id"];zone=a["profile"]["timezone"]
             if b.get("expected_owner")!=owner:return self.reject("Exact history owner required",403)

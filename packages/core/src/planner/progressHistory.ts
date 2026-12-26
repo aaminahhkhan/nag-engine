@@ -3,6 +3,18 @@ import type {DailyReviewEntry,DailyReviewEnergy} from './dailyReview';
 
 export const progressWindows=[7,14,30] as const;
 export type ProgressWindow=typeof progressWindows[number];
+export type ProgressPeriodIntent={kind:'journal';window:ProgressWindow}|{kind:'clarify'};
+/** The journal's periods count calendar dates including today. Never treat a
+ * named calendar week/month, an arbitrary count or a mutation as a range. */
+export function progressPeriodIntent(message:string):ProgressPeriodIntent|null {
+ const normalized=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ const match=/^(?:(?:please )?(?:show|open|view|review) (?:me )?(?:my |the )?(?:saved )?(?:progress(?: journal| history)?|accomplishments)|what did i (?:accomplish|achieve|finish|complete|do)|how much (?:work|progress) (?:did i (?:do|make)|have i made)) (?:in |over |for |during )?(?:the )?((?:last|past|previous) .+)$/.exec(normalized);
+ if(!match)return null;
+ const period=/^(?:last|past) (7|14|30|seven|fourteen|thirty) days$/.exec(match[1]);
+ if(!period)return {kind:'clarify'};
+ const words:Record<string,ProgressWindow>={seven:7,fourteen:14,thirty:30};
+ return {kind:'journal',window:words[period[1]]??Number(period[1]) as ProgressWindow};
+}
 export type ProgressDay={day:string;closed:boolean;done:number;pending:number;skipped:number;taskXP:number;taskCoins:number};
 export type ProgressHistory={owner:string;today:string;zone:string;window:ProgressWindow;days:ProgressDay[]};
 export type LocalProgress={day:string;studyMinutes:number;focusTimerMinutes:number;energy?:{value:Exclude<DailyReviewEnergy,'unspecified'>;stage:'morning'|'evening'}};

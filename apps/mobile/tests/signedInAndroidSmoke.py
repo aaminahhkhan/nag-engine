@@ -1809,6 +1809,14 @@ def focused_first_plan():
     button("Jump to date",scroll=True)
     assert ui.editable_input("History date").get("text")== (datetime.now(timezone.utc).date()-timedelta(days=12)).isoformat()
     button("Cancel date jump",scroll=True);button("← Chat");ui.find("Message X")
+    fill("Message X","What did I accomplish in the last 14 days?",clear=True);button("Send message")
+    ui.find("Progress journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
+    ui.scroll_find("Agenda records");ui.scroll_find("Checked");ui.capture("native-progress-exact-period")
+    button("Day by day");date=datetime.now(timezone.utc).date()-timedelta(days=12)
+    label="View saved tasks for "+date.strftime("%d %b %Y").lstrip("0")
+    button(label,scroll=True);ui.scroll_find("Birch archived history")
+    button("← Journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
+    button("Chat");ui.find("Message X")
     button("Home");ui.find("Agenda Birch")
     def open_plan(check_guide=False):
         button("Help",scroll=True);ui.find("LIFEQUEST GUIDE")

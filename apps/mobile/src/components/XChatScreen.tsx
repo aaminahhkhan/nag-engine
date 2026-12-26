@@ -36,7 +36,7 @@ import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
-import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,historyDays,type DailyReviewStage} from '@foundation/core';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
@@ -94,7 +94,7 @@ type ChatProps = {
   onStudySlots?:(window?:StudySlotWindow,windows?:StudySlotDayWindow[])=>void;
   onDayWindow?:(start:string,end:string)=>void;
   onFolderReview?:()=>void;
-  onProgress?:()=>void;
+  onProgress?:(window?:ProgressWindow)=>void;
   onFocusEarn?:()=>void;
   onAgendaBatch?:(offset:number,windows?:StudySlotDayWindow[])=>void;
   onLaterAgenda?:(date?:string,includeCards?:boolean)=>void;
@@ -1083,6 +1083,14 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(!onFocusEarn){say('Open Focus & earn from Home when you are ready.');return;}
       if(offlineAgenda||busy){say('Let’s check the server when you’re connected. No session was started.');return;}
       say('Choose a little time for yourself. I won’t start a session or grant a reward until you choose.');onFocusEarn();return;
+    }
+    const progressRead=progressPeriodIntent(trimmed);
+    if(progressRead){
+      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
+      if(progressRead.kind==='clarify'){say('I can look at 7, 14 or 30 calendar dates, including today. Which one do you want?');return;}
+      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
+      if(!ownerId||!onProgress||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify your saved progress right now. Try again when the calendar is available.');return;}
+      say('Here are your saved records for '+progressRead.window+' calendar days, including today. No guesses about days you didn’t log.');onProgress(progressRead.window);return;
     }
     if(/^(?:open|show|view) (?:my |the )?progress journal[.?!]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
