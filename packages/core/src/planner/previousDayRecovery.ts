@@ -30,7 +30,7 @@ export type PastHistoryIntent={kind:'day'|'outside';day:string}|{kind:'clarify'}
 export function pastHistoryIntent(message:string,today:string):PastHistoryIntent|null{
  if(!validProjectDate(today))return null;
  const normalized=message.trim().toLowerCase().replace(/’/g,"'").replace(/[.!?]+$/,'').replace(/\s+/g,' ');
- const match=/^(?:what did i (?:do|finish|complete|miss)|(?:what|which) tasks did i (?:do|finish|complete|miss)|(?:show|open|review) (?:me )?(?:my |the )?(?:saved )?(?:task history|agenda history|day history|history|past day)) (?:on |for )?(.+)$/.exec(normalized);
+ const match=/^(?:what did i (?:do|finish|complete|miss|accomplish|achieve)|(?:what|which) tasks did i (?:do|finish|complete|miss)|(?:show|open|review) (?:me )?(?:my |the )?(?:saved )?(?:task history|agenda history|day history|history|past day)) (?:on |for )?(.+)$/.exec(normalized);
  if(!match)return null;
  const phrase=match[1],days=historyDays(today);
  let day:string|null=null;

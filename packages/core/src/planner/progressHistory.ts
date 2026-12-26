@@ -1,5 +1,6 @@
 import {validProjectDate,type ProjectCard} from './projects';
 import type {DailyReviewEntry,DailyReviewEnergy} from './dailyReview';
+import {pastHistoryIntent} from './previousDayRecovery';
 
 export const progressWindows=[7,14,30] as const;
 export type ProgressWindow=typeof progressWindows[number];
@@ -8,12 +9,38 @@ export type ProgressPeriodIntent={kind:'journal';window:ProgressWindow}|{kind:'c
  * named calendar week/month, an arbitrary count or a mutation as a range. */
 export function progressPeriodIntent(message:string):ProgressPeriodIntent|null {
  const normalized=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ if(/^(?:(?:please )?(?:show|view|review) (?:me )?(?:my |the )?(?:saved )?(?:progress|accomplishments)|how much progress have i made|what did i accomplish)$/.test(normalized))return {kind:'clarify'};
  const match=/^(?:(?:please )?(?:show|open|view|review) (?:me )?(?:my |the )?(?:saved )?(?:progress(?: journal| history)?|accomplishments)|what did i (?:accomplish|achieve|finish|complete|do)|how much (?:work|progress) (?:did i (?:do|make)|have i made)) (?:in |over |for |during )?(?:the )?((?:last|past|previous) .+)$/.exec(normalized);
  if(!match)return null;
+ // A named weekday is an uncertain single date, not a period.
+ if(/^(?:last|past|previous) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/.test(match[1]))return null;
  const period=/^(?:last|past) (7|14|30|seven|fourteen|thirty) days$/.exec(match[1]);
  if(!period)return {kind:'clarify'};
  const words:Record<string,ProgressWindow>={seven:7,fourteen:14,thirty:30};
  return {kind:'journal',window:words[period[1]]??Number(period[1]) as ProgressWindow};
+}
+/** An ephemeral clarification, not a saved chat memory or a calendar write. */
+export type HistoryChoiceKind='period'|'day';
+export type HistoryChoice={kind:HistoryChoiceKind;owner:string;day:string;zone:string;openedAt:number};
+export const HISTORY_CHOICE_MS=120_000;
+export function historyChoiceCurrent(choice:HistoryChoice|null,owner:string,day:string,zone:string,at:number):choice is HistoryChoice{
+ return !!choice&&!!owner&&!!zone&&validProjectDate(day)&&choice.owner===owner&&choice.day===day&&choice.zone===zone&&
+  Number.isFinite(at)&&Number.isFinite(choice.openedAt)&&at>=choice.openedAt&&at-choice.openedAt<HISTORY_CHOICE_MS;
+}
+/** Only contextually requested, exact short replies become read commands.
+ * A number alone, yes, a duration with other words, and unrelated sentences
+ * are deliberately not interpreted as history. */
+export function historyChoiceRead(choice:HistoryChoice,message:string):string|null{
+ const normalized=message.trim().toLowerCase().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
+ if(choice.kind==='period'){
+  const match=/^(?:(?:the )?(?:last|past) )?(7|14|30|seven|fourteen|thirty) days(?: please)?$/.exec(normalized);
+  if(!match)return null;
+  return 'Show my progress for the last '+match[1]+' days';
+ }
+ const messageWithoutPlease=normalized.replace(/ please$/,'');
+ const candidate='What did I do '+messageWithoutPlease;
+ const read=pastHistoryIntent(candidate,choice.day);
+ return read&&read.kind!=='clarify'?candidate:null;
 }
 export type ProgressDay={day:string;closed:boolean;done:number;pending:number;skipped:number;taskXP:number;taskCoins:number};
 export type ProgressHistory={owner:string;today:string;zone:string;window:ProgressWindow;days:ProgressDay[]};

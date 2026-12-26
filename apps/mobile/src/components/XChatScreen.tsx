@@ -36,7 +36,7 @@ import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
-import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,progressPeriodIntent,progressWindows,historyChoiceCurrent,historyChoiceRead,HISTORY_CHOICE_MS,type HistoryChoice,type HistoryChoiceKind,type ProgressWindow,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
@@ -279,6 +279,15 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [showCardsLink,setShowCardsLink] = useState(false);
   const [taskLookup,setTaskLookup]=useState<{owner:string;day:string;zone:string;query:SavedTaskQuery;serial:number}|null>(null);
   const lookupSerial=useRef(0);
+  // Clarification belongs only to this live conversation, never saved history.
+  const [historyChoice,setHistoryChoice]=useState<HistoryChoice|null>(null);
+  const historyChoiceRef=useRef<HistoryChoice|null>(null);
+  const keepHistoryChoice=(choice:HistoryChoice|null)=>{historyChoiceRef.current=choice;setHistoryChoice(choice);};
+  const historyChoiceLive=useRef({ownerId,today,timeZone,active});historyChoiceLive.current={ownerId,today,timeZone,active};
+  const currentHistoryChoice=(choice:HistoryChoice|null)=>{const live=historyChoiceLive.current;return live.active&&historyChoiceCurrent(choice,live.ownerId,live.today,live.timeZone,Date.now())&&profileDayKey(new Date(),live.timeZone)===live.today;};
+  useEffect(()=>{keepHistoryChoice(null);return()=>{historyChoiceRef.current=null;};},[moveIdentity]);
+  useEffect(()=>{if(!historyChoice)return;const timer=setTimeout(()=>{if(historyChoiceRef.current===historyChoice)keepHistoryChoice(null);},Math.max(0,HISTORY_CHOICE_MS-(Date.now()-historyChoice.openedAt)));return()=>clearTimeout(timer);},[historyChoice]);
+  useEffect(()=>{const sub=AppState.addEventListener('change',state=>{if(state!=='active')keepHistoryChoice(null);});return()=>sub.remove();},[]);
   const [weekContext,setWeekContext]=useState<{owner:string;day:string;zone:string;selectedDay?:string}|null>(null);
   const weekStale=!!weekContext&&(weekContext.owner!==ownerId||weekContext.day!==today||weekContext.zone!==timeZone||profileDayKey(new Date(Date.now()),timeZone)!==today||offlineAgenda||!projectsReady||!protectedReady||agendaLoading||busy||!!taskError);
   const weekRows=useMemo(()=>weekContext&&!weekStale?weeklyOverview([...tasks,...upcomingTasks],projects,protectedTimes,today,timeZone,privateReminders):[],
@@ -865,6 +874,9 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const submit = (message: string) => {
     const trimmed = message.trim();
     if (!trimmed || saving || syllabus.saving || history.mode==='loading') return;
+    const pendingHistory=historyChoiceRef.current;
+    const contextualHistory=pendingHistory&&currentHistoryChoice(pendingHistory)?historyChoiceRead(pendingHistory,trimmed):null;
+    keepHistoryChoice(null);
     ++moveSerial.current;setMoveChoices([]);
     if(historyOpen)closeChatHistory(false);if(toolsOpen)closeQuickTools(false);setPendingTemplate(null);startFollowing(true);
     cancelAI();setNameMoment(false);setPromiseRecap(false);setRestFollowUpReady(null);
@@ -1084,13 +1096,25 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(offlineAgenda||busy){say('Let’s check the server when you’re connected. No session was started.');return;}
       say('Choose a little time for yourself. I won’t start a session or grant a reward until you choose.');onFocusEarn();return;
     }
-    const progressRead=progressPeriodIntent(trimmed);
-    if(progressRead){
+    const progressRead=progressPeriodIntent(contextualHistory??trimmed);
+    const pastRead=progressRead?null:pastHistoryIntent(contextualHistory??trimmed,today);
+    if(progressRead||pastRead){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(progressRead.kind==='clarify'){say('I can look at 7, 14 or 30 calendar dates, including today. Which one do you want?');return;}
       if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
-      if(!ownerId||!onProgress||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify your saved progress right now. Try again when the calendar is available.');return;}
-      say('Here are your saved records for '+progressRead.window+' calendar days, including today. No guesses about days you didn’t log.');onProgress(progressRead.window);return;
+      if(!active||!ownerId||(progressRead?!onProgress:!onRecovery)||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(),timeZone)!==today){say(progressRead?'I can’t verify your saved progress right now. Try again when the calendar is available.':'I can’t verify your saved history right now. Try again when the calendar is available.');return;}
+      // These are read-only questions; retire unrelated unsaved suggestions.
+      setFreeUntil(null);setRestOfferUntil(null);setMoveChoices([]);
+      const clarify=(kind:HistoryChoiceKind)=>{
+        keepHistoryChoice({kind,owner:ownerId,day:today,zone:timeZone,openedAt:Date.now()});
+        say(kind==='period'?'I can look at 7, 14 or 30 calendar dates, including today. Which one do you want?':'Which day? You can say yesterday, 12 days ago, or give me the full date. I won’t guess.');
+      };
+      if(progressRead){
+        if(progressRead.kind==='clarify'){clarify('period');return;}
+        say('Here are your saved records for '+progressRead.window+' calendar days, including today. No guesses about days you didn’t log.');onProgress?.(progressRead.window);return;
+      }
+      if(pastRead?.kind==='clarify'){clarify('day');return;}
+      if(pastRead?.kind==='outside'){say(pastRead.day>=today?'That day is today or still ahead. Check Agenda for its current plan.':'I can open the last 30 past dates. That one is older, so I won’t guess what you did.');return;}
+      if(pastRead?.kind==='day'){say('Let’s look at '+formatProjectDate(pastRead.day)+'. I can show what you recorded, not guess what happened.');onRecovery?.(pastRead.day);return;}
     }
     if(/^(?:open|show|view) (?:my |the )?progress journal[.?!]?$/i.test(trimmed)){
       setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
@@ -1098,15 +1122,6 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       if(onProgress){say('Here’s your saved progress history. It doesn’t change tasks or rewards.');onProgress();}
       else say('Open the Progress journal from Home.');
       return;
-    }
-    const pastRead=pastHistoryIntent(trimmed,today);
-    if(pastRead){
-      setMessages(previous=>[...previous,{from:'you',text:trimmed}]);
-      if(pastRead.kind==='clarify'){say('Which day? You can say yesterday, 12 days ago, or give me the full date. I won’t guess.');return;}
-      if(pastRead.kind==='outside'){say(pastRead.day>=today?'That day is today or still ahead. Check Agenda for its current plan.':'I can open the last 30 past dates. That one is older, so I won’t guess what you did.');return;}
-      if(draft||workload||batchRows||frozenBatch||dailyReview||statusReview||statusCheck||catchUpOpen||checkIn||syllabus.review||syllabus.saving||!batchReady||!syllabus.loaded){say('Finish or close your current review first. Nothing changed.');return;}
-      if(!onRecovery||offlineAgenda||agendaLoading||busy||taskError||profileDayKey(new Date(Date.now()),timeZone)!==today){say('I can’t verify your saved history right now. Try again when the calendar is available.');return;}
-      say('Let’s look at '+formatProjectDate(pastRead.day)+'. I can show what you recorded, not guess what happened.');onRecovery(pastRead.day);return;
     }
     const datedRead=datedOverviewIntent(trimmed,today);
     if(datedRead){
@@ -1916,6 +1931,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {label:'Morning check-in',action:()=>quickSubmit('Morning check-in')},
       {label:'Evening review',action:()=>quickSubmit('Evening review')},
       {label:'Check-in history',action:()=>quickSubmit('Daily review history')},
+      ...(onProgress?[{label:'Review saved progress',disabled:offlineAgenda||agendaLoading||busy||!!taskError,action:()=>quickSubmit('Show my progress')}]:[]),
     ]},
     {id:'x',label:'X & me',description:'Take a break, chat, or review what X knows.',tools:[
       {label:'X’s real name',action:()=>quickSubmit('What’s your real name?')},
@@ -2087,6 +2103,17 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
             <Text style={styles.primaryText}>Suggest a task after rest</Text>
           </Pressable>
           <Pressable accessibilityRole="button" style={styles.link} onPress={()=>{setRestFollowUpReady(null);say('Okay. Keep the rest of the time for yourself.')}}><Text style={styles.linkText}>Keep resting</Text></Pressable>
+        </View>}
+        {historyChoice&&currentHistoryChoice(historyChoice)&&<View testID="chat-history-choice" style={styles.freeChoicePanel}>
+          <Text accessibilityRole="header" style={styles.freeChoiceHeading}>{historyChoice.kind==='period'?'Choose a period':'Choose a past date'}</Text>
+          <Text style={styles.freeChoiceHint}>{historyChoice.kind==='period'?'Includes today · Saved records only.':'You can also type a full date or days ago.'}</Text>
+          <View style={styles.freeChoiceRow}>
+            {(historyChoice.kind==='period'?progressWindows.map(n=>n+' days'):['Yesterday','2 days ago']).map(label=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+              disabled={offlineAgenda||agendaLoading||busy||!!taskError} accessibilityState={{disabled:offlineAgenda||agendaLoading||busy||!!taskError}}
+              style={({pressed})=>[styles.freeChoiceButton,styles.historyChoiceButton,(offlineAgenda||agendaLoading||busy||!!taskError)&&{opacity:.5},pressed&&buttonArt.pressed]}
+              onPress={()=>{if(historyChoiceRef.current===historyChoice&&currentHistoryChoice(historyChoice))quickSubmit(label);}}><Text style={styles.linkText}>{label}</Text></Pressable>)}
+          </View>
+          <Pressable accessibilityRole="button" style={({pressed})=>[styles.freeChoiceButton,styles.freeChoiceLeave,pressed&&buttonArt.pressed]} onPress={()=>{if(historyChoiceRef.current===historyChoice){keepHistoryChoice(null);say('Okay. We can leave the history for later.');}}}><Text style={styles.freeChoiceLeaveLabel}>Not now</Text></Pressable>
         </View>}
         {freeUntil !== null && <View testID="chat-free-time-choice" style={styles.freeChoicePanel}>
           <Text accessibilityRole="header" style={styles.freeChoiceHeading}>Your free time</Text>
@@ -2351,6 +2378,7 @@ const styles = StyleSheet.create({
   freeChoiceHeading:{color:blue.ink,fontSize:15,fontWeight:'800'},freeChoiceHint:{color:blue.secondary,fontSize:12,lineHeight:17},
   freeChoiceRow:{flexDirection:'row',gap:7},
   freeChoiceButton:{...buttonArt.tile,minHeight:44,minWidth:0,paddingHorizontal:8,paddingVertical:6,justifyContent:'center',alignItems:'center'},
+  historyChoiceButton:{flex:1},
   freeChoiceRest:{flex:1,backgroundColor:semantic.care.surface,borderColor:semantic.care.ink,borderBottomColor:semantic.care.ink},freeChoiceRestLabel:{color:semantic.care.ink,fontWeight:'800',textAlign:'center'},
   freeChoiceWork:{flex:1,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderBottomColor:semantic.plan.ink},freeChoiceWorkLabel:{color:semantic.plan.ink,fontWeight:'800',textAlign:'center'},
   freeChoiceLeave:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border,borderBottomColor:semantic.muted.ink},freeChoiceLeaveLabel:{color:semantic.muted.ink,fontWeight:'700',textAlign:'center'},

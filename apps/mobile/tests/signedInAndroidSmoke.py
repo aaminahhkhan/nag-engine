@@ -1809,7 +1809,8 @@ def focused_first_plan():
     button("Jump to date",scroll=True)
     assert ui.editable_input("History date").get("text")== (datetime.now(timezone.utc).date()-timedelta(days=12)).isoformat()
     button("Cancel date jump",scroll=True);button("← Chat");ui.find("Message X")
-    fill("Message X","What did I accomplish in the last 14 days?",clear=True);button("Send message")
+    fill("Message X","What did I do last week?",clear=True);button("Send message")
+    ui.scroll_find("Choose a period");button("14 days",scroll=True)
     ui.find("Progress journal");assert ui.find("14 days",checkable=True).get("checked")=="true"
     ui.scroll_find("Agenda records");ui.scroll_find("Checked");ui.capture("native-progress-exact-period")
     button("Day by day");date=datetime.now(timezone.utc).date()-timedelta(days=12)
