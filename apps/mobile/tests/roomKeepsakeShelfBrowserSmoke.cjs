@@ -9,10 +9,69 @@ const earned={puzzle:{dials:[2,0,3],opened:true,attempts:1},
   hunt:{found:['ink-mark','rain-note','folded-page','loose-button','paper-moon'],finished:true},
   score:{wins:1,losses:0,draws:0},rounds:1,airplaneBest:60};
 const items=[['brass-star','The brass star'],['first-win','First victory'],['room-explorer','Room explorer'],['paper-plane','Paper pilot']];
+async function playInTwoRooms(browser,width,height,reducedMotion) {
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion});
+  const button=(page,name)=>page.getByRole('button',{name,exact:typeof name==='string'});
+  const stored=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+  const openRoom=async page=>{
+    await page.goto(url);
+    await button(page,'More room actions').tap();
+    await button(page,'Play with X').tap();
+  };
+  const waitForSave=(page,expected,timeout=8000)=>page.waitForFunction(({key,expected})=>{
+    const state=JSON.parse(localStorage.getItem(key)||'null');
+    return state&&Object.entries(expected).every(([field,value])=>state[field]===value);
+  },{key,expected},{timeout});
+  try {
+    const first=await context.newPage();
+    const second=await context.newPage();
+    await Promise.all([openRoom(first),openRoom(second)]);
+    for(const page of [first,second]){
+      await button(page,'Inspect the secret box on the shelf').tap();
+      await button(page,'Lift the brass latch').waitFor();
+    }
+
+    await button(first,/^Rotate puzzle dial 1:/).tap();
+    await button(first,/^Rotate puzzle dial 1:/).tap();
+    await button(first,/^Rotate puzzle dial 3:/).tap();
+    await button(first,/^Rotate puzzle dial 3:/).tap();
+    await button(first,/^Rotate puzzle dial 3:/).tap();
+    await button(first,'Lift the brass latch').tap();
+    await first.getByText('A brass star. Saved in Keepsakes.',{exact:true}).waitFor();
+    await first.waitForFunction(key=>JSON.parse(localStorage.getItem(key)||'null')?.puzzle.opened,key);
+    const solved=(await stored(first)).puzzle;
+    await button(second,/^Rotate puzzle dial 1:/).tap();
+
+    for(const page of [first,second]){
+      await button(page,'‹ Back to room objects').tap();
+      await button(page,'Challenge X by his chair').tap();
+      await button(page,'Choose rock').waitFor();
+    }
+    await Promise.all([button(first,'Choose rock').tap(),button(second,'Choose paper').tap()]);
+    await Promise.all([button(first,'Play another round').waitFor(),button(second,'Play another round').waitFor()]);
+    await first.waitForFunction(key=>JSON.parse(localStorage.getItem(key)||'null')?.rounds>=1,key);
+    const settled=await stored(first);
+    assert.deepEqual(settled.puzzle,solved,'A stale dial must never remove the earned brass star');
+    await waitForSave(first,{rounds:2});
+    const final=await stored(first);
+    assert.equal(Object.values(final.score).reduce((sum,count)=>sum+count,0),2,'Each played round contributes exactly one result');
+    assert.equal(Object.values(final.score).filter(n=>n===1).length,2,'Both different results survive');
+    await second.reload();
+    await button(second,'Keepsakes').tap();
+    await second.getByTestId('room-shelf-item-brass-star').waitFor();
+    assert.deepEqual(await stored(second),final,'Reopening the shelf preserves exact game progress');
+    console.log(width+' px: solved puzzle and both real duel results survive concurrent rooms and reload');
+  } finally {
+    await context.close();
+  }
+}
+
 (async()=>{
   fs.mkdirSync(output,{recursive:true});
   const browser=await chromium.launch({headless:true});
   try{
+    for(const [width,height] of [[360,780],[390,844],[430,900]])
+      await playInTwoRooms(browser,width,height,width===390?'no-preference':'reduce');
     for(const [width,height] of [[320,640],[360,780],[390,844],[430,900]]){
       const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion:width===430?'reduce':'no-preference'});
       try{

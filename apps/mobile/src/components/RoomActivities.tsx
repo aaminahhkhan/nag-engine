@@ -1,9 +1,9 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
 import {
-  roomActivityAlbum, keepsakeProgress, huntProgress, decodeRoomActivitySave, initialRoomActivitySave,
+  roomActivityAlbum, keepsakeProgress, huntProgress, decodeRoomActivitySave, initialRoomActivitySave, mergeRoomActivityProgress,
   inspectHuntSpot, playRps, rotatePuzzleDial,
   tallyRps, tryOpenPuzzleBox,
   type Hand, type HuntSpot, type RoomActivitySave, type KeepsakeAlbum,
@@ -101,11 +101,17 @@ function PixelRoomObject({game}:{game:Exclude<Game, 'menu'>}) {
 
 const roomSaveWrites=new Map<string,Promise<void>>();
 function updateRoomSave(key:string,update:(previous:Save)=>Save):Promise<void>{
-  const write=(roomSaveWrites.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
-    const previous=decodeRoomActivitySave(await AsyncStorage.getItem(key));
+  const apply=async()=>{
+    const raw=await AsyncStorage.getItem(key);
+    const previous=decodeRoomActivitySave(raw);
     const next=update(previous);
-    if(next!==previous)await AsyncStorage.setItem(key,JSON.stringify(next));
-  });
+    if(next!==previous&&!(await AsyncStorage.compareAndSetItem(key,raw,JSON.stringify(next)))) {
+      throw Error('Room progress changed before the save completed.');
+    }
+  };
+  const write=(roomSaveWrites.get(key)??Promise.resolve()).catch(()=>{}).then(()=>
+    Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks
+      ? navigator.locks.request('lifequest:'+key,apply) : apply());
   roomSaveWrites.set(key,write);
   return write.finally(()=>{if(roomSaveWrites.get(key)===write)roomSaveWrites.delete(key);});
 }
@@ -176,18 +182,12 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     return () => { active = false; };
   }, [key,loadingRetry]);
   useEffect(() => {
-    if (!loaded || data===baseline.current) return;
     const before=baseline.current;
+    if (!loaded || !before || data===before) return;
     baseline.current=data;
     let active=true;
-    void updateRoomSave(key,previous=>{
-      const found=[...new Set([...previous.hunt.found,...data.hunt.found])];
-      const hunt={found,finished:false};
-      return {...previous,
-        puzzle:data.puzzle===before?.puzzle?previous.puzzle:data.puzzle,
-        ...((before?.rounds!==data.rounds&&data.rounds>=previous.rounds)?{rounds:data.rounds,score:data.score}:{}),
-        hunt:{...hunt,finished:huntProgress(hunt).complete}};
-    }).catch(()=>{if(active)setError('Unable to save game progress.');});
+    void updateRoomSave(key,previous=>mergeRoomActivityProgress(previous,before,data))
+      .catch(()=>{if(active)setError('Unable to save game progress.');});
     return ()=>{active=false;};
   }, [data, key, loaded]);
 

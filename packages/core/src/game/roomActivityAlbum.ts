@@ -34,6 +34,25 @@ export function decodeRoomActivitySave(raw:string|null):RoomActivitySave {
   }catch{throw new Error('Saved room progress could not be read safely. No memories were reset.');}
 }
 
+/** Apply progress since this room's last local snapshot to the stored room.
+ * A stale room can add a real round or discovery, but cannot relock a box. */
+export function mergeRoomActivityProgress(latest:RoomActivitySave,before:RoomActivitySave,after:RoomActivitySave):RoomActivitySave {
+  const found=[...new Set([...latest.hunt.found,...after.hunt.found])];
+  const hunt={found,finished:false};
+  const puzzle=latest.puzzle.opened||before.puzzle===after.puzzle
+    ? latest.puzzle
+    : {...after.puzzle,attempts:latest.puzzle.attempts+after.puzzle.attempts-before.puzzle.attempts};
+  return {...latest,puzzle,
+    rounds:latest.rounds+after.rounds-before.rounds,
+    score:{
+      wins:latest.score.wins+after.score.wins-before.score.wins,
+      losses:latest.score.losses+after.score.losses-before.score.losses,
+      draws:latest.score.draws+after.score.draws-before.score.draws,
+    },
+    hunt:{...hunt,finished:huntProgress(hunt).complete},
+  };
+}
+
 /** The album and physical shelf are the same projection of earned local progress.
  * No new prizes, separate inventory, currency or inferred timestamps.
  */

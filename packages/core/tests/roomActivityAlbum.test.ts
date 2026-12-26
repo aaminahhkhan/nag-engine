@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {roomActivityAlbum,decodeRoomActivitySave,initialRoomActivitySave} from '../src/game/roomActivityAlbum';
+import {roomActivityAlbum,decodeRoomActivitySave,initialRoomActivitySave,mergeRoomActivityProgress} from '../src/game/roomActivityAlbum';
 import {initialPuzzleBox} from '../src/game/puzzleBox';
 import {initialHunt, ROOM_HUNT_CLUES} from '../src/game/roomScavengerHunt';
 
@@ -33,5 +33,27 @@ describe('shared room activity album and physical shelf',()=>{
     const saved={...initialRoomActivitySave(),rounds:1,score:{wins:1,losses:0,draws:0},airplaneBest:80};
     expect(decodeRoomActivitySave(JSON.stringify(saved))).toEqual(saved);
     expect(roomActivityAlbum(decodeRoomActivitySave(JSON.stringify(saved))).items.map(i=>i.id)).toEqual(['first-win','paper-plane']);
+  });
+  it('keeps earned puzzle and flight progress when an older room touches a dial',()=>{
+    const before=initialRoomActivitySave();
+    const solved={...before,puzzle:{dials:[2,0,3] as const,opened:true,attempts:1},airplaneBest:81};
+    const stale={...before,puzzle:{...before.puzzle,dials:[1,0,0] as const}};
+    const merged=mergeRoomActivityProgress(solved,before,stale);
+    expect(merged.puzzle).toEqual(solved.puzzle);
+    expect(merged.airplaneBest).toBe(81);
+    expect(roomActivityAlbum(merged).items.map(item=>item.id)).toEqual(['brass-star','paper-plane']);
+  });
+  it('keeps the results of both rooms and combines separately discovered clues',()=>{
+    const before={...initialRoomActivitySave(),rounds:3,score:{wins:1,losses:1,draws:1}};
+    const first={...before,rounds:4,score:{wins:2,losses:1,draws:1},
+      hunt:{found:['ink-mark'],finished:false}};
+    const second={...before,rounds:4,score:{wins:1,losses:1,draws:2},
+      hunt:{found:['rain-note'],finished:false}};
+    const merged=mergeRoomActivityProgress(first,before,second);
+    expect(merged.rounds).toBe(5);
+    expect(merged.score).toEqual({wins:2,losses:1,draws:2});
+    expect(merged.hunt).toEqual({found:['ink-mark','rain-note'],finished:false});
+    expect(mergeRoomActivityProgress(merged,second,{...second,hunt:{found:['rain-note','folded-page'],finished:false}}).score)
+      .toEqual(merged.score);
   });
 });
