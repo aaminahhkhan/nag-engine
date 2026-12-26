@@ -27,6 +27,7 @@ export * from './game/roomVisit';
 export * from './planner/memory';
 
 export * from './planner/fileEvidence';
+export * from './planner/projectReferences';
 
 export * from './planner/dayCheckIn';
 

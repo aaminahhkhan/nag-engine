@@ -885,6 +885,21 @@ def project_chat_capture():
     ui.scroll_find("Progress note saved for ",exact=False);ui.scroll_find("Reviewed the report outline.")
     ui.capture("native-project-progress-saved");button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X project name, authored deadline and next step, reviewed deadline and next-step change, reviewed dated progress note, no reward.",flush=True)
+    # User-authored HTTPS reference in the same actual saved card, not a
+    # folder check or task completion. Never open the external resource here.
+    def open_refs():
+        button("Cards",scroll=True);button("Open card: Cedar QA",scroll=True);ui.study_card_section("Records")
+        button("Open reference links",scroll=True)
+    open_refs();button("Add reference link",scroll=True);fill("Reference name","QA rubric")
+    fill("Reference HTTPS address","https://course.example.invalid/rubric")
+    button("Review reference",scroll=True);ui.scroll_find("Review reference",exact=True)
+    button("Confirm reference",scroll=True);ui.scroll_find("Reference saved on this device.")
+    ui.capture("native-project-reference-saved");ui.launch_clean_qa();ui.find("Fresh Cedar");open_refs()
+    ui.scroll_find("QA rubric");ui.scroll_find("https://course.example.invalid/rubric");ui.capture("native-project-reference-restored")
+    button("Remove reference: QA rubric",scroll=True);button("Confirm remove reference",scroll=True)
+    ui.scroll_find("Reference removed.");ui.scroll_find("Reviewed the report outline.");button("Home");ui.find("0 Coins")
+    print("PASS: installed explicit local reference save, cold restore and remove, progress preserved, no external open or reward.",flush=True)
+
 
 
 def document_overflow_open(tree):
@@ -1379,9 +1394,44 @@ def focused_calm_return_checkin():
                     {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
         with urlopen(req,timeout=5) as resp:return json.load(resp)
     assert result()=={"attempts":0,"claims":0,"shown":[]}
-    for _ in range(16):button("Poke X")
-    ui.find("X is taking a break ·",exact=False);ui.capture("native-calm-return-break")
-    button("Agenda");ui.find("Poke X",timeout=60)
+    # A native full hierarchy dump before every tap took over 60 seconds
+    # in run 51888670395; it was not one rolling-window burst. Read the
+    # actual enabled target once (the Home companion is dock-anchored)
+    # and issue exactly 16 ordinary physical input taps. No injected state,
+    # artificial timestamps or change to the actual shutdown threshold.
+    def break_result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/return-break-result",json.dumps({"email":RETURN_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    assert break_result()=={"pokes":0,"span_ms":0,"started":0,"duration_seconds":None}
+    node=ui.find("Poke X")
+    assert node.get("package")==ui.PACKAGE and node.get("enabled")=="true" and node.get("clickable")=="true"
+    left,top,right,bottom=ui.visible_bounds(node)
+    assert right-left>=44 and bottom-top>=44
+    x,y=(left+right)//2,(top+bottom)//2
+    before=time.monotonic()
+    ui.adb("shell",f"for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do input tap {x} {y}; sleep 0.08; done")
+    assert time.monotonic()-before<60,"Physical taps exceeded the real 60-second window"
+    # The countdown changes every second, so normal uiautomator's idle
+    # requirement can miss a genuine 30-second break. Use the same installed
+    # package-whitelisted live tree as the focus timer ONLY for this stage.
+    if focus_live_enabled=="1":
+        os.environ["LIFEQUEST_QA_LIVE_SNAPSHOT"]="1";ui._live_snapshot_until=time.monotonic()+30
+    try:
+        ui.find("X is taking a break ·",exact=False,timeout=20)
+        ui.capture("native-calm-return-break")
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            evidence=break_result()
+            if evidence["pokes"]==16 and evidence["started"]==1:break
+            time.sleep(.25)
+        else:raise AssertionError(f"Actual Home poke receipts did not match: {evidence}")
+        assert evidence["span_ms"]<60000 and evidence["duration_seconds"]==30
+        print(f"Native F4 actual Home poke evidence: {evidence}",flush=True)
+        button("Agenda")
+    finally:
+        os.environ.pop("LIFEQUEST_QA_LIVE_SNAPSHOT",None);ui._live_snapshot_until=0
+    ui.find("Poke X",timeout=60)
     assert result()["claims"]==0
     ui.touch(checked("Review lecture notes",False));checked("Review lecture notes",True)
     assert result()["claims"]==0,"One actual mark must remain silent"

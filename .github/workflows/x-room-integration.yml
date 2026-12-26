@@ -301,6 +301,7 @@ jobs:
             learningTaskDraftBrowserSmoke.cjs \
             projectBriefBrowserSmoke.cjs \
             projectLibraryBrowserSmoke.cjs \
+            projectReferencesBrowserSmoke.cjs \
             progressJournalBrowserSmoke.cjs \
             confirmedMoveNagBrowserSmoke.cjs \
             eveningReviewBrowserSmoke.cjs \

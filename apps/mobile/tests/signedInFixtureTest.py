@@ -304,6 +304,27 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(undo,token,{"p_occurrence_id":first["occurrence_id"],"p_client_event_id":str(uuid.uuid4())})[0],200)
         self.assertIsNone(self.call(snap,token,read)[1]["target"])
 
+    def test_return_break_diagnostics_are_read_only_exact_home_poke_receipts(self):
+        token,owner=self.login(fixture.RETURN_USER)
+        other,other_owner=self.login(fixture.EXISTING)
+        endpoint="/qa/return-break-result"
+        self.assertEqual(self.call(endpoint,data={"email":fixture.RETURN_USER})[0],403)
+        self.assertEqual(self.call(endpoint,data={"email":fixture.EXISTING},control="local-fixture-clock")[0],403)
+        self.assertEqual(self.call(endpoint,data={"email":fixture.RETURN_USER,"advance":30},control="local-fixture-clock")[0],403)
+        def read():return self.call(endpoint,data={"email":fixture.RETURN_USER},control="local-fixture-clock")[1]
+        self.assertEqual(read(),{"pokes":0,"span_ms":0,"started":0,"duration_seconds":None})
+        log="/rest/v1/rpc/log_owned_event";now=fixture.now()
+        payload={"p_expected_owner":owner,"p_client_event_id":str(uuid.uuid4()),"p_type":"x_poked","p_payload":{"count":1},"p_screen":"home","p_occurred_at":now.isoformat()}
+        for patch in ({"p_expected_owner":other_owner},{"p_payload":{"count":16}},{"p_screen":"room"}):
+            self.assertEqual(self.call(log,token,{**payload,**patch})[0],403)
+        self.assertEqual(self.call(log,token,payload)[0],200);self.assertEqual(self.call(log,token,payload)[0],200)
+        self.assertEqual(read(),{"pokes":1,"span_ms":0,"started":0,"duration_seconds":None})
+        from datetime import timedelta
+        self.assertEqual(self.call(log,token,{**payload,"p_client_event_id":str(uuid.uuid4()),"p_occurred_at":(now+timedelta(seconds=2)).isoformat()})[0],200)
+        before=dict(fixture.ACCOUNTS[fixture.RETURN_USER]["state"])
+        self.assertEqual(read(),{"pokes":2,"span_ms":2000,"started":0,"duration_seconds":None})
+        self.assertEqual(fixture.ACCOUNTS[fixture.RETURN_USER]["state"],before)
+
     def test_calm_return_requires_actual_separated_marks_and_one_claim(self):
         from unittest.mock import patch
         from datetime import datetime,timezone,timedelta

@@ -25,6 +25,7 @@ import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isReca
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
+import ProjectReferenceLinks from './ProjectReferenceLinks';
 import FolderEvidenceReview from './FolderEvidenceReview';
 import FocusedSectionTabs from './FocusedSectionTabs';
 
@@ -426,7 +427,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         {detailSection==='overview'&&<View style={styles.cardSummary}>
           <Text style={styles.label}>AT A GLANCE</Text>
           <Text style={styles.copy}>{card.kind==='exam'?(card.chapters?.length??0)+' chapters · '+(card.studyPlan?.sessions.length??0)+' study blocks':(card.learningPath?.length??0)+' learning steps'}</Text>
-          <Text style={styles.muted}>{card.revisionQuestions?.length??0} recall cards · {card.progress.length} progress notes{card.fileEvidence?' · File clue saved':''}</Text>
+          <Text style={styles.muted}>{card.revisionQuestions?.length??0} recall cards · {card.progress.length} progress notes{card.fileEvidence?' · File clue saved':''}{card.references?.length?' · '+card.references.length+' reference '+(card.references.length===1?'link':'links'):''}</Text>
           {!!card.focusSession&&<Action label="View active focus" primary disabled={saving} onPress={()=>askLeave('open focus practice',()=>setDetailSection('practice'))}/>}
         </View>}
         {detailSection==='plan'&&<>
@@ -531,6 +532,22 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
               if(!current||existing.filter(item=>item.id===card.id).length!==1||current.title!==card.title||
                 JSON.stringify(current.fileEvidence??null)!==JSON.stringify(prior??null))return existing;
               changed=true;return existing.map(item=>item.id===card.id?{...item,fileEvidence}:item);
+            },guard);
+            return ok&&changed;
+          }}/>
+        <ProjectReferenceLinks key={card.id+'-refs'} saved={card.references} disabled={saving}
+          scope={JSON.stringify([projects.ownerId,card.id,card.title,card.references??[]])}
+          onChange={async(next,prior,scope)=>{
+            const expectedOwner=projects.ownerId;
+            const guard=()=>focusScope.current.owner===expectedOwner;
+            if(!guard()||scope!==JSON.stringify([expectedOwner,card.id,card.title,prior]))return false;
+            let changed=false;
+            const ok=await write(existing=>{
+              const current=existing.find(item=>item.id===card.id);
+              if(!current||existing.filter(item=>item.id===card.id).length!==1||current.title!==card.title||
+                JSON.stringify(current.references??[])!==JSON.stringify(prior))return existing;
+              changed=true;
+              return existing.map(item=>item.id===card.id?{...item,references:next}:item);
             },guard);
             return ok&&changed;
           }}/>

@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),{chromium}=require('playwright');
 const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',fixture='http://127.0.0.1:18765',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-calm-return-real';
 const email='calm-return@example.invalid',rule='F4_back_and_calm';fs.mkdirSync(out,{recursive:true});
-const result=async()=>{const r=await fetch(fixture+'/qa/passive-result',{method:'POST',headers:{apikey:'local-signed-in-fixture-only','Content-Type':'application/json','X-LifeQuest-QA-Control':'local-fixture-clock'},body:JSON.stringify({email})});assert.equal(r.status,200);return r.json()};
+const result=async(path='/qa/passive-result')=>{const r=await fetch(fixture+path,{method:'POST',headers:{apikey:'local-signed-in-fixture-only','Content-Type':'application/json','X-LifeQuest-QA-Control':'local-fixture-clock'},body:JSON.stringify({email})});assert.equal(r.status,200);return r.json()};
 async function until(f,label,n=175){for(let i=0;i<n;i++){if(await f())return;await new Promise(r=>setTimeout(r,150))}throw Error(label)}
 (async()=>{const browser=await chromium.launch({headless:true});try{const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'UTC'}),page=await ctx.newPage(),errors=[],external=[],claims=[],breaks=[],writes=[];
  page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.method()!=='POST')return;if(r.url().endsWith('/rpc/claim_calm_return_nag'))claims.push(r.postDataJSON().p_request);if(r.url().endsWith('/rpc/apply_owned_shutdown_cooldown'))breaks.push(r.postDataJSON());if(/\/rpc\/(save_reviewed_task_creation|complete_occurrence|uncomplete_occurrence|adjust_trust|claim_reward|purchase_reward|create_task)$/.test(r.url()))writes.push(r.url().split('/').at(-1));});
@@ -14,7 +14,10 @@ async function until(f,label,n=175){for(let i=0;i<n;i++){if(await f())return;awa
  try{
   await page.goto(site);await login(email);await t('Returning Hazel').waitFor();await t('0 Coins').waitFor();assert.deepEqual(await result(),{attempts:0,claims:0,shown:[]});
   const poke=b('Poke X');await poke.waitFor();for(let i=0;i<16;i++)await poke.tap();await until(()=>breaks.length===1,'actual break not requested');
-  await page.getByTestId('x-cooldown-notice').waitFor();await b('Agenda').tap();await page.getByTestId('x-cooldown-notice').waitFor({state:'hidden',timeout:60000});
+  await page.getByTestId('x-cooldown-notice').waitFor();
+  await until(async()=>{const evidence=await result('/qa/return-break-result');return evidence.pokes===16&&evidence.started===1},'actual Home poke receipts missing');
+  const evidence=await result('/qa/return-break-result');assert(evidence.span_ms<60000);assert.equal(evidence.duration_seconds,30);
+  await b('Agenda').tap();await page.getByTestId('x-cooldown-notice').waitFor({state:'hidden',timeout:60000});
   assert.equal((await result()).claims,0);await mark('Review lecture notes');assert.equal((await result()).claims,0);
   // Observe two separately made marks at least two real minutes apart. Silence
   // during the wait is required; there is no inference of continuous use.

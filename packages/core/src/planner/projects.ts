@@ -2,13 +2,14 @@ import type {LearningStep} from './learningPath';
 import type { ChapterImport } from './chatSyllabus';
 import type { FocusLogRecord,FocusSession } from './focusSession';
 import type { ProjectFileEvidence } from './fileEvidence';
+import type {ProjectReference} from './projectReferences';
 import type { ExamChapter, RevisionSchedule, RevisionRound } from './revisionPlan';
 import type { StudyPlan, StudySession } from './studyWeek';
 
 export type ProjectInput = { title: string; kind: 'exam' | 'project'; dueDate: string; nextStep: string };
 export type ProjectProgress = { id: string; date: string; note: string; revisionRound?: RevisionRound; focusLog?:FocusLogRecord };
 export type RevisionQuestion = { id: string; prompt: string; answer: string; explanation?:string; chapterId?: string; schedule?: RevisionSchedule; choices?: string[]; correctChoice?: number };
-export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; revisionQuestions?: RevisionQuestion[]; chapters?: ExamChapter[]; syllabusImports?: ChapterImport[]; focusSession?: FocusSession;learningPath?:LearningStep[] };
+export type ProjectCard = ProjectInput & { id: string; progress: ProjectProgress[]; completed?: boolean; studyPlan?: StudyPlan; fileEvidence?: ProjectFileEvidence; references?:ProjectReference[]; revisionQuestions?: RevisionQuestion[]; chapters?: ExamChapter[]; syllabusImports?: ChapterImport[]; focusSession?: FocusSession;learningPath?:LearningStep[] };
 
 export function validProjectDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

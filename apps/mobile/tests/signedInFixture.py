@@ -342,7 +342,7 @@ def calm_return_account():
     a["profile"].update(timezone=zone,nags_enabled=True)
     day=at.astimezone(ZoneInfo(zone)).date().isoformat()
     add_task(a,"Review lecture notes",day,duration=None);add_task(a,"Put away books",day,duration=None)
-    a.update(timed_receipts={},timed_requests={},timed_attempts=0,quick_seen=set(),return_breaks={})
+    a.update(timed_receipts={},timed_requests={},timed_attempts=0,quick_seen=set(),return_breaks={},return_pokes={})
     return a
 
 
@@ -607,6 +607,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reject("Invalid fixture clock step")
                 ACCOUNTS[email]["focus_offset"] += seconds
                 return self.respond({"advanced":seconds})
+            # Read-only diagnostics for the real native/credential poke journey.
+            # No clock, shutdown or account state changes via this endpoint.
+            if self.command=="POST" and u.path=="/qa/return-break-result":
+                if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or b!={"email":RETURN_USER}:
+                    return self.reject("QA control required",403)
+                a=ACCOUNTS.get(RETURN_USER)
+                if not a:return self.reject("Fixture account unavailable",404)
+                times=sorted(a["return_pokes"].values())
+                started=[r for r in a["return_breaks"].values() if r["outcome"]=="started"]
+                return self.respond({"pokes":len(times),"span_ms":round((times[-1]-times[0]).total_seconds()*1000) if times else 0,
+                    "started":len(started),"duration_seconds":started[0]["duration_seconds"] if started else None})
             if self.command=="POST" and u.path=="/qa/passive-result":
                 if self.headers.get("X-LifeQuest-QA-Control")!="local-fixture-clock" or set(b)!={"email"} or b["email"] not in (PASSIVE_USER,RHYTHM_USER,PLAN_USER,LATE_USER,*COMPLETION_USERS):
                     return self.reject("QA control required",403)
@@ -1071,6 +1082,15 @@ class Handler(BaseHTTPRequestHandler):
         if action == "log_owned_event":
             if not b.get("p_client_event_id"):
                 return self.reject("Missing event receipt")
+            if a["user"]["email"]==RETURN_USER and b.get("p_type")=="x_poked":
+                if b.get("p_expected_owner")!=a["user"]["id"] or b.get("p_screen")!="home" or b.get("p_payload")!={"count":1}:
+                    return self.reject("Exact fictional home poke required",403)
+                try:
+                    identity=str(uuid.UUID(b["p_client_event_id"]));stamp=datetime.fromisoformat(b["p_occurred_at"].replace("Z","+00:00"))
+                    if stamp.tzinfo is None:raise ValueError("Missing offset")
+                except (TypeError,ValueError,AttributeError,KeyError):
+                    return self.reject("Invalid fictional poke")
+                a["return_pokes"].setdefault(identity,stamp)
             if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin","C5_plan_checkin","D6_late_completion","D6_late_pattern","B4_task_marked_early","B6_task_marked_on_time","D5_quick_checkmarks","F4_back_and_calm"):
                 payload=b.get("p_payload") or {};claimed=a["passive_claims"].get(payload.get("reminder_key"))
                 if not claimed or payload.get("rule_id")!=claimed["rule_id"] or payload.get("passive_claim_id")!=claimed["claim_id"] or payload.get("sequence_id")!=claimed["claim_id"] or payload.get("beat_index")!=0:
