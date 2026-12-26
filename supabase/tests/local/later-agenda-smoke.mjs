@@ -87,6 +87,47 @@ try{
   const p=await routineRead(d,null,A,nyToday,'America/New_York');let rows=p.rows;if(p.has_more)rows=[...rows,...(await routineRead(d,{id:p.rows.at(-1).task_id,fingerprint:p.fingerprint},A,nyToday,'America/New_York')).rows];
   const r=rows.find(r=>r.task_id===routineIds[1]);assert(r);assert.equal(r.clock,hour);assert.equal(r.at,null,'Ambiguous or missing wall time has no inferred instant');
  }
+
+ // Real previous-date routine windows, including a two-date DST carry.
+ await db.exec('reset role');await db.query("update profiles set timezone='UTC' where user_id=$1",[A]);await actor(A);
+ const target=shift(today,50),prev=shift(target,-1);
+ const priorWeek=new Date(prev+'T00:00:00Z').getUTCDay()||7;
+ const addNight=async(title,clock,minutes,days=[priorWeek],startDate=prev)=>{
+  const id=(await create(title,startDate,clock,'routine')).task_id;
+  await db.exec('reset role');await db.query("update tasks set routine_start_date=$2::date,recurrence=$3::jsonb,duration_min=$4 where id=$1",[id,startDate,{days},minutes]);await actor(A);return id;
+ };
+ const late=[];for(let n=0;n<21;n++)late.push(await addNight('Night '+n,'23:30',90));
+ const moved=await addNight('Moved after midnight','20:00',120);
+ const skipped=await addNight('Skipped overnight','23:30',90);
+ await addNight('Ends at midnight','23:00',60);
+ await addNight('Not started','23:30',90,[priorWeek],target);
+ await addNight('Missing length','23:30',null);
+ await db.exec('reset role');
+ await db.query("insert into task_occurrences(user_id,task_id,occurrence_date,planned_clock,scheduled_at,clock_override,status) values($1,$2,$3::date,'23:00',$4::timestamptz,true,'pending'),($1,$5,$3::date,'23:30',$6::timestamptz,false,'skipped')",[A,moved,prev,prev+'T23:00:00Z',skipped,prev+'T23:30:00Z']);
+ await db.query("update tasks set schedule_time='23:30',duration_min=90 where id=$1",[foreignRoutine]);await actor(A);
+ const carry=(d=target,cursor=null,owner=A,nowDay=today,z='UTC')=>val("select later_routine_continuations($1,$2,$3::date,$4::date,$5::date,$6,$7)",[owner,z,nowDay,d,cursor?.day??null,cursor?.id??null,cursor?.fingerprint??null]);
+ const carryBefore=await counts(),c1=await carry();assert.equal(c1.rows.length,20);assert(c1.has_more);assert(c1.unresolved>0);
+ const cLast=c1.rows.at(-1),cCursor={day:cLast.day,id:cLast.task_id,fingerprint:c1.fingerprint};
+ const c2=await carry(target,cCursor),both=[...c1.rows,...c2.rows];
+ assert.equal(both.length,22);assert.equal(c2.has_more,false);
+ assert(both.every(r=>r.day===prev&&new Date(r.end_at).toISOString()===target+'T01:00:00.000Z'));
+ assert.equal(both.find(r=>r.task_id===moved).kind,'exception');assert(!both.some(r=>r.task_id===skipped||r.task_id===foreignRoutine));
+ assert.deepEqual(await counts(),carryBefore);
+ await assert.rejects(carry(target,{...cCursor,day:target}),/invalid_cursor/);
+ await assert.rejects(carry(shift(target,1),cCursor),/page_changed/);
+ await db.exec('reset role');await db.query("update tasks set duration_min=30 where id=$1",[late[0]]);await actor(A);await assert.rejects(carry(target,cCursor),/page_changed/);
+ await actor(B);await assert.rejects(carry(),/account_changed/);assert((await carry(target,null,B)).rows.every(r=>r.task_id===foreignRoutine));await actor(A);
+ const spring=dst.find(d=>d.slice(5,7)==='03'&&shift(d,1)<=shift(nyToday,365));
+ if(spring){
+  const dayAfter=shift(spring,1),beforeSpring=shift(spring,-1);
+  const long=await addNight('Long DST routine','23:45',1440,[1,2,3,4,5,6,7],beforeSpring);
+  await db.exec('reset role');await db.query("update profiles set timezone='America/New_York' where user_id=$1",[A]);await actor(A);
+  let p=await carry(dayAfter,null,A,nyToday,'America/New_York'),rows=[...p.rows];
+  while(p.has_more){const l=p.rows.at(-1);p=await carry(dayAfter,{day:l.day,id:l.task_id,fingerprint:p.fingerprint},A,nyToday,'America/New_York');rows.push(...p.rows);}
+  const longRows=rows.filter(r=>r.task_id===long);
+  assert.deepEqual(longRows.map(r=>r.day),[beforeSpring,spring]);assert.equal(new Date(longRows[0].end_at).toISOString(),dayAfter+'T04:45:00.000Z');
+ }
+ console.log('PASS earlier routine windows: exact source date and duration, saved override, skip, midnight boundary, two-date DST, cursor, owner and no writes');
  console.log('PASS future routine plans: exact owner/day, start and weekday, saved exception, stale page, DST and no writes');
  console.log('PASS owner/calendar-bound long-range Agenda, 23 rows exact keyset pages, clock and far/empty ranges, no materialization or wallet changes');
 }finally{await db.close();}

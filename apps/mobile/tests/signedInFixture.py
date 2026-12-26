@@ -22,6 +22,7 @@ EXISTING = "returning@example.invalid"
 FRESH = "fresh@example.invalid"
 PRAYER_USER = "prayer@example.invalid"
 AGENDA_USER = "agenda@example.invalid"
+OVERNIGHT_USER = "overnight@example.invalid"
 PASSIVE_USER = "passive@example.invalid"
 RHYTHM_USER = "rhythm@example.invalid"
 PLAN_USER = "plan@example.invalid"
@@ -169,6 +170,17 @@ def agenda_account():
     a["tasks"][collision]["schedule_time"]="18:25"
     row=next(r for r in a["occurrences"].values() if r["task_id"]==collision)
     row.update(planned_clock="18:25",scheduled_at=fixed_day+"T18:25:00+00:00")
+    return a
+
+
+def overnight_account():
+    a=account(OVERNIGHT_USER,"Night Rowan")
+    first=(now().date()+timedelta(days=30)).isoformat()
+    for title,clock,minutes,weekdays in [("Rowan late review","23:30:00",90,[1,2,3,4,5,6,7]),("Rowan ends at midnight","23:00:00",60,[1,2,3,4,5,6,7])]:
+        tid=str(uuid.uuid4())
+        a["tasks"][tid]={"id":tid,"title":title,"kind":"routine","effort":2,"important":False,
+                         "schedule_time":clock,"duration_min":minutes,"recurrence":{"days":weekdays},
+                         "routine_start_date":first,"offline_revision":str(uuid.uuid4())}
     return a
 
 
@@ -626,7 +638,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond({"attempts":a.get("timed_attempts",a["passive_attempts"]),"claims":len(a["passive_claims"]),"shown":a["passive_shown"]})
             if self.command == "POST" and u.path in ("/auth/v1/token", "/auth/v1/signup"):
                 email = b.get("email")
-                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,LATE_USER,*COMPLETION_USERS)
+                known_email=email in (EXISTING,FRESH,PRAYER_USER,AGENDA_USER,OVERNIGHT_USER,PASSIVE_USER,REPEAT_USER,RHYTHM_USER,GIFT_USER,PLAN_USER,LATE_USER,*COMPLETION_USERS)
                 supplied=b.get("password")
                 if not known_email or supplied != PASSWORD:
                     # This service only accepts fictional test identities.
@@ -642,6 +654,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email] = account(email)
                 if email==AGENDA_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=agenda_account()
+                if email==OVERNIGHT_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=overnight_account()
                 if email==REPEAT_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=repeating_promise_account()
                 if email==PASSIVE_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
@@ -1275,9 +1289,11 @@ class Handler(BaseHTTPRequestHandler):
             rows.sort(key=lambda r:(r["day"],r["id"]))
             return self.respond({"owner_id":owner,"today":today.isoformat(),"zone":zone,"title":title,"start":start.isoformat(),"end":end.isoformat(),
                 "outcome":"too_many" if len(rows)>24 else "found","rows":rows if len(rows)<=24 else []})
-        if action == "later_routine_day":
-            owner=a["user"]["id"];zone=a["profile"]["timezone"]
-            if set(b)!={"expected_owner","expected_today","expected_zone","selected_day","after_id","expected_fingerprint"} or b["expected_owner"]!=owner:
+        if action in ("later_routine_day","later_routine_continuations"):
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];carry=action=="later_routine_continuations"
+            fields={"expected_owner","expected_today","expected_zone","selected_day","after_id","expected_fingerprint"}
+            if carry:fields.add("after_day")
+            if set(b)!=fields or b["expected_owner"]!=owner:
                 return self.reject("Exact routine plan owner required",403)
             current=now().astimezone(ZoneInfo(zone)).date()
             try: selected=calendar_date.fromisoformat(b["selected_day"])
@@ -1285,34 +1301,63 @@ class Handler(BaseHTTPRequestHandler):
             if b["expected_today"]!=current.isoformat() or b["expected_zone"]!=zone or not current+timedelta(days=7)<=selected<=current+timedelta(days=365):
                 return self.reject("Calendar changed",400)
             if (b["after_id"] is None)!=(b["expected_fingerprint"] is None):return self.reject("Invalid cursor",400)
-            rows=[];unresolved=0;day=selected.isoformat()
-            for tid,t in a["tasks"].items():
-                if t.get("kind")!="routine" or t.get("archived_at"):continue
-                o=next((o for o in a["occurrences"].values() if o["task_id"]==tid and o["occurrence_date"]==day),None)
-                days=(t.get("recurrence") or {}).get("days");start=t.get("routine_start_date")
-                valid_days=isinstance(days,list) and bool(days) and all(type(n) is int and 1<=n<=7 for n in days)
-                if not o and (not start or not valid_days):unresolved+=1;continue
-                if not o and (day<start or selected.isoweekday() not in days or day in a["closures"]):continue
-                clock=(o.get("planned_clock") if o else t.get("schedule_time"))
-                clock=clock[:5] if clock else None
-                at=o.get("scheduled_at") if o else None
-                if not o and clock:
-                    try:
-                        wall=datetime.fromisoformat(day+"T"+clock)
-                        instants={wall.replace(tzinfo=ZoneInfo(zone),fold=f).astimezone(timezone.utc) for f in (0,1)}
-                        valid=[at for at in instants if at.astimezone(ZoneInfo(zone)).replace(tzinfo=None)==wall]
-                        at=valid[0].isoformat() if len(valid)==1 else None
-                    except ValueError:at=None
-                rows.append({"task_id":tid,"day":day,"title":t["title"],"effort":t["effort"],"important":t["important"],"minutes":t.get("duration_min"),
-                             "kind":"exception" if o and o.get("clock_override") else "saved" if o else "plan","occurrence_id":o["id"] if o else None,
-                             "status":o["status"] if o else None,"clock":clock,"at":at})
-            rows.sort(key=lambda r:r["task_id"])
-            fingerprint=hashlib.md5(json.dumps([owner,zone,current.isoformat(),day,rows,unresolved],sort_keys=True).encode()).hexdigest()
+            if carry and (b["after_id"] is None)!=(b["after_day"] is None):return self.reject("Invalid cursor",400)
+            rows=[];unresolved=0;legacy=set();day=selected.isoformat()
+            source_days=[selected-timedelta(days=2),selected-timedelta(days=1)] if carry else [selected]
+            if carry and b["after_day"] is not None and b["after_day"] not in [d.isoformat() for d in source_days]:
+                return self.reject("Invalid cursor",400)
+            def wall_instant(date,clock):
+                if not clock:return None
+                try:
+                    wall=datetime.fromisoformat(date+"T"+clock)
+                    instants={wall.replace(tzinfo=ZoneInfo(zone),fold=f).astimezone(timezone.utc) for f in (0,1)}
+                    valid=[at for at in instants if at.astimezone(ZoneInfo(zone)).replace(tzinfo=None)==wall]
+                    return valid[0] if len(valid)==1 else None
+                except ValueError:return None
+            boundary=wall_instant(day,"00:00") if carry else None
+            for source in source_days:
+                source_day=source.isoformat()
+                for tid,t in a["tasks"].items():
+                    if t.get("kind")!="routine" or t.get("archived_at"):continue
+                    o=next((o for o in a["occurrences"].values() if o["task_id"]==tid and o["occurrence_date"]==source_day),None)
+                    days=(t.get("recurrence") or {}).get("days");start=t.get("routine_start_date")
+                    valid_days=isinstance(days,list) and bool(days) and all(type(n) is int and 1<=n<=7 for n in days)
+                    if not o and (not start or not valid_days):
+                        if not carry or source_day not in a["closures"]:legacy.add(tid)
+                        continue
+                    if not o and (source_day<start or source.isoweekday() not in days or source_day in a["closures"]):continue
+                    if carry and o and o["status"]=="skipped":continue
+                    clock=(o.get("planned_clock") if o else t.get("schedule_time"))
+                    instant=wall_instant(source_day,clock) if not o else None
+                    at=o.get("scheduled_at") if o else instant.isoformat() if instant else None
+                    row={"task_id":tid,"day":source_day,"title":t["title"],"effort":t["effort"],"important":t["important"],"minutes":t.get("duration_min"),
+                         "kind":"exception" if o and o.get("clock_override") else "saved" if o else "plan","occurrence_id":o["id"] if o else None,
+                         "status":o["status"] if o else None,"clock":clock[:5] if clock else None,"at":at}
+                    if carry:
+                        try:
+                            at_dt=datetime.fromisoformat(at.replace("Z","+00:00")) if at else None
+                            local=at_dt.astimezone(ZoneInfo(zone)) if at_dt else None
+                            expected=datetime.fromisoformat(source_day+"T"+clock) if clock else None
+                            if not boundary or not local or not expected or local.replace(tzinfo=None)!=expected or type(row["minutes"]) is not int or not 1<=row["minutes"]<=1440:
+                                raise ValueError("Unverified interval")
+                            end=at_dt+timedelta(minutes=row["minutes"])
+                            if not at_dt<boundary<end:continue
+                            row["end_at"]=end.isoformat()
+                        except (TypeError,ValueError,OverflowError):
+                            unresolved+=1;continue
+                    rows.append(row)
+            unresolved+=len(legacy)
+            key=(lambda r:(r["day"],r["task_id"])) if carry else (lambda r:r["task_id"])
+            rows.sort(key=key)
+            fingerprint=hashlib.md5(json.dumps([action,owner,zone,current.isoformat(),day,rows,unresolved],sort_keys=True).encode()).hexdigest()
             if b["after_id"] is not None:
-                if b["expected_fingerprint"]!=fingerprint or not any(r["task_id"]==b["after_id"] for r in rows):return self.reject("Page changed",409)
-                rows=[r for r in rows if r["task_id"]>b["after_id"]]
-            return self.respond({"owner_id":owner,"zone":zone,"today":current.isoformat(),"day":day,"after_id":b["after_id"],"fingerprint":fingerprint,
-                                 "unresolved":unresolved,"has_more":len(rows)>20,"rows":rows[:20]})
+                cursor=(b["after_day"],b["after_id"]) if carry else b["after_id"]
+                if b["expected_fingerprint"]!=fingerprint or not any(key(r)==cursor for r in rows):return self.reject("Page changed",409)
+                rows=[r for r in rows if key(r)>cursor]
+            payload={"owner_id":owner,"zone":zone,"today":current.isoformat(),"day":day,"after_id":b["after_id"],"fingerprint":fingerprint,
+                     "unresolved":unresolved,"has_more":len(rows)>20,"rows":rows[:20]}
+            if carry:payload["after_day"]=b["after_day"]
+            return self.respond(payload)
         if action == "later_agenda_snapshot":
             owner=a["user"]["id"]
             if set(b)!={"expected_owner","expected_today","expected_zone","start_day","end_day","after_day","after_id"} or b["expected_owner"]!=owner:

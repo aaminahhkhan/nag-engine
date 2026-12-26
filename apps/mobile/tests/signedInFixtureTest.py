@@ -78,6 +78,20 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(path,token,{**args,"after_id":result["rows"][0]["task_id"],"expected_fingerprint":"bad"})[0],409)
         self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
 
+    def test_earlier_routine_windows_are_exact_and_read_only(self):
+        token,owner=self.login(fixture.OVERNIGHT_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();day=today+fixture.timedelta(days=31)
+        args={"expected_owner":owner,"expected_today":today.isoformat(),"expected_zone":"UTC","selected_day":day.isoformat(),"after_day":None,"after_id":None,"expected_fingerprint":None}
+        path="/rest/v1/rpc/later_routine_continuations"
+        before=self.call("/rest/v1/task_occurrences",token)[1]
+        code,result=self.call(path,token,args);self.assertEqual(code,200)
+        self.assertEqual([(r["title"],r["day"],r["clock"],r["end_at"]) for r in result["rows"]],[("Rowan late review",(day-fixture.timedelta(days=1)).isoformat(),"23:30",day.isoformat()+"T01:00:00+00:00")])
+        self.assertEqual(self.call(path,token,{**args,"selected_day":(day-fixture.timedelta(days=1)).isoformat()})[1]["rows"],[])
+        self.assertEqual(self.call(path,other,args)[0],403)
+        self.assertEqual(self.call(path,token,{**args,"after_day":day.isoformat(),"after_id":result["rows"][0]["task_id"],"expected_fingerprint":result["fingerprint"]})[0],400)
+        self.assertEqual(before,self.call("/rest/v1/task_occurrences",token)[1])
+
     def test_fictional_gift_claim_once_and_owner_only(self):
         token,owner=self.login(fixture.GIFT_USER)
         other,foreign=self.login(fixture.EXISTING)
