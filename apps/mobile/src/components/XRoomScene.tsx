@@ -96,6 +96,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [sideEye, setSideEye] = useState(false);
   // Stable callback prevents restarting the airplane's phase effects on every render.
   const [spot, setSpot] = useState<RestingSpot>('chair');
+  const pokeButtonRef = useRef<ComponentRef<typeof Pressable>>(null);
   const [idleRoomSize, setIdleRoomSize] = useState({width: 0, height: 0});
   const { visibility, latestVisibility } = useRoomForeground();
   const [idleWalk, setIdleWalk] = useState<{from: RestingSpot; visibility: typeof visibility} | null>(null);
@@ -412,6 +413,11 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     // to the app; never catch up on poses while the user wasn't watching.
     const timer = setTimeout(() => {
       if (latestVisibility.current !== visibility || !readRoomForeground()) return;
+      // The walking actor replaces the button. Leave a keyboard user's target in place.
+      if (Platform.OS === 'web') {
+        const button = pokeButtonRef.current as unknown as HTMLElement | null;
+        if (button?.matches?.(':focus-visible')) return;
+      }
       if (reduceMotion) setSpot(spot === 'chair' ? 'rug' : 'chair');
       else setIdleWalk({from: spot, visibility});
     }, spot === 'chair' ? 38_000 : 29_000);
@@ -718,7 +724,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         accessibilityLabel={deskReading?'X is reading alongside you':'X is keeping your place in his book'} style={styles.chairX}>
         <OutfittedX source={xChair} outfit={outfit} pose="seated" style={styles.xSprite}/>
       </View> : planeActive || teaOpen || playingHideSeek ? null : idleActing ?
-        <RoomIdleWalk from={spot} size={idleRoomSize} outfit={outfit} onArrive={finishIdleWalk}/> : <Pressable accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
+        <RoomIdleWalk from={spot} size={idleRoomSize} outfit={outfit} onArrive={finishIdleWalk}/> : <Pressable ref={pokeButtonRef} accessibilityLabel="Tap X in the room" accessibilityRole="button" onPress={tapX}
+        onBlur={Platform.OS === 'web' ? () => setInteraction(value => value + 1) : undefined}
         accessibilityHint={spot === 'chair' ? (note === 'read' || warning ? 'X is looking away with his arms folded' : 'X is reading in the armchair') : 'X is standing on the rug'}
         testID={note === 'read' ? 'x-chair-offended' : spot === 'chair' ? 'x-chair' : 'x-rug'}
         style={({pressed})=>[spot === 'chair' ? styles.chairX : styles.x,pressed&&styles.hotspotPressed]}>

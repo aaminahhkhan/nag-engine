@@ -22,6 +22,7 @@ async function check(browser, width, height) {
     await page.clock.install();
     await page.goto(url);
     await chair.waitFor();
+    await holdChairWithKeyboard(page, chair);
     await button('More room actions').tap();
     await button('Furniture').tap();
     await button('Back to room').waitFor();
@@ -69,6 +70,26 @@ async function check(browser, width, height) {
   }
 }
 
+async function holdChairWithKeyboard(page, chair) {
+  for (let step = 0; step < 32; step++) {
+    if (await chair.evaluate(element => element === document.activeElement)) break;
+    await page.keyboard.press('Tab');
+  }
+  assert.equal(await chair.evaluate(element => element.matches(':focus-visible')), true,
+    'A real Tab journey must reach the visible X interaction');
+  await page.clock.fastForward(41_000);
+  await page.clock.runFor(55);
+  assert.equal(await chair.count(), 1, 'The quiet timer must not remove the keyboard-focused X');
+  assert.equal(await chair.evaluate(element => element === document.activeElement), true,
+    'Keyboard focus must stay on the actor across the quiet deadline');
+  assert.equal(await page.getByTestId('room-idle-actor').count(), 0);
+  await page.keyboard.press('Tab');
+  assert.equal(await chair.evaluate(element => element === document.activeElement), false);
+  await page.clock.fastForward(20_000);
+  await page.clock.runFor(55);
+  assert.equal(await chair.count(), 1, 'Moving focus starts a fresh quiet interval');
+}
+
 async function checkChairWalk(browser, width, height) {
   const page = await browser.newPage({ viewport: { width, height }, isMobile: true, hasTouch: true,
     reducedMotion: 'no-preference' });
@@ -91,7 +112,8 @@ async function checkChairWalk(browser, width, height) {
     await page.goto(url);
     await chair.waitFor();
     await page.clock.runFor(250);
-    await page.clock.fastForward(38_100);
+    await holdChairWithKeyboard(page, chair);
+    await page.clock.fastForward(18_100);
     await page.clock.runFor(55);
     await actor.waitFor({ timeout: 2500 });
     assert.equal(await chair.count() + await rug.count(), 0, 'Only the moving X can own the scene');
@@ -142,7 +164,7 @@ async function checkChairWalk(browser, width, height) {
     await page.clock.runFor(1500);
     await chair.waitFor();
     assert.equal(await rug.count() + await actor.count(), 0, 'A quick hide/show must cancel the old walk callback');
-    console.log(width + ' px: chair rise, anchored walk both ways, sit, drawer interruption and cancel on hide/show');
+    console.log(width + ' px: keyboard focus held, chair rise, anchored walk both ways, sit, drawer interruption and cancel on hide/show');
   } finally {
     await page.close();
   }
@@ -335,6 +357,7 @@ async function checkDaylight(browser,width,height,reducedMotion) {
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
+    await checkChairWalk(browser,320,720);
     for (const [width,height] of [[360,780],[390,844],[430,900]]) {
       await check(browser,width,height);
       await checkChairWalk(browser,width,height);
