@@ -26,11 +26,11 @@ const cupboardIdleMs=38_000;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, outfit, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false, activityModalOpen=false }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, outfit, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, daylight, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false, activityModalOpen=false }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   outfit?:WardrobeItemId|null;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
-  onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; wateredToday:boolean; livingReady:boolean;
+  onTouchProp: (action:RoomLivingAction) => void; living: RoomLivingState; daylight:number; wateredToday:boolean; livingReady:boolean;
   chairSideProps:ReactNode;
   speech?:string|null; activitiesOpen:boolean; interactionPaused:boolean; interactionRevision:number; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;onArtFailure:()=>void;
@@ -202,9 +202,9 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
         onLoad={()=>markLoaded('panorama')} onError={onArtFailure}/>
       <CupboardDoors width={W} height={H} left={cupboardOrigin*W} open={open} reduceMotion={reduceMotion}
         onOpened={setDoorsOpened}/>
-      <RoomDusk state={living}/>
+      <RoomDusk state={living} daylight={daylight}/>
       <View style={{position:'absolute',left:0,top:0,width:W,height:H}}>
-        <RoomAtmosphereOverlay side="chair" state={living} wateredToday={wateredToday} includeDusk={false}/>
+        <RoomAtmosphereOverlay side="chair" state={living} daylight={daylight} wateredToday={wateredToday} includeDusk={false}/>
         {chairSideProps}
       </View>
       {scene==='rising'&&!reduceMotion&&<Animated.View testID="room-crossing-rise"
@@ -232,7 +232,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
         style={[styles.crossingForeground,foregroundPosition]}
         onLoad={()=>markLoaded('foreground')} onError={onArtFailure}/>
       <Image source={foreground} testID="room-crossing-foreground-dusk" resizeMode="stretch" accessible={false}
-        style={[styles.crossingForeground,foregroundPosition,{tintColor:roomDuskColor,opacity:roomDuskOpacity(living)}]}/>
+        style={[styles.crossingForeground,foregroundPosition,{tintColor:roomDuskColor,opacity:roomDuskOpacity(living,daylight)}]}/>
       <View testID="room-crossing-tabletop-props" pointerEvents="none"
         style={{position:'absolute',left:0,top:0,width:W,height:H,zIndex:4}}>
         <TravelingKettle/>

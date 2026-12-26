@@ -36,7 +36,7 @@ function assertTableClearance(samples,prefix){
 
 async function checkRoom(browser,width,height){
   const context=await browser.newContext({viewport:{width,height},
-    deviceScaleFactor:1,hasTouch:true,isMobile:true});
+    deviceScaleFactor:1,hasTouch:true,isMobile:true,timezoneId:'UTC'});
   const page=await context.newPage();
   const errors=[];
   page.on('pageerror',error=>errors.push('PAGEERROR: '+String(error)));
@@ -47,6 +47,7 @@ async function checkRoom(browser,width,height){
   });
   const prefix=width+'x'+height;
   try{
+    await page.clock.install({time:new Date('2026-12-16T22:00:00Z')});
     await page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
     await page.locator('[data-testid="lifequest-room-offline-preview"]').waitFor({timeout:12000});
     await page.getByText('X’s room',{exact:true}).waitFor({timeout:15000});

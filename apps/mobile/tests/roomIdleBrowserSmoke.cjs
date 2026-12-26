@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const { mkdirSync } = require('node:fs');
+const { join } = require('node:path');
 const { chromium } = require('playwright');
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
 
@@ -194,6 +196,63 @@ async function checkSharedFurniture(browser,width,height) {
   }
 }
 
+async function checkDaylight(browser,width,height,reducedMotion) {
+  const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion,timezoneId:'UTC'});
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const shade=page.getByTestId('room-world-dusk');
+  const windowLight=page.getByTestId('room-window-daylight');
+  const opacity=(layer,value)=>page.waitForFunction(({id,value})=>{
+    const element=document.querySelector('[data-testid="'+id+'"]');
+    return element&&Number(getComputedStyle(element).opacity)===value;
+  },{id:layer,value});
+  const setVisibility=state=>page.evaluate(value=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },state);
+  const savedSettings=()=>page.evaluate(()=>localStorage.getItem('@lifequest/room-living/v1/offline-room-preview'));
+  const capture=async phase=>{
+    if(width!==390)return;
+    const output=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lifequest-room-shots';
+    mkdirSync(output,{recursive:true});
+    await page.screenshot({path:join(output,'390-room-light-'+phase+'.png')});
+  };
+  try {
+    await page.clock.install({time:new Date('2026-12-16T12:00:00Z')});
+    await page.goto(url);
+    await shade.waitFor();
+    await windowLight.waitFor();
+    await opacity('room-window-daylight',.18);
+    await opacity('room-world-dusk',.012);
+    await capture('day');
+
+    await button('Window curtains').tap();
+    await opacity('room-window-daylight',.045);
+    await button('Wall lamp, Lit').tap();
+    await button('Candle, Lit').tap();
+    await opacity('room-world-dusk',.025);
+    const lastFurnitureWrite=await savedSettings();
+    assert(lastFurnitureWrite&&JSON.parse(lastFurnitureWrite).curtainsOpen===false);
+
+    await setVisibility('hidden');
+    await page.clock.setSystemTime(new Date('2026-12-16T18:45:00Z'));
+    assert.equal(await windowLight.evaluate(el=>Number(getComputedStyle(el).opacity)),.045,
+      'Hidden rooms must not refresh their lighting');
+    await setVisibility('visible');
+    await opacity('room-window-daylight',.0225);
+    await opacity('room-world-dusk',.128);
+    await capture('dusk');
+
+    await page.clock.fastForward(105*60_000);
+    await opacity('room-window-daylight',0);
+    await opacity('room-world-dusk',.23);
+    await capture('night');
+    assert.equal(await savedSettings(),lastFurnitureWrite,'Ambient light must not write furniture state');
+    console.log(width+' px ('+reducedMotion+'): window and room brighten by day, respond to curtains, and darken through dusk without a furniture write');
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
@@ -201,6 +260,7 @@ async function checkSharedFurniture(browser,width,height) {
       await check(browser,width,height);
       await checkCupboard(browser,width,height);
       await checkSharedFurniture(browser,width,height);
+      await checkDaylight(browser,width,height,width===390?'no-preference':'reduce');
     }
     await checkCupboard(browser,390,844,'no-preference');
   } finally {

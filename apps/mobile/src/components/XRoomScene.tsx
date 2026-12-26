@@ -17,6 +17,7 @@ import InRoomPaperAirplane from './InRoomPaperAirplane';
 import FutureLettersPanel from './FutureLettersPanel';
 import RoomLivingPanel from './RoomLivingPanel';
 import RoomAtmosphereOverlay, {PlantWatering} from './RoomAtmosphereOverlay';
+import { useRoomDaylight } from '../lib/useRoomDaylight';
 import OutfittedX from './XOutfitLayer';
 import { useRoomLiving } from '../lib/useRoomLiving';
 import { crossingArtWidth } from './roomCrossing';
@@ -289,6 +290,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const rain = useRef(new Animated.Value(0)).current;
   const step = useRef(new Animated.Value(0)).current;
   const open = state?.room_open === true;
+  const daylight = useRoomDaylight(open && foreground);
   const jarSupported=state?.star_jar_available===true;
   const ownsJar=jarSupported && state?.owned.includes(paperStarJarItem.id)===true;
   const jar=usePaperStarJar(noteKey.split('/')[0]);
@@ -532,7 +534,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       interactionPaused={lettersOpen||livingOpen} interactionRevision={interaction}
       chairSideProps={<>{chairSideProps}{looseDeskPaper}</>}
       onArtFailure={()=>{setReturnFromGame(false);setResumeActivity(null);setCrossFrom(null);setAside('The other side didn’t load. Try again.');}}
-      living={roomLiving.state} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
+      living={roomLiving.state} daylight={daylight} wateredToday={roomLiving.wateredToday} livingReady={roomLiving.ready} />
     {activitiesOpen && <RoomActivities ownerKey={noteKey.split('/')[0]} side="cupboard"
       onModalVisibility={setActivityModalOpen}
       presentDuel={setDuel} reduceMotion={reduceMotion} xPresent={cupboardXPresent}
@@ -597,7 +599,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     {!closeUp && <><View ref={chairPropsRef} style={StyleSheet.absoluteFill} pointerEvents={hideWorldControls ? 'none' : 'box-none'}
       accessibilityElementsHidden={hideWorldControls} importantForAccessibility={hideWorldControls ? 'no-hide-descendants' : 'auto'}
       aria-hidden={hideWorldControls}><Image source={roomPanorama} testID="room-chair-art" resizeMode="stretch" style={styles.backgroundArt} accessible={false} />
-      <RoomAtmosphereOverlay side="chair" state={roomLiving.state} wateredToday={roomLiving.wateredToday}/>
+      <RoomAtmosphereOverlay side="chair" state={roomLiving.state} daylight={daylight} wateredToday={roomLiving.wateredToday}/>
       {plantPour>0&&!reduceMotion&&<PlantWatering pour={plantPour}/>}
     {open && !reduceMotion && <Animated.View pointerEvents="none" style={[styles.ambience, {
       opacity: rain.interpolate({ inputRange:[0,1], outputRange:[0,0.18] }),
