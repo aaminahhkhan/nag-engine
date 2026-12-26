@@ -1,10 +1,11 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MIC_MOMENT_TIMING, micMomentBeatAt, micMomentLines, type WardrobeItemId } from '@foundation/core';
 import OutfittedX, {outfitSleeveColor} from './XOutfitLayer';
 import {observeRoomForeground, readRoomForeground} from './roomForeground';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 
 const dancing = require('../../assets/room-props/x-attic-mic.png');
 const caught = require('../../assets/room-props/x-attic-mic-caught.png');
@@ -34,7 +35,9 @@ function BehindChair({outfit}:{outfit?:WardrobeItemId|null}) {
   </View>;
 }
 
-export default function RoomMicMoment({reduceMotion, onEnd, outfit}: {reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null}) {
+export default function RoomMicMoment({reduceMotion, onEnd, outfit, replay}: {
+  reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null;replay:boolean;
+}) {
   const [lines] = useState(() => micMomentLines(Math.random()));
   const [clock,setClock] = useState(() => ({elapsed:0,foreground:readRoomForeground()}));
   const [stageSize,setStageSize] = useState({width:0,height:0});
@@ -43,7 +46,14 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit}: {reduceMoti
   const end=useRef(onEnd);
   const ended=useRef(false);
   end.current=onEnd;
-  const beat = micMomentBeatAt(clock.elapsed,reduceMotion);
+  const dismiss = useCallback(() => {
+    if (ended.current) return;
+    ended.current=true;
+    end.current();
+  }, []);
+  const panelRef = usePanelKeyboard(replay ? 'room-mic-moment' : null, dismiss);
+  const timedBeat = micMomentBeatAt(clock.elapsed,reduceMotion);
+  const beat = replay && timedBeat==='done' ? 'hide' : timedBeat;
   useEffect(()=>{
     let elapsed=0;
     let resumedAt:number|undefined;
@@ -56,8 +66,8 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit}: {reduceMoti
     function scheduleNext() {
       const next=Object.values(MIC_MOMENT_TIMING).find(boundary=>boundary>readElapsed());
       if(next===undefined) {
-        ended.current=true;
-        end.current();
+        // The choice to watch a replay also lets the player leave its last beat.
+        if(!replay)dismiss();
         return;
       }
       timer=setTimeout(()=>{
@@ -83,7 +93,7 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit}: {reduceMoti
       if(!ended.current)setClock({elapsed,foreground});
     });
     return ()=>{stopObserving();clearTimer();};
-  },[]);
+  },[dismiss,replay]);
   useEffect(()=>{
     if(reduceMotion||beat!=='dance'||!clock.foreground){sway.setValue(0);return;}
     const movement=Animated.loop(Animated.sequence([
@@ -110,7 +120,10 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit}: {reduceMoti
   },[beat,clock,dart]);
   const isDashing=beat==='dash';
   const line=beat==='caught'?lines.caught:beat==='hide'?lines.hide:null;
-  return <View pointerEvents="box-none" style={styles.stage}
+  return <View ref={panelRef} pointerEvents={replay?'auto':'box-none'} style={styles.stage}
+    accessibilityViewIsModal={replay} onAccessibilityEscape={dismiss}
+    role={replay && Platform.OS==='web' ? 'dialog' : undefined} aria-modal={replay || undefined}
+    accessibilityLabel={replay ? 'Microphone moment with X' : undefined}
     onLayout={event=>{const {width,height}=event.nativeEvent.layout;setStageSize({width,height});}}>
     {beat==='hide' ? <BehindChair outfit={outfit}/> : beat!=='done' && <Animated.View pointerEvents="none"
       style={[styles.figure,{transform:[
@@ -137,11 +150,7 @@ export default function RoomMicMoment({reduceMotion, onEnd, outfit}: {reduceMoti
       </Animated.View>
     </>}
     {line && <Text accessibilityLiveRegion="polite" style={styles.words}>{line}</Text>}
-    <Pressable accessibilityRole="button" onPress={()=>{
-      if(ended.current)return;
-      ended.current=true;
-      end.current();
-    }} style={styles.skip}>
+    <Pressable accessibilityRole="button" onPress={dismiss} style={styles.skip}>
       <Text style={styles.skipText}>Skip moment</Text>
     </Pressable>
   </View>;

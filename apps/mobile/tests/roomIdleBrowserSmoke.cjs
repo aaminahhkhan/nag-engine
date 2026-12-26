@@ -399,6 +399,88 @@ async function checkWindowReplay(browser, width, height, reducedMotion) {
   }
 }
 
+async function checkMicReplay(browser, width, height, reducedMotion) {
+  const page = await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion});
+  const button = name => page.getByRole('button',{name,exact:true});
+  const menu = button('More room actions');
+  const skip = button('Skip moment');
+  const hands = page.getByTestId('mic-hiding-hands');
+  try {
+    const now = Date.parse('2026-12-09T14:00:00Z');
+    await page.clock.install({time:now});
+    await page.clock.pauseAt(now+1000);
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    await button('Replay moment').focus();
+    await page.keyboard.press('Enter');
+    await page.getByTestId('mic-dancing-x').waitFor();
+    await page.clock.runFor(2_250);
+    await page.getByTestId('mic-caught-x').waitFor();
+    await page.clock.runFor(3_350);
+    if (reducedMotion==='reduce') {
+      assert.equal(await page.getByTestId('mic-dashing-x').count(),0);
+    } else {
+      await page.getByTestId('mic-dashing-x').waitFor();
+    }
+    await page.clock.runFor(550);
+    await hands.waitFor();
+    assert.equal(await hands.getByTestId('mic-chair-cuff').count(),2);
+
+    // A player can spend longer inspecting the final in-room beat.
+    await page.clock.fastForward(6_000);
+    assert.equal(await skip.count(),1,'The selected microphone replay must remain dismissible after its last beat');
+    assert.equal(await hands.count(),1,'Hold the same two chair grips without respawning the actor');
+    assert.equal(await page.getByTestId('x-chair').count()+await page.getByTestId('x-rug').count(),0);
+    await page.getByRole('dialog',{name:'Microphone moment with X',exact:true}).waitFor();
+    assert.equal(await button('‹ Home').count(),0);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await skip.evaluate(el=>el===document.activeElement),true);
+    assert((await skip.boundingBox()).height>=44);
+    await page.keyboard.press('Escape');
+    await page.clock.runFor(100);
+    assert.equal(await hands.count(),0);
+    assert.equal(await menu.evaluate(el=>el===document.activeElement),true);
+    await menu.tap();
+    await button('Replay moment').tap();
+    await skip.tap();
+    await menu.waitFor();
+    console.log(width+' px ('+reducedMotion+'): microphone replay keeps the chair grips after its final beat and returns with keyboard or touch');
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkNaturalMic(browser) {
+  const page = await browser.newPage({viewport:{width:390,height:844},timezoneId:'UTC'});
+  const source = new URL(url);
+  source.searchParams.set('fixture','room-photos-earned');
+  const key = '@lifequest/room-surprise/v1/offline-room-photo-review';
+  try {
+    await page.addInitScript(storageKey => {
+      if (!localStorage.getItem(storageKey)) localStorage.setItem(storageKey,JSON.stringify({visits:12,shownAtVisit:0,shownOn:''}));
+    },key);
+    const now = Date.parse('2026-12-09T14:00:00Z');
+    await page.clock.install({time:now});
+    await page.clock.pauseAt(now+1000);
+    await page.goto(source.href,{waitUntil:'domcontentloaded'});
+    await page.getByTestId('mic-dancing-x').waitFor();
+    assert.equal(await page.getByRole('dialog',{name:'Microphone moment with X'}).count(),0);
+    await page.clock.fastForward(10_150);
+    await page.getByTestId('x-chair').waitFor();
+    assert.deepEqual(await page.evaluate(storageKey=>JSON.parse(localStorage.getItem(storageKey)),key),
+      {visits:13,shownAtVisit:13,shownOn:'2026-12-09',lastMoment:'mic'});
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByTestId('x-chair').waitFor();
+    await page.waitForFunction(storageKey=>JSON.parse(localStorage.getItem(storageKey)).visits===14,key);
+    assert.equal(await page.getByTestId('mic-dancing-x').count(),0);
+    console.log('390 px: the naturally triggered microphone scene settles on its own and respects the same saved rare-visit receipt');
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkNaturalWindow(browser) {
   const page = await browser.newPage({viewport:{width:390,height:844},timezoneId:'UTC'});
   const source = new URL(url);
@@ -443,6 +525,10 @@ async function checkNaturalWindow(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
+    await checkMicReplay(browser,320,720,'no-preference');
+    await checkMicReplay(browser,390,844,'no-preference');
+    await checkMicReplay(browser,430,900,'reduce');
+    await checkNaturalMic(browser);
     await checkWindowReplay(browser,320,720,'no-preference');
     await checkWindowReplay(browser,390,844,'no-preference');
     await checkWindowReplay(browser,430,900,'reduce');

@@ -372,6 +372,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   },[planeActive,canFoldPlane]);
   const momentPlaying = activeMoment && !showPlane && !hideSeekOpen && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
   const windowReplay = !!momentPlaying && activeMoment === 'window' && surprise.origin?.kind === 'replay';
+  const micReplay = !!momentPlaying && activeMoment === 'mic' && surprise.origin?.kind === 'replay';
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
@@ -664,7 +665,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !windowReplay && <View style={styles.top}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !windowReplay && !micReplay && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
@@ -718,7 +719,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             if(starOrigin.kind==='replay'||!memory.kept.includes(starOrigin.id)) throw new Error('Star not saved');
           }} />
         : activeMoment === 'nap' ? <RoomNapMoment outfit={outfit} foreground={foreground} reduceMotion={reduceMotion} onEnd={finishNap} />
-        : <RoomMicMoment outfit={outfit} reduceMotion={reduceMotion} onEnd={surprise.stop}/>) : cornerOwnsX ? <View accessible accessibilityRole="image"
+        : <RoomMicMoment outfit={outfit} reduceMotion={reduceMotion} onEnd={surprise.stop} replay={micReplay}/>) : cornerOwnsX ? <View accessible accessibilityRole="image"
         accessibilityLabel="X is sitting in the corner facing the wall" style={styles.sulkX}>
         <OutfittedX source={xSulk} outfit={outfit} pose="seated" style={styles.xSprite} />
       </View> : focusPresent ? <View accessible accessibilityRole="image"
