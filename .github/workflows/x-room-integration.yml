@@ -197,6 +197,7 @@ jobs:
           for script in \
             blueHourScreensBrowserSmoke.cjs \
             focusedHomeBrowserSmoke.cjs \
+            homeDelayedNavigationBrowserSmoke.cjs \
             homeVisualStatesBrowserSmoke.cjs \
             achievementProofBrowserSmoke.cjs \
             achievementBackupBrowserSmoke.cjs \

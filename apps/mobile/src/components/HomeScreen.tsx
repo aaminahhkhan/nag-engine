@@ -1,3 +1,4 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
 import StarlightIcon from './StarlightIcon';
 import HomeQuestGlyph from './HomeQuestGlyph';
 import BlueHourSkyline from './BlueHourSkyline';
@@ -8,6 +9,7 @@ import {visualSemantics as meaning} from '../theme/visualSemantics';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {
   ActivityIndicator,
+  type LayoutChangeEvent,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -165,6 +167,34 @@ export default function HomeScreen({
   const buttonArt=usePaletteStyles(paletteBase_buttonArt);
   const styles=usePaletteStyles(paletteBase_styles);
   const compact=useWindowDimensions().width<360;
+  // Today and prayer data can finish loading during a genuine touch on a
+  // destination below them. Reserve the measured preceding layout until
+  // that gesture ends, so the pressed tile never slides under another
+  // control. Do not defer the data itself or retain actionable stale tasks.
+  const precedingHeight=useRef(0);
+  const releaseTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const [heldHeight,setHeldHeight]=useState<number|null>(null);
+  const measurePreceding=useCallback((event:LayoutChangeEvent)=>{
+    precedingHeight.current=event.nativeEvent.layout.height;
+  },[]);
+  const holdDestinations=useCallback(()=>{
+    if(releaseTimer.current!==null){clearTimeout(releaseTimer.current);releaseTimer.current=null;}
+    const height=precedingHeight.current;
+    if(height>0)setHeldHeight(current=>current??height);
+  },[]);
+  const finishDestinations=useCallback(()=>{
+    if(releaseTimer.current!==null){clearTimeout(releaseTimer.current);releaseTimer.current=null;}
+    setHeldHeight(null);
+  },[]);
+  const releaseDestinations=useCallback(()=>{
+    if(releaseTimer.current!==null)clearTimeout(releaseTimer.current);
+    // On web the click that resolves a touch may arrive after touchend
+    // (and after a frame). Keep the geometry until onPress itself; only
+    // an abandoned gesture uses this bounded cleanup fallback.
+    releaseTimer.current=setTimeout(finishDestinations,500);
+  },[finishDestinations]);
+  useEffect(()=>()=>{if(releaseTimer.current!==null)clearTimeout(releaseTimer.current);},[]);
+
 
   const homeTasks = selectHomeTasks(occurrences, now, 5);
   const activeProtected=protectedBlocks.some(block=>Date.parse(block.starts_at)<=now.getTime()&&Date.parse(block.ends_at)>now.getTime());
@@ -264,6 +294,8 @@ export default function HomeScreen({
       {/* One reading order: today's work, prayer care, then secondary destinations. */}
       <ScrollView testID="home-content" style={styles.mainBody} contentContainerStyle={styles.content}
         showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
+        <View testID="home-today-flow" onLayout={measurePreceding}
+          style={[styles.todayFlow,heldHeight!==null&&{height:heldHeight,overflow:'hidden'}]}>
         {!!selectedPrayerId&&prayerStrip}
           <View style={styles.taskCard} testID="home-task-paper">
             <View style={styles.cardHeader}>
@@ -368,12 +400,14 @@ export default function HomeScreen({
             </Pressable>}
           </View>
         {!selectedPrayerId&&prayerStrip}
+        </View>
         {SECONDARY_GROUPS.map(group=><View key={group.title} style={styles.destinationGroup}>
           <View style={styles.groupHeadingRow}><Text accessibilityRole="header" style={styles.groupHeading}>{group.title}</Text><View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.groupRule}/></View>
           <View style={styles.destinationGrid}>
             {group.items.filter(item=>!!destinations[item.id]).map(item=><Pressable key={item.id}
               accessibilityRole="button" accessibilityLabel={item.label}
-              onPress={destinations[item.id]}
+              onPress={()=>{destinations[item.id]?.();finishDestinations();}} onPressIn={holdDestinations} onPressOut={releaseDestinations}
+              onTouchStart={holdDestinations} onTouchEnd={releaseDestinations} onTouchCancel={finishDestinations}
               style={({pressed})=>[styles.destinationTile,compact&&styles.destinationTileCompact,{backgroundColor:meaning[destinationTones[item.id]].surface,borderColor:meaning[destinationTones[item.id]].border},pressed&&buttonArt.pressed]}>
               <View style={[styles.destinationEmblem,compact&&styles.destinationEmblemCompact,{borderColor:meaning[destinationTones[item.id]].border}]}>{starIcons?<StarlightIcon id={item.id} scale={3} color={meaning[destinationTones[item.id]].ink}/>:<HomeQuestGlyph id={item.id}/>}</View>
               <Text style={[styles.destinationLabel,compact&&styles.destinationLabelCompact,{color:meaning[destinationTones[item.id]].ink}]}>{item.label}</Text>
@@ -541,6 +575,7 @@ const styles = StyleSheet.create({
   },
   mainBody: {flex:1,minHeight:0},
   content:{paddingHorizontal:theme.spacing.md,paddingTop:4,paddingBottom:theme.spacing.md,gap:theme.spacing.sm},
+  todayFlow:{gap:theme.spacing.sm,flexShrink:0},
   taskCard: {
     backgroundColor: blue.paper,
     borderRadius: theme.radii.lg,
