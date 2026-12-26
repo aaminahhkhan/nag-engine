@@ -129,7 +129,7 @@ class NativePhaseFixture(unittest.TestCase):
                     fresh.assert_called_once_with()
                     credentials.assert_not_called()
                 delay.assert_called_once_with()
-                study.assert_called_once_with()
+                study.assert_called_once_with(review_free_study=not existing)
                 logout.assert_called_once_with()
                 ui.launch_clean_qa.assert_called_once_with()
                 ui.find.assert_any_call("Sign in")

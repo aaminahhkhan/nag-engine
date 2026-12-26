@@ -665,7 +665,7 @@ def quick_chat_tools():
     print("PASS: installed local chat opt-in, cold-restored saved text and unsent draft, explicit delete and opt-out.",flush=True)
 
 
-def multi_day_study():
+def multi_day_study(review_free_study=False):
     # Genuine installed local card/session authoring followed by one exact
     # synthetic remote snapshot of two days; no fixture-injected local plan.
     current=datetime.now(timezone.utc).date()
@@ -729,7 +729,24 @@ def multi_day_study():
     if ui.find("Show in Agenda",checkable=True).get("checked")!="true":
         button("Show in Agenda",scroll=True)
     button("Add study session",scroll=True);ui.scroll_find("Cedar direct focus")
-    button("Open Agenda",scroll=True);button("Study");button("Focus study: Cedar direct focus",scroll=True)
+    if review_free_study:
+        # Standalone learning signs up a fresh owner with no other Agenda
+        # work. Open the exact newly authored block through X's gap review;
+        # do not start or award anything just by navigating.
+        button("Chat");fill("Message X","What can I do in 15 minutes",clear=True);button("Send message")
+        ui.scroll_find("Cedar direct focus · 1 min");ui.capture("free-study-x-recommendation")
+        button("Review study focus",scroll=True);ui.scroll_find("Study focus");ui.scroll_find("Cedar direct focus")
+        ui.scroll_find("1 min planned");ui.scroll_find("Start planned study focus")
+        ui.capture("free-study-exact-unstarted-focus")
+        button("Back to Agenda");button("Today");button("Plan or rest")
+        button("Suggest work for 15 minutes",scroll=True);ui.scroll_find("Cedar direct focus · 1 min")
+        ui.capture("free-study-agenda-recommendation");button("Open saved study block",scroll=True)
+        checked("Studied: Cedar direct focus",False)
+        ui.scroll_find("Focus study: Cedar direct focus")
+        print("PASS: installed X and Agenda free-time recommendation opens exact unstarted study block, no mark.",flush=True)
+    else:
+        button("Open Agenda",scroll=True);button("Study")
+    button("Focus study: Cedar direct focus",scroll=True)
     ui.scroll_find("Study focus")
     # A running countdown refreshes a visual TextView, so the platform's
     # idle-only dump can never return. Use the already-installed isolated
@@ -1406,7 +1423,7 @@ def learning_phase(existing=False):
     else:
         fresh_cedar()
     delayed_study_entry()
-    multi_day_study()
+    multi_day_study(review_free_study=not existing)
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")

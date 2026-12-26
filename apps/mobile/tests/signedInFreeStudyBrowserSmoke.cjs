@@ -1,0 +1,52 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const {chromium}=require('playwright');
+const site=process.env.LIFEQUEST_QA_URL||'http://127.0.0.1:8766/',out=process.env.LIFEQUEST_QA_SHOTS||'/tmp/lq-free-study-owner',fixture='http://127.0.0.1:18765';
+const w=Number(process.env.LIFEQUEST_AUTH_WIDTH||390),h=w===320?700:w===430?900:844,clock=new Date(process.env.LIFEQUEST_QA_FIXED_NOW);assert(Number.isFinite(+clock));
+const today=new Intl.DateTimeFormat('en-CA',{timeZone:'UTC',year:'numeric',month:'2-digit',day:'2-digit'}).format(clock),deadline=new Date(Date.parse(today+'T00:00Z')+86400000).toISOString().slice(0,10);
+fs.mkdirSync(out,{recursive:true});
+(async()=>{const browser=await chromium.launch({headless:true});try{
+ const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':'Asia/Karachi',reducedMotion:w===430?'reduce':'no-preference'});
+ const page=await ctx.newPage(),errors=[],external=[],rpc=[],bad=[];
+ const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),t=name=>page.getByText(name,{exact:true}),heading=name=>page.getByRole('heading',{name,exact:true});
+ const send=async value=>{await f('Message X').fill(value);await b('Send message').tap();};
+ const chat=async()=>{await b('Chat with X').tap();await f('Message X').waitFor();};
+ const readyAfterReload=async()=>{await page.reload();await f('Message X').waitFor();await b('Agenda').tap();await b('Plan or rest').tap();const work=b('Suggest work for 25 minutes');await work.waitFor();await page.waitForFunction(()=>document.querySelector('[aria-label="Suggest work for 25 minutes"]')?.getAttribute('aria-disabled')!=='true');await b('← Home').tap();await t('Agenda Birch').waitFor();await chat();};
+ const snap=async(name,locator)=>{await locator.scrollIntoViewIfNeeded();await page.clock.runFor(250);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),w);await page.screenshot({path:out+'/'+name+'-'+w+'.png'});};
+ let step='login';try{
+  page.on('pageerror',e=>errors.push(e.message));page.on('response',r=>{const u=new URL(r.url());if(u.origin===fixture&&u.pathname.includes('/rpc/'))rpc.push({name:u.pathname.split('/').at(-1),status:r.status(),body:r.request().postDataJSON()});if(u.origin===fixture&&r.status()>=400)bad.push({path:u.pathname,status:r.status()});});
+  await ctx.route('**/*',route=>{const origin=new URL(route.request().url()).origin;if(origin===new URL(site).origin||origin===fixture)return route.continue();external.push(origin);return route.abort();});
+  await page.clock.install({time:clock});await page.goto(site);await f('Email').fill('agenda@example.invalid');await page.getByLabel('Password',{exact:true}).fill('fixturepass123');await b('Sign in').tap();await t('Agenda Birch').waitFor();await chat();
+  const owner=await page.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>/^sb-.*-auth-token$/.test(k))[1]).user.id);
+  const key='@lifequest/project-cards/v1/'+owner,stored=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)||'[]'),key);
+  step='authored study';await send('I have Quick review exam on '+deadline);await heading('Review what’s on your plate').waitFor();await b('Save selected cards').tap();await heading('Review what’s on your plate').waitFor({state:'hidden'});
+  await send('Add chapters to Quick review exam: Testing / Short review / 20 min; Testing / Longer review / 40 min');const syllabus=page.getByTestId('chat-syllabus-review');await syllabus.waitFor();await syllabus.getByRole('button',{name:'Add 2 selected chapters',exact:true}).tap();await b('Open saved syllabus').tap();await heading('Quick review exam').waitFor();await b('Open syllabus').tap();
+  for(const name of ['Short review','Longer review']){await b('Plan study: '+name).tap();await f('Chapter study day').fill(today);await b('Save chapter study block').tap();await t('Study block added to Agenda.').waitFor();}
+  const before=await stored(),exam=before.find(c=>c.title==='Quick review exam');
+  assert.equal(exam.studyPlan.sessions.length,2);assert(exam.studyPlan.sessions.every(s=>s.day===today&&s.onAgenda&&!s.complete&&!s.plannedTime&&!s.reminderTime));assert.equal(exam.studyPlan.sessions[0].minutes,20);
+  await b('Home').tap();await chat();step='short window and choice';
+  const offer=page.getByTestId('chat-free-study-offer');
+  await send('I have 15 minutes free');await page.getByTestId('chat-free-time-choice').getByRole('button',{name:'Suggest a task'}).tap();await page.getByText(/“Birch chat check” fits/).waitFor();assert.equal(await offer.count(),0);
+  await send('I have 25 minutes free');const choices=page.getByTestId('chat-free-time-choice');await choices.getByRole('button',{name:'Rest',exact:true}).tap();assert.equal(await offer.count(),0);assert.deepEqual(await stored(),before);
+  await send('I have 25 minutes free');await choices.getByRole('button',{name:'Suggest a task'}).tap();await offer.waitFor();await offer.getByText('Testing: Short review · 20 min',{exact:true}).waitFor();assert.equal(await offer.getByText(/Longer review/).count(),0);
+  await snap('X-one-study',offer);const button=offer.getByRole('button',{name:'Review study focus',exact:true});
+  if(w===430){
+   // A second device tab may change the saved study between recommendation and selection.
+   const raw=await page.evaluate(k=>localStorage.getItem(k),key);
+   await page.evaluate(k=>{const cards=JSON.parse(localStorage.getItem(k));cards.find(c=>c.title==='Quick review exam').studyPlan.sessions[0].minutes=45;localStorage.setItem(k,JSON.stringify(cards));},key);
+   await button.tap();await t('That gap or study block changed. Ask me again before starting. Nothing changed.').waitFor();assert.equal(await page.getByTestId('study-focus-screen').count(),0);assert.equal((await stored()).find(c=>c.title==='Quick review exam').studyPlan.sessions[0].minutes,45);
+   await page.evaluate(({k,raw})=>localStorage.setItem(k,raw),{k:key,raw});await readyAfterReload();await send('What can I do in 25 minutes');await offer.waitFor();assert.deepEqual(await stored(),before);
+  }
+  await button.tap();
+  const focus=page.getByTestId('study-focus-screen');await focus.waitFor();await focus.getByText('20 min planned',{exact:true}).waitFor();await focus.getByText('20:00',{exact:true}).waitFor();await focus.getByText('Testing: Short review',{exact:true}).waitFor();assert.deepEqual(await stored(),before);
+  await snap('exact-focus',focus);await b('Back to Agenda').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Plan or rest').tap();await b('Suggest work for 25 minutes').tap();
+  step='Agenda same recommendation';const suggestion=page.getByTestId('free-time-study-suggestion');await suggestion.waitFor();await suggestion.getByText('Quick review exam',{exact:true}).waitFor();await snap('agenda-one-study',suggestion);await suggestion.getByRole('button',{name:'Open saved study block',exact:true}).tap();const study=page.getByTestId('agenda-study-section');await study.getByRole('checkbox',{name:'Studied: Testing: Short review',exact:true}).waitFor();assert.equal(await study.getByRole('checkbox',{name:'Studied: Testing: Longer review',exact:true}).count(),0);
+  assert.deepEqual(await stored(),before);await b('← Home').tap();await t('0 Coins').waitFor();await chat();
+  step='rest or protected time';await send('What can I do in 25 minutes');await offer.waitFor();await offer.getByRole('button',{name:'Not now',exact:true}).tap();await offer.waitFor({state:'hidden'});
+  await send('Set aside time for class today at 11:15 for 45 min');await f('Window start').waitFor();await b('Save window').tap();await b('Chat').tap();await f('Message X').waitFor();
+  const privateKey='@lifequest/protected-time/v1/'+owner,privateBytes=await page.evaluate(k=>localStorage.getItem(k),privateKey);assert(privateBytes.includes('11:15'));
+  const oldReplies=await page.getByText(/Birch chat check/).count();await send('What can I do in 25 minutes');await page.getByText(/Birch chat check/).nth(oldReplies).waitFor();assert.equal(await offer.count(),0);assert.deepEqual(await stored(),before);
+  await readyAfterReload();await send('What can I do in 25 minutes');await page.getByText(/Birch chat check/).waitFor();assert.equal(await offer.count(),0);assert.deepEqual(await stored(),before);assert.equal(await page.evaluate(k=>localStorage.getItem(k),privateKey),privateBytes);
+  assert(!rpc.some(x=>/complete_occurrence|uncomplete_occurrence|save_reviewed_.*agenda_schedule|award|purchase/.test(x.name)));assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(bad,[]);
+  console.log(w+'px actual credential free-time: author both study blocks, short task when study cannot fit, deliberate rest, urgent study over ordinary task, exact unstarted focus and exact Agenda block, protected time and reload; no schedule, rewards or completion writes PASS');
+ }catch(e){console.error('Failed stage',step,await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/failed-'+w+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
+}finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1});

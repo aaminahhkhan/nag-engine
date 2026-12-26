@@ -1,6 +1,9 @@
 import type { HomeTaskItem } from '../home/taskOrdering';
 import {profileDayKey} from '../clock/profileDay';
 import {nextLocalDayBoundary} from './agendaDayPreview';
+import {activeStudyBlocks} from './taskMove';
+import {studySessionClock,studyClockNeedsReview,type StudySession} from './studyWeek';
+import type {ProjectCard} from './projects';
 
 type PlannerTask = Pick<HomeTaskItem, 'id' | 'title' | 'status' | 'important' | 'duration_min' | 'scheduled_at'> & Partial<Pick<HomeTaskItem,'schedule_time'|'occurrence_date'>>;
 export type FreeTimeChoice = ({reservedRestMinutes?:number} & (
@@ -68,4 +71,38 @@ export function chooseFreeTimeTask<T extends PlannerTask>(
   if (next < end) return {kind:'next_commitment',...available};
   if (candidates.some((task) => !hasDuration(task))) return {kind:'missing_duration',...available};
   return {kind:'no_fit',...available};
+}
+
+
+export type FreeTimeStudyChoice={kind:'study';cardId:string;exam:string;deadline:string;session:StudySession;minutesAvailable:number;reservedRestMinutes?:number;nearDeadline:boolean};
+export type FreeTimeActivityChoice=FreeTimeChoice|FreeTimeStudyChoice|{kind:'study_clock_review';minutesAvailable:0;reservedRestMinutes?:never};
+
+/** One advisory activity, not a new appointment or reward. Use the very same
+ * rest, fixed task, private reservation and profile-midnight budget for both
+ * dated study and Agenda tasks. Explicit important tasks win; a saved exam
+ * within three days can take precedence over ordinary tasks. Otherwise offer
+ * study when no task fits. Never invent a lesson or pull future/missed work in. */
+export function chooseFreeTimeActivity<T extends PlannerTask>(
+ tasks:readonly T[],cards:readonly ProjectCard[],now:Date,freeUntil:Date,
+ options:{rest?:boolean;reserveFirstMinutes?:number;excludedIds?:ReadonlySet<string>;timeZone:string;commitments?:readonly {starts_at:string;ends_at:string}[]}
+):FreeTimeActivityChoice {
+ const day=Number.isFinite(now.getTime())?profileDayKey(now,options.timeZone):null;
+ const base=chooseFreeTimeTask(tasks,now,freeUntil,{...options,commitments:[...activeStudyBlocks(cards,now,options.timeZone),...(options.commitments??[])]});
+ if(options.rest||!day)return base;
+ const active=cards.filter(card=>card.kind==='exam'&&!card.completed);
+ if(active.some(card=>(card.studyPlan?.sessions??[]).some(session=>session.day===day&&!session.complete&&studySessionClock(session)&&
+   (studyClockNeedsReview(session,options.timeZone)||!Number.isSafeInteger(session.minutes)||session.minutes<1||session.minutes>240))))return {kind:'study_clock_review',minutesAvailable:0};
+ if(base.kind==='unknown_commitment'||base.kind==='rest'||base.kind==='rest_buffer'||base.minutesAvailable<3||
+   base.kind==='task'&&base.task.important||cards.some(card=>!!card.focusSession))return base;
+ const rows=active.flatMap(card=>{
+  if(card.dueDate&&card.dueDate<day)return [];
+  const days=card.dueDate?(Date.parse(card.dueDate+'T00:00:00Z')-Date.parse(day+'T00:00:00Z'))/86400000:Infinity;
+  return (card.studyPlan?.sessions??[]).filter(session=>session.day===day&&!session.complete&&session.onAgenda&&!studySessionClock(session)&&
+    Number.isSafeInteger(session.minutes)&&session.minutes>=1&&session.minutes<=240&&session.minutes+2<=base.minutesAvailable)
+    .map(session=>({cardId:card.id,exam:card.title,deadline:card.dueDate,session,days}));
+ }).sort((a,b)=>a.days-b.days||a.session.minutes-b.session.minutes||a.cardId.localeCompare(b.cardId)||a.session.id.localeCompare(b.session.id));
+ const next=rows[0];
+ if(!next||base.kind==='task'&&next.days>3)return base;
+ return {kind:'study',cardId:next.cardId,exam:next.exam,deadline:next.deadline,session:{...next.session},nearDeadline:next.days<=3,
+  minutesAvailable:base.minutesAvailable,...(base.reservedRestMinutes?{reservedRestMinutes:base.reservedRestMinutes}:{})};
 }

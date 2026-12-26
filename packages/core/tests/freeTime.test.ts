@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { chooseFreeTimeTask } from '../src/planner/freeTime';
+import { chooseFreeTimeActivity, chooseFreeTimeTask } from '../src/planner/freeTime';
 
+import type {StudySession} from '../src/planner/studyWeek';
+import type {ProjectCard} from '../src/planner/projects';
 const now = new Date('2026-12-08T12:00:00Z');
 const later = (min: number) => new Date(now.getTime() + min * 60_000);
 const make = (id: string, duration_min: number | null, extra = {}) => ({
@@ -76,4 +78,42 @@ describe('protect uncertain commitments and profile midnight',()=>{
     expect(chooseFreeTimeTask([make('Yesterday',1,{occurrence_date:'2026-12-07'}),make('Tomorrow',1,{occurrence_date:'2026-12-09'})],late,end,options)).toMatchObject({kind:'no_fit',minutesAvailable:5});
     expect(chooseFreeTimeTask([make('Small thing',3,{occurrence_date:'2026-12-08'})],late,end,options)).toMatchObject({kind:'task',task:{id:'Small thing'},minutesAvailable:5});
   });
+});
+
+describe('one free-time activity across Agenda and study',()=>{
+ const zone='Asia/Karachi',today='2026-12-08';
+ const study=(id:string,minutes:number,extra:Partial<StudySession>={}):StudySession=>({id,day:today,minutes,topic:id,complete:false,onAgenda:true,...extra});
+ const exam=(id:string,dueDate:string,sessions:StudySession[]):ProjectCard=>({id,title:id,kind:'exam',dueDate,nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions}});
+ const choose=(tasks:Parameters<typeof chooseFreeTimeActivity>[0],cards:ProjectCard[],minutes:number,extra:Partial<Parameters<typeof chooseFreeTimeActivity>[3]>={})=>chooseFreeTimeActivity(tasks,cards,now,later(minutes),{timeZone:zone,...extra});
+ it('uses the nearest saved exam inside three days over ordinary work, but respects explicit priorities',()=>{
+  const cards=[exam('Later','2026-12-11',[study('review later',8)]),exam('Soon','2026-12-09',[study('review soon',20)])];
+  expect(choose([make('ordinary',5)],cards,25)).toMatchObject({kind:'study',cardId:'Soon',nearDeadline:true,session:{id:'review soon'}});
+  expect(choose([make('important',10,{important:true})],cards,25)).toMatchObject({kind:'task',task:{id:'important'}});
+  expect(choose([make('ordinary',5)],cards,15)).toMatchObject({kind:'study',cardId:'Later',session:{id:'review later'}});
+ });
+ it('offers a later exam only when no known task fits',()=>{
+  const cards=[exam('Later','2026-12-18',[study('quiet study',12)])];
+  expect(choose([make('ordinary',5)],cards,25)).toMatchObject({kind:'task'});
+  expect(choose([make('unknown',null)],cards,25)).toMatchObject({kind:'study',nearDeadline:false});
+ });
+ it('respects rest, fixed commitments, the two minute buffer and explicit rest',()=>{
+  const cards=[exam('Soon','2026-12-09',[study('only block',20)])];
+  expect(choose([],cards,25,{reserveFirstMinutes:5})).toMatchObject({kind:'no_fit',minutesAvailable:20,reservedRestMinutes:5});
+  expect(choose([],cards,25,{reserveFirstMinutes:3})).toMatchObject({kind:'study',minutesAvailable:22,reservedRestMinutes:3});
+  expect(choose([],cards,25,{reserveFirstMinutes:25})).toMatchObject({kind:'rest_buffer'});
+  expect(choose([],cards,25,{rest:true})).toMatchObject({kind:'rest'});
+  expect(choose([],cards,45,{commitments:[{starts_at:later(15).toISOString(),ends_at:later(30).toISOString()}]})).toMatchObject({kind:'next_commitment',minutesAvailable:15});
+  expect(choose([make('fixed',null,{schedule_time:'17:00',scheduled_at:null})],cards,25)).toMatchObject({kind:'unknown_commitment'});
+ });
+ it('never treats future, missed, checked, unlinked, scheduled or closed blocks as quick work',()=>{
+  const cards=[exam('Soon','2026-12-09',[study('future',5,{day:'2026-12-09'}),study('missed',5,{day:'2026-12-07'}),study('done',5,{complete:true}),study('unlinked',5,{onAgenda:false}),study('clocked',5,{plannedTime:'18:00'}),study('large',40)]),{...exam('closed','2026-12-09',[study('closed',5)]),completed:true},exam('Expired','2026-12-07',[study('expired',5)])];
+  expect(choose([],cards,25)).toMatchObject({kind:'no_fit'});
+ });
+ it('blocks a clock conflict, does not offer study during fixed study, and clips at profile midnight',()=>{
+  const cards=[exam('Soon','2026-12-09',[study('untimed',5),study('clock conflict',10,{plannedTime:'17:10',reminderTime:'17:20'})])];
+  expect(choose([],cards,25)).toMatchObject({kind:'study_clock_review'});
+  const busy=[exam('Soon','2026-12-09',[study('untimed',5),study('clocked',10,{plannedTime:'16:55'})])];
+  expect(choose([],busy,25)).toMatchObject({kind:'next_commitment',minutesAvailable:0});
+  expect(chooseFreeTimeActivity([],cards.map(c=>({...c,studyPlan:{targetMinutes:5,sessions:[study('untimed',5)]}})),new Date(today+'T18:55Z'),new Date(today+'T19:30Z'),{timeZone:zone})).toMatchObject({kind:'no_fit',minutesAvailable:5});
+ });
 });
