@@ -65,3 +65,9 @@ export function laterRoutineEnd(row:LaterRoutineRow,zone:string):{day:string;clo
   return {day,clock:new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(at)};
  }catch{return null;}
 }
+
+/** One-offs are saved occurrences only; a projected plan is invalid here. */
+export function parseLaterOneOffContinuations(value:unknown,owner:string,today:string,zone:string,day:string,after:LaterRoutineContinuationCursor|null):LaterRoutinePage|null{
+ const page=parseLaterRoutineContinuations(value,owner,today,zone,day,after);
+ return page&&page.rows.every(row=>row.kind!=='plan')?page:null;
+}

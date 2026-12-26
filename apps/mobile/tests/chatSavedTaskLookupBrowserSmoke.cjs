@@ -41,7 +41,7 @@ const old=make(1,'2026-12-22','pending',{archived:true,corrected_status:'done'})
     if(mode==='delay')await new Promise(r=>{release=r;});
    }
    if(action==='later_agenda_snapshot')data={owner_id:owner,today,zone,start:b.start_day,end:b.end_day,after_day:b.after_day,after_id:b.after_id,rows:available.filter(r=>r.day>=b.start_day&&r.day<=b.end_day&&!r.archived).map(r=>({...r,effort:2})),has_more:false};
-   if(action==='later_routine_continuations')data={owner_id:owner,today,zone,day:b.selected_day,after_id:b.after_id,after_day:b.after_day,fingerprint:'a'.repeat(32),unresolved:0,rows:[],has_more:false};
+   if(action==='later_routine_continuations'||action==='later_one_off_continuations')data={owner_id:owner,today,zone,day:b.selected_day,after_id:b.after_id,after_day:b.after_day,fingerprint:'a'.repeat(32),unresolved:0,rows:[],has_more:false};
    if(action==='later_routine_day')data={owner_id:owner,today,zone,day:b.selected_day,after_id:b.after_id,fingerprint:'a'.repeat(32),unresolved:0,rows:[],has_more:false};
    if(action==='recovery_day_snapshot')data={owner_id:owner,profile_day:today,profile_timezone:zone,day:b.requested_day,closed:true,rows:available.filter(r=>r.day===b.requested_day).map(r=>({...r,unavailable:r.archived,can_correct:false,can_carry:false,effort:2,duration_min:r.minutes,correction_revision:r.corrected_status?1:null,corrected_on:r.corrected_status?today:null}))};
   }

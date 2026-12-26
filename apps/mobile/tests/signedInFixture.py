@@ -181,6 +181,10 @@ def overnight_account():
         a["tasks"][tid]={"id":tid,"title":title,"kind":"routine","effort":2,"important":False,
                          "schedule_time":clock,"duration_min":minutes,"recurrence":{"days":weekdays},
                          "routine_start_date":first,"offline_revision":str(uuid.uuid4())}
+    for title,clock,minutes in [("Rowan one-off late assignment","23:30",90),("Rowan one-off midnight","23:00",60),("Rowan one-off missing time",None,60)]:
+        tid=add_task(a,title,first,duration=minutes)
+        o=next(o for o in a["occurrences"].values() if o["task_id"]==tid)
+        o.update(planned_clock=clock,scheduled_at=first+"T"+clock+":00+00:00" if clock else None)
     return a
 
 
@@ -1289,8 +1293,8 @@ class Handler(BaseHTTPRequestHandler):
             rows.sort(key=lambda r:(r["day"],r["id"]))
             return self.respond({"owner_id":owner,"today":today.isoformat(),"zone":zone,"title":title,"start":start.isoformat(),"end":end.isoformat(),
                 "outcome":"too_many" if len(rows)>24 else "found","rows":rows if len(rows)<=24 else []})
-        if action in ("later_routine_day","later_routine_continuations"):
-            owner=a["user"]["id"];zone=a["profile"]["timezone"];carry=action=="later_routine_continuations"
+        if action in ("later_routine_day","later_routine_continuations","later_one_off_continuations"):
+            owner=a["user"]["id"];zone=a["profile"]["timezone"];carry=action!="later_routine_day";one_off=action=="later_one_off_continuations"
             fields={"expected_owner","expected_today","expected_zone","selected_day","after_id","expected_fingerprint"}
             if carry:fields.add("after_day")
             if set(b)!=fields or b["expected_owner"]!=owner:
@@ -1318,8 +1322,9 @@ class Handler(BaseHTTPRequestHandler):
             for source in source_days:
                 source_day=source.isoformat()
                 for tid,t in a["tasks"].items():
-                    if t.get("kind")!="routine" or t.get("archived_at"):continue
+                    if t.get("kind")!=("one_off" if one_off else "routine") or t.get("archived_at"):continue
                     o=next((o for o in a["occurrences"].values() if o["task_id"]==tid and o["occurrence_date"]==source_day),None)
+                    if one_off and not o:continue
                     days=(t.get("recurrence") or {}).get("days");start=t.get("routine_start_date")
                     valid_days=isinstance(days,list) and bool(days) and all(type(n) is int and 1<=n<=7 for n in days)
                     if not o and (not start or not valid_days):

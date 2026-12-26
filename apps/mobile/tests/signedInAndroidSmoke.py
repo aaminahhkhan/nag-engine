@@ -1157,11 +1157,24 @@ def setup_native():
     ui.find("Sign in")
 
 
+def submit_fresh_signup():
+    # Exact 69e9e28 hosted artifact: the isolated known email arrived with a
+    # same-length but incorrect password. Preserve that refusal in evidence,
+    # permit one fresh focused entry only for this known-correct signup, and
+    # still require real signup and onboarding (never inject an account).
+    credentials("fresh@example.invalid", "fixturepass123")
+    outcome=ui.wait_either(["What X should call you","Invalid login credentials"])
+    if outcome=="Invalid login credentials":
+        ui.capture("fresh-signup-first-credential-refusal")
+        credentials("fresh@example.invalid", "fixturepass123")
+        ui.find("What X should call you")
+
+
 def fresh_cedar():
     # The evidence phase uses a genuinely new fictional owner and the same
     # installed signup/onboarding UI as the account phase, not injected data.
     button("Create an account")
-    credentials("fresh@example.invalid", "fixturepass123")
+    submit_fresh_signup()
     fill("What X should call you", "Fresh Cedar", clear=True)
     button("Next")
     button("Next")

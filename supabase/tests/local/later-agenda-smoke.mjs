@@ -117,6 +117,23 @@ try{
  await assert.rejects(carry(shift(target,1),cCursor),/page_changed/);
  await db.exec('reset role');await db.query("update tasks set duration_min=30 where id=$1",[late[0]]);await actor(A);await assert.rejects(carry(target,cCursor),/page_changed/);
  await actor(B);await assert.rejects(carry(),/account_changed/);assert((await carry(target,null,B)).rows.every(r=>r.task_id===foreignRoutine));await actor(A);
+ // Earlier one-offs are actual saved occurrences, never projected routines.
+ const oneOff=async(title,clock,minutes)=>{
+  const id=(await create(title,prev,clock)).task_id;
+  await db.exec('reset role');await db.query("update tasks set duration_min=$2 where id=$1",[id,minutes]);await actor(A);return id;
+ };
+ const nightTasks=[];for(let i=0;i<21;i++)nightTasks.push(await oneOff('Saved overnight '+i,'23:30',90));
+ const ends=await oneOff('Saved midnight end','23:00',60),unknown=await oneOff('Saved unknown length','23:30',null),skip=await oneOff('Saved skip','23:30',90),old=await oneOff('Saved archived','23:30',90);
+ await db.exec('reset role');await db.query("update task_occurrences set status='skipped' where task_id=$1",[skip]);await db.query("update tasks set archived_at=now() where id=$1",[old]);await actor(A);
+ const carryOne=(d=target,cursor=null,owner=A,nowDay=today,z='UTC')=>val("select later_one_off_continuations($1,$2,$3::date,$4::date,$5::date,$6,$7)",[owner,z,nowDay,d,cursor?.day??null,cursor?.id??null,cursor?.fingerprint??null]);
+ const oneBefore=await counts(),op=await carryOne();assert.equal(op.rows.length,20);assert(op.has_more);assert.equal(op.unresolved,1);
+ const ol=op.rows.at(-1),oc={day:ol.day,id:ol.task_id,fingerprint:op.fingerprint},op2=await carryOne(target,oc);
+ assert.equal(op2.rows.length,1);assert(!op2.has_more);assert.deepEqual(new Set([...op.rows,...op2.rows].map(r=>r.task_id)),new Set(nightTasks));
+ assert([...op.rows,...op2.rows].every(r=>r.kind==='saved'&&r.occurrence_id&&new Date(r.end_at).toISOString()===target+'T01:00:00.000Z'));
+ assert.deepEqual(await counts(),oneBefore);await assert.rejects(carryOne(target,{...oc,day:target}),/invalid_cursor/);
+ await db.exec('reset role');await db.query("update tasks set duration_min=30 where id=$1",[nightTasks[0]]);await actor(A);await assert.rejects(carryOne(target,oc),/page_changed/);
+ await actor(B);await assert.rejects(carryOne(),/account_changed/);assert.equal((await carryOne(target,null,B)).rows.length,0);await actor(A);
+ console.log('PASS earlier actual one-off windows: 21 rows, exact duration, skip/archive/boundary, unknown length, stale page, owner, no writes');
  const spring=dst.find(d=>d.slice(5,7)==='03'&&shift(d,1)<=shift(nyToday,365));
  if(spring){
   const dayAfter=shift(spring,1),beforeSpring=shift(spring,-1);
@@ -124,6 +141,13 @@ try{
   await db.exec('reset role');await db.query("update profiles set timezone='America/New_York' where user_id=$1",[A]);await actor(A);
   let p=await carry(dayAfter,null,A,nyToday,'America/New_York'),rows=[...p.rows];
   while(p.has_more){const l=p.rows.at(-1);p=await carry(dayAfter,{day:l.day,id:l.task_id,fingerprint:p.fingerprint},A,nyToday,'America/New_York');rows.push(...p.rows);}
+  await db.exec('reset role');await db.query("update profiles set timezone='UTC' where user_id=$1",[A]);await actor(A);
+  const dstTask=(await create('Saved DST overnight',beforeSpring,'23:45')).task_id;
+  await db.exec('reset role');await db.query("update tasks set duration_min=1440 where id=$1",[dstTask]);
+  await db.query("update task_occurrences set scheduled_at=(occurrence_date+'23:45'::time) at time zone 'America/New_York' where task_id=$1",[dstTask]);
+  await db.query("update profiles set timezone='America/New_York' where user_id=$1",[A]);await actor(A);
+  const dstSaved=(await carryOne(dayAfter,null,A,nyToday,'America/New_York')).rows.find(r=>r.task_id===dstTask);
+  assert(dstSaved);assert.equal(dstSaved.day,beforeSpring);assert.equal(new Date(dstSaved.end_at).toISOString(),dayAfter+'T04:45:00.000Z');
   const longRows=rows.filter(r=>r.task_id===long);
   assert.deepEqual(longRows.map(r=>r.day),[beforeSpring,spring]);assert.equal(new Date(longRows[0].end_at).toISOString(),dayAfter+'T04:45:00.000Z');
  }

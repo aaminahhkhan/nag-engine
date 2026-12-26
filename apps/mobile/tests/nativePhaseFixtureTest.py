@@ -8,6 +8,20 @@ from unittest.mock import Mock,patch
 import signedInAndroidSmoke as smoke
 
 class NativePhaseFixture(unittest.TestCase):
+    def test_fresh_signup_accepts_only_real_onboarding_or_one_explicit_retry(self):
+        with patch.object(smoke,"credentials") as credential,patch.object(smoke.ui,"wait_either",return_value="What X should call you"),patch.object(smoke.ui,"capture") as capture,patch.object(smoke.ui,"find") as find:
+            smoke.submit_fresh_signup()
+            credential.assert_called_once_with("fresh@example.invalid","fixturepass123")
+            capture.assert_not_called();find.assert_not_called()
+        with patch.object(smoke,"credentials") as credential,patch.object(smoke.ui,"wait_either",return_value="Invalid login credentials"),patch.object(smoke.ui,"capture") as capture,patch.object(smoke.ui,"find",side_effect=AssertionError("still rejected")) as find:
+            with self.assertRaisesRegex(AssertionError,"still rejected"):smoke.submit_fresh_signup()
+            self.assertEqual(credential.call_count,2)
+            capture.assert_called_once_with("fresh-signup-first-credential-refusal")
+            find.assert_called_once_with("What X should call you")
+        with patch.object(smoke,"credentials") as credential,patch.object(smoke.ui,"wait_either",side_effect=AssertionError("unrelated error")),patch.object(smoke.ui,"capture") as capture:
+            with self.assertRaisesRegex(AssertionError,"unrelated error"):smoke.submit_fresh_signup()
+            credential.assert_called_once();capture.assert_not_called()
+
     def test_documentsui_overflow_is_not_the_folder_grid(self):
         # Minimized from real API 36 failure hierarchy ae52fc0.
         menu=ET.fromstring('<hierarchy><node class="android.widget.ListView" package="com.google.android.documentsui"><node resource-id="com.google.android.documentsui:id/title" package="com.google.android.documentsui" text="Show hidden files"/></node></hierarchy>')

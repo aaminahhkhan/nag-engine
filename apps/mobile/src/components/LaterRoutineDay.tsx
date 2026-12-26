@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {Pressable,StyleSheet,Text,View} from 'react-native';
-import {formatProjectDate,laterRoutineClock,laterRoutineEnd,parseLaterRoutineDay,parseLaterRoutineContinuations,profileDayKey,type LaterRoutinePage,type LaterRoutineRow} from '@foundation/core';
+import {formatProjectDate,laterRoutineClock,laterRoutineEnd,parseLaterRoutineDay,parseLaterRoutineContinuations,parseLaterOneOffContinuations,profileDayKey,type LaterRoutinePage,type LaterRoutineRow} from '@foundation/core';
 import {supabase} from '../lib/supabase';
 import {usePaletteStyles} from '../theme/PlayerPalette';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
@@ -16,10 +16,19 @@ export default function LaterRoutineDay({owner,today,zone,day,ready,revision}:Pr
   <RoutineSection {...{owner,today,zone,day,ready,revision}}/>
  </View>;
 }
-function RoutineSection({owner,today,zone,day,ready,revision,continuations=false}:Props&{continuations?:boolean}){
+export function LaterOneOffContinuations(props:Props){
+ const s=usePaletteStyles(styles);
+ return <View style={s.panel} testID="later-one-off-panel">
+  <Text accessibilityRole="header" style={s.title}>Earlier saved tasks</Text>
+  <RoutineSection {...props} continuations oneOff/>
+ </View>;
+}
+function RoutineSection({owner,today,zone,day,ready,revision,continuations=false,oneOff=false}:Props&{continuations?:boolean;oneOff?:boolean}){
+ const subject=oneOff?'saved tasks':'routines';
+ const interval=oneOff?'one-off task':'routine';
  const s=usePaletteStyles(styles),buttons=usePaletteStyles(art);
  const [attempt,setAttempt]=useState(0),[result,setResult]=useState<{key:string;page:LaterRoutinePage}|null>(null),[failure,setFailure]=useState(''),[busy,setBusy]=useState(false),[limit,setLimit]=useState(4);
- const key=JSON.stringify([owner,today,zone,day,ready,revision,attempt,continuations]);
+ const key=JSON.stringify([owner,today,zone,day,ready,revision,attempt,continuations,oneOff]);
  const current=useRef(key);current.current=key;
  const generation=useRef(0),locked=useRef(false);
  const verified=ready&&result?.key===key?result.page:null;
@@ -33,17 +42,17 @@ function RoutineSection({owner,today,zone,day,ready,revision,continuations=false
    const first=await supabase.auth.getSession();
    if(!live()||!sameCalendar()||first.error||first.data.session?.user.id!==owner)throw Error('Calendar changed');
    const args={expected_owner:owner,expected_today:today,expected_zone:zone,selected_day:day,after_id:after?.task_id??null,expected_fingerprint:after?verified?.fingerprint??null:null};
-   const reply=continuations?await supabase.rpc('later_routine_continuations',{...args,after_day:after?.day??null}):await supabase.rpc('later_routine_day',args);
+   const reply=continuations?await supabase.rpc(oneOff?'later_one_off_continuations':'later_routine_continuations',{...args,after_day:after?.day??null}):await supabase.rpc('later_routine_day',args);
    const final=await supabase.auth.getSession();
    if(!live()||!sameCalendar()||reply.error||final.error||final.data.session?.user.id!==owner)throw Error('Unverified routine plan');
    const cursor=after&&verified?{id:after.task_id,day:after.day,fingerprint:verified.fingerprint}:null;
-   const page=continuations?parseLaterRoutineContinuations(reply.data,owner,today,zone,day,cursor):parseLaterRoutineDay(reply.data,owner,today,zone,day,cursor);
+   const page=continuations?(oneOff?parseLaterOneOffContinuations:parseLaterRoutineContinuations)(reply.data,owner,today,zone,day,cursor):parseLaterRoutineDay(reply.data,owner,today,zone,day,cursor);
    if(!page||after&&(!verified||verified.unresolved!==page.unresolved||page.rows.some(r=>verified.rows.some(old=>old.task_id===r.task_id&&old.day===r.day))))throw Error('Changed plan');
    if(live()){
     setResult({key,page:after&&verified?{...page,rows:[...verified.rows,...page.rows]}:page});
     if(after)setLimit(n=>n+8);
    }
-  }catch{if(live()){setFailure(continuations?'Earlier routine times could not be verified. Refresh before relying on this list.':'Routine plans could not be verified. Refresh before relying on this list.');setResult(null);}}
+  }catch{if(live()){setFailure(continuations?'Earlier '+interval+' times could not be verified. Refresh before relying on this list.':'Routine plans could not be verified. Refresh before relying on this list.');setResult(null);}}
   finally{if(live()){locked.current=false;setBusy(false);}}
  };
  useEffect(()=>{
@@ -55,12 +64,12 @@ function RoutineSection({owner,today,zone,day,ready,revision,continuations=false
  const count=verified?.rows.length??0;
  // Sort only the displayed slice; page cursors always follow canonical IDs.
  const shown=verified?.rows.slice(0,limit).sort((a,b)=>(a.at&&b.at?Date.parse(a.at)-Date.parse(b.at):a.at?-1:b.at?1:0)||a.title.localeCompare(b.title))??[];
- return <View style={s.section} testID={continuations?'later-routine-continuations':'later-routine-starts'}>
-  <Text accessibilityRole="header" style={s.sectionTitle}>{continuations?'From earlier dates':'Starts on '+formatProjectDate(day)}</Text>
-  <Text style={s.copy}>{continuations?'Earlier routine windows that extend into this date.':'A repeating plan is not a saved task entry or a completion.'}</Text>
-  {!verified?<><Text accessibilityLiveRegion="polite" style={s.copy}>{failure||(!ready?(continuations?'Earlier routines are unavailable.':'Routine plans are unavailable. This is not an empty result.'):(continuations?'Checking earlier routines…':'Checking routine plans…'))}</Text>{!!failure&&<Pressable accessibilityRole="button" onPress={refresh} style={[s.button,buttons.tile]}><Text style={buttons.label}>{continuations?'Reload earlier routines':'Reload routine plans'}</Text></Pressable>}</>:<>
-   {!!verified.unresolved&&<View style={s.warning}><Text style={s.warningCopy}>{continuations?verified.unresolved+' earlier routine record'+(verified.unresolved===1?'':'s')+(verified.unresolved===1?' lacks':' lack')+' a verified date, time or length. No overnight interval assumed.':verified.unresolved+' routine'+(verified.unresolved===1?' needs':'s need')+' a saved start date or repeat days. Not projected here.'}</Text></View>}
-   {!count?<Text style={s.copy}>{continuations?'No verified overnight routine windows.':'No verified routine starts on this date.'}</Text>:<>
+ return <View style={s.section} testID={oneOff?'later-one-off-continuations':continuations?'later-routine-continuations':'later-routine-starts'}>
+  <Text accessibilityRole="header" style={s.sectionTitle}>{continuations?(oneOff?'Continues into this date':'From earlier dates'):'Starts on '+formatProjectDate(day)}</Text>
+  <Text style={s.copy}>{continuations?'Earlier '+interval+' windows that extend into this date. Original planned time, not time worked.':'A repeating plan is not a saved task entry or a completion.'}</Text>
+  {!verified?<><Text accessibilityLiveRegion="polite" style={s.copy}>{failure||(!ready?(continuations?'Earlier '+subject+' are unavailable.':'Routine plans are unavailable. This is not an empty result.'):(continuations?'Checking earlier '+subject+'…':'Checking routine plans…'))}</Text>{!!failure&&<Pressable accessibilityRole="button" onPress={refresh} style={[s.button,buttons.tile]}><Text style={buttons.label}>{continuations?'Reload earlier '+subject:'Reload routine plans'}</Text></Pressable>}</>:<>
+   {!!verified.unresolved&&<View style={s.warning}><Text style={s.warningCopy}>{continuations?verified.unresolved+' earlier '+interval+' record'+(verified.unresolved===1?'':'s')+(verified.unresolved===1?' lacks':' lack')+' a verified date, time or length. No overnight interval assumed.':verified.unresolved+' routine'+(verified.unresolved===1?' needs':'s need')+' a saved start date or repeat days. Not projected here.'}</Text></View>}
+   {!count?<Text style={s.copy}>{continuations?'No verified overnight '+interval+' windows.':'No verified routine starts on this date.'}</Text>:<>
     <Text style={s.copy}>{count}{verified.hasMore?'+':''} loaded · refresh to check changes</Text>
     {shown.map(row=>{
      const clock=laterRoutineClock(row,zone),warning=clock.startsWith('Time needs review');
@@ -73,7 +82,7 @@ function RoutineSection({owner,today,zone,day,ready,revision,continuations=false
       {continuations&&<Text style={[s.kicker,row.kind!=='plan'&&s.savedInk]}>{row.kind==='plan'?'Planned start':'Saved start'} {formatProjectDate(row.day)} · {clock} · {row.minutes} min planned</Text>}
      </View>;
     })}
-    {(count>limit||verified.hasMore)&&<Pressable accessibilityRole="button" accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>{if(count>limit)setLimit(n=>n+8);else if(verified.hasMore&&verified.rows.at(-1))void load(verified.rows.at(-1)!);}} style={[s.button,buttons.tile,busy&&s.disabled]}><Text style={buttons.label}>{busy?'Checking…':continuations?'Show more earlier routines':'Show more routine plans'}</Text></Pressable>}
+    {(count>limit||verified.hasMore)&&<Pressable accessibilityRole="button" accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>{if(count>limit)setLimit(n=>n+8);else if(verified.hasMore&&verified.rows.at(-1))void load(verified.rows.at(-1)!);}} style={[s.button,buttons.tile,busy&&s.disabled]}><Text style={buttons.label}>{busy?'Checking…':continuations?'Show more earlier '+subject:'Show more routine plans'}</Text></Pressable>}
    </>}
   </>}
  </View>;
