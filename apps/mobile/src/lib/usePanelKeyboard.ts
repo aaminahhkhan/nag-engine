@@ -10,7 +10,7 @@ function panelOptions(node: HTMLElement) {
   );
 }
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-window-moment' | 'room-mic-moment' | 'room-nap-moment' | 'room-closeup' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-window-moment' | 'room-mic-moment' | 'room-nap-moment' | 'room-star-replay' | 'room-star-jar' | 'room-closeup' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
   dismiss: () => void, contentPhase?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
@@ -74,8 +74,10 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
                         .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
                       : kind === 'falling-stars' ? doc.querySelector<HTMLElement>('[data-testid="room-stars-opener"]')
                         : kind === 'rain-window' ? doc.querySelector<HTMLElement>('[data-testid="room-rain-opener"]')
-                          : kind === 'room-window-moment' || kind === 'room-nap-moment'
-                            ? doc.querySelector<HTMLElement>('[aria-label="Desk"]') : null;
+                          : kind === 'room-window-moment' || kind === 'room-nap-moment' || kind === 'room-star-replay'
+                            ? doc.querySelector<HTMLElement>('[aria-label="Desk"]')
+                            : kind === 'room-star-jar'
+                              ? doc.querySelector<HTMLElement>('[aria-label="Paper star jar on the shelf"]') : null;
         target?.focus({ preventScroll:true });
       });
     };
@@ -89,8 +91,9 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
     if (!node) return;
     const active = node.ownerDocument.activeElement;
     const options = panelOptions(node);
-    const napControlDisappeared = kind === 'room-nap-moment' && !options.some(option => option === active);
-    if (active === node.ownerDocument.body || (kind === 'room-hide-seek' && active === node) || napControlDisappeared) {
+    const focusChangesWithControls = kind === 'room-nap-moment' || kind === 'room-star-replay' || kind === 'room-star-jar';
+    const controlDisappeared = focusChangesWithControls && !options.some(option => option === active);
+    if (active === node.ownerDocument.body || (kind === 'room-hide-seek' && active === node) || controlDisappeared) {
       (options[0] ?? node).focus({preventScroll:true});
     }
   }, [kind, contentPhase]);

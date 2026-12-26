@@ -372,6 +372,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   },[planeActive,canFoldPlane]);
   const momentPlaying = activeMoment && !showPlane && !hideSeekOpen && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
   const windowReplay = !!momentPlaying && activeMoment === 'window' && surprise.origin?.kind === 'replay';
+  const starInteraction = !!momentPlaying && activeMoment === 'star' && starOrigin.kind !== 'natural';
   const napReplay = !!momentPlaying && activeMoment === 'nap' && surprise.origin?.kind === 'replay';
   const micReplay = !!momentPlaying && activeMoment === 'mic' && surprise.origin?.kind === 'replay';
   const previewControl = Platform.OS === 'web' &&
@@ -666,7 +667,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !windowReplay && !micReplay && !napReplay && <View style={styles.top}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !windowReplay && !micReplay && !napReplay && !starInteraction && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
@@ -712,7 +713,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         <View style={styles.bookmarkRibbon} />
       </View>}
       {momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} outfit={outfit} onEnd={surprise.stop} replay={windowReplay} />
-        : activeMoment === 'star' ? <RoomStarMoment outfit={outfit} mode={starMode} isReplay={starOrigin.kind==='replay'} onEnd={endJarFold}
+        : activeMoment === 'star' ? <RoomStarMoment outfit={outfit} mode={starMode} origin={starOrigin.kind} onEnd={endJarFold}
           onShop={()=>{endJarFold();onShop(true);}}
           onTeaserShown={()=>{void jar.markTeaser(starOrigin).catch(()=>{});}}
           onKeep={async()=>{

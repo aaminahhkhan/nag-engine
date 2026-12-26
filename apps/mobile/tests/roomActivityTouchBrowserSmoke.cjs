@@ -129,13 +129,45 @@ async function checkPaperStarJar(browser, width, height) {
     const page = await context.newPage();
     const peer = await context.newPage();
     const button = name => page.getByRole('button', { name, exact: true });
+    const scene = page.getByTestId('paper-star-moment');
+    const focused = locator => locator.evaluate(element => element===document.activeElement);
+    const jarButton = button('Paper star jar on the shelf');
+    const watch = button('Watch him finish');
+    const hold = button('Hold the star');
     const read = () => page.evaluate(key => localStorage.getItem(key), key);
     const openJar = tab => tab.getByRole('button', { name: 'Paper star jar on the shelf', exact: true }).tap();
 
     await Promise.all([page.goto(url), peer.goto(url)]);
+    const desk = button('Desk');
+    const pressEnter = async locator => {
+      await locator.focus();
+      await page.keyboard.press('Enter');
+    };
+    await pressEnter(desk);
+    await pressEnter(button('More moments'));
+    await pressEnter(button('Replay paper star'));
+    await watch.waitFor();
+    assert.equal(await focused(watch), true, 'The Desk replay puts keyboard focus on its first action');
+    await page.getByRole('dialog',{name:'Paper star with X',exact:true}).waitFor();
+    assert.equal(await button('‹ Home').count(), 0);
+    await page.keyboard.press('Enter');
+    await hold.waitFor();
+    assert.equal(await focused(hold), true);
+    await page.keyboard.press('Enter');
+    const setDown = button('Set it down');
+    await setDown.waitFor();
+    assert.equal(await focused(setDown), true);
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(setDown), true);
+    assert.equal(await button('Keep in the jar').count(), 0);
+    await page.keyboard.press('Escape');
+    await scene.waitFor({state:'hidden'});
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Desk');
+    assert.equal(await read(), null, 'The Desk replay cannot earn a star');
+
     await openJar(page);
     await button('Fold a paper star with X').tap();
-    await button('Watch him finish').tap();
+    await watch.tap();
     await peer.evaluate(({ key, lock, peerStar }) => new Promise(ready => {
       void navigator.locks.request(lock, () => new Promise(resolve => {
         window.finishPeerFold = () => {
@@ -151,11 +183,21 @@ async function checkPaperStarJar(browser, width, height) {
       localStorage.getItem(key) !== null || (await navigator.locks.query()).pending.some(entry => entry.name === lock),
     { key, lock });
     assert.equal(await read(), null, 'A fold must wait for an in-progress peer save');
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(scene), true, 'While saving, keyboard focus pauses on the scene');
+    await page.keyboard.press('Escape');
+    assert.equal(await scene.count(), 1, 'Escape cannot dismiss the scene during the star write');
     assert.equal(await page.getByText('There. It can’t get crushed now.', { exact: true }).count(), 0);
 
     await peer.evaluate(() => window.finishPeerFold());
     await page.getByText('There. It can’t get crushed now.', { exact: true }).waitFor();
     assert.deepEqual(JSON.parse(await read()), savedStars);
+    assert.equal(await focused(button('Back to room')), true);
+    assert.equal(await button('‹ Home').count(), 0, 'The saved-star receipt remains focused inside the scene');
+    await page.keyboard.press('Escape');
+    await scene.waitFor({state:'hidden'});
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Paper star jar on the shelf');
+    assert.equal(await focused(jarButton), true);
     await page.reload();
     await openJar(page);
     await page.getByText('2 stars kept', { exact: true }).waitFor();
@@ -173,7 +215,7 @@ async function checkPaperStarJar(browser, width, height) {
     await page.getByText('Could not read your saved stars. Reopen the room to try again.', { exact: true }).waitFor();
     assert.equal(await button('Fold a paper star with X').count(), 0);
     assert.equal(await read(), 'unreadable-paper-stars');
-    console.log(width + ' px: real paper-star fold waits for peer, restores both earned stars, isolates owners and preserves unreadable data');
+    console.log(width + ' px: paper-star keyboard replay earns nothing; the real fold waits for peer, restores both earned stars, isolates owners and preserves unreadable data');
   } finally {
     await context.close();
   }
