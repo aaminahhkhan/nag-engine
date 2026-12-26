@@ -712,7 +712,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
         pose={spot} onLanded={onFlightLanding}
         onClose={()=>setPlaneActive(false)}/>}
 
-    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && <View style={styles.bottom}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !lettersOpen && <View style={styles.bottom}>
       {!!error && <View style={styles.dialog}>
         <Text style={styles.subtitle}>Couldn’t load the room.</Text>{control('Try again',onRefresh,busy)}
       </View>}

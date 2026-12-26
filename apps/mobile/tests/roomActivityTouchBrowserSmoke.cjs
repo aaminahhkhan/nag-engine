@@ -89,6 +89,8 @@ async function checkLetterSaves(browser,width,height) {
     const dialog=page.getByRole('dialog',{name:'Letters to future you'});
     await dialog.waitFor();
     assert.equal(await button(page,'More room actions').count(),0,'Room controls stay behind the letter dialog');
+    assert.equal(await button(page,'Chat').count(),0,'Chair footer cannot switch screens behind the letter dialog');
+    assert.equal(await button(page,'‹ Home').count(),0,'Chair header cannot leave the letter dialog');
     await compose(page,'Unsealed personal draft',date);
     assert.equal(await page.getByText('✉ Sealed letter',{exact:true}).count(),0,'Saved rows stay out of the writing view');
     await page.getByLabel('Letter message',{exact:true}).focus();
@@ -121,6 +123,21 @@ async function checkLetterSaves(browser,width,height) {
     await button(page,'Reload saved letters').waitFor();
     assert.equal(await button(page,'Write a future letter').count(),0);
     assert.equal(await read(page),damaged,'An unreadable saved drawer stays untouched');
+    if(width===390){
+      await button(page,'Close').click();
+      await button(page,'Cupboard ›').click();
+      await button(page,'‹ Chair').waitFor();
+      await button(page,'More room actions').click();
+      await button(page,'Letters').click();
+      await dialog.getByRole('button',{name:'Reload saved letters'}).waitFor();
+      assert.equal(await button(page,'‹ Chair').count(),0,'The cupboard return stays behind the letter dialog');
+      assert.equal(await button(page,'More room actions').count(),0,'Cupboard actions stay behind the letter dialog');
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'detached'});
+      await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='More room actions');
+      await button(page,'‹ Chair').waitFor();
+      assert.equal(await read(page),damaged);
+    }
     console.log(`PASS: ${width}px future letters preserve saved records and unsent drafts across two tabs`);
   } finally {
     await context.close();
