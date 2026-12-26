@@ -136,12 +136,71 @@ async function checkCupboard(browser,width,height,reducedMotion='reduce') {
   } finally {await page.close();}
 }
 
+async function checkSharedFurniture(browser,width,height) {
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+  const key='@lifequest/room-living/v1/offline-room-preview';
+  const stored=page=>page.evaluate(roomKey=>localStorage.getItem(roomKey),key);
+  const button=(page,name)=>page.getByRole('button',{name,exact:true});
+  const openObjects=async page=>{
+    await button(page,'More room actions').tap();
+    await button(page,'Furniture').tap();
+    return page.getByLabel('Room object actions');
+  };
+  const waitForSaved=(page,expected)=>page.waitForFunction(({roomKey,expected})=>{
+    const current=JSON.parse(localStorage.getItem(roomKey)||'null');
+    return !!current&&Object.entries(expected).every(([field,value])=>current[field]===value);
+  },{roomKey:key,expected});
+  try {
+    const first=await context.newPage();
+    const second=await context.newPage();
+    await Promise.all([first.goto(url),second.goto(url)]);
+    await Promise.all([first.getByTestId('x-chair').waitFor(),second.getByTestId('x-chair').waitFor()]);
+    for(const page of [first,second]) {
+      const objects=await openObjects(page);
+      await objects.getByRole('button',{name:'Wall lamp, Lit',exact:true}).tap({trial:true});
+      await button(page,'Back to room').tap();
+    }
+    assert.equal(await stored(first),null,'Opening either room must leave local furniture storage alone');
+
+    await button(first,'Wall lamp, Lit').tap();
+    await first.getByTestId('room-wall-lamp-unlit').waitFor();
+    await waitForSaved(first,{lampOn:false});
+    await button(second,'Window plant, Needs water').tap();
+    await second.getByTestId('window-plant-wet-soil').waitFor();
+    const afterWater=JSON.parse(await stored(second));
+    assert.match(afterWater.wateredOn,/^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(afterWater.lampOn,false,'A second room must carry forward the first room’s lamp setting');
+
+    await Promise.all([button(first,'Read book').tap(),button(second,'Candle, Lit').tap()]);
+    await waitForSaved(first,{lampOn:false,candleOn:false,bookPage:1,wateredOn:afterWater.wateredOn});
+    const snapshot=await stored(first);
+    await first.reload();
+    await first.getByTestId('room-wall-lamp-unlit').waitFor();
+    await first.getByTestId('room-candle-unlit').waitFor();
+    await first.getByTestId('window-plant-wet-soil').waitFor();
+    const objects=await openObjects(first);
+    await objects.getByRole('button',{name:'Book, 1 page read',exact:true}).waitFor();
+    assert.equal(await stored(first),snapshot,'A cold read must preserve the exact furniture bytes');
+    await first.evaluate(roomKey=>localStorage.setItem(roomKey,'{invalid'),key);
+    await first.reload();
+    await first.getByTestId('x-chair').waitFor();
+    const damaged=await openObjects(first);
+    await damaged.getByText('Could not load saved room settings. Reopen the room to retry.',{exact:true}).waitFor();
+    assert.equal(await damaged.getByRole('button',{name:'Wall lamp, Lit',exact:true}).isEnabled(),false);
+    assert.equal(await stored(first),'{invalid','An unreadable room must retain its saved bytes');
+    console.log(width+' px: unreadable furniture bytes stay untouched; two rooms retain both sequential and concurrent furniture actions after reload');
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
     for (const [width,height] of [[360,780],[390,844],[430,900]]) {
       await check(browser,width,height);
       await checkCupboard(browser,width,height);
+      await checkSharedFurniture(browser,width,height);
     }
     await checkCupboard(browser,390,844,'no-preference');
   } finally {

@@ -137,6 +137,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const [showRoomHints,setShowRoomHints] = useState(false);
   const roomLiving = useRoomLiving(noteKey.split('/')[0]);
   const {shown, enqueue, finish, clear} = useRoomSpeech();
+  const currentRoomSpeech=useRef(shown);
+  currentRoomSpeech.current=shown;
   const furnitureSpeechId=useRef(0);
   const roomVoiceRecent=useRef<string[]>([]);
   const lastFurnitureSpeech=useRef(-Infinity);
@@ -147,27 +149,30 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     const timer=setTimeout(()=>setPlantPour(0),580);
     return ()=>clearTimeout(timer);
   },[plantPour]);
-  function touchFurniture(action:RoomLivingAction) {
+  async function touchFurniture(action:RoomLivingAction) {
     noteRoomInteraction();
     const speakerAvailable=action==='arrive-cupboard'||(!sulking&&!leaving&&!closing.current&&(!crossFrom||cupboardXPresent));
-    const feedback=roomLiving.interact(action,speakerAvailable);
-    if(!feedback?.line)return;
+    const feedback=await roomLiving.interact(action,speakerAvailable);
+    if(!feedback||closing.current)return false;
+    if(!feedback.line)return true;
     if(action==='water-plant'&&feedback.changed)setPlantPour(furnitureSpeechId.current+1);
-    if(!speakerAvailable)return;
+    if(!speakerAvailable||closing.current)return true;
     furnitureSpeechId.current+=1;
     // A lamp toggling already communicates visually. Do not cut X off or
     // narrate every rapid switch. Keep the no-more-water warning readable.
+    const spoken=currentRoomSpeech.current;
     const at=Date.now(),important=!feedback.changed&&action==='water-plant';
     // Retracting the same switch before its line has been read should not
     // leave X describing the opposite of the actual room state.
-    if(feedback.changed&&shown?.id.startsWith('furniture-'+action+'-')&&at-lastFurnitureSpeech.current<2700){
+    if(feedback.changed&&spoken?.id.startsWith('furniture-'+action+'-')&&at-lastFurnitureSpeech.current<2700){
       clear();
-      return;
+      return true;
     }
-    if(roomFurnitureShouldSpeak(at,lastFurnitureSpeech.current,!!shown,important)){
+    if(roomFurnitureShouldSpeak(at,lastFurnitureSpeech.current,!!spoken,important)){
       lastFurnitureSpeech.current=at;
       enqueue({id:'furniture-'+action+'-'+furnitureSpeechId.current,text:feedback.line});
     }
+    return true;
   }
   const closing = useRef(false);
   const warning = shown?.id.startsWith('warn-') === true;
@@ -412,7 +417,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const roomLine = exitLine
     || (note === 'held' ? ['Hey. Give that back.','Come on. That one’s private.','I mean it. Hand it over.'][Math.min(noteNudges,2)]
       : note === 'read' ? 'You read it? …Give it back.'
-      : aside || shown?.text || null);
+      : aside || shown?.text || roomLiving.error || null);
   const speechSpot = exitLine || sulking ? 'corner' : spot;
 
   function openDetail(item: NonNullable<Detail>) {
@@ -523,7 +528,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       onPlay={()=>{setResumeActivity(null);setLettersOpen(false);setLivingOpen(false);setActivitiesOpen(true);}}
       onLetters={()=>{setActivitiesOpen(false);setLivingOpen(false);setLettersOpen(true);}}
       onExplore={()=>{setActivitiesOpen(false);setLettersOpen(false);setLivingOpen(true);}}
-      onTouchProp={touchFurniture} speech={shown?.text} activitiesOpen={activitiesOpen}
+      onTouchProp={touchFurniture} speech={shown?.text||roomLiving.error} activitiesOpen={activitiesOpen}
       interactionPaused={lettersOpen||livingOpen} interactionRevision={interaction}
       chairSideProps={<>{chairSideProps}{looseDeskPaper}</>}
       onArtFailure={()=>{setReturnFromGame(false);setResumeActivity(null);setCrossFrom(null);setAside('The other side didn’t load. Try again.');}}
