@@ -8,7 +8,7 @@ import FocusedSectionTabs from './FocusedSectionTabs';
 import {useEffect,useLayoutEffect,useRef,useState,type ComponentRef} from 'react';
 import * as Crypto from 'expo-crypto';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Switch,Text,TextInput,View} from 'react-native';
-import {saveMemoryEntry,sameMemoryNote,validateMemoryEntry,type MemoryDraft,type MemoryEntry} from '@foundation/core';
+import {saveMemoryEntry,sameMemoryNote,validateMemoryEntry,memoryNoteStatus,plannerRestPreferenceNote,type MemoryNoteStatus,type MemoryDraft,type MemoryEntry} from '@foundation/core';
 import MemoryCloudSync from './MemoryCloudSync';
 import type {usePlannerMemory} from '../lib/usePlannerMemory';
 
@@ -16,6 +16,8 @@ const scopes={study:'Study',routine:'Routine',rest:'Rest'} as const;
 const memoryTone=(scope:MemoryEntry['scope'])=>scope==='study'?semantic.plan:scope==='routine'?semantic.prayer:semantic.care;
 const kinds={preference:'Preference',commitment:'Commitment',temporary:'Temporary'} as const;
 type Filter='all'|MemoryEntry['scope'];
+type StatusFilter='all'|MemoryNoteStatus;
+const statuses=[{id:'all',label:'Any'},{id:'chat',label:'Chat on',accessibleLabel:'Chat enabled'},{id:'private',label:'Chat off',accessibleLabel:'Chat disabled'},{id:'expired',label:'Expired'}] as const;
 const filters=[{id:'all',label:'All'},{id:'study',label:'Study'},{id:'routine',label:'Routine'},{id:'rest',label:'Rest'}] as const;
 function blankMemory(draft?:MemoryDraft):MemoryEntry{
  return {id:Crypto.randomUUID(),text:draft?.text??'',scope:draft?.scope??'study',kind:'preference',updatedAt:'',expiresOn:null,useInChat:false};
@@ -23,8 +25,8 @@ function blankMemory(draft?:MemoryDraft):MemoryEntry{
 export type MemoryLeaveGuard=(next:()=>void)=>boolean;
 const exact=(a:MemoryEntry|undefined,b:MemoryEntry)=>!!a&&sameMemoryNote(a,b);
 
-export default function MemoryScreen({memory,today,onHome,draft,ownerId,registerLeave}:{
- memory:ReturnType<typeof usePlannerMemory>;today:string;onHome:()=>void;draft?:MemoryDraft;ownerId:string;
+export default function MemoryScreen({memory,today,zone,onHome,draft,ownerId,registerLeave}:{
+ memory:ReturnType<typeof usePlannerMemory>;today:string;zone:string;onHome:()=>void;draft?:MemoryDraft;ownerId:string;
  registerLeave?:(guard:MemoryLeaveGuard|null)=>void;
 }){
  const s=usePaletteStyles(base),art=usePaletteStyles(buttons);
@@ -33,7 +35,7 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
  const [forget,setForget]=useState<MemoryEntry|null>(null);
  const [validation,setValidation]=useState(''),[notice,setNotice]=useState('');
  const [restMinutes,setRestMinutes]=useState('');
- const [filter,setFilter]=useState<Filter>('all'),[search,setSearch]=useState('');
+ const [filter,setFilter]=useState<Filter>('all'),[status,setStatus]=useState<StatusFilter>('all'),[search,setSearch]=useState(''),[filtersOpen,setFiltersOpen]=useState(false);
  const [cloud,setCloud]=useState(false),[leave,setLeave]=useState<(()=>void)|null>(null);
  const cloudExit=useRef<MemoryLeaveGuard|null>(null),lock=useRef(false),alive=useRef(true);
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null),offset=useRef(0),restoreOffset=useRef(false);
@@ -110,6 +112,7 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
    clearEditor();
    // Show the saved note rather than leaving it hidden by the previous filter.
    if(filter!=='all'&&filter!==entry.scope)setFilter('all');
+   if(status!=='all'&&status!==memoryNoteStatus(entry,today))setStatus('all');
    if(search&&!entry.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))setSearch('');
    setNotice(outcome.outcome==='duplicate'?'This exact memory is already saved.':entry.useInChat?'Saved on this device. X can use it in chat.':'Saved on this device. X won’t use it in chat.');
   }finally{lock.current=false;}
@@ -127,17 +130,23 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
    clearEditor();setNotice('Forgot this device note. Cloud copies are managed separately.');
   }finally{lock.current=false;}
  }
- const current=memory.entries.filter(entry=>!entry.expiresOn||entry.expiresOn>=today);
- const shared=current.filter(entry=>entry.useInChat).length;
- const visible=memory.entries.filter(entry=>(filter==='all'||entry.scope===filter)&&entry.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
- const noteMeta=(entry:MemoryEntry)=><>
+ const activeRest=plannerRestPreferenceNote(memory.entries,today);
+ const shared=memory.entries.filter(entry=>memoryNoteStatus(entry,today)==='chat').length;
+ const expired=memory.entries.filter(entry=>memoryNoteStatus(entry,today)==='expired').length;
+ const visible=memory.entries.filter(entry=>(filter==='all'||entry.scope===filter)&&(status==='all'||memoryNoteStatus(entry,today)===status)&&entry.text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).slice().sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+ const filtered=filter!=='all'||status!=='all'||!!search.trim();
+ const clearFilters=()=>{setFilter('all');setStatus('all');setSearch('');};
+ const noteMeta=(entry:MemoryEntry)=>{
+  const availability=memoryNoteStatus(entry,today),restActive=activeRest?.id===entry.id;
+  return <>
   <Text style={[s.kind,{color:memoryTone(entry.scope).ink,backgroundColor:memoryTone(entry.scope).surface}]}>{scopes[entry.scope]} · {kinds[entry.kind]}</Text>
   <Text style={s.noteText}>{entry.text}</Text>
-  <Text style={[s.consentBadge,entry.expiresOn&&entry.expiresOn<today?s.expired:entry.useInChat?s.chatAllowed:s.chatPrivate]}>{entry.expiresOn&&entry.expiresOn<today?'Expired · Not used in chat':(entry.useInChat?'Can be used in chat':'Not used in chat')+(entry.expiresOn?` · Until ${entry.expiresOn}`:'')}</Text>
-  {!!entry.plannerRestMinutes&&<Text style={s.detail}>{entry.plannerRestMinutes} min rest setting</Text>}
+  <Text style={[s.consentBadge,availability==='expired'?s.expired:availability==='chat'?s.chatAllowed:s.chatPrivate]}>{availability==='expired'?'Expired · Not used in chat':availability==='unavailable'?'Calendar unavailable · Not used in chat':(availability==='chat'?'Can be used in chat':'Not used in chat')+(entry.expiresOn?` · Until ${entry.expiresOn}`:'')}</Text>
+  {entry.expiresOn&&availability==='expired'&&<Text style={s.detail}>Expired after {entry.expiresOn}</Text>}
+  {!!entry.plannerRestMinutes&&<Text style={[s.restSetting,restActive?s.chatAllowed:s.chatPrivate]}>{restActive?'Active planner rest':availability==='expired'?'Expired rest setting':'Older rest setting'} · {entry.plannerRestMinutes} min</Text>}
   {memory.managedIds.includes(entry.id)&&<Text style={s.detail}>Imported cloud copy · removed if revoked; editing makes it device-only.</Text>}
- </>;
- if(cloud)return <MemoryCloudSync owner={ownerId} today={today} memory={memory} registerLeave={registerCloud}
+ </>;};
+ if(cloud)return <MemoryCloudSync owner={ownerId} today={today} zone={zone} memory={memory} registerLeave={registerCloud}
   onClose={()=>{setCloud(false);restoreOffset.current=true;}} onReload={()=>{setCloud(false);restoreOffset.current=true;memory.retry();}}/>;
  return <View style={s.root} testID="memory-screen">
   <BlueHourHeader title="X’s memory" back={{label:'Chat',onPress:back,disabled:memory.busy||!!leave}}/>
@@ -167,11 +176,11 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
      <View style={s.row}>{Object.entries(scopes).map(([key,label])=><View style={s.choice} key={key}>{action(label,()=>update({scope:key as MemoryEntry['scope']}),memory.busy,'tile',edit.scope===key,true)}</View>)}</View>
      <Text style={s.label}>Type of note</Text>
      <View style={s.row}>{Object.entries(kinds).map(([key,label])=><View style={s.choice} key={key}>{action(label,()=>update({kind:key as MemoryEntry['kind'],expiresOn:key==='temporary'?edit.expiresOn??today:null}),memory.busy,'tile',edit.kind===key,true,true)}</View>)}</View>
-     {edit.kind==='temporary'&&<><Text style={s.label}>Expires on (YYYY-MM-DD)</Text><TextInput accessibilityLabel="Expires on" style={s.input} value={edit.expiresOn??''} editable={!memory.busy} onChangeText={expiresOn=>update({expiresOn})} placeholder="YYYY-MM-DD" maxLength={10}/></>}
+     {edit.kind==='temporary'&&<><Text style={s.label}>Expires on (YYYY-MM-DD)</Text><Text style={s.detail}>Profile day: {today} · {zone}. The note is available through the chosen day.</Text><TextInput accessibilityLabel="Expires on" style={s.input} value={edit.expiresOn??''} editable={!memory.busy} onChangeText={expiresOn=>update({expiresOn})} placeholder="YYYY-MM-DD" maxLength={10}/></>}
      {edit.scope==='rest'&&edit.kind!=='commitment'&&<><Text style={s.label}>Minutes to keep for rest (optional)</Text>
       <TextInput accessibilityLabel="Minutes to keep for rest" style={s.input} value={restMinutes} editable={!memory.busy} onChangeText={v=>{setRestMinutes(v);setValidation('');}} keyboardType="number-pad" maxLength={3} placeholder="e.g. 15"/>
-      <Text style={s.detail}>The newest active rest setting reserves this time before flexible work. Leave blank for no rule.</Text></>}
-     <View style={s.consent}><View style={s.consentText}><Text style={s.label}>Let X use this in chat</Text><Text style={s.detail}>Off keeps the note out of chat. Cloud sharing is separate.</Text></View>
+      <Text style={s.detail}>This is a separate planning rule, even if chat is off. The newest active rest setting is used before flexible work. Leave blank for no rule.</Text></>}
+     <View style={s.consent}><View style={s.consentText}><Text style={s.label}>Let X use this in chat</Text><Text style={s.detail}>Off keeps the note out of chat. A rest setting still applies to planning. Cloud sharing is separate.</Text></View>
       <Switch accessibilityLabel="Let X use this in chat" value={edit.useInChat} disabled={memory.busy} onValueChange={useInChat=>update({useInChat})}/></View>
      {!!validation&&<Text accessibilityRole="alert" style={s.error}>{validation}</Text>}
     </View>:forget?<View style={s.card} testID="memory-forget-review">
@@ -180,14 +189,25 @@ export default function MemoryScreen({memory,today,onHome,draft,ownerId,register
      {(forgetStale||validation)&&<Text accessibilityRole="alert" style={s.error}>{validation||'This note changed. Choose its current version before removing it.'}</Text>}
     </View>:memory.ready?<>
      <View style={s.intro} testID="memory-library-intro"><View style={s.introRow}><QuestArtBadge id="cards" tone={semantic.care} inset/><View style={s.introText}><Text style={s.kicker}>YOUR DEVICE</Text><Text accessibilityRole="header" style={s.title}>What X remembers</Text></View></View>
-      <Text style={s.introCopy}>Only notes you choose. Nothing here is sent to AI.</Text>
-      <View style={s.summary}><View style={[s.stat,s.localStat]}><Text style={[s.number,s.localInk]}>{memory.entries.length}</Text><Text style={[s.statLabel,s.localInk]}>Saved notes</Text></View><View style={[s.stat,s.chatStat]}><Text style={[s.number,s.chatInk]}>{shared}</Text><Text style={[s.statLabel,s.chatInk]}>Enabled in chat</Text></View></View>
+      <Text style={s.introCopy}>Your notes, your choice. These notes are never sent to a model.</Text>
+      <View style={s.summary}><View style={[s.stat,s.localStat]}><Text style={[s.number,s.localInk]}>{memory.entries.length}</Text><Text style={[s.statLabel,s.localInk]}>Saved notes</Text></View><View style={[s.stat,s.chatStat]}><Text style={[s.number,s.chatInk]}>{shared}</Text><Text style={[s.statLabel,s.chatInk]}>Enabled in chat</Text></View><View style={[s.stat,s.expiredStat]}><Text style={[s.number,s.expiredInk]}>{expired}</Text><Text style={[s.statLabel,s.expiredInk]}>Expired</Text></View></View>
+      {activeRest&&<View style={s.restSummary} testID="memory-active-rest"><View style={s.restSummaryText}><Text style={s.restTitle}>Planner rest buffer</Text><Text style={s.detail}>Independent of chat consent.</Text></View><Text style={s.restAmount}>{activeRest.plannerRestMinutes} min</Text></View>}
       <View style={s.row}><View style={s.startChoice}>{action('Add memory',()=>start(),memory.busy,'primary',false,true)}</View><View style={s.startChoice}>{action('Check cloud memory',()=>{setCloud(true);restoreOffset.current=true;},memory.busy,'secondary',false,true)}</View></View>
      </View>
+
      {!!notice&&<Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text>}
      <View style={s.card}><Text accessibilityRole="header" style={s.heading}>Device notes</Text>
-      {!!memory.entries.length&&<><FocusedSectionTabs sections={filters} selected={filter} onSelect={setFilter} label="Memory categories" disabled={memory.busy}/>
-       <TextInput accessibilityLabel="Search saved notes" style={s.input} value={search} onChangeText={setSearch} placeholder="Find a note" maxLength={180}/></>}
+      {!!memory.entries.length&&<>
+       <TextInput accessibilityLabel="Search saved notes" style={s.input} value={search} onChangeText={setSearch} placeholder="Find a note" maxLength={180}/>
+       <View style={s.filterSummary}><Text style={s.detail} accessibilityLiveRegion="polite">Showing {visible.length} of {memory.entries.length} notes</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={filtersOpen?'Hide filters':'Filter notes'} accessibilityState={{expanded:filtersOpen,disabled:memory.busy}} disabled={memory.busy} onPress={()=>setFiltersOpen(v=>!v)}
+         style={({pressed})=>[s.action,s.secondary,memory.busy&&s.disabled,pressed&&art.pressed]}><Text style={s.secondaryLabel}>{filtersOpen?'Hide filters':'Filter notes'}</Text></Pressable></View>
+       {filtered&&<View style={s.filterSummary}><Text style={[s.detail,s.filterText]}>{[filter==='all'?'':scopes[filter],status==='all'?'':statuses.find(v=>v.id===status)?.label??'',search.trim()?'Search active':''].filter(Boolean).join(' · ')}</Text>{action('Clear filters',clearFilters,memory.busy,'secondary',false,false,true)}</View>}
+       {filtersOpen&&<View style={s.filterBox} testID="memory-filters">
+        <Text style={s.label}>Category</Text><FocusedSectionTabs sections={filters} selected={filter} onSelect={setFilter} label="Memory categories" disabled={memory.busy} paper/>
+        <Text style={s.label}>Chat availability</Text><FocusedSectionTabs sections={statuses} selected={status} onSelect={setStatus} label="Memory availability" disabled={memory.busy} paper/>
+       </View>}
+      </>}
       {!memory.entries.length?<Text style={s.copy}>No saved memories yet.</Text>:!visible.length?<Text style={s.copy}>No notes match this view.</Text>:visible.map(entry=>
        <View style={s.record} key={entry.id} testID="saved-memory-note">{noteMeta(entry)}
         <View style={s.row}><View style={s.choice}>{action('Edit memory',()=>start(entry),memory.busy,'tile',false,true)}</View>
@@ -208,11 +228,12 @@ const base=StyleSheet.create({
  root:{flex:1,minHeight:0,backgroundColor:blue.night},body:{padding:10,gap:10,paddingBottom:24},
  intro:{padding:12,gap:8,borderWidth:1,borderColor:semantic.care.border,borderRadius:10,backgroundColor:semantic.care.surface},
  introRow:{flexDirection:'row',alignItems:'center',gap:8},introText:{flex:1,minWidth:0,gap:2},kicker:{color:semantic.care.ink,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:semantic.care.ink,fontSize:23,fontWeight:'800'},
- light:{fontSize:13,lineHeight:19,color:blue.cream},summary:{flexDirection:'row',gap:8},stat:{flex:1,padding:8,borderRadius:8,borderWidth:1},number:{fontSize:24,fontWeight:'800'},statLabel:{fontSize:13,lineHeight:19},introCopy:{color:semantic.care.ink,fontSize:13,lineHeight:19},localStat:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},localInk:{color:semantic.muted.ink},chatStat:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},chatInk:{color:semantic.done.ink},
+ light:{fontSize:13,lineHeight:19,color:blue.cream},summary:{flexDirection:'row',gap:8},stat:{flex:1,padding:8,borderRadius:8,borderWidth:1},number:{fontSize:24,fontWeight:'800'},statLabel:{fontSize:13,lineHeight:19},introCopy:{color:semantic.care.ink,fontSize:13,lineHeight:19},localStat:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},localInk:{color:semantic.muted.ink},chatStat:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},chatInk:{color:semantic.done.ink},expiredStat:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},expiredInk:{color:semantic.pending.ink},
  card:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:10,padding:11,gap:9},
  heading:{fontSize:17,fontWeight:'800',color:blue.ink},label:{fontSize:13,fontWeight:'700',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.ink},detail:{fontSize:12,lineHeight:17,color:blue.secondary},
  row:{flexDirection:'row',gap:7,alignItems:'center'},choice:{flex:1,minWidth:0},startChoice:{flex:1,minWidth:0,height:52},compactLabel:{fontSize:12,textAlign:'center'},action:{...buttons.tile,minHeight:44,padding:8,justifyContent:'center',alignItems:'center'},fill:{alignSelf:'stretch'},startAction:{flex:1},
  disabled:{opacity:.55},error:{color:blue.ember,fontWeight:'700',lineHeight:19},notice:{color:semantic.done.ink,backgroundColor:semantic.done.surface,padding:8,borderRadius:7,fontSize:13,fontWeight:'700',lineHeight:19},
+ restSummary:{flexDirection:'row',alignItems:'center',gap:10,padding:10,borderRadius:9,borderWidth:1,borderColor:semantic.care.border,backgroundColor:blue.paper},restSummaryText:{flex:1,minWidth:0,gap:2},restTitle:{fontSize:14,fontWeight:'800',color:semantic.care.ink},restAmount:{fontSize:19,fontWeight:'800',color:semantic.care.ink},restSetting:{fontSize:12,lineHeight:17,fontWeight:'700',borderRadius:5,padding:6},filterSummary:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:6},filterText:{flex:1,minWidth:0},filterBox:{borderWidth:1,borderColor:blue.paperBorder,padding:8,gap:7,borderRadius:8,backgroundColor:'#fff8e7'},
  record:{borderWidth:1,borderColor:blue.paperBorder,borderRadius:9,padding:10,gap:6},kind:{fontSize:12,fontWeight:'800',alignSelf:'flex-start',borderRadius:5,paddingHorizontal:6,paddingVertical:4},consentBadge:{fontSize:12,fontWeight:'700',lineHeight:17,borderRadius:5,padding:6},chatAllowed:{color:semantic.care.ink,backgroundColor:semantic.care.surface},chatPrivate:{color:semantic.muted.ink,backgroundColor:semantic.muted.surface},expired:{color:semantic.pending.ink,backgroundColor:semantic.pending.surface},noteText:{fontSize:15,lineHeight:21,color:blue.ink,fontWeight:'700'},
  input:{minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,paddingHorizontal:10,paddingVertical:8,fontSize:15,color:blue.ink,backgroundColor:'#fff8e7'},
  noteInput:{minHeight:100,textAlignVertical:'top'},consent:{flexDirection:'row',alignItems:'center',gap:8,borderWidth:1,borderColor:semantic.care.border,borderRadius:8,padding:10,backgroundColor:semantic.care.surface},consentText:{flex:1},

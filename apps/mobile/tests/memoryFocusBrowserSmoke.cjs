@@ -15,7 +15,7 @@ const remoteNew={...first,id:'shared-study',text:'Review arrays with X',scope:'s
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:'Asia/Karachi',isMobile:true,hasTouch:true,reducedMotion:width===430?'reduce':'no-preference'});
  const page=await ctx.newPage();
- let user=makeUser(A);const calls=[],errors=[];
+ let user=makeUser(A),profileZone='Asia/Karachi';const calls=[],errors=[];
  const states=new Map([[A,{revision:0,enabled:false,notes:[]}],[B,{revision:0,enabled:false,notes:[]}]]);
  page.on('pageerror',e=>errors.push(e.message));
  try{
@@ -31,7 +31,7 @@ async function check(browser,width,height){
      if(method==='OPTIONS')return route.fulfill({status:200,headers});
      let data=[];
      if(u.pathname==='/auth/v1/user')data=user;
-     if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:'Asia/Karachi',onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
+     if(u.pathname.endsWith('/rest/v1/profiles'))data={display_name:'Nora',gender:'unset',timezone:profileZone,onboarded_at:'2026-12-01T00:00:00Z',prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
      if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
      if(u.pathname.includes('/rpc/')){
        const name=u.pathname.split('/').at(-1);data={};
@@ -66,6 +66,7 @@ async function check(browser,width,height){
    const snapshot=()=>page.evaluate(key=>localStorage.getItem(key),deviceKey(A));
    await page.goto(url+'#/memory');
    await noteCard(first.text).waitFor();assert.equal(calls.length,0);
+   assert.equal(await page.getByTestId('memory-filters').count(),0);await button('Filter notes').tap();
    const tabs=page.getByRole('tablist',{name:'Memory categories'});
    for(const name of ['All','Study','Routine','Rest']){
     const tab=tabs.getByRole('tab',{name,exact:true}),rect=await tab.boundingBox();
@@ -78,7 +79,24 @@ async function check(browser,width,height){
    const startColors=await Promise.all(['Add memory','Check cloud memory'].map(n=>paint(button(n))));assert.deepEqual(startColors.map(t=>t.bg),['rgb(129, 63, 72)','rgb(224, 234, 241)']);
    const statColors=await Promise.all(['Saved notes','Enabled in chat'].map(n=>paint(intro.getByText(n,{exact:true}).locator('..'))));assert.deepEqual(statColors.map(t=>t.bg),['rgb(233, 225, 239)','rgb(220, 235, 220)']);
    const privateBadge=noteCard(privateNote.text).getByText('Not used in chat',{exact:true});assert.equal(await privateBadge.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(233, 225, 239)');
-   await shot('device-library');
+   const availability=page.getByRole('tablist',{name:'Memory availability'});
+   const avail=name=>availability.getByRole('tab',{name,exact:true});
+   for(const name of ['Any','Chat enabled','Chat disabled','Expired']){
+     const r=await avail(name).boundingBox();assert(r&&r.height>=44&&r.width>=44&&r.x>=0&&r.x+r.width<=width,'Status filter touch target '+name);
+   }
+   const rest=page.getByTestId('memory-active-rest');
+   await rest.getByText('20 min',{exact:true}).waitFor();
+   await noteCard(first.text).getByText('Active planner rest · 20 min',{exact:true}).waitFor();
+   await noteCard(privateNote.text).getByText('Older rest setting · 20 min',{exact:true}).waitFor();
+   assert.equal(await rest.getByText(/independent of chat consent/i).count(),1);
+   await avail('Chat enabled').tap();await page.getByText('No notes match this view.').waitFor();
+   await avail('Chat disabled').tap();await page.getByText('Showing 2 of 2 notes').waitFor();
+   await tabs.getByRole('tab',{name:'Study',exact:true}).tap();await page.getByText('Showing 0 of 2 notes').waitFor();
+   await button('Clear filters').tap();await page.getByText('Showing 2 of 2 notes').waitFor();
+   assert.equal(await avail('Any').getAttribute('aria-selected'),'true');
+   await button('Hide filters').tap();assert.equal(await page.getByTestId('memory-filters').count(),0);
+   await intro.getByText('What X remembers',{exact:true}).scrollIntoViewIfNeeded();await shot('device-library');
+   await button('Filter notes').tap();
    await tabs.getByRole('tab',{name:'Study',exact:true}).tap();await page.getByText('No notes match this view.').waitFor();
    if(width===430){
     const study=tabs.getByRole('tab',{name:'Study',exact:true});
@@ -99,6 +117,8 @@ async function check(browser,width,height){
    await search.fill('device-only');await noteCard(privateNote.text).waitFor();assert.equal(await page.getByTestId('saved-memory-note').count(),1);
    await search.fill('');await noteCard(first.text).waitFor();
    // One editor only; neither the notes list nor cloud entry remains in the way.
+   // A newly saved note must not disappear behind an incompatible status.
+   await avail('Chat enabled').tap();
    await button('Add memory').tap();await editor.waitFor();
    assert.equal(await page.getByTestId('saved-memory-note').count(),0);
    assert.equal(await button('Check cloud memory').count(),0);
@@ -117,6 +137,7 @@ async function check(browser,width,height){
    await button('Keep editing').tap();await editor.waitFor();
    assert.equal(await noteField.inputValue(),'A private note about tomorrow');assert.equal(await snapshot(),initial);
    await button('Save memory').tap();await noteCard('A private note about tomorrow').waitFor();
+   assert.equal(await avail('Any').getAttribute('aria-selected'),'true');
    assert.equal((await local()).filter(n=>n.text==='A private note about tomorrow').length,1);assert.equal(calls.length,0);
    const saved=await snapshot();
    // Repeating the same note is a true duplicate, not a new stored entry.
@@ -198,6 +219,12 @@ async function check(browser,width,height){
    healthy.entries.push(expired);
    await page.evaluate(({key,healthy})=>localStorage.setItem(key,JSON.stringify(healthy)),{key:deviceKey(A),healthy});
    await page.reload();await noteCard(expired.text).waitFor();await noteCard(expired.text).getByText('Expired · Not used in chat',{exact:true}).waitFor();
+   await button('Filter notes').tap();await avail('Expired').tap();await page.getByText('Showing 1 of '+healthy.entries.length+' notes').waitFor();await noteCard(expired.text).getByText('Expired after 2026-12-21').waitFor();
+   assert.equal(await page.getByTestId('saved-memory-note').count(),1);
+   await button('Hide filters').tap();assert.equal(await noteCard(expired.text).count(),1);
+   await noteCard(expired.text).scrollIntoViewIfNeeded();await shot('device-expired');await button('Filter notes').tap();
+   await avail('Chat enabled').tap();await page.getByText('No notes match this view.').waitFor();
+   await button('Clear filters').tap();await noteCard(expired.text).waitFor();
    const damaged={...healthy,entries:[...healthy.entries,{...expired,text:'Duplicate ID must not become active'}]};
    await page.evaluate(({key,damaged})=>localStorage.setItem(key,JSON.stringify(damaged)),{key:deviceKey(A),damaged});
    await page.reload();await page.getByText('Memory could not load. No data was replaced.').waitFor();
@@ -214,8 +241,64 @@ async function check(browser,width,height){
    await composer.fill('What do you remember about my rest?');await button('Send message').tap();
    await page.getByText('No current notes are enabled for chat in that selection.',{exact:true}).waitFor();
    assert.equal(await page.getByText('From your saved notes: '+expired.text,{exact:true}).count(),0);assert.equal(writes().length,1);
+   if(width===390){
+     // Baseline d3d8978: a temporary note was actually written already expired
+     // after the profile day changed while waiting on the owner Web Lock.
+     await page.goto(url+'#/memory');await noteCard(expired.text).waitFor();
+     // A same-date profile timezone change must also refuse a pending write.
+     await button('Add memory').tap();await noteField.fill('Review this calendar first');await button('Temporary').tap();
+     await page.getByRole('textbox',{name:'Expires on'}).fill('2026-12-23');
+     const priorZoneBytes=await snapshot();
+     await page.evaluate(k=>new Promise(resolve=>{navigator.locks.request('lifequest:'+k,()=>new Promise(release=>{window.__releaseZoneLock=release;resolve(true);}));}),deviceKey(A));
+     await button('Save memory').tap();await page.getByRole('button',{name:'Save memory',disabled:true}).waitFor();
+     profileZone='UTC';
+     // The normal browser peer-sync event initiates a canonical profile read;
+     // simply advancing a clock does not fetch same-day server profile changes.
+     const calendarPeer=await ctx.newPage(),peerURL=url+'memory-calendar-peer.html';
+     await calendarPeer.route(peerURL,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><title>Fictional profile refresh</title>'}));
+     await calendarPeer.goto(peerURL);await calendarPeer.evaluate(()=>localStorage.setItem('lifequest_dev_sync_ts',String(Math.random())));await calendarPeer.close();
+     await editor.getByText(/Profile day: 2026-12-23 · UTC/).waitFor();
+     await page.evaluate(()=>window.__releaseZoneLock());
+     await page.getByText('Your profile day or timezone changed. Review your note again. Nothing was saved.',{exact:true}).waitFor();
+     assert.equal(await snapshot(),priorZoneBytes);assert.equal(await noteField.inputValue(),'Review this calendar first');
+     await button('Cancel').tap();await button('Discard draft and continue').tap();
+     profileZone='Asia/Karachi';await page.reload();await noteCard(expired.text).waitFor();
+     await page.clock.setSystemTime(new Date('2026-12-23T23:59:30+05:00'));
+     await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+     await button('Add memory').tap();await noteField.fill('Only for this profile day');
+     await button('Temporary').tap();const expiry=page.getByRole('textbox',{name:'Expires on'});
+     await expiry.fill('2026-12-23');
+     const before=await snapshot();
+     await page.evaluate(k=>new Promise(resolve=>{navigator.locks.request('lifequest:'+k,()=>new Promise(release=>{window.__releaseMemoryLock=release;resolve(true);}));}),deviceKey(A));
+     await button('Save memory').tap();await page.getByRole('button',{name:'Save memory',disabled:true}).waitFor();
+     await page.clock.fastForward(61000);
+     await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+     await editor.getByText(/Profile day: 2026-12-24/).waitFor();
+     await page.evaluate(()=>window.__releaseMemoryLock());
+     await page.getByText('Your profile day or timezone changed. Review your note again. Nothing was saved.',{exact:true}).waitFor();
+     assert.equal(await snapshot(),before);assert.equal(await noteField.inputValue(),'Only for this profile day');
+     await button('Save memory').tap();await page.getByText(/Temporary notes need an expiry date/).waitFor();assert.equal(await snapshot(),before);
+     await expiry.fill('2026-12-24');await button('Save memory').tap();await noteCard('Only for this profile day').waitFor();
+     assert.equal((await local()).filter(n=>n.text==='Only for this profile day').length,1);
+     assert.equal((await local()).find(n=>n.text==='Only for this profile day').expiresOn,'2026-12-24');
+     // A cloud replacement reviewed on the previous day must not send the
+     // now-expired selection or erase another cloud note.
+     await page.clock.setSystemTime(new Date('2026-12-24T23:59:30+05:00'));
+     await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+     await button('Check cloud memory').tap();await cloudStatus(0).waitFor();
+     await button('Manage cloud copies').tap();
+     await panel.getByText('Only for this profile day',{exact:true}).locator('..').getByRole('button',{name:'Share device note',exact:true}).tap();
+     await button('Review cloud changes').tap();await panel.getByText('Review exact cloud selection',{exact:true}).waitFor();
+     const beforeCloud=writes().length,bytesBeforeCloud=await snapshot();
+     await page.clock.fastForward(61000);await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+     await panel.getByText(/Expired · Not used in chat.*Until 2026-12-24/).waitFor();
+     await button('Confirm cloud changes').tap();
+     await panel.getByText('Your profile calendar changed. Refresh cloud status and select the notes again.',{exact:true}).waitFor();
+     assert.equal(writes().length,beforeCloud);assert.equal(await snapshot(),bytesBeforeCloud);
+
+   }
    assert.deepEqual(errors,[]);
-   console.log(width+'px focused memory: real editor, validation/duplicate, draft navigation, stale edit/delete, cloud review, no-op and revoked note refusal PASS');
+   console.log(width+'px focused memory: real editor, validation/duplicate, draft navigation, stale edit/delete, cloud review, no-op, revoked note refusal, status filters, active rest and guarded rollover PASS');
  }finally{await ctx.close();}
 }
 (async()=>{const b=await chromium.launch();try{for(const [w,h] of [[320,640],[390,844],[430,932]])await check(b,w,h);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

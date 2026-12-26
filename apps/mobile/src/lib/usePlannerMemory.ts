@@ -26,7 +26,7 @@ function decode(raw:string|null):StoredMemory{
 /** One atomic local record contains both the notes and imported-copy identity.
  * Legacy arrays load without loss; editing a copied note makes it independent
  * instead of having a future cloud revocation delete the owner's new text. */
-export function usePlannerMemory(userId:string,today:string){
+export function usePlannerMemory(userId:string,today:string,zone:string){
   const key='@lifequest/planner-memory/v1/'+userId;
   const [stored,setStored]=useState<StoredMemory>(empty);
   const [ready,setReady]=useState(false);
@@ -40,6 +40,8 @@ export function usePlannerMemory(userId:string,today:string){
   const alive=useRef(true);
   const currentKey=useRef(key);
   currentKey.current=key;
+  const calendar=JSON.stringify([today,zone]);
+  const calendarRef=useRef(calendar);calendarRef.current=calendar;
   const invalidate=useCallback(()=>{
     ++generation.current;opened.current=false;lock.current=false;
     setReady(false);setBusy(false);setStored(empty());setSyncNotice('');
@@ -61,20 +63,23 @@ export function usePlannerMemory(userId:string,today:string){
   },[key,invalidate]);
 
   const verifyCurrent=useCallback(async(expectedSnapshot?:string)=>{
-    if(!ready||!opened.current||lock.current||currentKey.current!==key)return false;
+    if(!ready||!opened.current||lock.current||currentKey.current!==key||calendarRef.current!==calendar)return false;
     const token=generation.current;
     try{
       const bytes=await AsyncStorage.getItem(key);
-      if(token!==generation.current||!opened.current||lock.current)return false;
+      if(token!==generation.current||!opened.current||lock.current||calendarRef.current!==calendar)return false;
       if(bytes!==raw.current){invalidate();return false;}
       return expectedSnapshot===undefined||JSON.stringify(latest.current.entries)===expectedSnapshot;
     }catch{if(token===generation.current)setError('Could not verify saved memory. No data was replaced.');return false;}
-  },[key,ready,invalidate]);
+  },[key,ready,invalidate,calendar]);
 
   const commit=useCallback(async(change:(before:StoredMemory)=>StoredMemory)=>{
     if(!ready||!opened.current||lock.current||currentKey.current!==key)return false;
     const token=generation.current;
-    const current=()=>token===generation.current&&opened.current&&currentKey.current===key;
+    const ownerCurrent=()=>token===generation.current&&opened.current&&currentKey.current===key;
+    const current=()=>ownerCurrent()&&calendarRef.current===calendar;
+    const changed='Your profile day or timezone changed. Review your note again. Nothing was saved.';
+    if(!current()){setError(changed);return false;}
     lock.current=true;setBusy(true);setError('');
     try{
       const expected=raw.current;
@@ -85,15 +90,18 @@ export function usePlannerMemory(userId:string,today:string){
         return AsyncStorage.compareAndSetItem(key,expected,JSON.stringify(next),current);
       };
       const ok=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?await navigator.locks.request('lifequest:'+key,write):await write();
-      if(!current())return false;
-      if(!ok){invalidate();return false;}
+      // A successful write is authoritative even if React observes the new
+      // calendar just after the storage operation. A refused stale calendar
+      // keeps the current loaded notes and the user's unfinished draft.
+      if(!ownerCurrent())return false;
+      if(!ok){if(calendarRef.current!==calendar)setError(changed);else invalidate();return false;}
       if(next!==latest.current){raw.current=JSON.stringify(next);latest.current=next;setStored(next);}
       return true;
     }catch{
-      if(current())setError('Memory could not save. Try again.');
+      if(ownerCurrent())setError('Memory could not save. Try again.');
       return false;
-    }finally{if(current()){lock.current=false;setBusy(false);}}
-  },[key,ready,invalidate]);
+    }finally{if(ownerCurrent()){lock.current=false;setBusy(false);}}
+  },[key,ready,invalidate,calendar]);
 
   const write=useCallback((change:(before:MemoryEntry[])=>MemoryEntry[])=>commit(before=>{
     const next=change(before.entries);

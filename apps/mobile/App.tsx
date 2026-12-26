@@ -286,7 +286,7 @@ function SignedInShell({
   const localAI=useLocalAISettings(session.user.id);
   const reminderStatus = useStudyReminders(session.user.id, savedProjects, data.calendarChanging?null:data.profile,{companion:equippedPlayerCompanion(data.userState?.equipped_companion,data.userState?.title_level_reached)?.id??null,ready:!!data.userState});
   const projects = { ...savedProjects, reminderStatus };
-  const memory = usePlannerMemory(session.user.id,data.todayDate);
+  const memory = usePlannerMemory(session.user.id,data.todayDate,data.timezone);
   const medications = useMedicationLog(session.user.id, data.profile?.timezone??data.timezone, !!data.profile, data.profile?.legacy_medication_zone??data.profile?.timezone??data.timezone);
   const starter=useStarterPlan(session.user.id);
   const protectedAlertStatus=useProtectedReminders(session.user.id,protectedPlan,data.calendarChanging?null:data.profile);
@@ -561,7 +561,7 @@ function SignedInShell({
           tasks={[...data.occurrences,...data.upcomingOccurrences].filter(task=>task.status==='pending').map(task=>({id:task.id,day:task.occurrence_date,clock:task.schedule_time?.slice(0,5)??null,at:task.scheduled_at??null,minutes:task.duration_min??null}))}
           onVerify={verifyPrayerBreak} onBack={()=>{setReturnToTimeline(true);setRoute('agenda');}}/>
       ) : route === 'memory' ? (
-        <MemoryScreen key={session.user.id} memory={memory} today={data.todayDate} draft={memoryDraft} ownerId={session.user.id} registerLeave={registerMemoryLeave}
+        <MemoryScreen key={session.user.id} memory={memory} today={data.todayDate} zone={data.timezone} draft={memoryDraft} ownerId={session.user.id} registerLeave={registerMemoryLeave}
           onHome={() => {setMemoryDraft(undefined);setRouteRaw('chat');}} />
       ) : route === 'protected' ? (
         <ProtectedTimeScreen key={chatProtectedEdit?'chat-edit':chatProtectedDraft?'chat-draft':protectedId??'all'} chatDraft={chatProtectedDraft} chatEdit={chatProtectedEdit} onEditSaved={title=>protectedEditReply.current?.(title)} plan={protectedPlan} today={data.todayDate} timeZone={data.timezone} initialId={protectedId} owner={session.user.id} notificationTarget={protectedTarget} alertStatus={protectedAlertStatus} profileReady={!!data.profile} onBack={()=>{setProtectedId(undefined);setChatProtectedDraft(undefined);setChatProtectedEdit(undefined);setRoute(chatProtectedDraft||chatProtectedEdit?'chat':'agenda');}}/>

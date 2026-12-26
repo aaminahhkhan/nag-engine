@@ -1605,6 +1605,9 @@ def focused_memory():
     button("Keep editing");assert ui.editable_input("Memory note").get("text")==note
     ui.capture("memory-private-edit")
     button("Save memory",scroll=True);ui.scroll_find(note);ui.scroll_find("Not used in chat")
+    button("Filter notes",scroll=True);button("Chat enabled",scroll=True);ui.scroll_find("No notes match this view.")
+    button("Chat disabled",scroll=True);ui.scroll_find(note)
+    button("Clear filters",scroll=True);button("Hide filters",scroll=True);ui.scroll_find(note)
     ui.capture("memory-device-library")
     button("Chat");fill("Message X","What do you remember about my study?",clear=True);button("Send message")
     ui.scroll_find("No current notes are enabled for chat in that selection.")

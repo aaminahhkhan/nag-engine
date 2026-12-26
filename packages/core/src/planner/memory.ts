@@ -26,10 +26,20 @@ export function validateMemoryEntry(entry: MemoryEntry, today: string): string |
   return null;
 }
 
+/** One classification for the device-library filters and X's recall. An
+ * unverified date cannot make a temporary note current. */
+export type MemoryNoteStatus = 'chat'|'private'|'expired'|'unavailable';
+export function memoryNoteStatus(entry:MemoryEntry,today:string):MemoryNoteStatus {
+  if (!validProjectDate(today)) return 'unavailable';
+  if (entry.kind==='temporary') {
+    if (!entry.expiresOn || !validProjectDate(entry.expiresOn)) return 'unavailable';
+    if (entry.expiresOn<today) return 'expired';
+  }
+  return entry.useInChat?'chat':'private';
+}
+
 export function selectMemory(entries: readonly MemoryEntry[], scope: MemoryScope|'all', today: string): MemoryEntry[] {
-  return entries.filter(entry => entry.useInChat && (scope==='all' || entry.scope === scope) && (
-    entry.kind !== 'temporary' || (!!entry.expiresOn && validProjectDate(entry.expiresOn) && entry.expiresOn >= today)
-  )).slice().sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3);
+  return entries.filter(entry => memoryNoteStatus(entry,today)==='chat' && (scope==='all' || entry.scope === scope)).slice().sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3);
 }
 
 export function draftMemoryFromChat(message: string): MemoryDraft | null {
@@ -52,9 +62,13 @@ export function saveMemoryEntry(
   return same?{entries,outcome:'duplicate'}:{entries:[...entries,entry],outcome:'saved'};
 }
 
-export function plannerRestPreference(entries: readonly MemoryEntry[], today: string): number {
-  if (!validProjectDate(today)) return 0;
+export function plannerRestPreferenceNote(entries: readonly MemoryEntry[], today: string): MemoryEntry|undefined {
+  if (!validProjectDate(today)) return undefined;
   const active = entries.filter(entry=>entry.scope==='rest' && entry.kind!=='commitment' &&
     entry.plannerRestMinutes !== undefined && !validateMemoryEntry(entry,today));
-  return active.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0]?.plannerRestMinutes ?? 0;
+  return active.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
+}
+
+export function plannerRestPreference(entries: readonly MemoryEntry[], today: string): number {
+  return plannerRestPreferenceNote(entries,today)?.plannerRestMinutes ?? 0;
 }

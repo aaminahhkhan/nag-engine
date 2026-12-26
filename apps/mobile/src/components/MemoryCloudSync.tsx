@@ -13,10 +13,10 @@ import type {MemoryLeaveGuard} from './MemoryScreen';
 
 type Review =
   {kind:'enable'|'disable';revision:number}|
-  {kind:'replace'|'import';revision:number;notes:MemoryEntry[];deviceSnapshot:string};
+  {kind:'replace'|'import';revision:number;notes:MemoryEntry[];deviceSnapshot:string;calendar:string};
 
-export default function MemoryCloudSync({owner,today,memory,onClose,onReload,registerLeave}:{
-  owner:string;today:string;memory:ReturnType<typeof usePlannerMemory>;onClose:()=>void;onReload:()=>void;registerLeave:(guard:MemoryLeaveGuard|null)=>void;
+export default function MemoryCloudSync({owner,today,zone,memory,onClose,onReload,registerLeave}:{
+  owner:string;today:string;zone:string;memory:ReturnType<typeof usePlannerMemory>;onClose:()=>void;onReload:()=>void;registerLeave:(guard:MemoryLeaveGuard|null)=>void;
 }){
   const buttons=usePaletteStyles(paletteBase_buttons);
   const s=usePaletteStyles(paletteBase_s);
@@ -28,7 +28,9 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
   const [picked,setPicked]=useState<Record<string,'local'|'cloud'>>({});
   const [review,setReview]=useState<Review|null>(null);
   const [leave,setLeave]=useState<(()=>void)|null>(null);
-  const selectionSnapshot=useRef<string|null>(null);
+  const selectionSnapshot=useRef<string|null>(null),selectionCalendar=useRef<string|null>(null);
+  const calendar=JSON.stringify([today,zone]),calendarRef=useRef(calendar);calendarRef.current=calendar;
+  const cloudCalendar=useRef<string|null>(null);
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
   const live=useRef(true),lock=useRef(false);
   useEffect(()=>{live.current=true;void refresh();return()=>{live.current=false;};},[]);
@@ -42,25 +44,27 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
         s.button,primary&&buttons.primary,selected&&buttons.selected,danger&&s.danger,disabled&&s.disabled,pressed&&buttons.pressed]}>
       <Text style={[danger?s.dangerLabel:buttons.label,s.buttonLabel]}>{label}</Text></Pressable>;
 
-  function clearDraft(){setMode(null);setPicked({});setReview(null);selectionSnapshot.current=null;}
+  function clearDraft(){setMode(null);setPicked({});setReview(null);selectionSnapshot.current=null;selectionCalendar.current=null;}
   async function refresh(){
     if(lock.current)return;
     lock.current=true;setBusy(true);setNotice('');clearDraft();
     try{
       const result=await readCloudMemory(owner,today);
       if(!live.current)return;
+      if(calendarRef.current!==calendar){setCloud(null);setNotice('Your profile calendar changed. Refresh cloud status before choosing notes.');return;}
       if('error' in result){setCloud(null);setNotice(result.error);}
-      else {setCloud(result.view);const ok=await memory.reconcileCloud(result.view);if(live.current&&!ok)setNotice('Cloud status loaded, but device copy cleanup failed. Refresh to retry.');}
+      else {cloudCalendar.current=calendar;setCloud(result.view);const ok=await memory.reconcileCloud(result.view);if(live.current&&!ok)setNotice('Cloud status loaded, but device copy cleanup failed. Refresh to retry.');}
     }finally{lock.current=false;if(live.current)setBusy(false);}
   }
   function beginUpload(){
     if(!cloud?.enabled)return;
-    selectionSnapshot.current=JSON.stringify(memory.entries);setMode('upload');setReview(null);setNotice('');
+    if(cloudCalendar.current!==calendar){setNotice('Your profile calendar changed. Refresh cloud status before choosing notes.');return;}
+    selectionCalendar.current=calendar;selectionSnapshot.current=JSON.stringify(memory.entries);setMode('upload');setReview(null);setNotice('');
     // Default to preserving the current cloud state. No local note is selected
     // for upload until the player chooses it (even if chat consent is enabled).
     setPicked(Object.fromEntries(cloud.notes.map(note=>[note.id,'cloud'])));
   }
-  function beginImport(){selectionSnapshot.current=JSON.stringify(memory.entries);setMode('download');setReview(null);setPicked({});setNotice('');}
+  function beginImport(){if(cloudCalendar.current!==calendar){setNotice('Your profile calendar changed. Refresh cloud status before choosing notes.');return;}selectionCalendar.current=calendar;selectionSnapshot.current=JSON.stringify(memory.entries);setMode('download');setReview(null);setPicked({});setNotice('');}
   function choose(id:string,side:'local'|'cloud'){
     setPicked(before=>{
       if(before[id]===side){const next={...before};delete next[id];return next;}
@@ -69,6 +73,7 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
   }
   function constructReview(){
     if(!cloud?.enabled||!mode||!memory.ready||memory.busy)return;
+    if(selectionCalendar.current!==calendar){clearDraft();setNotice('Your profile calendar changed. Refresh cloud status and select the notes again.');return;}
     if(selectionSnapshot.current!==JSON.stringify(memory.entries)){clearDraft();setNotice('Device notes changed. Choose the current versions again.');return;}
     const notes=Object.entries(picked).flatMap(([id,side])=>{
       const note=(side==='cloud'?cloud.notes:memory.entries).find(note=>note.id===id);
@@ -80,10 +85,13 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
       owner,today,{kind:'replace',reviewedRevision:cloud.revision,selectedNotes:notes});
     if('error' in checked){setNotice('Choose valid, current notes (up to 50). Expired notes are not shared.');return;}
     setNotice('');setReview({kind:mode==='upload'?'replace':'import',revision:cloud.revision,
-      notes:[...checked.state.notes],deviceSnapshot:JSON.stringify(memory.entries)});
+      notes:[...checked.state.notes],deviceSnapshot:JSON.stringify(memory.entries),calendar});
   }
   async function confirm(){
     if(!review||lock.current||!memory.ready)return;
+    const staleCalendar=()=>('calendar' in review)&&review.calendar!==calendarRef.current;
+    const refuseCalendar=()=>{clearDraft();setNotice('Your profile calendar changed. Refresh cloud status and select the notes again.');};
+    if(staleCalendar()){refuseCalendar();return;}
     lock.current=true;setBusy(true);setNotice('');
     try{
       if(review.kind==='import'){
@@ -91,6 +99,7 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
         // shared selection since this review. Never import a stale copy.
         const current=await readCloudMemory(owner,today);
         if(!live.current)return;
+        if(staleCalendar()){refuseCalendar();return;}
         if('error' in current){setNotice(current.error);setCloud(null);clearDraft();return;}
         setCloud(current.view);
         if(!current.view.enabled||current.view.revision!==review.revision){
@@ -110,6 +119,7 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
         if(live.current){clearDraft();setNotice('Device notes changed. Review your selection again.');}return;
       }
       if(!live.current)return;
+      if(staleCalendar()){refuseCalendar();return;}
       const result=await writeCloudMemory(owner,today,review.kind,review.revision,
         review.kind==='replace'?review.notes:undefined);
       if(!live.current)return;
@@ -117,7 +127,7 @@ export default function MemoryCloudSync({owner,today,memory,onClose,onReload,reg
       if('error' in result){
         setCloud(null);setNotice(result.error);
       }else{
-        setCloud(result.view);const cleaned=await memory.reconcileCloud(result.view);
+        cloudCalendar.current=calendar;setCloud(result.view);const cleaned=await memory.reconcileCloud(result.view);
         if(!live.current)return;
         const success=review.kind==='enable'?'Private sync enabled. Nothing was copied yet.':
           review.kind==='disable'?'Cloud notes erased. Independently saved device notes remain.':
