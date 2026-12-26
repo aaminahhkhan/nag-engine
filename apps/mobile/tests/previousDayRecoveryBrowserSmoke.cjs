@@ -50,6 +50,26 @@ async function until(test){for(let i=0;i<100;i++){if(test())return;await new Pro
  });
  const b=name=>page.getByRole('button',{name,exact:true}),t=name=>page.getByText(name,{exact:true});
  await page.goto(site+'#/chat');await page.getByRole('textbox',{name:'Message X'}).waitFor();assert.equal(reads.length,0);
+ // Morning check-in offers the exact existing history surface without reading
+ // yesterday until tapped. Return to the same unsaved private draft.
+ const sendMorning=async text=>{await page.getByRole('textbox',{name:'Message X'}).fill(text);await b('Send message').tap();};
+ await sendMorning('Morning check-in');
+ const morning=page.getByTestId('daily-review'),yesterdayAction=morning.getByRole('button',{name:'Review yesterday in Day history',exact:true});
+ await morning.getByRole('radio',{name:'Energy low',exact:true}).tap();
+ await morning.getByRole('textbox',{name:'Private check-in note',exact:true}).fill('Keep this draft');
+ await morning.getByRole('radio',{name:'Focus Today task',exact:true}).tap();
+ assert.equal(reads.length,0);
+ await yesterdayAction.scrollIntoViewIfNeeded();assert((await yesterdayAction.boundingBox()).height>=44);
+ await page.screenshot({path:out+'/morning-yesterday-'+w+'.png'});
+ await yesterdayAction.tap();await page.getByTestId('previous-day-recovery').getByText('A pending historical task',{exact:true}).waitFor();
+ assert.deepEqual(reads,[yesterday]);assert.deepEqual(mutations,[]);
+ await b('← Chat').tap();await morning.getByRole('heading',{name:'Morning check-in',exact:true}).waitFor();
+ assert.equal(await morning.getByRole('textbox',{name:'Private check-in note',exact:true}).inputValue(),'Keep this draft');
+ assert.equal(await morning.getByRole('radio',{name:'Energy low',exact:true}).getAttribute('aria-checked'),'true');
+ assert.equal(await morning.getByRole('radio',{name:'Focus Today task',exact:true}).getAttribute('aria-checked'),'true');
+ assert.equal(await page.evaluate(k=>localStorage.getItem(k),'@lifequest/day-reviews/v1/'+owner),null);
+ await b('Close check-in').tap();await b('Discard changes and close').tap();await page.getByRole('textbox',{name:'Message X'}).waitFor();
+ reads.length=0;
  if(w===320){await b('Quick actions').tap();await page.getByRole('tab',{name:'Today',exact:true}).tap();await b('Review yesterday').tap();}else{await page.getByRole('textbox',{name:'Message X'}).fill('Review yesterday');await b('Send message').tap();}
  const panel=page.getByTestId('previous-day-recovery');await panel.waitFor();await panel.getByText('A pending historical task',{exact:true}).waitFor();
  assert.deepEqual(reads,[yesterday]);

@@ -1721,6 +1721,9 @@ def private_reminder_chat():
     fill("Message X","Morning check-in",clear=True);button("Send message");ui.find("Morning check-in")
     ui.find("Save private check-in");assert not ui.matching_node(ui.ui_tree(),"Message X",exact=True,checkable=False), "Hidden Chat composer is not accessible during the check-in"
     button("Energy low",scroll=True);fill("Private check-in note","Need quiet time",clear=True)
+    button("Review yesterday in Day history",scroll=True);ui.scroll_find("Saved Agenda history")
+    ui.capture("morning-yesterday-history");button("← Chat")
+    assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
     button("Show personal day",scroll=True);ui.scroll_find("375 mL logged");ui.scroll_find("Prayer location needed")
     button("Open water & sleep log",scroll=True);ui.scroll_find("375 mL")
     button("Chat");ui.scroll_find("375 mL logged");assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"

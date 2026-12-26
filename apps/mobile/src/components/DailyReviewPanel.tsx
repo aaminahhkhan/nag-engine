@@ -13,8 +13,8 @@ import {useDailyCareLog} from '../lib/useDailyCareLog';
 const energyTone={low:meaning.care,steady:meaning.plan,high:meaning.pending,unspecified:meaning.muted} as const;
 const historySections=[{id:'all',label:'All'},{id:'morning',label:'Morning'},{id:'evening',label:'Evening'}] as const;
 
-type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
-export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,onTimeline,onCare,onCarryOver,onClose,onAgenda,onCards,onSaved}:Props){
+type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
+export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,onTimeline,onCare,onCarryOver,onYesterday,onClose,onAgenda,onCards,onSaved}:Props){
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -31,6 +31,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const [carryOpen,setCarryOpen]=useState(false),[carryCount,setCarryCount]=useState(4),[carryBusy,setCarryBusy]=useState(false),[carryNotice,setCarryNotice]=useState('');
   const carrySerial=useRef(0),carryLock=useRef(false);
   useEffect(()=>()=>{++carrySerial.current;carryLock.current=false;},[ownerId,day,mode,timeZone]);
+  const [yesterdayNotice,setYesterdayNotice]=useState('');
   const [dirty,setDirty]=useState(false),[leave,setLeave]=useState(false);
   const [visibleCount,setVisibleCount]=useState(mode==='history'?8:5);
   const lock=useRef(false),savedBytes=useRef<string|null>(null),generation=useRef(0),loadedScope=useRef<string|null>(null);
@@ -44,7 +45,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     const id=++generation.current;let active=true;loadedScope.current=null;
     setHistory(null);setError('');setStale(false);setSaving(false);lock.current=false;
     setFocus(null);setSavedFocus(null);setDeleteKey(null);setSaved(false);setDirty(false);setLeave(false);
-    setVisibleCount(mode==='history'?8:5);setPersonalOpen(false);setHistoryFilter('all');setHistoryDate('');setReplaceCalendar(false);setCarryOpen(false);setCarryCount(4);setCarryBusy(false);setCarryNotice('');
+    setVisibleCount(mode==='history'?8:5);setPersonalOpen(false);setHistoryFilter('all');setHistoryDate('');setReplaceCalendar(false);setCarryOpen(false);setCarryCount(4);setCarryBusy(false);setCarryNotice('');setYesterdayNotice('');
 
     void AsyncStorage.getItem(key).then(raw=>{
       if(!active||id!==generation.current)return;
@@ -167,6 +168,12 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
           {snapshot.deadline&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
           <Text style={styles.workNote}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. Rest is allowed.'}</Text>
         </View>
+        {mode==='morning'&&onYesterday&&<View style={styles.historyFilter} testID="morning-yesterday">
+          <Text style={styles.workTitle}>Yesterday, if it helps</Text>
+          <Text style={styles.workNote}>Look back at saved tasks and study. You can leave unfinished work where it is. Your check-in draft stays here.</Text>
+          {button('Review yesterday in Day history',()=>{if(!active||!current||!onYesterday())setYesterdayNotice('Your saved calendar is unavailable or changed. Reopen the check-in before looking back.');else setYesterdayNotice('');},false,!active,'Review yesterday',true)}
+          {!!yesterdayNotice&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{yesterdayNotice}</Text>}
+        </View>}
         {mode==='evening'&&current&&onCarryOver&&<View style={styles.historyFilter} testID="evening-carryover">
           <Pressable accessibilityRole="button" accessibilityLabel={carryOpen?'Hide unfinished tasks':'Review unfinished tasks'} accessibilityState={{expanded:carryOpen}} aria-expanded={carryOpen} onPress={()=>setCarryOpen(value=>!value)} style={styles.disclosure}>
             <Text style={styles.paperLink}>{carryOpen?'Unfinished tasks ↑':'Unfinished tasks · '+carryRows.length+' to review ↓'}</Text>

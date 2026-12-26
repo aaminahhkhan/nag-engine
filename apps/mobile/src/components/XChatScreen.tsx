@@ -2257,6 +2257,12 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
           onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined} onCarryOver={reviewCarryover}
+          onYesterday={onRecovery?()=>{
+            const live=carryoverScope.current;
+            if(!live.active||!live.ready||live.dailyReview!==dailyReview||live.dailyReview?.mode!=='morning'||live.dailyReview.day!==live.today||live.ownerId!==ownerId||live.today!==today||live.timeZone!==timeZone||profileDayKey(new Date(),live.timeZone)!==live.today)return false;
+            const previous=historyDays(live.today)[0];if(!previous)return false;
+            onRecovery(previous);return true;
+          }:undefined}
           onClose={()=>{setDailyReview(null);startFollowing();say('Closed the check-in. Your Agenda stays as it is.');if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}} onAgenda={onAgenda} onCards={onCards}
           onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />
       </View>}
