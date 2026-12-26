@@ -348,7 +348,7 @@ fs.mkdirSync(out,{recursive:true});
    await enterChat('Remember for rest: '+note);
    await page.getByRole('heading',{name:'X’s memory',exact:true}).waitFor();
    assert.equal(await page.getByRole('textbox',{name:'Memory note',exact:true}).inputValue(),note);
-   assert.equal(await switchConsent.isChecked(),false);
+   assert.equal(await switchConsent.isChecked(),false);assert((await switchConsent.boundingBox()).height>=44,'Memory consent has a full accessible touch target');
    await memoryAction('Save memory').tap();
    await page.getByText('Not used in chat',{exact:true}).waitFor();
    await memoryAction('Chat').tap();

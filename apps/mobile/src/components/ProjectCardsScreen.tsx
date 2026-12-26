@@ -5,6 +5,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import {useCallback,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
+import CardCalendarScreen,{type CalendarChoice} from './CardCalendarScreen';
 import ProjectCardLibrary,{type ProjectLibraryFilter} from './ProjectCardLibrary';
 import ProjectCardStatus from './ProjectCardStatus';
 import {ProjectDraftContext} from './ProjectDraftGuard';
@@ -268,11 +269,13 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   }
   const leaveDueQueue=()=>{setForecastScope(null);setWeekOpen(false);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
   const editorOpen=!!editing||!!progress||!!chatRoadmap||!!revisionEditor;
-  const libraryOpen=!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
+  const [calendarOpen,setCalendarOpen]=useState(false),[calendarChoice,setCalendarChoice]=useState<CalendarChoice>({period:'next30',scope:'both',kind:'all'});
+  const calendarVisible=calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
+  const libraryOpen=!calendarOpen&&!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const detailOpen=ready&&!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&shownCards.length===1;
   const [libraryFilter,setLibraryFilter]=useState<ProjectLibraryFilter>('all'),[libraryQuery,setLibraryQuery]=useState('');
   const scroll=useRef<ComponentRef<typeof ScrollView>>(null),libraryOffset=useRef(0),restoringOffset=useRef<number|null>(null);
-  const viewKey=libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
+  const viewKey=calendarVisible?'calendar':libraryOpen?'library':folderOpen?'folder':dueQueueOpen?'recall:'+(dueCardId??(weekOpen?'week':'today')):editing?'edit:'+(editing.id??'new'):progress?'note:'+progress.id:chatRoadmap?'roadmap:'+chatRoadmap.original.id:revisionEditor?'batch:'+revisionEditor.id:'detail:'+(focusCard??'unavailable')+':'+detailSection;
   useLayoutEffect(()=>{
     const offset=libraryOpen?libraryOffset.current:0;restoringOffset.current=offset;
     scroll.current?.scrollTo({y:offset,animated:false});
@@ -287,10 +290,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     const run=leave.run;setLeave(null);setEditing(null);setProgress(null);setChatDeadline(undefined);setChatRoadmap(undefined);setRevisionEditor(null);setValidation('');clearMoves();setDraftReset(n=>n+1);setChildDrafts(new Set());run();
   };
   const openLibrary=()=>{setDetailSection('overview');setFocusCard(undefined);setProgressNotice('');setFolderOpen(false);setChatDeadline(undefined);setRoadmapNotice('');setRevisionNotice('');setValidation('');clearMoves();};
-  const beginNew=()=>{setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank}});setProgress(null);setValidation('');};
+  const beginNew=()=>{setCalendarOpen(false);setDetailSection('overview');setFocusCard(undefined);setChatDeadline(undefined);setChatRoadmap(undefined);setRoadmapNotice('');setRevisionNotice('');clearMoves();setEditing({id:null,form:{...blank}});setProgress(null);setValidation('');};
   return <ProjectDraftContext.Provider value={registerDraft}><View style={styles.root}>
-    <BlueHourHeader title={dueQueueOpen?"Recall practice":"Project cards"} back={{label:returnToLater?'Saved plan':initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>askLeave(returnToLater?'return to saved plan':initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
-      action={(!dueQueueOpen&&!folderOpen&&!editorOpen)?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
+    <BlueHourHeader title={dueQueueOpen?"Recall practice":calendarVisible?"Card calendar":"Project cards"} back={{label:calendarVisible?'Cards':returnToLater?'Saved plan':initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'Chat':'Home',onPress:()=>calendarVisible?setCalendarOpen(false):askLeave(returnToLater?'return to saved plan':initialDeadlineSeed||initialRoadmapSeed||initialRevisionSeed||initialDueRecallSeed?'return to Chat':'return Home',onHome),disabled:saving||dueRoundActive||!!leave}}
+      action={(!calendarVisible&&!dueQueueOpen&&!folderOpen&&!editorOpen)?{label:'New card',primary:libraryOpen,onPress:()=>askLeave('start a new card',beginNew),disabled:!ready||saving||!!leave}:undefined} />
     {leave&&<View style={styles.leavePanel} accessibilityRole="alert" testID="project-draft-leave"><Text accessibilityRole="header" style={styles.heading}>Leave this unfinished draft?</Text><Text style={styles.copy}>Your saved card will stay unchanged. The current unsaved choices will be lost if you {leave.label}.</Text><Action label="Keep editing" onPress={()=>setLeave(null)}/><Action label="Discard draft and continue" danger onPress={discardAndLeave}/></View>}
     {detailOpen&&!leave&&<FocusedSectionTabs label="Card sections" selected={detailSection} disabled={saving}
       sections={[{id:'overview',label:'Overview',accessibleLabel:'Card overview'},{id:'plan',label:'Plan',accessibleLabel:'Card plan'},{id:'practice',label:'Practise',accessibleLabel:'Card practice'},{id:'records',label:'Records',accessibleLabel:'Card records'}]}
@@ -300,14 +303,16 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     </View>:<ScrollView ref={scroll} scrollEventThrottle={16} onScroll={({nativeEvent})=>{if(libraryOpen&&restoringOffset.current===null)libraryOffset.current=nativeEvent.contentOffset.y;}} onContentSizeChange={()=>{if(restoringOffset.current!==null)scroll.current?.scrollTo({y:restoringOffset.current,animated:false});}} style={leave?styles.hidden:undefined} accessibilityElementsHidden={!!leave} importantForAccessibility={leave?'no-hide-descendants':'auto'} aria-hidden={!!leave} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {libraryOpen&&<View style={styles.row}>
       <Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/>
+      {ready&&<Action label="Open card calendar" secondary disabled={saving||!profileReady} onPress={()=>setCalendarOpen(true)}/>}
       {ready&&cards.length>0&&<Action label="Check project files" secondary onPress={()=>setFolderOpen(true)} disabled={saving}/>}</View>}
-      {!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label="Show all cards" secondary onPress={()=>askLeave('show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
+      {!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&<View style={styles.row}><Action label={calendarOpen?"Back to card calendar":"Show all cards"} secondary onPress={()=>askLeave(calendarOpen?'return to card calendar':'show all cards',openLibrary)} disabled={saving}/><Action label={returnToLater?"Back to saved plan":returnToTimeline?"Back to Timeline":"Open Agenda"} secondary onPress={()=>askLeave(returnToLater?'return to saved plan':'open Agenda',onAgenda)} disabled={saving}/></View>}
       {ready && !dueQueueOpen && !editorOpen && !!focusCard && !shownCards.length && <Text accessibilityLiveRegion="polite" style={styles.muted}>This card is no longer available.</Text>}
       {!!projects.reminderStatus && (!detailOpen||detailSection!=='plan'||shownCards[0]?.kind!=='exam'||shownCards[0]?.completed) && <StudyReminderNotice status={projects.reminderStatus}/>}
       {!!error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
       {!ready && <Text style={styles.muted}>{error ? 'Cards unavailable.' : 'Loading cards…'}</Text>}
       {!ready && !!error && <Action label="Try again" onPress={retryLoad} />}
       {folderOpen&&<Action label="Show all cards" secondary onPress={()=>askLeave('return to cards',openLibrary)} disabled={saving}/>}
+      {calendarVisible&&<CardCalendarScreen projects={projects} today={today} profileReady={profileReady} choice={calendarChoice} onChoice={setCalendarChoice} onClose={()=>setCalendarOpen(false)} onOpen={id=>{setValidation('');setFocusCard(id);setDetailSection('plan');setRevealLearningPath(null);setRevealRevision(null);}}/>}
       {ready&&libraryOpen&&hasRecall&&<View style={styles.card}>
         <View style={styles.detailHeadingRow}><QuestArtBadge id="cards" tone={semantic.prayer}/><Text style={[styles.heading,{flex:1,minWidth:0}]}>Recall practice</Text></View>
         <Text style={styles.copy}>{dueTotal?dueTotal+' due across '+dueRows.length+(dueRows.length===1?' saved card.':' saved cards.'):'Nothing is due today.'}</Text>

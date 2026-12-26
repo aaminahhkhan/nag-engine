@@ -6,15 +6,15 @@ import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as buttons} from '../theme/blueHourButtons';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
-export default function ProjectHorizonPanel({range,summary,stale,onOpen,onClose}:{range:ProjectBriefRange;summary:ProjectHorizon|null;stale:boolean;onOpen:(id:string)=>void;onClose:()=>void}){
+export default function ProjectHorizonPanel({range,summary,stale,onOpen,onClose,source='chat'}:{range:ProjectBriefRange;summary:ProjectHorizon|null;stale:boolean;onOpen:(id:string)=>void;onClose:()=>void;source?:'chat'|'cards'}){
  const s=usePaletteStyles(styles),art=usePaletteStyles(buttons),[limit,setLimit]=useState(4),[rowLimits,setRowLimits]=useState<Record<string,number>>({});
  const action=(label:string,run:()=>void)=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={run} style={({pressed})=>[s.button,pressed&&art.pressed]}><Text style={art.label}>{label}</Text></Pressable>;
  const period=range.period==='next30'?'Next 30 days':range.period==='nextMonth'?'Next calendar month':'Rest of this month';
  const scope=range.scope==='both'?'Study & deadlines':range.scope==='study'?'Saved study':'Saved deadlines';
- return <View testID="chat-project-horizon" style={s.panel}>
-  <View style={s.hero}><Text style={s.kicker}>X · CARD CALENDAR</Text><Text accessibilityRole="header" style={s.heading}>{scope} · {period}</Text><Text style={s.date}>{formatProjectDate(range.start)} – {formatProjectDate(range.end)}</Text>
+ return <View testID={source==='chat'?'chat-project-horizon':'cards-project-horizon'} style={s.panel}>
+  <View style={s.hero}><Text style={s.kicker}>{source==='chat'?'X · CARD CALENDAR':'YOUR CARD CALENDAR'}</Text><Text accessibilityRole="header" style={s.heading}>{scope} · {period}</Text><Text style={s.date}>{formatProjectDate(range.start)} – {formatProjectDate(range.end)}</Text>
    <Text style={s.copy}>Only dated items saved on active cards. This is not your full schedule or a claim about free time.</Text></View>
-  {stale||!summary?<Text accessibilityLiveRegion="polite" style={s.copy}>Your saved cards or profile changed. Ask again when they are ready.</Text>:<>
+  {stale||!summary?<Text accessibilityLiveRegion="polite" style={s.copy}>{source==='chat'?'Your saved cards or profile changed. Ask again when they are ready.':'Your saved cards or profile changed. Reload before reviewing.'}</Text>:<>
    <View style={s.stats}>
     {range.scope!=='study'&&<View style={[s.stat,s.gold]}><Text style={s.goldNumber}>{summary.deadlines}</Text><Text style={s.goldLabel}>Saved deadlines</Text></View>}
     {range.scope!=='deadlines'&&<View style={[s.stat,s.sky]}><Text style={s.skyNumber}>{summary.studySessions}</Text><Text style={s.skyLabel}>Saved sessions</Text></View>}

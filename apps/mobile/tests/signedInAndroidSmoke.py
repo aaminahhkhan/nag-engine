@@ -946,7 +946,13 @@ def project_chat_capture():
     ui.capture("native-exact-card-date-read");button("Close card overview",scroll=True)
     fill("Message X","Show my project deadlines over the next 30 days",clear=True);button("Send message")
     ui.scroll_find("Saved deadlines · Next 30 days");ui.scroll_find("Project deadline");ui.scroll_find("Cedar QA")
-    ui.capture("native-card-calendar");button("Close card calendar",scroll=True)
+    ui.capture("native-card-calendar")
+    open_label="Open Cedar QA · deadline · "+str(revised.day)+" "+revised.strftime("%b %Y")
+    button(open_label,scroll=True);button("Show all cards",scroll=True);button("Open card calendar",scroll=True)
+    ui.scroll_find("Study & deadlines · Next 30 days");button("Calendar filters",scroll=True);button("Show: Deadlines",scroll=True);button("Card type: Projects",scroll=True);button("Calendar filters",scroll=True)
+    ui.scroll_find("Saved deadlines · Next 30 days");ui.capture("native-direct-card-calendar")
+    button(open_label,scroll=True);button("Back to card calendar",scroll=True);ui.scroll_find("Saved deadlines · Next 30 days")
+    button("Cards");button("Home");button("Chat with X",scroll=True)
     fill("Message X","Set project Cedar QA next step to Review the evidence",clear=True);button("Send message")
     ui.scroll_find("Review next step from Chat");ui.scroll_find("Current next step: Review")
     assert ui.editable_input("Next step").get("text")=="Review the evidence"
@@ -1744,7 +1750,13 @@ def focused_memory():
     ui.launch_clean_qa();ui.find("Agenda Birch");button("Chat with X",scroll=True);button("X’s memory")
     ui.scroll_find(note);button("Edit memory",scroll=True);assert ui.editable_input("Memory note").get("text")==note
     button("Save memory",scroll=True);ui.scroll_find("No changes to save.")
-    button("Edit memory",scroll=True);button("Let X use this in chat",scroll=True);button("Save memory",scroll=True);ui.scroll_find("Can be used in chat")
+    button("Edit memory",scroll=True)
+    consent=ui.find("Let X use this in chat",checkable=True)
+    assert consent.get("checked")=="false" and consent.get("clickable")=="true"
+    bounds=ui.visible_bounds(consent);assert bounds and bounds[3]-bounds[1]>=44,"Consent row must be a real large switch"
+    button("Let X use this in chat",scroll=True)
+    assert ui.find("Let X use this in chat",checkable=True).get("checked")=="true"
+    button("Save memory",scroll=True);ui.scroll_find("Can be used in chat")
     button("Chat");fill("Message X","What do you remember about native memory QA?",clear=True);button("Send message");ui.scroll_find(note)
     button("Review memory note 1",scroll=True);ui.find("Edit saved note");assert ui.editable_input("Memory note").get("text")==note;ui.capture("memory-topic-exact-review")
     button("Cancel",scroll=True);ui.scroll_find(note)

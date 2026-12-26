@@ -33,7 +33,35 @@ const data=[
    const b=name=>page.getByRole('button',{name,exact:true}),f=name=>page.getByRole('textbox',{name,exact:true}),panel=page.getByTestId('chat-project-brief'),ptext=name=>panel.getByText(name,{exact:true});
    async function ask(text){await f('Message X').fill(text);await b('Send message').tap();}
    const local=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key(A));
-   await page.goto(site+'#/chat');
+   await page.goto(site+'#/cards');await b('Open card calendar').tap();
+   const direct=page.getByTestId('cards-project-horizon'),directText=name=>direct.getByText(name,{exact:true});
+   await direct.getByRole('heading',{name:'Study & deadlines · Next 30 days'}).waitFor();
+   await directText('80 min in unchecked sessions · 0 marked complete').waitFor();
+   await b('Period: Next month').tap();await directText('1 Jan 2027 – 31 Jan 2027').waitFor();
+   await b('Calendar filters').tap();await b('Show: Deadlines').tap();await b('Card type: Projects').tap();
+   await direct.getByRole('heading',{name:'Saved deadlines · Next calendar month'}).waitFor();
+   await direct.getByTestId('project-horizon-day-2027-01-12').waitFor();
+   assert.equal(await direct.getByText('Software quality',{exact:true}).count(),0);
+   await b('Calendar filters').tap();await page.screenshot({path:out+'/direct-card-calendar-'+w+'.png'});
+   await direct.getByRole('button',{name:'Open FYP · deadline · 12 Jan 2027'}).tap();
+   await page.getByRole('heading',{name:'FYP',exact:true}).waitFor();await page.getByRole('tab',{name:'Card overview'}).tap();await page.getByText(/Write the reproducibility report/).waitFor();
+   assert.equal(await page.getByText(/Check camera synchronization/).count(),0);
+   await b('Back to card calendar').tap();await directText('1 Jan 2027 – 31 Jan 2027').waitFor();
+   await b('Calendar filters').tap();assert.equal(await b('Show: Deadlines').getAttribute('aria-pressed'),'true');
+   assert.equal(await b('Card type: Projects').getAttribute('aria-pressed'),'true');
+   await b('Card type: Exams').tap();await directText('No matching saved card dates in this period.').waitFor();
+   await b('Card type: Projects').tap();await direct.getByTestId('project-horizon-day-2027-01-12').waitFor();
+   assert.deepEqual(await local(),data);
+   const peerCards=data.map(c=>c.id==='project-two'?{...c,nextStep:'Peer changed direct calendar'}:c);
+   await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:key(A),v:peerCards});
+   await direct.getByRole('button',{name:'Open FYP · deadline · 12 Jan 2027'}).tap();
+   await page.getByText('Saved cards are not ready.',{exact:true}).waitFor();
+   assert.equal(await direct.count(),0);assert.deepEqual(await local(),peerCards);
+   await b('Check calendar again').tap();await direct.getByTestId('project-horizon-day-2027-01-12').waitFor();
+   await direct.getByRole('button',{name:'Open FYP · deadline · 12 Jan 2027'}).tap();await page.getByRole('heading',{name:'FYP',exact:true}).waitFor();await page.getByRole('tab',{name:'Card overview'}).tap();await page.getByText(/Peer changed direct calendar/).waitFor();
+   await b('Back to card calendar').tap();await directText('1 Jan 2027 – 31 Jan 2027').waitFor();await b('Close card calendar').tap();await page.getByTestId('project-card-library').waitFor();
+   await page.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:key(A),v:data});
+   await page.goto(site+'#/chat');await page.reload();
    await ask('What exams do I have?');await panel.getByRole('heading',{name:'Your exams'}).waitFor();
    await ptext('Software quality').waitFor();await ptext('Next step: Review test design').waitFor();
    await ptext('1 of 1 chapters marked reviewed · 20 min recorded complete · Next saved session: 25 Dec 2026 at 09:00 · 25 min').waitFor();
@@ -110,7 +138,7 @@ const data=[
    await page.reload();await ask('Show my study on January 3, 2027');await ptext('Changed saved revision').waitFor();assert.equal(await panel.getByText('Far saved revision',{exact:true}).count(),0);
    if(w===430){
     actor=B;await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key:authKey,s:session(B)});await page.reload();
-    await ask('Show my projects');await ptext('No cards match this view yet.').waitFor();assert.equal(await panel.getByText('FYP',{exact:true}).count(),0);await ask('Show my study and deadlines on January 3, 2027');await ptext('No matching saved study sessions or deadlines on this date.').waitFor();assert.equal(await panel.getByText('Far saved revision',{exact:true}).count(),0);assert.deepEqual(await local(),latest);await ask('Show my study and deadlines next month');await horizon.getByText('No matching saved card dates in this period.',{exact:true}).waitFor();assert.equal(await horizon.getByText('FYP',{exact:true}).count(),0);
+    await ask('Show my projects');await ptext('No cards match this view yet.').waitFor();assert.equal(await panel.getByText('FYP',{exact:true}).count(),0);await ask('Show my study and deadlines on January 3, 2027');await ptext('No matching saved study sessions or deadlines on this date.').waitFor();assert.equal(await panel.getByText('Far saved revision',{exact:true}).count(),0);assert.deepEqual(await local(),latest);await ask('Show my study and deadlines next month');await horizon.getByText('No matching saved card dates in this period.',{exact:true}).waitFor();assert.equal(await horizon.getByText('FYP',{exact:true}).count(),0);await page.goto(site+'#/cards');await b('Open card calendar').tap();await directText('No matching saved card dates in this period.').waitFor();assert.equal(await direct.getByText('FYP',{exact:true}).count(),0);
    }
    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    console.log(w+'px: actual named exam/project read, factual progress, paged list, duplicate selection, exact card, stale peer refusal and account isolation PASS');

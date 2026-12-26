@@ -76,6 +76,11 @@ fs.mkdirSync(out,{recursive:true});
   await horizon.getByRole('heading',{name:'Study & deadlines · Next 30 days'}).waitFor();await horizon.getByText('30 min in unchecked sessions · 1 marked complete',{exact:true}).waitFor();await horizon.getByText('Exam deadline',{exact:true}).waitFor();
   await checkpoint('11-card-calendar');await horizon.getByRole('button',{name:/Open Software exam · deadline/}).tap();await heading('Software exam').waitFor();assert.deepEqual(await card(),after);
 
+  await b('Show all cards').tap();await b('Open card calendar').tap();const direct=page.getByTestId('cards-project-horizon');
+  await direct.getByText('30 min in unchecked sessions · 1 marked complete',{exact:true}).waitFor();await b('Calendar filters').tap();await b('Card type: Exams').tap();
+  await direct.getByText('Exam deadline',{exact:true}).waitFor();await b('Calendar filters').tap();await checkpoint('12-direct-card-calendar');
+  await direct.getByRole('button',{name:/Open Software exam · deadline/}).tap();await heading('Software exam').waitFor();await b('Back to card calendar').tap();await direct.getByText('Exam deadline',{exact:true}).waitFor();await b('Calendar filters').tap();assert.equal(await b('Card type: Exams').getAttribute('aria-pressed'),'true');assert.deepEqual(await card(),after);
+
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert.deepEqual(bad,[]);assert(!rpc.some(r=>/reviewed_focus_reward_action|complete_occurrence|uncomplete_occurrence/.test(r.name)),'local focus and recall are not reward or task writes');console.log('EXAM JOURNEY PASS '+width);
  }catch(e){console.error('FAIL stage',stage,await page.locator('body').innerText().catch(()=>''),JSON.stringify({bad,external,errors}));await page.screenshot({path:out+'/failure-'+width+'.png'}).catch(()=>{});throw e;}finally{await ctx.close();}
 }finally{await browser.close()}})().catch(e=>{console.error(e);process.exitCode=1;});

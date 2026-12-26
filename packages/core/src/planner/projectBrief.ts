@@ -81,7 +81,7 @@ export function projectBrief(cards:readonly ProjectCard[],request:ProjectBriefRe
 export type ProjectHorizonPeriod='next30'|'thisMonth'|'nextMonth';
 export type ProjectBriefRange={start:string;end:string;period:ProjectHorizonPeriod;scope:ProjectBriefDate['scope']};
 export type ProjectHorizonRequest={kind:ProjectBriefRequest['kind'];range:ProjectBriefRange};
-const horizonRange=(today:string,period:ProjectHorizonPeriod)=>{
+export const projectHorizonRange=(today:string,period:ProjectHorizonPeriod)=>{
  if(!validProjectDate(today))return null;
  const start=new Date(today+'T00:00:00Z'),end=new Date(start);
  if(period==='next30')end.setUTCDate(end.getUTCDate()+29);
@@ -98,7 +98,7 @@ export function projectHorizonIntent(text:string,today:string):ProjectHorizonReq
  const targets='((?:study(?: sessions?)? and deadlines)|study(?: sessions?)?|(?:exam |project )?deadlines)';
  const match=new RegExp('^(?:please )?(?:(?:show|list|view|review) (?:me )?(?:my |the )?'+targets+'|what '+targets+' do i have) (?:(?:in|for|over) )?(?:the )?(next (?:30|thirty) days|this month|next month)$').exec(message);
  if(!match)return null;
- const target=match[1]??match[2],period:ProjectHorizonPeriod=match[3]==='this month'?'thisMonth':match[3]==='next month'?'nextMonth':'next30',range=horizonRange(today,period);
+ const target=match[1]??match[2],period:ProjectHorizonPeriod=match[3]==='this month'?'thisMonth':match[3]==='next month'?'nextMonth':'next30',range=projectHorizonRange(today,period);
  if(!range)return null;
  return {kind:target.startsWith('exam ')?'exam':target.startsWith('project ')?'project':'all',range:{...range,period,scope:target.includes('and deadlines')?'both':target.startsWith('study')?'study':'deadlines'}};
 }
@@ -106,7 +106,7 @@ export type ProjectHorizonEntry={cardId:string;cardTitle:string;cardKind:'exam'|
  {cardId:string;cardTitle:string;cardKind:'exam'|'project';day:string;type:'study';session:ProjectBriefDateItems['study'][number]};
 export type ProjectHorizon={days:{day:string;entries:ProjectHorizonEntry[]}[];deadlines:number;studySessions:number;uncheckedMinutes:number;checkedSessions:number;undatedCards:number};
 export function projectHorizon(cards:readonly ProjectCard[],request:ProjectHorizonRequest,today:string,timeZone:string):ProjectHorizon|null{
- const {range}=request,expected=horizonRange(today,range.period);
+ const {range}=request,expected=projectHorizonRange(today,range.period);
  if(!expected||!validLifeQuestTimezone(timeZone)||range.start!==expected.start||range.end!==expected.end||!['study','deadlines','both'].includes(range.scope)||!['all','project','exam'].includes(request.kind))return null;
  const groups=new Map<string,ProjectHorizonEntry[]>();
  const within=(day:string)=>validProjectDate(day)&&day>=range.start&&day<=range.end;
