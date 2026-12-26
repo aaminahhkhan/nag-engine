@@ -235,7 +235,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
     reduced={reduceMotion} error={error} onBack={()=>setGame('menu')} onLatch={tryPuzzle}
     onRotate={index=>setData(p=>({...p,puzzle:rotatePuzzleDial(p.puzzle,index)}))}/>;
   if (game === 'hunt' && loaded) return <RoomHunt side={side} hunt={data.hunt} line={discovery} error={error}
-    onSearch={discover} onCross={changeSide} onBack={()=>setGame('menu')} onClose={onClose}/>;
+    reduceMotion={reduceMotion} onSearch={discover} onCross={changeSide} onBack={()=>setGame('menu')} onClose={onClose}/>;
   if (game === 'rain') return <RainWindowCanvas ownerKey={ownerKey} onClose={() => setGame('menu')} />;
   if (game === 'tea') return <TeaSnackPanel ownerKey={ownerKey} side={side} onClose={() => setGame('menu')} />;
   if (game === 'falling-stars') return <FallingStarsPanel key={ownerKey} ownerKey={ownerKey} reduceMotion={reduceMotion} onClose={() => setGame('menu')} />;

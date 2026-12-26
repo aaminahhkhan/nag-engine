@@ -228,7 +228,33 @@ async function verify(browser, width, height) {
       await page.keyboard.press(key);
       assert.equal(await inHunt(),true,'Hunt focus must stay within the active room search');
     }
-    await enterWithKeyboard(hunt.getByRole('button',{name:'Search the wardrobe',exact:true}));
+    const wardrobe=hunt.getByRole('button',{name:'Search the wardrobe',exact:true});
+    const wardrobeBefore=await wardrobe.boundingBox();
+    await page.evaluate(()=>{
+      window.wardrobeRevealOpacity=[];
+      const observer=new MutationObserver(()=>{
+        const art=document.querySelector('[data-testid="hunt-clue-art-wardrobe"]');
+        if(!art)return;
+        const opacity=Number(getComputedStyle(art).opacity);
+        window.wardrobeRevealOpacity.push(opacity);
+        if(opacity===1&&window.wardrobeRevealOpacity.length>1)observer.disconnect();
+      });
+      observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['style']});
+    });
+    await enterWithKeyboard(wardrobe);
+    await hunt.getByTestId('hunt-clue-art-wardrobe').waitFor();
+    const wardrobeAfter=await wardrobe.boundingBox();
+    assert.deepEqual(wardrobeAfter,wardrobeBefore,'The reveal keeps the physical search target in place');
+    await page.waitForFunction(()=>{
+      const clue=document.querySelector('[data-testid="hunt-clue-art-wardrobe"]');
+      return clue&&getComputedStyle(clue).opacity==='1'&&window.wardrobeRevealOpacity.length>0;
+    });
+    const wardrobeOpacity=await page.evaluate(()=>window.wardrobeRevealOpacity);
+    if(width===430){
+      assert.ok(wardrobeOpacity.every(value=>value===1),'Reduced motion reveals the clue immediately');
+    }else{
+      assert.ok(wardrobeOpacity.some(value=>value<.9),'The clue visibly fades in on its own prop');
+    }
     await enterWithKeyboard(hunt.getByRole('button',{name:'Search the stool and blanket',exact:true}));
     await hunt.getByText('2 / 5 secrets',{exact:true}).waitFor();
     await enterWithKeyboard(hunt.getByRole('button',{name:'‹ Search chair side',exact:true}));
