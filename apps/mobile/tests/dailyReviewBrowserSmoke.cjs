@@ -11,7 +11,8 @@ fs.mkdirSync(out,{recursive:true});
     const page=await ctx.newPage(),errors=[],mutations=[];
     page.on('pageerror',e=>errors.push(e.message));
     const today='2026-12-23',A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000000072';
-    let owner=A,profileZone='Asia/Karachi',pendingStatus='pending';
+    let owner=A,profileZone='Asia/Karachi',pendingStatus='pending',carryMismatch=false,holdCarry=false,releaseCarry=null;
+    const carryId='00000000-0000-4000-8000-000000000081',carryTask='00000000-0000-4000-8000-000000000082',carryReads=[];
     const key=id=>'@lifequest/day-reviews/v1/'+id,authKey='sb-lifequest-demo-auth-token';
     const user=id=>({id,aud:'authenticated',role:'authenticated',email:'daily-'+id.slice(-2)+'@example.invalid',app_metadata:{},user_metadata:{},created_at:today+'T00:00:00Z'});
     const session=id=>({access_token:'fixture-only-'+id,refresh_token:'fixture-refresh',expires_at:4102444800,expires_in:999999999,token_type:'bearer',user:user(id)});
@@ -34,16 +35,17 @@ fs.mkdirSync(out,{recursive:true});
       if(u.pathname.endsWith('/rest/v1/user_state'))data={level:2,xp_total:10,coins:4,trust:0,streak_current:0,streak_best:0,shutdowns_today:0};
       if(u.pathname.endsWith('/rest/v1/tasks')&&u.searchParams.get('kind')!=='eq.routine'&&owner===A)data=[
         {id:'t1',title:'Read a chapter',kind:'one_off',effort:1,important:false,duration_min:15,schedule_time:null},
-        {id:'t2',title:'Check tests',kind:'one_off',effort:3,important:true,duration_min:20,schedule_time:'23:55'},
+        {id:carryTask,title:'Check tests',kind:'one_off',effort:3,important:true,duration_min:20,schedule_time:'23:55'},
         {id:'t3',title:'Draft notes',kind:'one_off',effort:1,important:false,duration_min:25,schedule_time:null},
       ];
       if(u.pathname.endsWith('/rest/v1/task_occurrences')&&u.searchParams.get('occurrence_date')==='eq.'+today&&owner===A)data=[
         {id:'o1',task_id:'t1',occurrence_date:today,status:'done',xp_awarded:0,coins_awarded:0,scheduled_at:null},
-        {id:'o2',task_id:'t2',occurrence_date:today,status:pendingStatus,xp_awarded:0,coins_awarded:0,scheduled_at:today+'T18:55:00Z'},
+        {id:carryId,task_id:carryTask,occurrence_date:today,status:pendingStatus,xp_awarded:0,coins_awarded:0,scheduled_at:today+'T18:55:00Z'},
         {id:'o3',task_id:'t3',occurrence_date:today,status:'skipped',xp_awarded:0,coins_awarded:0,scheduled_at:null},
       ];
       if(u.pathname.includes('/rpc/')){
         const action=u.pathname.split('/').at(-1);data={};
+        if(action==='review_one_off_edit'){const request=route.request().postDataJSON();carryReads.push(request);assert.equal(request.occurrence_id,carryId);if(holdCarry)await new Promise(resolve=>{releaseCarry=resolve;});data={owner_id:owner,today,zone:profileZone,occurrence_id:carryId,outcome:'review',source:{id:carryId,task_id:carryTask,day:today,title:carryMismatch?'Peer changed task':'Check tests',effort:3,important:true,minutes:20,status:'pending',clock:'23:55:00',task_clock:'23:55:00',at:today+'T18:55:00Z',override:false}};}
         if(action==='log_owned_event'){const request=route.request().postDataJSON();data={client_event_id:request.p_client_event_id,logged:true};}
         if(/^(create_(task|reviewed_task|chat_task_batch)|complete_occurrence|uncomplete_occurrence|move_one_off_task|move_reviewed_one_off_task|mark_prayer|unmark_prayer|record_promise_result|x_rewards_action)$/.test(action))mutations.push(action);
       }
@@ -134,6 +136,29 @@ fs.mkdirSync(out,{recursive:true});
     await review.getByRole('button',{name:'Close check-in',exact:true}).tap();await message.waitFor();await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Message X');
     await send('Wrap up my day');
     await review.getByRole('heading',{name:'Evening wrap-up',exact:true}).waitFor();
+    const carry=review.getByTestId('evening-carryover'),carryAction=carry.getByRole('button',{name:/Review tomorrow: Check tests/}),editor=page.getByTestId('reviewed-one-off-editor');
+    await carry.getByRole('button',{name:'Review unfinished tasks'}).tap();
+    await carryAction.waitFor();assert((await carryAction.boundingBox()).height>=44);
+    const contrast=await carry.getByText('Unfinished tasks ↑',{exact:true}).evaluate(el=>{const rgb=value=>value.match(/\d+/g).slice(0,3).map(Number),lum=rgb=>rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);let bg=el;while(bg&&getComputedStyle(bg).backgroundColor==='rgba(0, 0, 0, 0)')bg=bg.parentElement;const a=lum(rgb(getComputedStyle(el).color)),b=lum(rgb(getComputedStyle(bg).backgroundColor));return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);});assert(contrast>=4.5,'Paper disclosure contrast '+contrast);
+    assert.equal(await carry.getByText('Read a chapter',{exact:true}).count(),0);assert.equal(await carry.getByText('Draft notes',{exact:true}).count(),0);assert.equal(await carry.getByText('Graphs',{exact:true}).count(),0);
+    const prior=await saved();carryMismatch=true;await carryAction.tap();await review.getByText(/That saved task or calendar changed/).waitFor();assert.equal(await editor.count(),0);assert.equal(carryReads.length,1);assert.deepEqual(await saved(),prior);
+    carryMismatch=false;await carryAction.tap();await editor.getByRole('textbox',{name:'Task title',exact:true}).waitFor();
+    assert.equal(await editor.getByRole('textbox',{name:'Task title',exact:true}).inputValue(),'Check tests');
+    assert.equal(await editor.getByRole('textbox',{name:'Task date',exact:true}).inputValue(),'2026-12-24');
+    assert.equal(await editor.getByRole('textbox',{name:'Schedule time',exact:true}).inputValue(),'');
+    assert.equal(await editor.getByRole('textbox',{name:'Work time in minutes',exact:true}).inputValue(),'20');
+    assert.equal(carryReads.length,3);await page.screenshot({path:out+'/evening-carryover-editor-'+w+'.png'});
+    await editor.getByRole('button',{name:'Close',exact:true}).tap();await editor.waitFor({state:'hidden'});assert.deepEqual(await saved(),prior);assert.deepEqual(mutations,[]);
+    await carryAction.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/evening-carryover-'+w+'.png'});
+    await carry.getByRole('button',{name:'Hide unfinished tasks'}).tap();
+    if(w===430){
+      await carry.getByRole('button',{name:'Review unfinished tasks'}).tap();holdCarry=true;await carryAction.tap();
+      for(let i=0;i<100&&!releaseCarry;i++)await new Promise(r=>setTimeout(r,20));
+      assert(releaseCarry,'The exact lookup started');await review.getByRole('button',{name:'Close check-in'}).tap();await message.waitFor();
+      holdCarry=false;releaseCarry();await new Promise(r=>setTimeout(r,150));assert.equal(await editor.count(),0);assert.deepEqual(await saved(),prior);
+      await send('Evening review');await review.getByRole('heading',{name:'Evening wrap-up'}).waitFor();
+    }
+
     await review.getByRole('radio',{name:'Energy steady',exact:true}).tap();
     await review.getByRole('textbox',{name:'Private check-in note',exact:true}).fill('Finished one thing');
     await review.getByRole('button',{name:'Save private check-in',exact:true}).tap();

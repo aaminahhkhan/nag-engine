@@ -3,6 +3,7 @@ import {profileDayKey} from '../clock/profileDay';
 import {protectedTimelineOccurrences,type ProtectedKind,type ProtectedTime} from './protectedTime';
 import {validProjectDate,nextDatedProject,type ProjectCard} from './projects';
 import {validLifeQuestTimezone} from './onboarding';
+import {validOneOffEditSource,type OneOffEditSource} from './reviewedOneOffEdit';
 
 export type DailyReviewStage='morning'|'evening';
 export type DailyReviewEnergy='low'|'steady'|'high'|'unspecified';
@@ -34,6 +35,23 @@ export function dailyReviewSnapshot(tasks:readonly HomeTaskItem[],projects:reado
   }
   const deadline=nextDatedProject([...projects],day);
   return {counts:{done:today.filter(t=>t.status==='done').length,pending:pending.length,skipped:today.filter(t=>t.status==='skipped').length,studyDoneMinutes,studyPendingMinutes},focus,deadline:deadline?{title:deadline.title,day:deadline.dueDate}:null};
+}
+
+/** Only real current unfinished one-offs are offered. A carry-over is
+ * a review of one exact occurrence, not a copy, completion or automatic move. */
+const carryId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function dailyCarryoverTasks(tasks:readonly HomeTaskItem[],day:string,now:Date):HomeTaskItem[]{
+ if(!validProjectDate(day))return [];
+ const counts=new Map<string,number>();for(const t of tasks)counts.set(t.id,(counts.get(t.id)??0)+1);
+ return sortTasksUrgentFirst(tasks.filter(t=>t.kind==='one_off'&&t.status==='pending'&&t.occurrence_date===day&&carryId.test(t.id)&&carryId.test(t.task_id)&&counts.get(t.id)===1),now);
+}
+const minuteClock=(v?:string|null)=>v==null?null:/^\d{2}:\d{2}(:00(?:\.0+)?)?$/.test(v)?v.slice(0,5):v;
+const instantEqual=(a?:string|null,b?:string|null)=>a==null?b==null:b!=null&&Number.isFinite(Date.parse(a))&&Date.parse(a)===Date.parse(b);
+export function sameDailyCarryoverTask(a:HomeTaskItem,b:HomeTaskItem):boolean{
+ return a.id===b.id&&a.task_id===b.task_id&&a.kind===b.kind&&a.status===b.status&&a.occurrence_date===b.occurrence_date&&a.title===b.title&&a.effort===b.effort&&a.important===b.important&&(a.duration_min??null)===(b.duration_min??null)&&minuteClock(a.schedule_time)===minuteClock(b.schedule_time)&&instantEqual(a.scheduled_at,b.scheduled_at)&&!!a.clock_override===!!b.clock_override;
+}
+export function matchesDailyCarryoverSource(task:HomeTaskItem,source:OneOffEditSource,day:string):boolean{
+ return validOneOffEditSource(source,day)&&dailyCarryoverTasks([task],day,new Date(0)).length===1&&source.id===task.id&&source.task_id===task.task_id&&source.day===day&&source.title===task.title&&source.effort===task.effort&&source.important===task.important&&source.minutes===(task.duration_min??null)&&minuteClock(source.clock)===minuteClock(task.schedule_time)&&instantEqual(source.at,task.scheduled_at)&&source.override===!!task.clock_override;
 }
 
 /** Read-only planning context, never another completion or saved check-in field.

@@ -36,7 +36,7 @@ import ChatSavedTaskLookup from './ChatSavedTaskLookup';
 import {savedTaskLookupIntent,type SavedTaskQuery,weeklyOverviewContainsDate,laterAgendaOffset} from '@foundation/core';
 import {parseChatTaskStatus,chatTaskStatusMatches,type ChatTaskStatusRequest} from '@foundation/core';
 import {captureProtectedTime,parseChatPrivateReminder,privateReminderHistoryDraft,isPrivateReminderText,type ChatPrivateReminderIntent,parseChatDailyCare,isPrivateCareText,privateCareHistoryDraft,type ChatDailyCareIntent,parseChatProtectedEdit,matchingProtectedEditWindows,type ChatProtectedEditSeed,type EarlyDepartureSeed,learningChatIntent,learningForChat,nextLearningTaskDraft,learningKindLabels,type ChatProtectedTimeDraft} from '@foundation/core';
-import {dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,historyDays,type DailyReviewStage} from '@foundation/core';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,parseOneOffEditReview,dailyReviewIntent,previousDayRecoveryIntent,pastHistoryIntent,historyDays,type DailyReviewStage} from '@foundation/core';
 import { parseChatTaskList, parseDatedChatTask, validateChatTaskBatch,parseTimedChatCreation,routineDaysLabel,type ChatTaskCreationDraft,type ReviewedTaskCreation,type ChatTaskBatch } from '@foundation/core';
 import { AppState, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {isAppForeground} from '../lib/notifications';
@@ -183,6 +183,28 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
   const [statusCheck,setStatusCheck]=useState<{id:string;taskId:string;title:string;desired:'done'|'pending';day:string;zone:string;owner:string}|null>(null);
   const statusContext=useRef({ownerId,today,timeZone,active});statusContext.current={ownerId,today,timeZone,active};
   const [dailyReview,setDailyReview]=useState<{mode:DailyReviewStage|'history';day:string}|null>(null);
+  const carryoverScope=useRef({dailyReview,ownerId,today,timeZone,active,tasks,ready:false});
+  carryoverScope.current={dailyReview,ownerId,today,timeZone,active,tasks,ready:!offlineAgenda&&!agendaLoading&&!busy&&!taskError};
+  const reviewCarryover=async(task:HomeTaskItem):Promise<boolean>=>{
+    const start=carryoverScope.current,client=supabase,serial=++moveSerial.current;
+    const current=()=>{const live=carryoverScope.current;return serial===moveSerial.current&&live.active&&live.ready&&live.dailyReview===start.dailyReview&&live.dailyReview?.mode==='evening'&&live.dailyReview.day===start.today&&live.ownerId===start.ownerId&&live.today===start.today&&live.timeZone===start.timeZone&&profileDayKey(new Date(),live.timeZone)===live.today&&dailyCarryoverTasks(live.tasks,live.today,new Date()).some(row=>sameDailyCarryoverTask(task,row));};
+    if(!client||!current())return false;
+    try{
+      const before=await client.auth.getSession();
+      if(!current()||before.error||before.data.session?.user.id!==start.ownerId)return false;
+      const {data,error}=await client.rpc('review_one_off_edit',{expected_owner:start.ownerId,expected_today:start.today,expected_zone:start.timeZone,occurrence_id:task.id});
+      const after=await client.auth.getSession();
+      if(!current()||error||after.error||after.data.session?.user.id!==start.ownerId)return false;
+      const source=parseOneOffEditReview(data,start.ownerId,start.today,start.timeZone,task.id);
+      if(!source||!matchesDailyCarryoverSource(task,source,start.today))return false;
+      const destination=resolveChatMoveDestination({title:task.title,day:'tomorrow'},start.today);
+      if(!destination?.day)return false;
+      // Explicit untimed proposal, not an assumed available slot. The
+      // canonical editor re-reads the source and uses its usual write guard.
+      openMove({owner:start.ownerId,today:start.today,zone:start.timeZone,source,destination,proposedDetails:{clearClock:true}});
+      return true;
+    }catch{return false;}
+  };
   const [batchRows,setBatchRows]=useState<ChatTaskReviewRow[]|null>(null);
   const [frozenBatch,setFrozenBatch]=useState<ChatTaskBatch|null>(null);
   const [batchReady,setBatchReady]=useState(false);
@@ -2234,7 +2256,7 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
-          onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined}
+          onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined} onCarryOver={reviewCarryover}
           onClose={()=>{setDailyReview(null);startFollowing();say('Closed the check-in. Your Agenda stays as it is.');if(Platform.OS==='web')requestAnimationFrame(()=>composerRef.current?.focus());}} onAgenda={onAgenda} onCards={onCards}
           onSaved={()=>say('Saved your private check-in on this device. Nothing was moved or marked.')} />
       </View>}

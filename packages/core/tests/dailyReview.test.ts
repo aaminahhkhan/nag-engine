@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {dailyReviewIntent,dailyReviewSnapshot,dailyReviewProtectedSummary,readDailyReviews,saveDailyReview,dailyReviewHistory,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,dailyReviewIntent,dailyReviewSnapshot,dailyReviewProtectedSummary,readDailyReviews,saveDailyReview,dailyReviewHistory,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
 const day='2026-12-23';
 const task=(id:string,status:HomeTaskItem['status'],date=day):HomeTaskItem=>({id,task_id:id,title:id,occurrence_date:date,status,effort:2,important:false,xp_awarded:0,coins_awarded:0,duration_min:20});
 const card:ProjectCard={id:'exam',title:'Exam',kind:'exam',dueDate:'2026-12-24',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
@@ -7,6 +7,23 @@ const card:ProjectCard={id:'exam',title:'Exam',kind:'exam',dueDate:'2026-12-24',
  {id:'today',day,complete:false,topic:'Graphs',minutes:30},
  {id:'tomorrow',day:'2026-12-24',complete:false,topic:'Revision',minutes:10},
 ]}};
+describe('evening one-off carry-over',()=>{
+ const id='00000000-0000-4000-8000-000000000101',tid='00000000-0000-4000-8000-000000000102';
+ const item:HomeTaskItem={...task(id,'pending'),task_id:tid,kind:'one_off',schedule_time:'23:55',scheduled_at:day+'T18:55:00Z',clock_override:false};
+ const source={id,task_id:tid,day,title:id,effort:2,important:false,minutes:20,status:'pending' as const,clock:'23:55:00',task_clock:'23:55:00',at:day+'T18:55:00+00:00',override:false};
+ it('only exposes distinct, currently pending real one-offs and preserves the input',()=>{
+  const other='00000000-0000-4000-8000-000000000103',rows=[item,{...item,id:other,kind:'routine' as const},{...item,id:'duplicate'},{...item,id:other,occurrence_date:'2026-12-22'},{...item,id:other,status:'done' as const}];
+  const bytes=JSON.stringify(rows);expect(dailyCarryoverTasks(rows,day,new Date())).toEqual([item]);expect(JSON.stringify(rows)).toBe(bytes);
+  expect(dailyCarryoverTasks([item,item],day,new Date())).toEqual([]);
+  expect(dailyCarryoverTasks([item],'2026-12-24',new Date())).toEqual([]);
+ });
+ it('rechecks visible fields, stable identities, actual instant and exact source before opening',()=>{
+  expect(matchesDailyCarryoverSource(item,source,day)).toBe(true);
+  for(const changed of [{...source,title:'Peer changed'},{...source,day:'2026-12-24'},{...source,clock:'23:56'},{...source,at:day+'T18:56:00Z'},{...source,override:true},{...source,minutes:25},{...source,task_id:'00000000-0000-4000-8000-000000000999'}])expect(matchesDailyCarryoverSource(item,changed,day)).toBe(false);
+  expect(sameDailyCarryoverTask(item,{...item,effort:3})).toBe(false);expect(sameDailyCarryoverTask(item,{...item,schedule_time:'23:55:00'})).toBe(true);
+  expect(matchesDailyCarryoverSource({...item,status:'done'},source,day)).toBe(false);
+ });
+});
 describe('daily X review',()=>{
  it('uses actual dated task and credited study activity without changing records',()=>{
    const tasks=[task('Read','done'),task('Tests','pending'),task('Rest','skipped'),task('Tomorrow','pending','2026-12-24')];
