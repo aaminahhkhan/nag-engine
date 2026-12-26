@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ComponentRef,type ReactNode} from 'react';
 import {Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
 import {formatProjectDate,laterAgendaClock,laterAgendaOffset,laterAgendaWindow,parseLaterAgendaPage,verifiedLaterAgendaSeed,type LaterAgendaSeed,type LaterAgendaCursor,type LaterAgendaRow} from '@foundation/core';
 import {supabase} from '../lib/supabase';
@@ -14,6 +14,17 @@ import {theme} from '../theme/theme';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 
+const sections=[
+ {id:'date',label:'Date & controls',tone:semantic.muted},
+ {id:'tasks',label:'Saved tasks',tone:semantic.plan},
+ {id:'earlier',label:'Earlier tasks',tone:semantic.done},
+ {id:'routines',label:'Routine plans',tone:semantic.plan},
+ {id:'study',label:'Study & deadlines',tone:semantic.deadline},
+ {id:'protected',label:'Protected time',tone:semantic.care},
+ {id:'private',label:'Private reminders',tone:semantic.muted},
+ {id:'prayer',label:'Prayer windows',tone:semantic.prayer},
+] as const;
+type PlanSection=typeof sections[number]['id'];
 type Props={owner:string;today:string;zone:string;ready:boolean;backLabel:string;onBack:()=>void;onRefreshProfile:()=>void;revision?:number;initialSeed?:LaterAgendaSeed;onReviewTask?:(id:string)=>void;onReviewRecovery?:()=>void;cardSource?:LaterPlanCardSource;protectedSource?:LaterProtectedSource;privateReminderSource?:LaterPrivateReminderSource;prayerSource?:LaterPrayerSource;onOpenCard?:(id:string,day:string)=>void;onCreateTask?:(date:string)=>void;creationNotice?:{message:string;date:string};onDismissCreation?:()=>void};
 export default function LaterAgendaScreen(props:Props){
  const styles=usePaletteStyles(base),buttons=usePaletteStyles(art),current=useRef(props);current.current=props;
@@ -33,6 +44,31 @@ export default function LaterAgendaScreen(props:Props){
  const currentIdentity=useRef(identity);currentIdentity.current=identity;
  const [displayIdentity,setDisplayIdentity]=useState<string|null>(null);
  const visible=displayIdentity===identity&&verified;
+ const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
+ const sectionScope=JSON.stringify([scope,offset,singleDay,full]);
+ const anchorState=useRef<{scope:string;positions:Partial<Record<PlanSection,number>>}>({scope:sectionScope,positions:{}});
+ if(anchorState.current.scope!==sectionScope)anchorState.current={scope:sectionScope,positions:{}};
+ const [sectionMenu,setSectionMenu]=useState(false),[sectionMessage,setSectionMessage]=useState('');
+ const jumpSequence=useRef(0);
+ useEffect(()=>{++jumpSequence.current;setSectionMenu(false);setSectionMessage('');scroll.current?.scrollTo({y:0,animated:false});return()=>{++jumpSequence.current;};},[sectionScope]);
+ const anchor=(id:PlanSection,children:ReactNode)=><View key={sectionScope+id} collapsable={false} testID={'later-anchor-'+id} onLayout={event=>{
+   if(anchorState.current.scope===sectionScope)anchorState.current.positions[id]=event.nativeEvent.layout.y;
+ }}>{children}</View>;
+ const goToSection=(id:PlanSection)=>{
+   const sequence=++jumpSequence.current,requestedScope=sectionScope;
+   setSectionMenu(false);setSectionMessage('');
+   // The navigator sits outside the ScrollView. Resolve the latest committed
+   // layout after it closes, including any preceding asynchronously loaded rows.
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(jumpSequence.current!==sequence||anchorState.current.scope!==requestedScope)return;
+    const positions=anchorState.current.positions,local=positions[id];
+    const nested=id==='private'||id==='prayer';
+    const y=id==='date'?0:local===undefined||nested&&positions.protected===undefined?undefined:local+(nested?positions.protected!:0);
+    if(y===undefined){setSectionMessage('That section is still loading. Try again.');return;}
+    scroll.current?.scrollTo({y:Math.max(0,y-3),animated:false});
+   }));
+ };
+
  const load=async(after:LaterAgendaCursor|null=null)=>{
   if(lock.current||!props.ready||!range||!supabase)return;
   lock.current=true;setBusy(true);setError('');
@@ -69,8 +105,20 @@ export default function LaterAgendaScreen(props:Props){
  const last=rows.at(-1);
  return <View style={styles.root} testID="later-agenda-screen">
   <BlueHourHeader title={full?"Saved plan":"Later tasks"} back={{label:props.backLabel,onPress:props.onBack}} action={{label:'Refresh',onPress:refresh,disabled:busy}}/>
-  <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   <View style={styles.panel}>
+  {full&&range&&<View style={styles.navigator} testID="later-section-nav">
+   <Pressable accessibilityRole="button" accessibilityLabel="Jump to plan section" accessibilityState={{expanded:sectionMenu}} onPress={()=>{++jumpSequence.current;setSectionMenu(v=>!v);setSectionMessage('');}} style={styles.navigatorToggle}>
+    <View style={styles.navigatorDate}><Text style={styles.navigatorKicker}>ON THIS DATE</Text><Text style={styles.navigatorLabel}>{formatProjectDate(range.start)}</Text></View>
+    <View style={styles.navigatorAction}><Text style={styles.navigatorActionText}>Jump to section {sectionMenu?'▴':'▾'}</Text></View>
+   </Pressable>
+   {sectionMenu&&<View style={styles.navigatorGrid} testID="later-section-menu">
+    {sections.map(item=><Pressable key={item.id} accessibilityRole="button" accessibilityLabel={'Go to '+item.label} accessibilityState={{disabled:item.id==='tasks'&&!visible}} disabled={item.id==='tasks'&&!visible} onPress={()=>goToSection(item.id)} style={[styles.navigatorOption,{backgroundColor:item.tone.surface,borderColor:item.tone.border},item.id==='tasks'&&!visible&&styles.disabled]}>
+      <Text style={[styles.navigatorOptionText,{color:item.tone.ink}]}>{item.label}</Text><Text accessible={false} aria-hidden style={{color:item.tone.ink,fontWeight:'800'}}>›</Text>
+    </Pressable>)}
+   </View>}
+   {!!sectionMessage&&<Text style={styles.navigatorLabel} accessibilityLiveRegion="polite">{sectionMessage}</Text>}
+  </View>}
+  <ScrollView ref={scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+   <View style={styles.panel} testID="later-anchor-date">
     <View style={styles.dateNavigation}>
      <Pressable accessibilityRole="button" accessibilityLabel={singleDay?"Previous day":"Previous range"} accessibilityState={{disabled:offset===7||busy}} disabled={offset===7||busy} onPress={()=>choose(Math.max(7,offset-(singleDay?1:30)))} style={[styles.dateArrow,buttons.tile,(offset===7||busy)&&styles.disabled]}><Text style={styles.arrowText}>‹</Text></Pressable>
      <View style={styles.dateCenter}><Text accessibilityRole="header" style={styles.dateKicker}>{singleDay?'Selected date':'Date range'}</Text><Text style={styles.dateLarge} accessibilityLiveRegion="polite">{range?formatProjectDate(range.start):'Calendar unavailable'}</Text>{range&&!singleDay&&<Text style={styles.dateEnd}>to {formatProjectDate(range.end)}</Text>}<Text style={styles.zone}>{props.zone}</Text></View>
@@ -100,10 +148,10 @@ export default function LaterAgendaScreen(props:Props){
    {!props.ready?<View style={styles.panel}><Text style={styles.copy}>Your account calendar is not available yet. Refresh when connected.</Text>{button('Refresh calendar',refresh,busy)}</View>:null}
    {!!error&&<View style={styles.panel}><Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>{button('Refresh saved tasks',refresh,busy)}</View>}
    {busy&&<Text style={styles.status} accessibilityLiveRegion="polite">Checking saved tasks…</Text>}
-   {full&&range&&<LaterPlanCards key={"cards:"+range.start} source={props.cardSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload} onOpen={props.onOpenCard?id=>props.onOpenCard?.(id,range.start):undefined}/>}
-   {full&&range&&<LaterProtectedTime key={"protected:"+range.start} source={props.protectedSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload}><LaterPrivateReminders source={props.privateReminderSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} revision={reload} ready={props.ready}/><LaterPrayerWindows source={props.prayerSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} revision={reload} ready={props.ready}/></LaterProtectedTime>}
-   {full&&range&&<LaterOneOffContinuations key={"earlier-tasks:"+range.start} owner={props.owner} today={props.today} zone={props.zone} day={range.start} ready={props.ready} revision={identity}/>}
-   {visible&&<View style={styles.panel}>
+   {full&&range&&anchor("study",<LaterPlanCards key={"cards:"+range.start} source={props.cardSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload} onOpen={props.onOpenCard?id=>props.onOpenCard?.(id,range.start):undefined}/>)}
+   {full&&range&&anchor("protected",<LaterProtectedTime key={"protected:"+range.start} source={props.protectedSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload}>{anchor("private",<LaterPrivateReminders source={props.privateReminderSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} revision={reload} ready={props.ready}/>)}{anchor("prayer",<LaterPrayerWindows source={props.prayerSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} revision={reload} ready={props.ready}/>)}</LaterProtectedTime>)}
+   {full&&range&&anchor("earlier",<LaterOneOffContinuations key={"earlier-tasks:"+range.start} owner={props.owner} today={props.today} zone={props.zone} day={range.start} ready={props.ready} revision={identity}/>)}
+   {visible&&anchor("tasks",<View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>{full?'Tasks starting on this date':'Saved tasks'} · {rows.length} loaded{more?' +':''}</Text>
     {!rows.length?<View style={styles.empty}><Text style={styles.emptyTitle}>{full?'No new task starts':'A clear page'}</Text><Text style={styles.copy}>{full?'No saved one-off tasks start on this date.':singleDay?'No saved one-off tasks on this date.':'No saved one-off tasks in this range.'}</Text></View>:rows.map((task,i)=>{
      const newDay=i===0||rows[i-1].day!==task.day;
@@ -121,14 +169,21 @@ export default function LaterAgendaScreen(props:Props){
     })}
     {more&&last&&button('Load more saved tasks',()=>void load({day:last.day,id:last.id}),busy,true)}
     {!!rows.length&&!more&&!error&&<Text style={styles.copy}>{singleDay?'All saved one-off tasks on this date are shown.':'All saved one-off tasks in this date range are shown.'}</Text>}
-   </View>}
-   {full&&range&&<LaterRoutineDay key={"routines:"+range.start} owner={props.owner} today={props.today} zone={props.zone} day={range.start} ready={props.ready} revision={identity}/>}
+   </View>)}
+   {full&&range&&anchor("routines",<LaterRoutineDay key={"routines:"+range.start} owner={props.owner} today={props.today} zone={props.zone} day={range.start} ready={props.ready} revision={identity}/>)}
    <View style={styles.panel}><Text style={styles.copy}>Routine definitions and their start dates are shown under Agenda → Coming up. Nothing changes without your review.</Text>{props.onReviewRecovery&&button('Check unfinished edit',props.onReviewRecovery,busy)}{button('Back to '+props.backLabel,props.onBack)}</View>
   </ScrollView>
  </View>;
 }
 const base=StyleSheet.create({
  root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},
+ navigator:{paddingHorizontal:12,paddingVertical:6,backgroundColor:blue.night,borderBottomWidth:1,borderBottomColor:blue.tileBorder,gap:6},
+ navigatorToggle:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',minHeight:44,gap:8},
+ navigatorDate:{flex:1,gap:2},navigatorKicker:{fontSize:9,fontWeight:'800',letterSpacing:.9,color:semantic.secondaryLink},navigatorLabel:{fontSize:13,color:blue.paper,fontWeight:'800'},
+ navigatorAction:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1,borderRadius:8,paddingHorizontal:10,minHeight:44,justifyContent:'center'},navigatorActionText:{color:semantic.plan.ink,fontSize:12,fontWeight:'800'},
+ navigatorGrid:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',gap:6,paddingBottom:4},
+ navigatorOption:{width:'48%',minHeight:44,borderRadius:8,borderWidth:1,paddingHorizontal:9,paddingVertical:6,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:4},
+ navigatorOptionText:{fontSize:12,fontWeight:'800',flexShrink:1},
  panel:{padding:14,borderRadius:12,backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,gap:10},
  heading:{fontSize:16,fontWeight:'700',color:theme.colors.textPrimary},copy:{fontSize:13,lineHeight:18,color:theme.colors.textSecondary},
  input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,paddingHorizontal:12,color:theme.colors.textPrimary,backgroundColor:theme.colors.surfaceMuted},

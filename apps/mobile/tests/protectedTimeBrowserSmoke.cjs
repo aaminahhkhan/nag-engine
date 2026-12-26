@@ -196,7 +196,7 @@ const fixture={access_token:'offline-test-only',refresh_token:'fixture-refresh',
    assert.equal(await overview.getByText('Other account private',{exact:true}).count(),0);
    await overview.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/dated-life-overview-'+w+'.png'});
    await send('What do I have on Saturday?');await overview.getByRole('heading',{name:'Your plan for 26 Dec 2026',exact:true}).waitFor();await overview.getByText('No saved entries',{exact:true}).waitFor();
-   await send('Show my schedule on 2026-12-30');await page.getByText(/That date is beyond the seven days I can verify/).waitFor();assert.equal(await overview.count(),0);
+   await send('What should I do on 2026-12-30?');await page.getByText(/beyond my seven-day planning suggestions/).waitFor();assert.equal(await overview.count(),0);
    await send('What do I have next Friday?');await page.getByText(/Which exact date do you mean/).waitFor();assert.equal(await overview.count(),0);
    await send('Show my schedule on 2026-12-24');await overview.getByRole('heading',{name:'Your plan for 24 Dec 2026',exact:true}).waitFor();
    await btn('Open Agenda timeline').tap();await page.getByTestId('agenda-timeline').getByRole('heading',{name:'Agenda for 24 Dec 2026',exact:true}).waitFor();
