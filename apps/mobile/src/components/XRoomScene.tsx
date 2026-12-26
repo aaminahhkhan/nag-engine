@@ -329,7 +329,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const jarSupported=state?.star_jar_available===true;
   const ownsJar=jarSupported && state?.owned.includes(paperStarJarItem.id)===true;
   const jar=usePaperStarJar(noteKey.split('/')[0]);
-  const surprise = useRoomSurprise(foreground && open && !crossFrom && !hideSeekOpen && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready),
+  const surprise = useRoomSurprise(foreground && open && !crossFrom && !hideSeekOpen && focus.ready && !focusPresent && !sulking && trust !== null && (!jarSupported || jar.ready || jar.error),
     noteKey.split('/')[0], noteDay, {hour:new Date().getHours(),trust:trust ?? undefined});
   function noteRoomInteraction() {
     surprise.yieldToInteraction();
@@ -345,7 +345,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   }
   function endJarFold(){setInvitedStar(null);surprise.stop();}
   function finishNap(){setSpot('rug');surprise.stop();}
-  const starMode=jarSupported ? paperStarScene(ownsJar,jar.memory,starOrigin) : 'replay';
+  const starMode=!jarSupported ? 'replay' : jar.error && starOrigin.kind!=='replay' ? 'skip' : paperStarScene(ownsJar,jar.memory,starOrigin);
   // An active scene owns X's only sprite. A cooldown takes precedence.
   const cornerOwnsX = sulking || leaving || !!exitLine;
   const canHideSeek=open&&!cornerOwnsX&&!focusPresent&&!hasNote&&!detail&&!teaOpen&&!duel&&!livingOpen&&!lettersOpen&&!planeActive&&(!crossFrom||cupboardXPresent);
@@ -880,7 +880,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           </View> : <>
             {ownsJar && <View style={styles.objectCard}>
               <Text style={styles.objectTitle}>Paper star jar</Text>
-              <Text style={styles.objectPaperText}>{!jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
+              <Text style={styles.objectPaperText}>{jar.error ? 'Could not read your saved stars. Reopen the room to try again.'
+                : !jar.ready ? 'Opening your jar…' : jar.memory.kept.length===0
                 ? 'Empty for now. Fold one with X and keep it here.'
                 : jar.memory.kept.length===1 ? '1 star kept' : `${jar.memory.kept.length} stars kept`}</Text>
               {invitation && !focusPresent && !sulking && control('Fold a paper star with X',startJarFold)}

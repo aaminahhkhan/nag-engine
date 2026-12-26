@@ -15,16 +15,28 @@ export function paperStarStorageKey(account: string): string | null {
   return account ? '@lifequest/paper-star-jar/v1/' + encodeURIComponent(account) : null;
 }
 
-export function readPaperStarMemory(raw: string | null): PaperStarMemory {
+function parseMemory(raw: string | null, strict: boolean): PaperStarMemory | null {
+  if (raw === null) return emptyPaperStarMemory;
   try {
-    const v = JSON.parse(raw ?? 'null');
-    if (v && typeof v.teaserSeen === 'boolean' && Array.isArray(v.kept)) return {
-      teaserSeen: v.teaserSeen,
-      kept: [...new Set<string>(v.kept.filter((key: unknown): key is string =>
-        typeof key === 'string' && (encounterPattern.test(key) || invitedPattern.test(key))))],
-    };
-  } catch { /* Optional collection must not prevent the room opening. */ }
-  return emptyPaperStarMemory;
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || !('teaserSeen' in value)
+      || typeof value.teaserSeen !== 'boolean' || !('kept' in value) || !Array.isArray(value.kept)) return null;
+    const ids = value.kept.filter((id: unknown): id is string =>
+      typeof id === 'string' && (encounterPattern.test(id) || invitedPattern.test(id)));
+    if (strict && ids.length !== value.kept.length) return null;
+    return { teaserSeen: value.teaserSeen, kept: [...new Set(ids)] };
+  } catch {
+    return null;
+  }
+}
+
+export function readPaperStarMemory(raw: string | null): PaperStarMemory {
+  return parseMemory(raw, false) ?? emptyPaperStarMemory;
+}
+
+/** Distinguish a new jar from unreadable saved bytes before changing storage. */
+export function readWritablePaperStarMemory(raw: string | null): PaperStarMemory | null {
+  return parseMemory(raw, true);
 }
 
 export function paperStarScene(ownsJar: boolean, memory: PaperStarMemory, origin: PaperStarOrigin): PaperStarScene {

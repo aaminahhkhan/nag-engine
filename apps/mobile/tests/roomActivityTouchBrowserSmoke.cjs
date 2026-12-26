@@ -52,6 +52,67 @@ async function checkSharedStarBest(browser,width,height) {
   }finally{await context.close();}
 }
 
+async function checkPaperStarJar(browser, width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true,
+    reducedMotion: width === 430 ? 'reduce' : 'no-preference' });
+  const key = '@lifequest/paper-star-jar/v1/offline-room-preview';
+  const lock = 'lifequest:' + key;
+  const peerStar = '2026-12-08:7';
+  const savedStars = { teaserSeen: true, kept: [peerStar, 'fold:2026-12-09'] };
+  try {
+    const page = await context.newPage();
+    const peer = await context.newPage();
+    const button = name => page.getByRole('button', { name, exact: true });
+    const read = () => page.evaluate(key => localStorage.getItem(key), key);
+    const openJar = tab => tab.getByRole('button', { name: 'Paper star jar on the shelf', exact: true }).tap();
+
+    await Promise.all([page.goto(url), peer.goto(url)]);
+    await openJar(page);
+    await button('Fold a paper star with X').tap();
+    await button('Watch him finish').tap();
+    await peer.evaluate(({ key, lock, peerStar }) => new Promise(ready => {
+      void navigator.locks.request(lock, () => new Promise(resolve => {
+        window.finishPeerFold = () => {
+          localStorage.setItem(key, JSON.stringify({ teaserSeen: true, kept: [peerStar] }));
+          resolve();
+        };
+        ready();
+      }));
+    }), { key, lock, peerStar });
+    await page.bringToFront();
+    await button('Keep in the jar').tap();
+    await page.waitForFunction(async ({ key, lock }) =>
+      localStorage.getItem(key) !== null || (await navigator.locks.query()).pending.some(entry => entry.name === lock),
+    { key, lock });
+    assert.equal(await read(), null, 'A fold must wait for an in-progress peer save');
+    assert.equal(await page.getByText('There. It can’t get crushed now.', { exact: true }).count(), 0);
+
+    await peer.evaluate(() => window.finishPeerFold());
+    await page.getByText('There. It can’t get crushed now.', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), savedStars);
+    await page.reload();
+    await openJar(page);
+    await page.getByText('2 stars kept', { exact: true }).waitFor();
+    await page.getByText('You already folded one together today.', { exact: true }).waitFor();
+    assert.equal(await button('Fold a paper star with X').count(), 0);
+
+    await peer.goto(new URL('?fixture=room-photos-other', url).href);
+    await openJar(peer);
+    await peer.getByText('Empty for now. Fold one with X and keep it here.', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), savedStars, 'A separate room owner cannot see or change these stars');
+
+    await peer.evaluate(key => localStorage.setItem(key, 'unreadable-paper-stars'), key);
+    await page.reload();
+    await openJar(page);
+    await page.getByText('Could not read your saved stars. Reopen the room to try again.', { exact: true }).waitFor();
+    assert.equal(await button('Fold a paper star with X').count(), 0);
+    assert.equal(await read(), 'unreadable-paper-stars');
+    console.log(width + ' px: real paper-star fold waits for peer, restores both earned stars, isolates owners and preserves unreadable data');
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkLetterSaves(browser,width,height) {
   const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
   const key='@lifequest/future-letters/v1/offline-room-preview';
@@ -415,6 +476,7 @@ async function checkRainZoomLayout(browser,width,height) {
         console.log('PASS: ' + width + '×' + height + ' rain trace, plane flight/retrieval, and caught star stay in their scene');
         await checkLetterSaves(browser,width,height);
         await checkSharedStarBest(browser,width,height);
+        await checkPaperStarJar(browser,width,height);
       } finally {
         await page.close();
       }
