@@ -1,3 +1,4 @@
+import {applyProjectProgressChange,hasMatchingProjectNote,validProjectProgressNote} from './projectProgress';
 import { CHAT_WEEKDAY_SOURCE, resolveChatTaskDay, normalizeChatNamedDate } from './chatTimeWords';
 import { validProjectDate, type ProjectCard, type ProjectInput } from './projects';
 
@@ -138,18 +139,13 @@ export function parseChatCardProgress(message:string):ChatCardProgressIntent|nul
   if(!cardKind||!title||title.length>100||!validChatProgressNote(progressNote))return {kind:'clarify'};
   return {kind:'review',request:{cardKind,title,literalTitle:explicit||quoted?title:name,progressNote}};
 }
-export function validChatProgressNote(note:unknown):note is string{
-  return typeof note==='string'&&!!note.trim()&&note.trim().length<=400;
-}
+export const validChatProgressNote=validProjectProgressNote;
 export function verifyChatCardProgressSeed(seed:ChatCardProgressSeed|undefined,owner:string,today:string,zone:string,cards:readonly ProjectCard[]):ProjectCard|null{
   if(!seed||!validChatProgressNote(seed.progressNote))return null;
   return exactActiveCard(seed,owner,today,zone,cards);
 }
 export function hasSameProgressNote(card:ProjectCard,day:string,note:string):boolean{
-  // The chat composer may flatten a pasted line break; compare only content,
-  // retaining the exact authored formatting of the stored note.
-  const content=(value:string)=>value.trim().replace(/\s+/g,' ');
-  return card.progress.some(entry=>entry.date===day&&!entry.focusLog&&!entry.revisionRound&&content(entry.note)===content(note));
+ return hasMatchingProjectNote(card,day,note);
 }
 /** Append only a dated plain note, preserving all other card fields and structured
  * focus/revision records. Whitespace-equivalent notes on the same date are no-ops. */
@@ -157,7 +153,10 @@ export function applyChatCardProgress(seed:ChatCardProgressSeed,owner:string,tod
   const card=verifyChatCardProgressSeed(seed,owner,today,zone,cards);
   if(!card)return {error:'The saved card or profile calendar changed. Open a new review. Nothing was saved.'};
   if(!validChatProgressNote(note))return {error:'Enter a progress note of up to 400 characters.'};
+  // Chat still requires the exact reviewed card snapshot before appending.
   if(hasSameProgressNote(card,today,note))return {error:'This progress note is already saved for today.'};
   if(!id||card.progress.some(entry=>entry.id===id))return {error:'Could not create a unique note. Try again.'};
-  return {cards:cards.map(item=>item.id===card.id?{...item,progress:[{id,date:today,note:note.trim()},...item.progress]}:item)};
+  const result=applyProjectProgressChange(card,{kind:'add',id,day:today,note});
+  if('error'in result)return result;
+  return {cards:cards.map(item=>item.id===card.id?result.card:item)};
 }

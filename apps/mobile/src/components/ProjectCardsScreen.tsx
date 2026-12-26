@@ -10,7 +10,7 @@ import ProjectCardStatus from './ProjectCardStatus';
 import {ProjectDraftContext} from './ProjectDraftGuard';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardReviewSeed, verifyChatCardProgressSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput } from '@foundation/core';
+import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, applySyllabusReview, applyReviewedChapter, applyLearningChange, applyLearningRoadmap, profileDayKey, checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, sortProjectCards, updateCardFocus, applyFocusLogReview, validateProject, validProjectDate, verifyChatCardReviewSeed, verifyChatCardProgressSeed, applyChatCardProgress, validChatProgressNote, type ChatCardProgressSeed, type ChatCardEditSeed, type ChatCardReviewSeed, verifyChatLearningRoadmapSeed, type ChatLearningRoadmapSeed, type LearningRoadmapReview, type ProjectCard, type ProjectInput, applyProjectProgressChange } from '@foundation/core';
 import type { useProjectCards } from '../lib/useProjectCards';
 import {visualSemantics as semantic} from '../theme/visualSemantics';
 import { theme } from '../theme/theme';
@@ -27,6 +27,7 @@ import {dueRecallQueue,verifyDueRecallSeed,recallWeek,eligibleRecallCards,isReca
 import ExamSyllabus from './ExamSyllabus';
 import SyllabusStudyReview from './SyllabusStudyReview';
 import ProjectEvidence from './ProjectEvidence';
+import ProjectProgressHistory from './ProjectProgressHistory';
 import ProjectReferenceLinks from './ProjectReferenceLinks';
 import FolderEvidenceReview from './FolderEvidenceReview';
 import FocusedSectionTabs from './FocusedSectionTabs';
@@ -53,6 +54,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
   const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone,profileReady});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone,profileReady};
   const [focusCard,setFocusCard] = useState(selectedCardId);
+  const [recordReviewActive,setRecordReviewActive]=useState(false);
   const [detailSection,setDetailSection]=useState<CardSection>(cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
   const [practiceNotice,setPracticeNotice]=useState('');
   useLayoutEffect(()=>setPracticeNotice(''),[focusCard]);
@@ -99,11 +101,10 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const sameChatCalendar=(seed:ChatCardReviewSeed)=>focusScope.current.owner===seed.owner&&focusScope.current.today===seed.day&&
     focusScope.current.zone===seed.zone&&profileDayKey(new Date(),seed.zone)===seed.day;
 
-  const [progress, setProgress] = useState<{ id: string; note: string; seed?:ChatCardProgressSeed } | null>(()=>initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,seed:initialProgressSeed}:null);
-  const progressStale=!!progress?.seed&&(!ready||!verifyChatCardProgressSeed(progress.seed,projects.ownerId,today,projects.timeZone,cards));
+  const [progress, setProgress] = useState<{ id: string; note: string; entryId:string; owner:string;day:string;zone:string;seed?:ChatCardProgressSeed } | null>(()=>initialProgress&&initialProgressSeed?{id:initialProgress.id,note:initialProgressSeed.progressNote,entryId:Crypto.randomUUID(),owner:initialProgressSeed.owner,day:initialProgressSeed.day,zone:initialProgressSeed.zone,seed:initialProgressSeed}:null);
+  const progressStale=!!progress&&(!ready||!profileReady||progress.owner!==projects.ownerId||progress.day!==today||progress.zone!==projects.timeZone||!!progress.seed&&!verifyChatCardProgressSeed(progress.seed,projects.ownerId,today,projects.timeZone,cards));
   const [progressNotice,setProgressNotice]=useState('');
   const [validation, setValidation] = useState(()=>initialDeadlineSeed&&!initialForm&&!initialProgress?('The '+initialDeadlineSeed.original.kind+' or profile calendar changed. Open a new review from Chat. Nothing was saved.'):initialRoadmapSeed&&!initialRoadmapText?'The project or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialRevisionSeed&&!initialRevisionText?'The saved card or profile calendar changed. Open a new review from Chat. Nothing was saved.':initialDueRecallSeed&&!initialDueCard&&!initialWeek?'The saved recall card or profile calendar changed. Ask X for a fresh review. Nothing was saved.':'');
-  const [recallDetails,setRecallDetails]=useState<string|null>(null);
   const [moveDates,setMoveDates]=useState<Record<string,string>>({});
   const [deadlineReview,setDeadlineReview]=useState<{original:ProjectCard;next:ProjectCard;dates:Record<string,string>;owner:string;day:string;zone:string}|null>(null);
   const clearMoves=()=>{setMoveDates({});setDeadlineReview(null);};
@@ -180,8 +181,9 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
 
   async function saveProgress() {
     if (!progress || !validChatProgressNote(progress.note)) return;
-    const seed=progress.seed,entry={id:Crypto.randomUUID(),date:today,note:progress.note.trim()};
-    if(seed&&(progressStale||!sameChatCalendar(seed)||seed.original.id!==progress.id)){
+    const seed=progress.seed,entry={id:progress.entryId,date:progress.day,note:progress.note.trim()};
+    const guard=()=>focusScope.current.owner===progress.owner&&focusScope.current.today===progress.day&&focusScope.current.zone===progress.zone&&focusScope.current.profileReady&&profileDayKey(new Date(),progress.zone)===progress.day;
+    if(progressStale||!guard()||seed&&(!sameChatCalendar(seed)||seed.original.id!==progress.id)){
       setValidation('The saved card or profile calendar changed. Open a new review. Nothing was saved.');return;
     }
     let blocker='';
@@ -193,11 +195,14 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
       }
       const matches=existing.filter(card=>card.id===progress.id);
       if(matches.length!==1){blocker='This saved card is no longer available. Nothing was saved.';return existing;}
-      return existing.map(card=>card.id===progress.id?{...card,progress:[entry,...card.progress]}:card);
-    },()=>!seed||sameChatCalendar(seed));
+      const result=applyProjectProgressChange(matches[0],{kind:'add',id:entry.id,day:entry.date,note:entry.note});
+      if('error'in result){blocker=result.error;return existing;}
+      return result.card===matches[0]?existing:existing.map(card=>card.id===progress.id?result.card:card);
+    },guard);
     if(blocker){setValidation(blocker);return;}
     if(ok){setFocusCard(progress.id);setProgress(null);setValidation('');setDetailSection('records');setProgressNotice('Progress note saved for '+formatProjectDate(entry.date)+'. No tasks or rewards changed.');}
   }
+  const beginProgress=(card:ProjectCard)=>askLeave('log progress',()=>{setProgressNotice('');setValidation('');setProgress({id:card.id,note:'',entryId:Crypto.randomUUID(),owner:projects.ownerId,day:today,zone:projects.timeZone});setEditing(null);setChatDeadline(undefined);clearMoves();});
 
   async function saveLearningRoadmap(review:LearningRoadmapReview){
     let changed=false,blocker='';
@@ -399,7 +404,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         </View>
       </View>}
         {progress&&<View style={styles.card} testID={progress.seed?'chat-card-progress-review':'project-progress-editor'}><Text accessibilityRole="header" style={styles.heading}>{progress.seed?'Review progress note from Chat':'Log progress'}</Text><Text style={styles.muted}>{progress.seed?.original.title??cards.find(card=>card.id===progress.id)?.title??'Saved card'}</Text>
-          {progress.seed&&<Text style={styles.muted}>{formatProjectDate(progress.seed.day)} · A note only. Your deadline, tasks and rewards stay the same.</Text>}
+          <Text style={styles.muted}>{formatProjectDate(progress.day)} · A note only. Your deadline, tasks and rewards stay the same.</Text>
           {progressStale&&<Text accessibilityLiveRegion="polite" style={styles.error}>The saved card or profile calendar changed. Cancel and open a fresh review. Nothing was saved.</Text>}
           <TextInput accessibilityLabel="Progress note" value={progress.note} onChangeText={note => {setValidation('');setProgress({...progress,note});}}
             placeholder="What moved forward? What got in the way?" placeholderTextColor={theme.colors.textMuted}
@@ -409,21 +414,21 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             <Action label="Cancel note" disabled={saving} onPress={() => {setProgress(null);setValidation('');}} />
           </View>
         </View>}
-      {!!progressNotice&&!editorOpen&&detailSection==='records'&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{progressNotice}</Text>}
+      {!!progressNotice&&!editorOpen&&!recordReviewActive&&detailSection==='records'&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{progressNotice}</Text>}
       {!editing && !!validation && <Text accessibilityLiveRegion="polite" style={styles.error}>{validation}</Text>}
 
       {sortProjectCards(chatRoadmap||revisionEditor||dueQueueOpen||folderOpen?[]:shownCards).map((card: ProjectCard) => <View key={card.id+'-'+draftReset} testID="project-card-detail" style={[styles.card,editorOpen&&styles.hidden]} accessibilityElementsHidden={editorOpen} importantForAccessibility={editorOpen?'no-hide-descendants':'auto'} aria-hidden={editorOpen}>
-        <View style={[styles.detailHero,detailSection==='practice'&&(revisionOpen||!!card.focusSession)&&styles.compactRecallHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
+        <View style={[styles.detailHero,(detailSection==='records'||detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&styles.compactRecallHero,card.completed?styles.doneHero:card.kind==='exam'?styles.examHero:styles.projectHero]}>
           <View style={styles.detailHeadingRow}><QuestArtBadge id={card.completed?'achievements':card.kind==='exam'?'cards':'plan'} tone={card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care} inset/><View style={styles.detailHeadingCopy}><Text style={[styles.label,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
-          <Text style={[styles.detailHeading,detailSection==='practice'&&(revisionOpen||!!card.focusSession)&&styles.compactRecallTitle,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
-          {!(detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&<>
+          <Text style={[styles.detailHeading,(detailSection==='records'||detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&styles.compactRecallTitle,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
+          {!(detailSection==='records'||detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&<>
           <ProjectCardStatus card={card} today={profileReady?today:null} showProgress={detailSection==='overview'}/>
           <Text style={[styles.copy,styles.nextStep,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
           </>}
         </View>
         {detailSection==='overview'&&<View style={styles.row}>
           <Action label={`Edit ${card.title}`} disabled={saving} onPress={() => askLeave('edit this card',()=>{setChatDeadline(undefined);clearMoves();setEditing({id:card.id,form:{title:card.title,kind:card.kind,dueDate:card.dueDate,nextStep:card.nextStep}});setProgress(null);setValidation('');})} />
-          <Action label="Log progress" primary disabled={saving} onPress={() => askLeave('log progress',()=>{setProgressNotice('');setValidation('');setProgress({id:card.id,note:''});setEditing(null);setChatDeadline(undefined);clearMoves();})} />
+          <Action label="Log progress" primary disabled={saving} onPress={()=>beginProgress(card)} />
           <Action label={card.completed ? 'Reopen' : 'Mark complete'} disabled={saving||childDrafts.size>0} onPress={() => {
             if (!card.completed && card.focusSession) {
               setValidation('Log or discard the focus session before closing this card.');
@@ -539,6 +544,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         {!!card.focusSession&&renderRevisionPractice(card)}
         </>}
         {detailSection==='records'&&<>
+        {!recordReviewActive&&<>
         <ProjectEvidence key={card.id} saved={card.fileEvidence} title={card.title} zone={projects.timeZone} disabled={saving}
           scope={JSON.stringify([projects.ownerId,today,projects.timeZone,card.id,card.title,card.fileEvidence??null])}
           onChange={async(fileEvidence,prior,scope)=>{
@@ -570,22 +576,20 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
             },guard);
             return ok&&changed;
           }}/>
-        {card.progress.length > 0 ? <Text style={styles.label}>Progress history</Text> : <Text style={styles.muted}>No progress notes yet. Log progress from Overview when you’re ready.</Text>}
-        {card.progress.map(entry => <View key={entry.id} style={styles.entry}>
-          <Text style={styles.muted}>{formatProjectDate(entry.date)}</Text>
-          <Text style={styles.copy}>{entry.note}</Text>
-          {!!entry.focusLog&&(entry.focusLog.learningTarget?<View style={styles.learningFocusReceipt}><Text style={styles.learningFocusReceiptText}>Learning focus: {entry.focusLog.learningTarget.step.title} · {entry.focusLog.finishedZone}</Text><Text style={styles.muted}>Recorded time only · learning completion unchanged</Text></View>:<Text style={styles.muted}>{entry.focusLog.studySessionId?'Credited to study: '+(entry.focusLog.studyTopic||'Study block'):'Focus note only · no study credit'} · {entry.focusLog.finishedZone}</Text>)}
-          {entry.revisionRound&&<>
-            <Action label={recallDetails===entry.id?'Hide recall details':'View recall details'} disabled={saving} onPress={()=>setRecallDetails(previous=>previous===entry.id?null:entry.id)}/>
-            {recallDetails===entry.id&&entry.revisionRound.answers.map(a=><View key={a.question.id} style={styles.entry}>
-              <Text style={styles.copy}>{a.question.prompt}</Text>
-              <Text style={styles.muted}>{a.question.choices?(a.recalled?'Correct choice':'Incorrect choice'):(a.recalled?'Remembered':'Needs another look')}</Text>
-              {a.question.choices&&a.selectedChoice!==undefined&&<Text style={styles.muted}>Chose: {a.question.choices[a.selectedChoice]} · Correct: {a.question.answer}</Text>}
-              {!a.question.choices&&<Text style={styles.muted}>Answer: {a.question.answer}</Text>}
-              {!!a.question.explanation&&<Text style={styles.copy}>Explanation: {a.question.explanation}</Text>}
-            </View>)}
-          </>}
-        </View>)}
+        </>}
+        <ProjectProgressHistory key={card.id+'-history'} entries={card.progress} ready={ready} saving={saving} otherDraftActive={childDrafts.size>0&&!recordReviewActive} onReviewActive={setRecordReviewActive} onAdd={()=>beginProgress(card)}
+          onChange={async change=>{
+            const owner=projects.ownerId,guard=()=>focusScope.current.owner===owner;
+            let found=false,blocker='';
+            const ok=await write(existing=>{
+              const matches=existing.filter(item=>item.id===card.id);
+              if(matches.length!==1){blocker='The saved project or exam is unavailable.';return existing;}
+              const result=applyProjectProgressChange(matches[0],change);
+              if('error'in result){blocker=result.error;return existing;}
+              found=true;return result.card===matches[0]?existing:existing.map(item=>item.id===card.id?result.card:item);
+            },guard);
+            return {ok:ok&&found,error:blocker||undefined};
+          }}/>
         </>}
       </View>)}
     </ScrollView>}

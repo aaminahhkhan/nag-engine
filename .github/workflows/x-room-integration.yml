@@ -303,6 +303,7 @@ jobs:
             projectBriefBrowserSmoke.cjs \
             projectLibraryBrowserSmoke.cjs \
             projectReferencesBrowserSmoke.cjs \
+            projectProgressHistoryBrowserSmoke.cjs \
             progressJournalBrowserSmoke.cjs \
             confirmedMoveNagBrowserSmoke.cjs \
             eveningReviewBrowserSmoke.cjs \

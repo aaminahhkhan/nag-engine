@@ -908,7 +908,14 @@ def project_chat_capture():
     assert ui.editable_input("Progress note").get("text")=="Reviewed the report outline."
     ui.capture("native-project-progress-review");button("Save progress",scroll=True)
     ui.scroll_find("Progress note saved for ",exact=False);ui.scroll_find("Reviewed the report outline.")
-    ui.capture("native-project-progress-saved");button("Chat");button("Home");ui.find("0 Coins")
+    ui.capture("native-project-progress-saved")
+    button("Log progress",scroll=True);fill("Progress note","QA working note");button("Save progress",scroll=True);ui.scroll_find("QA working note")
+    button("Edit progress note: QA working note",scroll=True);fill("Edit saved progress note","QA corrected note",clear=True);button("Save edited progress note",scroll=True)
+    ui.scroll_find("QA corrected note");ui.capture("native-project-progress-edited")
+    button("Remove progress note: QA corrected note",scroll=True);button("Keep progress note",scroll=True);ui.scroll_find("QA corrected note")
+    button("Remove progress note: QA corrected note",scroll=True);button("Confirm remove progress note",scroll=True)
+    ui.scroll_find("Progress note removed. Focus and recall records are unchanged.");ui.scroll_find("Reviewed the report outline.")
+    button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X project name, authored deadline and next step, reviewed deadline and next-step change, reviewed dated progress note, no reward.",flush=True)
     # User-authored HTTPS reference in the same actual saved card, not a
     # folder check or task completion. Never open the external resource here.
