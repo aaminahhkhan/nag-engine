@@ -26,7 +26,7 @@ const cupboardIdleMs=38_000;
 const mementos={scarf:'Folded scarf. Patched near the end.',blanket:'Spare blanket. Kept for cold evenings.'} as const;
 
 // Second half of the live room. Account rewards stay under the existing server-authoritative flow.
-export default function ConnectedRoomPreview({ start, startChairArt=seated, outfit, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false }: {
+export default function ConnectedRoomPreview({ start, startChairArt=seated, outfit, reduceMotion, onBack, onPlay, onLetters, onExplore, onTouchProp, chairSideProps, living, wateredToday, livingReady, speech, activitiesOpen, interactionPaused, interactionRevision, requestReturn, onArrive, duel, onPresence, onArtFailure, hideSeekActive=false, puzzleOpen=false }: {
   start: 'chair' | 'rug'; startChairArt?:number; reduceMotion: boolean; onBack: () => void;
   outfit?:WardrobeItemId|null;
   onPlay: () => void; onLetters: () => void; onExplore: () => void;
@@ -35,6 +35,7 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
   speech?:string|null; activitiesOpen:boolean; interactionPaused:boolean; interactionRevision:number; requestReturn?:boolean; onArrive?:()=>void;
   duel:DuelPresentation;onPresence:(present:boolean)=>void;onArtFailure:()=>void;
   hideSeekActive?:boolean;
+  puzzleOpen?:boolean;
 }) {
   const [scene,setScene]=useState<Scene>(start==='chair'?'rising':'out');
   // Derive the cupboard door from shared room state, so the furniture panel
@@ -51,13 +52,18 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
     (start!=='chair'||reduceMotion||loaded.chair);
 
   const stageRef = useRef<ComponentRef<typeof View>>(null);
+  const controlsBlocked=!sceneReady||hideSeekActive||puzzleOpen;
   const arrived = sceneReady && (scene === 'beside' || scene === 'empty');
+  useLayoutEffect(()=>{
+    if(Platform.OS==='web'){
+      (stageRef.current as unknown as HTMLElement|null)?.toggleAttribute('inert',controlsBlocked);
+    }
+  },[controlsBlocked]);
   useLayoutEffect(() => {
     if (Platform.OS !== 'web') return;
     const stage = stageRef.current as unknown as HTMLElement | null;
     if (!stage) return;
-    stage.toggleAttribute('inert', !sceneReady||hideSeekActive);
-    if (!arrived||hideSeekActive) return;
+    if (!arrived||stage.hasAttribute('inert')) return;
     const active = stage.ownerDocument.activeElement;
     if (active && active !== stage.ownerDocument.body && !active.closest('[inert]')) return;
     stage.querySelector<HTMLElement>('[data-testid="room-crossing-back"]')?.focus({preventScroll:true});
@@ -183,9 +189,9 @@ export default function ConnectedRoomPreview({ start, startChairArt=seated, outf
     : scene==='empty'?'X went back to the other side. You can still look inside.'
     : scene==='rising'?'X is getting up from the chair.':'X is walking.';
 
-  return <View ref={stageRef} testID="room-crossing-stage" style={[styles.root,!sceneReady&&styles.preparing]} pointerEvents={sceneReady&&!hideSeekActive?'auto':'none'}
-    accessibilityElementsHidden={!sceneReady||hideSeekActive} importantForAccessibility={sceneReady&&!hideSeekActive?'auto':'no-hide-descendants'}
-    aria-hidden={!sceneReady||hideSeekActive} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...(!hideSeekActive?swipe.panHandlers:{})}>
+  return <View ref={stageRef} testID="room-crossing-stage" style={[styles.root,!sceneReady&&styles.preparing]} pointerEvents={controlsBlocked?'none':'auto'}
+    accessibilityElementsHidden={controlsBlocked} importantForAccessibility={controlsBlocked?'no-hide-descendants':'auto'}
+    aria-hidden={controlsBlocked} onLayout={e=>{const {width,height}=e.nativeEvent.layout;setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});}} {...(!controlsBlocked?swipe.panHandlers:{})}>
     <Image source={standing} style={styles.preload} accessible={false}
       onLoad={()=>markLoaded('standing')} onError={onArtFailure}/>
     {start==='chair'&&<Image source={startChairArt} style={styles.preload} accessible={false}

@@ -117,6 +117,54 @@ async function verify(browser, width, height) {
     await page.keyboard.press('Enter');
     await focusId('room-actions-toggle');
 
+    const enterWithKeyboard=async control=>{
+      await control.focus();
+      await page.keyboard.press('Enter');
+    };
+    const openActivityMenu=async()=>{
+      await enterWithKeyboard(button('More room actions'));
+      await enterWithKeyboard(button('Play with X'));
+    };
+    const puzzle=page.getByRole('dialog',{name:'X’s puzzle box',exact:true});
+    await openActivityMenu();
+    await enterWithKeyboard(button('Inspect the secret box on the shelf'));
+    await puzzle.waitFor();
+    assert.equal(await button('Drawer').count(),0,'The drawer stays outside the puzzle accessibility tree');
+    for(const key of ['Tab','Tab','Tab','Tab','Tab','Tab','Tab','Shift+Tab']){
+      await page.keyboard.press(key);
+      assert.equal(await puzzle.evaluate(node=>node.contains(document.activeElement)),true,'Puzzle focus stays in the box');
+    }
+    await enterWithKeyboard(button('Read a clue on the lid'));
+    await puzzle.getByText(/The moon is halfway/).waitFor();
+    const latch=button('Lift the brass latch');
+    const latchBounds=await latch.boundingBox();
+    assert(latchBounds&&latchBounds.width>=44&&latchBounds.height>=44,'The latch is a physical 44px target');
+    await enterWithKeyboard(latch);
+    await puzzle.getByText('Still locked. The dials haven’t moved.',{exact:true}).waitFor();
+    for(const id of ['puzzle-dial-1-0','puzzle-dial-1-1','puzzle-dial-3-0','puzzle-dial-3-1','puzzle-dial-3-2']){
+      await enterWithKeyboard(puzzle.getByTestId(id));
+    }
+    await enterWithKeyboard(latch);
+    await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='‹ Back to room objects');
+    await page.keyboard.press('Escape');
+    await focusId('room-puzzle-opener');
+    await page.keyboard.press('Enter');
+    await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    await page.keyboard.press('Escape');
+    await focusId('room-puzzle-opener');
+    await enterWithKeyboard(button('✕'));
+    await enterWithKeyboard(button('Cupboard ›'));
+    await focusId('room-crossing-back');
+    await openActivityMenu();
+    await enterWithKeyboard(button('Inspect the secret box in the cupboard'));
+    await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    assert.equal(await button('‹ Chair').count(),0,'Cupboard navigation stays outside the puzzle accessibility tree');
+    assert.equal(await puzzle.evaluate(node=>node.contains(document.activeElement)),true);
+    await page.keyboard.press('Escape');
+    await focusId('room-puzzle-opener');
+    console.log(`PASS ${width}px: puzzle focus, clue, failed latch, exact solution and shared cupboard prize`);
+
     console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);
   } finally {
     await context.close();

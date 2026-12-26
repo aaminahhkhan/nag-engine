@@ -128,13 +128,14 @@ export async function recordRoomAirplaneLanding(ownerKey: string, score: number)
     ? previous : {...previous,airplaneBest:safeScore});
 }
 
-export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea, onStartHideSeek, presentDuel, reduceMotion, xPresent, xPose }: {
+export default function RoomActivities({ ownerKey, side, initialGame, onClose, onChangeSide, onOpenTea, onStartHideSeek, onPuzzleVisibility, presentDuel, reduceMotion, xPresent, xPose }: {
   ownerKey: string;
   side: Side;
   initialGame?: 'hunt';
   onClose: () => void;
   onOpenTea?: () => void;
   onStartHideSeek?: () => void;
+  onPuzzleVisibility: (open:boolean) => void;
   presentDuel:(value:DuelPresentation)=>void;
   reduceMotion:boolean;
   xPresent:boolean;
@@ -220,6 +221,12 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   // Existing detailed experiences are retained until their art is integrated
   // into the physical room. They now launch from in-world affordances rather
   // than an opaque list of feature cards.
+  const puzzleVisible=game==='puzzle'&&loaded;
+  useEffect(()=>{
+    if(!puzzleVisible)return;
+    onPuzzleVisibility(true);
+    return ()=>onPuzzleVisibility(false);
+  },[puzzleVisible,onPuzzleVisibility]);
   if (game === 'hands') return <RoomHandDuel score={data.score} available={loaded&&xPresent}
     error={error} reduceMotion={reduceMotion} present={presentDuel} onPlay={chooseHand}
     onFindX={side==='cupboard'&&loaded&&!xPresent?changeSide:undefined}
@@ -243,7 +250,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   return <View style={styles.overlay} pointerEvents="box-none" accessibilityLabel="Activities inside X’s room">
     {loaded && game === 'menu' && propsBySide[side].map(item=>item.game==='hands'&&side==='chair'&&xPose==='rug'
       ? {...item,left:'37%' as const,top:'67%' as const,hint:'Challenge X on the rug'} : item).map(item =>
-      <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':undefined} accessibilityRole="button" accessibilityLabel={item.hint}
+      <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':item.game==='puzzle'?'room-puzzle-opener':undefined} accessibilityRole="button" accessibilityLabel={item.hint}
         onPress={() => { chooseGame(item.game); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>

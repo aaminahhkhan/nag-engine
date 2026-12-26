@@ -3,6 +3,8 @@ import {useEffect,useRef,useState} from 'react';
 import {Animated,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {PUZZLE_BOX_HINTS,type PuzzleBoxState} from '@foundation/core';
 import {worldPalette} from '../theme/worldPalette';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
+import RoomInteractionBackdrop from './RoomInteractionBackdrop';
 
 const shelf=require('../../assets/x-room-attic.webp');
 const cupboard=require('../../assets/x-room-cupboard.webp');
@@ -26,6 +28,7 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLat
 }){
   const approach=useRef(new Animated.Value(reduced?1:0)).current;
   const [clue,setClue]=useState<number|null>(null);
+  const panel=usePanelKeyboard('room-puzzle',onBack,box.opened?'opened':'dials');
   useEffect(()=>{
     if(reduced){approach.setValue(1);return;}
     const motion=Animated.timing(approach,{toValue:1,duration:260,useNativeDriver:true});
@@ -33,8 +36,10 @@ export default function RoomPuzzleCloseup({box,side,reduced,error,onRotate,onLat
     return ()=>motion.stop();
   },[approach,reduced]);
   const read=()=>setClue(i=>i===null?0:(i+1)%clues.length);
-  return <View style={s.stage} role={Platform.OS==='web'?'dialog':undefined} accessibilityViewIsModal
+  return <View ref={panel} style={s.stage} role={Platform.OS==='web'?'dialog':undefined} accessibilityViewIsModal
+    aria-modal={Platform.OS==='web'?true:undefined} tabIndex={Platform.OS==='web'?-1:undefined}
     accessibilityLabel="X’s puzzle box" onAccessibilityEscape={onBack}>
+    <RoomInteractionBackdrop/>
     <View style={[s.top,side==='chair'&&s.belowHeading]} pointerEvents="box-none">
       <Pressable accessibilityRole="button" accessibilityLabel="‹ Back to room objects"
         onPress={onBack} style={s.back}><Text style={s.button}>‹ Room</Text></Pressable>
@@ -103,6 +108,6 @@ const s=StyleSheet.create({
   dialTarget:{width:46,height:46,alignItems:'center',justifyContent:'center'},
   dial:{width:34,height:34,borderWidth:2,borderColor:'#d6a264',borderRadius:17,backgroundColor:'#3b271e',alignItems:'center',justifyContent:'center'},
   icon:{color:'#fff1c7',fontSize:19,fontWeight:'700'},
-  latch:{position:'absolute',left:'41%',width:'18%',top:'76%',height:'24%',minHeight:44},
+  latch:{position:'absolute',left:'41%',width:'18%',top:'76%',height:'24%',minWidth:44,minHeight:44},
   note:{maxWidth:300,textAlign:'center',borderRadius:6,backgroundColor:'#342720f5',color:worldPalette.cream,paddingVertical:8,paddingHorizontal:12,fontSize:13,lineHeight:18},
 });
