@@ -1,3 +1,5 @@
+import * as Crypto from 'expo-crypto';
+import {makeReviewedRoutineStop,routineStopStillMatches,type ReviewedRoutineStop,type RoutineStopOutcome} from '@foundation/core';
 import type {StudyAlertStatus} from '../lib/studyReminderReconciliation';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {blueHourHome as blue} from '../theme/blueHourHome';
@@ -70,6 +72,8 @@ type AgendaScreenProps = {
   onOpenPrayer?:(id:string)=>void;onPlanPrayer?:(id:string)=>void;canPlanPrayer?:(id:string)=>boolean;
   onToggleTask: (task: HomeTaskItem) => void;
   onDeleteTask: (taskId: string) => void;
+  onStopRoutine?:(review:ReviewedRoutineStop)=>Promise<RoutineStopOutcome>;
+  onRoutineStopActive?:(active:boolean)=>void;
   onEditTask: (task: EditableTask) => void;
   onOpenAddTask: (date?:string) => void;
   onPokeX?: () => void;
@@ -107,7 +111,7 @@ export default function AgendaScreen({
   onBackHome,backLabel='← Home',
   onOpenPrayer,onPlanPrayer,canPlanPrayer,
   onToggleTask,
-  onDeleteTask,
+  onDeleteTask,onStopRoutine,onRoutineStopActive,
   onEditTask,
   onOpenAddTask,
   onPokeX,
@@ -123,7 +127,10 @@ export default function AgendaScreen({
   const [incomingWindow,setIncomingWindow]=useState(initialDayWindow);
   const [moveNotice,setMoveNotice] = useState('');
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [deleteRoutine,setDeleteRoutine] = useState<string|null>(null);
+  const [deleteRoutine,setDeleteRoutine] = useState<{review:ReviewedRoutineStop;attempted:boolean;message:string;blocked:boolean}|null>(null);
+  const stopping=useRef(false);
+  const stopOpen=!!deleteRoutine;
+  useEffect(()=>{onRoutineStopActive?.(stopOpen);return()=>onRoutineStopActive?.(false);},[stopOpen,onRoutineStopActive]);
   const [upcomingView,setUpcomingView]=useState<'scheduled'|'routines'>('scheduled');
   const [taskActionsId,setTaskActionsId] = useState<string | null>(null);
   const sortedTasks = sortTasksUrgentFirst(occurrences, now);
@@ -168,8 +175,33 @@ export default function AgendaScreen({
     group.push(task);upcomingGroups.set(task.occurrence_date,group);
   }
   const switchUpcoming=(view:'scheduled'|'routines')=>{
+    if(stopping.current)return;
     setUpcomingView(view);setDeleteRoutine(null);setMoveNotice('');
     list.current?.scrollTo({y:0,animated:false});
+  };
+  const requestRoutineStop=(taskId:string)=>{
+    if(stopping.current||busy||loading||!onStopRoutine)return;
+    const current=routines.find(row=>row.task_id===taskId);
+    const captured=current&&!error?makeReviewedRoutineStop(current,projects.ownerId,todayDate,timeZone,Crypto.randomUUID()):null;
+    setSection('Coming up');setUpcomingView('routines');setTaskActionsId(null);
+    setMoveNotice(captured?'':'Refresh your routines before reviewing a stop.');
+    setDeleteRoutine(captured?{review:captured,attempted:false,message:'',blocked:false}:null);
+    list.current?.scrollTo({y:0,animated:false});
+  };
+  const currentStop=deleteRoutine?.review;
+  const stopStillCurrent=!!currentStop&&routineStopStillMatches(currentStop,routines.find(r=>r.task_id===currentStop.source.id),projects.ownerId,todayDate,timeZone);
+  const confirmRoutineStop=async()=>{
+    if(!deleteRoutine||deleteRoutine.blocked||stopping.current||busy||loading||!onStopRoutine||(!stopStillCurrent&&!deleteRoutine.attempted))return;
+    const captured=deleteRoutine.review;stopping.current=true;
+    setDeleteRoutine(state=>state?.review===captured?{...state,attempted:true,message:'Checking the exact stop…'}:state);
+    let outcome:RoutineStopOutcome='uncertain';
+    try{outcome=await onStopRoutine(captured);}catch{/* same receipt may be retried */}
+    finally{stopping.current=false;}
+    if(outcome==='stopped'){
+      setDeleteRoutine(state=>state?.review===captured?null:state);
+      setMoveNotice('Routine stopped. Completed and closed history stays.');
+    }else setDeleteRoutine(state=>state?.review===captured?{...state,blocked:outcome==='changed',
+      message:outcome==='changed'?'The saved routine or calendar changed. Nothing was stopped by this request. Open a new review.':'The stop result could not be confirmed. Retry this exact request to check it safely.'}:state);
   };
   const showingPlan = blueHourReview && showToday && plannerOpen;
   useEffect(()=>{list.current?.scrollTo({y:0,animated:false});},[showingPlan]);
@@ -240,7 +272,7 @@ export default function AgendaScreen({
 
       {blueHourReview && <View accessibilityRole="tablist" accessibilityLabel="Agenda sections" style={review.tabs}>
         {agendaSections.map(item => <Pressable key={item} accessibilityRole="tab" aria-selected={section===item}
-          accessibilityState={{selected:section===item}} onPress={()=>{setSection(item);setSelectedStudy(null);setStudySaveNotice(false);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
+          accessibilityState={{selected:section===item}} onPress={()=>{if(stopping.current)return;setSection(item);setSelectedStudy(null);setStudySaveNotice(false);setMoveNotice('');setPlannerOpen(false);setIncomingWindow(undefined);setDeleteRoutine(null);resetTaskFilters();}}
           style={({pressed})=>[review.tab,section===item&&review.selectedTab,pressed&&buttonArt.pressed]}>
           <Text style={[review.tabText,section===item&&review.selectedTabText]}>{item}</Text>
         </Pressable>)}
@@ -337,29 +369,38 @@ export default function AgendaScreen({
               ))}
             </View>)}
           </View>}
-          {showRoutines && !loading && routines.length>0 && <View testID="agenda-upcoming-routines" style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
+          {showRoutines&&deleteRoutine&&<View testID="routine-stop-review" style={[styles.taskCard,review.panel,styles.stopReview]}>
+            <Text accessibilityRole="header" style={styles.stopHeading}>Stop this routine?</Text>
+            <Text style={styles.stopTitle}>{deleteRoutine.review.source.title}</Text>
+            <View style={styles.stopSummary}>
+              <Text style={styles.stopSummaryText}>{routineDaysLabel(deleteRoutine.review.source.days)} · {formatScheduleLabel(deleteRoutine.review.source.clock)??'No time set'}</Text>
+              <Text style={styles.stopSummaryText}>{deleteRoutine.review.source.duration===null?'No work length set':deleteRoutine.review.source.duration+' min per session'} · Effort {deleteRoutine.review.source.effort}/5</Text>
+              {!!deleteRoutine.review.source.start&&<Text style={styles.stopSummaryText}>Starts {formatProjectDate(deleteRoutine.review.source.start)}</Text>}
+            </View>
+            <Text style={styles.stopCopy}>This stops repeating and removes unfinished open occurrences, including today if pending. Completed and closed history, XP and Coins stay.</Text>
+            {(!stopStillCurrent&&!deleteRoutine.attempted||!!deleteRoutine.message)&&<Text accessibilityLiveRegion="polite" style={styles.stopWarning}>{deleteRoutine.message||'The current routine or calendar changed. Close this review and reopen it.'}</Text>}
+            {!deleteRoutine.blocked&&(stopStillCurrent||deleteRoutine.attempted)&&<Pressable accessibilityRole="button" accessibilityLabel="Stop routine" disabled={busy||loading||stopping.current}
+              style={[review.destructive,styles.stopPrimary]} onPress={()=>void confirmRoutineStop()}><Text style={[review.destructiveText,styles.stopPrimaryText]}>{deleteRoutine.attempted?'Check or retry stop':'Stop routine'}</Text></Pressable>}
+            <Pressable accessibilityRole="button" disabled={busy||stopping.current} onPress={()=>setDeleteRoutine(null)} style={[review.lightButton,styles.stopKeep]}><Text style={review.actionText}>{deleteRoutine.blocked||deleteRoutine.attempted?'Close review':'Keep routine'}</Text></Pressable>
+          </View>}
+          {showRoutines&&!deleteRoutine && !loading && routines.length>0 && <View testID="agenda-upcoming-routines" style={[styles.taskCard,styles.seriesPanel,blueHourReview&&review.panel]}>
             <Text accessibilityRole="header" style={[styles.taskTitle,blueHourReview&&review.heading]}>Your routines</Text>
             <Text style={[styles.metaText,blueHourReview&&review.body]}>Manage repeat days and future reminder times, even on a day off.</Text>
-            {routines.map(routine=><View key={routine.task_id} style={styles.seriesRow}>
+            {routines.map(routine=><View key={routine.task_id} style={styles.routineCard}>
               <Text style={[styles.taskTitle,blueHourReview&&review.ink]}>{routine.title}</Text>
-              <Text style={[styles.metaText,blueHourReview&&review.body]}>{routineDaysLabel(routine.routineDays??[])} · {formatScheduleLabel(routine.schedule_time)??'No time set'}</Text>
-              {!!routine.routineStartDate&&routine.routineStartDate>todayDate&&<Text style={[styles.metaText,blueHourReview&&review.body]}>Starts {formatProjectDate(routine.routineStartDate)}</Text>}
-              {deleteRoutine===routine.task_id ? <>
-                <Text style={[styles.metaText,blueHourReview&&review.body]}>Stop repeating this routine? Completed history stays.</Text>
-                <View style={styles.metaRow}>
-                  <Pressable accessibilityRole="button" disabled={busy} onPress={()=>setDeleteRoutine(null)} style={[styles.editBtn,blueHourReview&&review.lightButton]}><Text style={[styles.editText,blueHourReview&&review.actionText]}>Keep routine</Text></Pressable>
-                  <Pressable accessibilityRole="button" disabled={busy} onPress={()=>{setDeleteRoutine(null);onDeleteTask(routine.task_id);}} style={[styles.deleteBtn,blueHourReview&&review.destructive]}><Text style={[styles.deleteText,blueHourReview&&review.destructiveText]}>Stop routine</Text></Pressable>
-                </View>
-              </>:<View style={styles.metaRow}>
+              <View style={styles.routineTiming}><Text style={styles.routineTimingText}>{routineDaysLabel(routine.routineDays??[])} · {formatScheduleLabel(routine.schedule_time)??'No time set'}</Text></View>
+              {!!routine.routineStartDate&&routine.routineStartDate>todayDate&&<Text style={styles.routineFuture}>Starts {formatProjectDate(routine.routineStartDate)}</Text>}
+              <Text style={[styles.metaText,blueHourReview&&review.body]}>{routine.duration_min==null?'No work length set':routine.duration_min+' min'} · Effort {routine.effort}/5</Text>
+              <View style={styles.metaRow}>
                 <Pressable accessibilityRole="button" accessibilityLabel={'Edit routine '+routine.title} disabled={busy} onPress={()=>onEditTask(routine)} style={[styles.editBtn,blueHourReview&&review.lightButton]}><Text style={[styles.editText,blueHourReview&&review.actionText]}>Edit</Text></Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel={'Stop routine '+routine.title} disabled={busy} onPress={()=>setDeleteRoutine(routine.task_id)} style={[styles.deleteBtn,blueHourReview&&review.destructive]}><Text style={[styles.deleteText,blueHourReview&&review.destructiveText]}>Stop</Text></Pressable>
-              </View>}
+                <Pressable accessibilityRole="button" accessibilityLabel={'Stop routine '+routine.title} disabled={busy||!onStopRoutine} onPress={()=>requestRoutineStop(routine.task_id)} style={[styles.deleteBtn,blueHourReview&&review.destructive]}><Text style={[styles.deleteText,blueHourReview&&review.destructiveText]}>Review stop</Text></Pressable>
+              </View>
             </View>)}
           </View>}
           {blueHourReview && showScheduled && !loading && upcomingOccurrences.length===0 &&
             <View style={review.panel}><Text accessibilityRole="header" style={review.heading}>Nothing coming up</Text>
               <Text style={review.body}>Tasks scheduled for later will appear here.</Text></View>}
-          {blueHourReview&&showRoutines&&!loading&&routines.length===0&&<View style={review.panel}>
+          {blueHourReview&&showRoutines&&!deleteRoutine&&!loading&&routines.length===0&&<View style={review.panel}>
             <Text accessibilityRole="header" style={review.heading}>No routines yet</Text>
             <Text style={review.body}>Create a repeating task from Add task. Your saved routine definitions will appear here.</Text>
           </View>}
@@ -451,9 +492,9 @@ export default function AgendaScreen({
                     <Text style={[styles.editText, blueHourReview && review.actionText]}>{task.kind==='routine'?'Review time':'Move'}</Text>
                   </Pressable>}
                   <Pressable accessibilityLabel={`Delete ${task.title}`} accessibilityRole="button" disabled={busy}
-                    onPress={() => {setTaskActionsId(null);onDeleteTask(task.task_id);}} style={({ pressed }) => [
+                    onPress={() => {setTaskActionsId(null);if(task.kind==='routine')requestRoutineStop(task.task_id);else onDeleteTask(task.task_id);}} style={({ pressed }) => [
                       styles.deleteBtn, blueHourReview && review.destructive, pressed && buttonArt.pressed]}>
-                    <Text style={[styles.deleteText, blueHourReview && review.destructiveText]}>Delete</Text>
+                    <Text style={[styles.deleteText, blueHourReview && review.destructiveText]}>{task.kind==='routine'?'Review stop':'Delete'}</Text>
                   </Pressable>
                 </>;
               return (
@@ -528,13 +569,13 @@ export default function AgendaScreen({
       </BlueHourReveal>
 
       {/* Speech occupies its own bounded row; it never covers actionable tasks. */}
-      {blueHourReview&&bubbles.length>0&&<View testID="agenda-x-messages" style={styles.flowMessages}>
+      {!deleteRoutine&&blueHourReview&&bubbles.length>0&&<View testID="agenda-x-messages" style={styles.flowMessages}>
         <ScrollView style={styles.flowMessageScroll} contentContainerStyle={styles.flowMessageContent} keyboardShouldPersistTaps="handled">
           <XMessageStack bubbles={bubbles} onDismissBubbles={onDismissBubbles} onOpenMorningCheckIn={onOpenMorningCheckIn} fullWidth/>
         </ScrollView>
       </View>}
       {/* Dock the portrait outside the scroll region to keep study rows readable. */}
-      <View style={[styles.bottomBar, blueHourReview && review.bottom]}>
+      {!deleteRoutine&&<View style={[styles.bottomBar, blueHourReview && review.bottom]}>
         <XCompanion
           placement="footer"
           bubbles={blueHourReview?[]:bubbles}
@@ -559,12 +600,26 @@ export default function AgendaScreen({
         >
           <Text style={[styles.addButtonText, blueHourReview && review.addText]}>{studyOnly?"Project cards":focusedTimeline?"+ Add for date":"+ Add task"}</Text>
         </Pressable>
-      </View>
+      </View>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  routineCard:{gap:6,padding:10,borderWidth:1,borderRadius:9,borderColor:meaning.plan.border,backgroundColor:theme.colors.surface},
+  routineTiming:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border,borderWidth:1,borderRadius:6,padding:7},
+  routineTimingText:{fontSize:13,fontWeight:'800',color:meaning.plan.ink},
+  routineFuture:{fontSize:12,fontWeight:'700',color:meaning.pending.ink,backgroundColor:meaning.pending.surface,borderRadius:6,padding:6},
+  stopReview:{flexDirection:'column',alignItems:'stretch',justifyContent:'flex-start',gap:10,borderColor:meaning.deadline.border,backgroundColor:theme.colors.surface},
+  stopHeading:{fontSize:20,fontWeight:'800',color:meaning.deadline.ink},
+  stopTitle:{fontSize:18,fontWeight:'800',color:theme.colors.textPrimary},
+  stopSummary:{gap:4,borderWidth:1,borderRadius:8,borderColor:meaning.plan.border,backgroundColor:meaning.plan.surface,padding:10},
+  stopSummaryText:{fontSize:13,fontWeight:'700',color:meaning.plan.ink},
+  stopCopy:{fontSize:14,lineHeight:20,color:theme.colors.textSecondary},
+  stopWarning:{fontSize:13,lineHeight:18,color:meaning.pending.ink,backgroundColor:meaning.pending.surface,padding:8,borderRadius:6},
+  stopPrimary:{minHeight:48,justifyContent:'center',alignItems:'center',padding:10},
+  stopPrimaryText:{fontSize:15,fontWeight:'800'},
+  stopKeep:{minHeight:44,alignItems:'center',justifyContent:'center'},
   dateSaveNotice:{backgroundColor:meaning.done.surface,borderColor:meaning.done.border,gap:6},dateSaveText:{fontSize:14,lineHeight:20,fontWeight:'700',color:meaning.done.ink},dateNoticeActions:{flexDirection:'row',flexWrap:'wrap',gap:8},dateNoticeButton:{minHeight:44,justifyContent:'center'},
   flowMessages:{paddingHorizontal:theme.spacing.md,paddingVertical:4},
   flowMessageScroll:{maxHeight:132,flexGrow:0},

@@ -209,6 +209,7 @@ function SignedInShell({
   useEffect(()=>{if(route!=='agenda')setRecoveryOrigin(null);},[route]);
   useEffect(()=>{if(route!=='progress')setProgressReturnDay(undefined);},[route]);
   const [recoveryQuiet,setRecoveryQuiet]=useState(false);
+  const [routineStopQuiet,setRoutineStopQuiet]=useState(false);
   const [studySlotsDraft,setStudySlotsDraft]=useState<{window?:StudySlotWindow;windows?:StudySlotDayWindow[];day?:string;zone?:string}|undefined>();
   const [studySlotsQuiet,setStudySlotsQuiet]=useState(false);
   const [dayWindowDraft,setDayWindowDraft]=useState<AgendaPlanningWindow|undefined>();
@@ -254,7 +255,7 @@ function SignedInShell({
   useEffect(()=>{if(!['promises','usage','achievements'].includes(route)){setPromiseFromChat(false);setPromiseChatDraft(undefined);}},[route]);
   const [promiseEditingSince,setPromiseEditingSince]=useState<number|null>(null);
   const promiseQuiet=route==='promises'&&promiseEditingSince!==null&&Date.now()-promiseEditingSince<15*60*1000;
-  const suspendNags=route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet;
+  const suspendNags=route==='agenda-batch'||route==='agenda-later'||route==='study-focus'||route==='focus-earn'||route==='prayer-break'||route==='offline-plan'||route==='starter'||route==='usage'||route==='timezone-review'||route==='privacy'||route==='memory'||route==='protected'||route==='care'||route==='progress'||settingsOpen||prayerLocationOpen||addModalOpen||!!editedTask||!!oneOffEditor||!!moving||guestImportOpen||promiseQuiet||recoveryQuiet||studySlotsQuiet||dayWindowQuiet||routineStopQuiet;
   const protectedPlan=useProtectedTime(session.user.id);
   const data = useLifeQuestData(session, route,suspendNags,{rows:protectedPlan.rows,ready:protectedPlan.ready&&!protectedPlan.saving&&!protectedPlan.error,verifyCurrent:protectedPlan.verifyCurrent});
   const offlineDrafts=useOfflineAgendaDraft(session.user.id);
@@ -678,7 +679,8 @@ function SignedInShell({
           onRefresh={() => void data.refreshData()}
           backLabel={recoveryOrigin==='promises'?'← Promises':recoveryOrigin==='progress'?'← Journal':recoveryOrigin==='chat'||returnToTimeline&&timelineChatFocus?'← Chat':undefined} onBackHome={() => {setReturnToStudy(false);setReturnToTimeline(false);setTimelineCardId(undefined);if(recoveryOrigin==='progress')setProgressReturnDay(initialRecoveryDay??data.todayDate);setRoute(recoveryOrigin??(returnToTimeline&&timelineChatFocus?'chat':'home'));}}
           onToggleTask={(task) => void data.toggleOccurrence(task)}
-          onDeleteTask={(taskId) => {const task=data.occurrences.find(t=>t.task_id===taskId&&t.kind==='one_off'&&t.status==='pending');if(task)setOneOffEditor({id:task.id,archive:true});else void data.deleteTask(taskId);}}
+          onStopRoutine={data.stopReviewedRoutine} onRoutineStopActive={setRoutineStopQuiet}
+          onDeleteTask={(taskId) => {const task=data.occurrences.find(t=>t.task_id===taskId);if(task?.kind==='routine'||data.routines.some(r=>r.task_id===taskId))return;if(task?.kind==='one_off'&&task.status==='pending')setOneOffEditor({id:task.id,archive:true});else if(task?.kind==='one_off')void data.deleteTask(taskId);}}
           onEditTask={(task) => {data.clearError();const occurrence=task as HomeTaskItem;if(occurrence.kind==='one_off'&&occurrence.id)setOneOffEditor({id:occurrence.id});else setEditedTask(task);}}
           onReviewEditRecovery={()=>setOneOffEditor({id:null})}
           onOpenAddTask={date=>{

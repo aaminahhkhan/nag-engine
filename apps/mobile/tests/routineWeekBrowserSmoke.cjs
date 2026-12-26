@@ -8,7 +8,7 @@ const dayOffset=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISO
 const weekday=day=>((new Date(day+'T00:00:00Z').getUTCDay()+6)%7)+1;
 async function check(browser,width,height){
  const ctx=await browser.newContext({viewport:{width,height},timezoneId:'Asia/Karachi',isMobile:true,hasTouch:true});
- const page=await ctx.newPage();const errors=[],calls=[];let routine=null, rejectEdit=false,loseEdit=false,remoteConflict=false,staleProjection=0,today='2026-12-23';const prepared=[],receipts=new Map(),privateKey="@lifequest/protected-time/v1/"+user.id,projectionToken="0123456789abcdef0123456789abcdef";const routineId="00000000-0000-4000-8000-000000000042",revision="00000000-0000-4000-8000-000000000043";
+ const page=await ctx.newPage();const errors=[],calls=[];let routine=null, rejectEdit=false,loseEdit=false,remoteConflict=false,staleProjection=0,today='2026-12-23';const prepared=[],receipts=new Map(),stops=new Map();let loseStop=false,archiveCount=0;const privateKey="@lifequest/protected-time/v1/"+user.id,projectionToken="0123456789abcdef0123456789abcdef";const routineId="00000000-0000-4000-8000-000000000042",revision="00000000-0000-4000-8000-000000000043";
  page.on('pageerror',e=>errors.push(e.message));
  const row=day=>({id:'routine-'+day,task_id:routineId,occurrence_date:day,status:'pending',xp_awarded:0,coins_awarded:0,scheduled_at:new Date(day+'T'+routine.schedule_time.slice(0,5)+':00+05:00').toISOString(),planned_clock:routine.schedule_time,clock_override:false});
  try{
@@ -59,7 +59,20 @@ async function check(browser,width,height){
          }
        }
        if(name==='reviewed_task_creation_status'){data=receipts.get(args.p_request_id)??{owner_id:user.id,request_id:args.p_request_id,outcome:'none'};}
-       if(name==='delete_task'){calls.push({name,args});assert.equal(args.p_task_id,routineId);routine=null;}
+       if(name==='delete_task')throw Error('Routine stop must never fall back to ID-only delete_task');
+       if(name==='stop_reviewed_routine'){
+        calls.push({name,args});assert.equal(args.expected_owner,user.id);assert.equal(args.expected_today,today);assert.equal(args.expected_zone,'Asia/Karachi');assert.equal(args.p_source.id,routineId);
+        const prior=stops.get(args.p_request_id);
+        if(prior){assert.deepEqual(args,prior.args);data=prior.result;}
+        else{
+         const source=routine?{id:routine.id,revision:routine.offline_revision,start:routine.routine_start_date,title:routine.title,effort:routine.effort,important:routine.important,duration:routine.duration_min,clock:routine.schedule_time,days:routine.recurrence.days}:null;
+         const base={owner_id:user.id,request_id:args.p_request_id,task_id:routineId,revision:args.p_source.revision,day:today,zone:'Asia/Karachi'};
+         if(source&&JSON.stringify(source)===JSON.stringify(args.p_source)){routine=null;archiveCount++;data={...base,outcome:'stopped',pending_removed:2};}
+         else data={...base,outcome:'series_changed'};
+         stops.set(args.p_request_id,{args,result:data});
+        }
+        if(loseStop){loseStop=false;return route.fulfill({json:{message:'response lost'},headers,status:503});}
+       }
      }
      await route.fulfill({json:data,headers,status:200});
    });
@@ -147,10 +160,22 @@ async function check(browser,width,height){
    await btn('Retry same task').tap();await tab('Coming up').tap();await tab('Routines').tap();await page.getByText('Thu · 18:15',{exact:true}).waitFor();
    assert.equal(await page.getByText('Read together',{exact:true}).count(),1);await tab('Scheduled tasks').tap();await scheduled.getByText('Read together',{exact:true}).waitFor();assert.equal(await scheduled.getByText('Read together',{exact:true}).count(),1);
    await page.reload();await tab('Coming up').tap();await tab('Routines').tap();await btn('Stop routine Read together').waitFor();
-   await btn('Stop routine Read together').tap();await tab('Scheduled tasks').tap();await tab('Routines').tap();assert.equal(await btn('Stop routine').count(),0);await btn('Stop routine Read together').tap();await btn('Keep routine').tap();assert.equal(calls.filter(c=>c.name==='delete_task').length,0);
-   await btn('Stop routine Read together').tap();await btn('Stop routine').tap();
-   await page.getByText('No routines yet',{exact:true}).waitFor();await tab('Scheduled tasks').tap();await page.getByText('Nothing coming up',{exact:true}).waitFor();
-   assert.deepEqual(calls.map(c=>c.name),['save_reviewed_task_creation','save_reviewed_task_creation','save_reviewed_task_creation','save_reviewed_task_creation','delete_task']);
+   const stopReview=page.getByTestId('routine-stop-review');
+   await btn('Stop routine Read together').tap();await stopReview.waitFor();await tab('Scheduled tasks').tap();await tab('Routines').tap();assert.equal(await stopReview.count(),0);
+   await btn('Stop routine Read together').tap();await btn('Keep routine').tap();assert.equal(calls.filter(c=>c.name==='stop_reviewed_routine').length,0);
+   await btn('Stop routine Read together').tap();await stopReview.getByText('Read together',{exact:true}).waitFor();await stopReview.getByText('Thu · 18:15',{exact:true}).waitFor();
+   assert.equal(await definitions.count(),0);assert.equal(await btn('Add task').count(),0,'Focused stop review suppresses the unrelated Add task dock');const target=await btn('Stop routine').boundingBox(),keep=await btn('Keep routine').boundingBox(),panel=await stopReview.boundingBox();assert(target&&keep&&panel&&target.height>=44&&keep.height>=44&&target.x>=panel.x&&target.x+target.width<=panel.x+panel.width+1&&target.x+target.width<=width&&keep.y>target.y&&target.y+target.height<=height,'Focused vertical review actions must stay within the phone');assert.equal(await stopReview.evaluate(el=>getComputedStyle(el).flexDirection),'column');
+   if(process.env.LIFEQUEST_QA_SHOTS)await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/routine-stop-review-'+width+'.png'});
+   // A peer changes the definition while the real first editor's stop is open.
+   routine={...routine,title:'Peer revised',recurrence:{days:[3,4]},offline_revision:'00000000-0000-4000-8000-000000000045'};
+   await btn('Stop routine').tap();await stopReview.getByText(/The saved routine or calendar changed/).waitFor();assert.equal(archiveCount,0);assert.equal(await btn('Stop routine').count(),0);
+   await btn('Close review').tap();await definitions.getByText('Peer revised',{exact:true}).waitFor();
+   // Today's task action opens the same reviewed routine, not the legacy ID-only delete.
+   await tab('Today').tap();await btn('Actions for Peer revised').tap();await btn('Delete Peer revised').tap();await stopReview.getByText('Peer revised',{exact:true}).waitFor();await stopReview.getByText('Wed · Thu · 18:15',{exact:true}).waitFor();
+   loseStop=true;await btn('Stop routine').tap();await stopReview.getByText(/The stop result could not be confirmed/).waitFor();assert.equal(archiveCount,1);
+   await btn('Stop routine').tap();await page.getByText('No routines yet',{exact:true}).waitFor();await tab('Scheduled tasks').tap();await page.getByText('Nothing coming up',{exact:true}).waitFor();
+   assert.equal(archiveCount,1);const requests=calls.filter(c=>c.name==='stop_reviewed_routine');assert.equal(requests.length,3);assert.deepEqual(requests[1].args,requests[2].args);
+   assert.deepEqual(calls.map(c=>c.name),['save_reviewed_task_creation','save_reviewed_task_creation','save_reviewed_task_creation','save_reviewed_task_creation','stop_reviewed_routine','stop_reviewed_routine','stop_reviewed_routine']);
    await tab('Today').tap();await btn('Add task').tap();
    await page.getByRole('textbox',{name:'Task title'}).fill('Stale form after midnight');
    await page.getByRole('textbox',{name:'Schedule time'}).fill('18:30');
@@ -162,7 +187,7 @@ async function check(browser,width,height){
    assert.ok(prepared.includes(today),'An active app re-prepares the rolling week across profile midnight');
    await page.getByRole('button',{name:'Add task',exact:true}).last().tap();
    await page.getByText('Your calendar changed. Close this editor and review the task again.',{exact:true}).waitFor();
-   assert.equal(calls.length,5);await btn('Close').tap();
+   assert.equal(calls.length,7);await btn('Close').tap();
    assert.deepEqual(errors,[]);
    console.log('Selected weekday routine browser PASS',width,height);
  } catch(e){await page.screenshot({path:'/tmp/routine-failure-'+width+'.png'});throw e;}finally{await ctx.close();}

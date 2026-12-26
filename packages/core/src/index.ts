@@ -212,3 +212,5 @@ export * from './rules/detectors/timedCompletionDetector';
 export * from './home/completionCueRead';
 
 export * from './rules/detectors/calmReturnDetector';
+
+export * from './planner/routineStop';

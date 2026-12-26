@@ -43,6 +43,7 @@ try{
   await db.query("insert into lifequest_private.reviewed_promise_creation(user_id,request_id,payload,result) values($1,gen_random_uuid(),'{}','{}')",[owner]);
   await db.query("insert into reviewed_task_creation_receipts(user_id,request_id,review,result) values($1,gen_random_uuid(),'{}','{}')",[owner]);
   await db.query("insert into one_off_edit_receipts(user_id,request_id,review,result) values($1,gen_random_uuid(),'{}','{}')",[owner]);
+  await db.query("insert into lifequest_private.routine_stop_receipts(user_id,request_id,review,result) values($1,gen_random_uuid(),'{}','{}')",[owner]);
   await db.query("insert into agenda_schedule_receipts(user_id,request_id,review,result) values($1,gen_random_uuid(),'{}','{}')",[owner]);
   await db.query("insert into chat_task_batch_receipts(user_id,request_id,request_fingerprint,result_ids) values($1,gen_random_uuid(),decode('abcd','hex'),array[$2::uuid])",[owner,task]);
   await db.query("insert into toggle_lock_receipts(user_id,trigger_event_id,occurrence_id,revert_event_id,result) values($1,gen_random_uuid(),$2,gen_random_uuid(),'{}')",[owner,occ]);

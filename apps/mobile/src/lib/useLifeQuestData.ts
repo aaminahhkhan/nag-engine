@@ -1,3 +1,4 @@
+import {parseRoutineStopReceipt,type ReviewedRoutineStop,type RoutineStopOutcome} from '@foundation/core';
 import {parseReviewedPromiseReceipt,type ReviewedPromiseRequest,type ReviewedPromiseReceipt} from '@foundation/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, type AppStateStatus, Platform } from 'react-native';
@@ -1684,6 +1685,30 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     [refreshData,session.user.id]
   );
 
+  const stopReviewedRoutine=useCallback(async(review:ReviewedRoutineStop):Promise<RoutineStopOutcome>=>{
+    if(!supabase||review.owner!==session.user.id||!refreshOwnerMounted.current)return 'changed';
+    const client=supabase;
+    setBusy(true);setError(null);
+    try{
+      const before=await client.auth.getSession();
+      if(before.error||before.data.session?.user.id!==review.owner||!refreshOwnerMounted.current)return 'changed';
+      const response=await client.rpc('stop_reviewed_routine',{expected_owner:review.owner,expected_zone:review.zone,expected_today:review.day,p_request_id:review.requestId,p_source:review.source});
+      const after=await client.auth.getSession();
+      if(after.error||after.data.session?.user.id!==review.owner||!refreshOwnerMounted.current)return 'uncertain';
+      if(response.error)return 'uncertain';
+      const outcome=parseRoutineStopReceipt(response.data,review);
+      if(outcome==='uncertain')return outcome;
+      let warning='';
+      if(outcome==='stopped'){
+        try{await cancelTaskReminders(review.source.id);}catch{warning='Routine stopped, but phone reminders could not be cleared. Refresh to retry.';}
+      }
+      await refreshData({silent:true}).catch(()=>{});
+      if(warning&&refreshOwnerMounted.current)setError(warning);
+      return outcome;
+    }catch{return 'uncertain';}
+    finally{if(refreshOwnerMounted.current)setBusy(false);}
+  },[refreshData,session.user.id]);
+
   const deleteTask = useCallback(
     async (taskId: string) => {
       if (!supabase) {
@@ -2524,7 +2549,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
     moveTask,
     upcomingOccurrences,
     routines,
-    deleteTask,
+    deleteTask,stopReviewedRoutine,
     createPromise,
     submitReviewedPromise,
     recordPromiseResult,

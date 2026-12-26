@@ -1,4 +1,5 @@
 """Check the fictional loopback contract itself rejects unintended operations."""
+from zoneinfo import ZoneInfo
 import json
 from http.server import ThreadingHTTPServer
 import threading
@@ -136,6 +137,29 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(query+foreign,token)[0],403)
         fixture.ACCOUNTS[fixture.AGENDA_USER]["tasks"][rows[0]["id"]]["archived_at"]="2026-12-24T00:00:00Z"
         self.assertEqual(self.call(query+owner,token)[1],[])
+
+    def test_reviewed_routine_stop_exact_owner_and_receipt(self):
+        fixture.ACCOUNTS[fixture.AGENDA_USER]=fixture.agenda_account()
+        a=fixture.ACCOUNTS[fixture.AGENDA_USER]
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,foreign=self.login(fixture.EXISTING)
+        task=next(t for t in a["tasks"].values() if t["kind"]=="routine")
+        source=fixture.routine_source(task)
+        day=fixture.now().astimezone(ZoneInfo(a["profile"]["timezone"])).date().isoformat()
+        payload={"expected_owner":owner,"expected_zone":a["profile"]["timezone"],"expected_today":day,"p_request_id":str(uuid.uuid4()),"p_source":source}
+        path="/rest/v1/rpc/stop_reviewed_routine"
+        self.assertEqual(self.call(path,other,payload)[0],403)
+        self.assertEqual(self.call(path,token,{**payload,"expected_owner":foreign})[0],403)
+        stale={**payload,"p_source":{**source,"title":"old title"}}
+        self.assertEqual(self.call(path,token,stale)[1]["outcome"],"series_changed")
+        self.assertFalse(task.get("archived_at"))
+        self.assertNotEqual(self.call(path,token,payload)[0],200)
+        payload["p_request_id"]=str(uuid.uuid4())
+        status,receipt=self.call(path,token,payload)
+        self.assertEqual(status,200);self.assertEqual(receipt["outcome"],"stopped")
+        self.assertTrue(task.get("archived_at"))
+        self.assertEqual(self.call(path,token,payload)[1],receipt)
+        self.assertEqual(len(a["routine_stop_receipts"]),2)
 
     def test_settings_peer_compare(self):
         token,owner=self.login(fixture.EXISTING)

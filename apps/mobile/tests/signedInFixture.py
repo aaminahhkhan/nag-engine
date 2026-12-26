@@ -65,7 +65,7 @@ def account(email, name=None):
                   "trust": 0, "streak_current": 0, "streak_best": 0, "shutdowns_today": 0,
                   "title_level_reached": 1, "equipped_title": None, "equipped_character": None,
                   "equipped_companion": None, "player_look_owned": []},
-        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "one_off_edit_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
+        "tasks": {}, "occurrences": {}, "events": set(), "complete": set(), "closures": set(), "batch_receipts": {}, "creation_receipts": {}, "one_off_edit_receipts": {}, "routine_stop_receipts": {}, "schedule_receipts": {}, "focus_sessions": {}, "focus_offset": 0,
         "passive_claims": {}, "passive_attempts": 0, "passive_shown": [], "offline_status_receipts": {}, "promises":{}, "repeat_receipts":{},
     }
 
@@ -1353,6 +1353,33 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(old["result"])
             result={"owner_id":owner,"request_id":rid,"outcome":"cancelled","review":{"zone":b["expected_zone"],"today":b["expected_today"],"task":b["p_review"]}}
             a["creation_receipts"][rid]={"payload":b,"result":result}
+            return self.respond(result)
+        if action=="stop_reviewed_routine":
+            owner=a["user"]["id"]
+            if a["user"]["email"]!=AGENDA_USER or set(b)!={"expected_owner","expected_zone","expected_today","p_request_id","p_source"} or b["expected_owner"]!=owner:
+                return self.reject("Exact fictional routine owner and stop scope required",403)
+            source=b["p_source"]
+            if not isinstance(source,dict) or set(source)!={"id","revision","start","title","effort","important","duration","clock","days"}:
+                return self.reject("Invalid exact routine source")
+            try:
+                if any(str(uuid.UUID(v))!=v for v in (b["p_request_id"],source["id"],source["revision"])):raise ValueError()
+            except (ValueError,TypeError,AttributeError):return self.reject("Invalid stop identity")
+            request=b["p_request_id"]
+            prior=a["routine_stop_receipts"].get(request)
+            if prior:
+                if prior["payload"]!=b:return self.reject("Changed stop identity")
+                return self.respond(prior["result"])
+            result={"owner_id":owner,"request_id":request,"task_id":source["id"],"revision":source["revision"],"zone":b["expected_zone"],"day":b["expected_today"]}
+            current=now().astimezone(ZoneInfo(a["profile"]["timezone"])).date().isoformat()
+            task=a["tasks"].get(source["id"])
+            if b["expected_zone"]!=a["profile"]["timezone"] or b["expected_today"]!=current:result["outcome"]="calendar_changed"
+            elif not task or task.get("archived_at") or task.get("title")!="Birch future routine" or source!=routine_source(task):result["outcome"]="series_changed"
+            else:
+                task["archived_at"]=now().isoformat()
+                pending=[oid for oid,row in a["occurrences"].items() if row["task_id"]==source["id"] and row["status"]=="pending" and row["occurrence_date"] not in a["closures"]]
+                for oid in pending:del a["occurrences"][oid]
+                result.update(outcome="stopped",pending_removed=len(pending))
+            a["routine_stop_receipts"][request]={"payload":copy.deepcopy(b),"result":result}
             return self.respond(result)
         if action=="review_routine_edit_projection":
             owner=a["user"]["id"];today=now().date();review=b.get("p_review")
