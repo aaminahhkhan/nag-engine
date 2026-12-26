@@ -1545,6 +1545,10 @@ def private_reminder_chat():
     ui.capture("private-reminder-redacted-chat-receipt")
     fill("Message X","Open private reminders",clear=True);button("Send message")
     button("Saved schedules");ui.scroll_find("Synthetic private reminder · Scheduled");ui.capture("private-reminder-saved-list")
+    button("Paused & ended",scroll=True);ui.scroll_find("No reminders match this filter.")
+    assert not ui.matching_node(ui.ui_tree(),"Synthetic private reminder · Scheduled",exact=True,checkable=False)
+    button("Active & future",scroll=True);ui.scroll_find("Synthetic private reminder · Scheduled")
+    ui.capture("private-reminder-current-filter");button("All",scroll=True)
     button("Today’s reminders");button("Water & sleep log",scroll=True);ui.find("Daily care")
     ui.scroll_find("0 mL");button("Record water",scroll=True)
     assert re.fullmatch(r"[0-2][0-9]:[0-5][0-9]",ui.editable_input("Water time").get("text","")),"Actual water clock was not prefilled"

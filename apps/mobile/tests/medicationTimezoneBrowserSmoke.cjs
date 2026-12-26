@@ -7,7 +7,7 @@ fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({headless:true,channel:process.env.LIFEQUEST_QA_BROWSER_CHANNEL||undefined});
  try{
- for(const [width,height] of [[360,780],[390,844],[430,900]]){
+ for(const [width,height] of [[320,700],[390,844],[430,900]]){
   const context=await browser.newContext({viewport:{width,height},timezoneId:'America/Los_Angeles',locale:'en-GB',isMobile:true,hasTouch:true});
   try{
    const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -17,6 +17,7 @@ fs.mkdirSync(out,{recursive:true});
    let profile={display_name:'Test',gender:'unset',timezone:'Asia/Karachi',onboarded_at:'2026-12-22T00:00:00Z',prayer_location:null,intensity:2,quiet_hours_start:null,quiet_hours_end:null,nags_enabled:false};
    const previous={id:'old',reminderId:'legacy',scheduledDate:'2026-12-22',scheduledTime:'05:00',outcome:'not_sure',recordedAt:'2026-12-22T00:05:00Z',correctionOf:null};
    const legacy={version:1,reminders:[{name:'Sample reminder',dose:'as written',unit:'sample unit',instructions:'',source:'Sample label',times:['05:00','09:00'],startDate:'2026-12-22',endDate:null,id:'legacy',active:true,createdAt:'2026-12-22T00:00:00Z'}],records:[previous]};
+   legacy.reminders.push({...legacy.reminders[0],id:'paused',name:'Paused sample',active:false},{...legacy.reminders[0],id:'ended',name:'Ended sample',endDate:'2026-12-22'});
    await page.clock.install({time:new Date('2026-12-23T00:30:00Z')});
    await page.addInitScript(({fixture,key,otherKey,legacy})=>{
      if(location.hostname!=='127.0.0.1')return;
@@ -45,6 +46,16 @@ fs.mkdirSync(out,{recursive:true});
    const read=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
    await page.goto(site+'#/medications');
    await page.getByText('Schedule timezone: Asia/Karachi · 2026-12-23',{exact:true}).waitFor();
+   const summary=page.getByTestId('medication-slot-summary');
+   const statuses=page.getByTestId('medication-slot-status');
+   const color=async(el)=>el.evaluate(node=>getComputedStyle(node).backgroundColor);
+   const checkSummary=async(saved,empty)=>{await summary.waitFor();assert.deepEqual(await summary.getByText(/^[0-9]+$/).allTextContents(),[String(saved),String(empty)]);};
+   await checkSummary(0,2);
+   assert.equal(await color(statuses.first()),'rgb(233, 225, 239)');
+   for(const label of ['Taken','Skipped','Snoozed','Not sure']){
+    const action=btn(label+': Sample reminder at 05:00');const rect=await action.boundingBox();assert(rect&&rect.width>=44&&rect.height>=43.999,'Outcome control needs a 44px target');
+   }
+   await page.screenshot({path:out+'/'+width+'-today-initial.png'});
    const pinned=await read();assert.equal(pinned.reminders[0].timeZone,'Asia/Karachi');assert.deepEqual(pinned.records,[previous]);
    // Simulate a later, separately confirmed profile change, not a medication edit.
    profile={...profile,timezone:'America/Los_Angeles'};
@@ -54,7 +65,40 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await btn('Snoozed: Sample reminder at 09:00').count(),0);
    await btn('Not sure: Sample reminder at 05:00').tap();
    await page.getByText('05:00 · Not sure',{exact:true}).waitFor();
+   await checkSummary(1,1);
+   assert.equal(await color(statuses.first()),'rgb(247, 228, 186)');
+   assert.equal(await btn('Not sure: Sample reminder at 05:00').getAttribute('aria-pressed'),'true');
+   await page.screenshot({path:out+'/'+width+'-today-recorded.png'});
    const recorded=await read();assert.equal(recorded.records.at(-1).scheduledDate,'2026-12-23');assert.deepEqual(recorded.records[0],previous);
+   await btn('Taken: Sample reminder at 05:00').tap();
+   await page.getByText('05:00 · Taken · corrected',{exact:true}).waitFor();
+   assert.equal(await color(statuses.first()),'rgb(220, 235, 220)');
+   assert.equal((await read()).records.at(-1).correctionOf,recorded.records.at(-1).id);
+   const justCorrected=await read();await btn('Taken: Sample reminder at 05:00').tap();assert.deepEqual(await read(),justCorrected);
+   await page.reload();await page.getByText('05:00 · Taken · corrected',{exact:true}).waitFor();
+   assert.equal(await color(statuses.first()),'rgb(220, 235, 220)');
+   await page.getByRole('tab',{name:'Saved schedules',exact:true}).tap();
+   const filter=name=>page.getByRole('tab',{name,exact:true});
+   await filter('Paused & ended').tap();assert.equal(await page.getByTestId('medication-schedule-status').count(),2);
+   await page.getByText('Paused sample · Paused',{exact:true}).waitFor();await page.getByText('Ended sample · Ended',{exact:true}).waitFor();
+   assert.equal(await page.getByText('Sample reminder · Active',{exact:true}).count(),0);await page.screenshot({path:out+'/'+width+'-schedules-filtered.png'});
+   await filter('Active & future').tap();await page.getByText('Sample reminder · Active',{exact:true}).waitFor();assert.equal(await page.getByTestId('medication-schedule-status').count(),1);
+   assert.equal(await filter('Active & future').getAttribute('aria-selected'),'true');
+   await filter('All').tap();assert.equal(await page.getByTestId('medication-schedule-status').count(),3);
+   assert.deepEqual(await read(),justCorrected);
+   // Actual pause/resume changes only the chosen fictional schedule, never
+   // the recorded history. The currently selected list follows the change.
+   await filter('Active & future').tap();await btn('Pause reminder: Sample reminder').tap();
+   await page.getByText('No reminders match this filter.',{exact:true}).waitFor();
+   assert.deepEqual((await read()).records,justCorrected.records);
+   await filter('Paused & ended').tap();await page.getByText('Sample reminder · Paused',{exact:true}).waitFor();
+   assert.equal(await page.getByTestId('medication-schedule-status').count(),3);
+   await btn('Resume reminder: Sample reminder').tap();
+   await page.getByText('Sample reminder · Paused',{exact:true}).waitFor({state:'hidden'});
+   await filter('Active & future').tap();await page.getByText('Sample reminder · Active',{exact:true}).waitFor();
+   assert.deepEqual(await read(),justCorrected);
+   // A newly saved future reminder must not remain hidden by the inactive filter.
+   await filter('Paused & ended').tap();
    await page.getByRole('tab',{name:'Correction history',exact:true}).tap();
    await btn('Review Sample reminder on 2026-12-22 at 05:00').tap();
    await page.getByText('Original schedule timezone: Asia/Karachi',{exact:true}).waitFor();
@@ -75,7 +119,7 @@ fs.mkdirSync(out,{recursive:true});
    await input('Medication reminder timezone').fill('America/Los_Angeles');
    await btn('Save reminder').tap();
    await page.getByText('Clock change sample · Scheduled',{exact:true}).waitFor();
-   assert.equal((await read()).reminders[1].timeZone,'America/Los_Angeles');
+   assert.equal((await read()).reminders.find(r=>r.name==='Clock change sample').timeZone,'America/Los_Angeles');
    await page.clock.setSystemTime(new Date('2027-03-07T12:00:00Z'));
    await page.reload();
    await page.getByRole('heading',{name:'Reminder coverage needs review',exact:true}).waitFor();
@@ -85,7 +129,7 @@ fs.mkdirSync(out,{recursive:true});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    assert.deepEqual(errors,[]);
    await page.screenshot({path:out+'/'+width+'-medication-timezones.png'});
-   console.log(width+'px: legacy pin, profile change, exact medication day, historical slot, invalid zone, DST gap, account isolation passed');
+   console.log(width+'px: legacy pin, profile calendar, exact entry counts, meaningful status colors, correction/persistence, schedule filters, historical slot, invalid zone, DST gap, isolation passed');
   }finally{await context.close();}
  }
  }finally{await browser.close();}
