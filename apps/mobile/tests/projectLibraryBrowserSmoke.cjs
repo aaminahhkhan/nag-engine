@@ -10,6 +10,15 @@ const session=id=>({access_token:'synthetic-project-'+id,refresh_token:'fixture-
 const seed=[
  {id:'exam',title:'Networks exam',kind:'exam',dueDate:'2027-01-12',nextStep:'Review subnetting',progress:[]},
  {id:'course',title:'Kotlin course',kind:'project',dueDate:'2027-01-30',nextStep:'Practice collections',progress:[]},
+ {id:'past',title:'Past exam',kind:'exam',dueDate:'2026-12-23',nextStep:'Review result',progress:[],chapters:[
+  {id:'r',subject:'Math',title:'Algebra',estimatedMinutes:25,difficulty:'easy',status:'reviewed'},
+  {id:'p',subject:'Math',title:'Sets',estimatedMinutes:30,difficulty:'medium',status:'learning'}
+ ]},
+ {id:'today',title:'Today project',kind:'project',dueDate:day,nextStep:'Practise layout',progress:[],learningPath:[
+  {id:'l',kind:'lesson',title:'Learn grid',minutes:20,prerequisites:[],completedOn:day},
+  {id:'p',kind:'practice',title:'Layout practice',minutes:40,prerequisites:['l']}
+ ]},
+ {id:'near',title:'Upcoming exam',kind:'exam',dueDate:'2026-12-25',nextStep:'Review notes',progress:[]},
  {id:'finished',title:'Old worksheet',kind:'project',dueDate:'2026-12-20',nextStep:'',completed:true,progress:[]},
 ];
 (async()=>{
@@ -40,12 +49,38 @@ const seed=[
    const examTone=await tone(b('Open card: Networks exam')),projectTone=await tone(b('Open card: Kotlin course'));
    for(const [name,id] of [['Open card: Networks exam','cards'],['Open card: Kotlin course','plan']]){const art=b(name).getByTestId('quest-glyph-'+id);await art.waitFor();const size=await art.boundingBox();assert(size&&size.width===28&&size.height===28,name+' has its own visual category cue');}
    assert.equal(examTone.bg,'rgb(224, 234, 241)');assert.equal(projectTone.bg,'rgb(220, 238, 230)');assert.equal((await tone(b('New card'))).bg,'rgb(129, 63, 72)','New card is the library primary action');
+   const status=locator=>locator.getByTestId('card-deadline-state');
+   for(const [name,label,bg] of [
+     ['Past exam','1 day past deadline','rgb(243, 221, 211)'],
+     ['Today project','Due today','rgb(247, 228, 186)'],
+     ['Upcoming exam','1 day left','rgb(247, 228, 186)'],
+     ['Networks exam','19 days left','rgb(224, 234, 241)']
+   ]){const chip=status(b('Open card: '+name));await chip.getByText(label,{exact:true}).waitFor();assert.equal(await chip.evaluate(e=>getComputedStyle(e).backgroundColor),bg);}
+   for(const [name,label] of [['Past exam','1 of 2 chapters reviewed'],['Today project','1 of 2 steps checked']]){
+    const row=b('Open card: '+name);await row.getByText(label,{exact:true}).waitFor();
+    const bar=row.getByRole('progressbar',{name:'Saved checklist progress'});assert.equal(await bar.getAttribute('aria-valuenow'),'1');assert.equal(await bar.getAttribute('aria-valuemax'),'2');
+    const [track,fill]=await Promise.all([bar.boundingBox(),row.getByTestId('saved-checklist-fill').boundingBox()]);assert(track&&fill&&Math.abs(fill.width-(track.width-2)/2)<1);
+   }
+   assert.equal(await b('Open card: Networks exam').getByRole('progressbar').count(),0,'No invented whole-course progress');
+   assert.deepEqual(await saved(owner),seed);
    await page.screenshot({path:out+'/library-'+w+'.png'});
+   await b('Open card: Past exam').tap();await detail.getByText('1 day past deadline',{exact:true}).waitFor();await detail.getByText('1 of 2 chapters reviewed',{exact:true}).waitFor();
+   await page.screenshot({path:out+'/past-detail-'+w+'.png'});
+   await cardSection(page,'Plan');await b('Open syllabus').tap();await b('Edit chapter: Sets').tap();await r('Reviewed').tap();await b('Save chapter').tap();
+   await detail.getByText('2 of 2 marked reviewed · 0 cards due',{exact:true}).waitFor();assert.equal(await detail.getByRole('progressbar',{name:'Saved checklist progress'}).count(),0);await cardSection(page,'Overview');
+   await detail.getByText('2 of 2 chapters reviewed',{exact:true}).waitFor();
+   await b('Show all cards').tap();await lib.waitFor();await b('Open card: Past exam').getByText('2 of 2 chapters reviewed',{exact:true}).waitFor();
+   await page.reload();await b('Open card: Past exam').getByText('2 of 2 chapters reviewed',{exact:true}).waitFor();
+   assert.equal((await saved(owner)).find(c=>c.id==='past').chapters[1].status,'reviewed');
+   await b('Open card: Past exam').tap();await cardSection(page,'Plan');await b('Open syllabus').tap();await b('Edit chapter: Sets').tap();await r('Learning').tap();await b('Save chapter').tap();
+   await detail.getByText('1 of 2 marked reviewed · 0 cards due',{exact:true}).waitFor();await cardSection(page,'Overview');
+   await detail.getByText('1 of 2 chapters reviewed',{exact:true}).waitFor();await b('Show all cards').tap();await lib.waitFor();
+   await b('Open card: Past exam').getByText('1 of 2 chapters reviewed',{exact:true}).waitFor();assert.deepEqual(await saved(owner),seed);
    if(w===430){await r('Exam cards').focus();await page.keyboard.press('Space');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards'&&document.activeElement?.getAttribute('aria-checked')==='true');await page.keyboard.press('ArrowRight');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Project cards'&&document.activeElement?.getAttribute('aria-checked')==='true');await page.keyboard.press('ArrowLeft');await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Exam cards'&&document.activeElement?.getAttribute('aria-checked')==='true');}else await r('Exam cards').tap();assert.equal(await r('Exam cards').getAttribute('aria-checked'),'true');assert.equal(await b('Open card: Kotlin course').count(),0);
    await r('Project cards').tap();await b('Open card: Kotlin course').waitFor();assert.equal(await b('Open card: Networks exam').count(),0);
    await f('Search cards').fill('nothing');await lib.getByText('No matching cards. Try another search.',{exact:true}).waitFor();
    await f('Search cards').fill('collections');await b('Open card: Kotlin course').waitFor();await f('Search cards').fill('');
-   await r('Completed cards').tap();await b('Open card: Old worksheet').waitFor();await b('Open card: Old worksheet').getByTestId('quest-glyph-achievements').waitFor();assert.equal((await tone(b('Open card: Old worksheet'))).bg,'rgb(220, 235, 220)');await page.screenshot({path:out+'/completed-'+w+'.png'});await b('Open card: Old worksheet').tap();await detail.waitFor();assert.equal(await lib.count(),0);await b('Reopen').waitFor();
+   await r('Completed cards').tap();await b('Open card: Old worksheet').waitFor();await b('Open card: Old worksheet').getByTestId('quest-glyph-achievements').waitFor();assert.equal((await tone(b('Open card: Old worksheet'))).bg,'rgb(220, 235, 220)');assert.equal(await status(b('Open card: Old worksheet')).count(),0,'Completed card is not overdue');await page.screenshot({path:out+'/completed-'+w+'.png'});await b('Open card: Old worksheet').tap();await detail.waitFor();assert.equal(await lib.count(),0);await b('Reopen').waitFor();
    assert.equal(await detail.getByRole('heading',{name:'Old worksheet',exact:true}).count(),1);
    await b('Show all cards').tap();await lib.waitFor();assert.equal(await r('Completed cards').getAttribute('aria-checked'),'true');await r('Current cards').tap();await b('Open card: Networks exam').tap();await detail.getByRole('heading',{name:'Networks exam',exact:true}).waitFor();await detail.getByTestId('quest-glyph-cards').waitFor();assert.equal(await b('Open learning path').count(),0);
    assert.equal(await b('Open syllabus').count(),0);assert.equal(await b('Focus for 15 min').count(),0);assert.equal(await b('File evidence').count(),0);
@@ -61,7 +96,7 @@ const seed=[
    await b('Show all cards').tap();await b('Discard draft and continue').tap();await lib.waitFor();await b('Open card: Networks exam').tap();await detail.waitFor();assert.equal(await f('Chapter title').count(),0);assert.equal((await saved(owner))[0].chapters,undefined);
    const current=await saved(owner);await b('Show all cards').tap();await b('New card').tap();await f('Card name').fill('Unsent new card');await b('Home').tap();await leave.waitFor();await page.screenshot({path:out+'/leave-'+w+'.png'});await b('Discard draft and continue').tap();await page.waitForURL(/#\/home$|\/#?$/);assert.deepEqual(await saved(owner),current);
    await page.goto(url+'#/cards');await lib.waitFor();await b('Open card: Networks exam').waitFor();
-   if(w===430){actor=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(other));await page.reload();await b('Open card: Other account project · card 1').waitFor();await b('Open card: Other account project · card 2').tap();await detail.getByText('Next: Second private step',{exact:true}).waitFor();assert.equal(await detail.getByText('Next: First private step',{exact:true}).count(),0);assert.equal(await b('Open card: Networks exam').count(),0);assert.deepEqual(await saved(owner),current);}
+   if(w===430){actor=other;await page.evaluate(s=>localStorage.setItem('sb-lifequest-demo-auth-token',JSON.stringify(s)),session(other));await page.reload();await b('Open card: Other account project · card 1').waitFor();assert.equal(await status(b('Open card: Other account project · card 1')).count(),0);assert.equal(await b('Open card: Other account project · card 1').getByRole('progressbar').count(),0);await b('Open card: Other account project · card 2').tap();await detail.getByText('Next: Second private step',{exact:true}).waitFor();assert.equal(await detail.getByText('Next: First private step',{exact:true}).count(),0);assert.equal(await b('Open card: Networks exam').count(),0);assert.deepEqual(await saved(owner),current);}
    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    console.log(w+'px Project library: filters/search, single detail, editor focus, retained/discarded nested draft, exact save, owner isolation PASS');
   }catch(e){await page.screenshot({path:out+'/fail-'+w+'.png'}).catch(()=>{});console.error(await page.locator('body').innerText().catch(()=>''));throw e;}finally{await ctx.close();}

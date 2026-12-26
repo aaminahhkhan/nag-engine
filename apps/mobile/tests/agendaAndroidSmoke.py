@@ -1074,11 +1074,18 @@ def study_card_smoke():
     deadline_review()
     study_tap("Confirm exam and study moves")
     deadline_text = "Deadline: " + datetime.fromisoformat(today).strftime("%-d %b %Y")
+    def verify_deadline_chip():
+        current = datetime.fromtimestamp(int(adb("shell", "date", "+%s").decode().strip()), timezone(timedelta(hours=5))).date()
+        elapsed = (current - datetime.fromisoformat(today).date()).days
+        assert elapsed >= 0
+        study_find("Due today" if elapsed == 0 else str(elapsed) + (" day" if elapsed == 1 else " days") + " past deadline")
     study_find(deadline_text)
+    verify_deadline_chip()
     find("Native study alarms: 0 verified")
     open_native_study()
     study_tap("Open card: Native QA exam")
     study_find(deadline_text)
+    verify_deadline_chip()
     study_card_section("Plan")
     study_tap("Weekly study plan")
     study_tap("Edit study session Quiet QA")

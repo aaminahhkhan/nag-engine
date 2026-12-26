@@ -4,6 +4,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
 import {useCallback,useLayoutEffect,useMemo,useRef,useState,type ComponentRef} from 'react';
 import ProjectCardLibrary,{type ProjectLibraryFilter} from './ProjectCardLibrary';
+import ProjectCardStatus from './ProjectCardStatus';
 import {ProjectDraftContext} from './ProjectDraftGuard';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
@@ -41,8 +42,8 @@ function Action({ label, onPress, primary, disabled, danger=false, secondary=fal
   </Pressable>;
 }
 
-export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed }: {
-  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
+export default function ProjectCardsScreen({ projects, today, profileReady=true, onHome, onAgenda, selectedCardId, returnToTimeline=false,returnToLater=false,initialFolderReview=false,initialDeadlineSeed,initialRoadmapSeed,initialRevisionSeed,initialDueRecallSeed }: {
+  projects: ReturnType<typeof useProjectCards> & { reminderStatus?: string }; today: string; profileReady?:boolean; onHome: () => void; onAgenda: () => void; selectedCardId?:string; returnToTimeline?:boolean;returnToLater?:boolean;initialFolderReview?:boolean;initialDeadlineSeed?:ChatCardReviewSeed; initialRoadmapSeed?:ChatLearningRoadmapSeed; initialRevisionSeed?:ChatRevisionBatchSeed; initialDueRecallSeed?:RecallNavigationSeed;
 }) {
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -307,7 +308,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           </View>}
         </>}
       </>}
-      {ready&&libraryOpen&&<ProjectCardLibrary cards={cards} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={saving} onOpen={id=>{setValidation('');setFocusCard(id);setDetailSection(cards.find(card=>card.id===id)?.focusSession?'practice':'overview');setRevealLearningPath(null);setRevealRevision(null);}}/>}
+      {ready&&libraryOpen&&<ProjectCardLibrary cards={cards} today={profileReady?today:null} filter={libraryFilter} query={libraryQuery} onFilter={setLibraryFilter} onQuery={value=>{setLibraryQuery(value);libraryOffset.current=0;}} disabled={saving} onOpen={id=>{setValidation('');setFocusCard(id);setDetailSection(cards.find(card=>card.id===id)?.focusSession?'practice':'overview');setRevealLearningPath(null);setRevealRevision(null);}}/>}
       {!!roadmapNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{roadmapNotice}</Text>}
       {!!revisionNotice&&<Text accessibilityLiveRegion="polite" style={styles.copy}>{revisionNotice}</Text>}
       {revisionEditor&&<View style={styles.card}>
@@ -396,7 +397,7 @@ export default function ProjectCardsScreen({ projects, today, onHome, onAgenda, 
           <View style={styles.detailHeadingRow}><QuestArtBadge id={card.completed?'achievements':card.kind==='exam'?'cards':'plan'} tone={card.completed?semantic.done:card.kind==='exam'?semantic.plan:semantic.care} inset/><View style={styles.detailHeadingCopy}><Text style={[styles.label,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.kind === 'exam' ? 'Exam' : 'Project'}{card.completed ? ' · Complete' : ''}</Text>
           <Text style={[styles.detailHeading,detailSection==='practice'&&(revisionOpen||!!card.focusSession)&&styles.compactRecallTitle,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]} accessibilityRole="header">{card.title}</Text></View></View>
           {!(detailSection==='practice'&&(revisionOpen||!!card.focusSession))&&<>
-          <Text style={[styles.copy,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.dueDate ? `Deadline: ${formatProjectDate(card.dueDate)}` : 'No deadline set'}</Text>
+          <ProjectCardStatus card={card} today={profileReady?today:null} showProgress={detailSection==='overview'}/>
           <Text style={[styles.copy,styles.nextStep,card.completed?styles.doneInk:card.kind==='exam'?styles.examInk:styles.projectInk]}>{card.nextStep ? `Next: ${card.nextStep}` : 'No next step set'}</Text>
           </>}
         </View>

@@ -44,6 +44,32 @@ export function formatProjectDate(date: string): string {
     .format(new Date(date + 'T00:00:00Z'));
 }
 
+/** Calendar-only labels for saved card dates, never an estimate of work done.
+ * No relative state is shown when the profile calendar is unavailable. */
+export type ProjectDeadlineState =
+  | {kind:'none'|'review'|'calendar-unavailable'|'completed'}
+  | {kind:'past'|'today'|'upcoming';days:number};
+export function projectDeadlineState(card:Pick<ProjectCard,'dueDate'|'completed'>,today:string|null):ProjectDeadlineState{
+  if(!card.dueDate)return {kind:'none'};
+  if(!validProjectDate(card.dueDate))return {kind:'review'};
+  if(card.completed)return {kind:'completed'};
+  if(!today||!validProjectDate(today))return {kind:'calendar-unavailable'};
+  const days=(Date.parse(card.dueDate+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
+  return {kind:days<0?'past':days===0?'today':'upcoming',days};
+}
+
+/** A progress bar is only a count of explicitly saved reviews/checkmarks,
+ * not a predicted exam score or percentage of the whole project. */
+export function projectChecklistProgress(card:ProjectCard,today:string|null):{kind:'chapters'|'steps';count:number;total:number}|null{
+  if(card.kind==='exam'&&card.chapters?.length)return {
+    kind:'chapters',count:card.chapters.filter(chapter=>chapter.status==='reviewed').length,total:card.chapters.length
+  };
+  if(card.kind==='project'&&card.learningPath?.length&&today&&validProjectDate(today))return {
+    kind:'steps',count:card.learningPath.filter(step=>step.completedOn&&validProjectDate(step.completedOn)&&step.completedOn<=today).length,total:card.learningPath.length
+  };
+  return null;
+}
+
 /** These sessions must be moved explicitly before saving a conflicting exam date. */
 export function studySessionsAfterDeadline(card: ProjectCard | undefined, deadline: string): StudySession[] {
   if (!card || card.kind !== 'exam' || !validProjectDate(deadline) || card.dueDate === deadline) return [];

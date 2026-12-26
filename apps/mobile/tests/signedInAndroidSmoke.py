@@ -863,6 +863,9 @@ def project_chat_capture():
     assert ui.editable_input("Deadline").get("text")==revised.isoformat()
     ui.capture("native-project-date-review");button("Save project date",scroll=True)
     ui.scroll_find("Deadline: "+str(revised.day)+" "+revised.strftime("%b %Y"),exact=False)
+    remaining=(revised-datetime.now(timezone.utc).date()).days
+    assert remaining>0
+    ui.scroll_find(str(remaining)+(" day" if remaining==1 else " days")+" left")
     ui.capture("native-project-date-saved");button("Chat")
     fill("Message X","Show my project deadlines on "+revised.strftime("%b %d, %Y"),clear=True);button("Send message")
     ui.scroll_find("Saved deadlines · "+str(revised.day)+" "+revised.strftime("%b %Y"))

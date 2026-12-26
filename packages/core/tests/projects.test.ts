@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, interpretPlannerMessage, nextDatedProject, sortProjectCards, validateProject, type ProjectCard } from '../src';
+import { checkProjectEdit, reviewDeadlineMoves, studySessionsAfterDeadline, formatProjectDate, interpretPlannerMessage, nextDatedProject, sortProjectCards, validateProject, projectDeadlineState, projectChecklistProgress, type ProjectCard } from '../src';
 
 const exam = (title: string, dueDate: string, extras: Partial<ProjectCard> = {}): ProjectCard => ({
   id: title, title, kind: 'exam', dueDate, nextStep: '', progress: [], ...extras,
@@ -69,4 +69,37 @@ describe('atomic exam deadline review',()=>{
    expect(reviewDeadlineMoves(card,{...input,dueDate:card.dueDate},choices,'2027-01-18')).toHaveProperty('error');
    expect(reviewDeadlineMoves(card,input,choices,'2027-01-21')).toHaveProperty('error');
  });
+});
+
+describe('saved card status and checklist counts',()=>{
+  it('uses civil dates, not elapsed hours or a guessed calendar',()=>{
+    expect(projectDeadlineState(exam('Past','2026-12-23'),'2026-12-24')).toEqual({kind:'past',days:-1});
+    expect(projectDeadlineState(exam('Today','2026-12-24'),'2026-12-24')).toEqual({kind:'today',days:0});
+    expect(projectDeadlineState(exam('Next','2027-01-01'),'2026-12-31')).toEqual({kind:'upcoming',days:1});
+    expect(projectDeadlineState(exam('DST','2027-03-15'),'2027-03-13')).toEqual({kind:'upcoming',days:2});
+    expect(projectDeadlineState(exam('No date',''),'2026-12-24')).toEqual({kind:'none'});
+    expect(projectDeadlineState(exam('Impossible','2026-02-30'),'2026-12-24')).toEqual({kind:'review'});
+    expect(projectDeadlineState(exam('Unknown calendar','2026-12-24'),null)).toEqual({kind:'calendar-unavailable'});
+    expect(projectDeadlineState(exam('Unknown calendar','2026-12-24'),'2026-02-30')).toEqual({kind:'calendar-unavailable'});
+    expect(projectDeadlineState(exam('Complete','2026-12-23',{completed:true}),'2026-12-24')).toEqual({kind:'completed'});
+  });
+  it('counts only saved reviewed chapters; neither a card close nor a progress note proves mastery',()=>{
+    const card=exam('Networks','2026-12-24',{completed:true,chapters:[
+      {id:'1',subject:'Networks',title:'Routing',estimatedMinutes:10,difficulty:'easy',status:'reviewed'},
+      {id:'2',subject:'Networks',title:'TCP',estimatedMinutes:10,difficulty:'easy',status:'learning'},
+      {id:'3',subject:'Networks',title:'UDP',estimatedMinutes:10,difficulty:'easy',status:'not-started'}
+    ]});
+    expect(projectChecklistProgress(card,'2026-12-24')).toEqual({kind:'chapters',count:1,total:3});
+    expect(projectChecklistProgress(exam('No chapter',''),null)).toBeNull();
+  });
+  it('counts only dated checked learning steps within the verified profile day',()=>{
+    const card=exam('Course','',{kind:'project',learningPath:[
+      {id:'1',title:'Learn',kind:'lesson',minutes:10,prerequisites:[],completedOn:'2026-12-24'},
+      {id:'2',title:'Practice',kind:'practice',minutes:10,prerequisites:['1']},
+      {id:'3',title:'Future',kind:'milestone',minutes:null,prerequisites:[],completedOn:'2026-12-25'}
+    ]});
+    expect(projectChecklistProgress(card,'2026-12-24')).toEqual({kind:'steps',count:1,total:3});
+    expect(projectChecklistProgress(card,null)).toBeNull();
+    expect(projectChecklistProgress(card,'2026-12-23')).toEqual({kind:'steps',count:0,total:3});
+  });
 });
