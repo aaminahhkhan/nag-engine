@@ -23,12 +23,9 @@ on:
       - 'package-lock.json'
       - '.github/workflows/x-room-integration.yml'
 jobs:
-  check:
+  core-and-offline:
     runs-on: ubuntu-latest
-    # The complete integration suite now includes all isolated migrations and
-    # many independent three-width user journeys. 25 minutes truncated
-    # the signed-in tests in run 51529284638. Keep every test and its own
-    # per-script timeout; give the whole job enough time to finish.
+    # Keep all existing SQL, core and offline room tests independent of the signed-in shards.
     timeout-minutes: 40
     permissions:
       contents: read
@@ -40,6 +37,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Verify signed-in shard and aggregate contracts
+        run: python3 apps/mobile/tests/integrationBrowserPhaseTest.py
       - name: Typecheck core
         run: npm run typecheck:core
       - name: Typecheck Expo app
@@ -173,7 +172,28 @@ jobs:
           NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/onboardingBrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/studyCardsQABrowserSmoke.cjs
           LIFEQUEST_QA_URL=http://127.0.0.1:8765/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-room-shots NODE_PATH=/tmp/lifequest-browser-qa/node_modules node apps/mobile/tests/deadlineReviewBrowserSmoke.cjs
-      - name: Verify signed-in Blue Hour routes with synthetic responses
+      - name: Upload offline room QA screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-room-qa-screenshots
+          path: /tmp/lifequest-room-shots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  signed-in-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Export one exact synthetic signed-in build
         env:
           EXPO_PUBLIC_SUPABASE_URL: https://lifequest-demo.invalid
           EXPO_PUBLIC_SUPABASE_ANON_KEY: local-ci-test-only
@@ -184,180 +204,99 @@ jobs:
           LIFEQUEST_BUILD_VARIANT: internal-preview
         run: |
           npm exec --workspace mobile -- expo export --platform web --output-dir /tmp/lifequest-signed-in-qa
-          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-qa >/tmp/lifequest-signed-in-server.log 2>&1 &
+          mkdir -p /tmp/lifequest-signed-in-bundle
+          tar -C /tmp/lifequest-signed-in-qa -czf /tmp/lifequest-signed-in-bundle/web.tar.gz .
+          cd /tmp/lifequest-signed-in-bundle
+          sha256sum web.tar.gz > sha256.txt
+          printf '%s\n' "$GITHUB_SHA" > commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lifequest-signed-in-bundle
+          path: /tmp/lifequest-signed-in-bundle/
+          if-no-files-found: error
+          retention-days: 3
+
+  signed-in-phase:
+    needs: signed-in-build
+    runs-on: ubuntu-latest
+    # The former combined job timed out after 40 minutes. Eight independent
+    # shards preserve every 3-width script and its original per-script timeout.
+    timeout-minutes: 65
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-signed-in-bundle
+          path: /tmp/lifequest-signed-in-bundle
+      - name: Verify exact checkout and export
+        run: |
+          cd /tmp/lifequest-signed-in-bundle
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          sha256sum -c sha256.txt
+          mkdir -p /tmp/lifequest-signed-in-qa
+          tar -xzf web.tar.gz -C /tmp/lifequest-signed-in-qa
+      - name: Install isolated browser smoke tooling
+        run: |
+          npm install --prefix /tmp/lifequest-browser-qa --no-save --no-package-lock playwright
+          /tmp/lifequest-browser-qa/node_modules/.bin/playwright install --with-deps chromium
+      - name: Run independent signed-in phone journeys
+        env:
+          LIFEQUEST_QA_URL: http://127.0.0.1:8766/
+          LIFEQUEST_QA_SHOTS: /tmp/lifequest-blue-hour-shots
+          NODE_PATH: /tmp/lifequest-browser-qa/node_modules
+          LIFEQUEST_EXPECT_LOCAL_AI: '1'
+        run: |
+          mkdir -p "$LIFEQUEST_QA_SHOTS"
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory /tmp/lifequest-signed-in-qa >"$LIFEQUEST_QA_SHOTS/server.log" 2>&1 &
           server_pid=$!
           trap 'kill $server_pid' EXIT
           curl --fail --silent --show-error --retry 10 --retry-connrefused http://127.0.0.1:8766/ >/dev/null
-          export LIFEQUEST_QA_URL=http://127.0.0.1:8766/
-          export LIFEQUEST_QA_SHOTS=/tmp/lifequest-blue-hour-shots
-          export NODE_PATH=/tmp/lifequest-browser-qa/node_modules
-          export LIFEQUEST_EXPECT_LOCAL_AI=1
-          mkdir -p "$LIFEQUEST_QA_SHOTS"
-          failures=()
-          printf 'script\tstatus\n' > "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
-          # Each smoke opens its own browser and fictional account. Preserve
-          # all independent results even if an earlier test exposes a bug;
-          # the overall step remains failed until every test passes.
-          for script in \
-            blueHourScreensBrowserSmoke.cjs \
-            focusedHomeBrowserSmoke.cjs \
-            homeDelayedNavigationBrowserSmoke.cjs \
-            homeVisualStatesBrowserSmoke.cjs \
-            taskPlannedWindowBrowserSmoke.cjs \
-            achievementProofBrowserSmoke.cjs \
-            achievementBackupBrowserSmoke.cjs \
-            achievementBackupStaleBrowserSmoke.cjs \
-            promiseHistoryBrowserSmoke.cjs \
-            historicalOneOffPromiseBrowserSmoke.cjs \
-            historicalRepeatingPromiseBrowserSmoke.cjs \
-            historicalPrayerPromiseBrowserSmoke.cjs \
-            savedTaskPromiseComparisonBrowserSmoke.cjs \
-            reviewedPromiseBrowserSmoke.cjs \
-            proofPromiseBrowserSmoke.cjs \
-            streakGraceBrowserSmoke.cjs \
-            localAISettingsBrowserSmoke.cjs \
-            memoryCloudBrowserSmoke.cjs \
-            memoryFocusBrowserSmoke.cjs \
-            routineWeekBrowserSmoke.cjs \
-            chatRoutineEditBrowserSmoke.cjs \
-            reviewedTaskCreationBrowserSmoke.cjs \
-            creationConflictBrowserSmoke.cjs \
-            timedChatCreationBrowserSmoke.cjs \
-            laterAgendaBrowserSmoke.cjs \
-            reviewedOneOffEditBrowserSmoke.cjs \
-            onboardingAccountBrowserSmoke.cjs \
-            guestOfflineBrowserSmoke.cjs \
-            guestTimingBrowserSmoke.cjs \
-            offlineAgendaBrowserSmoke.cjs \
-            offlineTaskStatusBrowserSmoke.cjs \
-            offlineCalendarReviewBrowserSmoke.cjs \
-            offlineMoveIntentBrowserSmoke.cjs \
-            shopBrowserSmoke.cjs \
-            chatTaskBatchBrowserSmoke.cjs \
-            singleChatTaskBrowserSmoke.cjs \
-            accountEventQueueBrowserSmoke.cjs \
-            accountArchiveBrowserSmoke.cjs \
-            accountDeletionBrowserSmoke.cjs \
-            protectedTimeBrowserSmoke.cjs \
-            weeklyOverviewBrowserSmoke.cjs \
-            chatProtectedEditBrowserSmoke.cjs \
-            earlyDepartureBrowserSmoke.cjs \
-            prayerLocationBrowserSmoke.cjs \
-            prayerCarryoverBrowserSmoke.cjs \
-            prayerPlanningBrowserSmoke.cjs \
-            agendaWindowBrowserSmoke.cjs \
-            agendaTaskFilterBrowserSmoke.cjs \
-            agendaBatchPlannerBrowserSmoke.cjs \
-            multiAgendaBatchPlannerBrowserSmoke.cjs \
-            chatMultiAgendaWindowsBrowserSmoke.cjs \
-            signedDeadlineReviewBrowserSmoke.cjs \
-            chatExamDeadlineBrowserSmoke.cjs \
-            chatProjectDeadlineBrowserSmoke.cjs \
-            chatCardNextStepBrowserSmoke.cjs \
-            chatCardProgressBrowserSmoke.cjs \
-            chatRelativeExamBrowserSmoke.cjs \
-            chatProjectCaptureBrowserSmoke.cjs \
-            focusEarningBrowserSmoke.cjs \
-            dailyCareBrowserSmoke.cjs \
-            healthFocusBrowserSmoke.cjs \
-            medicationTimezoneBrowserSmoke.cjs \
-            privateReminderPlannerBrowserSmoke.cjs \
-            chatPrivateReminderBrowserSmoke.cjs \
-            chatDailyCareBrowserSmoke.cjs \
-            profileTimezoneReviewBrowserSmoke.cjs \
-            profileTimezoneApplyBrowserSmoke.cjs \
-            taskClockReviewBrowserSmoke.cjs \
-            dailyReviewBrowserSmoke.cjs \
-            boundedTaskRewardsBrowserSmoke.cjs \
-            taskHistoryCorrectionBrowserSmoke.cjs \
-            chatBreakGameBrowserSmoke.cjs \
-            chatQuickToolsBrowserSmoke.cjs \
-            deviceChatHistoryBrowserSmoke.cjs \
-            promiseChatBrowserSmoke.cjs \
-            previousDayRecoveryBrowserSmoke.cjs \
-            carryForwardBrowserSmoke.cjs \
-            studySlotsBrowserSmoke.cjs \
-            timelineStudyVisualBrowserSmoke.cjs \
-            multiDayStudySlotsBrowserSmoke.cjs \
-            perDayStudySlotsBrowserSmoke.cjs \
-            chatMultiDayStudySlotsBrowserSmoke.cjs \
-            studyCatchUpBrowserSmoke.cjs \
-            studyClockReviewBrowserSmoke.cjs \
-            folderEvidenceBrowserSmoke.cjs \
-            chatTaskStatusBrowserSmoke.cjs \
-            chatSavedTaskLookupBrowserSmoke.cjs \
-            nagCorrectnessBrowserSmoke.cjs \
-            passiveNagClaimBrowserSmoke.cjs \
-            deferredReminderBrowserSmoke.cjs \
-            safeCooldownBrowserSmoke.cjs \
-            starterPlanBrowserSmoke.cjs \
-            helpGuideBrowserSmoke.cjs \
-            examSyllabusBrowserSmoke.cjs \
-            chatSyllabusBrowserSmoke.cjs \
-            learningPathBrowserSmoke.cjs \
-            projectLearningFocusBrowserSmoke.cjs \
-            learningRoadmapBrowserSmoke.cjs \
-            chatLearningRoadmapBrowserSmoke.cjs \
-            chatRevisionBatchBrowserSmoke.cjs \
-            dueRecallQueueBrowserSmoke.cjs \
-            recallWeekBrowserSmoke.cjs \
-            revisionLibraryBrowserSmoke.cjs \
-            learningTaskDraftBrowserSmoke.cjs \
-            projectBriefBrowserSmoke.cjs \
-            projectLibraryBrowserSmoke.cjs \
-            projectReferencesBrowserSmoke.cjs \
-            projectProgressHistoryBrowserSmoke.cjs \
-            progressJournalBrowserSmoke.cjs \
-            confirmedMoveNagBrowserSmoke.cjs \
-            eveningReviewBrowserSmoke.cjs \
-            morningReviewBrowserSmoke.cjs \
-            rhythmCheckInBrowserSmoke.cjs \
-            planCheckInBrowserSmoke.cjs \
-            lateCompletionBrowserSmoke.cjs \
-            timedCompletionBrowserSmoke.cjs \
-            quickCompletionBrowserSmoke.cjs \
-            calmReturnBrowserSmoke.cjs \
-            profileSettingsPeerBrowserSmoke.cjs \
-            restFollowupBrowserSmoke.cjs \
-            chatNaturalAvailabilityBrowserSmoke.cjs \
-            playerTitlesBrowserSmoke.cjs \
-            playerThemesBrowserSmoke.cjs \
-            playerStylesBrowserSmoke.cjs \
-            giftPhotoFragmentsBrowserSmoke.cjs \
-            playerCompanionsBrowserSmoke.cjs \
-            playerLookShopBrowserSmoke.cjs \
-            roomPhotoCloudBrowserSmoke.cjs \
-            xNameEncounterBrowserSmoke.cjs \
-            trustMeterBrowserSmoke.cjs \
-            xVoiceBrowserSmoke.cjs \
-          ; do
-            echo "::group::Signed-in QA: $script"
-            # This cross-device suite opens two complete signed-in app contexts
-            # at each of three widths; the measured local run needed ~190s.
-            per_script_seconds=180
-            if [[ "$script" == "profileSettingsPeerBrowserSmoke.cjs" ]]; then per_script_seconds=270; fi
-            if timeout "${per_script_seconds}s" node "apps/mobile/tests/$script"; then
-              printf '%s\tPASS\n' "$script" >> "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
-            else
-              rc=$?
-              failures+=("$script ($rc)")
-              printf '%s\tFAIL (%s)\n' "$script" "$rc" >> "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
-            fi
-            echo "::endgroup::"
-          done
-          cat "$LIFEQUEST_QA_SHOTS/signed-in-results.tsv"
-          if (( ${#failures[@]} )); then
-            printf 'Failed signed-in QA: %s\n' "${failures[@]}"
-            exit 1
-          fi
-      - name: Upload room QA screenshots
+          python3 apps/mobile/tests/integrationBrowserPhase.py run ${{ matrix.shard }} /tmp/lifequest-signed-in-bundle "$LIFEQUEST_QA_SHOTS"
+      - name: Upload shard results and screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lifequest-room-qa-screenshots
-          path: |
-            /tmp/lifequest-room-shots/
-            /tmp/lifequest-blue-hour-shots/
-          if-no-files-found: ignore
+          name: lifequest-signed-in-phase-${{ matrix.shard }}
+          path: /tmp/lifequest-blue-hour-shots/
+          if-no-files-found: error
           retention-days: 7
 
+  check:
+    # Preserve the existing required check name; a cancelled, missing, or
+    # mis-attributed phase can never count as complete acceptance.
+    needs: [core-and-offline, signed-in-build, signed-in-phase]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    steps:
+      - name: Require successful core, offline, build and all signed-in shards
+        run: |
+          test "${{ needs['core-and-offline'].result }}" = success
+          test "${{ needs['signed-in-build'].result }}" = success
+          test "${{ needs['signed-in-phase'].result }}" = success
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lifequest-signed-in-bundle
+          path: /tmp/lifequest-signed-in-bundle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lifequest-signed-in-phase-*
+          path: /tmp/lifequest-signed-in-reports
+      - name: Verify exact complete PASS receipts from every shard
+        run: |
+          (cd /tmp/lifequest-signed-in-bundle && sha256sum -c sha256.txt)
+          python3 apps/mobile/tests/integrationBrowserPhase.py verify /tmp/lifequest-signed-in-bundle /tmp/lifequest-signed-in-reports
