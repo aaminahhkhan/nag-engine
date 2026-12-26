@@ -10,7 +10,7 @@ function panelOptions(node: HTMLElement) {
   );
 }
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'shop-item-preview' | 'achievement-leave-review' | null,
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'shop-item-preview' | 'achievement-leave-review' | null,
   dismiss: () => void, contentPhase?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
@@ -64,7 +64,10 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
                     ? doc.querySelector<HTMLElement>('[data-testid="room-hunt-opener"]') ??
                       [...doc.querySelectorAll<HTMLElement>('[aria-label="More room actions"]')]
                         .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
-                    : null;
+                    : kind === 'room-hide-seek'
+                      ? [...doc.querySelectorAll<HTMLElement>('[aria-label="More room actions"]')]
+                        .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
+                      : null;
         target?.focus({ preventScroll:true });
       });
     };
@@ -75,7 +78,9 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
     const node = panel.current as unknown as HTMLElement | null;
     // A phase can remove the focused button without dispatching focusin.
     // Re-enter the scene rather than leaving the next keyboard action on body.
-    if (node?.ownerDocument.activeElement === node?.ownerDocument.body && node) {
+    if (!node) return;
+    const active = node.ownerDocument.activeElement;
+    if (active === node.ownerDocument.body || (kind === 'room-hide-seek' && active === node)) {
       (panelOptions(node)[0] ?? node).focus({preventScroll:true});
     }
   }, [kind, contentPhase]);

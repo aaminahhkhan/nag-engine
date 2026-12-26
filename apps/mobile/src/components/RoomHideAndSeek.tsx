@@ -1,11 +1,12 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Animated,Easing,Image,Pressable,StyleSheet,Text,View} from 'react-native';
+import {Animated,Easing,Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {beginHideSeekRound,searchHideSeekSpot,hidingSpots,type HideSeekRound,type HideSeekSpot,type WardrobeItemId} from '@foundation/core';
 import {blueHourButtons as buttonArt} from '../theme/blueHourButtons';
 import {roomPoseLayout} from './roomPoseLayout';
 import WalkingRoomSprite from './WalkingRoomSprite';
 import OutfittedX from './XOutfitLayer';
 import RoomInteractionBackdrop from './RoomInteractionBackdrop';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 
 const standing=require('../../assets/room-props/x-attic-idle.png');
 const seated=require('../../assets/room-props/x-attic-chair.png');
@@ -48,6 +49,7 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
   const progress=useRef(new Animated.Value(0)).current;
   const stride=useRef(new Animated.Value(0)).current;
   const closeRef=useRef(onClose);closeRef.current=onClose;
+  const panel=usePanelKeyboard('room-hide-seek',stop,phase);
   const active=phase==='hiding'||phase==='revealing'||phase==='returning';
   const place=round?places[round.target]:null;
   const w=Math.min(size.width*.245,size.height*.216*aspect),h=w/aspect;
@@ -98,7 +100,10 @@ export default function RoomHideAndSeek({pose,reduceMotion,outfit,onClose}:{
     phase==='revealing'?'There he is!':phase==='found'?`X: “You found me. ${round?.checked.length===1?'How did you know?':'Not bad.'}”`:`X is heading back ${side==='chair'?'to the rug':'beside the cupboard'}.`;
   const button=(label:string,press:()=>void,disabled=false)=><Pressable accessibilityRole="button" accessibilityLabel={label}
     disabled={disabled} accessibilityState={{disabled}} style={[s.button,disabled&&s.disabled]} onPress={press}><Text style={s.buttonText}>{label}</Text></Pressable>;
-  return <View testID="room-hide-seek" style={s.root} onLayout={e=>{const {width,height}=e.nativeEvent.layout;
+  return <View ref={panel} testID="room-hide-seek" style={s.root}
+    accessibilityLabel="Hide and seek with X" accessibilityViewIsModal onAccessibilityEscape={stop}
+    role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
+    tabIndex={Platform.OS==='web'?-1:undefined} onLayout={e=>{const {width,height}=e.nativeEvent.layout;
     setSize(old=>old.width===width&&old.height===height?old:{width,height});}}>
     <RoomInteractionBackdrop/>
     {w>0&&(phase==='ready'&&pose==='chair'?<View testID="hide-seek-actor" pointerEvents="none" style={[s.actor,roomPoseLayout.chair]}>

@@ -249,6 +249,42 @@ async function verify(browser, width, height) {
     await focusId('room-hunt-opener');
     console.log(`PASS ${width}px: keyboard hunt contains focus, crosses rooms, discovers all five and restores the opener`);
 
+    if(width===390||width===430){
+      await enterWithKeyboard(button('Hide and seek with X'));
+      const hideSeek=page.getByRole('dialog',{name:'Hide and seek with X',exact:true});
+      await hideSeek.waitFor();
+      await page.waitForFunction(()=>document.activeElement?.closest('[data-testid="room-hide-seek"]'));
+      assert.equal(await button('Drawer').count(),0,'Room furniture controls stay out of the hide-and-seek focus order');
+      await enterWithKeyboard(hideSeek.getByRole('button',{name:'Hide, X',exact:true}));
+      const markers=hideSeek.getByRole('button',{name:/^Look behind the /});
+      await markers.first().waitFor();
+      await page.waitForFunction(()=>document.activeElement?.closest('[data-testid="room-hide-seek"]'));
+      for(const key of ['Tab','Tab','Tab','Tab','Shift+Tab']){
+        await page.keyboard.press(key);
+        assert.equal(await hideSeek.evaluate(node=>node.contains(document.activeElement)),true,
+          'Keyboard focus stays inside the world search');
+      }
+      const found=hideSeek.getByText('1 round found',{exact:true});
+      // The target is chosen by the game. Search each remaining physical
+      // prop until X appears, without replacing randomness or calling game state.
+      for(let i=0;i<3;i++){
+        if(await markers.count()===0)break;
+        const marker=markers.and(page.locator(':not([aria-disabled="true"]):not(:disabled)')).first();
+        const id=await marker.getAttribute('data-testid');
+        await enterWithKeyboard(marker);
+        await page.waitForFunction(id=>{
+          const control=document.querySelector(`[data-testid="${id}"]`);
+          return !control || control.matches('[aria-disabled="true"], :disabled');
+        },id);
+      }
+      await found.waitFor();
+      assert.equal(await hideSeek.getByTestId('hide-seek-actor').count(),1,'Only one X appears during play');
+      await page.keyboard.press('Escape');
+      await hideSeek.waitFor({state:'detached'});
+      await focusId('room-actions-toggle');
+      console.log(`PASS ${width}px: keyboard hide-and-seek follows animated phases and returns to room actions`);
+    }
+
     console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);
   } finally {
     await context.close();
