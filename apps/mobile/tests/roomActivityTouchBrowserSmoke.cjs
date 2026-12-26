@@ -4,6 +4,54 @@ const {join} = require('node:path');
 const { chromium } = require('playwright');
 const url = process.env.LIFEQUEST_QA_URL || 'http://127.0.0.1:8765/';
 
+async function checkSharedStarBest(browser,width,height) {
+  const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+  const key='@lifequest/falling-stars/v1/offline-room-preview';
+  const lock='lifequest:'+key;
+  const page=await context.newPage(), peer=await context.newPage();
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const saved=()=>page.evaluate(key=>localStorage.getItem(key),key);
+  const openStars=async()=>{
+    await page.goto(url);
+    await button('More room actions').tap();
+    await button('Play with X').tap();
+    await button('Watch for falling stars').tap();
+  };
+  try {
+    await Promise.all([openStars(),peer.goto(url)]);
+    await button('Start catching').tap();
+    await button('Catch glowing star').tap();
+    await page.getByText('Caught 1',{exact:true}).waitFor();
+    await peer.evaluate(({key,lock})=>new Promise(ready=>{
+      void navigator.locks.request(lock,()=>new Promise(resolve=>{
+        window.finishPeerScore=()=>{
+          localStorage.setItem(key,'7');
+          resolve();
+        };
+        ready();
+      }));
+    }),{key,lock});
+    await button('Stop round').tap();
+    await page.waitForFunction(async ({key,lock})=>{
+      const state=await navigator.locks.query();
+      return state.pending.some(entry=>entry.name===lock)||localStorage.getItem(key)!==null;
+    },{key,lock});
+    assert.equal(await saved(),null,'A completed round must wait while a peer is saving its score');
+    await peer.evaluate(()=>window.finishPeerScore());
+    await page.getByText('Best 7',{exact:true}).waitFor();
+    assert.equal(await saved(),'7');
+    await openStars();
+    await page.getByText('Best 7',{exact:true}).waitFor();
+
+    await peer.evaluate(key=>localStorage.setItem(key,'damaged'),key);
+    await openStars();
+    await page.getByText('Could not load your best score.',{exact:true}).waitFor();
+    assert.equal(await button('Best score unavailable').isEnabled(),false);
+    assert.equal(await saved(),'damaged','Existing unreadable bytes must stay intact');
+    console.log(width+' px: actual star catch waits for peer score, retains best across reload and preserves unreadable data');
+  }finally{await context.close();}
+}
+
 async function checkLetterSaves(browser,width,height) {
   const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true});
   const key='@lifequest/future-letters/v1/offline-room-preview';
@@ -366,6 +414,7 @@ async function checkRainZoomLayout(browser,width,height) {
         await drawerTitle.waitFor();
         console.log('PASS: ' + width + '×' + height + ' rain trace, plane flight/retrieval, and caught star stay in their scene');
         await checkLetterSaves(browser,width,height);
+        await checkSharedStarBest(browser,width,height);
       } finally {
         await page.close();
       }

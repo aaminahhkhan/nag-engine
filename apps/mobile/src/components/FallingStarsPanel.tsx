@@ -20,12 +20,18 @@ const sprite=[
 const gold={g:'#e8ab60',c:'#fbd890',w:'#fff6ce'};
 const writes=new Map<string,Promise<number>>();
 function storeBest(key:string,score:number):Promise<number>{
-  const write=(writes.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
-    const previous=readBestStarScore(await AsyncStorage.getItem(key));
-    const best=Math.max(previous,score);
-    if(best>previous)await AsyncStorage.setItem(key,String(best));
-    return best;
-  });
+  const save=async()=>{
+    const raw=await AsyncStorage.getItem(key);
+    const previous=readBestStarScore(raw);
+    if(score<=previous)return previous;
+    if(!await AsyncStorage.compareAndSetItem(key,raw,String(score))) {
+      throw Error('The best score changed before saving.');
+    }
+    return score;
+  };
+  const write=(writes.get(key)??Promise.resolve()).catch(()=>{}).then(()=>
+    Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks
+      ? navigator.locks.request('lifequest:'+key,save) : save());
   writes.set(key,write);
   return write.finally(()=>{if(writes.get(key)===write)writes.delete(key);});
 }
@@ -90,11 +96,9 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
     if(!round)return;
     live.current=null;
     setSlot(null);setPhase('finished');
-    if(round.score>best){
-      void storeBest(key,round.score).then(next=>{if(mounted.current)setBest(next);}).catch(()=>{
-        if(mounted.current)setError('Could not save your best score.');
-      });
-    }
+    void storeBest(key,round.score).then(next=>{if(mounted.current)setBest(next);}).catch(()=>{
+      if(mounted.current)setError('Could not save your best score.');
+    });
   }
   useEffect(()=>{
     if(phase!=='playing')return;
@@ -106,7 +110,7 @@ export default function FallingStarsPanel({ownerKey,reduceMotion,onClose}:{
       if(field.remaining===0)finish();else setSlot(field.slot);
     },90);
     return ()=>clearInterval(id);
-  },[phase,best,key]);
+  },[phase,key]);
   function start(){
     if(!loaded || live.current)return;
     live.current=startStarRound(performance.now());

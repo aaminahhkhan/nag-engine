@@ -19,7 +19,8 @@ describe('falling stars round',()=>{
   it('keeps existing score values, including scores above the new round maximum',()=>{
     expect(readBestStarScore('34')).toBe(34);
     expect(readBestStarScore(null)).toBe(0);
-    expect(readBestStarScore('-1')).toBe(0);
-    expect(readBestStarScore('2.5')).toBe(0);
+  });
+  it('distinguishes a new game from unreadable persisted bytes',()=>{
+    for(const raw of ['-1','2.5','','damaged','1e2']) expect(()=>readBestStarScore(raw)).toThrow('Unreadable');
   });
 });
