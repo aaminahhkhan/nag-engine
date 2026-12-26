@@ -168,8 +168,38 @@ async function verify(browser, width, height) {
     for(const id of ['puzzle-dial-1-0','puzzle-dial-1-1','puzzle-dial-3-0','puzzle-dial-3-1','puzzle-dial-3-2']){
       await enterWithKeyboard(puzzle.getByTestId(id));
     }
+    await page.evaluate(()=>{
+      window.puzzleHingeSamples=[];
+      const onOpen=new MutationObserver((_,observer)=>{
+        const box=document.querySelector('[data-testid="puzzle-lid-open"]');
+        const hinge=box?.querySelector('[data-testid="puzzle-open-hinge"]');
+        if(!hinge)return;
+        observer.disconnect();
+        const sample=()=>window.puzzleHingeSamples.push(
+          hinge.getBoundingClientRect().height/box.getBoundingClientRect().height);
+        sample();
+        const end=performance.now()+420;
+        const frame=()=>{
+          sample();
+          if(performance.now()<end)requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      });
+      onOpen.observe(document.body,{childList:true,subtree:true});
+    });
     await enterWithKeyboard(latch);
     await puzzle.getByTestId('puzzle-lid-open').waitFor();
+    await page.waitForFunction(()=>{
+      const samples=window.puzzleHingeSamples??[];
+      return samples.some(height=>height>.46);
+    });
+    const hingeSamples=await page.evaluate(()=>window.puzzleHingeSamples);
+    if(width===430){
+      assert.ok(hingeSamples.every(height=>height>.46),'Reduced motion starts with the hinge fully open');
+    }else{
+      assert.ok(hingeSamples[0]<.22,'The lid starts folded at the hinge');
+    }
+    await puzzle.getByText('A brass star. Saved in Keepsakes.',{exact:true}).waitFor();
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='‹ Back to room objects');
     await page.keyboard.press('Escape');
     await focusId('room-puzzle-opener');
