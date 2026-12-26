@@ -52,6 +52,72 @@ async function checkSharedStarBest(browser,width,height) {
   }finally{await context.close();}
 }
 
+async function checkSharedTea(browser, width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true,
+    reducedMotion: width === 430 ? 'reduce' : 'no-preference' });
+  const key = '@lifequest/tea-with-x/v1/offline-room-preview';
+  const lock = 'lifequest:' + key;
+  const button = (tab, name) => tab.getByRole('button', { name, exact: true });
+  const share = async (tab, serving) => {
+    await tab.bringToFront();
+    await button(tab, 'Kettle on the side table').tap();
+    await button(tab, serving === 'tea' ? 'Pour tea' : 'Share biscuits').tap();
+    await button(tab, serving === 'tea' ? 'Take your cup' : 'Take your plate').tap();
+  };
+
+  try {
+    const page = await context.newPage();
+    const peer = await context.newPage();
+    await Promise.all([page.goto(url), peer.goto(url)]);
+    await share(page, 'tea');
+    await share(peer, 'snack');
+
+    await peer.evaluate(lock => new Promise(ready => {
+      void navigator.locks.request(lock, () => new Promise(resolve => {
+        window.releaseTeaSaves = resolve;
+        ready();
+      }));
+    }), lock);
+    const read = () => page.evaluate(key => localStorage.getItem(key), key);
+    await page.bringToFront();
+    await button(page, 'Finish the moment').tap();
+    await page.waitForFunction(async ({ key, lock }) =>
+      localStorage.getItem(key) !== null || (await navigator.locks.query()).pending.some(entry => entry.name === lock),
+    { key, lock });
+    assert.equal(await read(), null, 'A completed tea moment must wait for the account’s current save');
+    await peer.bringToFront();
+    await button(peer, 'Finish the moment').tap();
+    await peer.waitForFunction(async lock => (await navigator.locks.query()).pending.filter(entry => entry.name === lock).length === 2, lock);
+    assert.equal(await read(), null);
+    await peer.evaluate(() => window.releaseTeaSaves());
+
+    await page.getByText('Moments shared: 1', { exact: true }).waitFor();
+    await peer.getByText('Moments shared: 2', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), { sessions: 2, lastServed: 'snack' });
+    await page.reload();
+    await share(page, 'tea');
+
+    const peerBytes = await read();
+    await peer.evaluate(key => localStorage.setItem(key, 'unreadable-tea-history'), key);
+    await button(page, 'Finish the moment').tap();
+    await page.getByText('This moment couldn’t be saved. Try again?', { exact: true }).waitFor();
+    assert.equal(await read(), 'unreadable-tea-history', 'A save cannot overwrite unreadable history');
+    await peer.evaluate(({ key, peerBytes }) => localStorage.setItem(key, peerBytes), { key, peerBytes });
+    await button(page, 'Try saving again').tap();
+    await page.getByText('Moments shared: 3', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), { sessions: 3, lastServed: 'tea' });
+
+    await peer.goto(new URL('?fixture=room-photos-other', url).href);
+    await share(peer, 'snack');
+    await button(peer, 'Finish the moment').tap();
+    await peer.getByText('Moments shared: 1', { exact: true }).waitFor();
+    assert.deepEqual(JSON.parse(await read()), { sessions: 3, lastServed: 'tea' });
+    console.log(width + ' px: real tea and biscuits finish in order across tabs, restore after reload, retry without clobbering history and isolate owners');
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkPaperStarJar(browser, width, height) {
   const context = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true,
     reducedMotion: width === 430 ? 'reduce' : 'no-preference' });
@@ -477,6 +543,7 @@ async function checkRainZoomLayout(browser,width,height) {
         await checkLetterSaves(browser,width,height);
         await checkSharedStarBest(browser,width,height);
         await checkPaperStarJar(browser,width,height);
+        await checkSharedTea(browser,width,height);
       } finally {
         await page.close();
       }

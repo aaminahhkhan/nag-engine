@@ -132,7 +132,7 @@ export function RoomTea({ownerKey,pose,onSeated,outfit,...world}:WorldProps & {
     void (async()=>{
       const saved=await loadTeaMemory(ownerKey);
       if(active)setMemory(saved);
-    })().catch(()=>{if(active)setError('Couldn’t load shared moments on this device.');});
+    })().catch(()=>{if(active)setError('Couldn’t read saved moments. Reopen tea to try again.');});
     return ()=>{active=false;mounted.current=false;};
   },[ownerKey]);
   const steaming=choice==='tea'&&(phase==='served'||phase==='sharing');
