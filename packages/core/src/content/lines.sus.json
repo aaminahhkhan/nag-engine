@@ -389,6 +389,26 @@
       "Hey, we just reset.",
       "We only just came back. Easy."
     ],
+    "F4_calm_return": [
+      "okay. we can pick up from here.",
+      "welcome back. no rush.",
+      "...we're good. let's carry on."
+    ],
+    "F4_calm_return_wary": [
+      "alright. a fresh start, then.",
+      "we can leave that break behind us.",
+      "hey. glad we're back."
+    ],
+    "F4_calm_return_grudging": [
+      "hm. welcome back.",
+      "okay, we're talking again.",
+      "...let's just take it from here."
+    ],
+    "F4_calm_return_reluctant": [
+      "there you are. let's carry on, slowly.",
+      "come on. fresh start.",
+      "hey. we're okay."
+    ],
     "F1_back_and_calm": [
       "Alright. Fresh start.",
       "Okay, I’m back.",

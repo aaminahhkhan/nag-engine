@@ -70,6 +70,7 @@ export type ReviewSlotTarget={day:string;zone:string;clock:string;at:number};
 export type EveningReviewTarget=ReviewSlotTarget&{total:number;pending:number};
 export type LateCompletionTarget={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number;clock:string;pattern:boolean};
 type CompletionMarkIdentity={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number};
+export type CalmReturnTarget=CompletionMarkIdentity&{shutdownId:string;endedAt:number;priorTaskId:string;priorOccurrenceId:string;priorEventId:string;priorAt:number};
 export type TimedCompletionTarget=CompletionMarkIdentity&(
  {startsAt:number;duration:number;mode:'early'|'on_time'}|
  {mode:'instant';createdAt:number;priorTaskId:string;priorOccurrenceId:string;priorEventId:string;priorAt:number;priorCreatedAt:number});
@@ -84,6 +85,7 @@ export interface EngineContext {
   plan_target?:ReviewSlotTarget;
   late_completion_target?:LateCompletionTarget;
   timed_completion_target?:TimedCompletionTarget;
+  calm_return_target?:CalmReturnTarget;
   rhythm_protected_ready?:boolean;
   move_tasks?: TaskContext[];
   deferred_task_reminders?:readonly DeferredTaskReminder[];
@@ -193,6 +195,7 @@ export interface Nag {
   plan_target?:ReviewSlotTarget;
   late_completion_target?:LateCompletionTarget;
   timed_completion_target?:TimedCompletionTarget;
+  calm_return_target?:CalmReturnTarget;
   prayer?: string;
   prayer_date?: string;
 }

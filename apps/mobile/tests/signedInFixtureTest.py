@@ -304,6 +304,36 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(self.call(undo,token,{"p_occurrence_id":first["occurrence_id"],"p_client_event_id":str(uuid.uuid4())})[0],200)
         self.assertIsNone(self.call(snap,token,read)[1]["target"])
 
+    def test_calm_return_requires_actual_separated_marks_and_one_claim(self):
+        from unittest.mock import patch
+        from datetime import datetime,timezone,timedelta
+        current=datetime(2026,12,26,10,0,tzinfo=timezone.utc)
+        with patch.object(fixture,"now",side_effect=lambda:current):
+            token,owner=self.login(fixture.RETURN_USER);other,_=self.login(fixture.EXISTING)
+            a=fixture.ACCOUNTS[fixture.RETURN_USER];day=current.date().isoformat();zone=a["profile"]["timezone"]
+            args={"expected_owner":owner,"expected_zone":zone,"expected_today":day};snap="/rest/v1/rpc/timed_completion_snapshot"
+            b={"p_expected_owner":owner,"p_request_id":str(uuid.uuid4()),"p_reason":"poke_spam","p_requested_at":current.isoformat()}
+            path="/rest/v1/rpc/apply_owned_shutdown_cooldown";status,receipt=self.call(path,token,b);self.assertEqual(status,200);self.assertEqual(receipt["duration_seconds"],30)
+            self.assertEqual(self.call(path,token,b)[1],receipt)
+            self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
+            current+=timedelta(seconds=60);self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
+            marks=list(a["occurrences"]);mark="/rest/v1/rpc/complete_occurrence"
+            self.assertEqual(self.call(mark,token,{"p_occurrence_id":marks[0],"p_client_event_id":str(uuid.uuid4())})[0],200)
+            self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
+            current+=timedelta(seconds=125)
+            self.assertEqual(self.call(mark,token,{"p_occurrence_id":marks[1],"p_client_event_id":str(uuid.uuid4())})[0],200)
+            target=self.call(snap,token,args)[1]["return_target"];self.assertEqual(target["shutdown_id"],receipt["request_id"])
+            claim="/rest/v1/rpc/claim_calm_return_nag";req={"owner_id":owner,"claim_id":str(uuid.uuid4()),"day":day,"zone":zone,"rule_id":"F4_back_and_calm","reminder_key":"calm-return/"+target["shutdown_id"],"target":target}
+            self.assertEqual(self.call(claim,other,{"p_request":req})[0],403)
+            self.assertEqual(self.call(claim,token,{"p_request":{**req,"target":{**target,"prior_at_ms":0}}})[1]["outcome"],"ineligible")
+            before=dict(a["state"]);self.assertEqual(self.call(claim,token,{"p_request":req})[1]["outcome"],"claimed")
+            self.assertEqual(self.call(claim,token,{"p_request":{**req,"claim_id":str(uuid.uuid4())}})[1]["outcome"],"already_claimed");self.assertEqual(a["state"],before)
+            log="/rest/v1/rpc/log_owned_event";payload={"rule_id":req["rule_id"],"reminder_key":req["reminder_key"],"passive_claim_id":req["claim_id"],"sequence_id":req["claim_id"],"beat_index":0}
+            self.assertTrue(self.call(log,token,{"p_client_event_id":str(uuid.uuid4()),"p_type":"nag_shown","p_payload":payload})[1]["logged"])
+            self.assertEqual(self.call("/qa/passive-result",data={"email":fixture.RETURN_USER},control="local-fixture-clock")[1]["shown"],[payload])
+            self.call("/rest/v1/rpc/uncomplete_occurrence",token,{"p_occurrence_id":marks[0],"p_client_event_id":str(uuid.uuid4())})
+            self.assertIsNone(self.call(snap,token,args)[1]["return_target"])
+
     def test_plan_claim_owner_clock_and_once(self):
         token,owner=self.login(fixture.PLAN_USER)
         other,_=self.login(fixture.EXISTING)

@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, RETURN_USER, KEY, PORT
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -1367,6 +1367,48 @@ def focused_quick_completion_checkin():
     button("← Home");sign_out()
     print("PASS: installed D5 actual creation, two rapid marks, exact claim, cold duplicate refusal and undo without reward",flush=True)
 
+def focused_calm_return_checkin():
+    # Actual signed-in poke break, two ordinary distinct checkbox actions and
+    # real elapsed time. No test clock or injected app state.
+    credentials(RETURN_USER,"fixturepass123");ui.find("Returning Hazel");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":RETURN_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    assert result()=={"attempts":0,"claims":0,"shown":[]}
+    for _ in range(16):button("Poke X")
+    ui.find("X is taking a break ·",exact=False);ui.capture("native-calm-return-break")
+    button("Agenda");ui.find("Poke X",timeout=60)
+    assert result()["claims"]==0
+    ui.touch(checked("Review lecture notes",False));checked("Review lecture notes",True)
+    assert result()["claims"]==0,"One actual mark must remain silent"
+    time.sleep(125)
+    assert result()["claims"]==0,"Elapsed time alone cannot create a return cue"
+    ui.touch(checked("Put away books",False));checked("Put away books",True)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError(f"Installed F4 exact return did not resolve: attempts={state['attempts']}, claims={state['claims']}")
+    shown=state["shown"][0]
+    assert state["claims"]==1 and shown["rule_id"]=="F4_back_and_calm"
+    assert shown["sequence_id"]==shown["passive_claim_id"] and shown["beat_index"]==0
+    ui.find("A fresh start");ui.find("0 Coins");ui.capture("native-calm-return")
+    ui.launch_clean_qa();ui.find("Returning Hazel");ui.find("0 Coins")
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not re-check exact return claim")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    absent("A fresh start");button("Agenda");ui.touch(checked("Put away books",True));checked("Put away books",False)
+    assert result()["shown"]==state["shown"];ui.find("0 Coins");ui.capture("native-calm-return-undo")
+    button("← Home");sign_out()
+    print("PASS: installed F4 actual poke break, separated real marks, one claim/cold duplicate/undo, no additional reward",flush=True)
+
+
 def focused_timed_completion_checkin():
     # Same actual installed login/mark/restart flows for both independent
     # fictional owners. Each receives only its own exact acknowledged mark.
@@ -1594,6 +1636,7 @@ def care_phase():
     focused_first_plan()
     focused_timed_completion_checkin()
     focused_quick_completion_checkin()
+    focused_calm_return_checkin()
     print("PASS: care phase, private care, memory, achievements, first plan and timing acknowledgments",flush=True)
 
 

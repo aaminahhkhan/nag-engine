@@ -13,12 +13,12 @@ import { FIRST_THREE_RULES } from '../rules/rules';
 import {eveningReviewDetector} from '../rules/detectors/eveningReviewDetector';
 import {morningReviewDetector} from '../rules/detectors/morningReviewDetector';
 import {timedCompletionDetector} from '../rules/detectors/timedCompletionDetector';
+import {calmReturnDetector} from '../rules/detectors/calmReturnDetector';
 import {lateCompletionDetector} from '../rules/detectors/lateCompletionDetector';
 import {planCheckInDetector} from '../rules/detectors/planCheckInDetector';
 import {rhythmCheckInDetector} from '../rules/detectors/rhythmCheckInDetector';
 import {taskMoveDetector} from '../rules/detectors/taskMoveDetector';
 import { Event, Nag, PrayerContext, RulesConfig, TaskContext, UserState } from '../rules/types';
-import linesData from '../content/lines.sus.json';
 
 export interface RuleHistoryEntry {
   rule_id: string;
@@ -282,24 +282,6 @@ export class XSessionController {
 
   public getTeaseScore(now: Date, tasks?: TaskContext[]) {
     return computeTeaseScore(this.events, now, this.config, { tasks });
-  }
-
-  public notifyCooldownEnded(now: Date): Nag {
-    this.cooldownUntil = null;
-    this.lastCooldownEndedAt = now;
-    const pool = ((linesData as any).pools?.F1_back_and_calm as string[]) || [
-      '...fine. do your work.',
-    ];
-    const line = pool[0] || '...fine. do your work.';
-    const nag: Nag = {
-      speaker: 'X',
-      rule_id: 'F4_back_and_calm',
-      line_id: 'F1_back_and_calm:0',
-      delivery: 'bubble',
-      beats: [{ text: line, delay_ms: 0 }],
-    };
-    this.recordNagHistory(nag, now);
-    return nag;
   }
 
   private evaluateAction(params: EvaluateParams, allowPokeReply = false): Nag | null {
@@ -689,6 +671,7 @@ export class XSessionController {
     rhythmTarget?:import('../rules/types').ReviewSlotTarget;
     planTarget?:import('../rules/types').ReviewSlotTarget;
     timedCompletionTarget?:import('../rules/types').TimedCompletionTarget;
+    calmReturnTarget?:import('../rules/types').CalmReturnTarget;
     lateCompletionTarget?:import('../rules/types').LateCompletionTarget;
     rhythmProtectedReady?:boolean;
     moveTasks?:TaskContext[];
@@ -701,12 +684,12 @@ export class XSessionController {
       events: this.events,
       state,
       now,
-      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector,rhythmCheckInDetector,planCheckInDetector,lateCompletionDetector,timedCompletionDetector],
+      detectors: [taskDueDetector, taskOverdueDetector, idleDetector, idleTeasingDetector, prayerWindowDetector,taskMoveDetector,eveningReviewDetector,morningReviewDetector,rhythmCheckInDetector,planCheckInDetector,lateCompletionDetector,timedCompletionDetector,calmReturnDetector],
       context: {
         current_screen: screen,
         tasks,
         task_snapshot_authoritative:params.authoritativeTasks===true,
-        rhythm_target:params.rhythmTarget,plan_target:params.planTarget,late_completion_target:params.lateCompletionTarget,timed_completion_target:params.timedCompletionTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
+        rhythm_target:params.rhythmTarget,plan_target:params.planTarget,late_completion_target:params.lateCompletionTarget,timed_completion_target:params.timedCompletionTarget,calm_return_target:params.calmReturnTarget,rhythm_protected_ready:params.rhythmProtectedReady===true,
         move_tasks:params.moveTasks,
         deferred_task_reminders:params.deferredTaskReminders,
         excluded_passive_claims:params.excludedPassiveClaims,

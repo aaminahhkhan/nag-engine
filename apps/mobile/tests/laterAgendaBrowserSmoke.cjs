@@ -57,7 +57,7 @@ async function check(browser,width,height){
   assert.equal(await groupBg(screen.getByText('Skipped',{exact:true})),'rgb(233, 225, 239)');
   assert.equal(await groupBg(screen.getByText('Pending',{exact:true}).first()),'rgb(224, 234, 241)');
   for(const target of [b('Previous range'),b('Next range'),b('Jump to date'),b('Show only this date'),b('Review task Later task 01')]){
-   const box=await target.boundingBox();assert(box&&box.width>=44&&box.height>=44,'Later agenda control must be at least 44px: '+JSON.stringify(box));
+   const box=await target.boundingBox(),minHeight=await target.evaluate(el=>parseFloat(getComputedStyle(el).minHeight));assert(box&&box.width>=44-0.001&&box.height>=44-0.001&&minHeight>=44,'Later agenda control must be at least 44px (subpixel representation only): '+JSON.stringify({box,minHeight}));
   }
   assert.equal(await b('Review task Later task 02').count(),0);
   assert.equal(await b('Review task Later task 03').count(),0);

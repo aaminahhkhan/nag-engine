@@ -30,7 +30,8 @@ EARLY_USER = "early@example.invalid"
 ON_TIME_USER = "on-time@example.invalid"
 TIMED_USERS = (EARLY_USER, ON_TIME_USER)
 QUICK_USER = "quick-check@example.invalid"
-COMPLETION_USERS = (*TIMED_USERS, QUICK_USER)
+RETURN_USER = "calm-return@example.invalid"
+COMPLETION_USERS = (*TIMED_USERS, QUICK_USER, RETURN_USER)
 GIFT_USER = "gift@example.invalid"
 REPEAT_USER = "repeat-promise@example.invalid"
 LOCK = threading.RLock()
@@ -334,6 +335,46 @@ def quick_account():
     return a
 
 
+def calm_return_account():
+    a=account(RETURN_USER,"Returning Hazel")
+    at=now();offset=(10-at.hour+12)%24-12
+    zone="UTC" if offset==0 else "Etc/GMT"+("-" if offset>0 else "+")+str(abs(offset))
+    a["profile"].update(timezone=zone,nags_enabled=True)
+    day=at.astimezone(ZoneInfo(zone)).date().isoformat()
+    add_task(a,"Review lecture notes",day,duration=None);add_task(a,"Put away books",day,duration=None)
+    a.update(timed_receipts={},timed_requests={},timed_attempts=0,quick_seen=set(),return_breaks={})
+    return a
+
+
+def calm_fixture_target(a):
+    if a["user"]["email"]!=RETURN_USER or not a["profile"]["nags_enabled"]:return None
+    zone=a["profile"]["timezone"];z=ZoneInfo(zone);at=now();local=at.astimezone(z);day=local.date().isoformat()
+    until=a["state"].get("cooldown_until")
+    if not until or not 4<=local.hour<23 or day in a["closures"]:return None
+    ended=datetime.fromisoformat(until)
+    if ended.astimezone(z).date()!=local.date() or not ended+timedelta(minutes=2)<=at<ended+timedelta(minutes=12):return None
+    start=a["profile"].get("quiet_hours_start");end=a["profile"].get("quiet_hours_end")
+    if start and end:
+        wall=local.strftime("%H:%M")
+        if (start[:5]<=wall<end[:5] if start[:5]<=end[:5] else wall>=start[:5] or wall<end[:5]):return None
+    receipt=next((r for r in a["return_breaks"].values() if r["outcome"]=="started" and r["cooldown_until"]==until),None)
+    if not receipt:return None
+    candidates=[]
+    for oid,r in a["timed_receipts"].items():
+        o=a["occurrences"].get(oid)
+        if not o or o["status"]!="done" or o["occurrence_date"]!=day or o.get("completed_at")!=r["at"] or r.get("recheck"):continue
+        m=datetime.fromisoformat(r["at"])
+        if ended<=m<ended+timedelta(minutes=10) and m<=at:candidates.append((m,o,r))
+    if not candidates:return None
+    m,o,r=max(candidates,key=lambda c:(c[0],c[1]["id"]))
+    if not at-timedelta(seconds=120)<m<=at:return None
+    prior=[c for c in candidates if c[1]["task_id"]!=o["task_id"] and c[0]<=m-timedelta(minutes=2)]
+    if not prior:return None
+    pm,po,pr=max(prior,key=lambda c:(c[0],c[1]["id"]))
+    ms=lambda n:int(n.timestamp()*1000)
+    return {"kind":"calm_return","shutdown_id":receipt["request_id"],"ended_ms":ms(ended),"task_id":o["task_id"],"occurrence_id":o["id"],"event_id":r["event_id"],"at_ms":ms(m),"prior_task_id":po["task_id"],"prior_occurrence_id":po["id"],"prior_event_id":pr["event_id"],"prior_at_ms":ms(pm)}
+
+
 def quick_fixture_target(a):
     zone=a["profile"]["timezone"];z=ZoneInfo(zone);at=now();local=at.astimezone(z);day=local.date().isoformat()
     if not a["profile"]["nags_enabled"] or not 4<=local.hour<23 or day in a["closures"]:return None
@@ -604,6 +645,8 @@ class Handler(BaseHTTPRequestHandler):
                     ACCOUNTS[email]=timed_account(email)
                 if email==QUICK_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=quick_account()
+                if email==RETURN_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
+                    ACCOUNTS[email]=calm_return_account()
                 if email==RHYTHM_USER and u.path.endswith("/token") and q.get("grant_type")==["password"] and email not in ACCOUNTS:
                     ACCOUNTS[email]=rhythm_account()
                 if email not in ACCOUNTS or (u.path.endswith("/token") and q.get("grant_type") != ["password"]):
@@ -725,13 +768,45 @@ class Handler(BaseHTTPRequestHandler):
                 "outcome":outcome,"gift_photo_pieces":reward["photo_pieces"] if reward else 0,
                 "gift_note_pages":reward["note_pages"] if reward else 0})
 
+        if action=="apply_owned_shutdown_cooldown" and a["user"]["email"]==RETURN_USER:
+            if set(b)!={"p_expected_owner","p_request_id","p_reason","p_requested_at"} or b["p_expected_owner"]!=a["user"]["id"]:return self.reject("Exact fictional break owner required",403)
+            try:uuid.UUID(b["p_request_id"]);requested=datetime.fromisoformat(b["p_requested_at"].replace("Z","+00:00"))
+            except (ValueError,TypeError,AttributeError):return self.reject("Invalid fictional break")
+            if b["p_reason"]!="poke_spam":return self.reject("Only actual poke break fixture")
+            cached=a["return_breaks"].get(b["p_request_id"])
+            if cached:return self.respond(cached)
+            t=now();old=a["state"].get("cooldown_until");active=old and datetime.fromisoformat(old)>t
+            if not t-timedelta(seconds=90)<=requested<=t+timedelta(seconds=60):return self.reject("Fictional break receipt stale",409)
+            count=a["state"]["shutdowns_today"]
+            if active:until=old;outcome="active";duration=int((datetime.fromisoformat(old)-t).total_seconds())
+            else:
+                count+=1;duration=(30,120,600,1800)[min(count-1,3)];until=(t+timedelta(seconds=duration)).isoformat();outcome="started"
+                a["state"].update(cooldown_until=until,shutdowns_today=count)
+            receipt={"outcome":outcome,"request_id":b["p_request_id"],"server_now":t.isoformat(),"cooldown_until":until,"shutdowns_today":count,"duration_seconds":duration}
+            a["return_breaks"][b["p_request_id"]]=receipt
+            return self.respond(receipt)
+        if action=="claim_calm_return_nag":
+            if set(b)!={"p_request"} or not isinstance(b["p_request"],dict):return self.reject("Exact return claim required")
+            r=b["p_request"];owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
+            if r.get("owner_id")!=owner:return self.reject("Different fixture owner",403)
+            if set(r)!={"owner_id","claim_id","day","zone","rule_id","reminder_key","target"} or r["rule_id"]!="F4_back_and_calm":return self.reject("Exact return claim required")
+            try:uuid.UUID(r["claim_id"]);uuid.UUID(r["target"]["shutdown_id"])
+            except (ValueError,TypeError,AttributeError,KeyError):return self.reject("Invalid return claim")
+            a["passive_attempts"]+=1
+            if a["user"]["email"]!=RETURN_USER:return self.respond({**r,"outcome":"ineligible"})
+            a["timed_attempts"]+=1;key="calm-return/"+r["target"]["shutdown_id"]
+            if r["day"]!=today or r["zone"]!=zone or r["reminder_key"]!=key:return self.respond({**r,"outcome":"ineligible"})
+            if any(c["claim_id"]==r["claim_id"] or (c["rule_id"]=="F4_back_and_calm" and c["day"]==today) for c in a["passive_claims"].values()):return self.respond({**r,"outcome":"already_claimed"})
+            if r["target"]!=calm_fixture_target(a):return self.respond({**r,"outcome":"ineligible"})
+            a["passive_claims"][key]=r
+            return self.respond({**r,"outcome":"claimed"})
         if action=="timed_completion_snapshot":
             owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
             if b.get("expected_owner")!=owner:return self.reject("Exact timed owner required",403)
             if b!={"expected_owner":owner,"expected_zone":zone,"expected_today":today}:return self.reject("Exact timed calendar required",409)
             target=timed_fixture_target(a)
             if a["user"]["email"] in COMPLETION_USERS:print(f"Timed fictional snapshot: target_ready={target is not None}",flush=True)
-            return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":target})
+            return self.respond({"owner_id":owner,"profile_day":today,"profile_timezone":zone,"target":target,"return_target":calm_fixture_target(a)})
         if action=="claim_timed_completion_nag":
             if set(b)!={"p_request"} or not isinstance(b["p_request"],dict):return self.reject("Exact timed claim required")
             r=b["p_request"];owner=a["user"]["id"];zone=a["profile"]["timezone"];today=now().astimezone(ZoneInfo(zone)).date().isoformat()
@@ -996,7 +1071,7 @@ class Handler(BaseHTTPRequestHandler):
         if action == "log_owned_event":
             if not b.get("p_client_event_id"):
                 return self.reject("Missing event receipt")
-            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin","C5_plan_checkin","D6_late_completion","D6_late_pattern","B4_task_marked_early","B6_task_marked_on_time","D5_quick_checkmarks"):
+            if b.get("p_type")=="nag_shown" and (b.get("p_payload") or {}).get("rule_id") in ("B1_task_due_at_time","H1_rhythm_checkin","C5_plan_checkin","D6_late_completion","D6_late_pattern","B4_task_marked_early","B6_task_marked_on_time","D5_quick_checkmarks","F4_back_and_calm"):
                 payload=b.get("p_payload") or {};claimed=a["passive_claims"].get(payload.get("reminder_key"))
                 if not claimed or payload.get("rule_id")!=claimed["rule_id"] or payload.get("passive_claim_id")!=claimed["claim_id"] or payload.get("sequence_id")!=claimed["claim_id"] or payload.get("beat_index")!=0:
                     return self.respond({"client_event_id":b["p_client_event_id"],"logged":False,"outcome":"invalid_passive_claim"})
@@ -1433,7 +1508,7 @@ class Handler(BaseHTTPRequestHandler):
                         if new=="done":
                             marked=now().isoformat();item["completed_at"]=marked
                             a["timed_receipts"][item["id"]]={"event_id":event,"at":marked,"timing":timed_receipt_snapshot(a,item)}
-                            if a["user"]["email"]==QUICK_USER:
+                            if a["user"]["email"] in (QUICK_USER,RETURN_USER):
                                 a["timed_receipts"][item["id"]]["recheck"]=item["id"] in a["quick_seen"]
                                 a["quick_seen"].add(item["id"])
                             print("Timed fictional occurrence: completed with exact receipt",flush=True)

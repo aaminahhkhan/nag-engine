@@ -236,6 +236,10 @@ export const FIRST_THREE_RULES: Rule[] = [
     match: (signal: Signal) => signal.data?.phase === 'warn'
   },
 
+  // A factual welcome after a confirmed break and two separated real marks.
+  {id:'F4_back_and_calm',enabled:true,family:'care',detector:'calm_return',priority:40,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'F4_calm_return',delivery:'bubble'},
+
   // Factual planned-time acknowledgments: neither a claim about work done nor a reward.
   {id:'D5_quick_checkmarks',enabled:true,family:'care',detector:'timed_completion',priority:41,
     screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'D5_quick_checks',delivery:'bubble',match:signal=>signal.data?.mode==='instant'},
