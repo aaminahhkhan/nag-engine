@@ -399,6 +399,72 @@ async function checkWindowReplay(browser, width, height, reducedMotion) {
   }
 }
 
+async function checkNapReplay(browser, width, height, reducedMotion) {
+  const page = await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion});
+  const button = name => page.getByRole('button',{name,exact:true});
+  const desk = button('Desk');
+  const scene = page.getByTestId('rug-nap-moment');
+  const sleep = button('Let him sleep');
+  const back = button('Back to room');
+  const awake = scene.getByRole('img',{name:'X is awake and standing on the rug'});
+  const focused = locator => locator.evaluate(el=>el===document.activeElement);
+
+  async function openReplay(touch) {
+    for (const target of [desk,button('More moments'),button('Replay mat nap')]) {
+      if (touch) await target.tap();
+      else {
+        await target.focus();
+        await page.keyboard.press('Enter');
+      }
+    }
+    await scene.waitFor();
+  }
+
+  try {
+    const now = Date.parse('2026-12-09T20:00:00Z');
+    await page.clock.install({time:now});
+    await page.clock.pauseAt(now+1000);
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await openReplay(false);
+    await sleep.focus();
+    await page.keyboard.press('Enter');
+    await scene.getByText('Letting him sleep',{exact:true}).waitFor();
+    assert(await page.evaluate(()=>document.querySelector('[data-testid="rug-nap-moment"]').contains(document.activeElement)),
+      'Choosing to let X sleep must keep keyboard focus inside the nap');
+    await page.getByRole('dialog',{name:'X’s mat nap',exact:true}).waitFor();
+    assert.equal(await button('‹ Home').count(),0);
+    assert.equal(await page.getByTestId('x-chair').count()+await page.getByTestId('x-rug').count(),0);
+    assert.equal(await focused(back),true);
+    assert((await back.boundingBox()).height>=44);
+    await page.clock.runFor(3_850);
+    await scene.getByLabel('X is sitting up on the rug',{exact:true}).waitFor();
+    assert.equal(await focused(back),true);
+    await page.clock.runFor(1_100);
+    await awake.waitFor();
+    assert.equal(await focused(back),true);
+    await page.keyboard.press('Tab');
+    const reply = button('You looked comfy');
+    assert.equal(await focused(reply),true);
+    await page.keyboard.press('Enter');
+    await scene.getByText('I was. Might nap here again.',{exact:true}).waitFor();
+    assert.equal(await focused(back),true);
+    await page.keyboard.press('Escape');
+    await page.clock.runFor(100);
+    assert.equal(await scene.count(),0);
+    assert.equal(await focused(desk),true);
+
+    await openReplay(true);
+    await scene.getByRole('button',{name:'X is asleep on his back. Wake X gently',exact:true}).tap();
+    await scene.getByText('Mm. I’m up…',{exact:true}).waitFor();
+    await back.tap();
+    await desk.waitFor();
+    assert.equal(await scene.count(),0,'Leaving the replay returns to the room during the sit-up beat');
+    console.log(width+' px ('+reducedMotion+'): mat nap retains focus through sleep, sit-up and reply, then restores the Desk');
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkMicReplay(browser, width, height, reducedMotion) {
   const page = await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion});
   const button = name => page.getByRole('button',{name,exact:true});
@@ -525,6 +591,9 @@ async function checkNaturalWindow(browser) {
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
+    await checkNapReplay(browser,320,720,'no-preference');
+    await checkNapReplay(browser,390,844,'no-preference');
+    await checkNapReplay(browser,430,900,'reduce');
     await checkMicReplay(browser,320,720,'no-preference');
     await checkMicReplay(browser,390,844,'no-preference');
     await checkMicReplay(browser,430,900,'reduce');

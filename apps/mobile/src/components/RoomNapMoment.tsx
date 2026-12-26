@@ -1,10 +1,11 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomPoseLayout } from './roomPoseLayout';
 import type {WardrobeItemId} from '@foundation/core';
 import OutfittedX from './XOutfitLayer';
 import { observeRoomForeground, readRoomForeground } from './roomForeground';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 
 const sleepingX = require('../../assets/room-moments/nap-back.webp');
 const sittingX = require('../../assets/room-moments/nap-sit-up.webp');
@@ -14,13 +15,15 @@ type Reply = 'comfy' | 'nothing';
 const naturalNapMs = 3800;
 const stirringMs = 1050;
 
-export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit}:{
-  foreground:boolean;reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null;
+export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit,replay}:{
+  foreground:boolean;reduceMotion:boolean;onEnd:()=>void;outfit?:WardrobeItemId|null;replay:boolean;
 }) {
   const [phase, setPhase] = useState<Phase>('asleep');
   const [nudged, setNudged] = useState(false);
   const [letSleep, setLetSleep] = useState(false);
   const [reply, setReply] = useState<Reply | null>(null);
+  const panelRef = usePanelKeyboard(replay ? 'room-nap-moment' : null, onEnd,
+    [phase, letSleep, reply].join(':'));
   const breath = useRef(new Animated.Value(.38)).current;
   const rise = useRef(new Animated.Value(0)).current;
 
@@ -81,7 +84,10 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit}:{
     : nudged ? 'Oh. I was only going to close my eyes for a second.'
     : 'You were here the whole time? …Did I snore?';
 
-  return <View pointerEvents="box-none" style={styles.layer} testID="rug-nap-moment">
+  return <View ref={panelRef} pointerEvents={replay?'auto':'box-none'} style={styles.layer} testID="rug-nap-moment"
+    accessibilityViewIsModal={replay} onAccessibilityEscape={onEnd}
+    role={replay && Platform.OS==='web' ? 'dialog' : undefined} aria-modal={replay || undefined}
+    accessibilityLabel={replay ? 'X’s mat nap' : undefined}>
     {phase !== 'awake' && <View pointerEvents="none" style={styles.groundShadow}/>}
     {phase === 'awake' ? <Animated.View style={[styles.awake,
       !reduceMotion && {opacity:rise.interpolate({inputRange:[0,1],outputRange:[.7,1]})}]}
@@ -110,7 +116,8 @@ export default function RoomNapMoment({foreground,reduceMotion,onEnd,outfit}:{
         <Text style={styles.label}>Let him sleep</Text>
       </Pressable>}
       {phase === 'asleep' && letSleep && <Text style={styles.quiet} accessibilityLiveRegion="polite">Letting him sleep</Text>}
-      {phase === 'awake' && <Pressable accessibilityRole="button" style={[styles.button, styles.exit]} onPress={onEnd}>
+      {(replay || phase === 'awake') && <Pressable accessibilityRole="button"
+        style={[styles.button, phase === 'awake' && styles.exit]} onPress={onEnd}>
         <Text style={styles.label}>Back to room</Text>
       </Pressable>}
     </View>
