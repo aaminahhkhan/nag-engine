@@ -18,31 +18,38 @@ export type RoomNotebook = { lastEncounter: string; pages: Array<{id: RoomNoteId
 export const emptyRoomNotebook: RoomNotebook = {lastEncounter:'',pages:[]};
 
 export function nextRoomNote(notebook: RoomNotebook, day: string) {
-  if (notebook.lastEncounter === day) return undefined;
+  if (notebook.lastEncounter >= day) return undefined;
   return roomNotePages.find(page => !notebook.pages.some(saved => saved.id === page.id));
 }
 
 export function storeRoomNote(notebook: RoomNotebook, id: RoomNoteId, read: boolean, day?: string): RoomNotebook {
   const original = notebook.pages.find(page => page.id === id);
   return {
-    lastEncounter: day ?? notebook.lastEncounter,
+    lastEncounter: day && day > notebook.lastEncounter ? day : notebook.lastEncounter,
     pages: original
       ? notebook.pages.map(page => page.id === id ? {...page,read: page.read || read} : page)
       : [...notebook.pages,{id,read}],
   };
 }
 
+/** Load an existing notebook without treating unreadable bytes as a new room. */
+export function decodeRoomNotebook(raw: string | null): RoomNotebook {
+  if (raw === null) return emptyRoomNotebook;
+  const parsed = JSON.parse(raw) as Partial<RoomNotebook> | null;
+  if (!parsed || !Array.isArray(parsed.pages) || typeof parsed.lastEncounter !== 'string' ||
+    (parsed.lastEncounter !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(parsed.lastEncounter))) {
+    throw Error('Unreadable room notebook');
+  }
+  const pages: RoomNotebook['pages'] = [];
+  for (const entry of parsed.pages) {
+    if (!entry || typeof entry.read !== 'boolean' || !roomNotePages.some(page => page.id === entry.id) ||
+      pages.some(page => page.id === entry.id)) throw Error('Unreadable room notebook');
+    pages.push({id: entry.id, read: entry.read});
+  }
+  return {lastEncounter: parsed.lastEncounter, pages};
+}
+
 export function readRoomNotebook(raw: string | null): RoomNotebook {
-  if (!raw) return emptyRoomNotebook;
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed?.pages)) return emptyRoomNotebook;
-    const pages: RoomNotebook['pages'] = [];
-    for (const page of roomNotePages) {
-      const value = parsed.pages.find((candidate: unknown) =>
-        !!candidate && typeof candidate === 'object' && (candidate as {id?: unknown}).id === page.id);
-      if (value) pages.push({id:page.id,read:value.read === true});
-    }
-    return {lastEncounter:typeof parsed.lastEncounter === 'string' ? parsed.lastEncounter : '',pages};
-  } catch { return emptyRoomNotebook; }
+  try { return decodeRoomNotebook(raw); }
+  catch { return emptyRoomNotebook; }
 }

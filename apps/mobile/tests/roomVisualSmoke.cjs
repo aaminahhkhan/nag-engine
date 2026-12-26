@@ -559,6 +559,48 @@ async function checkNoteThenAirplane(browser,width,height){
   }finally{await context.close();}
 }
 
+async function checkSharedNotebook(browser,width,height){
+  const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+  const key='@lifequest/room-notebook/v1/offline-room-preview';
+  const button=(page,name)=>page.getByRole('button',{name,exact:true});
+  const first=await context.newPage();
+  const second=await context.newPage();
+  const raw=page=>page.evaluate(key=>localStorage.getItem(key),key);
+  const openSavedNote=async page=>{
+    await button(page,'Drawer').tap();
+    await button(page,'Inspect note in the drawer: When the room gets quiet').tap();
+  };
+  try{
+    await Promise.all([first.goto(url),second.goto(url)]);
+    for(const page of [first,second]) await button(page,'Pick up the folded note').tap();
+    await button(second,'Return unread').tap();
+    await button(second,'Return unread').waitFor({state:'hidden'});
+    await openSavedNote(second);
+    await button(second,'Open folded note').tap();
+    const quote=second.getByText(/I pretend not to notice when you come back/);
+    await quote.waitFor();
+    await second.waitForFunction(key=>JSON.parse(localStorage.getItem(key)||'null')?.pages[0]?.read,key);
+    const readNotebook=await raw(second);
+
+    await button(first,'Return unread').tap();
+    await button(first,'Return unread').waitFor({state:'hidden'});
+    assert.equal(await raw(first),readNotebook,'Returning a held copy must preserve the other tab’s exact opened note');
+    await first.reload();
+    await openSavedNote(first);
+    await first.getByText(/I pretend not to notice when you come back/).waitFor();
+    assert.equal(await button(first,'Open folded note').count(),0);
+    if(width===390){
+      const damaged='{broken';
+      await first.evaluate(({key,damaged})=>localStorage.setItem(key,damaged),{key,damaged});
+      await first.reload();
+      await button(first,'Drawer').tap();
+      await first.getByText('Could not read saved notes. Reopen the room to try again.',{exact:true}).waitFor();
+      assert.equal(await raw(first),damaged);
+    }
+    console.log(width+' px: another tab’s opened note stays read after stale return and reload');
+  }finally{await context.close();}
+}
+
 async function checkLights(browser,width,height){
   const context=await browser.newContext({viewport:{width,height},hasTouch:true,isMobile:true});
   const page=await context.newPage();
@@ -806,6 +848,7 @@ async function checkRevision(browser, width, height) {
       await checkRoom(browser,width,height);
       await checkPlant(browser,width,height);
       await checkNoteThenAirplane(browser,width,height);
+      await checkSharedNotebook(browser,width,height);
       await checkLights(browser,width,height);
     }
   }finally{await browser.close();}

@@ -2,7 +2,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
 import { AccessibilityInfo, Animated, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
-import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, readRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
+import { advanceRoomNote, achievementDefs, emptyRoomNotebook, nextRoomNote, decodeRoomNotebook, roomNotePages, storeRoomNote, pokeDuringRoomVisit, recentRoomExits, roomDialogueForVisit, roomFirstPoke, roomFurnitureShouldSpeak, roomLineReadingMs, roomSulkRemaining, shopItems, invitedPaperStar, paperStarScene, paperStarJarItem, type PaperStarOrigin, type Keepsake, type RoomLivingAction, type RoomVisit, type RoomExitMemory, type RoomNoteAction, type RoomNoteId, type RoomNotebook, type RoomNoteStage, type RewardsState } from '@foundation/core';
 import RoomWindowMoment from './RoomWindowMoment';
 import RoomStarMoment from './RoomStarMoment';
 import RoomNapMoment from './RoomNapMoment';
@@ -187,7 +187,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   },[noteKey]);
   const noteRef = useRef<RoomNoteStage>('finished');
   const [notebook, setNotebook] = useState<RoomNotebook>(emptyRoomNotebook);
-  const notebookRef = useRef<RoomNotebook>(emptyRoomNotebook);
+  const notebookSession = useRef<{saving:boolean}|null>(null);
+  const [notebookError, setNotebookError] = useState('');
   const [keepsakeId, setKeepsakeId] = useState<string | null>(null);
   const [drawerPage, setDrawerPage] = useState<RoomNoteId | null>(null);
   const storageKey = '@lifequest/room-notebook/v1/' + noteKey.split('/')[0];
@@ -203,28 +204,61 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
   const topDrawerNote = notebook.pages.at(-1);
   const topDrawerTitle = roomNotePages.find(page => page.id === topDrawerNote?.id)?.title;
   useEffect(() => {
-    let active = true;
+    const session = {saving:false};
+    notebookSession.current = session;
     noteRef.current = 'finished';
     setNote('finished');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(noteDay ?? '')) return;
-    void AsyncStorage.getItem(storageKey).then(raw => {
-      if (!active) return;
-      const loaded = readRoomNotebook(raw);
-      notebookRef.current = loaded;
-      setNotebook(loaded);
-      if (nextRoomNote(loaded,noteDay)) {
-        noteRef.current = 'available';
-        setNote('available');
-      }
-    }).catch(() => {}); // Storage failure must not prevent entering the room.
-    return () => { active = false; };
+    setNotebook(emptyRoomNotebook);
+    setNotebookError('');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(noteDay ?? '')) {
+      void AsyncStorage.getItem(storageKey).then(raw => {
+        if (notebookSession.current !== session) return;
+        const loaded = decodeRoomNotebook(raw);
+        setNotebook(loaded);
+        if (nextRoomNote(loaded,noteDay)) {
+          noteRef.current = 'available';
+          setNote('available');
+        }
+      }).catch(() => {
+        if (notebookSession.current === session) setNotebookError('Could not read saved notes. Reopen the room to try again.');
+      });
+    }
+    return () => { if (notebookSession.current === session) notebookSession.current = null; };
   }, [storageKey,noteDay]);
 
-  function archiveNote(id: RoomNoteId, read: boolean, day?: string) {
-    const saved = storeRoomNote(notebookRef.current,id,read,day);
-    notebookRef.current = saved;
-    setNotebook(saved);
-    void AsyncStorage.setItem(storageKey,JSON.stringify(saved)).catch(() => {});
+  async function archiveNote(id: RoomNoteId, read: boolean, day?: string) {
+    const session = notebookSession.current;
+    if (!session || session.saving) return false;
+    session.saving = true;
+    setNotebookError('');
+    const active = () => notebookSession.current === session;
+    try {
+      const save = async () => {
+        const raw = await AsyncStorage.getItem(storageKey);
+        if (!active()) return false;
+        const current = decodeRoomNotebook(raw);
+        const entry = current.pages.find(page => page.id === id);
+        if (!day && !entry) throw Error('Saved note is missing');
+        if (entry && (!read || entry.read) && (!day || current.lastEncounter >= day)) {
+          setNotebook(current);
+          return true;
+        }
+        const saved = storeRoomNote(current,id,read,day);
+        if (!await AsyncStorage.compareAndSetItem(storageKey,raw,JSON.stringify(saved),active)) {
+          throw Error('Room notebook changed before saving');
+        }
+        if (!active()) return false;
+        setNotebook(saved);
+        return true;
+      };
+      return await (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.locks
+        ? navigator.locks.request('lifequest:'+storageKey,save) : save());
+    } catch {
+      if (active()) setNotebookError('Could not save this note. Try again.');
+      return false;
+    } finally {
+      session.saving = false;
+    }
   }
   useEffect(() => {
     if (note !== 'held') return;
@@ -238,10 +272,12 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     const timer = setTimeout(() => setAside(''), 7000);
     return () => clearTimeout(timer);
   }, [aside]);
-  function handleNote(action: RoomNoteAction) {
+  async function handleNote(action: RoomNoteAction) {
+    if (notebookSession.current?.saving) return;
     noteRoomInteraction();
     const next = advanceRoomNote(noteRef.current, action);
     if (!next.response || !currentPage) return;
+    if (next.stage === 'finished' && !await archiveNote(currentPage.id, next.response === 'corner', noteDay)) return;
     noteRef.current = next.stage;
     setNote(next.stage);
     clear();
@@ -249,7 +285,6 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     setDetail(null);
     setNoteNudges(0);
     onDismiss();
-    if (next.stage === 'finished') archiveNote(currentPage.id, next.response === 'corner', noteDay);
     if (next.response === 'relieved') setAside('You left it folded. Thanks.');
     if (next.response === 'corner') {
       visit.current = null;
@@ -711,6 +746,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             <Text style={styles.noteActionText}>{note === 'held' ? 'Return unread' : 'Give it back'}</Text>
           </Pressable>
         </View>
+        {!!notebookError && <Text style={styles.noteText} accessibilityLiveRegion="polite">{notebookError}</Text>}
       </View>}
     </>}
     </View>
@@ -871,6 +907,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
           onBack={dismissFurnitureLayer}/>
           : drawerEntry ? <View style={styles.objectCard}>
             <Text style={styles.objectTitle}>{drawerEntry.title}</Text>
+            {!!notebookError && <Text style={styles.objectPaperText} accessibilityLiveRegion="polite">{notebookError}</Text>}
             {drawerRead
               ? <Text style={styles.objectPaperText}>“{drawerEntry.text}” — X</Text>
               : <>
@@ -884,7 +921,8 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
             })}
             {control('Back to drawer',()=>setDrawerPage(null),false,undefined,'room-drawer-return')}
           </View> : <>
-            {!notebook.pages.length&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
+            {!!notebookError && <Text style={styles.objectText} accessibilityLiveRegion="polite">{notebookError}</Text>}
+            {!notebook.pages.length&&!notebookError&&<Text style={styles.objectText}>Notes X puts away will stay here.</Text>}
             {!photos.album.earned.length&&<View style={styles.objectCard}>
               <Text style={styles.objectTitle}>X’s photo album</Text>
               <Text style={styles.objectPaperText}>Photos are earned through level and trust, never bought.</Text>
