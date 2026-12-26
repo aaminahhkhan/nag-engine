@@ -1,5 +1,5 @@
 import { describe,it,expect } from 'vitest';
-import { addChapterSession, applyRevisionRound, canRemoveChapter, chapterStudySummary, checkProjectEdit, nextRevisionSchedule, revisionDue, revisionLibraryCards, updateStudySession, validateExamChapter, validRevisionRound, validRevisionSchedule, type ExamChapter, type ProjectCard, type RevisionQuestion, type RevisionRound } from '../src';
+import { addChapterSession, applyRevisionRound, applyRevisionQuestionChange, reviewedRevisionSet, canRemoveChapter, chapterStudySummary, checkProjectEdit, nextRevisionSchedule, revisionDue, revisionLibraryCards, updateStudySession, validateExamChapter, validRevisionRound, validRevisionSchedule, type ExamChapter, type ProjectCard, type RevisionQuestion, type RevisionRound } from '../src';
 const today='2026-12-23', zone='Asia/Karachi';
 const chapter:ExamChapter={id:'c1',subject:'Software quality',title:'Regression',estimatedMinutes:90,difficulty:'hard',status:'learning'};
 const a:RevisionQuestion={id:'a',prompt:'What regression tests check?',answer:'Existing behavior',chapterId:'c1'};
@@ -160,4 +160,39 @@ it('keeps authored explanation with the review evidence, rejects changed or malf
  expect(output.progress[0].revisionRound?.answers[0].question.explanation).toBe(explained.explanation);
  expect(applyRevisionRound({...input,revisionQuestions:[{...explained,explanation:'Changed reason'},b]},submitted,today,zone)).toHaveProperty('error');
  expect(saved(applyRevisionRound(JSON.parse(JSON.stringify(output)),submitted,today,zone))).toEqual(output);
+});
+
+describe('exact single question authoring and selected recall',()=>{
+ it('uses the same duplicate prompt rule as batch and refuses stale sources or chapters',()=>{
+  const duplicate={...a,id:'new',prompt:'  WHAT  regression tests check? ',answer:'Another answer'};
+  expect(applyRevisionQuestionChange(card,{kind:'add',draft:duplicate})).toHaveProperty('error');
+  expect(applyRevisionQuestionChange(card,{kind:'edit',original:b,draft:{...b,prompt:a.prompt}})).toHaveProperty('error');
+  expect(applyRevisionQuestionChange(card,{kind:'add',draft:{...duplicate,prompt:'New distinct',chapterId:'missing'}})).toHaveProperty('error');
+  const changed={...card,revisionQuestions:[{...a,answer:'Peer answer'},b]};
+  expect(applyRevisionQuestionChange(changed,{kind:'edit',original:a,draft:{...a,prompt:'New'}})).toHaveProperty('error');
+  expect(applyRevisionQuestionChange(changed,{kind:'remove',original:a})).toHaveProperty('error');
+  expect(applyRevisionQuestionChange({...card,revisionQuestions:[b]},{kind:'edit',original:a,draft:a})).toHaveProperty('error');
+  expect(applyRevisionQuestionChange(card,{kind:'add',draft:a})).toHaveProperty('error');
+  expect(card.revisionQuestions).toEqual([a,b]);
+ });
+ it('retains history and exact schedule for explanation edits; real prompt or answer changes reset only the edited schedule',()=>{
+  const q={...a,schedule:{stage:1,dueOn:'2026-12-24',lastReviewedOn:today}},prior={...card,revisionQuestions:[q,b]};
+  const updated=saved(applyRevisionQuestionChange(prior,{kind:'edit',original:q,draft:{...q,explanation:' New explanation '}}));
+  expect(updated.revisionQuestions?.[0]).toMatchObject({explanation:'New explanation',schedule:q.schedule});
+  expect(updated.progress).toEqual(prior.progress);expect(updated.revisionQuestions?.[1]).toEqual(b);
+  const edited=saved(applyRevisionQuestionChange(updated,{kind:'edit',original:updated.revisionQuestions![0],draft:{...updated.revisionQuestions![0],answer:'New answer'}}));
+  expect(edited.revisionQuestions?.[0].schedule).toBeUndefined();
+  expect(edited.revisionQuestions?.[1]).toEqual(b);expect(edited.progress).toEqual(prior.progress);
+  const removed=saved(applyRevisionQuestionChange(edited,{kind:'remove',original:edited.revisionQuestions![0]}));
+  expect(removed.revisionQuestions).toEqual([b]);expect(removed.progress).toEqual(prior.progress);
+ });
+ it('validates the exact chosen set in selection order, never substitutes, truncates or reveals another card',()=>{
+  const c={...b,id:'c',prompt:'Another question'};
+  expect(reviewedRevisionSet([a,b,c],[c,a])).toEqual([c,a]);
+  for(const selection of [[],[b,b],[{...a,answer:'Changed'}],[{...b,id:'missing'}]])expect(reviewedRevisionSet([a,b,c],selection)).toBeNull();
+  expect(reviewedRevisionSet([a,b,b],[b])).toBeNull();
+  const many=Array.from({length:501},(_,i)=>({...a,id:'q'+i}));
+  expect(reviewedRevisionSet(many,many)).toBeNull();
+  expect(reviewedRevisionSet(many,many.slice(0,500))).toHaveLength(500);
+ });
 });

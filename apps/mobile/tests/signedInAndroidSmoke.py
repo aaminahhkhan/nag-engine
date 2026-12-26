@@ -759,7 +759,10 @@ def multi_day_study():
     fill("Search recall questions","unmatched private phrase",clear=True);ui.scroll_find("No matching recall cards.")
     button("Clear recall filters",scroll=True);ui.scroll_find("1 due · 1 total")
     fill("Search recall questions","Array?",clear=True);ui.scroll_find("1 due · 1 total");ui.capture("due-recall-filtered")
-    button("Review due cards",scroll=True)
+    button("Choose questions",scroll=True)
+    button("Select question: Array?",scroll=True);ui.scroll_find("1 selected")
+    ui.capture("due-recall-selected")
+    button("Start selected practice",scroll=True)
     ui.scroll_find("Array?");button("Reveal answer",scroll=True);ui.scroll_find("Ordered items");button("I remembered",scroll=True)
     ui.capture("due-recall-result");button("Log revision result",scroll=True);ui.scroll_find("Revision result saved")
     button("Back to questions",scroll=True);ui.scroll_find("0 due · 1 total");button("Back to recall queue",scroll=True)
@@ -780,7 +783,7 @@ def multi_day_study():
     assert not ui.matching_node(ui.ui_tree(),"Add question",exact=True,checkable=False),"Selected date practice must not open the whole card editor"
     ui.capture("recall-week-early-detail")
     button("Back to recall week",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
-    print("PASS: installed X due recall handoff, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
+    print("PASS: installed X due recall handoff, explicit chosen question, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
 
 
 

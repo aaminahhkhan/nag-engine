@@ -1,4 +1,4 @@
-import {validRevisionQuestion} from './revisionPlan';
+import {validRevisionQuestion,revisionPromptKey} from './revisionPlan';
 import {validProjectDate,type ProjectCard,type RevisionQuestion} from './projects';
 
 export type RevisionBatchRow={prompt:string;answer:string;explanation?:string};
@@ -21,8 +21,8 @@ export function parseRevisionBatch(text:string):{rows:RevisionBatchRow[]}|{error
   const why=parts.length===3?/^Why\s*:\s*(.+)$/i.exec(parts[2]):null;
   if(!q||!a||parts.length>3||parts.length===3&&!why)return {error:'Use Q: question | A: answer, with optional | Why: explanation. Separate cards with a new line or semicolon before Q:.'};
   const row:RevisionBatchRow={prompt:q[1].trim(),answer:a[1].trim(),...(why?{explanation:why[1].trim()}:{})};
-  if(!validRevisionQuestion({id:'draft',...row})||names.has(nameKey(row.prompt)))return {error:'Give each card a distinct question and a nonempty answer within the length limits.'};
-  names.add(nameKey(row.prompt));rows.push(row);
+  if(!validRevisionQuestion({id:'draft',...row})||names.has(revisionPromptKey(row.prompt)))return {error:'Give each card a distinct question and a nonempty answer within the length limits.'};
+  names.add(revisionPromptKey(row.prompt));rows.push(row);
  }
  return {rows};
 }
@@ -36,13 +36,13 @@ export function applyRevisionBatch(card:ProjectCard,rows:readonly RevisionBatchS
   return {error:'The selected chapter changed. Open a new review.'};
  const before=card.revisionQuestions??[];
  if(!before.every(validRevisionQuestion)||new Set(before.map(q=>q.id)).size!==before.length)return {error:'The saved recall cards could not be verified.'};
- const ids=new Set(before.map(q=>q.id)),names=new Set(before.map(q=>nameKey(q.prompt))),questions:RevisionQuestion[]=[];
+ const ids=new Set(before.map(q=>q.id)),names=new Set(before.map(q=>revisionPromptKey(q.prompt))),questions:RevisionQuestion[]=[];
  for(const row of rows){
   if(!row||typeof row.id!=='string'||typeof row.prompt!=='string'||typeof row.answer!=='string'||row.prompt!==row.prompt.trim()||row.answer!==row.answer.trim()||
     (row.explanation!==undefined&&typeof row.explanation!=='string'))return {error:'The reviewed rows changed. Open a fresh review.'};
   const question:RevisionQuestion={id:row.id,prompt:row.prompt,answer:row.answer,...(row.explanation!==undefined?{explanation:row.explanation}:{}),...(chapterId?{chapterId}:{})};
-  if(!validRevisionQuestion(question)||ids.has(question.id)||names.has(nameKey(question.prompt)))return {error:'A question or card ID is already saved, repeated, or invalid. Edit the list before saving.'};
-  ids.add(question.id);names.add(nameKey(question.prompt));questions.push(question);
+  if(!validRevisionQuestion(question)||ids.has(question.id)||names.has(revisionPromptKey(question.prompt)))return {error:'A question or card ID is already saved, repeated, or invalid. Edit the list before saving.'};
+  ids.add(question.id);names.add(revisionPromptKey(question.prompt));questions.push(question);
  }
  return {card:{...card,revisionQuestions:[...before,...questions]},questions};
 }

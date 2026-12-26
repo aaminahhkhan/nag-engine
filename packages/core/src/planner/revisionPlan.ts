@@ -109,6 +109,58 @@ export function sameRevisionQuestion(a:RevisionQuestion,b:RevisionQuestion):bool
     a.schedule?.stage===b.schedule?.stage && a.schedule?.dueOn===b.schedule?.dueOn &&
     a.schedule?.lastReviewedOn===b.schedule?.lastReviewedOn && a.correctChoice===b.correctChoice && JSON.stringify(a.choices)===JSON.stringify(b.choices);
 }
+/** Same question identity as the explicit batch editor: do not collapse code
+ * punctuation or compatibility characters, but ignore casing and whitespace. */
+export const revisionPromptKey=(text:string)=>text.trim().replace(/\s+/g,' ').toLowerCase();
+export type RevisionQuestionChange=
+  | {kind:'add';draft:RevisionQuestion}
+  | {kind:'edit';original:RevisionQuestion;draft:RevisionQuestion}
+  | {kind:'remove';original:RevisionQuestion};
+
+/** Exact snapshot mutation. A missing or changed source cannot be recreated
+ * by an old edit, and old history is never altered. */
+export function applyRevisionQuestionChange(card:ProjectCard,change:RevisionQuestionChange):{card:ProjectCard}|{error:string}{
+  const before=card.revisionQuestions??[];
+  if(!before.every(validRevisionQuestion)||new Set(before.map(q=>q.id)).size!==before.length)
+    return {error:'The saved recall cards could not be verified.'};
+  const original=change.kind==='add'?null:change.original;
+  const current=original?before.find(q=>q.id===original.id):undefined;
+  if(original&&(!current||!sameRevisionQuestion(current,original)))
+    return {error:'This recall card changed since you opened it. Cancel and reopen the saved card.'};
+  if(change.kind==='remove')return {card:{...card,revisionQuestions:before.filter(q=>q.id!==change.original.id)}};
+  const draft=change.draft;
+  if(!draft||typeof draft.prompt!=='string'||typeof draft.answer!=='string'||(draft.explanation!==undefined&&typeof draft.explanation!=='string')||
+    (draft.choices!==undefined&&(!Array.isArray(draft.choices)||draft.choices.some(x=>typeof x!=='string'))))
+    return {error:'Check the question and answer.'};
+  if(change.kind==='add'&&before.some(q=>q.id===draft.id)||original&&original.id!==draft.id)
+    return {error:'This recall card ID is already used or changed. Open a fresh editor.'};
+  const prompt=draft.prompt.trim(),choices=draft.choices?.map(c=>c.trim());
+  const answer=choices?choices[draft.correctChoice??-1]??'':draft.answer.trim();
+  const explanation=draft.explanation?.trim()||undefined;
+  const sameContent=!!current&&current.prompt===prompt&&current.answer===answer&&current.correctChoice===draft.correctChoice&&JSON.stringify(current.choices)===JSON.stringify(choices);
+  const saved:RevisionQuestion={id:draft.id,prompt,answer,explanation,chapterId:draft.chapterId,choices,correctChoice:draft.correctChoice,schedule:sameContent?current?.schedule:undefined};
+  if(!validRevisionQuestion(saved))return {error:'Enter a question and answer, or distinct answer options with the correct one selected.'};
+  if(saved.chapterId!==undefined&&card.chapters?.filter(c=>c.id===saved.chapterId).length!==1)
+    return {error:'The selected chapter is no longer available. Choose another chapter.'};
+  // Existing legacy duplicate prompts remain readable and editable without
+  // creating another duplicate; new or renamed cards use the batch rule.
+  if((!current||revisionPromptKey(current.prompt)!==revisionPromptKey(prompt))&&before.some(q=>q.id!==saved.id&&revisionPromptKey(q.prompt)===revisionPromptKey(prompt)))
+    return {error:'That question is already saved. Edit the existing card instead, or use a distinct question.'};
+  if(current&&sameRevisionQuestion(current,saved))return {card};
+  return {card:{...card,revisionQuestions:current?before.map(q=>q.id===saved.id?saved:q):[...before,saved]}};
+}
+
+/** A custom practice set is exactly the cards selected, in selection order.
+ * Do not silently substitute changed cards or truncate the reviewed set. */
+export function reviewedRevisionSet(available:readonly RevisionQuestion[],selected:readonly RevisionQuestion[]):RevisionQuestion[]|null{
+  if(!selected.length||selected.length>500||new Set(selected.map(q=>q.id)).size!==selected.length)return null;
+  const index=new Map<string,RevisionQuestion>();
+  for(const q of available){if(index.has(q.id))return null;index.set(q.id,q);}
+  const exact:RevisionQuestion[]=[];
+  for(const q of selected){const current=index.get(q.id);if(!current||!sameRevisionQuestion(current,q)||!validRevisionQuestion(current))return null;exact.push(current);}
+  return exact;
+}
+
 export function revisionResultLabel(answers:readonly RevisionAnswer[]):'correct'|'recalled'|'recalled/correct'{
  const count=answers.filter(a=>!!a.question.choices).length;
  return count===0?'recalled':count===answers.length?'correct':'recalled/correct';

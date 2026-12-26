@@ -18,7 +18,7 @@ const baseline=[{id:'exam',kind:'exam',title:'January exam',dueDate:'2027-01-29'
 ]}];
 (async()=>{
  const browser=await chromium.launch({headless:true});
- try{for(const[w,h]of(process.env.LIFEQUEST_BASELINE_ONLY?[[390,844]]:[[320,700],[390,844],[430,900]])){
+ try{for(const[w,h]of(process.env.LIFEQUEST_BASELINE_ONLY||process.env.LIFEQUEST_RECALL_PEER_ONLY?[[390,844]]:[[320,700],[390,844],[430,900]])){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference'});
   const page=await ctx.newPage(),errors=[],writes=[],ai=[];let currentUser=user;
   try{
@@ -72,7 +72,67 @@ const baseline=[{id:'exam',kind:'exam',title:'January exam',dueDate:'2027-01-29'
    after=await stored();assert.deepEqual(after[0].progress[0].revisionRound.answers.map(a=>a.question.id),['mcq']);assert.equal(after[0].revisionQuestions[3].schedule.stage,0);assert.deepEqual(after[0].revisionQuestions[2],baseline[0].revisionQuestions[2]);
    await b('Back to questions').tap();await search.fill('regression review timing');await t('0 due · 1 total').waitFor();await b('Start revision').tap();await heading('Regression review timing').waitFor();await b('Reveal answer').tap();await b('I remembered').tap();await b('Log revision result').tap();await b('Revision result saved').waitFor();
    after=await stored();assert.deepEqual(after[0].revisionQuestions[1].schedule,future);assert.equal(after[0].progress.length,3);
-   await page.reload();await openProjectCard(page,'January exam',{section:'Practice'});await b('Open revision practice').tap();await t('8 due · 18 total').waitFor();assert.deepEqual(await stored(),after);await b('Close revision practice').tap();await t('Focus timer').waitFor();
+   await page.reload();await openProjectCard(page,'January exam',{section:'Practice'});await b('Open revision practice').tap();await t('8 due · 18 total').waitFor();assert.deepEqual(await stored(),after);
+   // Single-card authoring must obey the same duplicate rule as batch.
+   await b('Add question').tap();await f('Revision question').fill('  regression   boundary tests  ');await f('Revision answer').fill('Different answer');
+   await f('Revision question').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/editor-'+w+'.png'});
+   await b('Save question').tap();await t('That question is already saved. Edit the existing card instead, or use a distinct question.').waitFor();
+   assert.deepEqual(await stored(),after);await b('Cancel question edit').tap();
+   // Create a real card, edit only its explanation, then review/cancel/remove.
+   await b('Add question').tap();await f('Revision question').fill('Temporary authored question');await f('Revision answer').fill('Exact authored answer');await b('Save question').tap();
+   await t('9 due · 19 total').waitFor();await search.fill('Temporary authored question');await b('Edit question: Temporary authored question').tap();
+   await f('Revision explanation').fill('A saved reason');await b('Save question').tap();await t('Explanation saved · revealed after answering').waitFor();
+   assert.equal((await stored())[0].revisionQuestions.at(-1).explanation,'A saved reason');
+   await b('Remove question: Temporary authored question').tap();await t('Remove this recall card?').waitFor();await b('Keep question').tap();
+   assert.equal((await stored())[0].revisionQuestions.length,19);
+   await b('Remove question: Temporary authored question').tap();await b('Confirm remove question').tap();await t('No matching recall cards.').waitFor();
+   assert.deepEqual(await stored(),after);await b('Clear recall filters').tap();
+   // Arbitrary nonadjacent cards, across filters/pagination, not a whole-filter round.
+   await b('Choose questions').tap();const review=page.getByTestId('revision-selection-review'),pick=name=>page.getByRole('checkbox',{name:'Select question: '+name,exact:true});
+   await review.waitFor();assert.equal(await b('Start selected practice').isDisabled(),true);assert.equal(await b('Review due cards').count(),0);assert.equal(await b('Add question').count(),0);
+   await pick('Regression review timing').tap();await t('1 selected').waitFor();
+   await b('Show more questions (6)').tap();await pick('Database topic 14').tap();await t('2 selected').waitFor();
+   await search.fill('Requirement boundary validation');await t('2 selected outside this filter.').waitFor();await pick('Requirement boundary validation').tap();await t('3 selected').waitFor();
+   assert.equal(await pick('Requirement boundary validation').getAttribute('aria-checked'),'true');
+   await b('Review chosen questions').tap();const chosen=page.getByTestId('revision-chosen-list');
+   assert.deepEqual(await chosen.getByRole('button').allTextContents(),['Remove','Remove','Remove']);assert.match(await chosen.innerText(),/1\. Regression review timing/);await chosen.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/chosen-review-'+w+'.png'});
+   await b('Remove from practice set: Database topic 14').tap();await t('2 selected').waitFor();
+   await search.fill('Database topic 14');await pick('Database topic 14').tap();await t('3 selected').waitFor();
+   await b('Review chosen questions').tap();await search.fill('Requirement boundary validation');
+
+   for(const control of [b('Start selected practice'),b('Clear selection'),b('Cancel selection'),pick('Requirement boundary validation')]){const box=await control.boundingBox();assert(box&&box.width>=44&&box.height>=44);assert(box.x>=0&&box.x+box.width<=w+1);}
+   await review.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/selected-set-'+w+'.png'});
+   await selectedContrast(page,b('Start selected practice'),w+'px selected practice');await selectedContrast(page,pick('Requirement boundary validation'),w+'px selected card');
+   assert.equal(await t('Compare input against the requirement').count(),0);assert.deepEqual(await stored(),after);
+   await b('Start selected practice').tap();
+   for(const [prompt,answer] of [['Regression review timing','Spaced review'],['Requirement boundary validation','Compare input against the requirement'],['Database topic 14','Reference 13']]){
+    await heading(prompt).waitFor();assert.equal(await t(answer).count(),0);await b('Reveal answer').tap();await t(answer).waitFor();await b('I remembered').tap();
+   }
+   await t('3 of 3 recalled').waitFor();await b('Log revision result').tap();await b('Revision result saved').waitFor();
+   const custom=await stored();assert.deepEqual(custom[0].progress[0].revisionRound.answers.map(a=>a.question.id),['reg2','req','extra13']);
+   assert.deepEqual(custom[0].revisionQuestions[1].schedule,future);assert.deepEqual(custom[0].revisionQuestions.find(q=>q.id==='extra13').schedule,future);
+   assert.equal(custom[0].revisionQuestions[2].schedule.dueOn,'2026-12-24');
+   assert.deepEqual(custom[0].revisionQuestions.filter(q=>q.id!=='req'),after[0].revisionQuestions.filter(q=>q.id!=='req'));
+   await b('Back to questions').tap();await b('Clear recall filters').tap();
+   await b('Choose questions').tap();await pick('Regression boundary tests').tap();await b('Clear selection').tap();assert.equal(await b('Start selected practice').isDisabled(),true);
+   await b('Cancel selection').tap();assert.deepEqual(await stored(),custom);
+   if(w===390){
+    await b('Remove question: Regression boundary tests').tap();await t('Remove this recall card?').waitFor();
+    const peer=await ctx.newPage();await peer.goto(site+'#/cards');
+    const newer=await peer.evaluate(key=>{const cards=JSON.parse(localStorage.getItem(key));cards[0].revisionQuestions.find(q=>q.id==='reg1').answer='Peer revised answer';localStorage.setItem(key,JSON.stringify(cards));return cards;},key);
+    await b('Confirm remove question').tap();await t('Saved cards or the review changed. Reload the cards before retrying; nothing was overwritten.').waitFor();
+    assert.deepEqual(await stored(),newer);await peer.close();await b('Try again').tap();await t('This recall card changed since you opened it. Cancel and reopen the saved card.').waitFor();assert.equal(await b('Confirm remove question').isDisabled(),true);await b('Keep question').tap();
+    await b('Edit question: Regression boundary tests').tap();assert.equal(await f('Revision answer').inputValue(),'Peer revised answer');await b('Cancel question edit').tap();
+    assert.deepEqual(await stored(),newer);
+    await b('Edit question: Regression boundary tests').tap();await f('Revision answer').fill('Old editor draft');
+    const editorPeer=await ctx.newPage();await editorPeer.goto(site+'#/cards');
+    const latest=await editorPeer.evaluate(key=>{const cards=JSON.parse(localStorage.getItem(key));cards[0].revisionQuestions.find(q=>q.id==='reg1').answer='Newest peer answer';localStorage.setItem(key,JSON.stringify(cards));return cards;},key);
+    await b('Save question').tap();await t('Saved cards or the review changed. Reload the cards before retrying; nothing was overwritten.').waitFor();assert.deepEqual(await stored(),latest);
+    await editorPeer.close();await b('Try again').tap();await t('This recall card changed since you opened it. Cancel and reopen the saved card.').waitFor();assert.equal(await b('Save question').isDisabled(),true);
+    assert.equal(await f('Revision answer').inputValue(),'Old editor draft');await b('Cancel question edit').tap();
+    await b('Edit question: Regression boundary tests').tap();assert.equal(await f('Revision answer').inputValue(),'Newest peer answer');await b('Cancel question edit').tap();assert.deepEqual(await stored(),latest);
+   }
+   await b('Close revision practice').tap();await t('Focus timer').waitFor();
    if(w===430){
      const other={...user,id:'00000000-0000-4000-8000-000000000874',email:'other@example.invalid'},otherAuth={...auth,user:other,access_token:'other-qa-test-only',refresh_token:'other-qa-no-refresh'},otherKey='@lifequest/project-cards/v1/'+other.id;
      const otherCards=[{...baseline[0],title:'Other exam',revisionQuestions:[{id:'only',prompt:'Other private question',answer:'Other answer'}]}];currentUser=other;
@@ -80,7 +140,7 @@ const baseline=[{id:'exam',kind:'exam',title:'January exam',dueDate:'2027-01-29'
      await page.reload();await openProjectCard(page,'Other exam',{section:'Practice'});await b('Open revision practice').tap();await t('1 due · 1 total').waitFor();await t('Other private question').waitFor();assert.equal(await t('Regression boundary tests').count(),0);assert.deepEqual(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),otherKey),otherCards);
    }
    assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(ai,[]);
-   console.log(w+'px revision library: exact search/paging/chapter/due, single-card and filtered rounds, wrong-answer evidence, early schedule unchanged, reload/owner isolation and no rewards/network PASS');
+   console.log(w+'px revision library: exact search/paging/chapter/due, single-card and filtered rounds, wrong-answer evidence, early schedule unchanged, custom exact selections, duplicate authoring, reviewed removal, reload/owner isolation and no rewards/network PASS');
   }catch(error){console.error('Revision library '+w+'px:',await page.locator('body').innerText().catch(()=>''));await page.screenshot({path:out+'/failure-'+w+'.png'}).catch(()=>{});throw error;}finally{await ctx.close();}
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
