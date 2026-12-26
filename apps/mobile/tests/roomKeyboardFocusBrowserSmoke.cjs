@@ -106,10 +106,31 @@ async function verify(browser, width, height) {
       await page.keyboard.press(key);
       assert.equal(await focusInDuel(), true, 'Keyboard focus escaped the hand duel');
     }
+    for(const label of ['‹ Back to room objects','Close hand duel','Choose rock','Choose paper','Choose scissors']){
+      const target=duel.getByRole('button',{name:label,exact:true});
+      const bounds=await target.boundingBox();
+      assert.ok(bounds && bounds.width>=44 && bounds.height>=44,`${label} must be a physical 44px target`);
+    }
+    const playerHand=duel.getByTestId('player-duel-hand');
+    const xHand=page.getByTestId('x-duel-hand');
+    assert.equal(await playerHand.count(),0,'The chosen hand stays hidden before reveal');
     await button('Choose rock').focus();
     await page.keyboard.press('Enter');
     await button('Play another round').waitFor();
+    await playerHand.waitFor({state:'visible'});
+    await xHand.waitFor({state:'visible'});
+    assert.equal(await playerHand.getAttribute('aria-label'),'You show rock');
+    assert.match(await xHand.getAttribute('aria-label'),/^X shows (rock|paper|scissors)$/);
+    const [playerBounds,xBounds]=await Promise.all([playerHand.boundingBox(),xHand.boundingBox()]);
+    assert.ok(playerBounds && xBounds && playerBounds.y>xBounds.y+xBounds.height,
+      'The player hand is in the foreground below X’s hand');
     assert.equal(await focusInDuel(), true, 'Focus must survive the round reveal');
+    await button('Play another round').focus();
+    await page.keyboard.press('Enter');
+    await button('Choose rock').waitFor();
+    assert.equal(await playerHand.count(),0,'A new round clears the player gesture');
+    assert.equal(await xHand.count(),0,'A new round clears X’s gesture');
+    console.log(`PASS ${width}px: both duel gestures reveal in place, clear for replay, and controls meet 44px`);
     await page.keyboard.press('Escape');
     await focusId('room-duel-opener');
     await page.keyboard.press('Enter');

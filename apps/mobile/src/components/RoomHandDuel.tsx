@@ -1,6 +1,6 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Image,Platform,Pressable,StyleSheet,Text,View,type ViewStyle} from 'react-native';
+import {Animated,Image,Platform,Pressable,StyleSheet,Text,View,type ViewStyle} from 'react-native';
 import type {Hand,RpsRound,RpsScore} from '@foundation/core';
 import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import {worldPalette} from '../theme/worldPalette';
@@ -40,6 +40,22 @@ export function RoomDuelGesture({pose,presentation}:{pose:Pose;presentation:Pres
         transform:pose==='chair'?[{scaleX:-1}]:[],
       }}/>}
   </View>;
+}
+
+function PlayerDuelHand({hand,reduceMotion}:{hand:Hand;reduceMotion:boolean}) {
+  const reveal=useRef(new Animated.Value(reduceMotion?1:0)).current;
+  useEffect(()=>{
+    if(reduceMotion){reveal.setValue(1);return;}
+    const motion=Animated.timing(reveal,{toValue:1,duration:180,useNativeDriver:true});
+    motion.start();
+    return ()=>motion.stop();
+  },[reduceMotion,reveal]);
+  return <Animated.View pointerEvents="none" style={[styles.playerHand,{
+    opacity:reveal,transform:[{translateY:reveal.interpolate({inputRange:[0,1],outputRange:[8,0]})}],
+  }]}>
+    <Image testID="player-duel-hand" accessibilityRole="image" accessibilityLabel={`You show ${hand}`}
+      source={art[hand]} style={styles.revealedIcon}/>
+  </Animated.View>;
 }
 
 export default function RoomHandDuel({score,available,reduceMotion,error,present,onPlay,onBack,onClose,onFindX}:{
@@ -114,6 +130,7 @@ export default function RoomHandDuel({score,available,reduceMotion,error,present
       {!available&&!error&&onFindX&&button('Find X on the chair side',()=>{cancelPending();onFindX();})}
       {count!==null&&<Text style={styles.speech}>{count}…</Text>}
       {round&&<View style={styles.result}>
+        <PlayerDuelHand hand={round.player} reduceMotion={reduceMotion}/>
         <Text style={styles.resultCopy} accessibilityLiveRegion="polite" accessibilityLabel={`You chose ${round.player}. X chose ${round.x}. ${round.result==='win'?'You win.':round.result==='lose'?'X wins.':'A draw.'} ${round.xLine}`}>
           {round.result==='win'?'You won.':round.result==='lose'?'X won.':'A draw.'} “{round.xLine}”
         </Text>
@@ -132,14 +149,16 @@ const styles=StyleSheet.create({
   nav:{flexDirection:'row',gap:6},
   title:{color:worldPalette.cream,fontWeight:'800',fontSize:15,backgroundColor:'#382820eb',borderRadius:7,padding:8,flexShrink:1},
   bottom:{position:'absolute',left:12,right:12,bottom:12,alignItems:'center',gap:6},
-  button:{ ...buttonArt.tile, minHeight:44,paddingHorizontal:10,justifyContent:'center',alignItems:'center' },
+  button:{ ...buttonArt.tile, minWidth:44,minHeight:44,paddingHorizontal:10,justifyContent:'center',alignItems:'center' },
   choice:{flexDirection:'row',gap:4,flex:1,minWidth:64,paddingHorizontal:4},
   buttonText:{ ...buttonArt.label, fontSize:13 },
   icon:{width:19,height:18},
   row:{flexDirection:'row',gap:6,width:'100%',maxWidth:345},
   score:{color:worldPalette.cream,backgroundColor:'#382820ee',paddingHorizontal:8,paddingVertical:4,borderRadius:6,fontWeight:'700',fontSize:12},
   speech:{alignSelf:'center',color:'#422e22',backgroundColor:'#f2dfbd',paddingHorizontal:14,paddingVertical:5,borderRadius:7,fontWeight:'800'},
-  result:{backgroundColor:'#f2dfbd',padding:8,borderRadius:7,maxWidth:300},
-  resultCopy:{color:'#422e22',textAlign:'center',fontWeight:'600',fontSize:14,lineHeight:19},
+  result:{backgroundColor:'#f2dfbd',padding:8,borderRadius:7,maxWidth:300,flexDirection:'row',alignItems:'center',gap:8},
+  playerHand:{width:40,height:40,borderRadius:20,backgroundColor:'#dfc5a1',alignItems:'center',justifyContent:'center'},
+  revealedIcon:{width:34,height:32},
+  resultCopy:{color:'#422e22',flexShrink:1,fontWeight:'600',fontSize:14,lineHeight:19},
   disabled:{opacity:.55},
 });
