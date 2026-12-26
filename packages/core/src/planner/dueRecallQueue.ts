@@ -1,5 +1,5 @@
-import {validProjectDate,type ProjectCard} from './projects';
-import {dueRevisionCards,validRevisionQuestion} from './revisionPlan';
+import {validProjectDate,type ProjectCard,type RevisionQuestion} from './projects';
+import {dueRevisionCards,revisionDue,validRevisionQuestion} from './revisionPlan';
 
 export type DueRecallRow={id:string;title:string;kind:ProjectCard['kind'];deadline:string;due:number;total:number};
 export type DueRecallSeed={owner:string;day:string;zone:string;original:ProjectCard};
@@ -35,6 +35,16 @@ export function verifyDueRecallSeed(seed:DueRecallSeed|undefined,owner:string,da
  return current&&JSON.stringify(current.original)===JSON.stringify(seed.original)?current.original:null;
 }
 
+/** The same exact subset powers both the forecast row and its practice route.
+ * Today includes all overdue/unreviewed questions; a future date includes
+ * only the stored date, never a guessed recurrence. */
+export function recallQuestionsForDay(questions:readonly RevisionQuestion[],today:string,day:string):RevisionQuestion[]{
+ if(!validProjectDate(today)||!validProjectDate(day)||day<today)return [];
+ const distance=(Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
+ if(distance>6)return [];
+ return questions.filter(q=>day===today?revisionDue(q,today):q.schedule?.dueOn===day);
+}
+
 // Forecast only the next saved date of each question. Prior due and unreviewed
 // questions count once today; tomorrow is not a speculative recurrence.
 export function recallWeek(cards:readonly ProjectCard[],today:string):RecallWeekDay[]{
@@ -45,7 +55,7 @@ export function recallWeek(cards:readonly ProjectCard[],today:string):RecallWeek
   const day=date.toISOString().slice(0,10);if(!validProjectDate(day))break;
   const rows=offset===0?dueRecallQueue(active,today):active.map(card=>({
    id:card.id,title:card.title,kind:card.kind,deadline:card.dueDate,
-   due:card.revisionQuestions!.filter(q=>q.schedule?.dueOn===day).length,total:card.revisionQuestions!.length
+   due:recallQuestionsForDay(card.revisionQuestions!,today,day).length,total:card.revisionQuestions!.length
   })).filter(row=>row.due>0).sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999')||b.due-a.due||a.title.localeCompare(b.title)||a.id.localeCompare(b.id));
   week.push({day,count:rows.reduce((n,row)=>n+row.due,0),rows});
  }

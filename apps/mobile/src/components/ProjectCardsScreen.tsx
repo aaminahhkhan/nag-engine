@@ -49,7 +49,7 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const styles=usePaletteStyles(paletteBase_styles);
 
   const { cards, ready, saving, error, write, retryLoad, changeStudy } = projects;
-  const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone};
+  const focusScope=useRef({owner:projects.ownerId,today,zone:projects.timeZone,profileReady});focusScope.current={owner:projects.ownerId,today,zone:projects.timeZone,profileReady};
   const [focusCard,setFocusCard] = useState(selectedCardId);
   const [detailSection,setDetailSection]=useState<CardSection>(cards.find(c=>c.id===selectedCardId)?.focusSession?'practice':returnToTimeline||selectedCardId?'plan':'overview');
   const [practiceNotice,setPracticeNotice]=useState('');
@@ -77,6 +77,8 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
   const initialDueCard=ready&&!isRecallWeekSeed(initialDueRecallSeed)?verifyDueRecallSeed(initialDueRecallSeed,projects.ownerId,today,projects.timeZone,cards):null;
   const [dueQueueOpen,setDueQueueOpen]=useState(!!initialDueCard||initialWeek),[dueCardId,setDueCardId]=useState<string|null>(initialDueCard?.id??null),[dueRoundActive,setDueRoundActive]=useState(false);
   const [weekOpen,setWeekOpen]=useState(initialWeek),[weekDay,setWeekDay]=useState(today);
+  const [forecastScope,setForecastScope]=useState<{day:string;anchor:string;zone:string;owner:string}|null>(null);
+  const forecastStale=!!forecastScope&&(forecastScope.anchor!==today||forecastScope.zone!==projects.timeZone||forecastScope.owner!==projects.ownerId||!profileReady);
   const dueRows=useMemo(()=>ready?dueRecallQueue(cards,today):[],[ready,cards,today]);
   const weekRows=useMemo(()=>ready&&weekOpen?recallWeek(cards,today):[],[ready,weekOpen,cards,today]);
   const dueTotal=dueRows.reduce((n,row)=>n+row.due,0);
@@ -223,7 +225,9 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     return {ok:ok&&changed,error:blocker||(!ok?'Could not confirm the local write; reload before retrying.':!changed?'This card is no longer available.':undefined)};
   }
   async function saveRevisionRound(cardId:string,round:RevisionRound,onlyActive=false){
-    const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.today===round.day&&focusScope.current.zone===round.timeZone&&profileDayKey(new Date(),round.timeZone)===round.day;
+    const forecast=onlyActive?forecastScope:null;
+    const guard=()=>focusScope.current.owner===projects.ownerId&&focusScope.current.today===round.day&&focusScope.current.zone===round.timeZone&&profileDayKey(new Date(),round.timeZone)===round.day&&
+      (!forecast||focusScope.current.profileReady&&focusScope.current.owner===forecast.owner&&focusScope.current.today===forecast.anchor&&focusScope.current.zone===forecast.zone);
     if(!guard())return {ok:false,error:'The LifeQuest day or time zone changed. Restart the round before saving its result.'};
     let blocker='',found=false;
     const ok=await write(existing=>{
@@ -236,15 +240,15 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
     return {ok:ok&&found,error:blocker||undefined};
   }
   function renderRevisionPractice(card:ProjectCard,fromQueue=false){
-    return <RevisionPractice key={(fromQueue?'queue:':'card:')+card.id} initialOpen={revealRevision===card.id}
+    return <RevisionPractice key={(fromQueue?'queue:':'card:')+card.id+(fromQueue&&forecastScope?':'+forecastScope.day:'')} forecastDate={fromQueue?forecastScope?.day:undefined} forecastStale={fromQueue&&forecastStale} initialOpen={revealRevision===card.id}
       onRoundActive={fromQueue?setDueRoundActive:undefined} onOpenChange={fromQueue?undefined:setRevisionOpen} secondaryEntry={!fromQueue&&!!card.focusSession}
       batchDisabled={!!editing||!!progress||!!deadlineReview||!!chatDeadline}
-      onOpenBatch={card.completed?undefined:()=>askLeave('open the recall card editor',()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();})}
+      onOpenBatch={card.completed||fromQueue&&!!forecastScope?undefined:()=>askLeave('open the recall card editor',()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(card.id);setRevisionNotice('');setRevisionEditor({id:card.id,original:card});setValidation('');clearMoves();})}
       questions={card.revisionQuestions??[]} chapters={card.chapters??[]} today={today} timeZone={projects.timeZone} saving={saving}
       onLogResult={round=>saveRevisionRound(card.id,round,fromQueue)}
       onChange={update=>write(existing=>existing.map(item=>item.id===card.id?{...item,revisionQuestions:update(item.revisionQuestions??[])}:item))}/>;
   }
-  const leaveDueQueue=()=>{setWeekOpen(false);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
+  const leaveDueQueue=()=>{setForecastScope(null);setWeekOpen(false);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(undefined);};
   const editorOpen=!!editing||!!progress||!!chatRoadmap||!!revisionEditor;
   const libraryOpen=!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen;
   const detailOpen=ready&&!!focusCard&&!dueQueueOpen&&!folderOpen&&!editorOpen&&shownCards.length===1;
@@ -290,22 +294,24 @@ export default function ProjectCardsScreen({ projects, today, profileReady=true,
         <View style={styles.detailHeadingRow}><QuestArtBadge id="cards" tone={semantic.prayer}/><Text style={[styles.heading,{flex:1,minWidth:0}]}>Recall practice</Text></View>
         <Text style={styles.copy}>{dueTotal?dueTotal+' due across '+dueRows.length+(dueRows.length===1?' saved card.':' saved cards.'):'Nothing is due today.'}</Text>
         <View style={styles.row}><Action label="Open today's recall queue" primary disabled={saving} onPress={()=>{setWeekOpen(false);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/>
-        <Action label="View recall week" disabled={saving} onPress={()=>{setWeekOpen(true);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/></View>
+        <Action label="View recall week" disabled={saving} onPress={()=>{setForecastScope(null);setWeekOpen(true);setDueQueueOpen(true);setDueCardId(null);setDueRoundActive(false);}}/></View>
       </View>}
       {dueQueueOpen&&<>
-        {!dueCardId&&<Action label="Close recall queue" disabled={saving||dueRoundActive} onPress={leaveDueQueue}/>}
-        {!dueCardId&&<Action label={weekOpen?"Today's recall queue":"View recall week"} disabled={saving} onPress={()=>setWeekOpen(value=>!value)}/>}
-        {!dueCardId&&(weekOpen?<RecallWeekPanel week={weekRows} selectedDay={weekDay} onSelectDay={setWeekDay} disabled={!ready||saving} onOpen={id=>{if(weekRows.some(day=>day.rows.some(row=>row.id===id))){setDueCardId(id);setDueRoundActive(false);}}} />:
-          <DueRecallQueuePanel rows={dueRows} disabled={!ready||saving} onOpen={id=>{if(dueRows.some(row=>row.id===id)){setDueCardId(id);setDueRoundActive(false);}}}/>)}
+        {!dueCardId&&<View style={styles.recallNav}>
+          <View style={styles.recallNavCell}><Action secondary label="Close recall queue" disabled={saving||dueRoundActive} onPress={leaveDueQueue}/></View>
+          <View style={styles.recallNavCell}><Action label={weekOpen?"Today's recall queue":"View recall week"} disabled={saving} onPress={()=>{setForecastScope(null);setWeekOpen(value=>!value);}}/></View>
+        </View>}
+        {!dueCardId&&(weekOpen?<RecallWeekPanel week={weekRows} selectedDay={weekDay} onSelectDay={setWeekDay} disabled={!ready||saving||!profileReady} onOpen={(id,day)=>{if(profileReady&&weekRows.some(entry=>entry.day===day&&entry.rows.some(row=>row.id===id))){setForecastScope({day,anchor:today,zone:projects.timeZone,owner:projects.ownerId});setDueCardId(id);setDueRoundActive(false);}}} />:
+          <DueRecallQueuePanel rows={dueRows} disabled={!ready||saving} onOpen={id=>{if(dueRows.some(row=>row.id===id)){setForecastScope(null);setDueCardId(id);setDueRoundActive(false);}}}/>)}
         {!!dueCardId&&<>
-          <Action label={weekOpen?"Back to recall week":"Back to recall queue"} disabled={saving||dueRoundActive} onPress={()=>{setDueCardId(null);setDueRoundActive(false);}}/>
+          <Action secondary label={weekOpen?"Back to recall week":"Back to recall queue"} disabled={saving||dueRoundActive} onPress={()=>{setForecastScope(null);setDueCardId(null);setDueRoundActive(false);}}/>
           {dueRoundActive&&<Text style={styles.muted}>End or save this round before switching cards.</Text>}
           {!ready||!dueCard?<Text accessibilityLiveRegion="polite" style={styles.error}>This saved recall card is no longer available. Return to the queue.</Text>:<View style={styles.card}>
             <Text style={styles.label}>{dueCard.kind==='exam'?'Exam':'Project'} · Recall queue</Text>
             <Text style={styles.heading} accessibilityRole="header">{dueCard.title}</Text>
-            <Text style={styles.copy}>{dueRows.find(row=>row.id===dueCard.id)?.due??0} due today. Your questions, answers and review dates are saved only on this device.</Text>
+            <Text style={styles.copy}>{forecastScope?('Selected recall date: '+formatProjectDate(forecastScope.day)+'. '+(forecastScope.day===forecastScope.anchor?'Today includes overdue and unreviewed questions.':'Only questions on this date are included.')):((dueRows.find(row=>row.id===dueCard.id)?.due??0)+' due today.')} Your questions, answers and review dates are saved only on this device.</Text>
             {renderRevisionPractice(dueCard,true)}
-            <Action label="Open full card" disabled={saving||dueRoundActive} onPress={()=>{setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(dueCard.id);setDetailSection('practice');}}/>
+            <Action label="Open full card" disabled={saving||dueRoundActive} onPress={()=>{setForecastScope(null);setDueQueueOpen(false);setDueCardId(null);setDueRoundActive(false);setFocusCard(dueCard.id);setDetailSection('practice');}}/>
           </View>}
         </>}
       </>}
@@ -591,7 +597,7 @@ const styles = StyleSheet.create({
   input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,
     backgroundColor:theme.colors.surface,color:theme.colors.textPrimary,paddingHorizontal:10},
   multiline:{minHeight:74,paddingTop:8},
-  row:{flexDirection:'row',flexWrap:'wrap',gap:5},
+  row:{flexDirection:'row',flexWrap:'wrap',gap:5},recallNav:{flexDirection:'row',gap:7},recallNavCell:{flex:1,minWidth:0},
   field:{gap:6},
   action:{ ...buttonArt.tile, minHeight:44,justifyContent:'center',paddingHorizontal:9 },
   actionText:{ ...buttonArt.label },

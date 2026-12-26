@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {dueRecallQueue,makeDueRecallSeed,verifyDueRecallSeed,recallWeek,makeRecallWeekSeed,verifyRecallWeekSeed} from '../src/planner/dueRecallQueue';
+import {dueRecallQueue,makeDueRecallSeed,verifyDueRecallSeed,recallWeek,recallQuestionsForDay,makeRecallWeekSeed,verifyRecallWeekSeed} from '../src/planner/dueRecallQueue';
 import type {ProjectCard,RevisionQuestion} from '../src/planner/projects';
 const day='2026-12-24',zone='Asia/Karachi',owner='a';
 const due:RevisionQuestion={id:'q',prompt:'Regression?',answer:'Check existing behavior'};
@@ -36,6 +36,17 @@ describe('saved seven-day recall forecast',()=>{
   const before=JSON.stringify(data),week=recallWeek(data,nowDay);
   expect(week.map(x=>[x.day,x.count])).toEqual([['2026-12-29',3],['2026-12-30',0],['2026-12-31',0],['2027-01-01',2],['2027-01-02',0],['2027-01-03',0],['2027-01-04',0]]);
   expect(week[3].rows.map(x=>x.id)).toEqual(['a','b']);expect(JSON.stringify(data)).toBe(before);
+ });
+ it('opens only the questions on that forecast date, excluding other due and future dates',()=>{
+  const overdue={...later,id:'past',schedule:{stage:1,lastReviewedOn:'2026-12-20',dueOn:'2026-12-23'}};
+  const future={...later,id:'future',schedule:{stage:1,lastReviewedOn:day,dueOn:'2026-12-27'}};
+  const questions=[due,overdue,later,future];
+  expect(recallQuestionsForDay(questions,day,day).map(q=>q.id)).toEqual(['q','past']);
+  expect(recallQuestionsForDay(questions,day,'2026-12-25')).toEqual([later]);
+  expect(recallQuestionsForDay(questions,day,'2026-12-27')).toEqual([future]);
+  for(const invalid of ['2026-12-23','2026-12-31','2026-02-30','wrong'])expect(recallQuestionsForDay(questions,day,invalid)).toEqual([]);
+  expect(recallQuestionsForDay(questions,'wrong',day)).toEqual([]);
+  expect(recallWeek([card('a','Exam','',{revisionQuestions:questions})],day).map(row=>row.count)).toEqual([2,1,0,1,0,0,0]);
  });
  it('supports a week with nothing due today, but refuses stale day, owner, zone or changed counts',()=>{
   const a=card('a','Exam','',{revisionQuestions:[later]});const seed=makeRecallWeekSeed([a],owner,day,zone)!;

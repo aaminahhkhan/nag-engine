@@ -756,7 +756,10 @@ def multi_day_study():
     button(tomorrow+": 1 question",scroll=True);ui.scroll_find("Cedar roadmap")
     ui.capture("recall-week-tomorrow")
     button("Practise early 1: Cedar roadmap",scroll=True);ui.study_card_section("Practice",optional=True);button("Open revision practice",scroll=True)
-    ui.scroll_find("0 due · 1 total");ui.capture("recall-week-early-detail")
+    ui.scroll_find("Selected date recall");ui.scroll_find("0 due · 1 total")
+    ui.scroll_find("Questions scheduled for",exact=False)
+    assert not ui.matching_node(ui.ui_tree(),"Add question",exact=True,checkable=False),"Selected date practice must not open the whole card editor"
+    ui.capture("recall-week-early-detail")
     button("Back to recall week",scroll=True);button("Chat");button("Home");ui.find("0 Coins")
     print("PASS: installed X due recall handoff, real practice/result, updated queue and cold restore; weekly dates and optional early practice, no new reward.",flush=True)
 
