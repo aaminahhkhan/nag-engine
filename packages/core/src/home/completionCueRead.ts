@@ -3,7 +3,7 @@ import {lateCompletionClock,LATE_COMPLETION_WINDOW_MS} from '../rules/detectors/
 import {daytimeMark} from '../rules/detectors/timedCompletionDetector';
 import type {HomeTaskItem} from './taskOrdering';
 
-type SavedMark=Pick<HomeTaskItem,'id'|'occurrence_date'|'status'|'completed_at'|'scheduled_at'>;
+type SavedMark=Pick<HomeTaskItem,'id'|'occurrence_date'|'status'|'completed_at'|'scheduled_at'|'quick_mark_created_at'>;
 export type CompletionCueReadKind='late'|'timed';
 /** A server timestamp may be slightly ahead of the device. This tolerance
  * schedules a read only after the device catches up; it never permits a
@@ -15,8 +15,9 @@ export function planCompletionCueRead(rows:readonly SavedMark[],now:Date,day:str
  if(!Number.isFinite(at)||profileDayKey(now,zone)!==day||!inRange(now))return null;
  let latest: {occurrenceId:string;markAt:number;delayMs:number}|null=null;
  for(const row of rows){
-  if(row.status!=='done'||row.occurrence_date!==day||!row.completed_at||(kind==='timed'&&!row.scheduled_at))continue;
+  if(row.status!=='done'||row.occurrence_date!==day||!row.completed_at)continue;
   const markAt=Date.parse(row.completed_at),mark=new Date(markAt),ahead=markAt-at;
+  if(kind==='timed'&&!row.scheduled_at){const created=Date.parse(row.quick_mark_created_at??'');if(!Number.isFinite(created)||created>markAt||markAt-created>10_000)continue;}
   if(!Number.isFinite(markAt)||ahead>5000||ahead<=-LATE_COMPLETION_WINDOW_MS||profileDayKey(mark,zone)!==day||!inRange(mark))continue;
   if(!latest||markAt>latest.markAt||(markAt===latest.markAt&&row.id<latest.occurrenceId))
    latest={occurrenceId:row.id,markAt,delayMs:ahead>0?Math.ceil(ahead)+150:0};

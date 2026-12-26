@@ -237,6 +237,8 @@ export const FIRST_THREE_RULES: Rule[] = [
   },
 
   // Factual planned-time acknowledgments: neither a claim about work done nor a reward.
+  {id:'D5_quick_checkmarks',enabled:true,family:'care',detector:'timed_completion',priority:41,
+    screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'D5_quick_checks',delivery:'bubble',match:signal=>signal.data?.mode==='instant'},
   {id:'B4_task_marked_early',enabled:true,family:'care',detector:'timed_completion',priority:41,
     screens:['home','agenda'],cooldown_s:0,daily_cap:1,speaker:'X',pool_id:'B4_marked_early',delivery:'bubble',match:signal=>signal.data?.mode==='early'},
   {id:'B6_task_marked_on_time',enabled:true,family:'care',detector:'timed_completion',priority:41,

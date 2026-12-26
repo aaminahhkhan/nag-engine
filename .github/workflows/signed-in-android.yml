@@ -179,6 +179,7 @@ jobs:
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/gift NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInGiftBrowserSmoke.cjs
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/late NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInLateCompletionBrowserSmoke.cjs
               LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/timed NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInTimedCompletionBrowserSmoke.cjs
+              LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/quick NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInQuickCompletionBrowserSmoke.cjs
             fi
             kill "$fixture"
             wait "$fixture" || true

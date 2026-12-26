@@ -12,7 +12,7 @@ import shlex
 import time
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, KEY, PORT
+from signedInFixture import prayer_day_rows, PRAYER_USER, EXISTING, AGENDA_USER, PASSIVE_USER, REPEAT_USER, RHYTHM_USER, GIFT_USER, PLAN_USER, LATE_USER, EARLY_USER, ON_TIME_USER, QUICK_USER, KEY, PORT
 from urllib.request import Request, urlopen
 from urllib.parse import urlencode
 import json
@@ -1324,6 +1324,47 @@ def focused_late_completion_checkin():
 
 
 
+def focused_quick_completion_checkin():
+    # True installed creation and ordinary checkbox actions. The fixture
+    # stamps real server time; do not advance clocks to force eligibility.
+    credentials(QUICK_USER,"fixturepass123");ui.find("Quick Rowan");ui.find("0 Coins")
+    def result():
+        req=Request(f"http://127.0.0.1:{PORT}/qa/passive-result",json.dumps({"email":QUICK_USER}).encode(),
+                    {"apikey":KEY,"Content-Type":"application/json","X-LifeQuest-QA-Control":"local-fixture-clock"})
+        with urlopen(req,timeout=5) as resp:return json.load(resp)
+    assert result()=={"attempts":0,"claims":0,"shown":[]}
+    button("Agenda")
+    for idx,title in enumerate(("Read one note","Put notes away")):
+        button("Add task",scroll=True);fill("Task title",title);button("Add task",scroll=True)
+        ui.touch(checked(title,False));checked(title,True)
+        if idx==0:
+            assert result()["claims"]==0,"Single quick mark must be silent"
+            time.sleep(16)
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        state=result()
+        if len(state["shown"])==1:break
+        time.sleep(.25)
+    else:raise AssertionError(f"Installed D5 exact two quick marks did not resolve: attempts={state['attempts']}, claims={state['claims']}")
+    shown=state["shown"][0]
+    assert state["claims"]==1 and shown["rule_id"]=="D5_quick_checkmarks"
+    assert shown["sequence_id"]==shown["passive_claim_id"] and shown["beat_index"]==0
+    assert re.search("quick|checked|earlier",shown["line_text"],re.I)
+    ui.find("A little acknowledgment");ui.find("0 Coins");ui.capture("native-quick-checkmark")
+    ui.launch_clean_qa();ui.find("Quick Rowan");ui.find("0 Coins")
+    deadline=time.monotonic()+35
+    while time.monotonic()<deadline:
+        restarted=result()
+        if restarted["attempts"]>state["attempts"]:break
+        time.sleep(.25)
+    else:raise AssertionError("Cold restart did not re-check exact quick mark reservation")
+    assert restarted["claims"]==1 and restarted["shown"]==state["shown"]
+    absent("A little acknowledgment");ui.capture("native-quick-restart")
+    button("Agenda");ui.touch(checked("Put notes away",True));checked("Put notes away",False)
+    assert result()["shown"]==state["shown"];ui.find("0 Coins");ui.capture("native-quick-undo")
+    button("← Home");sign_out()
+    print("PASS: installed D5 actual creation, two rapid marks, exact claim, cold duplicate refusal and undo without reward",flush=True)
+
 def focused_timed_completion_checkin():
     # Same actual installed login/mark/restart flows for both independent
     # fictional owners. Each receives only its own exact acknowledged mark.
@@ -1550,6 +1591,7 @@ def care_phase():
     focused_achievements()
     focused_first_plan()
     focused_timed_completion_checkin()
+    focused_quick_completion_checkin()
     print("PASS: care phase, private care, memory, achievements, first plan and timing acknowledgments",flush=True)
 
 

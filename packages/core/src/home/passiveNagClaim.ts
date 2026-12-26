@@ -1,11 +1,11 @@
 import {profileDayKey} from '../clock/profileDay';
 import type {Nag} from '../rules/types';
-import {isTimedCompletionRule,EARLY_MARK_RULE,parseTimedCompletionSnapshot,TIMED_COMPLETION_WINDOW_MS,daytimeMark} from '../rules/detectors/timedCompletionDetector';
+import {isTimedCompletionRule,completionRuleForMode,parseTimedCompletionSnapshot,TIMED_COMPLETION_WINDOW_MS,daytimeMark} from '../rules/detectors/timedCompletionDetector';
 import {isLateCompletionRule,LATE_PATTERN_RULE,parseLateCompletionSnapshot,LATE_COMPLETION_WINDOW_MS,lateCompletionClock} from '../rules/detectors/lateCompletionDetector';
 import {PLAN_CHECKIN_RULE,parsePlanCheckInSnapshot} from '../rules/detectors/planCheckInDetector';
 import {RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot} from '../rules/detectors/rhythmCheckInDetector';
 
-export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move','H1_rhythm_checkin','C5_plan_checkin','D6_late_completion','D6_late_pattern','B4_task_marked_early','B6_task_marked_on_time'] as const;
+export const CLAIMED_PASSIVE_RULES=['B1_task_due_at_time','B1_task_due_unmarked','B3_evening_review','B6_morning_review','B5_repeated_move','H1_rhythm_checkin','C5_plan_checkin','D6_late_completion','D6_late_pattern','B4_task_marked_early','B6_task_marked_on_time','D5_quick_checkmarks'] as const;
 export type ClaimedPassiveRule=typeof CLAIMED_PASSIVE_RULES[number];
 export function requiresPassiveNagClaim(rule:string):rule is ClaimedPassiveRule {
  return (CLAIMED_PASSIVE_RULES as readonly string[]).includes(rule);
@@ -16,6 +16,7 @@ type ClaimTarget=
  |{kind:'rhythm';clock:string;at_ms:number}
  |{kind:'plan';clock:string;at_ms:number}
  |{kind:'timed_completion';task_id:string;occurrence_id:string;event_id:string;at_ms:number;start_ms:number;duration:number;mode:'early'|'on_time'}
+ |{kind:'instant_completion';task_id:string;occurrence_id:string;event_id:string;at_ms:number;created_ms:number;mode:'instant';prior_task_id:string;prior_occurrence_id:string;prior_event_id:string;prior_at_ms:number;prior_created_ms:number}
  |{kind:'late_completion';task_id:string;occurrence_id:string;event_id:string;at_ms:number;clock:string;pattern:boolean}
  |{kind:'morning';clock:string;at_ms:number}
  |{kind:'evening';clock:string;at_ms:number;total:number;pending:number};
@@ -50,9 +51,9 @@ export function makePassiveNagClaim(nag:Nag,owner:string,id:string,now:Date,zone
    target={kind:'move',task_id:move.taskId,occurrence_id:move.occurrenceId,event_id:event,target_day:move.day,target_ms:move.scheduledAt,event_ms:move.at};
  }else if(isTimedCompletionRule(nag.rule_id)){
    const r=nag.timed_completion_target;
-   if(!r||r.day!==day||r.zone!==zone||key!=='timed-completion/'+day||r.mode!==(nag.rule_id===EARLY_MARK_RULE?'early':'on_time')||
+   if(!r||r.day!==day||r.zone!==zone||key!=='timed-completion/'+day||completionRuleForMode(r.mode)!==nag.rule_id||
       !daytimeMark(now,zone)||now.getTime()<r.at||now.getTime()>=r.at+TIMED_COMPLETION_WINDOW_MS)return null;
-   target={kind:'timed_completion',task_id:r.taskId,occurrence_id:r.occurrenceId,event_id:r.eventId,at_ms:r.at,start_ms:r.startsAt,duration:r.duration,mode:r.mode};
+   target=r.mode==='instant'?{kind:'instant_completion',task_id:r.taskId,occurrence_id:r.occurrenceId,event_id:r.eventId,at_ms:r.at,created_ms:r.createdAt,mode:r.mode,prior_task_id:r.priorTaskId,prior_occurrence_id:r.priorOccurrenceId,prior_event_id:r.priorEventId,prior_at_ms:r.priorAt,prior_created_ms:r.priorCreatedAt}:{kind:'timed_completion',task_id:r.taskId,occurrence_id:r.occurrenceId,event_id:r.eventId,at_ms:r.at,start_ms:r.startsAt,duration:r.duration,mode:r.mode};
    if(!parseTimedCompletionSnapshot({owner_id:owner,profile_day:day,profile_timezone:zone,target},owner,day,zone))return null;
  }else if(isLateCompletionRule(nag.rule_id)){
    const r=nag.late_completion_target;

@@ -52,6 +52,11 @@ const tasks=[
    const flow=page.getByTestId('home-today-flow');
    const cdp=await ctx.newCDPSession(page);
    const hit=({x,y})=>page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[role=button]')?.getAttribute('aria-label'),{x,y});
+   // RN layout measurements round fractional CSS pixels; the hosted 390px
+   // run reported one pixel (613→614), not a displaced gesture. The
+   // original 303px miss still fails, and we independently hit-test the
+   // same finger and require the actual route/cancellation.
+   const stable=(after,before,label)=>{assert(after&&before);for(const k of ['x','y','width','height'])assert(Math.abs(after[k]-before[k])<=1,label+' '+k);};
    const touch=async(name)=>{
     const target=b(name);await target.scrollIntoViewIfNeeded();await page.clock.runFor(250);
     const box=await target.boundingBox(),scroll=await content.boundingBox();assert(box&&scroll&&box.width>=44&&box.height>=44);
@@ -67,8 +72,8 @@ const tasks=[
    const initial=await touch('Daily gift');assert(requested,'Actual occurrence request is held');
    const height=(await flow.boundingBox()).height,dock0=await dock.boundingBox();
    releaseRows();await paper.getByText('0 of 6 done',{exact:true}).waitFor();await page.clock.runFor(300);
-   assert.deepEqual(await initial.target.boundingBox(),initial.box,'The tile may not move before touch release');
-   assert.equal(await hit(initial.point),'Daily gift');assert.equal((await flow.boundingBox()).height,height);
+   stable(await initial.target.boundingBox(),initial.box,'The tile may not move before touch release');
+   assert.equal(await hit(initial.point),'Daily gift');assert(Math.abs((await flow.boundingBox()).height-height)<=1);
    assert.deepEqual(await dock.boundingBox(),dock0);
    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.clock.runFor(400);
    await page.waitForURL(/#\/gift$/);await page.getByTestId('daily-gift-view').waitFor();
@@ -82,7 +87,7 @@ const tasks=[
    many=false;delayRows();await b('Refresh').tap();await page.getByText('Loading tasks…',{exact:true}).waitFor();
    const canceled=await touch('Cards');assert(requested);const loadingHeight=(await flow.boundingBox()).height;
    releaseRows();await paper.getByText('0 of 1 done',{exact:true}).waitFor();await page.clock.runFor(300);
-   assert.deepEqual(await canceled.target.boundingBox(),canceled.box);assert.equal((await flow.boundingBox()).height,loadingHeight);
+   stable(await canceled.target.boundingBox(),canceled.box,'Cancelled touch target stays fixed');assert(Math.abs((await flow.boundingBox()).height-loadingHeight)<=1);assert.equal(await hit(canceled.point),'Cards');
    await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});await page.clock.runFor(400);
    assert.equal(await home.count(),1,'A cancelled touch must never navigate');
    assert((await flow.boundingBox()).height>loadingHeight,'Cancel releases the temporary reservation');

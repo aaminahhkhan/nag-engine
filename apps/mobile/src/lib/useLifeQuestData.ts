@@ -10,7 +10,7 @@ import {
   nagTargetStillRelevant,
   requiresPassiveNagClaim,makePassiveNagClaim,parsePassiveNagClaimReceipt,profileDayKey,
   planCompletionCueRead,type CompletionCueReadKind,
-  EARLY_MARK_RULE,ON_TIME_MARK_RULE,isTimedCompletionRule,daytimeMark,TIMED_COMPLETION_WINDOW_MS,parseTimedCompletionSnapshot,type TimedCompletionTarget,
+  completionRuleForMode,ON_TIME_MARK_RULE,isTimedCompletionRule,daytimeMark,TIMED_COMPLETION_WINDOW_MS,parseTimedCompletionSnapshot,type TimedCompletionTarget,
   RHYTHM_RULE,RHYTHM_WINDOW_MS,parseRhythmCheckInSnapshot,rhythmProtectionAllows,PLAN_CHECKIN_RULE,isCareCheckInRule,parsePlanCheckInSnapshot,LATE_COMPLETION_RULE,LATE_PATTERN_RULE,LATE_COMPLETION_WINDOW_MS,isLateCompletionRule,lateCompletionClock,parseLateCompletionSnapshot,type LateCompletionTarget,type ReviewSlotTarget,type ProtectedTime,
   type PassiveNagClaim,type PassiveClaimOutcome,
   PRAYER_ORDER,prayerVisibleOnDay,
@@ -149,6 +149,7 @@ type TaskRow = {
   recurrence?: unknown;
   routine_start_date?:string|null;
   offline_revision?:string;
+  quick_mark_created_at?:string|null;
 };
 
 export function localDateForTimezone(timezone: string, now: Date = new Date()): string {
@@ -217,6 +218,7 @@ function toTaskContexts(items: HomeTaskItem[]): TaskContext[] {
     duration_min: item.duration_min,
     scheduled_at: item.scheduled_at,
     completed_at: item.completed_at,
+    quick_mark_created_at:item.quick_mark_created_at,
     occurrence_date: item.occurrence_date,
     status: item.status,
     important: item.important,
@@ -516,7 +518,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
       const lateRule=storedLate?.pattern?LATE_PATTERN_RULE:LATE_COMPLETION_RULE;
       const lateCompletionTarget=storedLate&&now.getTime()>=storedLate.at&&now.getTime()<storedLate.at+LATE_COMPLETION_WINDOW_MS&&
         (!priorRule||getRulePriority(priorRule)<getRulePriority(lateRule))&&rhythmLocallyAllowed(careState,now,lateRule)?storedLate:undefined;
-      const timedRule=storedTimed?.mode==='on_time'?ON_TIME_MARK_RULE:EARLY_MARK_RULE;
+      const timedRule=completionRuleForMode(storedTimed?.mode??'early');
       const timedCompletionTarget=storedTimed&&now.getTime()>=storedTimed.at&&now.getTime()<storedTimed.at+TIMED_COMPLETION_WINDOW_MS&&
         (!priorRule||getRulePriority(priorRule)<getRulePriority(timedRule))&&rhythmLocallyAllowed(careState,now,timedRule)?storedTimed:undefined;
       const nag=controllerRef.current.evaluateDueTasks({now,screen,state,tasks,authoritativeTasks:true,
@@ -706,7 +708,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         // Seed the full bounded week with one call, including days the app is closed.
         const routinePreparation = supabase.rpc('prepare_routine_week',{p_date:occurrenceDate,...calendarGuard})
           .then(({error}) => Boolean(error), () => true);
-        const taskSelect = 'id, title, kind, effort, important, schedule_time, duration_min, recurrence, routine_start_date, offline_revision';
+        const taskSelect = 'id, title, kind, effort, important, schedule_time, duration_min, recurrence, routine_start_date, offline_revision, quick_mark_created_at';
         const [todayRows, futureRows, failedRoutinePrep, routineRows] = await Promise.all([
           supabase.from('task_occurrences').select(occurrenceSelect)
             .eq('occurrence_date', occurrenceDate).order('scheduled_at',{ascending:true,nullsFirst:false}),
@@ -763,6 +765,7 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
                   routineDays: task.kind==='routine'?readRoutineDays(task.recurrence):undefined,
                   scheduled_at: occurrence.scheduled_at,
                   completed_at: occurrence.completed_at,
+                  quick_mark_created_at:task.quick_mark_created_at,
                   occurrence_date: occurrence.occurrence_date,
                   status: occurrence.status,
                   xp_awarded: occurrence.xp_awarded,

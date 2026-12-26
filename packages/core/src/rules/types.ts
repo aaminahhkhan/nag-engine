@@ -51,6 +51,7 @@ export interface TaskContext {
   important?: boolean;
   duration_min?: number | null;
   completed_at?: string | null;
+  quick_mark_created_at?:string|null;
 }
 
 export interface PrayerContext {
@@ -68,7 +69,10 @@ export type DeferredTaskReminder={key:string;phase:'at_time'|'unmarked_grace_pas
 export type ReviewSlotTarget={day:string;zone:string;clock:string;at:number};
 export type EveningReviewTarget=ReviewSlotTarget&{total:number;pending:number};
 export type LateCompletionTarget={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number;clock:string;pattern:boolean};
-export type TimedCompletionTarget={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number;startsAt:number;duration:number;mode:'early'|'on_time'};
+type CompletionMarkIdentity={day:string;zone:string;taskId:string;occurrenceId:string;eventId:string;at:number};
+export type TimedCompletionTarget=CompletionMarkIdentity&(
+ {startsAt:number;duration:number;mode:'early'|'on_time'}|
+ {mode:'instant';createdAt:number;priorTaskId:string;priorOccurrenceId:string;priorEventId:string;priorAt:number;priorCreatedAt:number});
 export type MoveNagTarget={taskId:string;occurrenceId:string;day:string;scheduledAt:number;at:number};
 export interface EngineContext {
   current_screen?: string;
