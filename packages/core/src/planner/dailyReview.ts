@@ -1,7 +1,7 @@
 import {sortTasksUrgentFirst,type HomeTaskItem} from '../home/taskOrdering';
 import {profileDayKey} from '../clock/profileDay';
 import {protectedTimelineOccurrences,type ProtectedKind,type ProtectedTime} from './protectedTime';
-import {validProjectDate,nextDatedProject,type ProjectCard} from './projects';
+import {validProjectDate,nextDatedProject,projectDeadlineState,type ProjectCard} from './projects';
 import {validLifeQuestTimezone} from './onboarding';
 import {validOneOffEditSource,type OneOffEditSource} from './reviewedOneOffEdit';
 
@@ -35,6 +35,25 @@ export function dailyReviewSnapshot(tasks:readonly HomeTaskItem[],projects:reado
   }
   const deadline=nextDatedProject([...projects],day);
   return {counts:{done:today.filter(t=>t.status==='done').length,pending:pending.length,skipped:today.filter(t=>t.status==='skipped').length,studyDoneMinutes,studyPendingMinutes},focus,deadline:deadline?{title:deadline.title,day:deadline.dueDate}:null};
+}
+
+/** One nearby, actually saved exam. Calendar days are not elapsed hours.
+ * No guessed workload, readiness, exam time or free study time. */
+export type DailyExamCue={id:string;title:string;day:string;days:number;beforeExam:number};
+export function dailyExamCue(cards:readonly ProjectCard[],day:string):DailyExamCue|null{
+ if(!validProjectDate(day))return null;
+ const ids=new Map<string,number>();for(const card of cards)ids.set(card.id,(ids.get(card.id)??0)+1);
+ const candidates:DailyExamCue[]=[];
+ for(const card of cards){
+  if(card.kind!=='exam'||!card.id||ids.get(card.id)!==1||!card.title.trim())continue;
+  const deadline=projectDeadlineState(card,day);
+  if(deadline.kind!=='upcoming'||deadline.days>3)continue;
+  const sessions=card.studyPlan?.sessions??[];
+  const sessionIds=new Map<string,number>();for(const s of sessions)sessionIds.set(s.id,(sessionIds.get(s.id)??0)+1);
+  const beforeExam=sessions.filter(s=>s.id&&sessionIds.get(s.id)===1&&s.complete===false&&validProjectDate(s.day)&&s.day>=day&&s.day<card.dueDate&&Number.isSafeInteger(s.minutes)&&s.minutes>0).length;
+  candidates.push({id:card.id,title:card.title,day:card.dueDate,days:deadline.days,beforeExam});
+ }
+ return candidates.sort((a,b)=>a.day.localeCompare(b.day)||a.title.localeCompare(b.title)||a.id.localeCompare(b.id))[0]??null;
 }
 
 /** Only real current unfinished one-offs are offered. A carry-over is

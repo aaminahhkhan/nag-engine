@@ -532,6 +532,10 @@
     {
       "name": "memoryTopicBrowserSmoke.cjs",
       "timeout_seconds": 180
+    },
+    {
+      "name": "dailyExamCueBrowserSmoke.cjs",
+      "timeout_seconds": 180
     }
   ]
 }

@@ -106,7 +106,7 @@ type ChatProps = {
   onProtectedDraft?:(draft:ChatProtectedTimeDraft)=>void;
   onCaptureSyllabus?: (batch:ChapterImport)=>Promise<ChapterImportOutcome|'unconfirmed'>;
   onCaptureCards: (items: ReviewedCardInput[],guard?:()=>boolean) => Promise<ReviewedCardResult | null>;
-  onCards: (cardId?:string) => void;
+  onCards: (cardId?:string,returnToCheckin?:boolean) => void;
   onCardDeadline?:(seed:ChatCardReviewSeed)=>void;
   onLearningRoadmap?:(seed:ChatLearningRoadmapSeed)=>void;
   onRevisionBatch?:(seed:ChatRevisionBatchSeed)=>void;
@@ -2336,6 +2336,8 @@ export default function XChatScreen({ active=true,restCheckInAllowed=false,restQ
       {dailyReview&&<View style={styles.focusedReviewSurface}>
         <DailyReviewPanel active={active} key={dailyReview.mode+'/'+dailyReview.day} ownerId={ownerId} mode={dailyReview.mode} day={dailyReview.day} today={today}
           timeZone={timeZone} now={now} tasks={tasks} projects={projects} dataReady={projectsReady&&!agendaLoading&&!busy&&!taskError}
+          examCueAllowed={restAllowedNow()&&protectedReady&&!offlineAgenda&&isAppForeground()&&!(restOfferEnds!==null&&restOfferEnds>now.getTime())&&!(restFollowUp&&restFollowUp.restEndsAt>now.getTime())&&!(Platform.OS==='web'&&typeof document!=='undefined'&&document.visibilityState==='hidden')&&!protectedBlocks.some(row=>Date.parse(row.starts_at)<=now.getTime()&&Date.parse(row.ends_at)>now.getTime())}
+          verifyCards={onVerifyCards} onReviewExam={id=>onCards(id,true)}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onWeeklyTimeline?()=>onWeeklyTimeline():undefined}
           onCare={onCareReview?()=>onCareReview({kind:'open'},()=>{}):undefined} onCarryOver={reviewCarryover}
           onYesterday={onRecovery?()=>openCheckinDay('morning'):undefined} onTomorrow={onWeeklyTimeline?()=>openCheckinDay('evening'):undefined}

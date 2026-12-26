@@ -2,7 +2,7 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import AsyncStorage from '../lib/accountStorage';
 import {useEffect,useRef,useState} from 'react';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {dailyCarryoverTasks,dailyReviewSnapshot,dailyReviewProtectedSummary,dailyReviewHistory,validProjectDate,protectedLabels,careDuration,careSummary,readDailyReviews,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewHistoryFilter,type DailyReviewStage,type HomeTaskItem,type ProjectCard,type ProtectedTime,type ProtectedKind} from '@foundation/core';
+import {dailyCarryoverTasks,dailyExamCue,formatProjectDate,dailyReviewSnapshot,dailyReviewProtectedSummary,dailyReviewHistory,validProjectDate,protectedLabels,careDuration,careSummary,readDailyReviews,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewHistoryFilter,type DailyReviewStage,type HomeTaskItem,type ProjectCard,type ProtectedTime,type ProtectedKind} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
@@ -13,8 +13,8 @@ import {useDailyCareLog} from '../lib/useDailyCareLog';
 const energyTone={low:meaning.care,steady:meaning.plan,high:meaning.pending,unspecified:meaning.muted} as const;
 const historySections=[{id:'all',label:'All'},{id:'morning',label:'Morning'},{id:'evening',label:'Evening'}] as const;
 
-type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
-export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,onTimeline,onCare,onCarryOver,onYesterday,onTomorrow,onClose,onAgenda,onCards,onSaved}:Props){
+type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;examCueAllowed?:boolean;verifyCards?:(cards:ProjectCard[])=>Promise<boolean>;onReviewExam?:(id:string)=>void;onTimeline?:()=>void;onCare?:()=>boolean;onCarryOver?:(task:HomeTaskItem)=>Promise<boolean>;onYesterday?:()=>boolean;onTomorrow?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
+export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,examCueAllowed=false,verifyCards,onReviewExam,onTimeline,onCare,onCarryOver,onYesterday,onTomorrow,onClose,onAgenda,onCards,onSaved}:Props){
   const art=usePaletteStyles(paletteBase_art);
   const styles=usePaletteStyles(paletteBase_styles);
 
@@ -57,6 +57,35 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   },[key,day,mode,timeZone,reload]);
   const snapshot=dailyReviewSnapshot(tasks,projects,day,now);
   const current=day===today&&dataReady&&profileDayKey(new Date(),timeZone)===day,opened=loadedScope.current===scope&&history!==null;
+  const candidate=mode!=='history'&&current&&active&&examCueAllowed&&opened&&energy!=='low'&&onReviewExam&&verifyCards?dailyExamCue(projects,day):null;
+  // Bind the suggestion to the exact loaded card array, owner, day and zone.
+  // Only a verified current snapshot earns an actionable line.
+  const candidateIdentity=candidate?JSON.stringify([scope,candidate]):null;
+  const [verifiedExam,setVerifiedExam]=useState<{identity:string;cards:ProjectCard[]}|null>(null);
+  const [examNotice,setExamNotice]=useState(''),[examOpening,setExamOpening]=useState(false);
+  const examLive=useRef({candidateIdentity,projects,active,current,examCueAllowed,scope});examLive.current={candidateIdentity,projects,active,current,examCueAllowed,scope};
+  const examSerial=useRef(0),examLock=useRef(false);
+  useEffect(()=>{
+   const serial=++examSerial.current;let live=true;
+   examLock.current=false;setExamOpening(false);setVerifiedExam(null);setExamNotice('');
+   if(candidateIdentity&&verifyCards)void verifyCards(projects).then(ok=>{
+    if(live&&ok&&serial===examSerial.current&&examLive.current.candidateIdentity===candidateIdentity&&examLive.current.projects===projects)
+      setVerifiedExam({identity:candidateIdentity,cards:projects});
+   }).catch(()=>{});
+   return()=>{live=false;++examSerial.current;examLock.current=false;};
+  },[candidateIdentity,projects,verifyCards]);
+  const cue=candidate&&verifiedExam?.identity===candidateIdentity&&verifiedExam.cards===projects?candidate:null;
+  const reviewExam=async()=>{
+   if(!cue||!onReviewExam||!verifyCards||examLock.current||saving)return;
+   const start=examLive.current,serial=++examSerial.current;
+   const still=()=>{const live=examLive.current;return serial===examSerial.current&&live.active&&live.current&&live.examCueAllowed&&live.scope===start.scope&&live.projects===start.projects&&live.candidateIdentity===start.candidateIdentity&&profileDayKey(new Date(),timeZone)===day;};
+   examLock.current=true;setExamOpening(true);setExamNotice('');
+   try{
+    if(!still()||!await verifyCards(projects)||!still()){if(serial===examSerial.current){setVerifiedExam(null);setExamNotice('The saved exam changed. Reopen the check-in to review it.');}return;}
+    onReviewExam(cue.id);
+   }catch{if(serial===examSerial.current){setVerifiedExam(null);setExamNotice('Could not confirm that saved exam. Nothing changed.');}}
+   finally{if(serial===examSerial.current){examLock.current=false;setExamOpening(false);}}
+  };
   const carryRows=mode==='evening'&&current&&onCarryOver?dailyCarryoverTasks(tasks,day,now):[];
   const openCarry=async(task:HomeTaskItem)=>{
    if(carryLock.current||!current||!active||!onCarryOver||saving)return;
@@ -165,7 +194,14 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
             {([{label:'Done',count:snapshot.counts.done,tone:'done'},{label:'Left',count:snapshot.counts.pending,tone:'pending'},{label:'Skipped',count:snapshot.counts.skipped,tone:'muted'}] as const).map(({label,count,tone})=><View key={label} style={[styles.stat,{backgroundColor:meaning[tone].surface,borderColor:meaning[tone].border}]}><Text style={[styles.number,{color:meaning[tone].ink}]}>{count}</Text><Text style={[styles.statLabel,{color:meaning[tone].ink}]}>{label}</Text></View>)}
           </View>
           <Text style={styles.workNote}>Study: {snapshot.counts.studyDoneMinutes} min logged today · {snapshot.counts.studyPendingMinutes} min left today</Text>
-          {snapshot.deadline&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
+          {cue?<View style={styles.examCue} testID="daily-exam-cue">
+            <Text style={styles.examKicker}>X NOTICED</Text>
+            <Text style={styles.examTitle}>{cue.title} is {cue.days===1?'tomorrow':'in '+cue.days+' days'}.</Text>
+            <Text style={styles.workNote}>{formatProjectDate(cue.day)} · {cue.beforeExam?cue.beforeExam+' unchecked study block'+(cue.beforeExam===1?'':'s')+' saved before the exam.':'No upcoming study blocks are saved before the exam.'} Take a look only if you want to. Nothing new is scheduled.</Text>
+            {button('Review saved exam plan',()=>void reviewExam(),false,examOpening,'Review exam plan',true)}
+          </View>:null}
+          {snapshot.deadline&&(!cue||cue.title!==snapshot.deadline.title||cue.day!==snapshot.deadline.day)&&<Text style={styles.workNote}>Next deadline: {snapshot.deadline.title} · {snapshot.deadline.day}</Text>}
+          {!!examNotice&&<Text accessibilityLiveRegion="polite" style={styles.workNote}>{examNotice}</Text>}
           <Text style={styles.workNote}>{mode==='morning'?'Pick one priority only if you have time.':'Anything unfinished can stay unfinished. Rest is allowed.'}</Text>
         </View>
         {mode==='morning'&&onYesterday&&<View style={styles.historyFilter} testID="morning-yesterday">
@@ -274,7 +310,8 @@ const styles=StyleSheet.create({
  panel:{flex:1,minHeight:0,backgroundColor:blue.night},scroll:{flex:1,minHeight:0},content:{padding:12,gap:10,paddingBottom:18},footer:{padding:12,gap:6,borderTopWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.night},leave:{margin:12,padding:12,gap:9,borderColor:blue.tileBorder,borderWidth:1,borderRadius:8,backgroundColor:blue.tile},disabled:{opacity:.5},
  disclosure:{minHeight:44,justifyContent:'center',alignItems:'flex-start',paddingHorizontal:8},disclosureLabel:{color:meaning.secondaryLink,fontSize:14,fontWeight:'700'},paperLink:{color:meaning.paperLink,fontSize:14,fontWeight:'800'},personal:{padding:12,gap:8,borderRadius:12,borderWidth:1,borderBottomWidth:3,borderColor:blue.paperBorder,backgroundColor:blue.paper},
  personalRow:{padding:10,gap:4,borderRadius:8,borderWidth:1},prayerRow:{backgroundColor:meaning.prayer.surface,borderColor:meaning.prayer.border},planRow:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},careRow:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},prayerLabel:{color:meaning.prayer.ink,fontSize:15,fontWeight:'800'},planLabel:{color:meaning.plan.ink,fontSize:15,fontWeight:'800'},careLabel:{color:meaning.care.ink,fontSize:15,fontWeight:'800'},
- workCard:{padding:12,gap:8,borderRadius:12,borderWidth:1,borderBottomWidth:3,borderColor:blue.paperBorder,backgroundColor:blue.paper},workKicker:{color:blue.secondary,fontSize:10,fontWeight:'800',letterSpacing:1.2},workTitle:{color:blue.ink,fontSize:18,fontWeight:'800'},workNote:{color:blue.ink,fontSize:13,lineHeight:19},statLabel:{fontSize:12,fontWeight:'700'},
+ workCard:{padding:12,gap:8,borderRadius:12,borderWidth:1,borderBottomWidth:3,borderColor:blue.paperBorder,backgroundColor:blue.paper},examCue:{gap:6,padding:10,borderRadius:10,backgroundColor:meaning.pending.surface,borderColor:meaning.pending.border,borderWidth:1},examKicker:{fontSize:10,fontWeight:"800",color:meaning.pending.ink},examTitle:{fontSize:15,fontWeight:"800",lineHeight:21,color:meaning.pending.ink},
+  workKicker:{color:blue.secondary,fontSize:10,fontWeight:'800',letterSpacing:1.2},workTitle:{color:blue.ink,fontSize:18,fontWeight:'800'},workNote:{color:blue.ink,fontSize:13,lineHeight:19},statLabel:{fontSize:12,fontWeight:'700'},
  heading:{color:blue.cream,fontWeight:'800',fontSize:18},title:{color:blue.gold,fontSize:15,fontWeight:'700'},note:{color:blue.cream,fontSize:13,lineHeight:19},
  historyFilter:{padding:10,gap:6,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},
  historyDateRow:{flexDirection:'row',alignItems:'center',gap:6},historyDate:{flex:1,minWidth:0,minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,paddingHorizontal:9,backgroundColor:'#fffaf0',color:blue.ink,fontSize:14},

@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,dailyReviewIntent,dailyReviewSnapshot,dailyReviewProtectedSummary,readDailyReviews,saveDailyReview,dailyReviewHistory,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
+import {dailyCarryoverTasks,sameDailyCarryoverTask,matchesDailyCarryoverSource,dailyReviewIntent,dailyReviewSnapshot,dailyExamCue,dailyReviewProtectedSummary,readDailyReviews,saveDailyReview,dailyReviewHistory,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
 const day='2026-12-23';
 const task=(id:string,status:HomeTaskItem['status'],date=day):HomeTaskItem=>({id,task_id:id,title:id,occurrence_date:date,status,effort:2,important:false,xp_awarded:0,coins_awarded:0,duration_min:20});
 const card:ProjectCard={id:'exam',title:'Exam',kind:'exam',dueDate:'2026-12-24',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
@@ -22,6 +22,23 @@ describe('evening one-off carry-over',()=>{
   for(const changed of [{...source,title:'Peer changed'},{...source,day:'2026-12-24'},{...source,clock:'23:56'},{...source,at:day+'T18:56:00Z'},{...source,override:true},{...source,minutes:25},{...source,task_id:'00000000-0000-4000-8000-000000000999'}])expect(matchesDailyCarryoverSource(item,changed,day)).toBe(false);
   expect(sameDailyCarryoverTask(item,{...item,effort:3})).toBe(false);expect(sameDailyCarryoverTask(item,{...item,schedule_time:'23:55:00'})).toBe(true);
   expect(matchesDailyCarryoverSource({...item,status:'done'},source,day)).toBe(false);
+ });
+});
+describe('nearby saved exam cue',()=>{
+ it('uses profile calendar days and counts only distinct upcoming unchecked blocks strictly before the exam',()=>{
+  const exam={...card,dueDate:'2026-12-26',studyPlan:{...card.studyPlan!,sessions:[...card.studyPlan!.sessions,{id:'exam-day',day:'2026-12-26',complete:false,topic:'Exam day',minutes:15}]}};
+  const rows=[{...card,id:'project',kind:'project' as const},exam,{...card,id:'later',dueDate:'2026-12-27'}];
+  const before=JSON.stringify(rows);
+  expect(dailyExamCue(rows,day)).toEqual({id:'exam',title:'Exam',day:'2026-12-26',days:3,beforeExam:2});
+  expect(dailyExamCue(rows,'2026-12-25')?.days).toBe(1);
+  expect(JSON.stringify(rows)).toBe(before);
+ });
+ it('rejects duplicate identities, invalid/undated/completed/elapsed/today exams and distant dates',()=>{
+  for(const row of [{...card,completed:true},{...card,dueDate:day},{...card,dueDate:'2026-12-22'},{...card,dueDate:'2026-02-30'},{...card,dueDate:''},{...card,dueDate:'2026-12-27'}])expect(dailyExamCue([row],day)).toBeNull();
+  expect(dailyExamCue([card,card],day)).toBeNull();
+  expect(dailyExamCue([card],'invalid')).toBeNull();
+  const duplicate={...card,studyPlan:{...card.studyPlan!,sessions:[...card.studyPlan!.sessions,card.studyPlan!.sessions[1]]}};
+  expect(dailyExamCue([duplicate],day)?.beforeExam).toBe(0);
  });
 });
 describe('daily X review',()=>{

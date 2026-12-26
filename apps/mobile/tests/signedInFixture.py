@@ -755,6 +755,17 @@ class Handler(BaseHTTPRequestHandler):
                     if a["profile"].get("onboarded_at"):return self.respond(None)
                     a["profile"].update(b)
                     return self.respond({"user_id":owner,"onboarded_at":a["profile"]["onboarded_at"],"nags_enabled":a["profile"]["nags_enabled"]})
+                # Explicitly enabled only for the isolated browser exam-cue
+                # journey. This is not an alert permission or a production path.
+                if os.environ.get("LIFEQUEST_QA_EXAM_CUE")=="1" and email==FRESH and set(b)=={"nags_enabled"}:
+                    if type(b["nags_enabled"]) is not bool or not a["profile"].get("onboarded_at"):
+                        return self.reject("Exact authored fictional reminder preference required")
+                    if q.get("user_id")!=["eq."+owner] or q.get("timezone")!=["eq."+a["profile"]["timezone"]]:
+                        return self.reject("Exact Settings owner and zone required",403)
+                    if q.get("nags_enabled")!=["eq."+str(a["profile"]["nags_enabled"]).lower()]:
+                        return self.respond({"code":"PGRST116","message":"Settings changed"},406)
+                    a["profile"]["nags_enabled"]=b["nags_enabled"]
+                    return self.respond({"user_id":owner})
                 # Only the dedicated returning-account Settings test may edit
                 # harmless intensity and quiet hours; never enable OS alerts.
                 settings=set(b)

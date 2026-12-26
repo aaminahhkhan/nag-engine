@@ -1,6 +1,8 @@
 """Check the fictional loopback contract itself rejects unintended operations."""
 from zoneinfo import ZoneInfo
 import json
+import os
+from unittest.mock import patch
 from http.server import ThreadingHTTPServer
 import threading
 import unittest
@@ -241,6 +243,24 @@ class FixtureContract(unittest.TestCase):
         self.assertTrue(task.get("archived_at"))
         self.assertEqual(self.call(path,token,payload)[1],receipt)
         self.assertEqual(len(a["routine_stop_receipts"]),2)
+
+    def test_exam_cue_fixture_reminder_opt_in_is_narrow_and_compare_checked(self):
+        returning,other=self.login(fixture.EXISTING)
+        status,result=self.call("/auth/v1/signup",data={"email":fixture.FRESH,"password":fixture.PASSWORD})
+        self.assertEqual(status,200)
+        token,owner=result["access_token"],result["user"]["id"]
+        setup="/rest/v1/profiles?user_id=eq."+owner+"&onboarded_at=is.null&select=user_id,onboarded_at,nags_enabled"
+        self.assertEqual(self.call(setup,token,{"display_name":"Exam Nora","timezone":"UTC","nags_enabled":False,"onboarded_at":"2026-12-23T12:00:00Z"},"PATCH")[0],200)
+        base="/rest/v1/profiles?user_id=eq."+owner+"&timezone=eq.UTC&select=user_id"
+        with patch.dict(os.environ,{"LIFEQUEST_QA_EXAM_CUE":"0"}):
+            self.assertEqual(self.call(base+"&nags_enabled=eq.false",token,{"nags_enabled":True},"PATCH")[0],400)
+        with patch.dict(os.environ,{"LIFEQUEST_QA_EXAM_CUE":"1"}):
+            self.assertEqual(self.call(base+"&nags_enabled=eq.false",returning,{"nags_enabled":True},"PATCH")[0],403)
+            self.assertEqual(self.call(base,token,{"nags_enabled":True},"PATCH")[0],406)
+            self.assertEqual(self.call(base+"&nags_enabled=eq.false",token,{"nags_enabled":True},"PATCH")[0],200)
+            self.assertEqual(self.call(base+"&nags_enabled=eq.false",token,{"nags_enabled":False},"PATCH")[0],406)
+            self.assertEqual(self.call(base+"&nags_enabled=eq.true",token,{"nags_enabled":False},"PATCH")[0],200)
+            self.assertFalse(self.call("/rest/v1/profiles",token)[1]["nags_enabled"])
 
     def test_settings_peer_compare(self):
         token,owner=self.login(fixture.EXISTING)
