@@ -25,12 +25,17 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
     const opener = doc.activeElement instanceof HTMLElement && doc.activeElement !== doc.body ? doc.activeElement : null;
     const candidates = () => panelOptions(node);
     const focusStart = () => (candidates()[0] ?? node).focus({ preventScroll:true });
+    // React Native Web's TextInput stops keydown on the way back up.
+    // Read the letter editor's navigation keys before they reach the fields.
+    const captureKeys = kind === 'future-letters';
     const onFocus = (event: FocusEvent) => {
       if (event.target instanceof Node && !node.contains(event.target)) focusStart();
     };
     const onKey = (event: KeyboardEvent) => {
+      if (captureKeys && event.isComposing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
+        if (captureKeys && event.repeat) return;
         dismissRef.current();
       } else if (event.key === 'Tab') {
         const options = candidates();
@@ -43,10 +48,10 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
     };
 
     focusStart();
-    doc.addEventListener('keydown', onKey);
+    doc.addEventListener('keydown', onKey, captureKeys);
     doc.addEventListener('focusin', onFocus);
     return () => {
-      doc.removeEventListener('keydown', onKey);
+      doc.removeEventListener('keydown', onKey, captureKeys);
       doc.removeEventListener('focusin', onFocus);
       doc.defaultView?.requestAnimationFrame(() => {
         if (doc.activeElement !== doc.body && !node.contains(doc.activeElement)) return;

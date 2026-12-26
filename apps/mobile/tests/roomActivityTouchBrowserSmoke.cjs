@@ -98,12 +98,18 @@ async function checkLetterSaves(browser,width,height) {
       await page.keyboard.press(key);
       assert(await dialog.evaluate(node=>node.contains(document.activeElement)),'Letter dialog contains keyboard focus');
     }
+    await page.getByLabel('Letter message',{exact:true}).focus();
     await page.keyboard.press('Escape');
     await button(page,'Keep writing').waitFor();
     await button(page,'Keep writing').click();
     assert.equal(await page.getByLabel('Letter message',{exact:true}).inputValue(),'Unsealed personal draft');
     await button(page,'Back to letters').click();
     await button(page,'Continue draft').click();
+    assert.equal(await page.getByLabel('Opening date',{exact:true}).inputValue(),date);
+    await page.getByLabel('Opening date',{exact:true}).focus();
+    await page.keyboard.press('Escape');
+    await button(page,'Keep writing').waitFor();
+    await page.keyboard.press('Escape');
     assert.equal(await page.getByLabel('Opening date',{exact:true}).inputValue(),date);
     const primary=await button(page,'Seal my letter').boundingBox();
     assert(primary&&primary.height>=44&&primary.width>=44,'The main letter action is touch-sized');
