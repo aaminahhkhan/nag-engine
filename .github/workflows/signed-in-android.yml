@@ -314,6 +314,7 @@ jobs:
             done
             curl -fsS http://127.0.0.1:18765/health
             LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/cross-domain-plan NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInCrossDomainPlanBrowserSmoke.cjs
+            LIFEQUEST_AUTH_WIDTH="$width" LIFEQUEST_QA_URL=http://127.0.0.1:8766/ LIFEQUEST_QA_SHOTS=/tmp/lifequest-signed-in-auth/cross-domain-plan NODE_PATH=/tmp/lifequest-auth-browser/node_modules node apps/mobile/tests/signedInCombinedPlanningBrowserSmoke.cjs
             kill "$fixture"
             wait "$fixture" || true
           done

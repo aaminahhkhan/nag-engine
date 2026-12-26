@@ -422,6 +422,13 @@ def reviewed_agenda_schedule():
     button("Review available task times",scroll=True)
     ui.scroll_find("Select suggested time for Birch prepare lesson · 08:10 – 08:40 · 30 min",exact=False)
     ui.scroll_find("Select suggested time for Birch review homework · 14:20 – 14:45 · 25 min",exact=False)
+    first_choice="Select suggested time for Birch prepare lesson · 08:10 – 08:40 · 30 min"
+    ui.study_tap(first_choice,exact=False)
+    ui.scroll_find("Only this selected date will be saved. Other dates stay unchanged.")
+    ui.scroll_find("Save 1 selected task time")
+    ui.capture("multi-date-agenda-one-date-selected")
+    ui.study_tap(first_choice,exact=False)
+    ui.scroll_find("Save 2 selected task times")
     ui.capture("multi-date-agenda-reviewed")
     button("Save 2 selected task times",scroll=True);ui.scroll_find("2 task times saved together.")
     ui.capture("multi-date-agenda-receipt");button("View Agenda for "+later,scroll=True)

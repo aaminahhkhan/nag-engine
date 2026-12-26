@@ -72,12 +72,14 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
     await review.getByText(/PRIVATE LOCAL REST/).waitFor();assert.equal(await review.getByText(/09:15.*09:45/).count(),1);assert.equal(await review.getByText(/12:10.*12:40/).count(),1);
    };
    await reviewTomorrow(w===430);
-   assert.equal(attempts.length,0);const check=review.getByRole('checkbox',{name:'Select suggested time for Write notes · 12:10 – 12:40 · 30 min',exact:true});
-   await check.tap();await b('Save 1 selected task time').waitFor();await check.tap();await b('Save 2 selected task times').waitFor();assert.equal(attempts.length,0);
+   assert.equal(attempts.length,0);assert.equal(await f('Window start').count(),0,'successful review must replace the availability form');
+   await b('Edit availability').tap();assert.equal(await review.count(),0);assert.equal(await f('Window start').inputValue(),'09:00');assert.equal(await f('Window end').inputValue(),'13:00');assert.equal(await f('Rest minutes at start').inputValue(),'15');
+   await b('Review available task times').tap();await review.waitFor();const check=review.getByRole('checkbox',{name:'Select suggested time for Write notes · 12:10 – 12:40 · 30 min',exact:true});
+   await check.tap();await b('Save 1 selected task time').waitFor();await review.getByText('1 selected · 1 date',{exact:true}).waitFor();assert.equal(await check.getAttribute('aria-checked'),'false');await check.tap();await b('Save 2 selected task times').waitFor();assert.equal(attempts.length,0);
    await review.getByText('Review your suggested times').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/batch-review-'+w+'.png'});
    if(w===320){
     await page.evaluate(({k,target})=>localStorage.setItem(k,JSON.stringify({version:1,entries:[{id:'local-new-conflict',kind:'rest',title:'Changed private rest',day:target,time:'09:15',minutes:90}]})),{k:protectedKey(owner),target});
-    await b('Save 2 selected task times').tap();await t('Couldn’t confirm the schedule. Check the saved request before trying again.').waitFor();assert.equal(attempts.length,0);
+    await b('Save 2 selected task times').tap();await t('Couldn’t confirm the schedule. Check the saved request before trying again.').waitFor();assert.equal(attempts.length,0);assert.equal(await review.count(),0,'failed unsaved review must be cleared');
     await page.evaluate(({k,value})=>localStorage.setItem(k,value),{k:protectedKey(owner),value:originalProtected});
     await b('Reload planning data').tap();await b('Review available task times').tap();await review.waitFor();await b('Save 2 selected task times').waitFor();
    }

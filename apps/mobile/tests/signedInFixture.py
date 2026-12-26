@@ -549,7 +549,7 @@ def apply_agenda_plan(a,plan,current):
 
 def get_filtered(rows, q):
     for key, values in q.items():
-        if key not in {"id", "task_id", "occurrence_date", "status", "kind", "prayer"}:
+        if key not in {"id", "task_id", "occurrence_date", "status", "kind", "prayer", "date"}:
             continue
         for value in values:
             op, _, rhs = value.partition(".")
@@ -743,7 +743,9 @@ class Handler(BaseHTTPRequestHandler):
                 if endpoint == "prayer_daily_locks" and email == PRAYER_USER:
                     return self.respond({"early_attempts":0,"locked":False,"locked_until":None})
                 if endpoint == "day_closures":
-                    return self.respond([{"date": d} for d in sorted(a["closures"])])
+                    if "user_id" in q and q["user_id"] != ["eq."+owner]:
+                        return self.reject("Different fixture closure owner",403)
+                    return self.respond(get_filtered([{"date": d} for d in sorted(a["closures"])],q))
                 if endpoint in READ_TABLES:
                     return self.respond([])
             if self.command == "PATCH" and endpoint == "profiles":

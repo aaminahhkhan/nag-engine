@@ -9,6 +9,7 @@ import BlueHourHeader from './BlueHourHeader';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import {usePaletteStyles} from '../theme/PlayerPalette';
+import {visualSemantics as semantic} from '../theme/visualSemantics';
 
 type Props={owner:string;today:string;zone:string;now:Date;ready:boolean;blocks:NamedStudyBlock[];defaultRest:number;initialOffset?:number;initialSeed?:ChatAgendaWindowSeed;
  verify:()=>Promise<boolean>;onSaved:()=>void;onReload:()=>void;onBack:(day?:string,openAgenda?:boolean)=>void;backLabel?:string};
@@ -38,6 +39,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
  const firstDay=(req:AgendaScheduleRequest)=>agendaSchedulePlans(req)[0].day;
  const savedNotice=(req:AgendaScheduleRequest)=>rowCount(req)+' task time'+(rowCount(req)===1?'':'s')+' saved together.';
  const selectedDays=preview?.filter(p=>p.plan.rows.some(r=>selected.includes(r.id))).length??0;
+ const focusedReview=!!preview?.some(p=>p.plan.rows.length>0);
  const clearReview=()=>{setPreview(null);setSelected([]);setError('');setNotice('');setSeedProblem(false);};
  const invalidate=useCallback(()=>{
   ++generation.current;lock.current=false;ref.current.loaded=false;setLoaded(false);setPending(null);setPendingChecked(false);setPreview(null);setSelected([]);setBusy(false);setDamaged(false);setConfirmDiscard(false);
@@ -166,8 +168,10 @@ export default function AgendaBatchPlannerScreen(props:Props){
    }else{
     if(req||!preview)throw Error('Check existing review');
     const plans=preview.map(p=>({...p.plan,rows:p.plan.rows.filter(r=>selected.includes(r.id))})).filter(p=>p.rows.length);
-    if(!plans.length||multi&&plans.length<2)throw Error('Select tasks');
-    req=multi?{version:2,owner:props.owner,id:Crypto.randomUUID(),zone:props.zone,today:props.today,plans:plans.map(plan=>({request_id:Crypto.randomUUID(),plan}))}:
+    if(!plans.length)throw Error('Select tasks');
+    // A multi-date availability review may leave just one date selected.
+    // Use the existing single-day receipt and validation, never invent a second date.
+    req=plans.length>1?{version:2,owner:props.owner,id:Crypto.randomUUID(),zone:props.zone,today:props.today,plans:plans.map(plan=>({request_id:Crypto.randomUUID(),plan}))}:
      {version:1,owner:props.owner,id:Crypto.randomUUID(),zone:props.zone,today:props.today,plan:plans[0]};
    }
    const plans=agendaSchedulePlans(req);
@@ -201,7 +205,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
    }else if(result==='changed'){
     await persist(null,g);setPreview(null);setSelected([]);setError('The server found a changed task or conflict. No times in this batch were saved. Review the latest plan.');current.current.onSaved();
    }else throw Error('Unconfirmed save');
-  }catch{if(alive(g))setError(errorMessage);}
+  }catch{if(alive(g)){setError(errorMessage);setPreview(null);setSelected([]);}}
   finally{if(alive(g)){lock.current=false;setBusy(false);}}
  };
  const discard=async()=>{
@@ -226,8 +230,8 @@ export default function AgendaBatchPlannerScreen(props:Props){
  return <View style={styles.root} testID="agenda-batch-planner">
   <BlueHourHeader title="Plan several tasks" back={{label:props.backLabel??'Agenda',onPress:()=>props.onBack(lastSaved?firstDay(lastSaved):day),disabled:busy}}/>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   <View style={styles.hero}><Text style={styles.eyebrow}>A PLAN WITH X</Text><Text accessibilityRole="header" style={styles.title}>A little structure, not a packed day.</Text>
-    <Text style={styles.light}>Choose a day or several dates and free windows. Existing appointments, private reminders and rest stay where they are. Select the task times you want, then save them together. Nothing is checked off or rewarded.</Text></View>
+   {!focusedReview&&!pending&&!lastSaved&&<View style={styles.hero}><Text style={styles.eyebrow}>A PLAN WITH X</Text><Text accessibilityRole="header" style={styles.title}>A little structure, not a packed day.</Text>
+    <Text style={styles.light}>Choose a day or several dates and free windows. Existing appointments, private reminders and rest stay where they are. Select the task times you want, then save them together. Nothing is checked off or rewarded.</Text></View>}
    {!!error&&<Text style={styles.alert} accessibilityLiveRegion="polite">{error}</Text>}
    {seedProblem&&<Text style={styles.alert} accessibilityLiveRegion="polite">The profile day, time zone or account changed. Choose your task dates again; nothing was scheduled.</Text>}
    {!!notice&&<Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text>}
@@ -245,7 +249,7 @@ export default function AgendaBatchPlannerScreen(props:Props){
     {!!pending&&pendingChecked&&button('Retry exact schedule',()=>void submit(true),!props.ready||pending.today!==props.today||pending.zone!==props.zone,true)}
     {(damaged||pendingChecked)&&(!confirmDiscard?button('Close local retry copy',()=>setConfirmDiscard(true)):<><Text style={styles.copy}>This only closes the local retry pointer. If a save already reached Agenda, those times stay. Check Agenda before reviewing new times.</Text>{button('Keep retry copy',()=>setConfirmDiscard(false))}{button('Confirm closing local copy',()=>void discard())}</>)}
    </View>}
-   {loaded&&!pending&&!damaged&&!lastSaved&&<View style={styles.panel}>
+   {loaded&&!pending&&!damaged&&!lastSaved&&!focusedReview&&<View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Your available time</Text>
     {button(multi?'Plan one date instead':'Plan several dates',toggleMulti,false,multi)}
     {!multi?<><View style={styles.row}>{button('Previous day',()=>{setOffset(n=>n-1);clearReview();},offset===0)}{button('Next day',()=>{setOffset(n=>n+1);clearReview();},offset===6)}</View>
@@ -264,25 +268,25 @@ export default function AgendaBatchPlannerScreen(props:Props){
    </View>}
    {!!preview&&!pending&&<View style={styles.panel} testID="agenda-batch-review">
     <Text accessibilityRole="header" style={styles.heading}>Review your suggested times</Text>
-    <Text style={styles.copy}>Ten-minute gaps around assigned tasks are preserved. Review up to eight per date; more can stay unscheduled.</Text>
+    <View style={styles.summary}><Text style={styles.summaryText}>{selected.length} selected · {selectedDays} {selectedDays===1?'date':'dates'}</Text><Text style={styles.summaryCopy}>Nothing saved yet. Ten-minute task gaps are preserved. Up to eight tasks per date.</Text></View>
     {preview.map(group=><View key={group.plan.day} style={styles.group}>
     <Text style={styles.heading}>{formatProjectDate(group.plan.day)}</Text>
     <Text style={styles.copy}>{group.plan.start} – {group.plan.end} · {group.plan.rest} min rest</Text>
     {group.plan.rows.map(r=><Pressable key={r.id} accessibilityRole="checkbox" accessibilityLabel={'Select suggested time for '+r.title+' · '+timeRange(r.at,r.end_at)+' · '+r.minutes+' min'} accessibilityState={{checked:selected.includes(r.id),disabled:busy}} aria-checked={selected.includes(r.id)} disabled={busy}
-      onPress={()=>setSelected(v=>v.includes(r.id)?v.filter(id=>id!==r.id):[...v,r.id])} style={[styles.task,selected.includes(r.id)&&styles.selected]}>
-       <Text style={styles.heading}>{selected.includes(r.id)?'✓':'○'} {r.title}</Text><Text style={styles.copy}>{timeRange(r.at,r.end_at)} · {r.minutes} min</Text></Pressable>)}
+      onPress={()=>setSelected(v=>v.includes(r.id)?v.filter(id=>id!==r.id):[...v,r.id])} style={[styles.task,selected.includes(r.id)?styles.taskSelected:styles.taskUnselected]}>
+       <Text style={[styles.heading,selected.includes(r.id)?styles.taskSelectedInk:styles.taskUnselectedInk]}>{selected.includes(r.id)?'✓':'○'} {r.title}</Text><Text style={[styles.copy,selected.includes(r.id)?styles.taskSelectedInk:styles.taskUnselectedInk]}>{timeRange(r.at,r.end_at)} · {r.minutes} min</Text></Pressable>)}
     {!group.plan.rows.length&&<Text style={styles.copy}>No untimed one-off task fits this window. Leave it free or choose another window.</Text>}
     {group.notScheduled>0&&<Text style={styles.copy}>{group.notScheduled} other task{group.notScheduled===1?'':'s'} left unchanged.</Text>}
     {!!group.needsDetails.length&&<Text style={styles.copy}>Needs a time or duration: {group.needsDetails.slice(0,5).join(', ')}{group.needsDetails.length>5?' and more':''}. X will not guess.</Text>}
     {!!group.fixed.length&&<><Text style={styles.heading}>Existing commitments stay fixed</Text>{group.fixed.slice(0,10).map(b=><Text key={b.id} style={styles.copy}>{b.title} · {timeRange(b.startAt,b.endAt)}</Text>)}{group.fixed.length>10&&<Text style={styles.copy}>And {group.fixed.length-10} more fixed commitments.</Text>}</>}
     {!!group.overlaps.length&&<Text style={styles.copy}>Some existing commitments already overlap. New times avoid both.</Text>}
     </View>)}
-    {multi&&selectedDays<2&&<Text style={styles.copy}>Select tasks on at least two dates to save a multi-date plan. For one date, use the one-date planner.</Text>}
+    {multi&&selectedDays===1&&<Text style={styles.copy}>Only this selected date will be saved. Other dates stay unchanged.</Text>}
     {!props.ready&&<Text style={styles.alert} accessibilityLiveRegion="polite">Planning data changed. Reload planning data above, then review again before saving.</Text>}
-    {button('Save '+selected.length+' selected task time'+(selected.length===1?'':'s'),()=>void submit(false),!selected.length||!props.ready||multi&&selectedDays<2,true)}
-    {button('Cancel review',clearReview)}
+    {button('Save '+selected.length+' selected task time'+(selected.length===1?'':'s'),()=>void submit(false),!selected.length||!props.ready,true)}
+    <View style={styles.reviewTools}>{focusedReview&&button('Edit availability',clearReview)}{button('Cancel review',clearReview)}</View>
    </View>}
   </ScrollView>
  </View>;
 }
-const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,padding:14,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12},eyebrow:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:21,lineHeight:27,fontWeight:'800'},light:{color:blue.cream,fontSize:14,lineHeight:20},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:10},heading:{fontSize:16,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},row:{flexDirection:'row',flexWrap:'wrap',gap:8},field:{flex:1,minWidth:86,gap:4},input:{borderRadius:7,borderColor:'#9995b2',borderWidth:1,minHeight:44,paddingHorizontal:8,backgroundColor:'#f7f3ff',color:'#32294A'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:7,justifyContent:'center',alignItems:'center',flexShrink:1},disabled:{opacity:.55},task:{padding:10,gap:4,borderRadius:8,borderColor:blue.paperBorder,borderWidth:1,minHeight:48},group:{gap:8,padding:9,borderWidth:1,borderColor:blue.paperBorder,borderRadius:9},dateTile:{minHeight:48,width:'47%',padding:8,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,flexGrow:1,justifyContent:'center'},dateLabel:{fontSize:14,lineHeight:18,fontWeight:'800',color:blue.ink},dateHint:{fontSize:12,lineHeight:16,color:blue.secondary},selected:{borderColor:'#6B5C95',backgroundColor:'#f1eafc'},alert:{backgroundColor:'#f4dadd',color:'#782d37',padding:10,borderRadius:8,fontSize:14,lineHeight:20},notice:{backgroundColor:'#E5E9D4',color:'#34462b',padding:10,borderRadius:8,fontSize:14,lineHeight:20}});
+const base=StyleSheet.create({root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},hero:{gap:8,padding:14,backgroundColor:blue.tile,borderColor:blue.tileBorder,borderWidth:1,borderRadius:12},eyebrow:{color:blue.gold,fontSize:11,fontWeight:'800',letterSpacing:1},title:{color:blue.cream,fontSize:21,lineHeight:27,fontWeight:'800'},light:{color:blue.cream,fontSize:14,lineHeight:20},panel:{backgroundColor:blue.paper,borderColor:blue.paperBorder,borderWidth:1,borderRadius:12,padding:12,gap:10},heading:{fontSize:16,fontWeight:'800',color:blue.ink},copy:{fontSize:14,lineHeight:20,color:blue.secondary},row:{flexDirection:'row',flexWrap:'wrap',gap:8},field:{flex:1,minWidth:86,gap:4},input:{borderRadius:7,borderColor:'#9995b2',borderWidth:1,minHeight:44,paddingHorizontal:8,backgroundColor:'#f7f3ff',color:'#32294A'},button:{minHeight:44,paddingHorizontal:10,paddingVertical:7,justifyContent:'center',alignItems:'center',flexShrink:1},disabled:{opacity:.55},reviewTools:{flexDirection:'row',gap:8,justifyContent:'space-between',flexWrap:'wrap'},summary:{padding:10,gap:5,borderRadius:8,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},summaryText:{fontSize:16,fontWeight:'800',color:semantic.plan.ink},summaryCopy:{fontSize:14,lineHeight:20,color:semantic.plan.ink},task:{padding:10,gap:4,borderRadius:8,borderWidth:2,minHeight:56},taskSelected:{borderColor:semantic.care.ink,backgroundColor:semantic.care.surface},taskSelectedInk:{color:semantic.care.ink},taskUnselected:{borderColor:semantic.muted.border,backgroundColor:semantic.muted.surface},taskUnselectedInk:{color:semantic.muted.ink},group:{gap:8,padding:9,borderWidth:1,borderColor:blue.paperBorder,borderRadius:9},dateTile:{minHeight:48,width:'47%',padding:8,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,flexGrow:1,justifyContent:'center'},dateLabel:{fontSize:14,lineHeight:18,fontWeight:'800',color:blue.ink},dateHint:{fontSize:12,lineHeight:16,color:blue.secondary},selected:{borderColor:'#6B5C95',backgroundColor:'#f1eafc'},alert:{backgroundColor:'#f4dadd',color:'#782d37',padding:10,borderRadius:8,fontSize:14,lineHeight:20},notice:{backgroundColor:'#E5E9D4',color:'#34462b',padding:10,borderRadius:8,fontSize:14,lineHeight:20}});

@@ -14,7 +14,7 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
  try{for(const[w,h]of[[320,700],[390,844],[430,900]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:true,hasTouch:true,timezoneId:w===430?'UTC':zone,reducedMotion:w===430?'reduce':'no-preference',locale:'en-GB'});
   try{
-   const page=await ctx.newPage(),errors=[],attempts=[],reads=[],otherWrites=[],aiRequests=[],receipts=new Map();let currentOwner=owner,lost=true,commits=0,changed=true,foreign=w===390;
+   const page=await ctx.newPage(),errors=[],attempts=[],partialAttempts=[],reads=[],otherWrites=[],aiRequests=[],receipts=new Map();let currentOwner=owner,lost=true,commits=0,changed=true,foreign=w===390;
    page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date(at(today,'10:00'))});
    const cloud=[
     {id:id(1),task_id:id(101),title:'Read chapter',day:target,clock:null,at:null,minutes:30,kind:'one_off',important:true,locked:false,virtual:false},
@@ -43,6 +43,15 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
       assert.deepEqual(Object.keys(req).sort(),['expected_owner','expected_today','expected_zone','target_days']);assert.equal(req.expected_owner,currentOwner);assert.equal(req.expected_today,today);assert.equal(req.expected_zone,zone);
       reads.push(req);const who=foreign?other:currentOwner;foreign=false;
       data={owner_id:who,today,zone,at:at(today,'10:00'),snapshots:req.target_days.map(day=>({owner_id:who,today,day,zone,at:at(today,'10:00'),rows:cloud.filter(r=>r.day===day||r.day===new Date(Date.parse(day+'T00:00Z')-86400000).toISOString().slice(0,10)&&(r.at||r.clock))}))};
+     }else if(action==='reviewed_agenda_plan_snapshot'){
+      assert.deepEqual(Object.keys(req).sort(),['expected_owner','expected_today','expected_zone','target_day']);assert.equal(req.expected_owner,owner);assert.equal(req.target_day,empty);
+      reads.push(req);data={owner_id:owner,today,day:empty,zone,at:at(today,'10:00'),rows:cloud.filter(r=>r.day===empty||r.day===target&&(r.at||r.clock))};
+     }else if(action==='save_reviewed_agenda_schedule'){
+      assert.deepEqual(Object.keys(req).sort(),['expected_owner','expected_today','expected_zone','p_plan','p_request_id']);assert.equal(req.expected_owner,owner);assert.equal(req.expected_today,today);assert.equal(req.expected_zone,zone);
+      assert.deepEqual([req.p_plan.day,req.p_plan.start,req.p_plan.end,req.p_plan.rest],[empty,'14:00','16:00',0]);assert.deepEqual(req.p_plan.rows.map(r=>[r.title,r.time]),[['One chosen date','14:00']]);
+      assert(!JSON.stringify(req).includes('PRIVATE'));partialAttempts.push(req);
+      const row=cloud.find(x=>x.id===req.p_plan.rows[0].id);row.clock=req.p_plan.rows[0].time;row.at=req.p_plan.rows[0].at;
+      data={owner_id:owner,request_id:req.p_request_id,outcome:'saved',review:{zone,today,plan:req.p_plan},rows:req.p_plan.rows.map(r=>({id:r.id,task_id:r.task_id,at:r.at,end_at:r.end_at}))};receipts.set(owner+req.p_request_id,data);return route.abort('failed');
      }else if(action==='reviewed_agenda_schedule_status'){
       assert.equal(req.expected_owner,currentOwner);assert.deepEqual(Object.keys(req).sort(),['expected_owner','p_request_id']);
       data=receipts.get(currentOwner+req.p_request_id)||{owner_id:currentOwner,request_id:req.p_request_id,outcome:'none'};
@@ -127,10 +136,11 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
     assert.equal(await review.getByText(/14:20.*14:50/).count(),1);assert.equal(await review.getByText(/15:40.*16:10/).count(),1);
     await review.getByText('No untimed one-off task fits this window. Leave it free or choose another window.',{exact:true}).waitFor();
    };
-   await checkRows();assert.equal(attempts.length,0);
+   await checkRows();assert.equal(attempts.length,0);assert.equal(await f('Window start for 25 Dec 2026').count(),0);
+   await b('Edit availability').tap();assert.equal(await f('Window start for 27 Dec 2026').inputValue(),'14:00');await b('Review available task times').tap();await checkRows();
    const late1=review.getByRole('checkbox',{name:'Select suggested time for Prepare lesson · 14:20 – 14:50 · 30 min',exact:true});
    const late2=review.getByRole('checkbox',{name:'Select suggested time for Review homework · 15:40 – 16:10 · 30 min',exact:true});
-   await late1.tap();await late2.tap();assert.equal(await b('Save 2 selected task times').isEnabled(),false);
+   await late1.tap();await late2.tap();assert.equal(await b('Save 2 selected task times').isEnabled(),true);await t('Only this selected date will be saved. Other dates stay unchanged.').waitFor();
    await late1.tap();await late2.tap();await b('Save 4 selected task times').waitFor();
    await review.getByText('Review your suggested times').scrollIntoViewIfNeeded();await page.screenshot({path:out+'/multi-review-'+w+'.png'});
    // Cancel keeps the authored dates and hours.
@@ -165,6 +175,17 @@ const originalProtected=JSON.stringify({version:1,entries:[{id:'break',kind:'res
    assert.equal(commits,1);assert.equal(await pending(),null);assert.equal(cloud[0].clock,'09:15');assert.equal(cloud[4].clock,'14:20');assert.equal(cloud[5].clock,'15:40');
    await page.screenshot({path:out+'/multi-saved-'+w+'.png'});await b('View Agenda for 27 Dec 2026').tap();
    await page.getByRole('tab',{name:'Coming up'}).waitFor();await page.getByText('Prepare lesson',{exact:true}).waitFor();
+   // A multi-date selection may finish with only one chosen date. Do not
+   // force the owner to reconstruct their hours in a different screen.
+   cloud.push({id:id(8),task_id:id(108),title:'Leave this date free',day:target,clock:null,at:null,minutes:20,kind:'one_off',important:true,locked:false,virtual:false},{id:id(9),task_id:id(109),title:'One chosen date',day:empty,clock:null,at:null,minutes:20,kind:'one_off',important:true,locked:false,virtual:false});
+   await page.goto(site+'#/agenda');await b('Plan several tasks').tap();await b('Plan several dates').tap();
+   for(const chip of await screen.getByRole('checkbox').all()){const name=await chip.getAttribute('aria-label'),want=/25 Dec 2026|26 Dec 2026/.test(name||'');if((await chip.getAttribute('aria-checked')==='true')!==want)await chip.tap();}await t('2 dates selected').waitFor();
+   await f('Window start').fill('14:00');await f('Window end').fill('16:00');await f('Rest minutes at start').fill('0');await b('Review available task times').tap();
+   await review.getByText('✓ One chosen date',{exact:true}).waitFor();await review.getByRole('checkbox',{name:/Select suggested time for Leave this date free/}).tap();
+   await t('Only this selected date will be saved. Other dates stay unchanged.').waitFor();await b('Save 1 selected task time').tap();
+   await t('Couldn’t confirm the schedule. Check the saved request before trying again.').waitFor();const single=await pending();assert.equal(single.version,1);assert.equal(single.plan.day,empty);assert.equal(single.plan.rows.length,1);
+   await page.reload();await t('1 task time saved together.').waitFor();assert.equal(partialAttempts.length,1);assert.equal(await pending(),null);assert.equal(cloud.find(r=>r.id===id(8)).at,null);assert.equal(cloud.find(r=>r.id===id(9)).clock,'14:00');
+   await b('View Agenda').tap();await page.getByRole('tab',{name:'Coming up'}).waitFor();await page.getByText('One chosen date',{exact:true}).waitFor();
    // A calendar rollover rejects the complete unsaved Chat navigation seed.
    if(viaChat&&w===320){
     const readCount=reads.length,attemptCount=attempts.length;

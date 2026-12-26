@@ -48,6 +48,20 @@ class FixtureContract(unittest.TestCase):
         self.assertEqual(status, 200)
         return result["access_token"], result["user"]["id"]
 
+    def test_day_closure_range_excludes_old_archive(self):
+        token,owner=self.login(fixture.AGENDA_USER)
+        other,_=self.login(fixture.EXISTING)
+        today=fixture.now().date();days=[(today-fixture.timedelta(days=i)).isoformat() for i in range(7,0,-1)]
+        archive=(today-fixture.timedelta(days=12)).isoformat()
+        path="/rest/v1/day_closures?select=date&user_id=eq."+owner+"&date=in.("+",".join(days)+")"
+        self.assertEqual(self.call(path,token),(200,[]))
+        self.assertEqual(self.call(path,other)[0],403)
+        self.assertEqual(self.call("/rest/v1/day_closures?date=eq."+archive,token),(200,[{"date":archive}]))
+        for day in days:
+            self.assertEqual(self.call("/rest/v1/rpc/close_day",token,{"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"p_date":day})[0],200)
+        self.assertEqual(self.call(path,token),(200,[{"date":day} for day in days]))
+        self.assertEqual(self.call("/rest/v1/rpc/evaluate_promises",token,{"expected_owner":owner,"expected_zone":"UTC","expected_today":today.isoformat(),"p_date":today.isoformat()})[0],200)
+
     def test_saved_task_lookup_owner_calendar_and_no_write(self):
         token,owner=self.login(fixture.AGENDA_USER)
         other,_=self.login(fixture.EXISTING)
