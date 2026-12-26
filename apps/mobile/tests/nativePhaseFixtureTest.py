@@ -84,22 +84,40 @@ class NativePhaseFixture(unittest.TestCase):
 
     def test_all_original_phase_routes(self):
         for phase,expected in [
-            ("all",["setup_native","account_phase","evidence_phase","domain_phase","care_phase"]),
+            ("all",["setup_native","account_phase","learning_phase","evidence_phase","domain_phase","care_phase"]),
             ("account",["setup_native","account_phase"]),
+            ("learning",["setup_native","learning_phase"]),
             ("domain",["setup_native","domain_phase"]),
             ("evidence",["setup_native","evidence_phase"]),
             ("care",["setup_native","care_phase"]),
         ]:
             with self.subTest(phase=phase),patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":phase}):
                 calls=Mock()
-                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"care_phase",calls.care_phase):
+                with patch.object(smoke,"setup_native",calls.setup_native),patch.object(smoke,"account_phase",calls.account_phase),patch.object(smoke,"learning_phase",calls.learning_phase),patch.object(smoke,"domain_phase",calls.domain_phase),patch.object(smoke,"evidence_phase",calls.evidence_phase),patch.object(smoke,"care_phase",calls.care_phase):
                     smoke.run()
                     self.assertEqual([call[0] for call in calls.mock_calls],expected)
+                    if phase in ("all","learning"):
+                        calls.learning_phase.assert_called_once_with(existing=phase=="all")
                     if phase in ("all","evidence"):
                         calls.evidence_phase.assert_called_once_with(existing=phase=="all")
         with patch.dict(os.environ,{"LIFEQUEST_NATIVE_QA_PHASE":"invalid"}),patch.object(smoke,"setup_native") as setup:
             with self.assertRaises(ValueError):smoke.run()
             setup.assert_not_called()
+
+    def test_learning_phase_bootstraps_real_owner_and_runs_study_once(self):
+        for existing in (False,True):
+            with self.subTest(existing=existing),patch.object(smoke,"fresh_cedar") as fresh,patch.object(smoke,"credentials") as credentials,patch.object(smoke,"multi_day_study") as study,patch.object(smoke,"sign_out") as logout,patch.object(smoke,"ui") as ui:
+                smoke.learning_phase(existing=existing)
+                if existing:
+                    credentials.assert_called_once_with("fresh@example.invalid","fixturepass123")
+                    fresh.assert_not_called()
+                else:
+                    fresh.assert_called_once_with()
+                    credentials.assert_not_called()
+                study.assert_called_once_with()
+                logout.assert_called_once_with()
+                ui.launch_clean_qa.assert_called_once_with()
+                ui.find.assert_any_call("Sign in")
 
     def test_all_named_domain_and_account_scenarios_are_in_partition(self):
         tree=ast.parse(Path(smoke.__file__).read_text())
@@ -111,8 +129,10 @@ class NativePhaseFixture(unittest.TestCase):
         self.assertEqual(top_level_calls("care_phase")[:-1],[
             "private_reminder_chat","focused_memory","focused_achievements","focused_first_plan","focused_timed_completion_checkin","focused_quick_completion_checkin","focused_calm_return_checkin"])
         calls=top_level_calls("account_phase")
-        for required in ["profile_settings_peer","offline_agenda","quick_chat_tools","multi_day_study"]:
+        for required in ["profile_settings_peer","offline_agenda","quick_chat_tools"]:
             self.assertEqual(calls.count(required),1,required)
+        self.assertNotIn("multi_day_study",calls)
+        self.assertEqual(top_level_calls("learning_phase").count("multi_day_study"),1)
         evidence=top_level_calls("evidence_phase")
         for required in ["relative_exam_review","native_folder_evidence","project_chat_capture","focused_gift_keepsakes","focused_plan_checkin","focused_late_completion_checkin"]:
             self.assertEqual(evidence.count(required),1,required)

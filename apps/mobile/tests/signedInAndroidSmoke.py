@@ -595,7 +595,10 @@ def quick_chat_tools():
     ui.scroll_find("Hello X");ui.scroll_find("I am bored")
     assert ui.editable_input("Message X").get("text")=="Native unsent draft"
     ui.capture("chat-local-history-restart")
-    button("Chat history");button("Turn off and delete saved chat",scroll=True);button("Confirm remove saved copy",scroll=True)
+    button("Chat history");button("Turn off and delete saved chat",scroll=True)
+    ui.scroll_find("Turn off saved chat?");ui.scroll_find("saved messages",exact=False);ui.capture("chat-exact-removal-review")
+    button("Keep saved copy",scroll=True);ui.scroll_find("History is on · Saved on this device")
+    button("Turn off and delete saved chat",scroll=True);button("Confirm remove saved copy",scroll=True)
     ui.scroll_find("History is off")
     button("Back to chat",scroll=True)
     ui.launch_clean_qa();ui.find("Fresh Cedar");button("Chat with X",scroll=True)
@@ -1265,12 +1268,29 @@ def account_phase():
     ui.find("0 Coins")
     offline_agenda()
     quick_chat_tools()
-    multi_day_study()
     sign_out()
     ui.launch_clean_qa()
     ui.find("Sign in")
     ui.capture("signed-out-after-restart")
-    print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and authored study/exam/recall reviews, logout", flush=True)
+    print("PASS: account phase, actual sign-in/signup, Settings, onboarding, account isolation, offline recovery, X tools and logout", flush=True)
+
+
+def learning_phase(existing=False):
+    # The account matrix exceeded 35 minutes after its recall-card duplicate
+    # stage (run 51912663506). These study and project journeys still use
+    # real local card authoring and the same isolated signed-in service.
+    # A standalone emulator does genuine signup; local all mode reuses the
+    # account it just created and preserves the original journey order.
+    if existing:
+        credentials("fresh@example.invalid","fixturepass123");ui.find("Fresh Cedar")
+    else:
+        fresh_cedar()
+    multi_day_study()
+    sign_out()
+    ui.launch_clean_qa()
+    ui.find("Sign in")
+    ui.capture("learning-signed-out-after-restart")
+    print("PASS: learning phase, authored study/exam, exact focus, roadmap and recall reviews, logout",flush=True)
 
 
 def focused_gift_keepsakes():
@@ -1724,11 +1744,13 @@ def care_phase():
 
 def run():
     phase=os.environ.get("LIFEQUEST_NATIVE_QA_PHASE","all")
-    if phase not in ("all","account","domain","evidence","care"):
+    if phase not in ("all","account","learning","domain","evidence","care"):
         raise ValueError("Unknown LifeQuest native QA phase")
     setup_native()
     if phase in ("all","account"):
         account_phase()
+    if phase in ("all","learning"):
+        learning_phase(existing=phase=="all")
     if phase in ("all","evidence"):
         evidence_phase(existing=phase=="all")
     if phase in ("all","domain"):

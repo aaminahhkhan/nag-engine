@@ -55,10 +55,33 @@ async function check(browser,w,h){
   await open();await panel.getByText('Local copy needs review',{exact:true}).waitFor();
   assert.deepEqual(await get(),peer);await b('Reload saved chat').tap();await panel.getByText('History is on · Current draft not saved. Edit it to save your changes.',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'Local unsent draft after peer edit');assert.deepEqual(await get(),peer);
+  // Real second same-origin window changes the saved copy after a
+  // destructive review opened. Reload may never revive that confirmation.
+  const oldReview=page.getByTestId('chat-history-removal-review'),summary=page.getByTestId('chat-saved-summary');
+  await b('Turn off and delete saved chat').tap();await oldReview.getByRole('heading',{name:'Turn off saved chat?'}).waitFor();
+  await oldReview.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/chat-history-removal-review-'+w+'.png'});
+  const other=await ctx.newPage();await ctx.route('**/history-peer-fixture',r=>r.fulfill({status:200,contentType:'text/html',body:'<html>Fictional peer</html>'}));await other.goto(new URL('/history-peer-fixture',site).href);
+  const copied={...peer,draft:'Private peer draft v2',messages:[...peer.messages,{id:'00000000-0000-4000-8000-000000000099',from:'you',text:'New peer saved message',at:'2026-12-24T07:01:00.000Z'}]};
+  await other.evaluate(({k,v})=>localStorage.setItem(k,JSON.stringify(v)),{k:key(A),v:copied});await panel.getByText('Local copy needs review',{exact:true}).waitFor();
+  assert.equal(await b('Confirm remove saved copy').count(),0);assert.deepEqual(await get(),copied);
+  await b('Reload saved chat').tap();await summary.getByText(copied.messages.length+' saved messages · Saved draft',{exact:true}).waitFor();
+  assert.equal(await oldReview.count(),0);assert.deepEqual(await get(),copied);
+  await panel.getByText('The saved copy changed. Start a new removal review.',{exact:true}).waitFor();
+  await panel.scrollIntoViewIfNeeded();await page.screenshot({path:out+'/chat-history-review-expired-'+w+'.png'});
+  // Even a confirmation waiting on the real cross-window Web Lock cannot
+  // delete a newer copy written by the holder while that action is waiting.
+  await b('Clear saved messages').tap();await oldReview.waitFor();
+  await other.evaluate(async k=>{await new Promise(resolve=>{navigator.locks.request('lifequest:'+k,()=>new Promise(done=>{window.releaseHistoryReview=done;resolve();}));});},key(A));
+  await b('Confirm remove saved copy').tap();
+  const latestCopy={...copied,draft:'Private peer draft v3',messages:[...copied.messages,{id:'00000000-0000-4000-8000-000000000098',from:'x',text:'Newer peer reply',at:'2026-12-24T07:02:00.000Z'}]};
+  await other.evaluate(({k,v})=>{localStorage.setItem(k,JSON.stringify(v));window.releaseHistoryReview();},{k:key(A),v:latestCopy});
+  await panel.getByText('Local copy needs review',{exact:true}).waitFor();assert.equal(await b('Confirm remove saved copy').count(),0);
+  await b('Reload saved chat').tap();await summary.getByText(latestCopy.messages.length+' saved messages · Saved draft',{exact:true}).waitFor();assert.equal(await oldReview.count(),0);
+  assert.deepEqual(await get(),latestCopy);await other.close();
   // Selectively clear saved messages, retaining the saved draft.
-  await b('Clear saved messages').tap();await b('Keep saved copy').tap();assert.deepEqual(await get(),peer);
+  await b('Clear saved messages').tap();await b('Keep saved copy').tap();assert.deepEqual(await get(),latestCopy);
   await b('Clear saved messages').tap();await b('Confirm remove saved copy').tap();await waitStore('return s.messages.length===0');
-  assert.equal((await get()).draft,'Private peer draft');
+  assert.equal((await get()).draft,'Private peer draft v3');
   await b('Turn off and delete saved chat').tap();await b('Confirm remove saved copy').tap();await panel.getByText('History is off',{exact:true}).waitFor();
   assert.equal(await get(),null);
   await page.reload();await input.waitFor();assert.equal(await input.inputValue(),'');assert.equal(await page.getByText('I am bored',{exact:true}).count(),0);

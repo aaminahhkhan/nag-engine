@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [account, domain, evidence, care]
+        phase: [account, learning, domain, evidence, care]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -106,7 +106,8 @@ jobs:
         # 35-minute step reached a timeout after successful account/history
         # stages (run 51581031075), and the enlarged domain timed out after
         # achievements (51861341348). Build once, partition independent
-        # care journeys, and require all phases in parallel.
+        # care and learning journeys (account timed out again at recall in
+        # 51912663506), and require every phase in parallel.
         timeout-minutes: 35
         uses: reactivecircus/android-emulator-runner@v2
         with:

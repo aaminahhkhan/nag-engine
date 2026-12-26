@@ -4,6 +4,9 @@ import * as Crypto from 'expo-crypto';
 import {decodeDeviceChatHistory,deviceChatKey,displayOnlyChatRow,updateDeviceChatHistory,type DeviceChatHistory,type DeviceChatRow} from '@foundation/core';
 import storage from './accountStorage';
 type LiveMessage={from:'you'|'x';text:string;recall?:readonly unknown[]};
+export type DeviceChatHistoryAction='enable'|'clear'|'disable'|'remove-damaged';
+type SavedChatSummary={messages:number;hasDraft:boolean};
+const summaryOf=(copy:DeviceChatHistory):SavedChatSummary=>({messages:copy.messages.length,hasDraft:!!copy.draft});
 const lock=<T,>(key:string,fn:()=>Promise<T>)=>Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?navigator.locks.request('lifequest:'+key,fn):fn();
 
 export function useDeviceChatHistory(owner:string,messages:readonly LiveMessage[],draft:string,restoreDraft:(draft:string)=>void){
@@ -11,18 +14,23 @@ export function useDeviceChatHistory(owner:string,messages:readonly LiveMessage[
  const [revision,bump]=useState(0);
  const [mode,setMode]=useState<'loading'|'off'|'on'|'damaged'|'stale'>('loading'),[past,setPast]=useState<DeviceChatRow[]>([]),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false);
  const mounted=useRef<string|null>(null),raw=useRef<string|null>(null),desired=useRef<DeviceChatHistory|null>(null),cursor=useRef(0),lastDraft=useRef(''),sessionIds=useRef(new Set<string>()),running=useRef(false),state=useRef(mode);state.current=mode;
- const generation=useRef(0);
+ const generation=useRef(0),reviewRef=useRef(0),peerEpoch=useRef(0);
+ const [reviewEpoch,setReviewEpoch]=useState(0),[summary,setSummary]=useState<SavedChatSummary|null>(null);
+ // A confirmation is valid only for the exact verified local copy. A reload,
+ // peer storage event or committed automatic write expires the old review.
+ const invalidateReview=()=>{setReviewEpoch(++reviewRef.current);};
  const guard=(g:number)=>mounted.current===key&&latest.current.owner===owner&&generation.current===g;
  const setState=(next:typeof mode)=>{state.current=next;setMode(next);};
  async function load(initial=false){
   if(running.current)return;
-  const g=++generation.current;running.current=true;setState('loading');setSaving(true);setNotice('');
+  const g=++generation.current,observed=peerEpoch.current;invalidateReview();running.current=true;setState('loading');setSaving(true);setNotice('');setSummary(null);
   try{
    const bytes=await storage.getItem(key);
    if(!guard(g))return;
+   if(peerEpoch.current!==observed){setPast([]);setState('stale');setNotice('The saved chat changed while opening it. Reload again before reviewing its copy.');return;}
    const decoded=decodeDeviceChatHistory(bytes,owner);raw.current=bytes;desired.current=decoded;cursor.current=latest.current.messages.length;
    if(bytes!==null&&!decoded){setPast([]);setState('damaged');setNotice('The saved chat could not be read. Its copy was left untouched.');return;}
-   setPast(decoded?.messages.filter(m=>!sessionIds.current.has(m.id))??[]);
+   setPast(decoded?.messages.filter(m=>!sessionIds.current.has(m.id))??[]);setSummary(decoded?summaryOf(decoded):null);
    lastDraft.current=initial&&decoded?.draft&&!latest.current.draft?decoded.draft:latest.current.draft;
    setState(decoded?'on':'off');
    if(initial&&decoded?.draft&&!latest.current.draft)latest.current.restoreDraft(decoded.draft);
@@ -30,12 +38,14 @@ export function useDeviceChatHistory(owner:string,messages:readonly LiveMessage[
   }catch{if(guard(g)){setState('stale');setNotice('Could not open saved chat. You can still talk to X.');}}
   finally{running.current=false;if(guard(g))setSaving(false);}
  }
- useEffect(()=>{mounted.current=key;running.current=false;sessionIds.current.clear();raw.current=null;desired.current=null;cursor.current=0;setPast([]);void load(true);return()=>{++generation.current;mounted.current=null;}},[key]);
+ useEffect(()=>{mounted.current=key;running.current=false;sessionIds.current.clear();raw.current=null;desired.current=null;cursor.current=0;setPast([]);setSummary(null);void load(true);return()=>{++generation.current;mounted.current=null;}},[key]);
  useEffect(()=>{
   if(Platform.OS!=='web'||typeof window==='undefined')return;
   const changed=(e:StorageEvent)=>{
-   if(e.key!==key||e.newValue===raw.current||mounted.current!==key||state.current==='loading')return;
-   setPast([]);setState('stale');setNotice('The saved chat changed in another window. Reload it before saving more messages.');
+   if(e.key!==key||mounted.current!==key)return;
+   if(state.current==='loading'){++peerEpoch.current;invalidateReview();return;}
+   if(e.newValue===raw.current)return;
+   ++peerEpoch.current;invalidateReview();setSummary(null);setPast([]);setState('stale');setNotice('The saved chat changed in another window. Reload it before saving more messages.');
   };
   window.addEventListener('storage',changed);return()=>window.removeEventListener('storage',changed);
  },[key]);
@@ -47,16 +57,16 @@ export function useDeviceChatHistory(owner:string,messages:readonly LiveMessage[
   try{
    await lock(key,async()=>{
     while(guard(g)&&state.current==='on'&&desired.current){
-     const next=JSON.stringify(desired.current),expected=raw.current;
+     const candidate=desired.current,next=JSON.stringify(candidate),expected=raw.current;
      if(next===expected)return;
      if(!await storage.compareAndSetItem(key,expected,next,()=>guard(g)&&state.current==='on')){
-      if(guard(g)){setPast([]);setState('stale');setNotice('The saved chat changed elsewhere. Reload its copy; your current conversation still works.');}return;
+      if(guard(g)){invalidateReview();setSummary(null);setPast([]);setState('stale');setNotice('The saved chat changed elsewhere. Reload its copy; your current conversation still works.');}return;
      }
      if(!guard(g))return;
-     raw.current=next;
+     raw.current=next;invalidateReview();if(state.current==='on')setSummary(summaryOf(candidate));
     }
    });
-  }catch{if(guard(g)){setState('stale');setNotice('Could not save the local copy. Current messages are still visible. Reload saved chat before trying again.');}}
+  }catch{if(guard(g)){invalidateReview();setSummary(null);setState('stale');setNotice('Could not save the local copy. Current messages are still visible. Reload saved chat before trying again.');}}
   finally{running.current=false;if(guard(g)){setSaving(false);if(state.current==='on'&&desired.current&&JSON.stringify(desired.current)!==raw.current)void flush();}}
  }
 
@@ -69,23 +79,31 @@ export function useDeviceChatHistory(owner:string,messages:readonly LiveMessage[
   if(added.length||changedDraft){desired.current=updateDeviceChatHistory(desired.current,added,changedDraft?draft:desired.current.draft);void flush();}
  },[messages,draft,mode,revision]);
 
- async function change(action:'enable'|'clear'|'disable'|'remove-damaged'){
-  if(running.current||!mounted.current||action==='enable'&&state.current!=='off'||(action==='clear'||action==='disable')&&state.current!=='on'||action==='remove-damaged'&&state.current!=='damaged')return false;
-  const g=generation.current,expected=raw.current;
-  const next:DeviceChatHistory|null=action==='enable'?{version:1,owner,messages:[],draft:latest.current.draft}:action==='clear'?{version:1,owner,messages:[],draft:desired.current?.draft??''}:null;
+ async function change(action:DeviceChatHistoryAction,expectedReview?:number){
+  if(running.current||mounted.current!==key||action==='enable'&&state.current!=='off'||(action==='clear'||action==='disable')&&state.current!=='on'||action==='remove-damaged'&&state.current!=='damaged')return false;
+  if(action!=='enable'&&expectedReview!==reviewRef.current){setNotice('The saved copy changed. Start a new removal review.');return false;}
+  const g=generation.current,expected=raw.current,version=reviewRef.current,openedMode=state.current;
+  const exact=()=>guard(g)&&reviewRef.current===version&&state.current===openedMode;
+  const previous=decodeDeviceChatHistory(expected,owner);
+  if(action==='clear'&&!previous)return false;
+  const next:DeviceChatHistory|null=action==='enable'?{version:1,owner,messages:[],draft:latest.current.draft}:action==='clear'?{version:1,owner,messages:[],draft:previous!.draft}:null;
   const startCursor=latest.current.messages.length,startDraft=latest.current.draft;running.current=true;setSaving(true);setNotice('');
   try{
-   const ok=await lock(key,()=>next?storage.compareAndSetItem(key,expected,JSON.stringify(next),()=>guard(g)):expected===null?Promise.resolve(guard(g)):storage.compareAndRemoveItem(key,expected,()=>guard(g)));
+   const ok=await lock(key,()=>next?storage.compareAndSetItem(key,expected,JSON.stringify(next),exact):expected===null?Promise.resolve(exact()):storage.compareAndRemoveItem(key,expected,exact));
    if(!guard(g))return false;
-   if(!ok){setState('stale');setNotice('The saved chat changed elsewhere. Reload before changing it.');return false;}
-   raw.current=next?JSON.stringify(next):null;desired.current=next;cursor.current=startCursor;lastDraft.current=startDraft;setPast([]);
-   setState(next?'on':'off');
-   if(action==='clear')setNotice('Saved messages removed. Your unsent draft stays; open messages remain until you restart.');
+   if(!ok){invalidateReview();setSummary(null);setPast([]);setState('stale');setNotice('The saved chat changed elsewhere. Reload before changing it.');return false;}
+   // Success belongs to the bytes this action actually committed. If another
+   // tab changed the copy before the continuation ran, do not display our
+   // older bytes as the latest verified history.
+   if(!exact()){invalidateReview();setSummary(null);setPast([]);setState('stale');setNotice('The reviewed change was saved, but the copy changed again. Reload to check the current copy.');return true;}
+   raw.current=next?JSON.stringify(next):null;desired.current=next;cursor.current=startCursor;lastDraft.current=startDraft;setPast([]);setSummary(next?summaryOf(next):null);
+   invalidateReview();setState(next?'on':'off');
+   if(action==='clear')setNotice('Saved messages removed. Your saved unsent draft stays; open messages remain until you restart.');
    if(action==='disable'||action==='remove-damaged')setNotice('Saved copy removed. Open messages remain here until you restart.');
    bump(n=>n+1);
    return true;
   }catch{if(guard(g))setNotice('Could not change the saved copy. Nothing was deliberately cleared.');return false;}
   finally{running.current=false;if(guard(g))setSaving(false);}
  }
- return {mode,past,saving,notice,draftSaved:mode==='on'&&!saving&&desired.current?.draft===draft,change,reload:()=>void load(false)};
+ return {mode,past,saving,notice,reviewEpoch,summary,draftSaved:mode==='on'&&!saving&&desired.current?.draft===draft,change,reload:()=>void load(false)};
 }
