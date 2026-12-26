@@ -56,3 +56,28 @@ describe('date-aware guest routines and lossless reviewed imports',()=>{
   expect(reopenGuestImport(pending,review).tasks).toEqual(checked.tasks);
  });
 });
+
+import {reviewGuestTiming} from '../src';
+describe('guest wall-clock overlap review',()=>{
+ const make=(n:number,overrides:Partial<Parameters<typeof createGuestPlanTask>[0]>)=>createGuestPlanTask({...input,...overrides} as Parameters<typeof createGuestPlanTask>[0],'00000000-0000-4000-8000-'+String(n).padStart(12,'0'),'2026-12-23T08:00:00Z');
+ const next={...input,kind:'one_off' as const,occurrenceDate:'2026-12-24',scheduleTime:'00:15',durationMinutes:45};
+ it('checks actual dates, overnight intervals, and touching boundaries',()=>{
+  const overnight=make(100,{kind:'one_off',occurrenceDate:'2026-12-23',scheduleTime:'23:45',durationMinutes:60});
+  const touching=make(101,{kind:'one_off',occurrenceDate:'2026-12-24',scheduleTime:'01:00',durationMinutes:30});
+  const unrelated=make(102,{kind:'one_off',occurrenceDate:'2026-12-25',scheduleTime:'00:15',durationMinutes:45});
+  const r=reviewGuestTiming([overnight,touching,unrelated],next,'2026-12-23');
+  expect(r.overlaps).toEqual([{day:'2026-12-24',otherId:overnight.id,otherTitle:overnight.title,otherDay:'2026-12-23',otherTime:'23:45',otherMinutes:60}]);
+  expect(reviewGuestTiming([overnight,touching],next,'2026-12-23',overnight.id).overlaps).toEqual([]);
+ });
+ it('checks selected routine occurrences and does not infer unknown length or completed work',()=>{
+  const planned=make(103,{kind:'routine',routineDays:[4],occurrenceDate:'2026-12-23',scheduleTime:'00:30',durationMinutes:25});
+  const unknown=make(104,{kind:'one_off',occurrenceDate:'2026-12-24',scheduleTime:'00:30',durationMinutes:null});
+  const marked={...make(105,{kind:'one_off',occurrenceDate:'2026-12-24',scheduleTime:'00:30',durationMinutes:20}),completed:true,completedOn:'2026-12-24'};
+  const candidate={...next,kind:'routine' as const,routineDays:[4],occurrenceDate:'2026-12-23'};
+  const r=reviewGuestTiming([planned,unknown,marked],candidate,'2026-12-23');
+  expect(r.start).toBe('2026-12-23');expect(r.end).toBe('2026-12-29');expect(r.overlaps.map(x=>x.otherId)).toEqual([planned.id]);expect(r.unknown).toBe(1);
+  expect(reviewGuestTiming([planned],{...candidate,durationMinutes:null},'2026-12-23').overlaps).toEqual([]);
+  expect(reviewGuestTiming([{...planned,durationMinutes:30}],candidate,'2026-12-23').signature).not.toBe(reviewGuestTiming([planned],candidate,'2026-12-23').signature);
+  expect(reviewGuestTiming([planned],candidate,'2026-12-24').signature).not.toBe(reviewGuestTiming([planned],candidate,'2026-12-23').signature);
+ });
+});

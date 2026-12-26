@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import {AppState,Platform} from 'react-native';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {beginGuestImport,confirmGuestImport,createGuestPlanTask,decodeGuestPlan,editGuestTask,guestTaskSame,removeGuestTask,reopenGuestImport,toggleGuestTaskOnDay,upsertGuestTask,type GuestPlanStore,type GuestTaskInput,type GuestPlanTask,type GuestImportReview} from '@foundation/core';
+import {beginGuestImport,confirmGuestImport,createGuestPlanTask,decodeGuestPlan,editGuestTask,guestTaskSame,reviewGuestTiming,removeGuestTask,reopenGuestImport,toggleGuestTaskOnDay,upsertGuestTask,type GuestPlanStore,type GuestTaskInput,type GuestPlanTask,type GuestImportReview,type GuestTimingReview} from '@foundation/core';
 const ID_KEY='@lifequest/guest-installation/v1',MODE_KEY='@lifequest/guest-mode/v1',planKey=(id:string)=>'@lifequest/guest-plan/v1/'+id;
 const tabMode=(fallback:string|null)=>{if(Platform.OS!=='web'||typeof window==='undefined')return fallback;try{const stored=window.sessionStorage.getItem(MODE_KEY);if(stored==='1'||stored==='0')return stored;const initial=fallback==='1'?'1':'0';window.sessionStorage.setItem(MODE_KEY,initial);return initial;}catch{return fallback;}};
 const writeTabMode=(enabled:boolean)=>{if(Platform.OS==='web'&&typeof window!=='undefined')try{window.sessionStorage.setItem(MODE_KEY,enabled?'1':'0');}catch{}};
@@ -31,9 +31,10 @@ export function useGuestPlanner(){
   window.addEventListener('storage',changed);return()=>window.removeEventListener('storage',changed);
  },[load]);
  useEffect(()=>{const refresh=()=>setToday(localDay());const timer=setInterval(refresh,15000);const sub=AppState.addEventListener('change',state=>{if(state==='active')refresh();});return()=>{clearInterval(timer);sub.remove();};},[]);
- const commit=useCallback(async(change:(s:GuestPlanStore)=>GuestPlanStore):Promise<boolean>=>{
+ const commit=useCallback(async(change:(s:GuestPlanStore)=>GuestPlanStore,guard:()=>boolean=()=>true):Promise<boolean>=>{
   const current=storeRef.current,id=idRef.current,token=generation.current,expected=rawRef.current;
   if(!current||!id||!ready||damaged||writeLock.current||loadingRef.current)return false;
+  if(!guard()){setError('The local date changed. Review the current plan again.');return false;}
   writeLock.current=true;setSaving(true);setError(null);
   try{
    const next=change(current);
@@ -42,20 +43,28 @@ export function useGuestPlanner(){
    const result=await locked(planKey(id),async()=>{
     if(!alive.current||token!==generation.current||idRef.current!==id)return false;
     if(await AsyncStorage.getItem(planKey(id))!==expected)return false;
-    if(!alive.current||token!==generation.current)return false;
+    if(!alive.current||token!==generation.current||!guard())return false;
     await AsyncStorage.setItem(planKey(id),bytes);return true;
    });
    if(!alive.current)return false;
    // An exact durable write remains successful even if a different tab reloads
    // the latest plan before this continuation; do not create a duplicate on retry.
    if(token!==generation.current)return result;
-   if(!result){setError('The offline plan changed in another window. Reload it and review again; nothing was overwritten.');return false;}
+   if(!result){setError('The offline plan changed in another window or the date changed. Reload it and review again; nothing was overwritten.');return false;}
    rawRef.current=bytes;storeRef.current=next;setStore(next);return true;
   }catch(e){if(alive.current)setError(e instanceof Error?e.message:'Could not save the offline plan.');return false;}
   finally{writeLock.current=false;if(alive.current)setSaving(false);}
  },[ready,damaged]);
- const addTask=useCallback((input:Omit<GuestTaskInput,'occurrenceDate'>&{occurrenceDate?:string})=>commit(s=>upsertGuestTask(s,createGuestPlanTask({...input,occurrenceDate:input.occurrenceDate??localDay()},Crypto.randomUUID(),new Date().toISOString()))),[commit]);
- const editTask=useCallback((reviewed:GuestPlanTask,input:GuestTaskInput)=>commit(s=>editGuestTask(s,reviewed,input)),[commit]);
+ const checkTiming=(s:GuestPlanStore,input:GuestTaskInput,review:GuestTimingReview,excludeId?:string)=>{
+  if(review.day!==localDay()||reviewGuestTiming(s.tasks,input,review.day,excludeId).signature!==review.signature)
+   throw Error('The saved times or local date changed. Review the current plan again.');
+ };
+ const addTask=useCallback((input:GuestTaskInput,review:GuestTimingReview)=>commit(s=>{
+  checkTiming(s,input,review);return upsertGuestTask(s,createGuestPlanTask(input,Crypto.randomUUID(),new Date().toISOString()));
+ },()=>review.day===localDay()),[commit]);
+ const editTask=useCallback((reviewed:GuestPlanTask,input:GuestTaskInput,review:GuestTimingReview)=>commit(s=>{
+  checkTiming(s,input,review,reviewed.id);return editGuestTask(s,reviewed,input);
+ },()=>review.day===localDay()),[commit]);
  const toggleTask=useCallback((reviewed:GuestPlanTask,reviewDay=today)=>commit(s=>{
   if(reviewDay!==localDay())throw Error('The day changed. Review today’s plan first.');
   if(!s.tasks.some(t=>guestTaskSame(t,reviewed)))throw Error('This task changed. Review it again before checking it.');

@@ -226,6 +226,7 @@ jobs:
             reviewedOneOffEditBrowserSmoke.cjs \
             onboardingAccountBrowserSmoke.cjs \
             guestOfflineBrowserSmoke.cjs \
+            guestTimingBrowserSmoke.cjs \
             offlineAgendaBrowserSmoke.cjs \
             offlineTaskStatusBrowserSmoke.cjs \
             offlineCalendarReviewBrowserSmoke.cjs \

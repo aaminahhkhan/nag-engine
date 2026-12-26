@@ -120,3 +120,42 @@ export function verifiedGuestImportReceipt(value:unknown,review:GuestImportRevie
  const raw=v as Record<string,unknown>;
  return Object.keys(raw).length===Object.keys(p).length&&Object.keys(p).every(key=>key==='recurrence'?JSON.stringify(raw[key])===JSON.stringify(p.recurrence):raw[key]===p[key as keyof typeof p]);
 }
+
+/** Advisory wall-clock review for the guest's device-local plan. It does
+ * not infer a duration, change a date, resolve DST, or claim free time.
+ * A one-off checks its stated date; a routine checks its first seven
+ * calendar days from the later of today and the stated start. */
+export type GuestTimingReview={
+ day:string;start:string;end:string;
+ overlaps:{day:string;otherId:string;otherTitle:string;otherDay:string;otherTime:string;otherMinutes:number}[];
+ unknown:number;signature:string;
+};
+export function reviewGuestTiming(tasks:readonly GuestPlanTask[],input:GuestTaskInput,today:string,excludeId?:string):GuestTimingReview{
+ if(!dateValid(today)||!dateValid(input.occurrenceDate))throw Error('Choose a valid local calendar date.');
+ const candidate=createGuestPlanTask(input,'00000000-0000-4000-8000-000000000001','2000-01-01T00:00:00Z');
+ const first=candidate.kind==='routine'&&today>candidate.occurrenceDate?today:candidate.occurrenceDate;
+ const days=Array.from({length:candidate.kind==='routine'?7:1},(_,i)=>dayAdd(first,i)).filter(dateValid);
+ const overlaps:GuestTimingReview['overlaps']=[],unknown=new Set<string>();
+ const minute=(date:string,time:string)=>Date.parse(date+'T'+time+':00Z')/60000;
+ if(candidate.scheduleTime&&candidate.durationMinutes!==null){
+  for(const day of days){
+   if(!guestTaskOccurs(candidate,day))continue;
+   const start=minute(day,candidate.scheduleTime),end=start+candidate.durationMinutes;
+   for(const other of tasks){
+    if(other.id===excludeId)continue;
+    for(const otherDay of [dayAdd(day,-1),day,dayAdd(day,1)].filter(dateValid)){
+     if(!guestTaskOccurs(other,otherDay)||guestTaskCompletedOn(other,otherDay))continue;
+     if(!other.scheduleTime||other.durationMinutes===null){
+      // An unknown duration is not evidence that time is free or busy.
+      if(otherDay===day||otherDay<day&&other.scheduleTime&&other.durationMinutes===null)unknown.add(other.id+':'+otherDay);
+      continue;
+     }
+     const otherStart=minute(otherDay,other.scheduleTime),otherEnd=otherStart+other.durationMinutes;
+     if(start<otherEnd&&otherStart<end)overlaps.push({day,otherId:other.id,otherTitle:other.title,otherDay,otherTime:other.scheduleTime,otherMinutes:other.durationMinutes});
+    }
+   }
+  }
+ }
+ overlaps.sort((a,b)=>a.day.localeCompare(b.day)||a.otherDay.localeCompare(b.otherDay)||a.otherTime.localeCompare(b.otherTime)||a.otherId.localeCompare(b.otherId));
+ return {day:today,start:first,end:days.at(-1)??first,overlaps,unknown:unknown.size,signature:JSON.stringify([today,excludeId??null,candidate,overlaps,[...unknown].sort()])};
+}

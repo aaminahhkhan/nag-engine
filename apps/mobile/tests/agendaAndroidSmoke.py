@@ -1267,6 +1267,23 @@ def offline_guest_native_smoke():
     study_find("Checked locally · 1")
     assert matching_node(ui_tree(),"Complete Guest daily QA",exact=True,checkable=False) is None
     capture("native-guest-reloaded")
+    # A local overlap is explicitly reviewed instead of silently saved.
+    for title, clock in [("Guest planned QA", "15:00"), ("Guest overlapping QA", "15:15")]:
+        study_tap("New task")
+        study_input("Offline task title", title)
+        study_tap("Timing and effort details")
+        study_input("Offline task time", clock)
+        study_input("Offline task duration", "30")
+        study_tap("Add offline task")
+    study_find("These times overlap")
+    study_find("Guest planned QA")
+    capture("native-guest-timing-review")
+    study_tap("Adjust timing")
+    assert study_find("Offline task title").get("text") == "Guest overlapping QA"
+    study_tap("Add offline task")
+    study_find("These times overlap")
+    study_tap("Keep overlapping times")
+    study_find("Complete Guest overlapping QA")
     print("PASS: actual native guest one-off/effort/priority/duration edit, dated routine history, process restart and reviewed removal")
 
 
