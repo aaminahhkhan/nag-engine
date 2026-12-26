@@ -3,6 +3,7 @@ import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Image, PanResponder, Platform, Pressable, StyleSheet, Text, View, type ViewProps } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
+import {usePanelKeyboard} from '../lib/usePanelKeyboard';
 import {
   addRainStroke, clearRainDrawing, rainDrawingSummary, undoRainStroke,
   type RainDrawing, type RainPoint,
@@ -56,6 +57,7 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
   const [keyboardPreview, setKeyboardPreview] = useState<readonly RainPoint[]>([]);
   const cursorRef = useRef(guideBeads[0]);
   const keyboardStroke = useRef<readonly RainPoint[]>([]);
+  const panel=usePanelKeyboard('rain-window',dismiss,zoomed?'zoomed':'natural');
   const [size, setSize] = useState<Size>({ width: 1, height: 1 });
   const sizeRef = useRef(size);
   const glassRef = useRef<ComponentRef<typeof View>>(null);
@@ -116,6 +118,13 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     setKeyboardPreview([]);
   }
 
+  function dismiss(){
+    if(keyboardStroke.current.length)cancelKeyboardStroke();
+    else if(confirmClear)setConfirmClear(false);
+    else if(zoomed)setZoomed(false);
+    else onClose();
+  }
+
   type GlassKeyEvent = Parameters<NonNullable<ViewProps['onKeyDown']>>[0];
   const webGlassProps = Platform.OS === 'web' ? {
     tabIndex: 0 as const,
@@ -126,11 +135,9 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
       const { key } = event;
       const delta = key === 'ArrowLeft' ? [-1,0] : key === 'ArrowRight' ? [1,0]
         : key === 'ArrowUp' ? [0,-1] : key === 'ArrowDown' ? [0,1] : null;
-      if (!delta && key !== 'Enter' && key !== ' ' && key !== 'Escape') return;
-      if (key === 'Escape' && !keyboardStroke.current.length) return;
+      if (!delta && key !== 'Enter' && key !== ' ') return;
       event.preventDefault();
       event.stopPropagation();
-      if (key === 'Escape') { cancelKeyboardStroke(); return; }
       if (!ready || locked) return;
       if (delta) {
         const next = tracePoint(cursorRef.current, delta[0], delta[1], 20, 20);
@@ -260,7 +267,10 @@ export default function RainWindowCanvas({ ownerKey, onClose }: {
     });
   }
   const savedMarks=useMemo(()=>marks(kept,'kept-'),[kept,size]);
-  return <View style={styles.root} pointerEvents="box-none" accessibilityLabel="Draw on X's rainy window">
+  return <View ref={panel} style={styles.root} pointerEvents="box-none" accessibilityLabel="Draw on X's rainy window"
+    accessibilityViewIsModal onAccessibilityEscape={dismiss}
+    role={Platform.OS==='web'?'dialog':undefined} aria-modal={Platform.OS==='web'?true:undefined}
+    tabIndex={Platform.OS==='web'?-1:undefined}>
     <RoomInteractionBackdrop style={zoomed&&styles.scrim}/>
     <View testID={zoomed?"rain-illustrated-frame":undefined} style={[styles.windowFrame,zoomed?styles.windowZoomed:styles.windowNatural]}>
       {zoomed && <Image source={roomArt} resizeMode="stretch" pointerEvents="none"

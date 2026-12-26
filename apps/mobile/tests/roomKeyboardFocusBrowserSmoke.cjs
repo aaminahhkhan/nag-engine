@@ -334,6 +334,37 @@ async function verify(browser, width, height) {
       await page.keyboard.press('Escape');
       await focusId('room-stars-opener');
       console.log(`PASS ${width}px: keyboard stars score once, stop safely, restore focus and reload best`);
+
+      await enterWithKeyboard(button('Draw on the rainy window'));
+      const rain=page.getByRole('dialog',{name:"Draw on X's rainy window",exact:true});
+      const glass=rain.getByTestId('room-rain-window-glass');
+      await rain.getByText('Trace the mist on the glass.',{exact:true}).waitFor();
+      assert.equal(await button('Drawer').count(),0,'Room controls stay outside the window dialog');
+      await enterWithKeyboard(rain.getByRole('button',{name:'Zoom window',exact:true}));
+      await rain.getByTestId('rain-illustrated-frame').waitFor();
+      await enterWithKeyboard(glass);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Escape');
+      await rain.getByTestId('rain-illustrated-frame').waitFor();
+      await rain.getByText('Trace the mist on the glass.',{exact:true}).waitFor();
+      await enterWithKeyboard(glass);
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Enter');
+      await rain.getByText('1 stroke kept',{exact:true}).waitFor();
+      await enterWithKeyboard(rain.getByRole('button',{name:'Clear',exact:true}));
+      await rain.getByRole('button',{name:'Confirm clear',exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await rain.getByRole('button',{name:'Clear',exact:true}).waitFor();
+      await rain.getByText('1 stroke kept',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await rain.getByTestId('rain-illustrated-frame').waitFor({state:'detached'});
+      await page.keyboard.press('Escape');
+      await focusId('room-rain-opener');
+      await page.keyboard.press('Enter');
+      await rain.getByText('1 stroke kept',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await focusId('room-rain-opener');
+      console.log(`PASS ${width}px: rainy-window Escape cancels trace and clear, leaves zoom, restores focus and keeps saved art`);
     }
 
     console.log(`PASS ${width}px: cupboard crossing restores focus, hidden stops excluded, drawer, shelf, airplane, tea and hand duel return focus`);

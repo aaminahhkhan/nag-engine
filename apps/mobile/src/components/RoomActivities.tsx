@@ -221,7 +221,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   // Existing detailed experiences are retained until their art is integrated
   // into the physical room. They now launch from in-world affordances rather
   // than an opaque list of feature cards.
-  const modalVisible=game==='falling-stars'||(loaded&&(game==='puzzle'||game==='hunt'));
+  const modalVisible=game==='falling-stars'||game==='rain'||(loaded&&(game==='puzzle'||game==='hunt'));
   useLayoutEffect(()=>{
     if(!modalVisible)return;
     onModalVisibility(true);
@@ -250,7 +250,7 @@ export default function RoomActivities({ ownerKey, side, initialGame, onClose, o
   return <View style={styles.overlay} pointerEvents="box-none" accessibilityLabel="Activities inside X’s room">
     {loaded && game === 'menu' && propsBySide[side].map(item=>item.game==='hands'&&side==='chair'&&xPose==='rug'
       ? {...item,left:'37%' as const,top:'67%' as const,hint:'Challenge X on the rug'} : item).map(item =>
-      <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':item.game==='puzzle'?'room-puzzle-opener':item.game==='hunt'?'room-hunt-opener':item.game==='falling-stars'?'room-stars-opener':undefined} accessibilityRole="button" accessibilityLabel={item.hint}
+      <Pressable key={item.game} testID={item.game==='hands'?'room-duel-opener':item.game==='puzzle'?'room-puzzle-opener':item.game==='hunt'?'room-hunt-opener':item.game==='falling-stars'?'room-stars-opener':item.game==='rain'?'room-rain-opener':undefined} accessibilityRole="button" accessibilityLabel={item.hint}
         onPress={() => { chooseGame(item.game); setDiscovery(''); }}
         style={({ pressed }) => [styles.worldButton, { left: item.left, top: item.top }, pressed && styles.pressed]}>
         <PixelRoomObject game={item.game}/>
