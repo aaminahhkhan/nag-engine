@@ -354,9 +354,99 @@ async function checkDaylight(browser,width,height,reducedMotion) {
   }
 }
 
+async function checkWindowReplay(browser, width, height, reducedMotion) {
+  const page = await browser.newPage({viewport:{width,height},hasTouch:true,isMobile:true,reducedMotion});
+  const button = name => page.getByRole('button',{name,exact:true});
+  const scene = page.getByTestId('window-moment');
+  const desk = button('Desk');
+  try {
+    const now = Date.parse('2026-12-09T20:00:00Z');
+    await page.clock.install({time:now});
+    await page.clock.pauseAt(now+1000);
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await desk.waitFor();
+    // Open the actual desk panel and activate its existing review-only replay.
+    await desk.focus();
+    await page.keyboard.press('Enter');
+    await button('More moments').focus();
+    await page.keyboard.press('Enter');
+    await button('Replay window moment').focus();
+    await page.keyboard.press('Enter');
+    await scene.waitFor();
+    await page.clock.fastForward(9_000);
+    assert.equal(await scene.count(),1,'The selected window moment must stay until the player leaves');
+    const dialog = page.getByRole('dialog',{name:'A quiet moment by the window',exact:true});
+    const back = dialog.getByRole('button',{name:'Back to room',exact:true});
+    assert.equal(await back.evaluate(el=>el===document.activeElement),true);
+    assert.equal(await button('‹ Home').count(),0,'The main room action is behind the replay');
+    assert.equal(await page.getByTestId('x-chair').count()+await page.getByTestId('x-rug').count(),0);
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await back.evaluate(el=>el===document.activeElement),true);
+    assert((await back.boundingBox()).height>=44);
+    await page.keyboard.press('Escape');
+    await page.clock.runFor(100);
+    assert.equal(await scene.count(),0);
+    assert.equal(await desk.evaluate(el=>el===document.activeElement),true);
+    await desk.tap();
+    await button('More moments').tap();
+    await button('Replay window moment').tap();
+    await back.tap();
+    await desk.waitFor();
+    console.log(width+' px ('+reducedMotion+'): window replay holds one actor, allows time to read, and restores the Desk after Escape or touch');
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkNaturalWindow(browser) {
+  const page = await browser.newPage({viewport:{width:390,height:844},timezoneId:'UTC'});
+  const source = new URL(url);
+  source.searchParams.set('fixture','room-photos-earned');
+  const key = '@lifequest/room-surprise/v1/offline-room-photo-review';
+  const moment = page.getByTestId('window-moment');
+  const visibility = state => page.evaluate(value => {
+    Object.defineProperty(document,'visibilityState',{configurable:true,value});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },state);
+  try {
+    await page.addInitScript(storageKey => {
+      if (!localStorage.getItem(storageKey)) localStorage.setItem(storageKey,JSON.stringify({visits:12,shownAtVisit:0,shownOn:''}));
+    },key);
+    const now = Date.parse('2026-12-09T20:00:00Z');
+    await page.clock.install({time:now});
+    await page.clock.pauseAt(now+1000);
+    await page.goto(source.href,{waitUntil:'domcontentloaded'});
+    await moment.waitFor();
+    assert.equal(await page.getByRole('dialog',{name:'A quiet moment by the window'}).count(),0);
+    await page.clock.runFor(2_000);
+    await visibility('hidden');
+    await page.clock.fastForward(30_000);
+    await visibility('visible');
+    assert.equal(await moment.count(),1,'A natural moment keeps its remaining visible time while backgrounded');
+    await page.clock.runFor(5_800);
+    assert.equal(await moment.count(),1,'Returning must retain the remaining narration time');
+    await page.clock.runFor(250);
+    await moment.waitFor({state:'detached'});
+    assert.deepEqual(await page.evaluate(storageKey=>JSON.parse(localStorage.getItem(storageKey)),key),
+      {visits:13,shownAtVisit:13,shownOn:'2026-12-09',lastMoment:'window'});
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.getByTestId('x-chair').waitFor();
+    await page.waitForFunction(storageKey=>JSON.parse(localStorage.getItem(storageKey)).visits===14,key);
+    assert.equal(await moment.count(),0,'The same saved visit must not replay after reload');
+    console.log('390 px: naturally earned window gaze pauses in the background and retains the same exact visit after reload');
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({headless:true});
   try {
+    await checkWindowReplay(browser,320,720,'no-preference');
+    await checkWindowReplay(browser,390,844,'no-preference');
+    await checkWindowReplay(browser,430,900,'reduce');
+    await checkNaturalWindow(browser);
     await checkChairWalk(browser,320,720);
     for (const [width,height] of [[360,780],[390,844],[430,900]]) {
       await check(browser,width,height);

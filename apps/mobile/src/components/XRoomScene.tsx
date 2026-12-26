@@ -371,6 +371,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
     if(planeActive&&!canFoldPlane)setPlaneActive(false);
   },[planeActive,canFoldPlane]);
   const momentPlaying = activeMoment && !showPlane && !hideSeekOpen && !focusPresent && !sulking && !leaving && !hasNote && !detail && !teaOpen && !duel;
+  const windowReplay = !!momentPlaying && activeMoment === 'window' && surprise.origin?.kind === 'replay';
   const previewControl = Platform.OS === 'web' &&
     process.env.EXPO_PUBLIC_LIFEQUEST_ROOM_PREVIEW === '1' &&
     process.env.EXPO_PUBLIC_SUPABASE_URL === 'https://lifequest-demo.invalid';
@@ -663,7 +664,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       <View style={[styles.rainMark,{left:'26%',top:'26%',height:'6%'}]} />
       <View style={[styles.rainMark,{left:'17%',top:'31%',height:'4%'}]} />
     </Animated.View>}
-    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && <View style={styles.top}>
+    {!teaOpen && !duel && !activitiesOpen && !playingHideSeek && !showPlane && !windowReplay && <View style={styles.top}>
       {control('‹ Home',()=>closing.current ? leaveAfterBoundary() : onHome())}
       <View style={styles.roomName}>
         {!open && <Text style={styles.kicker}>LIFEQUEST</Text>}
@@ -708,7 +709,7 @@ export default function XRoomScene({ state, error, busy, onHome, onShop, onChat,
       {deskBookmark && <View pointerEvents="none" accessible accessibilityRole="image" accessibilityLabel="X’s bookmark on the desk" style={styles.deskBookmark}>
         <View style={styles.bookmarkRibbon} />
       </View>}
-      {momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} outfit={outfit} onEnd={surprise.stop} />
+      {momentPlaying ? (activeMoment === 'window' ? <RoomWindowMoment trust={trust ?? 20} outfit={outfit} onEnd={surprise.stop} replay={windowReplay} />
         : activeMoment === 'star' ? <RoomStarMoment outfit={outfit} mode={starMode} isReplay={starOrigin.kind==='replay'} onEnd={endJarFold}
           onShop={()=>{endJarFold();onShop(true);}}
           onTeaserShown={()=>{void jar.markTeaser(starOrigin).catch(()=>{});}}

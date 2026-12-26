@@ -10,7 +10,7 @@ function panelOptions(node: HTMLElement) {
   );
 }
 
-export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-closeup' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
+export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-airplane' | 'tea' | 'hand-duel' | 'room-puzzle' | 'room-hunt' | 'room-hide-seek' | 'falling-stars' | 'rain-window' | 'room-window-moment' | 'room-closeup' | 'future-letters' | 'shop-item-preview' | 'achievement-leave-review' | null,
   dismiss: () => void, contentPhase?: string) {
   const panel = useRef<ComponentRef<typeof View>>(null);
   const dismissRef = useRef(dismiss);
@@ -73,7 +73,8 @@ export function usePanelKeyboard(kind: 'desk' | 'decor' | 'task-move' | 'paper-a
                       ? [...doc.querySelectorAll<HTMLElement>('[aria-label="More room actions"]')]
                         .find(element => !element.closest('[inert], [aria-hidden="true"]') && element.getClientRects().length > 0)
                       : kind === 'falling-stars' ? doc.querySelector<HTMLElement>('[data-testid="room-stars-opener"]')
-                        : kind === 'rain-window' ? doc.querySelector<HTMLElement>('[data-testid="room-rain-opener"]') : null;
+                        : kind === 'rain-window' ? doc.querySelector<HTMLElement>('[data-testid="room-rain-opener"]')
+                          : kind === 'room-window-moment' ? doc.querySelector<HTMLElement>('[aria-label="Desk"]') : null;
         target?.focus({ preventScroll:true });
       });
     };

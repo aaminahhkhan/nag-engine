@@ -1,25 +1,57 @@
 import { blueHourButtons as buttonArt } from '../theme/blueHourButtons';
 import { roomPoseLayout } from './roomPoseLayout';
-import { useEffect, useRef } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, type ComponentRef } from 'react';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import {windowMomentLine,type WardrobeItemId} from '@foundation/core';
 import OutfittedX from './XOutfitLayer';
+import { observeRoomForeground, readRoomForeground } from './roomForeground';
+import { usePanelKeyboard } from '../lib/usePanelKeyboard';
 
 const figure = require('../../assets/room-props/x-attic-idle.png');
 
-export default function RoomWindowMoment({trust,onEnd,outfit}:{trust:number;onEnd:()=>void;outfit?:WardrobeItemId|null}) {
-  const end=useRef(onEnd);
-  end.current=onEnd;
-  useEffect(()=>{
-    const timer=setTimeout(()=>end.current(),8000);
-    return ()=>clearTimeout(timer);
-  },[]);
-  return <View pointerEvents="box-none" style={styles.layer} testID="window-moment">
+export default function RoomWindowMoment({trust,onEnd,outfit,replay}:{
+  trust:number;onEnd:()=>void;outfit?:WardrobeItemId|null;replay:boolean;
+}) {
+  const returnButton = useRef<ComponentRef<typeof Pressable>>(null);
+  const panelRef = usePanelKeyboard(replay ? 'room-window-moment' : null, onEnd);
+
+  useEffect(() => {
+    if (replay) return;
+    let remaining = 8000;
+    let startedAt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function pause() {
+      if (timer === undefined) return;
+      clearTimeout(timer);
+      timer = undefined;
+      remaining = Math.max(0, remaining - (performance.now() - startedAt));
+    }
+    const unsubscribe = observeRoomForeground(visible => {
+      if (!visible) { pause(); return; }
+      if (timer !== undefined) return;
+      startedAt = performance.now();
+      timer = setTimeout(() => {
+        if (!readRoomForeground()) { pause(); return; }
+        timer = undefined;
+        if (Platform.OS === 'web') {
+          const button = returnButton.current as unknown as HTMLElement | null;
+          if (button?.matches?.(':focus-visible')) return;
+        }
+        onEnd();
+      }, remaining);
+    });
+    return () => { unsubscribe(); pause(); };
+  }, [onEnd, replay]);
+
+  return <View ref={panelRef} pointerEvents={replay?'auto':'box-none'} style={styles.layer} testID="window-moment"
+    accessibilityViewIsModal={replay} onAccessibilityEscape={onEnd}
+    role={replay && Platform.OS==='web' ? 'dialog' : undefined} aria-modal={replay || undefined}
+    accessibilityLabel={replay ? 'A quiet moment by the window' : undefined}>
     <View style={styles.figure} accessible accessibilityRole="image" accessibilityLabel="X turns toward the rainy window">
       <OutfittedX source={figure} outfit={outfit} resizeMode="stretch" style={styles.sprite}/>
     </View>
     <Text style={styles.speech} accessibilityLiveRegion="polite">{windowMomentLine(trust)}</Text>
-    <Pressable accessibilityRole="button" onPress={()=>end.current()} style={styles.stay}>
+    <Pressable ref={returnButton} accessibilityRole="button" onPress={onEnd} style={styles.stay}>
       <Text style={styles.label}>Back to room</Text>
     </Pressable>
   </View>;
