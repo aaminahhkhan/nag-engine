@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {dailyReviewIntent,dailyReviewSnapshot,dailyReviewProtectedSummary,readDailyReviews,saveDailyReview,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
+import {dailyReviewIntent,dailyReviewSnapshot,dailyReviewProtectedSummary,readDailyReviews,saveDailyReview,dailyReviewHistory,type HomeTaskItem,type ProjectCard,type DailyReviewEntry,type ProtectedTime} from '../src';
 const day='2026-12-23';
 const task=(id:string,status:HomeTaskItem['status'],date=day):HomeTaskItem=>({id,task_id:id,title:id,occurrence_date:date,status,effort:2,important:false,xp_awarded:0,coins_awarded:0,duration_min:20});
 const card:ProjectCard={id:'exam',title:'Exam',kind:'exam',dueDate:'2026-12-24',nextStep:'',progress:[],studyPlan:{targetMinutes:60,sessions:[
@@ -44,5 +44,28 @@ describe('daily X review',()=>{
    expect(next).toHaveLength(2);expect(next.find(x=>x.stage==='morning')?.note).toBe('New note');
    expect(readDailyReviews(JSON.stringify(next))).toEqual(next);
    expect(()=>readDailyReviews('[{}]')).toThrow();expect(()=>readDailyReviews(JSON.stringify([entry,entry]))).toThrow();
+ });
+ it('preserves unknown legacy zones and explicitly protects replacement on a different saved calendar',()=>{
+  const legacy:DailyReviewEntry={day,stage:'morning',energy:'low',note:'Original private note',focusTitle:null,counts:{done:1,pending:1,skipped:1,studyDoneMinutes:20,studyPendingMinutes:30},updatedAt:day+'T10:00:00Z'};
+  const pinned={...legacy,timeZone:'Asia/Karachi'},other={...legacy,timeZone:'UTC',note:'New snapshot'};
+  expect(readDailyReviews(JSON.stringify([legacy]))).toEqual([legacy]);
+  expect(()=>saveDailyReview([legacy],pinned)).toThrow(/Review replacement/);
+  expect(saveDailyReview([legacy],pinned,true)).toEqual([pinned]);
+  expect(()=>saveDailyReview([pinned],other)).toThrow(/Review replacement/);
+  expect(saveDailyReview([pinned],other,true)).toEqual([other]);
+  expect(()=>saveDailyReview([pinned],legacy,true)).toThrow(/Review replacement/);
+  expect(()=>readDailyReviews(JSON.stringify([{...legacy,timeZone:'Not/A-Zone'}]))).toThrow();
+  expect(pinned.note).toBe('Original private note');
+ });
+ it('filters exact dates and stage without changing stored record order or inventing dates',()=>{
+  const a:DailyReviewEntry={day,stage:'morning',energy:'low',note:'Morning',focusTitle:null,counts:{done:1,pending:1,skipped:1,studyDoneMinutes:20,studyPendingMinutes:30},updatedAt:day+'T10:00:00Z',timeZone:'Asia/Karachi'};
+  const b:DailyReviewEntry={...a,stage:'evening'},c:DailyReviewEntry={...a,day:'2026-12-22',timeZone:undefined};
+  const rows=[c,a,b],before=JSON.stringify(rows);
+  expect(dailyReviewHistory(rows,'all','')).toEqual([b,a,c]);
+  expect(dailyReviewHistory(rows,'morning',day)).toEqual([a]);
+  expect(dailyReviewHistory(rows,'evening','2026-12-22')).toEqual([]);
+  expect(dailyReviewHistory(rows,'all','2026-02-30')).toEqual([]);
+  expect(JSON.stringify(rows)).toBe(before);
+
  });
 });

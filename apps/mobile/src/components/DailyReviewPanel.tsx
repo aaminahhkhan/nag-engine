@@ -2,12 +2,16 @@ import {usePaletteStyles} from '../theme/PlayerPalette';
 import AsyncStorage from '../lib/accountStorage';
 import {useEffect,useRef,useState} from 'react';
 import {BackHandler,Platform,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
-import {dailyReviewSnapshot,dailyReviewProtectedSummary,protectedLabels,careDuration,careSummary,readDailyReviews,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewStage,type HomeTaskItem,type ProjectCard,type ProtectedTime,type ProtectedKind} from '@foundation/core';
+import {dailyReviewSnapshot,dailyReviewProtectedSummary,dailyReviewHistory,validProjectDate,protectedLabels,careDuration,careSummary,readDailyReviews,saveDailyReview,profileDayKey,type DailyReviewEntry,type DailyReviewEnergy,type DailyReviewHistoryFilter,type DailyReviewStage,type HomeTaskItem,type ProjectCard,type ProtectedTime,type ProtectedKind} from '@foundation/core';
 import {blueHourHome as blue} from '../theme/blueHourHome';
 import {blueHourButtons as art} from '../theme/blueHourButtons';
 import BlueHourHeader from './BlueHourHeader';
+import FocusedSectionTabs from './FocusedSectionTabs';
 import {visualSemantics as meaning} from '../theme/visualSemantics';
 import {useDailyCareLog} from '../lib/useDailyCareLog';
+
+const energyTone={low:meaning.care,steady:meaning.plan,high:meaning.pending,unspecified:meaning.muted} as const;
+const historySections=[{id:'all',label:'All'},{id:'morning',label:'Morning'},{id:'evening',label:'Evening'}] as const;
 
 type Props={active:boolean;ownerId:string;mode:DailyReviewStage|'history';day:string;today:string;timeZone:string;now:Date;tasks:HomeTaskItem[];projects:ProjectCard[];dataReady:boolean;prayerSummary?:string;protectedTimes?:ProtectedTime[];protectedReady?:boolean;onTimeline?:()=>void;onCare?:()=>boolean;onClose:()=>void;onAgenda:()=>void;onCards:()=>void;onSaved:()=>void};
 export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone,now,tasks,projects,dataReady,prayerSummary,protectedTimes=[],protectedReady=false,onTimeline,onCare,onClose,onAgenda,onCards,onSaved}:Props){
@@ -29,13 +33,15 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const lock=useRef(false),savedBytes=useRef<string|null>(null),generation=useRef(0),loadedScope=useRef<string|null>(null);
   const [reload,setReload]=useState(0),[stale,setStale]=useState(false);
   const scope=key+'/'+day+'/'+mode+'/'+timeZone;
-  const latest=useRef({scope,today,dataReady});latest.current={scope,today,dataReady};
+  const latest=useRef({scope,today,dataReady,evidence:''});
+  const [historyFilter,setHistoryFilter]=useState<DailyReviewHistoryFilter>('all'),[historyDate,setHistoryDate]=useState('');
+  const [replaceCalendar,setReplaceCalendar]=useState(false);
   const [deleteKey,setDeleteKey]=useState<string|null>(null);
   useEffect(()=>{
     const id=++generation.current;let active=true;loadedScope.current=null;
     setHistory(null);setError('');setStale(false);setSaving(false);lock.current=false;
     setFocus(null);setSavedFocus(null);setDeleteKey(null);setSaved(false);setDirty(false);setLeave(false);
-    setVisibleCount(mode==='history'?8:5);setPersonalOpen(false);
+    setVisibleCount(mode==='history'?8:5);setPersonalOpen(false);setHistoryFilter('all');setHistoryDate('');setReplaceCalendar(false);
 
     void AsyncStorage.getItem(key).then(raw=>{
       if(!active||id!==generation.current)return;
@@ -49,15 +55,25 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
   const current=day===today&&dataReady&&profileDayKey(new Date(),timeZone)===day,opened=loadedScope.current===scope&&history!==null;
   const chosen=snapshot.focus.find(item=>item.id===focus);
   const activeFocus=chosen?.title??savedFocus;
+  const savedEntry=mode==='history'?undefined:history?.find(entry=>entry.day===day&&entry.stage===mode);
+  const calendarChanged=!!savedEntry&&savedEntry.timeZone!==timeZone;
+  const savedCountsMatch=!!savedEntry&&(['done','pending','skipped','studyDoneMinutes','studyPendingMinutes'] as const).every(key=>savedEntry.counts[key]===snapshot.counts[key]);
+  // The counts and exact selected focus displayed at the point of Save must
+  // still match when the guarded storage commit runs, even after a refresh.
+  const snapshotEvidence=JSON.stringify({counts:snapshot.counts,focus:chosen??null});
+  latest.current={scope,today,dataReady,evidence:snapshotEvidence};
+  const filteredHistory=history?dailyReviewHistory(history,historyFilter,historyDate.trim()):[];
+  const invalidHistoryDate=!!historyDate.trim()&&!validProjectDate(historyDate.trim());
+  const changeHistoryFilter=(value:DailyReviewHistoryFilter)=>{setHistoryFilter(value);setVisibleCount(8);setDeleteKey(null);};
   const time=(iso?:string|null)=>{
     if(!iso)return '';
     try{return new Intl.DateTimeFormat('en-GB',{timeZone,hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(iso));}
     catch{return '';}
   };
-  const write=async(next:DailyReviewEntry[],checkCalendar:boolean)=>{
+  const write=async(next:DailyReviewEntry[],checkCalendar:boolean,expectedEvidence?:string)=>{
     const id=generation.current,expected=savedBytes.current,bytes=JSON.stringify(next);
     const isCurrent=()=>id===generation.current&&loadedScope.current===scope&&latest.current.scope===scope&&
-      (!checkCalendar||(latest.current.today===day&&latest.current.dataReady&&profileDayKey(new Date(),timeZone)===day));
+      (!checkCalendar||(latest.current.today===day&&latest.current.dataReady&&profileDayKey(new Date(),timeZone)===day&&latest.current.evidence===expectedEvidence));
     const commit=()=>AsyncStorage.compareAndSetItem(key,expected,bytes,isCurrent);
     const saved=Platform.OS==='web'&&typeof navigator!=='undefined'&&navigator.locks?
       await navigator.locks.request('lifequest:'+key,commit):await commit();
@@ -66,13 +82,13 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     savedBytes.current=bytes;setHistory(next);return true;
   };
   const save=async()=>{
-    if(lock.current||stale||history===null||!opened||mode==='history'||!current)return;
+    if(lock.current||stale||history===null||!opened||mode==='history'||!current||calendarChanged&&!replaceCalendar)return;
     if(focus&&!chosen){setError('That task changed. Choose another or leave the focus blank.');return;}
     const id=generation.current;
     lock.current=true;setSaving(true);setError('');
     try{
-      const next=saveDailyReview(history,{day,stage:mode,energy,note:note.trim(),focusTitle:activeFocus,counts:snapshot.counts,updatedAt:new Date().toISOString()});
-      if(await write(next,true)&&id===generation.current){setSaved(true);setDirty(false);onSaved();}
+      const next=saveDailyReview(history,{day,stage:mode,energy,note:note.trim(),focusTitle:activeFocus,counts:snapshot.counts,updatedAt:new Date().toISOString(),timeZone},replaceCalendar);
+      if(await write(next,true,snapshotEvidence)&&id===generation.current){setSaved(true);setDirty(false);setReplaceCalendar(false);onSaved();}
     }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:'Could not save this review. Try again.');}
     finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
@@ -85,7 +101,7 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     }catch{if(id===generation.current)setError('Could not remove the saved review. Try again.');}
     finally{if(id===generation.current){lock.current=false;setSaving(false);}}
   };
-  const button=(label:string,onPress:()=>void,primary=false,disabled=false)=><Pressable accessibilityRole="button" disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.primary:art.tile,(disabled||saving)&&styles.disabled]}><Text style={art.label}>{label}</Text></Pressable>;
+  const button=(label:string,onPress:()=>void,primary=false,disabled=false,visibleLabel=label,secondary=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled||saving} onPress={onPress} style={[styles.button,primary?art.primary:secondary?styles.secondaryButton:art.tile,(disabled||saving)&&styles.disabled]}><Text style={secondary?styles.secondaryLabel:art.label}>{visibleLabel}</Text></Pressable>;
   const title=mode==='history'?'Your check-in history':mode==='morning'?'Morning check-in':'Evening wrap-up';
   const close=()=>{if(saving||lock.current)return;if(leave){setLeave(false);return;}if(dirty&&mode!=='history')setLeave(true);else onClose();};
   useEffect(()=>{if(Platform.OS==='web'||!active)return;const sub=BackHandler.addEventListener('hardwareBackPress',()=>{close();return true;});return()=>sub.remove();},[active,dirty,saving,leave,mode,onClose]);
@@ -97,25 +113,40 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     {!opened&&!error&&<Text style={styles.note}>Opening your saved reviews…</Text>}
     {mode==='history'&&opened&&history!==null&&<>
       {!history.length&&<Text style={styles.note}>No check-ins saved yet.</Text>}
-      {history.slice(0,visibleCount).map(entry=>{
-        const id=entry.day+'/'+entry.stage;
-        return <View key={id} style={styles.card}>
-          <Text style={styles.title}>{entry.day} · {entry.stage==='morning'?'Morning':'Evening'}</Text>
-          <Text style={styles.note}>{entry.counts.done} done · {entry.counts.pending} left · {entry.counts.studyDoneMinutes} min study</Text>
-          {entry.energy!=='unspecified'&&<Text style={styles.note}>Energy: {entry.energy}</Text>}
-          {!!entry.focusTitle&&<Text style={styles.note}>Focus: {entry.focusTitle}</Text>}
-          {!!entry.note&&<Text style={styles.note}>{entry.note}</Text>}
-          {button(deleteKey===id?'Confirm remove review':'Remove '+entry.stage+' review for '+entry.day,()=>{
+      {!!history.length&&<View style={styles.historyFilter}>
+        <Text style={styles.workTitle}>Find a saved check-in</Text>
+        <FocusedSectionTabs label="Filter check-in history" sections={historySections} selected={historyFilter} onSelect={changeHistoryFilter} disabled={saving}/>
+        <Text style={styles.workNote}>Date (optional, YYYY-MM-DD)</Text>
+        <View style={styles.historyDateRow}><TextInput accessibilityLabel="Check-in history date" placeholder="All dates" placeholderTextColor={blue.secondary} value={historyDate} onChangeText={text=>{setHistoryDate(text);setDeleteKey(null);setVisibleCount(8);}} maxLength={10} editable={!saving} style={styles.historyDate}/>{!!historyDate&&button('Clear history date',()=>{setHistoryDate('');setDeleteKey(null);setVisibleCount(8);},false,false,'Clear',true)}</View>
+        {invalidHistoryDate?<Text accessibilityLiveRegion="polite" style={styles.workNote}>Enter a valid date in YYYY-MM-DD format.</Text>:<Text accessibilityLiveRegion="polite" style={styles.workNote}>{filteredHistory.length} of {history.length} saved check-ins</Text>}
+      </View>}
+      {!!history.length&&!invalidHistoryDate&&!filteredHistory.length&&<Text style={styles.note}>No saved check-ins match this filter.</Text>}
+      {filteredHistory.slice(0,visibleCount).map(entry=>{
+        const id=entry.day+'/'+entry.stage,tone=entry.stage==='morning'?meaning.pending:meaning.plan;
+        return <View key={id} style={styles.historyCard} testID="daily-review-history-entry">
+          <View style={[styles.historyHeader,{backgroundColor:tone.surface,borderColor:tone.border}]}><Text style={[styles.historyTitle,{color:tone.ink}]}>{entry.day} · {entry.stage==='morning'?'Morning':'Evening'}</Text><Text style={[styles.historyMeta,{color:tone.ink}]}>{entry.timeZone?'Saved in '+entry.timeZone:'Original timezone not recorded'}</Text></View>
+          <Text style={styles.workNote}>{entry.counts.done} done · {entry.counts.pending} left · {entry.counts.skipped} skipped</Text>
+          <Text style={styles.workNote}>Study: {entry.counts.studyDoneMinutes} min logged · {entry.counts.studyPendingMinutes} min left</Text>
+          {entry.energy!=='unspecified'&&<Text style={styles.workNote}>Energy: {entry.energy}</Text>}
+          {!!entry.focusTitle&&<Text style={styles.workNote}>Focus: {entry.focusTitle}</Text>}
+          {!!entry.note&&<View style={styles.historyNote}><Text style={styles.workNote}>{entry.note}</Text></View>}
+          {deleteKey===id&&<Text style={styles.workNote}>Remove this saved snapshot? Your Agenda and study records stay unchanged.</Text>}
+          <View style={styles.historyActions}>{button(deleteKey===id?'Confirm remove review':'Remove '+entry.stage+' review for '+entry.day,()=>{
             if(deleteKey===id){void remove(entry);setDeleteKey(null);}else setDeleteKey(id);
-          },false,stale)}
-          {deleteKey===id&&button('Keep review',()=>setDeleteKey(null))}
+          },false,stale,deleteKey===id?'Confirm remove':'Remove review',true)}
+          {deleteKey===id&&button('Keep review',()=>setDeleteKey(null),true)}</View>
         </View>;
       })}
-      {history.length>visibleCount&&button('Show 8 more reviews',()=>setVisibleCount(value=>value+8))}
+      {filteredHistory.length>visibleCount&&button('Show 8 more reviews',()=>setVisibleCount(value=>value+8))}
       {visibleCount>8&&button('Show recent reviews',()=>setVisibleCount(8))}
     </>}
     {mode!=='history'&&opened&&history!==null&&<>
       {!current?<Text style={styles.note}>{(day!==today||profileDayKey(new Date(),timeZone)!==day)?'Your profile day changed. Close this review and open the new day.':'Your plan is still loading. Nothing can be saved until it is ready.'}</Text>:<>
+        {calendarChanged&&<View style={styles.historyFilter} testID="checkin-calendar-replacement">
+          <Text style={styles.workTitle}>Review saved calendar</Text>
+          <Text style={styles.workNote}>{savedEntry?.timeZone?'This '+savedEntry.stage+' snapshot was saved in '+savedEntry.timeZone+'.':'The original timezone of this saved snapshot was not recorded.'} Your current calendar uses {timeZone}. Saving again replaces only this private snapshot.</Text>
+          <Pressable accessibilityRole="checkbox" accessibilityLabel="Replace snapshot using current calendar" accessibilityState={{checked:replaceCalendar,disabled:saving}} aria-checked={replaceCalendar} disabled={saving} onPress={()=>{setReplaceCalendar(value=>!value);setDirty(true);}} style={[styles.button,styles.secondaryButton]}><Text style={styles.secondaryLabel}>{replaceCalendar?'✓ ':'□ '}Replace snapshot using current calendar</Text></Pressable>
+        </View>}
         <View style={styles.workCard}>
           <Text style={styles.workKicker}>YOUR DAY</Text>
           <Text style={styles.workTitle}>{mode==='morning'?'What’s on your plate':'What you actually did'}</Text>
@@ -134,23 +165,23 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
         {personalOpen&&active&&<PersonalDayContext key={ownerId+'/'+day+'/'+timeZone} ownerId={ownerId} day={day} zone={timeZone}
           prayerSummary={prayerSummary} protectedTimes={protectedTimes} protectedReady={protectedReady} onTimeline={onTimeline} onCare={onCare}/>}
         <Text style={styles.title}>Energy right now</Text>
-        <View style={styles.actions} accessibilityRole="radiogroup" accessibilityLabel="Energy right now">{(['low','steady','high','unspecified'] as const).map(value=><Pressable key={value} accessibilityRole="radio" accessibilityLabel={'Energy '+value}
-          accessibilityState={{checked:energy===value,disabled:saving}} aria-checked={energy===value} disabled={saving} style={[styles.button,energy===value?art.selected:art.tile]}
-          onPress={()=>{setEnergy(value);setSaved(false);setDirty(true);}}><Text style={art.label}>{value==='low'?'Low':value==='steady'?'Steady':value==='high'?'High':'Skip'}</Text></Pressable>)}</View>
+        <View style={styles.actions} accessibilityRole="radiogroup" accessibilityLabel="Energy right now">{(['low','steady','high','unspecified'] as const).map(value=>{const tone=energyTone[value],checked=energy===value;return <Pressable key={value} accessibilityRole="radio" accessibilityLabel={'Energy '+value}
+          accessibilityState={{checked,disabled:saving}} aria-checked={checked} disabled={saving} style={[styles.button,styles.secondaryButton,styles.energyChoice,checked&&{backgroundColor:tone.surface,borderColor:tone.ink,borderBottomColor:tone.ink}]}
+          onPress={()=>{setEnergy(value);setSaved(false);setDirty(true);}}><Text style={[styles.secondaryLabel,checked&&{color:tone.ink}]}>{checked?'✓ ':''}{value==='low'?'Low':value==='steady'?'Steady':value==='high'?'High':'Skip'}</Text></Pressable>;})}</View>
         <Text style={styles.title}>{mode==='morning'?'One thing to focus on':'One thing to revisit later'}</Text>
         {snapshot.focus.length===0&&<Text style={styles.note}>Nothing pending today.</Text>}
         <View style={styles.focusChoices} accessibilityRole="radiogroup" accessibilityLabel={mode==='morning'?'Focus choice':'Revisit choice'}>{snapshot.focus.slice(0,visibleCount).map(item=><Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={'Focus '+item.title}
-          accessibilityState={{checked:focus===item.id,disabled:saving}} aria-checked={focus===item.id} disabled={saving} onPress={()=>{setFocus(item.id);setSavedFocus(null);setSaved(false);setDirty(true);}} style={[styles.button,styles.focusChoice,focus===item.id?art.selected:art.tile]}>
-          <Text style={art.label}>{item.kind==='study'?'Study · ':''}{item.title}{item.minutes?' · '+item.minutes+' min':''}{time(item.scheduledAt)?' · '+time(item.scheduledAt):''}</Text>
+          accessibilityState={{checked:focus===item.id,disabled:saving}} aria-checked={focus===item.id} disabled={saving} onPress={()=>{setFocus(item.id);setSavedFocus(null);setSaved(false);setDirty(true);}} style={[styles.button,styles.secondaryButton,styles.focusChoice,focus===item.id&&{borderColor:meaning.plan.ink,borderBottomColor:meaning.plan.ink}]}>
+          <Text style={[styles.secondaryLabel,styles.focusLabel]}>{focus===item.id?'✓ ':''}{item.kind==='study'?'Study · ':''}{item.title}{item.minutes?' · '+item.minutes+' min':''}{time(item.scheduledAt)?' · '+time(item.scheduledAt):''}</Text>
         </Pressable>)}</View>
         {snapshot.focus.length>visibleCount&&button('Show 5 more pending items',()=>setVisibleCount(value=>value+5))}
         {visibleCount>5&&button('Show fewer items',()=>setVisibleCount(5))}
         {!!savedFocus&&!focus&&<Text style={styles.note}>Previously saved focus: {savedFocus} (snapshot)</Text>}
-        {button('Leave focus open',()=>{setFocus(null);setSavedFocus(null);setSaved(false);setDirty(true);})}
+        {button('Leave focus open',()=>{setFocus(null);setSavedFocus(null);setSaved(false);setDirty(true);},false,false,'Leave focus open',true)}
         <TextInput accessibilityLabel="Private check-in note" placeholder="Anything you want to remember (optional)" placeholderTextColor={blue.gold}
           style={styles.input} value={note} maxLength={280} multiline editable={!saving} onChangeText={value=>{setNote(value);setSaved(false);setDirty(true);}}/>
         <Text style={styles.note}>Your note stays on this device. The saved check-in does not change tasks, study, alerts or rewards.</Text>
-        <View style={styles.actions}>{button('Open Agenda',onAgenda)}{button('Open study cards',onCards)}</View>
+        <View style={styles.actions}>{button('Open Agenda',onAgenda,false,false,'Open Agenda',true)}{button('Open study cards',onCards,false,false,'Open study cards',true)}</View>
       </>}
     </>}
     {mode==='history'&&!!error&&<Text style={styles.note} accessibilityLiveRegion="polite">{error}</Text>}
@@ -159,8 +190,8 @@ export default function DailyReviewPanel({active,ownerId,mode,day,today,timeZone
     {mode!=='history'&&<View style={styles.footer} testID="daily-review-actions">
       {!!error&&<Text accessibilityRole="alert" style={styles.note}>{error}</Text>}
       {stale&&button('Reload saved check-ins',()=>setReload(n=>n+1))}
-      {saved&&!dirty&&<Text accessibilityLiveRegion="polite" style={styles.note}>Check-in saved on this device.</Text>}
-      {current&&opened&&history!==null&&button(saving?'Saving…':history.some(entry=>entry.day===day&&entry.stage===mode)?'Update private check-in':'Save private check-in',()=>void save(),true,stale)}
+      {saved&&!dirty&&<Text accessibilityLiveRegion="polite" style={styles.note}>{calendarChanged?'Earlier saved snapshot remains unchanged.':savedCountsMatch?'Check-in saved on this device.':'Saved check-in is unchanged. Your current counts have changed; updating is optional.'}</Text>}
+      {current&&opened&&history!==null&&button(saving?'Saving…':history.some(entry=>entry.day===day&&entry.stage===mode)?'Update private check-in':'Save private check-in',()=>void save(),true,stale||calendarChanged&&!replaceCalendar)}
     </View>}
     </>}
   </View>;
@@ -205,12 +236,14 @@ const styles=StyleSheet.create({
  personalRow:{padding:10,gap:4,borderRadius:8,borderWidth:1},prayerRow:{backgroundColor:meaning.prayer.surface,borderColor:meaning.prayer.border},planRow:{backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border},careRow:{backgroundColor:meaning.care.surface,borderColor:meaning.care.border},prayerLabel:{color:meaning.prayer.ink,fontSize:15,fontWeight:'800'},planLabel:{color:meaning.plan.ink,fontSize:15,fontWeight:'800'},careLabel:{color:meaning.care.ink,fontSize:15,fontWeight:'800'},
  workCard:{padding:12,gap:8,borderRadius:12,borderWidth:1,borderBottomWidth:3,borderColor:blue.paperBorder,backgroundColor:blue.paper},workKicker:{color:blue.secondary,fontSize:10,fontWeight:'800',letterSpacing:1.2},workTitle:{color:blue.ink,fontSize:18,fontWeight:'800'},workNote:{color:blue.ink,fontSize:13,lineHeight:19},statLabel:{fontSize:12,fontWeight:'700'},
  heading:{color:blue.cream,fontWeight:'800',fontSize:18},title:{color:blue.gold,fontSize:15,fontWeight:'700'},note:{color:blue.cream,fontSize:13,lineHeight:19},
- card:{padding:12,gap:8,borderRadius:8,borderWidth:1,borderColor:blue.tileBorder,backgroundColor:blue.tile},
+ historyFilter:{padding:10,gap:6,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},
+ historyDateRow:{flexDirection:'row',alignItems:'center',gap:6},historyDate:{flex:1,minWidth:0,minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:6,paddingHorizontal:9,backgroundColor:'#fffaf0',color:blue.ink,fontSize:14},
+ historyCard:{padding:10,gap:7,borderRadius:10,borderWidth:1,borderColor:blue.paperBorder,backgroundColor:blue.paper},historyHeader:{padding:8,gap:3,borderRadius:7,borderWidth:1},historyTitle:{fontSize:15,fontWeight:'800'},historyMeta:{fontSize:12,lineHeight:17},historyNote:{backgroundColor:meaning.muted.surface,borderRadius:6,padding:7},historyActions:{flexDirection:'row',flexWrap:'wrap',gap:7},secondaryButton:{...art.tile,backgroundColor:meaning.plan.surface,borderColor:meaning.plan.border,borderBottomColor:meaning.plan.ink},secondaryLabel:{color:meaning.plan.ink,fontWeight:'800',fontSize:13,textAlign:'center'},
  actions:{flexDirection:'row',flexWrap:'wrap',gap:6},stats:{flexDirection:'row',gap:4},
  stat:{flex:1,alignItems:'center',paddingVertical:8,borderWidth:1,borderRadius:8},
  number:{color:blue.gold,fontWeight:'800',fontSize:23},
  button:{minHeight:44,justifyContent:'center',alignItems:'center',padding:8},
- focusChoices:{gap:10},focusChoice:{alignItems:'flex-start'},input:{minHeight:80,textAlignVertical:'top',color:blue.cream,borderWidth:1,borderColor:blue.tileBorder,padding:8,borderRadius:5,backgroundColor:blue.night},
+ focusChoices:{gap:6},focusChoice:{alignItems:'flex-start'},focusLabel:{textAlign:'left'},energyChoice:{flex:1,minWidth:62},input:{minHeight:80,textAlignVertical:'top',color:blue.cream,borderWidth:1,borderColor:blue.tileBorder,padding:8,borderRadius:5,backgroundColor:blue.night},
 });
 
 const paletteBase_art=art;

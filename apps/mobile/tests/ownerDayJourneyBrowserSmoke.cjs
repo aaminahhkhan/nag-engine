@@ -83,7 +83,8 @@ fs.mkdirSync(out,{recursive:true});
   // a valid ISO updatedAt can contain "350" by chance, and an authored note
   // may legitimately mention care. Neither is evidence of copied context.
   for(const row of records){
-    assert.deepEqual(Object.keys(row).sort(),['counts','day','energy','focusTitle','note','stage','updatedAt']);
+    assert.deepEqual(Object.keys(row).sort(),['counts','day','energy','focusTitle','note','stage','timeZone','updatedAt']);
+    assert.equal(row.timeZone,zone,'Only the explicitly saved profile calendar is attached to the private snapshot');
     assert.deepEqual(Object.keys(row.counts).sort(),['done','pending','skipped','studyDoneMinutes','studyPendingMinutes']);
     assert(Number.isFinite(Date.parse(row.updatedAt)));
   }

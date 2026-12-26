@@ -1587,7 +1587,10 @@ def private_reminder_chat():
     assert ui.editable_input("Private check-in note").get("text")=="Need quiet time"
     ui.capture("focused-morning-review");button("Save private check-in");ui.find("Check-in saved on this device.")
     button("Close check-in");ui.scroll_find("Saved your private check-in on this device.",exact=False)
-    fill("Message X","Daily review history",clear=True);button("Send message");ui.scroll_find("Need quiet time");ui.capture("focused-checkin-history")
+    fill("Message X","Daily review history",clear=True);button("Send message");ui.scroll_find("Need quiet time");ui.scroll_find("Saved in UTC")
+    button("Evening",scroll=True);ui.scroll_find("No saved check-ins match this filter.")
+    assert not ui.matching_node(ui.ui_tree(),"Need quiet time",exact=True,checkable=False)
+    button("Morning",scroll=True);ui.scroll_find("Need quiet time");ui.capture("focused-checkin-history")
     button("Close check-in");button("Home");sign_out()
     print("PASS: installed private reminder handoff, exact schedule, focused care review/restart and focused private morning review/history; no inferred dose.",flush=True)
 
