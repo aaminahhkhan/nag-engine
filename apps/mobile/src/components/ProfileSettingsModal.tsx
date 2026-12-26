@@ -1,3 +1,4 @@
+import {reviewQuietHours} from '@foundation/core';
 import QuestArtBadge from './QuestArtBadge';
 import type {HomeQuestGlyphId} from './HomeQuestGlyph';
 import {usePaletteStyles} from '../theme/PlayerPalette';
@@ -120,7 +121,11 @@ export default function ProfileSettingsModal({
   const checkinsDirty=morningTime.trim()!==clockPart(opened.morning_review_time)||eveningTime.trim()!==clockPart(opened.evening_review_time);
   const anyDirty=profileDirty||calendarDirty||remindersDirty||checkinsDirty;
   const summaryClock=(value:string)=>value.trim()?(HHMM_REGEX.test(value.trim())?value.trim():'needs review'):'off';
-  const quietSummary=!quietStart.trim()&&!quietEnd.trim()?'Quiet off':HHMM_REGEX.test(quietStart.trim())&&HHMM_REGEX.test(quietEnd.trim())?'Quiet '+quietStart.trim()+'–'+quietEnd.trim():'Quiet hours need review';
+  const quietDirty=quietStart.trim()!==clockPart(opened.quiet_hours_start)||quietEnd.trim()!==clockPart(opened.quiet_hours_end);
+  const quiet=reviewQuietHours(quietStart,quietEnd);
+  const quietSummary=quiet.kind==='window'?'Quiet '+quietStart.trim()+'–'+quietEnd.trim():quiet.summary;
+  const quietTone=quiet.kind==='window'?semantic.care:quiet.kind==='invalid'?semantic.pending:semantic.muted;
+  const clearQuiet=()=>{setQuietStart('');setQuietEnd('');setLocalError(null);};
   const section=(id:SettingsSection,title:string,name:string,summary:string,dirty:boolean,children:ReactNode)=>{
     const expanded=openSection===id;
     const tone=id==='calendar'?semantic.prayer:id==='reminders'?semantic.plan:id==='checkins'?semantic.care:id==='localAI'?semantic.muted:null;
@@ -171,13 +176,10 @@ export default function ProfileSettingsModal({
     const trimmedStart = quietStart.trim();
     const trimmedEnd = quietEnd.trim();
 
-    if ((trimmedStart && !trimmedEnd) || (!trimmedStart && trimmedEnd)) {
-      setLocalError('Set both quiet-hours start and end (HH:MM), or leave both blank.');reveal('reminders');
-      return;
-    }
-    if (trimmedStart && (!HHMM_REGEX.test(trimmedStart) || !HHMM_REGEX.test(trimmedEnd))) {
-      setLocalError('Quiet hours must be in 24-hour HH:MM format (e.g. 22:00 and 07:00).');reveal('reminders');
-      return;
+    // Preserve untouched legacy clocks while allowing unrelated edits. Never
+    // save a newly entered empty/invalid interval as active quiet time.
+    if (quietDirty && quiet.error) {
+      setLocalError(quiet.error);reveal('reminders');return;
     }
 
     const evening=eveningTime.trim();
@@ -324,7 +326,7 @@ export default function ProfileSettingsModal({
             <View style={styles.switchRow}>
               <View style={styles.switchInfo}>
                 <Text style={styles.label}>X reminders</Text>
-                <Text style={styles.hint}>Allow task and study reminders from X</Text>
+                <Text style={styles.hint}>Task and study reminders from X.</Text>
               </View>
               <Switch
                 accessibilityLabel="X reminders"
@@ -347,6 +349,7 @@ export default function ProfileSettingsModal({
               }}><Text style={styles.pillText}>{alertBusy?'Checking permission…':'Allow phone alerts'}</Text></Pressable>
               {!!alertNotice&&<Text accessibilityLiveRegion="polite" style={styles.hint}>{alertNotice}</Text>}
             </View>}
+            {Platform.OS==='web'&&<View style={[styles.reminderStatus,{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border}]}><Text style={[styles.statusTitle,{color:semantic.plan.ink}]}>Phone alerts</Text><Text style={[styles.statusCopy,{color:semantic.plan.ink}]}>Phone alerts need the installed app and device permission.</Text></View>}
             {/* Intensity */}
             <View style={styles.field}>
               <Text style={styles.label}>X intensity</Text>
@@ -361,15 +364,15 @@ export default function ProfileSettingsModal({
                   return (
                     <Pressable
                       key={item.value}
-                      accessibilityRole="radio"
+                      accessibilityRole="radio" accessibilityLabel={item.label}
                       aria-checked={active}
                       accessibilityState={{ checked: active }}
                       disabled={busy}
                       onPress={() => setIntensity(item.value)}
-                      style={[styles.pillBtn, active && styles.pillBtnActive]}
+                      style={[styles.toneChoice, active && styles.toneChoiceActive]}
                     >
-                      <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                        {item.label}
+                      <Text style={[styles.toneChoiceText, active && styles.toneChoiceTextActive]}>
+                        {active ? '✓ ' : ''}{item.label}
                       </Text>
                     </Pressable>
                   );
@@ -380,7 +383,11 @@ export default function ProfileSettingsModal({
             {/* Quiet Hours */}
             <View style={styles.field}>
               <Text style={styles.label}>Quiet hours</Text>
-              <Text style={styles.hint}>Use 24-hour time ({profile.timezone}). Leave both fields blank to turn quiet hours off.</Text>
+              <View testID="quiet-hours-summary" style={[styles.reminderStatus,{backgroundColor:quietTone.surface,borderColor:quietTone.border}]}>
+                <Text style={[styles.statusTitle,{color:quietTone.ink}]}>{quiet.summary}</Text>
+                <Text style={[styles.statusCopy,{color:quietTone.ink}]}>{quiet.kind==='window'?'From '+quietStart.trim()+' until '+quietEnd.trim()+(quiet.overnight?' the next day.':'.'):quiet.kind==='invalid'?'Choose two valid, different times, or clear the interval.':'Choose a start and end to protect your rest.'}</Text>
+              </View>
+              <Text style={styles.hint}>24-hour time · {profile.timezone}</Text>
               <View style={styles.quietRow}>
                 <TextInput
                   maxLength={5}
@@ -404,6 +411,7 @@ export default function ProfileSettingsModal({
                   value={quietEnd}
                 />
               </View>
+              {!!(quietStart||quietEnd)&&<Pressable accessibilityRole="button" accessibilityLabel="Clear quiet hours" disabled={busy} onPress={clearQuiet} style={styles.clearQuiet}><Text style={styles.clearQuietText}>Clear quiet hours</Text></Pressable>}
             </View>
 
             </>)}
@@ -587,6 +595,15 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
+  reminderStatus:{borderWidth:1,borderRadius:8,padding:9,gap:3},
+  statusTitle:{fontSize:13,fontWeight:'800'},
+  statusCopy:{fontSize:12,lineHeight:17},
+  toneChoice:{flex:1,minHeight:44,borderWidth:1,borderColor:blue.paperBorder,borderRadius:8,backgroundColor:blue.paper,alignItems:'center',justifyContent:'center',paddingHorizontal:3},
+  toneChoiceActive:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.ink,borderWidth:2},
+  toneChoiceText:{fontSize:12,color:blue.ink,fontWeight:'600'},
+  toneChoiceTextActive:{color:semantic.plan.ink,fontWeight:'800'},
+  clearQuiet:{minHeight:44,alignSelf:'flex-start',justifyContent:'center',paddingHorizontal:10,borderRadius:8,borderWidth:1,borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},
+  clearQuietText:{fontSize:12,fontWeight:'700',color:semantic.plan.ink},
   quietRow: {
     flexDirection: 'row',
     alignItems: 'center',

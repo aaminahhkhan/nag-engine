@@ -8,7 +8,8 @@ fs.mkdirSync(out,{recursive:true});
  const browser=await chromium.launch({headless:true});
  try{
   const context=await browser.newContext({viewport:{width,height:844},isMobile:true,hasTouch:true,timezoneId:'UTC'});
-  const page=await context.newPage(),errors=[],external=[],calendar=[],auth=[];
+  const page=await context.newPage(),errors=[],external=[],calendar=[],auth=[],settingsWrites=[];
+  page.on('request',r=>{if(r.method()==='PATCH'&&new URL(r.url()).pathname.endsWith('/profiles'))settingsWrites.push(r.postDataJSON());});
   page.on('request',r=>{if(r.method()==='POST'&&/\/auth\/v1\/(token|signup)($|\?)/.test(r.url()))auth.push(r.url().includes('/signup')?'signup':'token');});
   page.on('response',r=>{if(/\/rpc\/(close_day|evaluate_promises)$/.test(r.url()))calendar.push({method:r.url().split('/').at(-1),data:r.request().postDataJSON(),status:r.status()});});
   page.on('pageerror',e=>errors.push(e.message));
@@ -36,6 +37,16 @@ fs.mkdirSync(out,{recursive:true});
   await t('Invalid login credentials').waitFor();assert.deepEqual(auth,['token']);await page.screenshot({path:out+'/rejected-'+width+'.png'});await credentials('returning@example.invalid','fixturepass123');await password().press('Enter');
   await t('Returning River').waitFor();await t('River private task').waitFor();await assertCalendar(1);
   await page.reload();await t('Returning River').waitFor();await t('River private task').waitFor();
+  // Actual credential-authenticated Settings route, not a seeded session.
+  await b('Settings').tap();await b('Reminder settings').tap();
+  const startQuiet=page.getByRole('textbox',{name:'Quiet hours start',exact:true}),endQuiet=page.getByRole('textbox',{name:'Quiet hours end',exact:true}),quiet=page.getByTestId('quiet-hours-summary');
+  await startQuiet.fill('22:00');await endQuiet.fill('22:00');await quiet.getByText('No quiet time · identical clocks').waitFor();
+  await b('Save changes').tap();await page.getByText(/Quiet hours need different start and end times/).waitFor();assert.deepEqual(settingsWrites,[]);
+  await endQuiet.fill('07:00');await quiet.getByText('9h quiet time · overnight',{exact:true}).waitFor();await b('Save changes').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});await t('Returning River').waitFor();
+  assert.deepEqual(settingsWrites,[{quiet_hours_start:'22:00:00',quiet_hours_end:'07:00:00'}]);
+  await page.reload();await t('Returning River').waitFor();await b('Settings').tap();await b('Reminder settings').tap();await quiet.getByText('9h quiet time · overnight',{exact:true}).waitFor();
+  await b('Clear quiet hours').tap();await quiet.getByText('Quiet hours off').waitFor();await b('Save changes').tap();await page.getByRole('heading',{name:'Profile & Settings',exact:true}).waitFor({state:'hidden'});await t('Returning River').waitFor();
+  assert.deepEqual(settingsWrites,[{quiet_hours_start:'22:00:00',quiet_hours_end:'07:00:00'},{quiet_hours_start:null,quiet_hours_end:null}]);
   await signOut();await b('Create an account').tap();await credentials('fresh@example.invalid','fixturepass123');await password().press('Enter');
   await page.getByRole('textbox',{name:'What X should call you'}).fill('Fresh Cedar');assert.deepEqual(auth,['token','token','signup'],'One exact request per valid keyboard submit');
   await b('Next').tap();await b('Next').tap();await page.getByRole('radio',{name:/Tasks only for now/}).tap();await b('Next').tap();

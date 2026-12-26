@@ -17,7 +17,7 @@ import {
   View,
 } from 'react-native';
 import AsyncStorage from '../lib/accountStorage';
-import {decodeOnboardingDraft,validateOnboardingPreferences,validLifeQuestTimezone,type OnboardingDraft} from '@foundation/core';
+import {decodeOnboardingDraft,validateOnboardingPreferences,reviewQuietHours,validLifeQuestTimezone,type OnboardingDraft} from '@foundation/core';
 import type { GenderOption } from '../lib/useLifeQuestData';
 import { theme } from '../theme/theme';
 
@@ -67,6 +67,8 @@ export default function OnboardingModal({
   const [saving,setSaving]=useState(false);
   const [saveFailed,setSaveFailed]=useState(false);
   const [quietOpen,setQuietOpen]=useState(false);
+  const quiet=reviewQuietHours(draft.quietHoursStart,draft.quietHoursEnd);
+  const quietTone=quiet.kind==='window'?semantic.care:quiet.kind==='invalid'?semantic.pending:semantic.muted;
   const submitting=useRef(false),writes=useRef<Promise<void>>(Promise.resolve());
   const raw=useRef<string|null>(null),generation=useRef(0),alive=useRef(false),readyRef=useRef(!key),staleRef=useRef(false),edited=useRef(false);
   const pending=busy||saving;
@@ -282,10 +284,10 @@ export default function OnboardingModal({
                 onPress={()=>update({nagsEnabled:enabled})}><Text style={[styles.choiceText,draft.nagsEnabled===enabled&&styles.choiceTextSelected]}>{draft.nagsEnabled===enabled?'✓ ':''}{enabled?'Enable X reminders':'Keep reminders off'}</Text></Pressable>)}
             </View>
             <Pressable accessibilityRole="button" accessibilityLabel="Quiet hours (optional)" accessibilityState={{expanded:quietOpen,disabled:pending}} aria-expanded={quietOpen} disabled={pending} onPress={()=>setQuietOpen(v=>!v)} style={styles.disclosure}>
-              <View style={styles.flex1}><Text style={styles.xLine}>Quiet hours (optional)</Text><Text style={styles.hint}>{draft.quietHoursStart||draft.quietHoursEnd?(draft.quietHoursStart||'…')+' to '+(draft.quietHoursEnd||'…'):'Not set · optional'}</Text></View>
+              <View style={styles.flex1}><Text style={styles.xLine}>Quiet hours (optional)</Text><Text style={styles.hint}>{quiet.kind==='window'?draft.quietHoursStart+' to '+draft.quietHoursEnd:quiet.summary}</Text></View>
               <Text style={styles.chevron}>{quietOpen?'−':'+'}</Text>
             </Pressable>
-            {quietOpen&&<View style={styles.quietPanel}><Text style={styles.hint}>Leave both blank if you don’t want quiet hours. Times use your chosen time zone.</Text>
+            {quietOpen&&<View style={styles.quietPanel}><View testID="setup-quiet-hours-summary" style={{backgroundColor:quietTone.surface,borderColor:quietTone.border,borderWidth:1,borderRadius:8,padding:8,gap:3}}><Text style={[styles.hint,{color:quietTone.ink,fontWeight:'800'}]}>{quiet.summary}</Text><Text style={[styles.hint,{color:quietTone.ink}]}>{quiet.kind==='invalid'?'Choose two valid, different times, or clear both.':'Leave both blank to keep quiet hours off. Times use your chosen time zone.'}</Text></View>
               <View style={styles.navRow}>
                 <View style={styles.flex1}><Text style={styles.hint}>From</Text><TextInput accessibilityLabel="Setup quiet hours start" style={[styles.input,styles.clockInput]} value={draft.quietHoursStart}
                   placeholder="22:00" maxLength={5} onChangeText={quietHoursStart=>update({quietHoursStart})} editable={!pending}/></View>

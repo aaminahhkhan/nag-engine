@@ -54,7 +54,11 @@ async function firstRun(browser, width, height, prayers) {
     const quietEnd=page.getByRole('textbox',{name:'Setup quiet hours end'});
     await quietStart.fill('22:00');await start.click();
     await page.getByRole('alert').filter({hasText:'Set both quiet-hours'}).waitFor();
+    await quietEnd.fill('22:00');await start.click();
+    await page.getByRole('alert').filter({hasText:'Quiet hours need different start and end times'}).waitFor();
+    await page.getByTestId('setup-quiet-hours-summary').getByText('No quiet time · identical clocks').waitFor();
     await quietEnd.fill('07:00');
+    await page.getByTestId('setup-quiet-hours-summary').getByText('9h quiet time · overnight',{exact:true}).waitFor();
     await quietToggle.click();assert.equal(await quietStart.count(),0);await quietToggle.click();assert.equal(await quietStart.inputValue(),'22:00');assert.equal(await quietEnd.inputValue(),'07:00');
     assert.equal(await page.getByRole('radio',{name:'Keep reminders off'}).getAttribute('aria-checked'),'true');
     if(prayers)await page.getByRole('radio',{name:'Enable X reminders'}).click();

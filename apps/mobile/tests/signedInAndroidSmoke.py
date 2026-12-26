@@ -157,6 +157,14 @@ def profile_settings_peer():
     end=ui.study_find("Quiet hours end",actionable=False)
     assert start.get("text")=="22:00" and end.get("text")=="07:00"
     ui.capture("settings-peer-preserved")
+    ui.scroll_find("9h quiet time · overnight",exact=False)
+    fill("Quiet hours end","22:00",clear=True,verify_focus=True)
+    ui.scroll_find("No quiet time · identical clocks",exact=False)
+    button("Save changes",scroll=True)
+    ui.find("Quiet hours need different start and end times.",exact=False)
+    assert current()["quiet_hours_end"]=="07:00:00"
+    fill("Quiet hours end","07:00",clear=True,verify_focus=True)
+    ui.scroll_find("9h quiet time · overnight",exact=False)
     button("Gentle",scroll=True)
     peer_edit({"intensity":2})
     button("Save changes",scroll=True)

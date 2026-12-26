@@ -101,6 +101,29 @@ fs.mkdirSync(out,{recursive:true});
    await a.b('Save changes and continue').tap();await a.page.getByRole('heading',{name:'Your data',exact:true}).waitFor();
    assert.equal(profile.display_name,'Saved before privacy');assert.deepEqual(patches[8].fields,{display_name:'Saved before privacy'});
    assert.equal(patches[8].filters.display_name,'eq.Peer name');
+   // A zero-length window never silences anything. The actual form must not
+   // write that misleading interval, including when a different section is open.
+   await a.page.reload();await a.page.getByRole('heading',{name:'Your data',exact:true}).waitFor();await a.b('Settings').tap();await sheet(a).waitFor();await group(a,'Reminder settings');
+   const quiet=a.page.getByTestId('quiet-hours-summary');
+   await quiet.getByText('10h quiet time · overnight',{exact:true}).waitFor();
+   await a.f('Quiet hours end').fill('22:00');await quiet.getByText('No quiet time · identical clocks').waitFor();
+   const invalidPaint=await quiet.evaluate(e=>({bg:getComputedStyle(e).backgroundColor,ink:getComputedStyle(e.querySelector('div')).color}));assert(contrast(invalidPaint)>=4.5);
+   await quiet.scrollIntoViewIfNeeded();await a.page.screenshot({path:out+'/quiet-identical-'+w+'.png'});
+   await group(a,'Profile settings');await a.b('Save changes').tap();await a.page.getByText(/Quiet hours need different start and end times/).waitFor();
+   assert.equal(patches.length,9);assert.equal(profile.quiet_hours_end,'08:00:00');
+   await a.f('Quiet hours end').fill('07:00');await quiet.getByText('9h quiet time · overnight',{exact:true}).waitFor();
+   const windowPaint=await quiet.evaluate(e=>({bg:getComputedStyle(e).backgroundColor,ink:getComputedStyle(e.querySelector('div')).color}));assert(contrast(windowPaint)>=4.5);assert.notEqual(windowPaint.bg,invalidPaint.bg);
+   await quiet.scrollIntoViewIfNeeded();await a.page.screenshot({path:out+'/quiet-overnight-'+w+'.png'});
+   const clear=await a.b('Clear quiet hours').boundingBox();assert(clear&&clear.height>=44);
+   await save(a);assert.deepEqual(patches[9].fields,{quiet_hours_start:'22:00:00',quiet_hours_end:'07:00:00'});
+   // Existing identical saved clocks remain untouched on unrelated edits, but
+   // they are never labelled as an active quiet window. Explicit clearing is atomic.
+   profile={...profile,quiet_hours_start:'22:00:00',quiet_hours_end:'22:00:00'};
+   await a.page.reload();await a.page.getByText('Saved before privacy',{exact:true}).waitFor();await open(a);await group(a,'Reminder settings');await quiet.getByText('No quiet time · identical clocks').waitFor();
+   await a.r('Gentle').tap();await save(a);assert.deepEqual(patches[10].fields,{intensity:1});
+   assert.equal(profile.quiet_hours_start,'22:00:00');assert.equal(profile.quiet_hours_end,'22:00:00');
+   await open(a);await group(a,'Reminder settings');await a.b('Clear quiet hours').tap();await quiet.getByText('Quiet hours off').waitFor();await save(a);
+   assert.deepEqual(patches[11].fields,{quiet_hours_start:null,quiet_hours_end:null});assert.equal(patches[11].filters.quiet_hours_start,'eq.22:00:00');assert.equal(patches[11].filters.quiet_hours_end,'eq.22:00:00');
    assert.deepEqual(errors,[]);console.log(w+'px grouped Settings: fixed Save, hidden invalid-clock reveal, preserve section edits, explicit leave review, exact save-and-go, two real contexts, no-op, stale peer/CAS and retry PASS');
   }catch(e){console.error('Settings peer failure',w,await contexts[0]?.pages()[0]?.locator('body').innerText().catch(()=>''));throw e;}
   finally{for(const ctx of contexts)await ctx.close()}

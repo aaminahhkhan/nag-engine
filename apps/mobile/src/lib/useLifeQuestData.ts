@@ -30,7 +30,7 @@ import {
   type ChatTaskBatch,
   validateChatTaskBatch,makeAgendaReadback,parseOfflineStatusSnapshot,attachOfflineStatusSources,
   type EditableTask,
-  validateOnboardingPreferences,
+  validateOnboardingPreferences,reviewQuietHours,
   ISO_WEEKDAYS,
   normalizeRoutineDays,
   readRoutineDays,
@@ -1868,6 +1868,8 @@ export function useLifeQuestData(session: Session, currentScreen: string, nagsSu
         conditions.prayer_location=opened.prayer_location??null;
       }
       if(input.quietHoursStart!==clockPart(opened.quiet_hours_start)||input.quietHoursEnd!==clockPart(opened.quiet_hours_end)){
+        const quiet=reviewQuietHours(input.quietHoursStart,input.quietHoursEnd);
+        if(quiet.error){setError(quiet.error);return false;}
         changes.quiet_hours_start=clock(input.quietHoursStart);
         changes.quiet_hours_end=clock(input.quietHoursEnd);
         conditions.quiet_hours_start=opened.quiet_hours_start;

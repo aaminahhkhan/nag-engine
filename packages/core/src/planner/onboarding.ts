@@ -10,10 +10,25 @@ export function validLifeQuestTimezone(value:string):boolean {
 }
 export function validateOnboardingPreferences(draft:Pick<OnboardingDraft,'timezone'|'quietHoursStart'|'quietHoursEnd'>):string|null{
  if(!validLifeQuestTimezone(draft.timezone.trim()))return 'Enter a valid time zone, for example Asia/Karachi or UTC.';
- const start=draft.quietHoursStart.trim(),end=draft.quietHoursEnd.trim();
- if(Boolean(start)!==Boolean(end))return 'Set both quiet-hours start and end, or leave both blank.';
- if(start&&(!validReminderTime(start)||!validReminderTime(end)))return 'Use 24-hour HH:MM for quiet hours.';
- return null;
+ return reviewQuietHours(draft.quietHoursStart,draft.quietHoursEnd).error;
+}
+export type QuietHoursReview =
+ | {kind:'off';error:null;summary:string}
+ | {kind:'invalid';error:string;summary:string}
+ | {kind:'window';error:null;summary:string;minutes:number;overnight:boolean};
+/** Equal clocks represent an empty interval in the delivery scheduler.
+ * Do not call that quiet time or silently reinterpret it as all-day silence. */
+export function reviewQuietHours(rawStart:string,rawEnd:string):QuietHoursReview {
+ const start=rawStart.trim(),end=rawEnd.trim();
+ if(!start&&!end)return {kind:'off',error:null,summary:'Quiet hours off'};
+ if(!start||!end)return {kind:'invalid',error:'Set both quiet-hours start and end, or leave both blank.',summary:'Quiet hours need review'};
+ if(!validReminderTime(start)||!validReminderTime(end))return {kind:'invalid',error:'Quiet hours must be in 24-hour HH:MM format (e.g. 22:00 and 07:00).',summary:'Quiet hours need review'};
+ if(start===end)return {kind:'invalid',error:'Quiet hours need different start and end times. Identical times do not silence reminders.',summary:'No quiet time · identical clocks'};
+ const minutesOf=(clock:string)=>Number(clock.slice(0,2))*60+Number(clock.slice(3,5));
+ const a=minutesOf(start),b=minutesOf(end),overnight=a>b;
+ const minutes=(b-a+1440)%1440;
+ const duration=[Math.floor(minutes/60)?Math.floor(minutes/60)+'h':'',minutes%60?minutes%60+'m':''].filter(Boolean).join(' ');
+ return {kind:'window',error:null,summary:duration+' quiet time'+(overnight?' · overnight':' · same day'),minutes,overnight};
 }
 /** Reject damaged drafts without erasing the stored bytes. Invalid in-progress
  * timezone/time text is preserved so it can be corrected before final save. */
