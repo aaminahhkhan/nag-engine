@@ -5,7 +5,7 @@ const A='00000000-0000-4000-8000-000000000071',B='00000000-0000-4000-8000-000000
 const initialDay='2026-12-24',zone='Asia/Karachi',dayOffset=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const session=owner=>({access_token:'fixture-'+owner,refresh_token:'fixture-refresh',expires_at:4102444800,expires_in:999999999,user:{id:owner,email:'fixture@example.invalid',aud:'authenticated',role:'authenticated',app_metadata:{},user_metadata:{},created_at:initialDay+'T00:00:00Z'}});
 const uuid=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-const row=(n,day,title,owner=A)=>({owner,id:uuid(n),task_id:uuid(n+100),day,title,effort:3,important:n===1,minutes:25,status:'pending',clock:n===1?'09:30':null,at:n===1?day+'T04:30:00Z':null});
+const row=(n,day,title,owner=A)=>({owner,id:uuid(n),task_id:uuid(n+100),day,title,effort:3,important:n===1,minutes:25,status:n===2?'done':n===3?'skipped':'pending',clock:n===1?'09:30':null,at:n===1?day+'T04:30:00Z':null});
 const cardKey=id=>'@lifequest/project-cards/v1/'+id;
 const bCards=[
  {id:'birch-study',kind:'exam',title:'Networks',dueDate:'2027-01-20',nextStep:'Practise examples',progress:[],studyPlan:{targetMinutes:25,sessions:[{id:'one',day:'2027-01-01',topic:'Subnet practice',minutes:25,plannedTime:'14:00',complete:false},{id:'two',day:'2027-01-02',topic:'Other date study',minutes:20,complete:false}]}},
@@ -51,6 +51,19 @@ async function check(browser,width,height){
   assert.equal(await b('Add task on selected date').count(),0,'A date range does not implicitly select a creation date');
   await screen.getByText('09:30 · 25 min · Effort 3/5',{exact:true}).waitFor();
   await screen.getByText('Important · Pending',{exact:true}).waitFor();
+  const groupBg=locator=>locator.evaluate(el=>getComputedStyle(el.parentElement).backgroundColor);
+  assert.equal(await groupBg(screen.getByText('Important · Pending',{exact:true})),'rgb(247, 228, 186)');
+  assert.equal(await groupBg(screen.getByText('Completed',{exact:true})),'rgb(220, 235, 220)');
+  assert.equal(await groupBg(screen.getByText('Skipped',{exact:true})),'rgb(233, 225, 239)');
+  assert.equal(await groupBg(screen.getByText('Pending',{exact:true}).first()),'rgb(224, 234, 241)');
+  for(const target of [b('Previous range'),b('Next range'),b('Jump to date'),b('Show only this date'),b('Review task Later task 01')]){
+   const box=await target.boundingBox();assert(box&&box.width>=44&&box.height>=44,'Later agenda control must be at least 44px: '+JSON.stringify(box));
+  }
+  assert.equal(await b('Review task Later task 02').count(),0);
+  assert.equal(await b('Review task Later task 03').count(),0);
+  const firstTask=await screen.getByText('Later task 01',{exact:true}).boundingBox();assert(firstTask&&firstTask.y<height-100,'The first task should be visible without scrolling');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+
   assert.equal(await screen.getByText('Birch secret later',{exact:true}).count(),0);
   if(process.env.LIFEQUEST_QA_SHOTS){fs.mkdirSync(process.env.LIFEQUEST_QA_SHOTS,{recursive:true});await page.screenshot({path:process.env.LIFEQUEST_QA_SHOTS+'/later-start-'+width+'.png'});}
   await b('Load more saved tasks').tap();await screen.getByText('Later task 23',{exact:true}).waitFor();

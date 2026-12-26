@@ -66,21 +66,18 @@ export default function LaterAgendaScreen(props:Props){
  return <View style={styles.root} testID="later-agenda-screen">
   <BlueHourHeader title={full?"Saved plan":"Later tasks"} back={{label:props.backLabel,onPress:props.onBack}} action={{label:'Refresh',onPress:refresh,disabled:busy}}/>
   <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-   {!full&&<View style={styles.hero}><Text style={styles.heroKicker}>SAVED ONE-OFF TASKS</Text><Text style={styles.heroText}>{singleDay?"Only tasks saved for this exact date. This is not your full schedule.":"Your saved one-off tasks beyond this week. Review a task to edit or archive it."}</Text></View>}
    <View style={styles.panel}>
-    {full?<><View style={styles.dateNavigation}>
-     <Pressable accessibilityRole="button" accessibilityLabel="Previous day" accessibilityState={{disabled:offset===7||busy}} disabled={offset===7||busy} onPress={()=>choose(Math.max(7,offset-1))} style={[styles.dateArrow,buttons.tile,(offset===7||busy)&&styles.disabled]}><Text style={styles.arrowText}>‹</Text></Pressable>
-     <View style={styles.dateCenter}><Text accessibilityRole="header" style={styles.dateKicker}>Selected date</Text><Text style={styles.dateLarge} accessibilityLiveRegion="polite">{range?formatProjectDate(range.start):'Calendar unavailable'}</Text><Text style={styles.copy}>{props.zone}</Text></View>
-     <Pressable accessibilityRole="button" accessibilityLabel="Next day" accessibilityState={{disabled:offset===365||busy}} disabled={offset===365||busy} onPress={()=>choose(Math.min(365,offset+1))} style={[styles.dateArrow,buttons.tile,(offset===365||busy)&&styles.disabled]}><Text style={styles.arrowText}>›</Text></Pressable>
-    </View><Text style={styles.planLimit}>Not your full schedule. Routines, prayers and private reminders are not projected.</Text></>:<>
-    <Text accessibilityRole="header" style={styles.heading}>{singleDay?"Selected date":"Date range"}</Text>
-    {!!range&&<Text style={styles.copy} accessibilityLiveRegion="polite">{formatProjectDate(range.start)}{singleDay?"":" to "+formatProjectDate(range.end)} · {props.zone}</Text>}
-    <View style={styles.row}>{button(singleDay?'Previous day':'Previous range',()=>choose(Math.max(7,offset-(singleDay?1:30))),offset===7||busy)}{button(singleDay?'Next day':'Next range',()=>choose(Math.min(365,offset+(singleDay?1:30))),offset+(singleDay?0:29)>=365||busy)}</View>
-    {button(singleDay?'Show 30-day range':'Show only this date',()=>setSelection({...view,singleDay:!singleDay}),busy)}</>}
+    <View style={styles.dateNavigation}>
+     <Pressable accessibilityRole="button" accessibilityLabel={singleDay?"Previous day":"Previous range"} accessibilityState={{disabled:offset===7||busy}} disabled={offset===7||busy} onPress={()=>choose(Math.max(7,offset-(singleDay?1:30)))} style={[styles.dateArrow,buttons.tile,(offset===7||busy)&&styles.disabled]}><Text style={styles.arrowText}>‹</Text></Pressable>
+     <View style={styles.dateCenter}><Text accessibilityRole="header" style={styles.dateKicker}>{singleDay?'Selected date':'Date range'}</Text><Text style={styles.dateLarge} accessibilityLiveRegion="polite">{range?formatProjectDate(range.start):'Calendar unavailable'}</Text>{range&&!singleDay&&<Text style={styles.dateEnd}>to {formatProjectDate(range.end)}</Text>}<Text style={styles.zone}>{props.zone}</Text></View>
+     <Pressable accessibilityRole="button" accessibilityLabel={singleDay?"Next day":"Next range"} accessibilityState={{disabled:offset+(singleDay?0:29)>=365||busy}} disabled={offset+(singleDay?0:29)>=365||busy} onPress={()=>choose(Math.min(365,offset+(singleDay?1:30)))} style={[styles.dateArrow,buttons.tile,(offset+(singleDay?0:29)>=365||busy)&&styles.disabled]}><Text style={styles.arrowText}>›</Text></Pressable>
+    </View>
+    <Text style={styles.planLimit}>{full?'Not your full schedule. Routines, prayers and private reminders are not projected.':singleDay?'Only tasks saved for this exact date. This is not your full schedule.':'Your saved one-off tasks beyond this week. Review a task to edit or archive it.'}</Text>
     {singleDay&&props.cardSource&&<View style={styles.modeRow}>{([{label:'Tasks only',value:false},{label:'Tasks + cards',value:true}] as const).map(item=><Pressable key={item.label} accessibilityRole="radio" accessibilityLabel={item.label} aria-checked={includeCards===item.value} accessibilityState={{checked:includeCards===item.value}} onPress={()=>setSelection({...view,includeCards:item.value})} style={[styles.mode,includeCards===item.value&&styles.modeSelected]}><Text style={includeCards===item.value?styles.modeSelectedText:styles.modeText}>{includeCards===item.value?'✓ ':''}{item.label}</Text></Pressable>)}</View>}
-    {full?<View style={styles.modeRow}><Pressable accessibilityRole="button" accessibilityLabel="Show 30-day range" disabled={busy} onPress={()=>setSelection({...view,singleDay:false})} style={[styles.secondary,(busy)&&styles.disabled]}><Text style={styles.secondaryText}>30-day range</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={jumpOpen?'Hide date jump':'Jump to date'} accessibilityState={{expanded:jumpOpen}} onPress={()=>setJumpOpen(v=>!v)} style={styles.secondary}><Text style={styles.secondaryText}>{jumpOpen?'Hide jump':'Jump to date'}</Text></Pressable></View>:
-    <Pressable accessibilityRole="button" accessibilityState={{expanded:jumpOpen}} onPress={()=>setJumpOpen(v=>!v)} style={[styles.button,buttons.tile]}><Text style={buttons.label}>{jumpOpen?'Hide date jump':'Jump to date'}</Text></Pressable>}
+    <View style={styles.modeRow}>
+     <Pressable accessibilityRole="button" accessibilityLabel={singleDay?'Show 30-day range':'Show only this date'} accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>setSelection({...view,singleDay:!singleDay})} style={[styles.secondary,busy&&styles.disabled]}><Text style={styles.secondaryText}>{singleDay?'30-day range':'Single date'}</Text></Pressable>
+     <Pressable accessibilityRole="button" accessibilityLabel={jumpOpen?'Hide date jump':'Jump to date'} accessibilityState={{expanded:jumpOpen}} onPress={()=>setJumpOpen(v=>!v)} style={styles.secondary}><Text style={styles.secondaryText}>{jumpOpen?'Hide jump':'Jump to date'}</Text></Pressable>
+    </View>
     {full&&visible&&<Text style={styles.savedCountLabel}>{rows.length}{more?'+':''} saved task{rows.length===1&&!more?'':'s'} · listed below</Text>}
     {singleDay&&range&&props.onCreateTask&&<Pressable accessibilityRole="button" accessibilityLabel="Add task on selected date"
       accessibilityHint={'Open reviewed task creation for '+formatProjectDate(range.start)}
@@ -102,13 +99,20 @@ export default function LaterAgendaScreen(props:Props){
    {full&&range&&<LaterPlanCards key={range.start} source={props.cardSource} owner={props.owner} day={range.start} today={props.today} zone={props.zone} ready={props.ready} revision={reload} onOpen={props.onOpenCard?id=>props.onOpenCard?.(id,range.start):undefined}/>}
    {visible&&<View style={styles.panel}>
     <Text accessibilityRole="header" style={styles.heading}>Saved tasks · {rows.length} loaded{more?' +':''}</Text>
-    {!rows.length?<Text style={styles.copy}>{singleDay?'No saved one-off tasks on this date.':'No saved one-off tasks in this range.'}</Text>:rows.map((task,i)=><View key={task.id} style={styles.task}>
-     {(i===0||rows[i-1].day!==task.day)&&<Text accessibilityRole="header" style={styles.day}>{formatProjectDate(task.day)}</Text>}
-     <Text style={styles.taskTitle}>{task.title}</Text>
-     <Text style={styles.copy}>{laterAgendaClock(task,props.zone)} · {task.minutes===null?'No length set':task.minutes+' min'} · Effort {task.effort}/5</Text>
-     <Text style={styles.copy}>{task.important?'Important · ':''}{task.status==='done'?'Completed':task.status==='skipped'?'Skipped':'Pending'}</Text>
-     {task.status==='pending'&&props.onReviewTask&&<Pressable accessibilityRole="button" accessibilityLabel={'Review task '+task.title} disabled={busy} onPress={()=>props.onReviewTask?.(task.id)} style={[styles.button,buttons.tile,busy&&styles.disabled]}><Text style={buttons.label}>Review task</Text></Pressable>}
-    </View>)}
+    {!rows.length?<View style={styles.empty}><Text style={styles.emptyTitle}>A clear page</Text><Text style={styles.copy}>{singleDay?'No saved one-off tasks on this date.':'No saved one-off tasks in this range.'}</Text></View>:rows.map((task,i)=>{
+     const newDay=i===0||rows[i-1].day!==task.day;
+     const done=task.status==='done',skipped=task.status==='skipped';
+     const statusSurface=done?styles.doneBadge:skipped?styles.skippedBadge:task.important?styles.importantBadge:styles.pendingBadge;
+     const statusInk=done?styles.doneInk:skipped?styles.skippedInk:task.important?styles.importantInk:styles.pendingInk;
+     return <View key={task.id} style={styles.taskGroup}>
+      {newDay&&<View style={styles.dayBanner}><Text accessibilityRole="header" style={styles.day}>{formatProjectDate(task.day)}</Text></View>}
+      <View style={[styles.task,done?styles.taskDone:skipped?styles.taskSkipped:task.important?styles.taskImportant:styles.taskPending]}>
+       <View style={styles.taskTop}><Text style={styles.taskTitle}>{task.title}</Text><View style={[styles.statusBadge,statusSurface]}><Text style={[styles.badgeText,statusInk]}>{task.important?'Important · ':''}{done?'Completed':skipped?'Skipped':'Pending'}</Text></View></View>
+       <Text style={styles.copy}>{laterAgendaClock(task,props.zone)} · {task.minutes===null?'No length set':task.minutes+' min'} · Effort {task.effort}/5</Text>
+       {task.status==='pending'&&props.onReviewTask&&<Pressable accessibilityRole="button" accessibilityLabel={'Review task '+task.title} accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>props.onReviewTask?.(task.id)} style={[styles.reviewLink,busy&&styles.disabled]}><Text style={styles.reviewText}>Review task →</Text></Pressable>}
+      </View>
+     </View>;
+    })}
     {more&&last&&button('Load more saved tasks',()=>void load({day:last.day,id:last.id}),busy,true)}
     {!!rows.length&&!more&&!error&&<Text style={styles.copy}>{singleDay?'All saved one-off tasks on this date are shown.':'All saved one-off tasks in this date range are shown.'}</Text>}
    </View>}
@@ -117,18 +121,21 @@ export default function LaterAgendaScreen(props:Props){
  </View>;
 }
 const base=StyleSheet.create({
- root:{flex:1,backgroundColor:blue.night},content:{padding:16,gap:12,paddingBottom:28},
- hero:{padding:12,borderRadius:10,backgroundColor:semantic.plan.surface,borderWidth:1,borderColor:semantic.plan.border,gap:5},
- heroKicker:{fontSize:12,fontWeight:"800",letterSpacing:1,color:semantic.plan.ink},heroText:{fontSize:14,color:semantic.plan.ink,lineHeight:20},
+ root:{flex:1,backgroundColor:blue.night},content:{padding:12,gap:12,paddingBottom:28},
  panel:{padding:14,borderRadius:12,backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,gap:10},
  heading:{fontSize:16,fontWeight:'700',color:theme.colors.textPrimary},copy:{fontSize:13,lineHeight:18,color:theme.colors.textSecondary},
  input:{minHeight:44,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,paddingHorizontal:12,color:theme.colors.textPrimary,backgroundColor:theme.colors.surfaceMuted},
  row:{flexDirection:'row',flexWrap:'wrap',gap:8},button:{minHeight:44,paddingHorizontal:12,paddingVertical:8,alignItems:'center',justifyContent:'center',flexGrow:1},disabled:{opacity:.48},
- dateNavigation:{flexDirection:'row',alignItems:'center',gap:8},dateCenter:{flex:1,alignItems:'center',gap:2},dateKicker:{fontSize:11,fontWeight:'800',color:theme.colors.textSecondary},dateLarge:{fontSize:18,fontWeight:'800',color:theme.colors.textPrimary,textAlign:'center'},dateArrow:{width:48,minWidth:48,minHeight:48,flexShrink:0,alignItems:'center',justifyContent:'center'},arrowText:{fontSize:26,fontWeight:'800',color:blue.paper},
+ dateNavigation:{flexDirection:'row',alignItems:'center',gap:8},dateCenter:{flex:1,alignItems:'center',gap:2},dateKicker:{fontSize:11,fontWeight:'800',letterSpacing:.7,color:semantic.plan.ink},dateLarge:{fontSize:19,fontWeight:'800',color:theme.colors.textPrimary,textAlign:'center'},dateEnd:{fontSize:15,fontWeight:'700',color:theme.colors.textSecondary,textAlign:'center'},zone:{fontSize:11,color:theme.colors.textMuted,textAlign:'center'},dateArrow:{width:48,minWidth:48,minHeight:48,flexShrink:0,alignItems:'center',justifyContent:'center'},arrowText:{fontSize:26,fontWeight:'800',color:blue.paper},
  planAdd:{minHeight:48,padding:8,alignItems:'center',justifyContent:'center'},creationNotice:{backgroundColor:semantic.done.surface,borderWidth:1,borderColor:semantic.done.border,borderRadius:10,padding:10,gap:6},creationText:{fontSize:14,lineHeight:20,color:semantic.done.ink,fontWeight:'800'},
  planLimit:{fontSize:12,lineHeight:17,color:semantic.plan.ink,backgroundColor:semantic.plan.surface,borderRadius:7,padding:8},savedCountLabel:{fontWeight:'700',fontSize:12,color:semantic.muted.ink},
  modeRow:{flexDirection:'row',gap:8},mode:{flex:1,minWidth:48,minHeight:48,alignItems:'center',justifyContent:'center',padding:6,borderWidth:1,borderColor:theme.colors.border,borderRadius:8,backgroundColor:theme.colors.surfaceMuted},modeSelected:{borderColor:semantic.plan.border,backgroundColor:semantic.plan.surface},modeText:{fontSize:12,fontWeight:'700',color:theme.colors.textSecondary},modeSelectedText:{fontSize:12,fontWeight:'800',color:semantic.plan.ink},
  secondary:{flex:1,minWidth:48,minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:8,borderWidth:1,borderColor:theme.colors.border},secondaryText:{fontSize:12,fontWeight:'700',color:semantic.paperLink},
- task:{paddingVertical:8,gap:4,borderTopWidth:1,borderColor:theme.colors.border},day:{fontSize:13,fontWeight:'700',color:theme.colors.textSecondary},taskTitle:{fontSize:16,fontWeight:'700',color:theme.colors.textPrimary},
+ taskGroup:{gap:6},dayBanner:{paddingVertical:5,paddingHorizontal:9,borderRadius:6,backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border,borderWidth:1},day:{fontSize:13,fontWeight:'800',color:semantic.plan.ink},
+ task:{paddingHorizontal:10,paddingTop:10,paddingBottom:8,gap:5,borderRadius:8,borderWidth:1,borderLeftWidth:4,backgroundColor:theme.colors.surfaceMuted},taskPending:{borderColor:theme.colors.border,borderLeftColor:semantic.plan.border},taskImportant:{borderColor:semantic.pending.border,borderLeftColor:semantic.pending.border},taskDone:{borderColor:semantic.done.border,borderLeftColor:semantic.done.border},taskSkipped:{borderColor:semantic.muted.border,borderLeftColor:semantic.muted.border},
+ taskTop:{flexDirection:'row',flexWrap:'wrap',alignItems:'center',columnGap:8,rowGap:5},taskTitle:{flexGrow:1,flexShrink:1,minWidth:100,fontSize:16,lineHeight:21,fontWeight:'800',color:theme.colors.textPrimary},
+ statusBadge:{borderWidth:1,borderRadius:6,paddingHorizontal:7,paddingVertical:4,alignSelf:'flex-start'},badgeText:{fontSize:11,fontWeight:'800'},
+ pendingBadge:{backgroundColor:semantic.plan.surface,borderColor:semantic.plan.border},pendingInk:{color:semantic.plan.ink},importantBadge:{backgroundColor:semantic.pending.surface,borderColor:semantic.pending.border},importantInk:{color:semantic.pending.ink},doneBadge:{backgroundColor:semantic.done.surface,borderColor:semantic.done.border},doneInk:{color:semantic.done.ink},skippedBadge:{backgroundColor:semantic.muted.surface,borderColor:semantic.muted.border},skippedInk:{color:semantic.muted.ink},
+ reviewLink:{alignSelf:'flex-start',minHeight:44,justifyContent:'center',paddingRight:12},reviewText:{color:semantic.paperLink,fontWeight:'800',fontSize:13},empty:{padding:12,gap:5,backgroundColor:semantic.care.surface,borderColor:semantic.care.border,borderWidth:1,borderRadius:8},emptyTitle:{fontSize:16,fontWeight:'800',color:semantic.care.ink},
  error:{fontSize:13,color:theme.colors.errorText},status:{color:theme.colors.textInverse,paddingHorizontal:8,fontSize:13}
 });
